@@ -78,6 +78,7 @@ import {
   TYPES_ERROR,
   storeFile,
   waitsFor,
+  openRoom,
 } from "./rooms";
 import { requestContext, track } from "./track";
 import { recordOldRoute } from "./legacy";
@@ -702,8 +703,12 @@ app.get("/b/*", async (c) => {
   const email = await identify(c);
   const url = new URL(c.req.url);
   const id = url.pathname.match(/^\/b\/([a-z0-9]{6,40})/)?.[1] ?? "";
-  // Your DM with a friend (or your own) is made the first time either of you opens it (src/dm.ts).
-  if (email) await openDm(c.env, id, email);
+  // Your DM with a friend (or your own) is made the first time either of you opens it (src/dm.ts); a room open to your
+  // company lets you in (src/rooms.ts openRoom).
+  if (email)
+    await ((await isMember(c.env.DB, id, email))
+      ? openDm(c.env, id, email)
+      : openRoom(c.env, id, email));
   const { state, title, inviter } = await roomAccess(
     c.env.DB,
     id,
@@ -1391,10 +1396,10 @@ app.get("/ws/:id", async (c) => {
   const id = c.req.param("id");
   if (c.req.header("upgrade") !== "websocket")
     return c.text("expected websocket", 426);
-  // Not a member: maybe your DM, opened for the first time (src/dm.ts).
+  // Not a member: maybe your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom).
   if (
     !(await isMember(c.env.DB, id, c.get("email"))) &&
-    !(await openDm(c.env, id, c.get("email")))
+    !(await openRoom(c.env, id, c.get("email")))
   )
     return c.json({ error: "forbidden" }, 403);
   c.executionCtx.waitUntil(

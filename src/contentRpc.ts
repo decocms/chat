@@ -42,9 +42,9 @@ export type ContentPorts = {
   here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean): Promise<{ online: string[] }>;
   /** Book.callState: the room's `call` event. */
   call(room: string): Promise<unknown>;
-  /** Not a member: your DM, opened for the first time (src/dm.ts openDm, as /ws/:id did). Only for room.get, and only
-   *  for the app (a CLI hub's grant has none). True when you are a member now. */
-  openDm?(room: string): Promise<boolean>;
+  /** Not a member: your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom, as
+   *  /ws/:id). Only for room.get, and only for the app (a CLI hub's grant has none). True when you are a member now. */
+  openRoom?(room: string): Promise<boolean>;
 };
 
 type Handlers = { [M in ContentMethod]: (p: ContentParsedParams<M>, ports: ContentPorts) => Promise<ContentResult<M>> };
@@ -88,7 +88,7 @@ const handlers: Handlers = {
     return ports.eventsSince(p.seq);
   },
   async "room.get"(p, ports) {
-    if (!(await ports.isMember(p.room)) && !(await ports.openDm?.(p.room))) throw forbidden(p.room);
+    if (!(await ports.isMember(p.room)) && !(await ports.openRoom?.(p.room))) throw forbidden(p.room);
     // ed/fp: this client merges epics and files patches by id (Book.epicsDelta, Book.filesSince).
     return ports.roomState(p.room, { t: p.thread, ed: "1", fp: "1", ...(p.resume ?? {}) });
   },
