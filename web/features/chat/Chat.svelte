@@ -10,6 +10,8 @@
     motionAllowed,
   } from "./arrivals";
   import Message from "./Message.svelte";
+  import JumpToLatest from "./JumpToLatest.svelte";
+  import UnreadDivider from "./UnreadDivider.svelte";
   import CallLine from "./CallLine.svelte";
   import SystemLine from "./SystemLine.svelte";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
@@ -79,7 +81,23 @@
     live = true,
     outbox,
     rum = true,
+    below,
+    onlatest,
+    onmention,
+    unread = null,
   }: ChatProps = $props();
+  const hidden = readable({ show: false, count: 0, mentions: 0 });
+  const jump = $derived(below ?? hidden);
+  // The row the "N mensagens não lidas" line goes over: the first one that holds the first unread message.
+  const unreadAt = $derived.by(() => {
+    if (!unread) return -1;
+    const id = unread.id;
+    return rows.findIndex((row) =>
+      [row, ...(row.group ?? row.system ?? row.approvals ?? [])].some(
+        (member) => member.id >= id,
+      ),
+    );
+  });
   const none = readable<readonly OutboxItem[]>([]);
   const unsent = $derived(outbox?.items ?? none);
   let now = $state(Date.now());
@@ -413,7 +431,10 @@
           }}
         >
           <div class={["min-h-0", arriving && "overflow-hidden"]}>
-            {#if newDay(before, message)}<div
+            {#if i === unreadAt && unread}<UnreadDivider
+                count={unread.count}
+                {vb}
+              />{/if}{#if newDay(before, message)}<div
                 data-day-divider
                 role="separator"
                 class="my-3 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
@@ -615,6 +636,14 @@
             {vb.t("Falta o agent verificar em prod.")}
           </p>{/if}
       </div>{/if}
+    {#if onlatest}<JumpToLatest
+        show={$jump.show}
+        count={$jump.count}
+        mentions={$jump.mentions}
+        {vb}
+        onclick={onlatest}
+        {onmention}
+      />{/if}
   </section>
 {/key}
 <!-- The bar of selection mode is in the composer's place (RoomScene); its Encaminhar opens this picker. -->

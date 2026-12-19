@@ -1491,6 +1491,13 @@ const EN: Readonly<Record<string, string>> = {
   "{d}/{n} tarefas": "{d}/{n} tasks",
   "1 resposta": "1 reply",
   "{n} respostas": "{n} replies",
+  "1 mensagem nova. Ir para a mais recente": "1 new message. Go to the latest",
+  "{n} mensagens novas. Ir para a mais recente":
+    "{n} new messages. Go to the latest",
+  "Ir para a mensagem mais recente": "Go to the latest message",
+  "1 menção a você. Ir para ela": "1 mention of you. Go to it",
+  "{n} menções a você. Ir para a próxima":
+    "{n} mentions of you. Go to the next",
   "{a}, {b} e mais {n}": "{a}, {b} and {n} more",
   "{a} e {b}": "{a} and {b}",
   "começaram a ouvir": "started listening",
