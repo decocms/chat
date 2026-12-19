@@ -17,10 +17,13 @@ export function roomDocumentOpen(win: Window | null | undefined) {
  * stored preference (vb.docW) and CSS animation as the real
  * layout's document cell (sidebar expanded, as a room always opens), so the
  * panels don't jump when the state lands. The node carries
- * `animate-room-document-width` and sits right in its inline-size container. */
+ * `animate-room-document-width` and sits in the loading room's inline-size container. */
 export function roomDocumentWidth(node: HTMLElement, pane: "doc" | "people") {
+  // The loading room's root (RoomSkeleton), as wide as the room layout the real cell measures (geometry's
+  // `cells.root`), not the inset frame around the cell (msg 3382).
   const win = node.ownerDocument.defaultView,
-    root = node.parentElement;
+    root =
+      node.closest<HTMLElement>("[data-room-skeleton]") ?? node.parentElement;
   if (!win || !root) return {};
   const preferred = preferredDocumentWidth(
       createRoomLayoutBrowser(win).storage,

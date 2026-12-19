@@ -8309,3 +8309,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · fix/topbar-skeleton-responsive · The top bar's loading state follows the bar's breakpoints
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat e29d6c87 msg 3382): the loading bar drew ◫ (the dock button) at widths where the loaded bar hides it. RoomHeader hides ◫ at `@6xl/room-layout` (the card beside the chat opens the panel there); RoomSkeleton drew it at every width, and its root was not the `room-layout` container. Its doc column also measured the inset frame, not the room's width, so from 901 px to 1100 px with the panel open the bar's controls sat 9 to 20 px off.
+- Decision: One class, `HEADER_PANEL_TOGGLE_CARD` in `room-shell/shape.ts`, used by both bars. The loading root is the `room-layout` container with the frame's inset as a margin, so it is as wide as RoomLayoutFrame's, and the doc column measures that root. `--topbar-cls` sweeps 390, 600, 900, 901, 960, 1024, 1100, 1150, 1180, 1200, 1220, 1240, 1280 and 1440 px (dark at 390 and 1440 px), with the panel open and shut.
+- Other options: Render RoomHeader itself as the loading bar (it needs the room's stores; a larger change). Hide ◫ in the skeleton by a media query (a copy of the rule that drifts when the room's container changes).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

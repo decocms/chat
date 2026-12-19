@@ -20,6 +20,12 @@ export const HEADER_STATUS_WIDTH =
 /** The status pill's slot in the loading bar (RoomSkeleton). */
 export const HEADER_STATUS_SLOT =
   "h-8 w-32 shrink-0 rounded-full @max-xl/room-topbar:w-8";
+/** ◫ hides where the card beside the chat opens the panel: a room layout of 1152px or more (`@6xl` of the room layout,
+ *  RoomLayoutFrame's container). The loaded bar (RoomHeader) and its loading state (RoomSkeleton, whose frame is the
+ *  same named container) use this one rule, so ◫ shows at the same widths in both (Gimenes msg 3382). */
+export const HEADER_PANEL_TOGGLE_CARD = "@6xl/room-layout:hidden";
+/** The room layout's named container, for the loading frame: the same name as RoomLayoutFrame's viewport. */
+export const ROOM_LAYOUT_CONTAINER = "[container-name:room-layout]";
 export const HEADER_PANEL_TAB = "h-8 rounded-lg border";
 /** The tab's padding is set to what the eye sees, not to the boxes (Valls): the 14px icon's glyph sits ~2.3px inside
  *  its box and the × glyph 8.5px inside its 24px box (IconButton icon-xs), so pl-2.5 and the × at right-1 both put
