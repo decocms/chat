@@ -413,6 +413,17 @@ export const personName = (me: MeResult | null, email: string) =>
 export const roomMembers = (room: RoomSummary) =>
   (room.members ?? "").split(",").filter(Boolean);
 export const roomIcon = (room: RoomSummary) => roomIconUrl(room.id, room.icon);
+/** The room tile in the corner of a thread's row (ThreadInbox `roomIcon`), by room id: its icon, else null (the
+ *  marble its title draws). One function for every list of threads, on a computer and on a phone (Gimenes, df22340d
+ *  msg 3484: the phone's Threads drew the marble where the computer drew the icon). */
+export const roomIconById = (
+  me: Pick<MeResult, "books"> | null | undefined,
+) => {
+  const icons = new Map(
+    (me?.books ?? []).map((room) => [room.id, roomIcon(room)]),
+  );
+  return (id: string) => icons.get(id) || null;
+};
 export const fold = (value: string) =>
   value
     .normalize("NFD")

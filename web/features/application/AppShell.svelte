@@ -769,10 +769,6 @@
     oncompany: services.navigation.joinCompany,
     oncompanyopen: services.navigation.openCompany,
     oncompanyclose: services.navigation.closeCompany,
-    onsmartinbox: () => {
-      if (current())
-        void services.navigation.callbacks.smartInbox?.().catch(() => {});
-    },
   });
   // The phone's keyboard, `data-keyboard` on <html>: the foot bar hides on it, not on the composer's focus (msg 3238).
   onMount(() => watchKeyboard());

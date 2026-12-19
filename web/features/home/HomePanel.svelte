@@ -14,6 +14,7 @@
   import { homeText, homeIssue } from "./copy";
   import {
     roomIcon,
+    roomIconById,
     targetHref,
     waitTarget,
     homeWaitText,
@@ -35,7 +36,6 @@
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import Requests from "../app-navigation/Requests.svelte";
-  import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import CompanyRooms from "../app-navigation/CompanyRooms.svelte";
   import { ORGS_PREVIEW } from "../orgs/flag";
   import { corporateDomain } from "../../../shared/dm";
@@ -60,7 +60,7 @@
   import {
     inboxTarget,
     mentionedRooms,
-    threadInboxRows,
+    followedThreadRows,
   } from "../application/threadInbox";
   let {
     pwa,
@@ -88,7 +88,6 @@
     oncompanyclose,
     inbox,
     smartTab,
-    onsmartinbox,
   }: HomeBridge = $props();
   const account = $derived(personal.state);
   const pwaView = $derived(pwa.state);
@@ -134,11 +133,19 @@
   // your rooms (ThreadInbox, "Pra você"); Salas is every room, group and DM. The page holds the Inbox open for it
   // (AppShell).
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
-  const inboxView = untrack(() => inbox?.state);
+  const inboxView = untrack(() => inbox?.state),
+    inboxDismissals = untrack(() => inbox?.dismissals),
+    inboxDone = untrack(() => inbox?.done);
   const listShown = $derived(smartTab === "threads" ? "foryou" : "all");
   const threadRows = $derived(
     $inboxView && $account.me
-      ? threadInboxRows($inboxView.threads, $account.me, $account.activity)
+      ? followedThreadRows(
+          $inboxView.threads,
+          $account.me,
+          $account.activity,
+          $inboxDismissals ?? new Map(),
+          $inboxDone ?? new Set(),
+        )
       : [],
   );
   // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
@@ -455,11 +462,8 @@
               onopenorg={onorg}
               onopen={oncompanyopen}
               onclose={oncompanyclose}
-            />{/if}{#if onsmartinbox}<InboxShortcut
-              waits={$account.me.waits}
-              {lang}
-              onopen={onsmartinbox}
-            />{/if}</UserCenter
+            />{/if}<!-- No "N precisam de você · Abrir Inbox" here: the foot bar's Inbox tab carries that number and opens
+              the Inbox (Gimenes, df22340d msg 3484). The computer's sidebar keeps it (AppShell). --></UserCenter
         >
       </div>{/if}
     <!-- New, as WhatsApp's floating button: a DM, a group, a room (Gui #4572) or an announcement, in the same sheet as
@@ -518,6 +522,8 @@
           {ago}
           name={(email) => email.split("@")[0] ?? email}
           avatarVersion={(email) => personVersion($account.me ?? null, email)}
+          roomIcon={roomIconById($account.me)}
+          {lang}
           onopen={(row) => onnavigate(inboxTarget(row))}
           more={!!$inboxView?.next}
           onmore={() => {

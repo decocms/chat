@@ -8349,3 +8349,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low (the bar's items are live before your account loads; a tap on Threads or Salas works, Você opens settings)
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-19 · fix/phone-avatars-parity · Phone thread lists share the computer's rules
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msgs 3484 and 3491) asked to remove "N precisam de você · Abrir Inbox" from the phone home, to show the same avatars on a phone as on a computer, and to use the same order in the Inbox and Threads lists. The phone's Threads tab drew the room's marble in the corner of each row where the computer drew the room's icon (HomePanel did not pass `roomIcon` to ThreadInbox), and it did not drop the threads you dismissed or marked done a moment ago.
+- Decision: The line goes only from the phone home and from the phone's notice count (`userCenterCount`); the computer's sidebar keeps it, because a computer has no foot bar with an Inbox count. ThreadInbox's `roomIcon` and `lang` are required, and every list passes `roomIconById` (home/model.ts). Every list of the Inbox's threads takes its rows from `followedThreadRows` (threadInbox.ts), which needs the dismissals and the done set. The sort stays `conversationOrder` in all lists (unread first, then newest), which the phone and the computer already shared. `--avatar-parity` checks the avatars and the order of the same threads at 1440 and 390 px.
+- Other options: Remove the line on the computer too (it is the only Inbox count in a room's sidebar there). Give the phone its own row component (two rules again).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
