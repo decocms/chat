@@ -153,33 +153,33 @@
 )}<li data-request={key}>
     {#if cards}<div
         data-request-card
-        class="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-background p-3 font-sans"
+        class="flex min-h-16 min-w-0 items-center gap-3 rounded-xl border border-border bg-background py-2 pr-2 pl-3 font-sans"
       >
-        <span class="flex min-w-0 items-center gap-3">
-          {@render cover(of)}
-          <span class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate font-medium">{title}</span>
-            <span
-              class="truncate text-sm leading-5 text-muted-foreground"
-              title={full}>{meta}</span
-            >
-          </span>
-        </span>
-        <span class={["grid gap-2", declines ? "grid-cols-2" : "grid-cols-1"]}>
-          {#if declines}<Button
-              variant="secondary"
-              class="h-10"
-              disabled={!!busy || !answer}
-              onclick={() => run(key, answer && (() => answer(false)))}
-              >{homeText(lang, "decline")}</Button
-            >{/if}<Button
-            class="h-10"
-            disabled={!!busy || !answer}
-            aria-busy={busy === key || undefined}
-            onclick={() => run(key, answer && (() => answer(true)))}
-            >{yesLabel}</Button
+        <!-- One line (Gimenes, df22340d msg 3410): the room, its name and one line under it, then a small ✕ (Recusar,
+          not for a company room) and a compact Entrar, 32px tall with a 44px hit area (`after:`). -->
+        {@render cover(of)}
+        <span class="flex min-w-0 flex-1 flex-col">
+          <span class="truncate text-sm font-medium">{title}</span>
+          <span
+            class="truncate text-xs leading-4 text-muted-foreground"
+            title={full}>{meta}</span
           >
         </span>
+        {#if declines}<IconButton
+            size="icon-sm"
+            label={homeText(lang, "decline")}
+            class="relative size-8 shrink-0 text-muted-foreground after:absolute after:-inset-1.5 after:content-[''] hover:text-foreground"
+            disabled={!!busy || !answer}
+            onclick={() => run(key, answer && (() => answer(false)))}
+            ><Icon icon="x" size={16} /></IconButton
+          >{/if}<Button
+          size="sm"
+          class="relative h-8 shrink-0 px-3.5 after:absolute after:-inset-1.5 after:content-['']"
+          disabled={!!busy || !answer}
+          aria-busy={busy === key || undefined}
+          onclick={() => run(key, answer && (() => answer(true)))}
+          >{yesLabel}</Button
+        >
       </div>{:else}
       <div
         class={[
