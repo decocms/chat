@@ -4723,8 +4723,8 @@ try {
                     item.getAttribute("data-phone-more-item"),
                   ),
                 ),
-              [...others, "rename", "kill"],
-              `${where}: ⋮'s items and order (msg 3325)`,
+              [...others, "status", "rename", "kill"],
+              `${where}: ⋮'s items and order (msgs 3325, 3651)`,
             );
             assert.equal(
               await menu.locator('[data-phone-more-item="people"]').count(),
@@ -4795,6 +4795,91 @@ try {
           "page",
           `${where}: Chat does not go back to the conversation`,
         );
+        // ⋮ → Status (Gimenes, df22340d msg 3651): the four states with the current one checked; "Fazendo" shows at
+        // once (optimistic) and after a reload. The dark run starts from the light run's "Fazendo": it goes back to
+        // "A fazer" first.
+        if (where === "room") {
+          const more = page.locator("[data-room-bar] [data-phone-more]");
+          const pick = async (status: string) => {
+            await more.click();
+            await page
+              .locator('[data-phone-more-menu] [data-phone-more-item="status"]')
+              .click();
+            const statuses = page.locator("[data-phone-status-menu]");
+            await statuses.waitFor();
+            assert.deepEqual(
+              await statuses
+                .locator("[data-epic-status-choice]")
+                .evaluateAll((items) =>
+                  items.map((item) =>
+                    item.getAttribute("data-epic-status-choice"),
+                  ),
+                ),
+              ["todo", "doing", "review", "done"],
+              `${where}: ⋮ → Status's states`,
+            );
+            await statuses
+              .locator(`[data-epic-status-choice="${status}"]`)
+              .click();
+            await page.locator("[data-phone-more-menu]").waitFor({
+              state: "detached",
+            });
+          };
+          const shown = async () => {
+            await more.click();
+            const trigger = page.locator(
+              '[data-phone-more-menu] [data-phone-more-item="status"]',
+            );
+            const text = (await trigger.innerText()).replace(/\s+/g, " ");
+            await trigger.click();
+            const statuses = page.locator("[data-phone-status-menu]");
+            await statuses.waitFor();
+            await page.waitForTimeout(300);
+            const checked = await statuses
+              .locator("[data-epic-status-choice]")
+              .evaluateAll((items) =>
+                items
+                  .filter((item) => item.querySelector("use[href$='#check']"))
+                  .map((item) => item.getAttribute("data-epic-status-choice")),
+              );
+            return { text, checked };
+          };
+          const before = await shown();
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("Escape");
+          await page.locator("[data-phone-more-menu]").waitFor({
+            state: "detached",
+          });
+          if (before.checked[0] === "doing") await pick("todo");
+          await pick("doing");
+          const now = await shown();
+          assert.ok(
+            now.text.includes("Fazendo"),
+            `${where}: ⋮ → Status does not say Fazendo at once (${now.text})`,
+          );
+          assert.deepEqual(
+            now.checked,
+            ["doing"],
+            `${where}: ⋮ → Status checks ${now.checked.join(",")}, not Fazendo`,
+          );
+          await page.screenshot({
+            path: join(out, `phone-thread-status-${scheme}-390.png`),
+          });
+          shots.push(`phone-thread-status-${scheme}-390.png`);
+          await page.reload({ waitUntil: "networkidle" });
+          await bar.waitFor();
+          const saved = await shown();
+          assert.deepEqual(
+            saved.checked,
+            ["doing"],
+            `${where}: Fazendo is not saved (${saved.checked.join(",")})`,
+          );
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("Escape");
+          await page.locator("[data-phone-more-menu]").waitFor({
+            state: "detached",
+          });
+        }
         // The keyboard (msg 3238): a tap on the composer does not move it (the bar hides with the keyboard, not the
         // focus); the bar and its row hide while the keyboard is open and come back as soon as it goes without a blur;
         // nothing is typed. The Inbox ("chat", #1379) has no field until your agent is on, only its card.
@@ -11790,11 +11875,16 @@ async function topbarScreens(
   });
   const phone = await phoneContext.newPage();
   await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await phone.locator('[data-room-pane-button="people"]:visible').waitFor();
+  // The phone's bar has no Equipe button any more: Equipe is under ⋮ (Gimenes, df22340d msgs 3325, 3328).
+  const phoneMore = phone.locator("[data-room-bar] [data-phone-more]");
+  await phoneMore.waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-390.png") });
   shots.push("topbar-phone-390.png");
-  await phone.locator('[data-room-pane-button="people"]:visible').click();
+  await phoneMore.click();
+  await phone
+    .locator('[data-phone-more-menu] [data-phone-more-item="people"]')
+    .click();
   await phone.locator("[data-pane-people]").waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-people-390.png") });

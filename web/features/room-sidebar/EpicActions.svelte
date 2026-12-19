@@ -1,17 +1,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { Epic, EpicStatus } from "../../../shared/room";
-  import {
-    epicStatus,
-    epicStatusChoices,
-    epicStatusLook,
-    threadDoneKeys,
-  } from "./model";
+  import type { Epic } from "../../../shared/room";
+  import { epicStatus, epicStatusLook, threadDoneKeys } from "./model";
+  import EpicStatusChoices from "./EpicStatusChoices.svelte";
   import type { RoomMutations } from "./session";
   import { studioType } from "../../lib/components/type";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
-  import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -24,7 +19,8 @@
    * The epic's status: a pill that opens the list of statuses (A fazer …
    * Feito). "Feito" marks the epic done, an open status
    * reopens it (Book.setEpicStatus). It sits right after the desktop top
-   * bar's title. Phones have no status control (Gimenes #4065). The menu also
+   * bar's title. Phones have no pill (Gimenes #4065): their thread's ⋮ has
+   * Status (msg 3651), with the same items (EpicStatusChoices). The menu also
    * pins the epic (Gimenes #3924, #3933); the sidebar's row menu (ThreadMenu)
    * only copies the link and marks done or reopens. It does not pick the owner
    * (Gimenes #3975).
@@ -60,12 +56,6 @@
       { keys },
     ),
   );
-  function choose(status: EpicStatus) {
-    if (status === current) return;
-    void owner.edit({ t: "epic.status", id: epic.id, status });
-    // After the edit has its epic: moving on shows another thread (and another epic here).
-    if (status === "done") ondone?.();
-  }
 </script>
 
 {#snippet pill()}<DropdownMenu>
@@ -101,17 +91,7 @@
       <DropdownMenuLabel class="text-xs text-muted-foreground"
         >{t("Status")}</DropdownMenuLabel
       >
-      {#each epicStatusChoices as choice (choice.value)}<DropdownMenuItem
-          data-epic-status-choice={choice.value}
-          class={cn(choice.value === current && "font-semibold")}
-          onSelect={() => choose(choice.value)}
-          ><Icon icon={choice.icon} class={choice.text} />{t(
-            choice.label,
-          )}{#if choice.value === current}<Icon
-              icon="check"
-              class="ml-auto text-foreground"
-            />{/if}</DropdownMenuItem
-        >{/each}
+      <EpicStatusChoices {epic} {owner} {t} {ondone} />
     </DropdownMenuContent>
   </DropdownMenu>{/snippet}
 

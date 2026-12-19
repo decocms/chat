@@ -8395,4 +8395,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: a per-thread read point in the snapshot (from `thread_reads`); open a notification at its message (#1403).
 - Risk: low. A room with no read point opens at the newest message, as before.
 - Undo: revert the commit.
+
+### 2026-12-19 · feat/phone-thread-status-3651 · Phone thread ⋮ gets Status as a submenu
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3651) picked option B: a phone thread's status is set from its ⋮ menu, as phones have no status pill (#4065). He did not say how the four states open from ⋮ or where the item goes.
+- Decision: "Status ›" is the first of the thread's actions in ⋮ (before Renomear), with the current state's icon and name. It opens a submenu under its row (the phone pattern of RoomMenu's submenus) with A fazer, Fazendo, Em revisão and Feito, the current one checked. The items are a new component, `EpicStatusChoices`, which the desktop pill (`EpicActions`) now uses too: one write path, the optimistic `epic.status` edit. The submenu's row gets `max-md:min-h-touch` like the other ⋮ items (msg 3266).
+- Other options: A bottom sheet (the ⋮ menu has none, and RoomMenu already uses submenus on a phone). The four states inline in ⋮ (seven more rows in a menu that already has eight). A copy of the items in RoomHeader (two write paths).
+- Risk: low
+- Undo: Revert the pull request.
 - Status: open
