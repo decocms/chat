@@ -8319,3 +8319,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · JonasJesus42/pager-sent-via · Labels for two new message sources
+
+- Agent: Claude Opus 5.5
+- Context: Jonas asked for two new sources of a message in "via": a new deco client and CarPlay. `sent_via` takes only known apps.
+- Decision: The values `pager` ("Decochat Pager") and `carplay` ("Decochat for CarPlay"), in the style of the other labels ("Decochat for Mac", "Decochat CLI").
+- Other options: Reuse a value of the list (wrong: the label would name another app).
+- Risk: low
+- Undo: Revert the pull request. Stored values then show no label (unknown values are ignored).
+- Status: open
