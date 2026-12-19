@@ -32,7 +32,8 @@
     dmsCount?: number;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: PhoneTab) => void;
-    /** You: your face, as the last item; a tap calls `onprofile` (your settings). */
+    /** You: your face, as the last item; a tap calls `onprofile` (your settings). While your account loads, a
+     *  placeholder where the face lands. */
     me?: { email: string; name?: string | null; avatar?: number | null };
     onprofile?: () => void;
   } = $props();
@@ -77,13 +78,14 @@
       onclick={() => {
         if (current !== tab.id) onpick(tab.id);
       }}
-    />{/each}{#if me && onprofile}<PhoneBarItem
+    />{/each}{#if onprofile}<PhoneBarItem
       data-phone-tab="profile"
       data-account-row
       label={t("Você")}
-      aria-label={me.name || me.email}
+      aria-label={me ? me.name || me.email : t("Você")}
       icon="user-01"
-      face={{ email: me.email, version: me.avatar }}
+      face={me ? { email: me.email, version: me.avatar } : undefined}
+      pending={!me}
       {t}
       onclick={onprofile}
     />{/if}</PhoneBar

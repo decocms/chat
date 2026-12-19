@@ -10,10 +10,12 @@
   import StateBadge from "../waits/StateBadge.svelte";
   import VibeCube from "../home/VibeCube.svelte";
   import RailPill from "./RailPill.svelte";
+  import Skeleton from "../../lib/studio/Skeleton.svelte";
   let {
     label,
     icon,
     face,
+    pending = false,
     active = false,
     count = 0,
     t,
@@ -24,6 +26,8 @@
     icon: IconName | "cube";
     /** A person's face in place of the icon: the profile, the bar's last item on the home (Gimenes, df22340d msg 3388). */
     face?: { email: string; version: number | null | undefined };
+    /** A placeholder where the face lands, while it loads. */
+    pending?: boolean;
     active?: boolean;
     count?: number;
     /** For the number's screen-reader label (StateBadge). */
@@ -49,6 +53,8 @@
         subject={{ kind: "person", email: face.email, version: face.version }}
         size="xs"
         aria-hidden="true"
+      />{:else if pending}<Skeleton
+        class="size-6 rounded-full"
       />{:else if icon === "cube"}<VibeCube
         size="xs"
         class={active ? undefined : "opacity-55 grayscale"}

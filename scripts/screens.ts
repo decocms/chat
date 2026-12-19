@@ -11826,12 +11826,13 @@ async function topbarClsScreens(
 
 /**
  * --phone-cls (Gimenes, deco.chat df22340d msg 3296): on a phone (390 px, touch) nothing moves from the loading state
- * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Threads · Chat · Link · Chamada, in its main too), a DM
- * and the Inbox (`/?inbox`), light and dark. It holds the room's data (as --topbar-cls), records each frame's top bar
- * controls, the composer's box and the foot bar, and the page's `layout-shift` entries (the whole viewport, not only
+ * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Threads · Chat · Link · Chamada, in its main too), a DM,
+ * the Inbox (`/?inbox`) and the home (`/`: its search, floating + and foot bar, msg 3437), light and dark. It holds
+ * the room's data (as --topbar-cls; the home's account too), records each frame's top bar controls, the composer's
+ * box, the home's search and +, and the foot bar, and the page's `layout-shift` entries (the whole viewport, not only
  * the bar). The run fails if a control, the box or the foot bar differs by more than 0.5 px between the loading state
  * and the loaded view, if one moves after the load, or if the page's CLS is 0.001 or more (`--before` prints the
- * numbers without failing). Then it opens the Doc, Apps and search panes of a loaded thread while their data waits; each fails at a CLS of 0.05. It saves the loading and loaded room's thread and each pane.
+ * numbers without failing). Then it opens the Doc, Apps and search panes of a loaded thread while their data waits; each fails at a CLS of 0.05. It saves the loading and loaded room's thread and home, and each pane.
  */
 async function phoneClsScreens(
   browser: import("playwright").Browser,
@@ -11869,12 +11870,15 @@ async function phoneClsScreens(
     ["room-thread", `/b/${id}?t=${thread}`],
     ["dm", `/b/${dm}`],
     ["inbox", `/?inbox`],
+    // The home (msg 3437): its search, its floating + and the foot bar, loading and loaded.
+    ["home", `/`],
   ] as const;
   type Frame = {
     kind: string;
     top: number[][];
     box: number[] | null;
     bar: number[] | null;
+    home: number[][];
   };
   const results: {
     where: string;
@@ -11898,7 +11902,11 @@ async function phoneClsScreens(
       let release = () => {};
       const gate = new Promise<void>((done) => (release = done));
       await context.route("**/api/**", async (route) => {
-        if (new URL(route.request().url()).pathname === "/api/me")
+        // The home's loading state lasts until your account answers: /api/me waits with the rest there.
+        if (
+          new URL(route.request().url()).pathname === "/api/me" &&
+          where !== "home"
+        )
           await new Promise((done) => setTimeout(done, 400));
         else await gate;
         await route.continue().catch(() => {});
@@ -11997,9 +12005,28 @@ async function phoneClsScreens(
             shown,
           );
           const f = foot?.getBoundingClientRect();
+          // The home's search and floating +, loading (HomeSkeleton) or loaded (HomePanel).
+          const home = [
+            "[data-home-search-skeleton], [data-home-search]",
+            "[data-home-fab-skeleton], [data-home-fab]",
+          ].flatMap((selector) => {
+            const node = [...document.querySelectorAll(selector)].find(shown);
+            const box = node?.getBoundingClientRect();
+            return box
+              ? [
+                  [
+                    round(box.x),
+                    round(box.y),
+                    round(box.width),
+                    round(box.height),
+                  ],
+                ]
+              : [];
+          });
           const frame = {
             kind: skeleton && shown(skeleton) ? "loading" : "loaded",
             top,
+            home,
             box: c
               ? [round(c.x), round(c.y), round(c.width), round(c.height)]
               : null,
@@ -12020,9 +12047,10 @@ async function phoneClsScreens(
         .waitFor({ timeout: 10_000 })
         .catch(() => {});
       await page.waitForTimeout(800);
-      const crop = where === "room-thread";
+      const crop = where === "room-thread" || where === "home";
+      const prefix = where === "home" ? "phone-cls-home" : "phone-cls";
       if (crop) {
-        const file = `phone-cls-loading-${scheme}.png`;
+        const file = `${prefix}-loading-${scheme}.png`;
         await page.screenshot({ path: join(out, file) });
         shots.push(file);
       }
@@ -12030,7 +12058,7 @@ async function phoneClsScreens(
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(2000);
       if (crop) {
-        const file = `phone-cls-loaded-${scheme}.png`;
+        const file = `${prefix}-loaded-${scheme}.png`;
         await page.screenshot({ path: join(out, file) });
         shots.push(file);
       }
@@ -12044,13 +12072,15 @@ async function phoneClsScreens(
       // A frame between the loading state and the view with neither is not a shift (nothing drawn moved).
       const loadedFrames = probe.frames.filter(
         (frame) =>
-          frame.kind === "loaded" && (frame.top.length > 0 || frame.box),
+          frame.kind === "loaded" &&
+          (frame.top.length > 0 || frame.box || frame.home.length > 0),
       );
       const loaded = loadedFrames.at(-1) ?? null;
       const flat = (frame: Frame | null) =>
         frame
           ? [
               ...frame.top.flat(),
+              ...frame.home.flat(),
               ...(frame.box ?? [-1, -1, -1, -1]),
               ...(frame.bar ?? [-1, -1]),
             ]
