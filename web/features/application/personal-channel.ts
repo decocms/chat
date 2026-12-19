@@ -47,6 +47,8 @@ export function createApplicationPersonalChannel(options: {
   live?: ConnectionOptions["onLive"];
   /** The app came back to the screen (after the usual refresh). */
   onScreen?: () => void;
+  /** The socket was refused or closed for an ended session: check the session (signedOut.ts). */
+  onRefused?: () => void;
   url: ConnectionOptions["url"];
   visible: ConnectionOptions["visible"];
   listenVisibility: ConnectionOptions["listenVisibility"];
@@ -181,6 +183,9 @@ export function createApplicationPersonalChannel(options: {
       },
       onDisconnected: () => {
         if (owns()) options.personal.setPushed(false);
+      },
+      onRefused: () => {
+        if (owns()) options.onRefused?.();
       },
       onVisible: () => {
         refresh(false);

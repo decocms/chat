@@ -38,6 +38,7 @@ import {
   EMAIL_RE,
   identify,
   orgsForRequest,
+  sessionUntil,
   startSession,
   safeEqual,
 } from "./auth";
@@ -98,7 +99,7 @@ import { LiveBody, RecordedBody } from "../shared/schemas";
 import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
-import { markListening, poke, pokeRoom } from "./person";
+import { markListening, poke, pokeRoom, SESSION_UNTIL } from "./person";
 import {
   ROOM_AGENTS_ALTERS,
   ROOM_AGENTS_NAME_INDEX,
@@ -1501,6 +1502,9 @@ const appSocket = async (c: Context<Ctx>) => {
   // x-person: the DO learns whose it is, so it can tell that person's DM contacts when the app opens or closes.
   const req = new Request(c.req.raw);
   req.headers.set("x-person", c.get("email"));
+  // The session's end: the Person DO closes this socket then (4401), as every HTTP request is refused after it.
+  const until = await sessionUntil(c);
+  if (until !== null) req.headers.set(SESSION_UNTIL, String(until));
   return c.env.PEOPLE.get(c.env.PEOPLE.idFromName(c.get("email"))).fetch(req);
 };
 app.get("/realtime", appSocket);

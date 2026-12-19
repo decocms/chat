@@ -66,6 +66,7 @@ import type {
   ApplicationRoomIntent,
 } from "./types";
 import type { FetchLike } from "../../app/transport";
+import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
@@ -578,6 +579,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onScreen: () => {
       if (dataflow && dataflowOn()) void dataflow.catchUp();
     },
+    // The socket closed for an ended session (4401), or its upgrade was refused (a 401 the browser does not show).
+    onRefused: () => checkSession(),
     visible: browser.visible,
     listenVisibility: browser.listenVisibility,
   });
@@ -892,6 +895,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       pwa.dispose();
     }
   }
+  /** A call got 401 (signedOut.ts): /api/me says if the session ended. Its 401 runs denySession. A route's own 401
+   *  (an MCP server's sign-in) gets a 200 there and changes nothing. */
+  const checkSession = createSessionCheck({
+    confirm: () => {
+      if (active && !sessionDenied) return personal.refresh();
+    },
+  });
   /** Called only for an already-classified global unauthenticated response;
    * membership/report/MCP sign-in errors must not invoke this document boundary. */
   function denySession() {
@@ -918,6 +928,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   }
   return {
     active: () => active && started && !sessionDenied,
+    checkSession,
     state: readonly(state),
     personal,
     rooms,
