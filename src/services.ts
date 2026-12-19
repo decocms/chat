@@ -639,7 +639,8 @@ export function services(
         })),
       command: (roomId, command) =>
         bookStub(env, roomId).httpCommand(roomId, email, command),
-      here: async (roomId, thread, here, peek, reads) => {
+      here: async (roomId, thread, here, peek, reads, visible) => {
+        // An old Book ignores `visible` (one deploy of skew): it reads for a hidden tab, as before.
         const out = await bookStub(env, roomId).roomHere(
           roomId,
           email,
@@ -647,6 +648,7 @@ export function services(
           here,
           peek,
           reads,
+          visible,
         );
         // As a room socket's open (src/index.ts /ws/:id): when you last opened the room, and your /api/me is stale.
         // Only on the open: the heartbeat every 30 s cost a D1 write and a Person call each time.

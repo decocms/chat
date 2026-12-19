@@ -94,13 +94,14 @@ export type DataflowApi = {
   /** room.command: `error: "offline"` with `transport` (or null) = no answer. */
   command(roomId: string, command: RoomCommand): Promise<CommandAnswer | null>;
   /** room.here (best effort). peek: only a look from the Home (not online, reads nothing); with reads, the look reads
-   *  its thread (the Inbox's open thread). */
+   *  its thread (the Inbox's open thread). visible false: the tab is hidden or unfocused, so the room reads nothing. */
   here(
     roomId: string,
     thread: string,
     here: boolean,
     peek?: boolean,
     reads?: boolean,
+    visible?: boolean,
   ): Promise<void>;
   /** call.get: the room's `call` event; null = it failed. "gone": you are not a member (any more). */
   call(roomId: string): Promise<CallEvent | "gone" | null>;
@@ -126,13 +127,14 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
         ? { ok: false, error: "offline", transport: out.error.message }
         : { ok: false, error: out.error.message };
     },
-    async here(roomId, thread, here, peek, reads) {
+    async here(roomId, thread, here, peek, reads, visible) {
       await client.call("room.here", {
         room: roomId,
         thread,
         here,
         ...(peek ? { peek: true } : {}),
         ...(peek && reads ? { reads: true } : {}),
+        ...(visible === false ? { visible: false } : {}),
       });
     },
     async call(roomId) {
@@ -329,6 +331,10 @@ export function createHttpRoomConnection(
     peek?: boolean;
     /** With peek: the look reads its thread, as a tab that shows it (the Inbox's open thread, room.here reads). */
     reads?: boolean;
+    /** The page is seen (tab visible, window focused). Not seen: room.here says visible false, so the room keeps you
+     *  online and reads nothing; when it is seen again room.here goes at once and the room reads then. */
+    seen?: () => boolean;
+    listenSeen?: (callback: () => void) => () => void;
   },
 ) {
   const schedule = options.schedule ?? setTimeout;
@@ -382,7 +388,14 @@ export function createHttpRoomConnection(
   function here(on: boolean) {
     if (roomId)
       void options.api
-        .here(roomId, thread, on, options.peek, options.reads)
+        .here(
+          roomId,
+          thread,
+          on,
+          options.peek,
+          options.reads,
+          options.seen?.() ?? true,
+        )
         .catch(() => {});
   }
   function beat() {
@@ -449,6 +462,17 @@ export function createHttpRoomConnection(
         },
       });
       beat();
+      // Seen again (or not any more): say so at once, so the room reads what is on screen now, not 30 s later.
+      const unseen = options.listenSeen?.(() => {
+        if (!disposed) here(true);
+      });
+      if (unseen) {
+        const listening = stop;
+        stop = () => {
+          listening();
+          unseen();
+        };
+      }
     },
     dispose() {
       if (disposed) return;

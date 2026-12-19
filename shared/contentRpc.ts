@@ -158,7 +158,9 @@ export const ContentMethods = {
    *  peek: only a look (the Home's open Inbox item): the live events come, and you are not online and read nothing.
    *  reads (with peek): the look reads that thread, as a tab that shows it (the Inbox's open thread, src/forYou.ts):
    *  what is there and what arrives is read for you, and no push comes for it; you are still not online and the rest
-   *  of the room stays unread. */
+   *  of the room stays unread.
+   *  visible (default true): false while the tab is hidden or its window has no focus. You stay online and nothing is
+   *  read for you; send room.here again with visible true when the room shows again, and the room is read then. */
   "room.here": {
     params: z.object({
       room,
@@ -166,6 +168,7 @@ export const ContentMethods = {
       here: z._default(z.boolean(), true),
       peek: z.optional(z.boolean()),
       reads: z.optional(z.boolean()),
+      visible: z.optional(z.boolean()),
     }),
     result: z.object({ online: z.array(z.string()) }),
   },

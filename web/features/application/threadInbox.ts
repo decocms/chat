@@ -294,11 +294,11 @@ export function inboxSections<T extends Pick<ThreadInboxRow, "ask">>(
   return { waiting, following: rows.filter((row) => !row.ask) };
 }
 
-/** Where a row opens: its thread, at the message that asks you (the room scrolls to it and lights it). */
-export const inboxTarget = (row: Pick<ThreadInboxRow, "item" | "ask">) => ({
+/** Where a row opens: its thread, by the one open rule (chat-viewport): at what you last read, under the unread
+ *  line, else at the end. Never at the message that asks you (Gimenes, deco.chat df22340d msg 3748). */
+export const inboxTarget = (row: Pick<ThreadInboxRow, "item">) => ({
   roomId: row.item.book_id,
   thread: row.item.thread,
-  ...(row.ask?.messageId !== undefined ? { messageId: row.ask.messageId } : {}),
 });
 
 /** The Inbox's one number: the open threads unread for you (1 each), as the tray counts them. */

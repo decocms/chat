@@ -8390,7 +8390,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The unread point is the room's read point in `/api/me` (`read_id`, human_reads) when the room opens, and per thread the newest message you saw there since. No new server field.
   - The ↓ button shows when you are away from the newest message and new messages came, or you are more than one chat height above it. Its count is the messages that are not yours since you left the bottom, not mentions.
   - The @ button over it counts your unread mentions in the thread after the read point that you have not seen on screen. A tap goes to the next one and lights it.
-  - The server still reads a room up to its newest message for a tab that is open but hidden (the room.here heartbeat). Only the line is drawn on return: what came while the tab was hidden goes under "N mensagens não lidas". Stopping the heartbeat on a hidden tab changes presence and notifications, so it is left for a human.
+  - The server still reads a room up to its newest message for a tab that is open but hidden (the room.here heartbeat). Only the line is drawn on return: what came while the tab was hidden goes under "N mensagens não lidas". Stopping the heartbeat on a hidden tab changes presence and notifications, so it is left for a human. (Superseded by `one-open-rule`, 2026-12-19: a hidden tab reads nothing.)
   - From #1403 (by `hugo-ccabral`) only the in-tab notification's click is kept: it opens the room's thread. Its `msg` field and the Inbox's open-at-message are not needed by this rule.
 - Other options: a per-thread read point in the snapshot (from `thread_reads`); open a notification at its message (#1403).
 - Risk: low. A room with no read point opens at the newest message, as before.
@@ -8404,4 +8404,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A submenu under the row (the first version; Gimenes asked for the sheet). The four states inline in ⋮ (a long menu). A copy of the items in RoomHeader (two write paths).
 - Risk: low
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-19 · one-open-rule · Every open uses the one rule, and a hidden tab reads nothing
+
+- Agent: claude-opus-5-5
+- Context: Gimenes answered the two open points of `wa-new-messages` (deco.chat room b1e9be13fb69, thread df22340d, msg 3748): "Nada deveria usar componentes diferentes nem lógica diferente. Kiss".
+- Decision:
+  - A row that opens a room or a thread opens it by the engine's rule (`chat-viewport/controller.ts`: at what you last read, under the unread line, else at the end). `inboxTarget` (Inbox and Home rows, HomeDesk's next row), `waitTarget` (Home wait cards), the smart Brief's "needs" rows and the e-mail digest's links no longer carry the message. Quotes, search hits and `#m` links still go to their message: they are navigation to one message, not an open.
+  - `room.here` gets `visible?` (default true). The web sends `visible: false` while the tab is hidden or its window has no focus (`application/seen.ts`), and sends `room.here` at once when that changes. The `Book` keeps the person online, but a hidden HTTP viewer is not a reader (`readers()`, `threadViewers`): no `human_reads`, no thread read, and the `u` wait comes. The return is an open: the room is read then. The engine's `visibility()` follows the same "seen" state, so what came while unseen is under the line.
+  - A positional argument on the existing `Book.roomHere`, not a new DO method: an old Book ignores it and reads as before, so no `rolloutRpc` is needed.
+- Other options: stop the heartbeat on a hidden tab (presence goes too); count only `visibilityState` (an unfocused window beside another app would still read).
+- Risk: medium. A visible window without focus (a second monitor) no longer reads until it gets focus.
+- Undo: revert the pull request.
 - Status: open

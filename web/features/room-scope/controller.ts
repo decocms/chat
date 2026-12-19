@@ -659,13 +659,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           icon: (book) =>
             roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
             null,
-          open: ({ book, thread, msg }) => {
+          open: ({ book, thread }) => {
             const t = thread !== "main" ? thread : undefined;
             openAppLink({
               room: book,
               ...(t ? { thread: t } : {}),
-              ...(msg ? { message: msg } : {}),
-              path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}${msg ? `#m${msg}` : ""}`,
+              path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}`,
             });
           },
           done: async (rows) => {

@@ -271,6 +271,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 ...linkOptions,
                 hub: dataflow,
                 api: dataflowApi,
+                seen: browser.seen,
+                listenSeen: browser.listenSeen,
                 ...(rootLook ? { peek: true, reads: true } : {}),
               })
             : legacyRoom(linkOptions),
