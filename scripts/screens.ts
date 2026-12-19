@@ -3967,10 +3967,40 @@ try {
         "page",
         "threads panel: Threads is not the open item",
       );
+      assert.equal(
+        await panel.locator("[data-inbox-pins]").count(),
+        0,
+        "threads panel: Fixados shows on a phone",
+      );
       await page.screenshot({
         path: join(out, `phone-threads-panel-${scheme}-390.png`),
       });
       shots.push(`phone-threads-panel-${scheme}-390.png`);
+      // Pra você's foot loads the next page with no click (msg 3381): the oldest thread comes in as it scrolls.
+      for (let step = 0; step < 10; step++) {
+        if (await panel.locator(`[data-inbox-row="${ids[13]}"]`).count()) break;
+        await panel.locator("[data-inbox-scroll]").evaluate((node) => {
+          node.scrollTop = node.scrollHeight;
+        });
+        await page.waitForTimeout(400);
+      }
+      await panel.locator(`[data-inbox-row="${ids[13]}"]`).waitFor();
+      assert.equal(
+        await panel.locator("button", { hasText: "Mostrar mais" }).count(),
+        0,
+        "threads panel: Mostrar mais is a button",
+      );
+      await panel.locator("[data-inbox-scroll]").evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+      });
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-foryou-end-${scheme}-390.png`),
+      });
+      shots.push(`phone-threads-panel-foryou-end-${scheme}-390.png`);
+      await panel.locator("[data-inbox-scroll]").evaluate((node) => {
+        node.scrollTop = 0;
+      });
       // The whole list: Todas, scrolled to its foot.
       await panel.locator('[data-inbox-chip="all"]').tap();
       await panel.locator(`[data-inbox-row="${ids[13]}"]`).waitFor();
@@ -4164,7 +4194,7 @@ try {
     // anything is typed (msg 3238), if the open item is not filled or has no bar, another item is filled or has a bar,
     // Apps or Doc opens a menu and not its pane, ⋮ misses Equipe (room only), Arquivos or Lembretes or one does not open
     // its pane, Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
-    // the title opens anything (no threads drawer, msg 3135; light and dark, `phone-title-tap-*`), a ⋮ item is under
+    // the title opens anything (no threads panel, msg 3135; light and dark, `phone-title-tap-*`), a ⋮ item is under
     // 44 px tall (msg 3266, `phone-more-*`), or the composer is not right on the bar.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
@@ -4315,7 +4345,7 @@ try {
           `${where}: Link is an open item`,
         );
         // The title is only where you are (Gimenes, df22340d msg 3135): a tap on it opens nothing (no threads
-        // drawer, no sheet, no new address).
+        // panel, no sheet, no new address).
         const title = page.locator("[data-room-bar] [data-phone-title]");
         assert.equal(
           await title.evaluate(
@@ -4345,7 +4375,7 @@ try {
         assert.equal(
           await page.locator("[data-room-sidebar], [data-room-scrim]").count(),
           0,
-          `${where}: the title's tap opens the threads drawer`,
+          `${where}: the title's tap opens the threads panel`,
         );
         await page.screenshot({
           path: join(out, `phone-title-tap-${where}-${scheme}-390.png`),
@@ -4385,7 +4415,7 @@ try {
         });
         shots.push(`phone-more-${where}-${scheme}-390.png`);
         // Threads is the foot bar's, not ⋮'s (Gimenes, df22340d msg 3325). In a room it opens the room's threads in the
-        // drawer with this thread marked and is the open item; Back closes it. In the smart Inbox (no room drawer: its
+        // panel (msg 3364) with this thread marked and is the open item; Back closes it. In the smart Inbox (no room panel: its
         // thread list is the Inbox) it goes back to the Inbox's list.
         assert.equal(
           await page.locator('[data-phone-more-item="threads"]').count(),
@@ -4396,34 +4426,34 @@ try {
         await page.waitForTimeout(300);
         await bar.locator('[data-phone-thread-item="threads"]').click();
         if (where === "room") {
-          const drawer = page.locator("[data-room-sidebar]");
-          await drawer.waitFor();
+          const panel = page.locator("[data-room-threads-panel]");
+          await panel.waitFor();
           await page.waitForTimeout(500);
           assert.equal(
-            await drawer
+            await panel
               .locator('[aria-current="page"]')
               .filter({ hasText: "Barra de abas no celular" })
               .count(),
             1,
-            `${where}: the drawer does not mark the thread`,
+            `${where}: the panel does not mark the thread`,
           );
           assert.equal(
             await bar
               .locator('[data-phone-thread-item="threads"]')
               .getAttribute("aria-current"),
             "page",
-            `${where}: Threads is not the open item with the drawer open`,
+            `${where}: Threads is not the open item with the panel open`,
           );
           await page.screenshot({
-            path: join(out, `phone-threads-drawer-${scheme}-390.png`),
+            path: join(out, `phone-thread-bar-threads-${scheme}-390.png`),
           });
-          shots.push(`phone-threads-drawer-${scheme}-390.png`);
+          shots.push(`phone-thread-bar-threads-${scheme}-390.png`);
           await page.goBack();
           await page.waitForTimeout(700);
           assert.equal(
-            await page.locator("[data-room-sidebar]").count(),
+            await page.locator("[data-room-threads-panel]").count(),
             0,
-            `${where}: Back does not close the threads drawer`,
+            `${where}: Back does not close the threads panel`,
           );
         } else {
           await page.locator("[data-phone-tabs]").waitFor();
@@ -4635,7 +4665,7 @@ try {
         if (where === "room") {
           // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
           // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Threads · Chat ·
-          // Link · Chamada with Chat open, Link the room's. Threads opens the drawer with the room's threads, and a
+          // Link · Chamada with Chat open, Link the room's. Threads opens the panel with the room's threads, and a
           // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
           const mainBar = page.locator("[data-phone-thread-bar]");
@@ -4705,20 +4735,20 @@ try {
           shots.push(`phone-main-bar-${scheme}-390.png`);
           const first = mainBar.locator('[data-phone-thread-item="threads"]');
           await first.click();
-          const drawer = page.locator("[data-room-sidebar]");
-          await drawer.getByText(threadName).first().waitFor();
+          const panel = page.locator("[data-room-threads-panel]");
+          await panel.getByText(threadName).first().waitFor();
           await page.waitForTimeout(700);
           await page.screenshot({
-            path: join(out, `phone-main-threads-drawer-${scheme}-390.png`),
+            path: join(out, `phone-main-threads-panel-${scheme}-390.png`),
           });
-          shots.push(`phone-main-threads-drawer-${scheme}-390.png`);
-          await drawer.getByText(threadName).first().tap();
+          shots.push(`phone-main-threads-panel-${scheme}-390.png`);
+          await panel.getByText(threadName).first().tap();
           await page.waitForURL((url) => url.searchParams.get("t") === id);
           await page.waitForTimeout(700);
           assert.equal(
-            await drawer.count(),
+            await panel.count(),
             0,
-            "main: the drawer stays open on a thread",
+            "main: the panel stays open on a thread",
           );
         }
         await context.close();

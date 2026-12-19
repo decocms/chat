@@ -24,6 +24,8 @@
   import type { RoomSearchResult } from "../../../shared/schemas";
   import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
+  import { MediaQuery } from "svelte/reactivity";
+  import Spinner from "../../lib/studio/Spinner.svelte";
   import {
     DIGIT_ROWS,
     INBOX_ROW_HEIGHT,
@@ -112,10 +114,32 @@
   });
   // Sort once. The server page and the bounded preview share the room's display order.
   const all = $derived(inboxView(allRows, "all"));
+  // Pra você's next page (Gimenes, df22340d msg 3381: no click, the list's foot asks for it): first more of the
+  // room's threads from its local copy (the bounded preview grows by a page), then the server's next page.
+  let localPages = $state(0);
+  let pagedRoom = "";
+  $effect(() => {
+    const id = room.id;
+    untrack(() => {
+      if (pagedRoom !== id) localPages = 0;
+      pagedRoom = id;
+    });
+  });
   const preview = $derived(
     scopedForYou
-      ? scopedForYouPreview(all.rows, scopedForYou)
+      ? scopedForYouPreview(all.rows, {
+          ...scopedForYou,
+          previewLimit: scopedForYou.previewLimit * (1 + localPages),
+        })
       : new Set<string>(),
+  );
+  // The local copy has more threads for you than the preview draws.
+  const localMore = $derived(
+    !!scopedForYou &&
+      !scopedForYou.complete &&
+      all.rows.filter(
+        (row) => row.forYou && !row.need && !row.done && !row.dismissed,
+      ).length > preview.size,
   );
   const whole = $derived.by(() => {
     const scope = scopedForYou;
@@ -203,6 +227,8 @@
     ),
   });
 
+  // A phone has no Fixados (Gimenes, df22340d msg 3381): the threads panel is only the threads.
+  const phone = new MediaQuery(MOBILE_QUERY, false);
   // The pinned items at the top, on or off per room (this browser).
   const pinsKey = $derived(`vb:inboxPins:${room.id}`);
   let pinsOpen = $state(false);
@@ -300,6 +326,38 @@
     openSearch();
   }
   const loading = $derived(inboxLoading(room));
+  function nextPage() {
+    if (scopedForYou?.paging) return;
+    if (localMore) localPages++;
+    else scopedForYou?.more?.();
+  }
+  /** Calls `ask` when the node comes into view (or near it). A new `key` (a page landed, the paging ended) looks
+   *  again, so a short list fills the screen; with no next page the node is gone, so it never asks in a loop. */
+  function nearEnd(
+    node: HTMLElement,
+    params: { ask: () => void; key: string },
+  ) {
+    let current = params;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) current.ask();
+      },
+      { rootMargin: "0px 0px 240px 0px" },
+    );
+    observer.observe(node);
+    return {
+      update(next: { ask: () => void; key: string }) {
+        const again = next.key !== current.key;
+        current = next;
+        if (!again) return;
+        observer.unobserve(node);
+        observer.observe(node);
+      },
+      destroy() {
+        observer.disconnect();
+      },
+    };
+  }
   const REASON = {
     need: "precisa de você",
     mentioned: "você foi mencionado",
@@ -614,7 +672,7 @@
         ><Icon icon="mail-01" size={15} /><span class="@max-[20rem]:sr-only"
           >{vb.t("Não lidas")}</span
         ></SidebarBarButton
-      >{#if pinned}<SidebarBarButton
+      >{#if pinned && !phone.current}<SidebarBarButton
           data-inbox-pins
           pressed={pinsOpen}
           label={vb.t("Mostrar fixados")}
@@ -647,7 +705,7 @@
   <!-- Its own scroller (#869): "Fixados" sticks at its top, 0px. The sidebar's --sidebar-sticky-top (2.75rem, for a
        sidebar that scrolls under the room's name) would hold it 44px down here, and the rows scrolled up showed in
        that gap above it (Gimenes #8683). -->
-  {#if pinned}{@const shown =
+  {#if pinned && !phone.current}{@const shown =
       pinsOpen &&
       !searching}<!-- Always mounted: the pin button slides it open and shut
       (height 0fr ↔ 1fr, a fade and 4px of travel, 200ms; Gimenes #8702), pushing the list smoothly. -->
@@ -676,17 +734,6 @@
   <div
     data-inbox-scroll
     bind:this={scroller}
-    onscroll={(event) => {
-      if (
-        active !== "you" ||
-        searching ||
-        !scopedForYou?.more ||
-        scopedForYou.paging
-      )
-        return;
-      const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-      if (scrollHeight - scrollTop - clientHeight < 120) scopedForYou.more();
-    }}
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 [overflow-anchor:none]"
   >
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
@@ -884,14 +931,19 @@
         class="my-2 self-center"
         onclick={scopedForYou.retry}>{vb.t("Tentar de novo")}</Button
       >
-    {:else if !searching && active === "you" && scopedForYou?.more}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="my-2 self-center"
-        disabled={scopedForYou.paging}
-        onclick={scopedForYou.more}>{vb.t("Mostrar mais")}</Button
+    {:else if !searching && active === "you" && !loading && !scopeLoading && (localMore || scopedForYou?.more)}
+      <!-- The list's foot: in view, it loads the next page (no click, msg 3381). -->
+      <div
+        data-inbox-more
+        role="status"
+        use:nearEnd={{
+          ask: nextPage,
+          key: `${room.id}/${scopedForYou?.paging}/${view.rows.length}`,
+        }}
+        class="my-2 flex h-8 items-center justify-center gap-2 text-xs text-muted-foreground"
       >
+        {#if scopedForYou?.paging}<Spinner />{/if}{vb.t("Mostrar mais")}
+      </div>
     {/if}
   </div>
 </div>
