@@ -9436,6 +9436,14 @@ async function docMessageScreens(
   const layout = (page: Page) => page.locator("[data-room-layout]");
   const button = (page: Page) =>
     page.locator('[data-room-pane-button="doc"]:visible');
+  // The phone's foot bar marks the open doc with aria-current (PhoneBarItem), the desktop's button with aria-pressed.
+  const pressed = async (page: Page) => {
+    const item = button(page);
+    return (
+      (await item.getAttribute("aria-pressed")) === "true" ||
+      (await item.getAttribute("aria-current")) === "page"
+    );
+  };
   const box = (page: Page) =>
     page.locator("[data-room-composer] [data-composer]:visible");
   const field = (page: Page) => box(page).getByRole("textbox").first();
@@ -9468,10 +9476,7 @@ async function docMessageScreens(
   await button(phone).tap();
   await opened();
   await shot(phone, "doc-message-open-390.png");
-  check(
-    (await button(phone).getAttribute("aria-pressed")) === "true",
-    "the open doc's button is pressed",
-  );
+  check(await pressed(phone), "the open doc's button is pressed");
   check(
     (await phone.locator("[data-document-tasks] form").count()) === 0,
     "the doc has no field to add a task",
@@ -9491,8 +9496,7 @@ async function docMessageScreens(
   await button(phone).tap();
   await closed();
   check(
-    (await button(phone).getAttribute("aria-pressed")) === "false" &&
-      phone.url() === url,
+    !(await pressed(phone)) && phone.url() === url,
     "the same button closes the doc, in the same thread",
   );
   check(
@@ -9569,7 +9573,8 @@ async function docMessageScreens(
   await preview(desk).waitFor();
   check((await box(desk).count()) === 1, "one message box beside the doc");
   await shot(desk, "doc-message-split-1440.png");
-  await button(desk).click();
+  // The column closes with its ✕ and opens from the card (#1442).
+  await desk.locator("[data-side-panel-close]").click();
   await pane.waitFor({ state: "hidden" });
   await shot(desk, "doc-message-closed-1440.png");
   await button(desk).click();
