@@ -1,4 +1,5 @@
-import { parsePersonEvent, SESSION_ENDED } from "../../../shared/person";
+import { parsePersonEvent } from "../../../shared/person";
+import { SESSION_ENDED } from "../../../shared/sessionEnd";
 import { authClock, type AuthClock } from "../auth/owner";
 import { noteRealtime } from "./realtimeState";
 export type PresenceUpdate = {

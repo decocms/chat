@@ -112,15 +112,3 @@ export function parsePersonEvent(data: unknown): PersonEvent | null {
   const parsed = PersonEventSchema.safeParse(call.message);
   return parsed.success ? parsed.data : null;
 }
-
-/** The close code of an app socket whose browser session ended (src/person.ts closes it, the app checks /api/me). */
-export const SESSION_ENDED = 4401;
-/** The app socket's tag for when its browser session ends (ms): `until:<ms>` (src/person.ts). */
-export const UNTIL_TAG = "until:";
-/** The session end that a socket's tags carry, or null (no tag: a native app's grant, or a socket from an older deploy). */
-export const socketUntil = (tags: readonly string[]) => {
-  const until = Number(
-    tags.find((t) => t.startsWith(UNTIL_TAG))?.slice(UNTIL_TAG.length),
-  );
-  return Number.isFinite(until) && until > 0 ? until : null;
-};

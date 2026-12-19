@@ -8,7 +8,7 @@ import {
   watchSignedOut,
 } from "../web/features/application/signedOut";
 import { createPersonalConnection } from "../web/features/home/connection";
-import { SESSION_ENDED, socketUntil, UNTIL_TAG } from "../shared/person";
+import { SESSION_ENDED, socketUntil, UNTIL_TAG } from "../shared/sessionEnd";
 
 const origin = "https://chat.example.test";
 
