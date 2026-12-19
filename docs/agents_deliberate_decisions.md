@@ -8299,3 +8299,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-19 · feat/phone-threads-segmented · The phone's Pra você | Todas uses the Tabs pill
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3427) picked variant B (a full-width segmented control, 44 px, on its own line) and no "Não lidas" on a phone.
+- Decision: On a phone, InboxList draws Pra você | Todas with the design system's `Tabs` (pill variant: its sliding thumb), `h-touch` and full width, in place of the `FilterChip` row. `FilterChip` is shared with the Inbox's sidebar on a computer, so it does not change. The "Não lidas" filter is off on a phone even when this browser saved it on.
+- Other options: A new segmented component (Tabs already is one). Make `FilterChip` taller under `md` (it would also change the sidebar chips of any other phone view).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

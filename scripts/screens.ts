@@ -3973,10 +3973,45 @@ try {
         0,
         "threads panel: Fixados shows on a phone",
       );
+      // Pra você | Todas is a full-width segmented control a finger tall, with no "Não lidas" (msg 3427): the unread
+      // thread is first in both.
+      const segments = panel.locator(
+        "[data-inbox-segments] [data-slot=tabs-list]",
+      );
+      const box = (await segments.boundingBox())!;
+      const panelBox = (await panel.boundingBox())!;
+      assert.ok(
+        box.height >= 44,
+        `threads panel: the switch is ${box.height}px tall`,
+      );
+      assert.ok(
+        box.width >= panelBox.width - 48,
+        `threads panel: the switch is ${box.width}px wide`,
+      );
+      assert.equal(
+        await panel.locator("[data-inbox-unread-only]").count(),
+        0,
+        "threads panel: Não lidas shows on a phone",
+      );
+      const firstRow = () =>
+        panel
+          .locator("[data-inbox-row]")
+          .first()
+          .getAttribute("data-inbox-row");
+      assert.equal(
+        await firstRow(),
+        ids[1],
+        "threads panel: Pra você: unread is not first",
+      );
       await page.screenshot({
         path: join(out, `phone-threads-panel-${scheme}-390.png`),
       });
       shots.push(`phone-threads-panel-${scheme}-390.png`);
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-top-${scheme}-390.png`),
+        clip: { x: 0, y: 0, width: 390, height: 420 },
+      });
+      shots.push(`phone-threads-panel-top-${scheme}-390.png`);
       // Pra você's foot loads the next page with no click (msg 3381): the oldest thread comes in as it scrolls.
       for (let step = 0; step < 10; step++) {
         if (await panel.locator(`[data-inbox-row="${ids[13]}"]`).count()) break;
@@ -4005,6 +4040,20 @@ try {
       // The whole list: Todas, scrolled to its foot.
       await panel.locator('[data-inbox-chip="all"]').tap();
       await panel.locator(`[data-inbox-row="${ids[13]}"]`).waitFor();
+      assert.equal(
+        await firstRow(),
+        ids[1],
+        "threads panel: Todas: unread is not first",
+      );
+      await panel.locator("[data-inbox-scroll]").evaluate((node) => {
+        node.scrollTop = 0;
+      });
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-todas-${scheme}-390.png`),
+        clip: { x: 0, y: 0, width: 390, height: 420 },
+      });
+      shots.push(`phone-threads-panel-todas-${scheme}-390.png`);
       await panel.locator("[data-inbox-scroll]").evaluate((node) => {
         node.scrollTop = node.scrollHeight;
       });
