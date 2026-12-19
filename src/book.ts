@@ -13,8 +13,10 @@ const HTTP_HERE_MS = 75_000;
 const PARTICIPATION_SQL = `deleted IS NULL AND for_who IS NULL AND quiet_line IS NULL`;
 const INBOX_PREVIEW_SQL = `${PARTICIPATION_SQL} AND private_to IS NULL
   AND (tag IS NULL OR tag NOT IN ('issue', 'call', 'presence'))`;
-/** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home. */
-type HttpHere = { thread: string; until: number; peek?: true; reads?: true };
+/** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home.
+ *  hidden: the tab is hidden or its window has no focus (room.here visible: false). The person is still online, and
+ *  nothing is read for them until the tab shows the room again (Gimenes, deco.chat df22340d msg 3748). */
+type HttpHere = { thread: string; until: number; peek?: true; reads?: true; hidden?: true };
 /** The push of a change to "unread for you" (Book.pingUnread): its title (in each recipient's language), body and
  *  message. */
 type UnreadPush = {
@@ -4233,6 +4235,16 @@ export class Book extends DurableObject<Env> {
       ]),
     ].filter((email) => !isRecorder(email));
   }
+  /** Who reads what arrives in the room now: online, except an HTTP tab that is hidden (room.here visible: false)
+   *  with no room socket of the same person (iOS, Android). */
+  private readers() {
+    const viewers = this.httpHere();
+    return this.online().filter(
+      (email) =>
+        !viewers[email]?.hidden ||
+        this.sockets().some((ws) => !this.isPeekSocket(ws) && this.ctx.getTags(ws)[0] === email),
+    );
+  }
   // ---- calls (src/calls.ts): who is in the room's call, and the tracks each one publishes ----
   callPeers(): CallPeer[] {
     const parsed = z
@@ -8372,7 +8384,9 @@ export class Book extends DurableObject<Env> {
    *  for a socket. The answer is who is online, and whether this opened the room (the heartbeat repeats it).
    *  peek: a look from the Home (the Inbox's open item, as /ws/:id?peek=1 was): it gets the live events, and is not
    *  online. With `reads` it reads its thread, and a DM's main thread moves the DM's read point (lookRead). It never
-   *  replaces the room open in a tab of the same person; a room open replaces a look, and counts as an open. */
+   *  replaces the room open in a tab of the same person; a room open replaces a look, and counts as an open.
+   *  visible = false: the tab is hidden or has no focus. The person stays online, and nothing is read: the room is
+   *  read when the tab shows it again (an open). An old app sends no `visible`: true, as before. */
   roomHere(
     bookId: string,
     email: string,
@@ -8380,14 +8394,16 @@ export class Book extends DurableObject<Env> {
     here: boolean,
     peek = false,
     reads = false,
+    visible = true,
   ) {
     this.bind(bookId);
     const before = this.online().join(",");
     const all = this.httpHere();
+    const hidden = visible ? {} : { hidden: true as const };
     if (peek) {
       const open = here && this.knownThread(thread);
       // Reading from the Inbox still advances this thread when another tab owns the room's presence.
-      if (open && reads) this.readThread(email, thread);
+      if (open && reads && visible) this.readThread(email, thread);
       const was = all[email];
       if (was && !was.peek) return { online: this.online(), opened: false };
       if (open) {
@@ -8396,8 +8412,9 @@ export class Book extends DurableObject<Env> {
           until: Date.now() + HTTP_HERE_MS,
           peek: true,
           ...(reads ? { reads: true as const } : {}),
+          ...hidden,
         };
-        if (reads && thread === "main" && this.isDm) this.lookRead(email);
+        if (reads && visible && thread === "main" && this.isDm) this.lookRead(email);
       } else delete all[email];
       this.set("http_here", JSON.stringify(all));
       this.hereCache = all;
@@ -8405,15 +8422,16 @@ export class Book extends DurableObject<Env> {
     }
     // A look of the same person (peek, the Inbox's open item) does not make this a heartbeat: the room was not open, so
     // this open reads it (markRead below). Counting the look as open kept the DM's read point (human_reads) behind.
+    // A hidden tab that shows the room again is an open too; a hidden tab reads nothing.
     const was = all[email];
     const opened: boolean =
-      here && this.knownThread(thread) && (!was || !!was.peek);
+      visible && here && this.knownThread(thread) && (!was || !!was.peek || !!was.hidden);
     if (here && this.knownThread(thread))
-      all[email] = { thread, until: Date.now() + HTTP_HERE_MS };
+      all[email] = { thread, until: Date.now() + HTTP_HERE_MS, ...hidden };
     else delete all[email];
     this.set("http_here", JSON.stringify(all));
     this.hereCache = all;
-    if (here && this.knownThread(thread)) this.readThread(email, thread);
+    if (visible && here && this.knownThread(thread)) this.readThread(email, thread);
     // As a socket's open (fetch, below): the room is read up to its newest message, so the dot stays gone after a
     // refresh (human_reads, /api/me read_id). Since #799 the app opens no /ws/:id, and this is its only open.
     if (opened) {
@@ -8466,8 +8484,9 @@ export class Book extends DurableObject<Env> {
   > {
     this.bind(bookId);
     if (command.t === "thread.open") {
+      // The tab's hidden state stays until its next room.here says otherwise.
       if (this.knownThread(command.thread))
-        this.roomHere(bookId, email, command.thread, true);
+        this.roomHere(bookId, email, command.thread, true, false, false, !this.httpHere()[email]?.hidden);
       return { ok: true, events: [] };
     }
     const frames: string[] = [];
@@ -9053,7 +9072,7 @@ export class Book extends DurableObject<Env> {
    *  from the Home Inbox (a peek socket, not online) moves their read point but keeps the asks of the room's other
    *  threads: answering one item there must not clear the others (PO #5569). Their answered ask goes by answeredHere. */
   async readOnPost(author: string, byPerson: boolean, upto: number) {
-    const here = this.online();
+    const here = this.readers();
     await this.markRead(here, upto);
     if (byPerson && !here.includes(author))
       await this.markRead([author], upto, false);
@@ -9373,7 +9392,7 @@ export class Book extends DurableObject<Env> {
         )
         .map((ws) => this.ctx.getTags(ws)[0]!),
       ...Object.entries(this.httpHere())
-        .filter(([, v]) => v.thread === thread && (!v.peek || v.reads))
+        .filter(([, v]) => v.thread === thread && (!v.peek || v.reads) && !v.hidden)
         .map(([e]) => e),
     ];
   }

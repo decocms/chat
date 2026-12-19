@@ -80,7 +80,8 @@ export async function sendDigests(env: Env, now = Date.now(), only?: string) {
 async function digestMail(env: Env, to: string, lang: "pt" | "en", morning: boolean, waits: Wait[], items: Item[]) {
   const t = T[lang];
   const origin = publicOrigin(env);
-  const link = (book: string, thread: string, msg?: number) => `${origin}/b/${book}${thread && thread !== "main" ? `?t=${thread}` : ""}${msg ? `#m${msg}` : ""}`;
+  // "Abrir" opens the thread as every open does (at what you last read, else the end), not at the message (msg 3748).
+  const link = (book: string, thread: string) => `${origin}/b/${book}${thread && thread !== "main" ? `?t=${thread}` : ""}`;
   const row = (where: string, text: string, url: string) =>
     `<li style="margin:0 0 10px"><span style="color:#676664;font-size:13px">${escapeHtml(where)}</span><br>${escapeHtml(text.slice(0, 240))} <a href="${url}" style="color:#216bf2">${t.open}</a></li>`;
   // A wait in the main thread is stored with the topic "sala principal" (src/book.ts): named in the reader's language.
@@ -88,8 +89,8 @@ async function digestMail(env: Env, to: string, lang: "pt" | "en", morning: bool
   // An open thread of yours (e<epic>) reads as its state ("Pronta pra fechar · 3/3 tarefas"), not its stored line.
   // A broadcast (c<task>) reads as what to do and who sent it, not its stored mode|due.
   const said = (w: Wait) => { const tw = threadWait(w); const bw = broadcastWait(w); return tw ? threadWaitLine(tw, lang === "en") : bw ? broadcastWaitLine(bw, w.author_name || w.author, lang === "en") : w.text; }; // raw-text: waits.text, flattened when written (src/book.ts saveWaits, routedReply, ownAgentWait)
-  const wl = waits.slice(0, 15).map((w) => row(`${w.room}${topic(w) ? ` › ${topic(w)}` : ""}`, said(w), link(w.book_id, w.thread, /^m\d/.test(w.ref) ? Number(w.ref.slice(1)) : undefined)));
-  const il = items.map((i) => row(`${i.room} · ${i.author}`, i.text, link(i.book_id, i.thread, i.msg_id))); // raw-text: digest_items.text, flattened when written (src/book.ts queueDigest)
+  const wl = waits.slice(0, 15).map((w) => row(`${w.room}${topic(w) ? ` › ${topic(w)}` : ""}`, said(w), link(w.book_id, w.thread)));
+  const il = items.map((i) => row(`${i.room} · ${i.author}`, i.text, link(i.book_id, i.thread))); // raw-text: digest_items.text, flattened when written (src/book.ts queueDigest)
   const unsub = await unsubscribeUrl(env.SESSION_SECRET, origin, to);
   const html = emailHtml(
     t.title(morning),

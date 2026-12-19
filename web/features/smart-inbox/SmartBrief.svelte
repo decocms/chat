@@ -300,12 +300,9 @@
       () => port.snooze(row, tomorrowAt9()),
     );
   }
+  // As every open: at what you last read, else the end (chat-viewport), never at the message (msg 3748).
   function open(row: BriefRow) {
-    port.open({
-      book: row.book,
-      thread: row.thread,
-      ...(row.group === "needs" && row.msg ? { msg: row.msg } : {}),
-    });
+    port.open({ book: row.book, thread: row.thread });
   }
   const remindText = (row: BriefRow) =>
     row.group === "stuck" && row.who

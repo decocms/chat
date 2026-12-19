@@ -1874,6 +1874,112 @@ try {
           () => gap(),
           (value) => value < 2,
         );
+        // A hidden tab reads nothing (Gimenes, df22340d msg 3748): 3 lines come while it is hidden, the room's read
+        // point (/api/me read_id) stays, Ana is still online for Bruno; when the tab shows again they are under the
+        // line, and read.
+        // The read point as the room writes it (human_reads, /api/me read_id): /api/me itself is a cache.
+        const ana = (
+          (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+        ).email;
+        // Local D1 can refuse a read while the dev server writes (a session commit token): try again.
+        const d1 = async (sql: string) => {
+          for (let attempt = 0; ; attempt++) {
+            const out =
+              await $`bunx wrangler d1 execute chat --local --json --command ${sql}`
+                .quiet()
+                .nothrow();
+            if (out.exitCode === 0) {
+              const [result] = JSON.parse(out.stdout.toString()) as {
+                results: Record<string, number>[];
+              }[];
+              return result?.results[0] ?? {};
+            }
+            if (attempt >= 4) throw new Error(`d1: ${out.stdout.toString()}`);
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+        };
+        const readId = async () =>
+          (
+            await d1(
+              `SELECT last_id FROM human_reads WHERE book_id = '${waRoom}' AND email = '${ana}'`,
+            )
+          ).last_id ?? 0;
+        // The conversation unread for Ana (her Inbox's u row, written for the @mention unless she looks at it).
+        const unread = async () =>
+          (
+            await d1(
+              `SELECT count(*) AS n FROM waits WHERE book_id = '${waRoom}' AND email = '${ana}' AND ref LIKE 'u%'`,
+            )
+          ).n ?? 0;
+        const online = async () => {
+          const response = await fetch(`${base}/api/rpc`, {
+            method: "POST",
+            headers: json(bruno),
+            body: JSON.stringify([
+              {
+                jsonrpc: "2.0",
+                id: 1,
+                method: "room.here",
+                params: { room: waRoom, peek: true },
+              },
+            ]),
+          });
+          const [answer] = (await response.json()) as {
+            result?: { online: string[] };
+          }[];
+          return answer?.result?.online ?? [];
+        };
+        const hide = (hidden: boolean) =>
+          page.evaluate((hidden) => {
+            if (hidden) {
+              Object.defineProperty(document, "visibilityState", {
+                configurable: true,
+                get: () => "hidden",
+              });
+              Object.defineProperty(document, "hidden", {
+                configurable: true,
+                get: () => true,
+              });
+            } else {
+              delete (document as { visibilityState?: unknown })
+                .visibilityState;
+              delete (document as { hidden?: unknown }).hidden;
+            }
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+        const readBefore = await readId();
+        await hide(true);
+        await page.waitForTimeout(500);
+        let lastId = 0;
+        for (let i = 1; i <= 3; i++) {
+          const { id } = await say(
+            i === 2 ? `@ana escondida ${i} ${tag}.` : `Escondida ${i} ${tag}.`,
+            bruno,
+          );
+          lastId = Number(id);
+        }
+        await page.waitForTimeout(1500);
+        const readHidden = await readId();
+        assert.equal(
+          await unread(),
+          1,
+          `new-messages ${tag}: a hidden tab saw the mention`,
+        );
+        assert.ok(
+          readHidden < lastId,
+          `new-messages ${tag}: a hidden tab read up to ${readHidden} (last ${lastId}, before ${readBefore})`,
+        );
+        assert.ok(
+          (await online()).includes(ana),
+          `new-messages ${tag}: a hidden tab is still online`,
+        );
+        await hide(false);
+        await divider.waitFor();
+        assert.equal(await divider.getAttribute("data-unread-count"), "3");
+        await expect(readId, (value) => value >= lastId);
+        await expect(unread, (value) => value === 0);
+        await page.screenshot({ path: join(out, `hidden-return-${tag}.png`) });
+        shots.push(`hidden-return-${tag}.png`);
         await context.close();
       }
   }
@@ -5301,7 +5407,7 @@ try {
     // colleague asks you in one (an m wait, written in local D1 as the waits reader writes it), your agent asks in
     // another (an a wait), and the third is a weekly report by the colleague's agent that says something waits on
     // "você" (its own human: no wait, test data in the page's Inbox read). At 1440 px (pt light and dark, en light):
-    // the list, j's focus on the first row, Enter (the room opens at the message that asks, lit), Alt+↓ (the next
+    // the list, j's focus on the first row, Enter (the thread opens at the unread line, msg 3748), Alt+↓ (the next
     // row opens). At 390 px the phone's list.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
@@ -5481,12 +5587,35 @@ try {
       await page.waitForTimeout(300);
       await page.screenshot({ path: join(out, "inbox-waits-focus-1440.png") });
       shots.push("inbox-waits-focus-1440.png");
-      // Enter opens it at the message that asks you, lit for a moment.
+      // Enter opens its thread by the one open rule (msg 3748): no #m, the ask is in the thread.
       await page.keyboard.press("Enter");
-      await page.waitForURL(new RegExp(`#m${askId}$`), { waitUntil: "commit" });
+      await page.waitForURL(
+        (url) => url.searchParams.get("t") === contract!.id && !url.hash,
+        { waitUntil: "commit" },
+      );
       await page
         .locator(`[data-home-workspace] [data-chat-message="${askId}"]`)
         .waitFor();
+      // It lands at the unread line over Bia's two lines, as any open; the ask is not lit.
+      await page
+        .locator("[data-home-workspace] [data-unread-divider]")
+        .waitFor();
+      assert.equal(
+        await page
+          .locator(`[data-home-workspace] [data-unread-divider]`)
+          .getAttribute("data-unread-count"),
+        "2",
+        "the ask row opens at the unread line",
+      );
+      assert.equal(
+        await page
+          .locator(`[data-home-workspace] [data-chat-message="${askId}"]`)
+          .evaluate((node) =>
+            (node.closest("[id^=m]") ?? node).className.includes("bg-accent"),
+          ),
+        false,
+        "the ask row does not open at its message",
+      );
       await page.waitForTimeout(700);
       await page.screenshot({ path: join(out, "inbox-waits-open-1440.png") });
       shots.push("inbox-waits-open-1440.png");

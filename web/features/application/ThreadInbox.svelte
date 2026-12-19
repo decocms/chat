@@ -6,8 +6,8 @@
   // list, unread first and newest first within each group: the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
-  // (`onmore`). A click opens it at the message that asks you (reading it, as in the room: threadInbox.ts
-  // inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
+  // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
+  // (threadInbox.ts inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";

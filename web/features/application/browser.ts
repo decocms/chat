@@ -1,3 +1,4 @@
+import { listenPageSeen, pageSeen } from "./seen";
 import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
 import { createApplicationServices } from "./services";
@@ -66,6 +67,8 @@ export function createBrowserApplicationServices(options: {
       doc.addEventListener("visibilitychange", callback);
       return () => doc.removeEventListener("visibilitychange", callback);
     },
+    seen: () => pageSeen(doc),
+    listenSeen: (callback) => listenPageSeen(win, doc, callback),
     listenPop(callback) {
       win.addEventListener("popstate", callback);
       return () => win.removeEventListener("popstate", callback);

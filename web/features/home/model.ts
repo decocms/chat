@@ -457,13 +457,10 @@ export function targetHref(target: RoomTarget) {
   if (target.inbox) query.set("inbox", "1");
   return `/b/${encodeURIComponent(target.roomId)}${query.size ? `?${query}` : ""}${target.fileId ? "#f" + encodeURIComponent(target.fileId) : target.messageId ? "#m" + target.messageId : target.document ? "#doc" : target.app ? (appRouteHash(target.app) ?? "") : ""}`;
 }
+/** A wait opens its thread by the one open rule (chat-viewport): at what you last read, else the end, never at the
+ *  message that asks (Gimenes, deco.chat df22340d msg 3748). */
 export function waitTarget(wait: Wait): RoomTarget {
-  const id = /^[mab](\d+)$/.exec(wait.ref)?.[1];
-  return {
-    roomId: wait.book_id,
-    thread: wait.thread,
-    messageId: messageIdentity(id),
-  };
+  return { roomId: wait.book_id, thread: wait.thread };
 }
 export const messageTarget = (
   message: SearchResult["messages"][number],
