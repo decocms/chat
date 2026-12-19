@@ -588,6 +588,28 @@ const migrate = (db: D1Database) =>
 const app = new Hono<Ctx>();
 const knownUsers = new Set<string>();
 
+// A room id that can't be one (`undefined`, `null`, empty, or not the room id format: letters, digits, `_` and `-`)
+// gets 400 before the schema, the session and the membership check: a client that built `/api/books/${id}/…` with no
+// id (a Bun client looped on /api/books/undefined/messages and /room, Dec 2026) is cheap and shows as itself, not
+// as a 403 for a room. Every real id (12 hex, si…, ch…, om…, a DM's) passes unchanged.
+const ROOM_ID = /^[A-Za-z0-9_-]{1,64}$/;
+app.use("/api/books/*", async (c, next) => {
+  // POST /api/books (a new room) has no id.
+  if (!c.req.path.startsWith("/api/books/")) return next();
+  const raw = c.req.path.slice("/api/books/".length).split("/")[0] ?? "";
+  let id = raw;
+  try {
+    id = decodeURIComponent(raw);
+  } catch {
+    id = "";
+  }
+  if (!ROOM_ID.test(id) || id === "undefined" || id === "null")
+    return c.json({ error: "invalid room id" }, 400, {
+      "cache-control": "no-store",
+    });
+  await next();
+});
+
 app.use("*", async (c, next) => {
   await ensureSchema(c.env.DB);
   await next();
