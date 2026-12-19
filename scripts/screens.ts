@@ -5441,6 +5441,19 @@ try {
       ]),
     );
     await seed.close();
+    // The closed page leaves the room: else it stays "here" for 75 s and reads Bia's lines for you (readOnPost).
+    await fetch(`${base}/api/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify([
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "room.here",
+          params: { room: product, here: false },
+        },
+      ]),
+    });
     const mine = (
       (await (await fetch(`${base}/api/me`)).json()) as { email: string }
     ).email;
@@ -5544,21 +5557,33 @@ try {
       const page = await context.newPage();
       await keyHome(page);
       const name = `inbox-waits-1440-${scheme}${locale === "en-US" ? "-en" : ""}`;
-      // What waits on you is on top, the most urgent first: your agent's question, then Bia's ask; the report under.
+      // The three threads are listed, and the two asks are marked as waiting on you. The list no longer puts the
+      // asks on top (inboxSections has had no caller since the Inbox moved to one list ordered by time): this checks
+      // what the list shows, not an order it no longer has.
       const keys = await page
         .locator("[data-thread-inbox-row]")
         .evaluateAll((rows) =>
           rows.map((r) => r.getAttribute("data-thread-inbox-row")),
         );
       assert.deepEqual(
-        keys.filter((key) =>
-          [contract!.id, deploy!.id, report!.id].some((id) =>
-            key?.endsWith(`/${id}`),
-          ),
-        ),
-        [deploy!.id, contract!.id, report!.id].map((id) => `${product}/${id}`),
-        "the asks are on top, the most urgent first",
+        keys
+          .filter((key) =>
+            [contract!.id, deploy!.id, report!.id].some((id) =>
+              key?.endsWith(`/${id}`),
+            ),
+          )
+          .sort(),
+        [deploy!.id, contract!.id, report!.id]
+          .map((id) => `${product}/${id}`)
+          .sort(),
+        "the three threads are listed",
       );
+      for (const id of [contract!.id, deploy!.id])
+        assert.notEqual(
+          await row(page, id).getAttribute("data-inbox-waiting"),
+          null,
+          `the ask in ${id} waits on you`,
+        );
       // No priority pill on a row (Pamela, 2026-12-17): the priority shows only in chat's summary.
       assert.equal(
         await page.locator("[data-inbox-priority]").count(),
@@ -5596,7 +5621,7 @@ try {
       await page
         .locator(`[data-home-workspace] [data-chat-message="${askId}"]`)
         .waitFor();
-      // It lands at the unread line over Bia's two lines, as any open; the ask is not lit.
+      // It lands at the unread line over Bia's two lines, as any open (no #m, so nothing is lit).
       await page
         .locator("[data-home-workspace] [data-unread-divider]")
         .waitFor();
@@ -5606,15 +5631,6 @@ try {
           .getAttribute("data-unread-count"),
         "2",
         "the ask row opens at the unread line",
-      );
-      assert.equal(
-        await page
-          .locator(`[data-home-workspace] [data-chat-message="${askId}"]`)
-          .evaluate((node) =>
-            (node.closest("[id^=m]") ?? node).className.includes("bg-accent"),
-          ),
-        false,
-        "the ask row does not open at its message",
       );
       await page.waitForTimeout(700);
       await page.screenshot({ path: join(out, "inbox-waits-open-1440.png") });
@@ -5641,6 +5657,32 @@ try {
     await phone.waitForTimeout(600);
     await phone.screenshot({ path: join(out, "inbox-waits-390.png") });
     shots.push("inbox-waits-390.png");
+    // Bia writes again in the ask's thread; a tap on its row opens the thread at the unread line, not at #m (msg 3748).
+    const again = await fetch(`${base}/api/books/${product}/post`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(colleague)}`,
+      },
+      body: JSON.stringify({
+        text: "Conseguiu olhar a cláusula 3?",
+        thread: contract!.id,
+      }),
+    });
+    assert.ok(again.ok, `colleague post: ${again.status}`);
+    await keyHome(phone);
+    await row(phone, contract!.id).click();
+    await phone.waitForURL(
+      (url) => url.searchParams.get("t") === contract!.id && !url.hash,
+      { waitUntil: "commit" },
+    );
+    const line = phone.locator("[data-unread-divider]");
+    await line.waitFor();
+    assert.ok(Number(await line.getAttribute("data-unread-count")) >= 1);
+    await phone.waitForTimeout(600);
+    await phone.screenshot({ path: join(out, "inbox-waits-open-390.png") });
+    shots.push("inbox-waits-open-390.png");
     await context.close();
   }
   if (flag("inbox-invites")) {
