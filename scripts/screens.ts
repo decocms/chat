@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -1699,6 +1699,163 @@ try {
     await desk.screenshot({ path: join(out, "picker-1440.png") });
     shots.push("picker-1440.png");
     await desk.keyboard.press("Escape");
+  }
+  if (flag("new-messages")) {
+    // New messages as in WhatsApp (Gimenes, df22340d msgs 3639, 3641, 3646), one engine at 1440 and 390, light and
+    // dark: a room opens at its first unread message under "N mensagens não lidas"; away from the bottom, the ↓ button
+    // counts what came and takes you back; @ over it goes to your next unread mention, lit; your own message goes to
+    // the end; a read room opens at the end.
+    const json = (email?: string) => ({
+      "content-type": "application/json",
+      origin: base,
+      ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+    });
+    const post = async (path: string, body: unknown, email?: string) => {
+      const response = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: json(email),
+        body: JSON.stringify(body),
+      });
+      if (!response.ok)
+        throw new Error(`new-messages ${path}: ${response.status}`);
+      return (await response.json()) as { id?: string | number };
+    };
+    const expect = async <T>(
+      read: () => Promise<T>,
+      ok: (value: T) => boolean,
+      ms = 5000,
+    ) => {
+      const end = Date.now() + ms;
+      let value = await read();
+      while (!ok(value)) {
+        if (Date.now() > end)
+          throw new Error(`new-messages: still ${String(value)}`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        value = await read();
+      }
+    };
+    const bruno = "bruno@example.test";
+    for (const width of [1440, 390])
+      for (const scheme of ["light", "dark"] as const) {
+        const tag = `${width}-${scheme}`;
+        const { id: waRoom } = (await post("/api/books", {
+          title: `Novas ${tag}`,
+        })) as { id: string };
+        await post(`/api/books/${waRoom}/members`, { email: bruno });
+        await post("/api/me", { name: "Bruno Lima" }, bruno);
+        await post(`/api/books/${waRoom}/invite`, { yes: true }, bruno);
+        const say = (text: string, email?: string) =>
+          post(`/api/books/${waRoom}/post`, { text, thread: "main" }, email);
+        for (let i = 1; i <= 24; i++)
+          await say(`Mensagem ${i}, já lida antes.`, i % 2 ? bruno : undefined);
+        const context = await browser.newContext({
+          viewport: { width, height: width === 390 ? 844 : 900 },
+          colorScheme: scheme,
+          reducedMotion: "reduce",
+        });
+        const page = await context.newPage();
+        const chat = page.locator("[data-room-chat]");
+        const gap = () =>
+          chat.evaluate(
+            (node) => node.scrollHeight - node.scrollTop - node.clientHeight,
+          );
+        const open = async (hash = "") => {
+          await page.goto(`${base}/b/${waRoom}${hash}`, {
+            waitUntil: "networkidle",
+          });
+          await page.locator("[data-chat-message]").first().waitFor();
+          await page.waitForTimeout(800);
+        };
+        // Ana's own last message read the room up to it (readOnPost); then Bruno writes 20, more than a screen.
+        for (let i = 1; i <= 20; i++)
+          await say(
+            i === 17
+              ? `@ana nova ${i}, essa é a primeira com você.\nCom uma segunda linha.`
+              : `Nova ${i} do Bruno, ainda não lida.\nCom uma segunda linha.`,
+            bruno,
+          );
+        await open();
+        const divider = page.locator("[data-unread-divider]");
+        await divider.waitFor();
+        assert.equal(await divider.getAttribute("data-unread-count"), "20");
+        const near = await divider.evaluate((node) => {
+          const frame = node
+            .closest("[data-room-chat]")!
+            .getBoundingClientRect();
+          return node.getBoundingClientRect().top - frame.top;
+        });
+        if (near < 0 || near > 160) {
+          await page.screenshot({ path: join(out, `fail-${tag}.png`) });
+        }
+        if (near < 0 || near > 160)
+          throw new Error(`new-messages ${tag}: the line is at ${near}px`);
+        await page.screenshot({ path: join(out, `unread-divider-${tag}.png`) });
+        shots.push(`unread-divider-${tag}.png`);
+        // While you read at the line, 3 more come, one of them a mention: ↓ counts 3, @ counts the 2 mentions below.
+        await say("Chegou 1 enquanto você lia.", bruno);
+        await say("@ana chegou 2, essa é com você.", bruno);
+        await say("Chegou 3 enquanto você lia.", bruno);
+        const latest = page.locator("[data-chat-latest]"),
+          mention = page.locator("[data-chat-mention-next]");
+        await expect(
+          () => latest.getAttribute("data-chat-latest-count"),
+          (value) => value === "3",
+        );
+        await expect(
+          () => mention.getAttribute("data-chat-mention-count"),
+          (value) => value === "2",
+        );
+        await page.screenshot({ path: join(out, `buttons-${tag}.png`) });
+        shots.push(`buttons-${tag}.png`);
+        // @: to the first mention, lit.
+        await mention.click();
+        const first = page
+          .locator("[data-chat-message]", { hasText: "essa é a primeira" })
+          .first();
+        await expect(
+          () =>
+            first.evaluate((node) =>
+              (node.closest("[id^=m]") ?? node).className.includes("bg-accent"),
+            ),
+          (value) => value,
+        );
+        await page.screenshot({ path: join(out, `mention-${tag}.png`) });
+        shots.push(`mention-${tag}.png`);
+        // ↓: to the end; the buttons go (the last mention is on screen there).
+        await latest.click();
+        await expect(
+          () => gap(),
+          (value) => value < 2,
+        );
+        await expect(
+          () => latest.count(),
+          (value) => value === 0,
+        );
+        await expect(
+          () => mention.count(),
+          (value) => value === 0,
+        );
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, `end-${tag}.png`) });
+        shots.push(`end-${tag}.png`);
+        // Your own message while away goes to the end.
+        await chat.hover();
+        await page.mouse.wheel(0, -1200);
+        await page.waitForTimeout(400);
+        await send(page, `Minha resposta ${tag}.`);
+        await expect(
+          () => gap(),
+          (value) => value < 2,
+        );
+        // Read now: the next open is at the end, with no line.
+        await open();
+        assert.equal(await divider.count(), 0);
+        await expect(
+          () => gap(),
+          (value) => value < 2,
+        );
+        await context.close();
+      }
   }
   if (flag("popin")) {
     // Pop-in of new chat rows (Gimenes): a message of a colleague, your own message and a new reaction open like a
@@ -7333,7 +7490,10 @@ async function pillScreens(
               clipX && !scrollsX && paint.left < inner.left - 0.5 && "left",
               clipX && !scrollsX && paint.right > inner.right + 0.5 && "right",
               clipY && !scrollsY && paint.top < inner.top - 0.5 && "top",
-              clipY && !scrollsY && paint.bottom > inner.bottom + 0.5 && "bottom",
+              clipY &&
+                !scrollsY &&
+                paint.bottom > inner.bottom + 0.5 &&
+                "bottom",
             ].filter(Boolean);
             if (sides.length)
               cut.push(

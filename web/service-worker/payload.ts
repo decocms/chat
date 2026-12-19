@@ -17,5 +17,8 @@ export function notificationTarget(value: unknown, origin: string) {
     !/^\/(?:(?:archived|b\/[a-z0-9]+)\/?)?$/.test(target.pathname)
   )
     target = new URL("/", origin);
+  // A push names its message (#m<id>), but a room opens at what you last read, as in WhatsApp; the @ button over the
+  // composer takes you to a mention (Gimenes, deco.chat df22340d msg 3648).
+  if (/^#m\d+$/.test(target.hash)) target.hash = "";
   return target.href;
 }

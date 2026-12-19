@@ -8379,3 +8379,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A message body is 8px wider inside the clip, with the same layout.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-19 · wa-new-messages · New messages as in WhatsApp: ↓ and @ buttons, the unread line, one open rule
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved to copy WhatsApp's behaviour for new messages on the web, on a computer and a phone (deco.chat room b1e9be13fb69, thread df22340d, msg 3639), with one engine for both (msg 3641). Hugo's "open a notification at its message" (decocms/chat#1403) is folded into it (msg 3646): a room always opens at what you last read, and an @ button takes you to the mentions (msg 3648).
+- Decision:
+  - One engine in `web/features/chat-viewport/controller.ts` and one component each (`JumpToLatest.svelte`, `UnreadDivider.svelte`) in `Chat.svelte`, the same at 1440 and 390 px.
+  - A room or a thread always opens at the first unread message under "N mensagens não lidas", near the top, else at the newest message. A notification (in-tab or push) opens its room's thread the same way: the push's `#m<id>` is dropped in the service worker. Quotes, search hits and `#m` links still go to their message.
+  - The unread point is the room's read point in `/api/me` (`read_id`, human_reads) when the room opens, and per thread the newest message you saw there since. No new server field.
+  - The ↓ button shows when you are away from the newest message and new messages came, or you are more than one chat height above it. Its count is the messages that are not yours since you left the bottom, not mentions.
+  - The @ button over it counts your unread mentions in the thread after the read point that you have not seen on screen. A tap goes to the next one and lights it.
+  - The server still reads a room up to its newest message for a tab that is open but hidden (the room.here heartbeat). Only the line is drawn on return: what came while the tab was hidden goes under "N mensagens não lidas". Stopping the heartbeat on a hidden tab changes presence and notifications, so it is left for a human.
+  - From #1403 (by `hugo-ccabral`) only the in-tab notification's click is kept: it opens the room's thread. Its `msg` field and the Inbox's open-at-message are not needed by this rule.
+- Other options: a per-thread read point in the snapshot (from `thread_reads`); open a notification at its message (#1403).
+- Risk: low. A room with no read point opens at the newest message, as before.
+- Undo: revert the commit.
+- Status: open
