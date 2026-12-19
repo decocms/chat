@@ -255,10 +255,15 @@
   bind:this={viewport}
   ontransitionend={endTransition}
   class={[
+    // The clip below sat flush with the message, so it cut the edge (a 1px box-shadow) and the focus ring (outline
+    // 2px, offset 2px) of a button at the body's side, top or foot: an agent's choices, a permission's Aprovar
+    // (Gimenes, df22340d msg 3618). The viewport reaches 4px out (-m-1) and the content pads it back (p-1): the text
+    // stays where it was, and the clip has room for the ring. The cap counts the 8px (107 = 105 + 2).
+    "-m-1",
     enabled && "relative",
     (capped || moving) && "overflow-clip",
     capped &&
-      "max-h-105 supports-[block-size:calc-size(auto,min(size,1px))]:max-h-none supports-[block-size:calc-size(auto,min(size,1px))]:[block-size:calc-size(auto,min(size,calc(var(--spacing)*105)))]",
+      "max-h-107 supports-[block-size:calc-size(auto,min(size,1px))]:max-h-none supports-[block-size:calc-size(auto,min(size,1px))]:[block-size:calc-size(auto,min(size,calc(var(--spacing)*107)))]",
     enabled &&
       expanded &&
       "supports-[block-size:calc-size(auto,min(size,1px))]:[block-size:calc-size(auto,size)]",
@@ -273,13 +278,13 @@
       data-message-fold-limit
       bind:this={limit}
       aria-hidden="true"
-      class="pointer-events-none invisible absolute top-0 h-105 w-0"
+      class="pointer-events-none invisible absolute top-0 h-107 w-0"
     ></span>{/if}
   <div
     bind:this={content}
     data-message-fold-content
     tabindex={foldable && expanded ? -1 : undefined}
-    class="flow-root space-y-1 focus-visible:outline-2 focus-visible:outline-ring"
+    class="flow-root space-y-1 p-1 focus-visible:outline-2 focus-visible:outline-ring"
   >
     {@render children()}
   </div>

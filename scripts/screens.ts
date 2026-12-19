@@ -7287,6 +7287,80 @@ async function pillScreens(
       }
       await choices.scrollIntoViewIfNeeded();
       await page.waitForTimeout(400);
+      // Gimenes, df22340d msg 3618: the pills' 1px edge (a box-shadow) and their focus ring were cut by the message's
+      // fold (overflow: clip) flush with them. Focus "Segura" from the keyboard, then check that no ancestor that clips
+      // cuts a button's border box grown by its ring (outline 2px + offset 2px).
+      await choices
+        .locator('[role="radio"]', { hasText: "Segura" })
+        .evaluate((node: HTMLElement) =>
+          node.focus({ focusVisible: true } as FocusOptions),
+        );
+      const clipped = await page.evaluate(() => {
+        const RING = 4;
+        const cut: string[] = [];
+        const nodes = document.querySelectorAll<HTMLElement>(
+          "[data-message-fold] [data-choices] [role=radio], [data-message-fold] section a, [data-message-fold] section button",
+        );
+        for (const node of nodes) {
+          if (!node.checkVisibility()) continue;
+          const box = node.getBoundingClientRect();
+          const paint = {
+            left: box.left - RING,
+            right: box.right + RING,
+            top: box.top - RING,
+            bottom: box.bottom + RING,
+          };
+          for (
+            let up = node.parentElement;
+            up && up !== document.body;
+            up = up.parentElement
+          ) {
+            const s = getComputedStyle(up);
+            const clipX = s.overflowX !== "visible",
+              clipY = s.overflowY !== "visible";
+            if (!clipX && !clipY) continue;
+            const r = up.getBoundingClientRect();
+            const inner = {
+              left: r.left + up.clientLeft,
+              right: r.left + up.clientLeft + up.clientWidth,
+              top: r.top + up.clientTop,
+              bottom: r.top + up.clientTop + up.clientHeight,
+            };
+            // A scroller that scrolls on an axis clips there by design (the chat itself).
+            const scrollsY = up.scrollHeight > up.clientHeight + 1,
+              scrollsX = up.scrollWidth > up.clientWidth + 1;
+            const sides = [
+              clipX && !scrollsX && paint.left < inner.left - 0.5 && "left",
+              clipX && !scrollsX && paint.right > inner.right + 0.5 && "right",
+              clipY && !scrollsY && paint.top < inner.top - 0.5 && "top",
+              clipY && !scrollsY && paint.bottom > inner.bottom + 0.5 && "bottom",
+            ].filter(Boolean);
+            if (sides.length)
+              cut.push(
+                `"${node.textContent?.trim()}" by ${up.tagName.toLowerCase()}${up.dataset.messageFold !== undefined ? "[data-message-fold]" : ""} (${s.overflowX}/${s.overflowY}) at ${sides.join(", ")}`,
+              );
+          }
+        }
+        return cut;
+      });
+      if (clipped.length)
+        console.log(`pills ${scheme} ${width}: clipped ${clipped.join("; ")}`);
+      if (clipped.length && !flag("before"))
+        throw new Error(`pills: a button is clipped: ${clipped.join("; ")}`);
+      const crop = await choices.boundingBox();
+      if (crop) {
+        const close = `pills-choices-${flag("before") ? "before" : "after"}-${scheme}-${width}.png`;
+        await page.screenshot({
+          path: join(out, close),
+          clip: {
+            x: Math.max(0, crop.x - 24),
+            y: Math.max(0, crop.y - 16),
+            width: Math.min(crop.width + 48, width - Math.max(0, crop.x - 24)),
+            height: crop.height + 32,
+          },
+        });
+        shots.push(close);
+      }
       const file = `pills-${flag("before") ? "before" : "after"}-${scheme}-${width}.png`;
       await page.screenshot({ path: join(out, file) });
       shots.push(file);
