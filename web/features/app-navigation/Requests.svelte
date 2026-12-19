@@ -31,6 +31,7 @@
     lang,
     variant = "sidebar",
     center = false,
+    cards = false,
     title,
     onjoin,
     onanswer,
@@ -40,6 +41,9 @@
     lang: HomeLanguage;
     variant?: NavRowVariant;
     center?: boolean;
+    /** With `center`, the phone home's announcements: each one a card with its two answers as buttons, Recusar and
+     *  Entrar (or Aceitar), at a thumb's size (Gimenes, df22340d msg 3388). */
+    cards?: boolean;
     title?: string;
     onjoin?: (room: string, yes: boolean) => Promise<void>;
     onanswer?: (email: string, accept: boolean) => Promise<void>;
@@ -107,53 +111,84 @@
   yesLabel: string,
   answer: ((yes: boolean) => Promise<void>) | undefined,
 )}<li data-request={key}>
-    <div
-      class={[
-        "flex min-w-0 items-center font-sans",
-        center
-          ? "group min-h-12 gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-sidebar-accent"
-          : small
-            ? "min-h-9 gap-2 px-2 py-1 text-sm"
-            : "min-h-12 gap-3 px-2 py-1.5",
-      ]}
-    >
-      {@render cover(of)}
-      <span class="flex min-w-0 flex-1 flex-col">
-        <span class={["truncate", center && "font-medium"]}>{title}</span>
-        <span
-          class="truncate text-xs leading-4 text-muted-foreground"
-          title={full}>{meta}</span
-        >
-      </span>
-      <span
+    {#if cards}<div
+        data-request-card
+        class="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-background p-3 font-sans"
+      >
+        <span class="flex min-w-0 items-center gap-3">
+          {@render cover(of)}
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate font-medium">{title}</span>
+            <span
+              class="truncate text-sm leading-5 text-muted-foreground"
+              title={full}>{meta}</span
+            >
+          </span>
+        </span>
+        <span class="grid grid-cols-2 gap-2">
+          <Button
+            variant="secondary"
+            class="h-10"
+            disabled={!!busy || !answer}
+            onclick={() => run(key, answer && (() => answer(false)))}
+            >{homeText(lang, "decline")}</Button
+          ><Button
+            class="h-10"
+            disabled={!!busy || !answer}
+            aria-busy={busy === key || undefined}
+            onclick={() => run(key, answer && (() => answer(true)))}
+            >{yesLabel}</Button
+          >
+        </span>
+      </div>{:else}
+      <div
         class={[
-          "flex shrink-0 items-center gap-0.5",
-          center && "flex-row-reverse",
+          "flex min-w-0 items-center font-sans",
+          center
+            ? "group min-h-12 gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-sidebar-accent"
+            : small
+              ? "min-h-9 gap-2 px-2 py-1 text-sm"
+              : "min-h-12 gap-3 px-2 py-1.5",
         ]}
       >
-        <Button
-          size="xs"
-          disabled={!!busy || !answer}
-          aria-busy={busy === key || undefined}
-          onclick={() => run(key, answer && (() => answer(true)))}
-          >{yesLabel}</Button
-        ><IconButton
-          size="icon-xs"
-          label={homeText(lang, "decline")}
-          class={center
-            ? "hidden text-muted-foreground group-focus-within:inline-flex group-hover:inline-flex hover:text-foreground [@media(hover:none)]:inline-flex"
-            : "text-muted-foreground hover:text-foreground"}
-          disabled={!!busy || !answer}
-          onclick={() => run(key, answer && (() => answer(false)))}
-          ><Icon icon="x" size={14} /></IconButton
+        {@render cover(of)}
+        <span class="flex min-w-0 flex-1 flex-col">
+          <span class={["truncate", center && "font-medium"]}>{title}</span>
+          <span
+            class="truncate text-xs leading-4 text-muted-foreground"
+            title={full}>{meta}</span
+          >
+        </span>
+        <span
+          class={[
+            "flex shrink-0 items-center gap-0.5",
+            center && "flex-row-reverse",
+          ]}
         >
-      </span>
-    </div>
+          <Button
+            size="xs"
+            disabled={!!busy || !answer}
+            aria-busy={busy === key || undefined}
+            onclick={() => run(key, answer && (() => answer(true)))}
+            >{yesLabel}</Button
+          ><IconButton
+            size="icon-xs"
+            label={homeText(lang, "decline")}
+            class={center
+              ? "hidden text-muted-foreground group-focus-within:inline-flex group-hover:inline-flex hover:text-foreground [@media(hover:none)]:inline-flex"
+              : "text-muted-foreground hover:text-foreground"}
+            disabled={!!busy || !answer}
+            onclick={() => run(key, answer && (() => answer(false)))}
+            ><Icon icon="x" size={14} /></IconButton
+          >
+        </span>
+      </div>
+    {/if}
     {#if failed === key}<p
         role="alert"
         class={[
           "m-0 pb-1 text-xs text-destructive",
-          small ? "pr-2 pl-10" : "pr-2 pl-14",
+          cards ? "px-3 pt-1" : small ? "pr-2 pl-10" : "pr-2 pl-14",
         ]}
       >
         {homeText(lang, "requestFailed")}
@@ -171,7 +206,9 @@
             >{count}</span
           >{/snippet}
       </SectionHeader>{/if}
-    <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+    <ul
+      class={["m-0 flex list-none flex-col p-0", cards ? "gap-2" : "gap-0.5"]}
+    >
       {#each shown.invites as invite (invite.book_id)}{@render row(
           `room:${invite.book_id}`,
           {

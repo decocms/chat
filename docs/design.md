@@ -124,7 +124,8 @@ The user center (`web/features/user-center/`, `UserCenter`) is the box at the bo
 
 ### The user center on phones
 
-1. The Chats list (`HomePanel`) shows the same box under the search field (`UserCenter phone`). It has only the notices: the new version, "Instalar no celular" (`InstallCard row`), the notifications (`NotifyOffer row`), the invites and the message requests (`Requests center`), then "N precisam de você · Abrir Inbox" (`InboxShortcut`).
+1. The Chats list (`HomePanel`) shows the same box under the search field (`UserCenter phone`). It has only the notices: the new version, "Instalar no celular" (`InstallCard row`), the notifications (`NotifyOffer row`), "Salas da empresa" for a company email (`CompanyRooms row`, its sheet), the invites and the message requests as cards with Recusar and Entrar or Aceitar (`Requests center cards`), then "N precisam de você · Abrir Inbox" (`InboxShortcut`).
+   - The top of the phone home has only the search field, full width (Gimenes, df22340d msg 3388). There is no title (an `sr-only` h1) and no button. + is a floating round button, 56 px, at the bottom right over the foot bar and the safe area (`data-home-fab`); it opens the same sheet as before (`NewMessage sheet`). You (your face, "Você") are the foot bar's last item, under the +, and open your settings (`PhoneTabs`).
 2. The box is not there when it has no row.
 3. Your face in the Chats bar shows the number of rows (`Count`).
 4. A room has no notice over its chat. In a room, ← shows the number, because ← goes back to the Chats list.

@@ -63,6 +63,7 @@
   import Requests from "../app-navigation/Requests.svelte";
   import DeviceLockScreen from "../account/DeviceLockScreen.svelte";
   import { recordSettingsUsage } from "../account/api";
+  import { settingsHref } from "../account/settings";
   import Onboarding from "../onboarding/Onboarding.svelte";
   import Tour from "../onboarding/Tour.svelte";
   import { tour } from "../onboarding/tour";
@@ -1220,6 +1221,10 @@
       threadsCount={inboxNeedsYou($personal.me).count}
       t={services.t}
       onpick={pickPhone}
+      me={$personal.me}
+      onprofile={() => {
+        if (current()) services.actions.navigate(settingsHref());
+      }}
     />{/if}
   <IncomingCall
     current={$room.roomId ?? null}

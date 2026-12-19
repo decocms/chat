@@ -11,12 +11,16 @@
   // room, group and DM, the old "Todas" chip). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
   import PhoneBar from "../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
+  // The profile is the bar's last item, at the bottom right under the home's floating + (Gimenes, df22340d msg 3388:
+  // only search on top). It opens your settings, as your face in the old top bar did (AccountRow).
   let {
     current,
     inboxCount = 0,
     threadsCount = 0,
     t,
     onpick,
+    me,
+    onprofile,
   }: {
     current: PhoneTab;
     /** What needs you (the smart Inbox's "Precisa de você"). */
@@ -25,6 +29,9 @@
     threadsCount?: number;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: PhoneTab) => void;
+    /** You: your face, as the last item; a tap calls `onprofile` (your settings). */
+    me?: { email: string; name?: string | null; avatar?: number | null };
+    onprofile?: () => void;
   } = $props();
   const tabs = $derived([
     // Layers and a grid (Gimenes, msg 2918); the cube for Inbox.
@@ -60,5 +67,14 @@
       onclick={() => {
         if (current !== tab.id) onpick(tab.id);
       }}
-    />{/each}</PhoneBar
+    />{/each}{#if me && onprofile}<PhoneBarItem
+      data-phone-tab="profile"
+      data-account-row
+      label={t("Você")}
+      aria-label={me.name || me.email}
+      icon="user-01"
+      face={{ email: me.email, version: me.avatar }}
+      {t}
+      onclick={onprofile}
+    />{/if}</PhoneBar
 >
