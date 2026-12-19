@@ -72,6 +72,7 @@ import {
 import { UID_RE } from "../shared/inline/urls";
 import {
   bookStub,
+  rolloutRpc,
   createBook,
   setRoomIcon,
   docRoomName,
@@ -951,11 +952,15 @@ app.put("/api/upload/:token", async (c) => {
     );
     // The file reaches the tabs after its message, posted or not (storeFile announce=false), with its id.
     const thread = link.thread || "main",
+      // A Book on the old code (deploy skew) has no announceFiles, but it ignored x-file-announce and
+      // already sent fileAdd when storeFile indexed the file: the tabs have it, and the upload succeeded.
       announce = (msg?: { id: number; thread: string }) =>
-        bookStub(c.env, link.book_id).announceFiles(
-          link.book_id,
-          [meta.id],
-          msg,
+        rolloutRpc("announceFiles", link.book_id, () =>
+          bookStub(c.env, link.book_id).announceFiles(
+            link.book_id,
+            [meta.id],
+            msg,
+          ),
         );
     let posted: Awaited<
       ReturnType<ReturnType<typeof bookStub>["agentPost"]>

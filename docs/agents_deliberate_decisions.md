@@ -8279,3 +8279,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low (test scripts only; local D1 gets a few more test rooms and users)
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-18 · fix/announce-files-rollout · A new Durable Object RPC method has a fallback for one deploy
+
+- Agent: Claude Opus 5.5
+- Context: #1480 (ddb8f46) added `Book.announceFiles`, and `upload_file` (src/agent.ts) and `PUT /api/upload/:token` (src/index.ts) called it with a bare `await` after `storeFile` and `agentPost`. In the 23:50 UTC rollout the new Worker reached Book DOs on the old code, so the call threw "The RPC receiver does not implement the method announceFiles". For about 5 minutes uploads failed (6 `upload_link` 400s, and some `upload_file` errors) although the file and its message were saved. Agents that tried again posted duplicate messages.
+- Decision: Both paths call `announceFiles` through `rolloutRpc` (src/rooms.ts), which logs the failure with `console.error` and the room id and returns `undefined`. The upload then returns success. No other fallback is needed: an old Book ignores `x-file-announce: false`, so it already sent `fileAdd` (without `msg`) when `storeFile` indexed the file, which is the behaviour before #1480. Rule in docs/workflow.md ("A new Durable Object RPC method"): a Worker call to a new DO RPC method works without it for at least one deploy. The other DO methods added on 2026-12-18 (`inboxNotice`, `roomArchived`, `briefKeep`, the `broadcast*` methods) have already shipped, so they have no skew left.
+- Other options: Feature-detect the method on the stub (an RPC stub answers every property name, so it cannot be detected). Re-send the file through the old `/file` fetch (it inserts the row again). Make the upload paths retry (the DO stays old for minutes).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

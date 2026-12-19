@@ -234,6 +234,26 @@ function timed<T extends object>(stub: T): T {
 }
 export const bookStub = (env: Env, id: string) =>
   timed(env.BOOK.get(env.BOOK.idFromName(id)));
+/** Calls a Durable Object RPC method that the DO may not have yet. Workers and DOs roll out separately, so
+ *  for a while after a deploy the new Worker calls DOs that still run the old code, and a new method throws
+ *  "The RPC receiver does not implement the method …" (Book.announceFiles, Dec 2026: ~5 min of failed
+ *  uploads whose file and message were saved). Logs the failure with the room and returns undefined; the
+ *  caller keeps the old behaviour then (docs/workflow.md, "A new Durable Object RPC method"). */
+export async function rolloutRpc<T>(
+  method: string,
+  roomId: string,
+  call: () => Promise<T>,
+): Promise<T | undefined> {
+  try {
+    return await call();
+  } catch (error) {
+    console.error(`${method} failed`, {
+      room: roomId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+}
 /** The co-editing relay for a room's doc (epic = "" for the room's own doc). */
 export const docRoomName = (id: string, epic?: string) =>
   epic ? `${id}~${epic}` : id;
