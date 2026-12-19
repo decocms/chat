@@ -16,6 +16,7 @@
   import { createApplicationShellEffects } from "./shellBrowser";
   import { createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
+  import { watchKeyboard } from "../app-navigation/keyboard";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
@@ -36,15 +37,15 @@
   } from "../smart-inbox/SmartSidebar.svelte";
   import { inboxNeedsYou } from "../waits/model";
   import {
-    chatChannelRow,
+    inboxChatRow,
+    unreadConversations,
     isConversationRoom,
     personName,
     personVersion,
-    unreadCount,
   } from "../home/model";
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
-  import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
+  import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
   import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
@@ -63,6 +64,7 @@
   import Requests from "../app-navigation/Requests.svelte";
   import DeviceLockScreen from "../account/DeviceLockScreen.svelte";
   import { recordSettingsUsage } from "../account/api";
+  import { settingsHref } from "../account/settings";
   import Onboarding from "../onboarding/Onboarding.svelte";
   import Tour from "../onboarding/Tour.svelte";
   import { tour } from "../onboarding/tour";
@@ -405,17 +407,6 @@
       $application.route.kind === "room" &&
       isSmartInboxId($application.route.target.roomId),
   );
-  // The Inbox, "chat", has chat's notices of the chat channel (src/smartInbox.ts mirrorChannel): open, it reads them
-  // there, so the channel's row (the pinned "chat"'s dot) is read too.
-  $effect(() => {
-    if (!smartRoomDesk && !smartPhoneRoom) return;
-    const channel = chatChannelRow($personal.me);
-    if (
-      channel &&
-      unreadCount(channel, $personal.seen[channel.id] ?? 0) !== null
-    )
-      untrack(() => services.navigation.markRead(channel.id));
-  });
   // The sidebar bar's search (SmartSidebar, its last button) is always there on a computer (Gimenes, 2026-12-18: one
   // search, in the sidebar's bar). Only what it searches changes: the open DM or group ("Buscar na conversa"), else
   // the smart Inbox's room ("Buscar no Inbox"): open, or by its id under the home, `/?inbox` and a thread the Inbox
@@ -480,23 +471,26 @@
     moveKey(event);
   }
   // The smart Inbox on a phone (approved mock v5, from Pamela's "uma navegação", #1225): one bar at the foot of the home
-  // and of the smart Inbox, Inbox · Threads · Salas. Inbox is the smart Inbox's room; Threads and Salas are the home's
-  // lists (HomePanel `smartTab`), the last one picked kept in this browser. The DMs are in Salas.
+  // and of the smart Inbox, Inbox · Threads · Salas · DMs. Inbox is the smart Inbox's room; Threads, Salas (your rooms)
+  // and DMs (your DMs and groups: Dex, 05315d44; Gimenes, df22340d msg 3438) are the home's lists (HomePanel
+  // `smartTab`), the last one picked kept in this browser; Threads before any pick.
   const SMART_TAB_KEY = "vb:smart-tab";
-  let smartTab = $state<"threads" | "rooms">(
+  let smartTab = $state<Exclude<PhoneTab, "inbox">>(
     untrack(() => {
       try {
-        return localStorage.getItem(SMART_TAB_KEY) === "rooms"
-          ? "rooms"
-          : "threads";
+        const kept = localStorage.getItem(SMART_TAB_KEY);
+        return kept === "rooms" || kept === "dms" ? kept : "threads";
       } catch {
         return "threads";
       }
     }),
   );
+  // The smart Inbox's room, its main thread: in one of its threads the foot bar is the thread's (RoomHeader, A, Gimenes
+  // df22340d msg 2985), not the tabs.
   const smartPhoneRoom = $derived(
     $application.route.kind === "room" &&
-      isSmartInboxId($application.route.target.roomId),
+      isSmartInboxId($application.route.target.roomId) &&
+      ($application.route.target.thread ?? "main") === "main",
   );
   const phoneTabs = $derived(
     phone.current &&
@@ -672,9 +666,7 @@
         )
       : "connect",
   );
-  const hasChannel = $derived(
-    !!$personal.me?.books.some((b) => isChatChannelId(b.id)),
-  );
+  const hasChannel = $derived(!!inboxChatRow($personal.me));
   const welcomeFirstRun = $derived(
     welcomeFirst &&
       $application.route.kind === "home" &&
@@ -777,11 +769,9 @@
     oncompany: services.navigation.joinCompany,
     oncompanyopen: services.navigation.openCompany,
     oncompanyclose: services.navigation.closeCompany,
-    onsmartinbox: () => {
-      if (current())
-        void services.navigation.callbacks.smartInbox?.().catch(() => {});
-    },
   });
+  // The phone's keyboard, `data-keyboard` on <html>: the foot bar hides on it, not on the composer's focus (msg 3238).
+  onMount(() => watchKeyboard());
   onMount(() => {
     effects.documentLanguage(services.language);
     const stopTheme = effects.listenTheme(() => {
@@ -947,7 +937,13 @@
             {services}
             {ago}
           />{/snippet}</AppNavigation
-      >{/if}
+      >{:else if homeInbox}<!-- A phone's Inbox while your account loads: the bar's row (56px), so the list does not move
+           down when the bar lands (Gimenes, df22340d msg 3296). -->
+      <div
+        aria-hidden="true"
+        data-app-navigation-placeholder
+        class="sticky top-0 col-start-1 row-start-1 h-14 bg-sidebar md:hidden"
+      ></div>{/if}
     {#if $personal.me && framed}<!-- Desktop: one framed surface under the DM list and the page,
       the same as a room's (RoomLayoutFrame), so the list doesn't jump when you go from a DM back home. -->
       <div
@@ -964,6 +960,9 @@
         class={[
           phoneWelcome && "max-md:hidden",
           settings || dmRoute ? "hidden md:flex" : "",
+          // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are the foot bar's DMs (smartTab), and under the list they
+          // jumped down when it loaded (Gimenes, df22340d msg 3296).
+          "max-md:group-has-[[data-home-phone-inbox]]/shell:hidden",
           "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
           // The settings' sections scroll with the aside; the home's lists scroll themselves (SmartSidebar), one scroll
           // each, with the user center pinned under them.
@@ -1151,7 +1150,7 @@
           />{:else if $homeModuleView.phase !== "error"}<HomeSkeleton
             page
             label={services.language === "en" ? "Loading…" : "Carregando…"}
-            title={services.language === "en" ? "Chats" : "Conversas"}
+            lang={services.language === "en" ? "en" : "pt"}
           />{:else}<DeferredRouteStatus
             phase={$homeModuleView.phase}
             lang={services.language}
@@ -1210,15 +1209,26 @@
         </div>{/if}
     </div>
   {/if}
-  {#if phoneTabs && !phoneWelcome && $personal.me}<PhoneTabs
+  <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
+    and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
+  {#if phoneTabs && !phoneWelcome}<PhoneTabs
       current={smartPhoneRoom ? "inbox" : smartTab}
-      inboxCount={waitsByAction($personal.me.waits ?? []).reduce(
-        (sum, group) => sum + group.waits.length,
-        0,
-      )}
-      threadsCount={inboxNeedsYou($personal.me).count}
+      inboxCount={$personal.me
+        ? waitsByAction($personal.me.waits ?? []).reduce(
+            (sum, group) => sum + group.waits.length,
+            0,
+          )
+        : 0}
+      threadsCount={$personal.me ? inboxNeedsYou($personal.me).count : 0}
+      dmsCount={$personal.me
+        ? unreadConversations($personal.me, $personal.seen)
+        : 0}
       t={services.t}
       onpick={pickPhone}
+      me={$personal.me ?? undefined}
+      onprofile={() => {
+        if (current()) services.actions.navigate(settingsHref());
+      }}
     />{/if}
   <IncomingCall
     current={$room.roomId ?? null}

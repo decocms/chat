@@ -29,6 +29,8 @@ export const BookMetaSchema = z.object({
   folder: maybe(str),
   /** A direct-message room (src/dm.ts): titled with the other person for each side. */
   dm: maybe(z.boolean()),
+  /** Archived for everyone (shared/roomArchive.ts): when, and the email of the member who did it. Absent = not. */
+  archived: maybe(z.object({ at: num, by: str })),
 });
 export type BookMeta = z.infer<typeof BookMetaSchema>;
 export const SuggestionSchema = z.object({
@@ -366,6 +368,8 @@ export type Room = z.infer<typeof RoomSnapshotSchema> & {
   typing: Record<string, string>;
   /** Earlier versions of messages the room owner asked for (msg.history), by message id. */
   history?: Record<number, MessageVersion[]>;
+  /** The message an agent's upload came with, by file id (fileAdd's msg): a room app of the file waits for it. */
+  fileMsgs?: Record<string, { id: number; thread: string }>;
 };
 
 export type {

@@ -73,6 +73,19 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         ? readingTop(row) - element.getBoundingClientRect().top
         : undefined;
     },
+    divider() {
+      const line = element.querySelector<HTMLElement>("[data-unread-divider]");
+      return visible() && line
+        ? line.getBoundingClientRect().top - element.getBoundingClientRect().top
+        : undefined;
+    },
+    end() {
+      if (!visible()) return;
+      element.scrollTo({
+        top: element.scrollHeight,
+        behavior: reducedMotion() ? "instant" : "smooth",
+      });
+    },
     message(id) {
       const target = element.querySelector<HTMLElement>(`#m${id}`);
       return target

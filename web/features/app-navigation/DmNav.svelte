@@ -60,7 +60,7 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { createFlipList } from "../../lib/components/flipList";
   import { untrack } from "svelte";
-  import { isChatChannelId } from "../../../shared/dm";
+  import { isOwnerOnlyId } from "../../../shared/dm";
   /**
    * Your home's own sidebar, built like a room's: "Mensagens diretas" names
    * it in the header row, with a `+` to start a conversation. Then small rows
@@ -94,8 +94,8 @@
     const counts = countsOf($personal.me);
     const entries: ({ dm: DmEntry } | { group: GroupEntry })[] = [
       ...[...(flat && dms ? [dms.self] : []), ...(dms?.talked ?? [])]
-        // The Inbox's DMs tab: the chat channel is the pinned "chat" on top (ChatPinned), not a row here.
-        .filter((dm) => !flat || !isChatChannelId(dm.room.id))
+        // The Inbox's DMs tab: the Inbox is the pinned "chat" on top (ChatPinned), not a row here.
+        .filter((dm) => !flat || !isOwnerOnlyId(dm.room.id))
         .map((dm) => ({ dm })),
       ...groupEntries($personal.me).map((group) => ({ group })),
     ];

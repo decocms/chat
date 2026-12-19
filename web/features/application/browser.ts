@@ -18,6 +18,7 @@ import {
   createApplicationCopy,
 } from "./copy";
 import { roomVisits } from "../navigation/recent";
+import { watchSignedOut } from "./signedOut";
 
 /** IndexedDB, or undefined where reading it throws (a private window, blocked site data): rooms then stay in memory. */
 function readIndexedDb(win: Window): IDBFactory | undefined {
@@ -155,7 +156,11 @@ export function createBrowserApplicationServices(options: {
     shellVersion: options.shellVersion,
     storage,
   };
-  const fetcher: typeof fetch = win.fetch.bind(win);
+  // A 401 of any API call asks the services to check the session (signedOut.ts); bound once they exist.
+  let suspectSignedOut = () => {};
+  const fetcher = watchSignedOut(win.fetch.bind(win), win.location.origin, () =>
+    suspectSignedOut(),
+  );
   const device = browserDeviceLock();
   const services = createApplicationServices({
     browser,
@@ -171,6 +176,7 @@ export function createBrowserApplicationServices(options: {
     onIdentityReset: options.onIdentityReset,
     visits: roomVisits,
   });
+  suspectSignedOut = services.checkSession;
   return {
     ...services,
     device,

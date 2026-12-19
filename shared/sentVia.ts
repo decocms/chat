@@ -7,12 +7,14 @@ export const SENT_VIA = [
   "ios",
   "android",
   "android-auto",
+  "carplay",
   "mac",
   "windows",
   "linux",
   "cli",
   "mcp",
   "studio",
+  "pager",
 ] as const;
 export type SentVia = (typeof SENT_VIA)[number];
 
@@ -22,12 +24,14 @@ export const SENT_VIA_LABELS: Record<SentVia, string> = {
   ios: "Decochat for iOS",
   android: "Decochat for Android",
   "android-auto": "Decochat for Android Auto",
+  carplay: "Decochat for CarPlay",
   mac: "Decochat for Mac",
   windows: "Decochat for Windows",
   linux: "Decochat for Linux",
   cli: "Decochat CLI",
   mcp: "Decochat MCP",
   studio: "Decochat Studio",
+  pager: "Decochat Pager",
 };
 
 /** Read the old installed-web value as web. Unknown values are ignored. */

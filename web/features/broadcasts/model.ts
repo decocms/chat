@@ -3,6 +3,7 @@
 // sender's tracking card BroadcastTracker.svelte and its "Ver todos" BroadcastPanel.svelte.
 import {
   BROADCAST_EXCLUDED,
+  broadcastDueLabel,
   broadcastWait,
   trackActive,
   type BroadcastCounts,
@@ -150,18 +151,10 @@ export function excludedSummary(
     : "";
 }
 
-/** A due day (YYYY-MM-DD) as the app shows it: "sex., 19/12" (pt) or "Fri, 12/19" (en). */
-export function dueLabel(due: string, lang: "pt" | "en") {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(due);
-  if (!m) return due;
-  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return date.toLocaleDateString(lang === "en" ? "en-US" : "pt-BR", {
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: "UTC",
-  });
-}
+/** A due day (YYYY-MM-DD) as the app shows it: "sex., 19/12" (pt) or "Fri, 12/19" (en). The DM's line uses the same
+ *  words (shared/broadcast.ts broadcastLine). */
+export const dueLabel = (due: string, lang: "pt" | "en") =>
+  broadcastDueLabel(due, lang === "en");
 
 /** Today as a due day (YYYY-MM-DD), in the browser's time zone: the first day the calendar allows. */
 export const today = (now = new Date()) =>

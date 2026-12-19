@@ -367,13 +367,13 @@ async function keyboardOverlays(
   evidence: ApplicationProfileEvidence,
 ) {
   const t = createApplicationCopy(profile.lang);
-  // Phones have no Search shortcut in the title's menu (#4075): with a
-  // keyboard, Ctrl+K opens Search from the title, and focus comes back to the
-  // title. Desktop keeps it in the sidebar.
+  // Phones have no Search shortcut in the top bar (#4075): with a keyboard,
+  // Ctrl+K opens Search from ← (the title is not a button, msg 3135), and focus
+  // comes back to ←. Desktop keeps it in the sidebar.
   const phone = profile.width <= 900;
   if (!phone) await fixture.openSidebar(page);
   const search = phone
-    ? page.locator("[data-room-bar] [data-phone-title]")
+    ? page.locator("[data-room-bar] [data-phone-back]")
     : page
         .getByRole("button", {
           name: homeText(profile.lang, "search"),
@@ -425,32 +425,9 @@ async function keyboardOverlays(
     "keyboard search open; combobox autofocus; Tab/Shift+Tab contained; Escape closes; exact trigger focus restored",
   );
   if (phone) {
-    const layout = page.locator("[data-room-layout]");
+    // No threads drawer on phones (Gimenes, df22340d msg 3135): a tap on the title opens nothing.
     await fixture.openSidebar(page);
-    await expect(layout).toHaveAttribute("data-sheet", "side");
-    await page.keyboard.press("Escape");
-    await expect
-      .poll(() => layout.getAttribute("data-sheet"), {
-        message: "Escape closes the underlying mobile side sheet",
-      })
-      .toBe(null);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const state: unknown = history.state;
-            return (
-              state !== null &&
-              typeof state === "object" &&
-              "vbRoomSheet" in state
-            );
-          }),
-        { message: "Mobile sheet Back must leave its history entry" },
-      )
-      .toBe(false);
-    evidence.keyboard.push(
-      "Escape closes the mobile side sheet with confirmed history departure",
-    );
+    evidence.keyboard.push("phone title opens no threads drawer");
   }
   // A room has no Inbox of its own: the Inbox is global. Desktop opens it
   // from the rail's logo, as the Home (`/`, Gimenes #3967); phones by `/?inbox`.

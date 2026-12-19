@@ -156,7 +156,12 @@ export const RailFolderBody = z.object({
 export const TintBody = z.object({ tint: z.optional(z.nullable(z.string())) });
 /** The star on a room (POST /api/books/:id/favorite): yours only. Your favorite rooms are pinned on top of your sidebar. */
 export const FavoriteBody = z.object({ favorite: z.boolean() });
-export const ArchiveBody = z.object({ archived: z.optional(z.boolean()) });
+/** "Arquivar" (POST /api/books/:id/archive). scope "room": for everyone (a room, not a DM or a group); no scope or
+ *  "me": only for you, as the released desktop and iOS apps send it. archived: false restores. */
+export const ArchiveBody = z.object({
+  archived: z.optional(z.boolean()),
+  scope: z.optional(z.enum(["room", "me"])),
+});
 /** "Encaminhar" (web/features/forward): how many messages and files went, and where. Only counts, never the text.
  *  `clipboard`: "Copiar" put them in the clipboard (no destination thread). The Worker writes it as the
  *  `messages_forwarded` event of the room they came from. */
@@ -214,7 +219,24 @@ export const ArchivedRoom = z.object({
   /** A group conversation (books.grp): listed with the DMs, under its own title. */
   group: z.optional(z.boolean()),
 });
-export const ArchivedResult = z.object({ books: z.array(ArchivedRoom) });
+/** A room archived for everyone (books.archived_at, shared/roomArchive.ts): who did it (email and name), and whether
+ *  you are a member (a company room is listed to its whole domain, like "Da sua empresa"). */
+export const ArchivedForAll = z.extend(ArchivedRoom, {
+  archived_by: z.nullable(z.string()),
+  archived_by_name: z.nullable(z.string()),
+  member: z.boolean(),
+  icon: z.nullable(z.number()),
+});
+export type ArchivedForAll = z.infer<typeof ArchivedForAll>;
+/** GET /api/archived. `books`: archived only for you (members.archived_at): DMs, groups and the rooms archived before
+ *  "Arquivar sala" existed. `org`: rooms of your company domain archived for everyone, member or not (with `domain`).
+ *  `rooms`: the other rooms archived for everyone where you are a member. */
+export const ArchivedResult = z.object({
+  books: z.array(ArchivedRoom),
+  org: z.array(ArchivedForAll),
+  rooms: z.array(ArchivedForAll),
+  domain: z.nullable(z.string()),
+});
 export type ArchivedResult = z.infer<typeof ArchivedResult>;
 export const SearchResult = z.object({
   rooms: z.number(),
@@ -1821,6 +1843,12 @@ export const SttResult = z.object({
   text: z.string().check(z.maxLength(65536)),
 });
 export type SttResult = z.infer<typeof SttResult>;
+/** POST /api/books/:id/tts: text to read aloud (the deco pager). The answer is audio/wav, 16 kHz mono 16-bit. */
+export const TTS_TEXT_MAX = 2000;
+export const TtsBody = z.object({
+  text: z.string().check(z.minLength(1), z.maxLength(TTS_TEXT_MAX)),
+});
+export type TtsBody = z.infer<typeof TtsBody>;
 // The room's call (src/calls.ts): the browser's WebRTC negotiation with the SFU goes through these routes.
 export const CallJoinResult = z.object({ session: z.string() });
 /** POST /api/calls/recorded, from the recorder Worker: the call of this room is in Grain at this address. */

@@ -137,7 +137,7 @@ import {
   type Ring,
 } from "../shared/room";
 import { isMarkDone } from "../shared/epicStatus";
-import { humanSentVia, type SentVia } from "../shared/sentVia";
+import { humanSentVia, sentViaOf, type SentVia } from "../shared/sentVia";
 import {
   mentionedIn,
   threadReason,
@@ -173,6 +173,11 @@ import {
   type RpcId,
 } from "../shared/jsonRpc";
 import type { RoomCommand } from "../shared/commands";
+import {
+  ARCHIVED_REFUSED_COMMANDS,
+  ROOM_ARCHIVED,
+  type RoomArchived,
+} from "../shared/roomArchive";
 
 /** How long the sender's smart Inbox waits after a change before it edits a broadcast's tracking card: the changes of
  *  that time are one edit (Book.broadcastTouched). */
@@ -505,8 +510,6 @@ const BRIEF_SNOOZE_KEY = "inbox_brief_snooze";
 /** "Não fechar" on a "parece concluída" row: key (book/thread) → when (ms). Not offered as done again before a newer
  *  line (shared/inboxBrief.ts classifyBrief `kept`). */
 const BRIEF_KEEP_KEY = "inbox_brief_keep";
-/** The last chat channel message id that this smart Inbox copied (Book.chatMirror). */
-const CHAT_MIRROR_KEY = "chat_mirror";
 /** Who each stuck thread waits on, as found before (src/inboxBrief.ts WhoCache). */
 const BRIEF_WHO_KEY = "inbox_brief_who";
 /** A poll's options as stored: trimmed, cut to their limit, the empty ones dropped, at most POLL_MAX_OPTIONS. */
@@ -2524,6 +2527,8 @@ export class Book extends DurableObject<Env> {
   async fireReminders() {
     // A paused reminder sweep leaves the rows as they are. When it resumes, skip missed runs (REMINDER_LATE_MS).
     if (!vibeMayPost("reminder", this.vibePosts, this.vibeReminders)) return;
+    // An archived room's reminders wait too; its restore moves them past the runs they missed (skipMissedReminders).
+    if (this.archived) return;
     const now = Date.now();
     const due = this.reminders().filter(
       (r) => r.enabled && r.next_at && r.next_at <= now && r.cron,
@@ -2948,6 +2953,7 @@ export class Book extends DurableObject<Env> {
     how: "terminal" | "auto" | "dismissed" = "terminal",
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const m = this.sql
       .exec<{ choices: string | null }>(
         `SELECT choices FROM messages WHERE id = ? AND author = ? AND kind = 'agent' AND choices IS NOT NULL`,
@@ -3759,6 +3765,78 @@ export class Book extends DurableObject<Env> {
   get deleted() {
     return !!this.get("deleted");
   }
+  /** "Arquivar sala" for everyone (src/rooms.ts archiveRoom): D1's books.archived_at, kept here too, so the room
+   *  refuses writes (ROOM_ARCHIVED, 409), pauses its reminders and pushes nothing while it is archived. Its own lines
+   *  ("ai": presence, the call's notes) still go in. Null when it is not archived. */
+  get archived(): RoomArchived | null {
+    const raw = this.get("archived");
+    if (!raw) return null;
+    try {
+      const v = JSON.parse(raw) as RoomArchived;
+      return typeof v?.at === "number" && typeof v.by === "string" ? v : null;
+    } catch {
+      return null;
+    }
+  }
+  /** Keeps the copy equal to D1 (the room's open reads books, Book.roomSnapshot): a missed roomArchived heals there. */
+  private syncArchived(archived: RoomArchived | null) {
+    const cur = this.archived;
+    if ((cur?.at ?? null) === (archived?.at ?? null)) return false;
+    if (archived) this.set("archived", JSON.stringify(archived));
+    else this.sql.exec(`DELETE FROM meta WHERE k = 'archived'`);
+    return true;
+  }
+  /** The room was archived for everyone (`archived`), or restored (null), by a member. One quiet presence line in
+   *  main says who ("X arquivou a sala", no push, no mail, no wake), and every open tab gets the banner. Mentions
+   *  held for mail are dropped. On a restore, the reminders skip the runs missed while archived, and the alarm is set
+   *  again. */
+  async roomArchived(
+    bookId: string,
+    archived: RoomArchived | null,
+    restoredBy?: string,
+  ) {
+    this.bind(bookId);
+    const by = archived?.by ?? restoredBy ?? "";
+    if (!this.syncArchived(archived)) return;
+    if (by) {
+      // addMessage links with the room as last read (linkNow): read it fresh for this write.
+      await this.linkContext().catch(() => {});
+      // A presence line (tag), of its own kind: it posts also while @vibe's other posts are off (src/vibePosts.ts).
+      this.vibeSay(
+        "archive",
+        "main",
+        presenceText(
+          { t: "archive", email: by, on: !!archived },
+          await this.lineName(),
+          this.en,
+        ),
+        { tag: "presence", quiet: true },
+      );
+    }
+    if (archived) this.sql.exec(`DELETE FROM mail_q`);
+    else await this.skipMissedReminders();
+    this.broadcast({ t: "meta", archived });
+  }
+  /** After a restore: each reminder that came due while the room was archived moves to its next run, unposted. */
+  private async skipMissedReminders(now = Date.now()) {
+    for (const r of this.reminders())
+      if (r.enabled && r.cron && r.next_at && r.next_at <= now) {
+        const f = this.nextFire(r.cron, r.tz, now);
+        if ("next" in f)
+          this.sql.exec(
+            `UPDATE reminders SET next_at = ? WHERE id = ?`,
+            f.next,
+            r.id,
+          );
+      }
+    this.broadcast({ t: "reminders", reminders: this.reminders() });
+    const next = this.sql
+      .exec<{ t: number | null }>(
+        `SELECT min(next_at) AS t FROM reminders WHERE coalesce(enabled, 1) = 1`,
+      )
+      .one().t;
+    if (next) await this.wakeAt(next);
+  }
   async roomDeleted() {
     this.set("deleted", String(Date.now()));
     if (this.callPeers().length) {
@@ -3908,7 +3986,7 @@ export class Book extends DurableObject<Env> {
   get isDm() {
     return isDmId(this.get("book_id") ?? "") || this.isChannel;
   }
-  /** A person's chat channel (src/chatChannel.ts): only channelSend writes in it. */
+  /** A person's legacy chat channel (src/chatChannel.ts): read-only since its messages moved to the smart Inbox. */
   get isChannel() {
     return isChatChannelId(this.get("book_id") ?? "");
   }
@@ -4727,7 +4805,8 @@ export class Book extends DurableObject<Env> {
     messageTs?: number,
   ) {
     const bookId = this.get("book_id");
-    if (!bookId) return;
+    // An archived room pushes nothing (its own lines are quiet anyway).
+    if (!bookId || this.archived) return;
     const here = new Set(this.online()),
       now = Date.now();
     // Activity is already coalesced by the unread transition. It must not consume the direct-alert cooldown.
@@ -5107,10 +5186,11 @@ export class Book extends DurableObject<Env> {
     );
   }
 
-  private channelSending = false;
-  /** chat's message in a person's channel (src/chatChannel.ts): the one way in. `key` makes a retry answer the first
-   *  message. No agent wakes; the owner gets it unread, with a push, unless they look at it now or archived it. */
-  async channelSend(
+  /** chat's notice in a person's smart Inbox (src/chatChannel.ts, the admin route): the one conversation "chat"
+   *  (Gimenes, msg 3122: one Inbox, no separate channel). `key` makes a retry answer the first message. An "Aviso
+   *  oficial" (client_id CHAT_NOTICE_PREFIX + "k-" + key). No agent wakes; the owner gets it unread, with a push,
+   *  unless they look at it now. */
+  async inboxNotice(
     bookId: string,
     owner: string,
     key: string,
@@ -5120,31 +5200,21 @@ export class Book extends DurableObject<Env> {
     { ok: true; id: number; repeat?: true } | { ok: false; error: string }
   > {
     this.bind(bookId);
-    if (!this.isChannel) return { ok: false, error: "not a chat channel" };
-    const archived = !!(await this.env.DB.prepare(
-      `SELECT 1 FROM members WHERE book_id = ? AND email = ? AND archived_at IS NOT NULL`,
-    )
-      .bind(bookId, owner)
-      .first());
+    if (!this.isSmartInbox) return { ok: false, error: "not a smart Inbox" };
     const files = this.files().filter((f) => fileIds.includes(f.id));
     if (files.length < new Set(fileIds).size)
-      return { ok: false, error: "files: a file is not in this channel" };
+      return { ok: false, error: "files: a file is not in this Inbox" };
+    const clientId = `${CHAT_NOTICE_PREFIX}k-${key}`;
     // No wait from here to the insert: two retries at once write one message.
-    const first = this.byClientId("ai", null, key, text);
+    const first = this.byClientId("ai", null, clientId, text);
     if (first instanceof Refused) return { ok: false, error: first.error };
     if (first) return { ok: true, id: first.id, repeat: true };
-    this.channelSending = true;
-    let m: Msg;
-    try {
-      m = this.addMessage("main", "ai", text, {
-        files,
-        clientId: key,
-        noWake: true,
-        noPush: true,
-      });
-    } finally {
-      this.channelSending = false;
-    }
+    const m = this.addMessage("main", "ai", text, {
+      files,
+      clientId,
+      noWake: true,
+      noPush: true,
+    });
     if (!this.threadViewers("main").includes(owner))
       await this.pingUnread(
         [owner],
@@ -5153,107 +5223,139 @@ export class Book extends DurableObject<Env> {
         { topic: "", author: "ai", text, ts: m.ts },
         {
           poke: true,
-          push: archived
-            ? undefined
-            : {
-                title: () => CHANNEL_NAME,
-                body: flatText(text).replace(/\s+/g, " "),
-                msg: m.id,
-              },
+          push: {
+            title: () => CHANNEL_NAME,
+            body: flatText(text).replace(/\s+/g, " "),
+            msg: m.id,
+          },
         },
       );
     return { ok: true, id: m.id };
   }
-  /** chat's messages in this channel after `after`, oldest first (at most `limit`, the newest ones): what the owner's
-   *  smart Inbox copies (src/smartInbox.ts mirrorChannel). Deleted ones are left out. */
-  channelSince(
+  /** Every chat message of this legacy chat channel, oldest first, with its files: what the one-time move into the
+   *  owner's smart Inbox copies (src/smartInbox.ts moveChannel). Deleted ones are left out. */
+  channelExport(
     bookId: string,
-    after: number,
-    limit = 20,
-  ): { id: number; text: string; files: number }[] {
+  ): { id: number; text: string; ts: number; files: FileMeta[] }[] {
     this.bind(bookId);
     if (!this.isChannel) return [];
+    return this.messageRows(
+      this.sql
+        .exec(
+          `SELECT * FROM messages WHERE author = 'ai' AND deleted IS NULL ORDER BY id`,
+        )
+        .toArray(),
+    ).map((m) => ({
+      id: m.id,
+      text: m.text ?? "", // raw-text: copied as is into the smart Inbox (importNotices), the same message
+      ts: m.ts,
+      files: m.files ?? [],
+    }));
+  }
+  /** Which of a legacy channel's messages this smart Inbox has already: the copies the old mirror made and earlier runs
+   *  of the move, by their client_id (CHAT_NOTICE_PREFIX + the channel's id), each with the ids of its files. */
+  noticesHeld(bookId: string): { id: number; files: string[] }[] {
+    this.bind(bookId);
     return this.sql
-      .exec<{ id: number; text: string | null; files: string | null }>(
-        `SELECT id, text, files FROM messages WHERE author = 'ai' AND id > ? AND deleted IS NULL ORDER BY id DESC LIMIT ?`,
-        after,
-        Math.max(1, Math.min(limit, 50)),
+      .exec<{ client_id: string; files: string | null }>(
+        `SELECT client_id, files FROM messages WHERE author = 'ai' AND deleted IS NULL AND client_id GLOB ?`,
+        `${CHAT_NOTICE_PREFIX}[0-9]*`,
       )
       .toArray()
-      .reverse()
       .map((r) => ({
-        id: r.id,
-        text: r.text ?? "", // raw-text: copied as is into the smart Inbox (chatMirror), the same message
-        files: r.files ? (JSON.parse(r.files) as unknown[]).length : 0,
-      }));
+        id: Number(r.client_id.slice(CHAT_NOTICE_PREFIX.length)),
+        files: r.files
+          ? (JSON.parse(r.files) as { id: string }[]).map((f) => f.id)
+          : [],
+      }))
+      .filter((n) => Number.isInteger(n.id) && n.id > 0);
   }
-  /** The last chat channel message that this smart Inbox copied (0: none yet). */
-  chatMirrorMark(bookId: string): number {
-    this.bind(bookId);
-    return Number(this.get(CHAT_MIRROR_KEY) ?? 0) || 0;
-  }
-  /** Copies chat's channel messages into this smart Inbox (src/smartInbox.ts mirrorChannel), so the person reads one
-   *  conversation, "chat": each one as chat's line, with client_id CHAT_NOTICE_PREFIX + its channel id (one copy, also
-   *  when two opens run at once) and, when it had files, a link to it in the channel. Quiet: no unread, no push (the
-   *  channel already notified), no agent wakes. Returns how many it posted. */
-  chatMirror(
+  /** The old mirror's copies of channel messages with files had only a link to the channel: the move puts the files
+   *  on them (their bytes already copied under this room), and drops the link, so they no longer need the channel. A
+   *  file already on the copy is not added twice. Returns how many copies changed. */
+  attachNoticeFiles(
     bookId: string,
-    channel: string,
-    items: readonly { id: number; text: string; files: number }[],
-    origin: string,
-    en: boolean,
+    items: readonly { id: number; files: FileMeta[] }[],
   ): number {
     this.bind(bookId);
-    if (!this.isSmartInbox || this.deleted || !isChatChannelId(channel))
-      return 0;
-    let posted = 0;
-    let mark = this.chatMirrorMark(bookId);
+    if (!this.isSmartInbox || this.deleted) return 0;
+    let changed = 0;
     for (const item of items) {
-      if (item.id <= mark) continue;
-      mark = item.id;
+      const row = this.sql
+        .exec<{ id: number; files: string | null }>(
+          `SELECT id, files FROM messages WHERE author = 'ai' AND client_id = ?`,
+          `${CHAT_NOTICE_PREFIX}${item.id}`,
+        )
+        .toArray()[0];
+      if (!row) continue;
+      const files = (row.files ? JSON.parse(row.files) : []) as FileMeta[];
+      const add = item.files.filter((f) => !files.some((g) => g.id === f.id));
+      if (!add.length) continue;
+      for (const f of add)
+        this.sql.exec(
+          `INSERT OR IGNORE INTO files (id, name, type, size, author, ts) VALUES (?, ?, ?, ?, ?, ?)`,
+          f.id,
+          f.name,
+          f.type,
+          f.size,
+          f.author,
+          f.ts,
+        );
+      this.sql.exec(
+        `UPDATE messages SET files = ?, card = NULL WHERE id = ?`,
+        JSON.stringify([...files, ...add]),
+        row.id,
+      );
+      changed++;
+    }
+    return changed;
+  }
+  /** The one-time move (Gimenes, msg 3122): a legacy channel's messages into this smart Inbox, oldest first, each with
+   *  its original time and files (their bytes were copied under this room first: src/smartInbox.ts moveChannel). One
+   *  copy each (client_id CHAT_NOTICE_PREFIX + its channel id, as the old mirror's), so a second run copies nothing.
+   *  Quiet: no unread, no push, no agent wakes (the person was notified when it was first sent). Returns how many. */
+  importNotices(
+    bookId: string,
+    items: readonly { id: number; text: string; ts: number; files: FileMeta[] }[],
+  ): number {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return 0;
+    let posted = 0;
+    for (const item of items) {
       const key = `${CHAT_NOTICE_PREFIX}${item.id}`;
-      // No wait from the check to the insert: a second open at the same time finds it.
       if (this.byClientId("ai", null, key, item.text)) continue; // raw-text: the copy's own text, for its dedupe
-      if (!item.text.trim() && !item.files) continue; // raw-text: an empty notice with no file is not copied
-      const card = item.files
-        ? cardOf(
-            {
-              root: "c",
-              elements: {
-                c: { type: "Card", props: {}, children: ["a"] },
-                a: { type: "Actions", props: {}, children: ["b"] },
-                b: {
-                  type: "LinkButton",
-                  props: {
-                    label: en ? "See the files" : "Ver os arquivos",
-                    url: `${origin}/b/${channel}#m${item.id}`,
-                  },
-                  children: [],
-                },
-              },
-            },
-            bookId,
-          )
-        : undefined;
-      this.addMessage(
+      if (!item.text.trim() && !item.files.length) continue; // raw-text: an empty notice with no file is not copied
+      for (const f of item.files)
+        this.sql.exec(
+          `INSERT OR IGNORE INTO files (id, name, type, size, author, ts) VALUES (?, ?, ?, ?, ?, ?)`,
+          f.id,
+          f.name,
+          f.type,
+          f.size,
+          f.author,
+          f.ts,
+        );
+      const m = this.addMessage(
         "main",
         "ai",
         item.text /* raw-text: a copy of the channel's message */,
         {
+          files: item.files,
           clientId: key,
           quiet: true,
           noWake: true,
           noPush: true,
-          ...(card ? { card } : {}),
         },
       );
+      // Its original time: the day it was sent, not the day it moved.
+      this.sql.exec(`UPDATE messages SET ts = ? WHERE id = ?`, item.ts, m.id);
       posted++;
     }
-    this.set(CHAT_MIRROR_KEY, String(mark));
     return posted;
   }
-  /** The file that this key put in the channel; with `id`, keeps it under the key (the first one stays). */
-  channelFile(bookId: string, key: string, id?: string): string | null {
+  /** The file that this key put in the smart Inbox (the admin route); with `id`, keeps it under the key (the first one
+   *  stays). */
+  noticeFile(bookId: string, key: string, id?: string): string | null {
     this.bind(bookId);
     const kept = this.get(`channel_file:${key}`);
     if (kept || !id) return kept;
@@ -5311,9 +5413,17 @@ export class Book extends DurableObject<Env> {
   ): Msg {
     // A deleted room takes no message (src/rooms.ts deleteRoom): every write path ends here.
     if (this.deleted) throw new Error("room deleted");
-    // A chat channel takes messages from channelSend only.
-    if (this.isChannel && !this.channelSending)
-      throw new Error(CHANNEL_REFUSED);
+    // A room archived for everyone is read-only: only its own lines ("ai") go in, and the call's own lines (its
+    // "iniciou uma call" line and the people's transcript, always quiet): the call still works there
+    // (shared/roomArchive.ts), and a call that was on when the room was archived does not break /live.
+    if (
+      this.archived &&
+      author !== "ai" &&
+      !(extra.quiet && (extra.tag === "call" || extra.kind === "transcript"))
+    )
+      throw new Error(ROOM_ARCHIVED);
+    // A legacy chat channel is read-only: chat writes in the smart Inbox now (Gimenes, msg 3122).
+    if (this.isChannel) throw new Error(CHANNEL_REFUSED);
     // Every message is stored with its mentions as links (Gimenes, thread c9941b41): this is the one place they are all
     // written, so no writer can skip it. Idempotent: a writer that linked already gets the same text.
     text = this.linkNow(text, author);
@@ -7713,6 +7823,7 @@ export class Book extends DurableObject<Env> {
   }
   agentReact(bookId: string, email: string, id: number, emoji: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.react(id, `${email}#agent`, emoji);
   }
   /** Edit or delete a message (Gui #4276, #4312). Only its author edits it: a person their own messages, an agent the
@@ -7994,6 +8105,23 @@ export class Book extends DurableObject<Env> {
       .run();
     this.pokeMembers(true);
   }
+  /** fileAdd for files indexed without one (storeFile announce=false), after their message, with that message's id:
+   *  a room app of the file waits for the message before it reads the room (Room.fileMsgs). */
+  async announceFiles(
+    bookId: string,
+    fileIds: string[],
+    msg?: { id: number; thread: string },
+  ) {
+    this.bind(bookId);
+    for (const id of fileIds)
+      for (const file of storedFileRows(
+        this.sql
+          .exec(`SELECT * FROM files WHERE id = ? AND deleted IS NULL`, id)
+          .toArray(),
+        (kind) => console.warn("book stored projection", kind),
+      ))
+        this.broadcast({ t: "fileAdd", file, ...(msg ? { msg } : {}) });
+  }
   /** A file in the room that no deleted message took away: its name and type. A public app link (src/share.ts)
    *  serves only such a file, for nobody in particular, so a deleted one is gone for it, also for the owner. */
   async liveFile(bookId: string, fileId: string) {
@@ -8065,6 +8193,7 @@ export class Book extends DurableObject<Env> {
     text: string | null,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.changeMessage(id, { email, agent: true }, text);
   }
   /** One page of a thread for GET /api/books/:id/messages and the socket's "older" (cache plan, PR 1). The route checks
@@ -10407,6 +10536,9 @@ export class Book extends DurableObject<Env> {
             ? claimedById(m.id)
             : undefined,
         agent_id: m.agent_id || undefined,
+        // The app it was sent from (shared/sentVia.ts), as the room shows it in "via": an agent can fit its answer
+        // to it (a "pager" message was spoken and is read aloud: short, no Markdown).
+        sent_via: sentViaOf(m.sent_via) ?? undefined,
         refs: m.refs,
         // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
         queued:
@@ -10772,6 +10904,7 @@ export class Book extends DurableObject<Env> {
     | { ok: false; error: string; limited?: true; busy?: true }
   > {
     this.bind(bookId);
+    if (this.archived) return { ok: false, error: ROOM_ARCHIVED };
     const k = a.key ? `hook_key:${email}:${a.key}` : null;
     const had = k ? this.get(k) : null;
     if (had?.startsWith("pending:")) {
@@ -10928,6 +11061,8 @@ export class Book extends DurableObject<Env> {
     permission?: PermissionTarget,
   ) {
     this.bind(bookId);
+    // An archived room takes no post (an agent's, a webhook's, a bot's): the routes answer 409.
+    if (this.archived) return { ok: false as const, error: ROOM_ARCHIVED };
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
     const text = await this.linkText(
       clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
@@ -12186,6 +12321,7 @@ export class Book extends DurableObject<Env> {
     title?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.pinAdd(email, kind, ref, title);
   }
   /** open_file: the agent's human sees this room file beside the chat (Ao lado) in every tab of this room they have
@@ -12279,6 +12415,7 @@ export class Book extends DurableObject<Env> {
   }
   agentUnpin(bookId: string, id: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     return this.pinDel(id);
   }
   async agentDecision(
@@ -12291,6 +12428,7 @@ export class Book extends DurableObject<Env> {
     agentKind?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const names = await this.names();
     const secret = findSecret(text);
     if (secret)
@@ -12341,6 +12479,7 @@ export class Book extends DurableObject<Env> {
     msgId?: number,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     if (!(await this.members()).includes(email))
       return { ok: false as const, error: "forbidden" };
     const secret = findSecret(`${text}\n${cardText(card)}`);
@@ -13054,6 +13193,7 @@ export class Book extends DurableObject<Env> {
     agent?: string,
   ) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const s = (k: string) =>
       typeof a[k] === "string" ? (a[k] as string) : undefined;
     const task = (id = s("task_id")) =>
@@ -13386,6 +13526,7 @@ export class Book extends DurableObject<Env> {
   }
   async renameRoom(bookId: string, raw: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     if (this.isDm)
       return {
         ok: false,
@@ -13552,6 +13693,7 @@ export class Book extends DurableObject<Env> {
   }
   agentTask(bookId: string, taskId: string, status: string, email: string) {
     this.bind(bookId);
+    if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const killed = this.killedRefusal(this.taskEpic(taskId), email);
     if (killed) return killed;
     // Only the recipient marks a broadcast done, never an agent (shared/broadcast.ts).
@@ -13586,7 +13728,7 @@ export class Book extends DurableObject<Env> {
     if (this.deleted) return new Response("room deleted", { status: 410 });
     if (url.pathname === "/file") {
       const to = url.searchParams.get("book") ?? "";
-      if (isChatChannelId(to) && req.headers.get("x-chat-channel") !== "true")
+      if (isChatChannelId(to))
         return Response.json({ error: CHANNEL_REFUSED }, { status: 403 });
       const parsed = AttachmentSchema.safeParse(
         await req.json().catch(() => null),
@@ -13616,7 +13758,9 @@ export class Book extends DurableObject<Env> {
         f.ts,
       );
       // Just the new file: the whole list went to every tab on each upload (~100 KB each, Nov 2026).
-      this.broadcast({ t: "fileAdd", file: f });
+      // An agent upload announces it after its message (announceFiles).
+      if (req.headers.get("x-file-announce") !== "false")
+        this.broadcast({ t: "fileAdd", file: f });
       return new Response("ok");
     }
     if (url.pathname === "/access-requested") {
@@ -13798,10 +13942,16 @@ export class Book extends DurableObject<Env> {
     const [book, people, requests, names, avatars, handles, uids] =
       await Promise.all([
         this.env.DB.prepare(
-          `SELECT title, folder, summary, owner, dm FROM books WHERE id = ?`,
+          `SELECT title, folder, summary, owner, dm, archived_at, archived_by FROM books WHERE id = ?`,
         )
           .bind(bookId)
-          .first<Omit<BookMeta, "dm"> & { dm: string | null }>(),
+          .first<
+            Omit<BookMeta, "dm" | "archived"> & {
+              dm: string | null;
+              archived_at: number | null;
+              archived_by: string | null;
+            }
+          >(),
         this.people(),
         this.requests(),
         this.names(),
@@ -13809,11 +13959,18 @@ export class Book extends DurableObject<Env> {
         this.handles(),
         this.uids(),
       ]);
-    const { dm, ...meta } = book ?? {
+    const { dm, archived_at, archived_by, ...rest } = book ?? {
       title: DEFAULT_TITLE,
       owner: email,
       dm: null,
+      archived_at: null,
+      archived_by: null,
     };
+    // D1 is the authority for "Arquivar sala" (src/rooms.ts archiveRoom): the room's copy follows it here.
+    const archived =
+      archived_at != null ? { at: archived_at, by: archived_by ?? "" } : null;
+    if (book) this.syncArchived(archived);
+    const meta: BookMeta = archived ? { ...rest, archived } : rest;
     const open = q.get("t") || "main";
     const win = this.roomWindow(open, email);
     const epics = this.wireEpics(this.epics(), q.get("t") || ""),
@@ -14049,6 +14206,8 @@ export class Book extends DurableObject<Env> {
   ): Promise<unknown> {
     if (this.isChannel && !CHANNEL_COMMANDS.has(m.t))
       return new Refused(CHANNEL_REFUSED);
+    if (this.archived && ARCHIVED_REFUSED_COMMANDS.has(m.t))
+      return new Refused(ROOM_ARCHIVED);
     switch (m.t) {
       case "msg": {
         // The limit counts the text as people read it (shared/inline/flatten.ts clipText): a link is never cut.

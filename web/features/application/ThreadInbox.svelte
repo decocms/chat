@@ -43,8 +43,8 @@
     empty,
     more = false,
     onmore,
-    roomIcon = () => null,
-    lang = "pt",
+    roomIcon,
+    lang,
     menuOwner,
     onstatus,
   }: {
@@ -65,9 +65,11 @@
     /** More rows wait on the server: the foot of the list asks for them (onmore). */
     more?: boolean;
     onmore?: () => void;
-    /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
-    roomIcon?: (bookId: string) => string | null;
-    lang?: "pt" | "en";
+    /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. Required, as `lang`: a
+     *  list that left it out drew every room's marble on a phone where the computer drew its icon (Gimenes, df22340d
+     *  msg 3484). Pass home/model.ts `roomIconById`. */
+    roomIcon: (bookId: string) => string | null;
+    lang: "pt" | "en";
     /** The owner of the Inbox that can dismiss notifications. Pinned previews have no row menu. */
     menuOwner?: ApplicationInbox;
     /** The desktop list can mark a thread done and navigate away from its open pane. */
@@ -382,17 +384,19 @@
         </div>
       </div>
     {/each}
-    {#if more && onmore}<div
-        data-thread-inbox-more
-        use:nearEnd={onmore}
-        role="status"
-        aria-label={t("Carregando…")}
-        class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
-      >
-        <Skeleton class="size-8 rounded-full" />
-        <Skeleton class="h-3.5 w-2/5 self-center" />
-        <Skeleton class="col-start-2 h-3 w-3/4" />
-      </div>{/if}
+    <!-- One loading row per page: the next page's rows take its place and a new row follows them, so the row
+         never moves down (a moved row counts as a layout shift; Gimenes, df22340d msg 3296). -->
+    {#if more && onmore}{#key lines.length}<div
+          data-thread-inbox-more
+          use:nearEnd={onmore}
+          role="status"
+          aria-label={t("Carregando…")}
+          class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
+        >
+          <Skeleton class="size-8 rounded-full" />
+          <Skeleton class="h-3.5 w-2/5 self-center" />
+          <Skeleton class="col-start-2 h-3 w-3/4" />
+        </div>{/key}{/if}
   </div>{/if}
 
 {#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const {

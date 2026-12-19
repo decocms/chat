@@ -107,6 +107,8 @@ export type RoomLayoutProps = {
     documentWidth: string;
     closeDocument: string;
     closeSidebar: string;
+    /** The phone's threads panel (the foot bar's Threads). */
+    threads: string;
     closeSheet: string;
     historyUnconfirmed: string;
     historyRetry: string;

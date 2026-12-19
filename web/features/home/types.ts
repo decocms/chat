@@ -53,9 +53,7 @@ export type HomeBridge = {
   oncompanyopen?: () => void;
   /** Their dialog closed: nothing in it is new anymore. */
   oncompanyclose?: () => void;
-  /** The smart Inbox on a phone: the foot bar's tab (PhoneTabs, drawn by the shell). Threads: the threads for you;
-   *  Salas (and no tab): every room, group and DM. */
-  smartTab?: "threads" | "rooms";
-  /** Opens the smart Inbox: the user center's "N precisam de você · Abrir Inbox" (InboxShortcut). */
-  onsmartinbox?: () => void;
+  /** A phone's foot bar tab (PhoneTabs, drawn by the shell). Threads: the threads for you; Salas: your rooms; DMs: your
+   *  DMs and groups. No tab (no foot bar): every room, group and DM. */
+  smartTab?: "threads" | "rooms" | "dms";
 };

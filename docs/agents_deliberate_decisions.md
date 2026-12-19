@@ -7495,6 +7495,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-17 · feat/archive-rooms · Archive a room for everyone
+
+- Agent: claude-opus-5-5
+- Context: Gui (thread a84eeb49) asked that "Arquivar" archive a room for all its members, not only for you. He approved the mock and these choices.
+- Decision: Any member archives or restores a company room (`books.archived_at`, `archived_by`) and the room gets the line "X arquivou a sala." DMs and groups keep the personal archive (`members.archived_at`), and rooms archived only for you before this change stay that way, in Minhas. While archived: agents off (desired state), reminders paused (missed runs skipped on restore), webhooks and `agent_post` refused with 409 (not revoked), no push or email, and the room is read-only with "Restaurar para escrever". A new message does not restore it. The room leaves `/api/me`, so old desktop and iOS clients just stop showing it. There is no flag: the API is back-compatible (no `scope` is the personal archive).
+- Other options: Restore on a new message (not done: a webhook would bring the room back). Keep the room in `/api/me` with a mark (not done: old clients would show it as a normal room).
+- Risk: medium. Many list queries got `b.archived_at IS NULL`; a missed one shows an archived room somewhere.
+- Undo: Revert the commit. The two `books` columns can stay; with them NULL nothing changes.
+
 ### 2026-12-17 · fix/dismiss-thread-notification-1029 · Dismiss notifications for one thread and account
 
 - Agent: Codex
@@ -7979,6 +7988,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: The rail's DM badge ("<name>: 6 mensagens novas") came back after the person read the DM many times. The D1 row showed the cause: the reader's `human_reads.last_id` was 6 behind the DM's newest line and `members.opened_at` had not moved for two days, so no `room.here` of theirs counted as an open in that time. `Book.roomHere` took any entry of the same person in `http_here` as "already open", a look from the Inbox (peek) too, so opening the DM after a look was a heartbeat: no `markRead`, no poke. And a look with `reads` only read its thread (`thread_reads`), never the DM's read point, which `/api/me` sends as `read_id`. The app's `seen` hid the badge until the next load. Not the `/api/me` cache (#1439): the D1 row itself was behind.
 - Decision: A room open that replaces the same person's look is an open (markRead, `opened_at`, the poke). A look that reads a DM's main thread moves the DM's read point to that thread's newest line (`Book.lookRead`), without clearing waits, as `readOnPost` does for an author who looks from the Inbox. It writes only when the point moves (checked against the room's own `p:<email>` receipt, not D1), then pokes the reader with an activity poke after the write.
 - Other options: Patch `/api/me` or its cache (the cache was right, D1 was behind). A look at any room's thread moves the room's read point (PO #5569: a look reads its thread, not the rest of the room). A D1 write on every heartbeat (D1 is overloaded).
+
 ### 2026-12-18 · perf/metrics-cache · AI spend report cached for 10 minutes
 
 - Agent: Claude Opus 5.5
@@ -8011,7 +8021,6 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: One button whose icon changes with the width (its label and tooltip cannot follow a container query).
 - Risk: low
 - Undo: Revert the commit.
-- Status: open
 
 ### 2026-12-18 · perf/poll-gate · One light check before the listen loops' two polling queries
 
@@ -8035,4 +8044,376 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Open the main thread when none is left. Move on on a phone too. Also move on when someone else marks it done.
 - Risk: low. Client only; the edit is the same `epic.status` command.
 - Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · perf/reconnect-jitter · Jitter on reconnects and on the listen loops' failed checks
+
+- Agent: Claude Opus 5.5
+- Context: The ops round (coordinator, after #1454) saw the /api/me 500 bursts 1-3 min after each Worker deploy (17:00, 17:15, 18:18, 18:49, 19:48). At 19:48 /api/me went from ~170 to 596/min, D1 reads doubled to 15.5k/min, and the unread poll went from ~800 to 2,076/min. Every client and agent reconnects at once.
+- Decision:
+  - Web: the person and room sockets retry after the same backoff times x0.5-1.5. On a reconnect (not the first connect), the person channel's refresh (/api/me, the agents' reads) waits a random 0-10 s.
+  - CLI hub: the socket retry is jittered x0.5-1.5. On a reconnect (not the first open), the wake of every local listener (each runs one wait_for_messages) waits a random 0-10 s.
+  - CLI listen: a failed check waits 15 s doubling to 5 min, jittered x0.5-1.5, reset on success. Before, it waited a flat 15 s.
+- Other options: Jitter on the server (wait_for_messages' first check): it cannot tell a reconnect from a normal call, and it would delay every first answer. Claude.ai and other MCP clients' long-polls are not ours to change.
+- Risk: low (after a deploy, the web's /api/me and a listener's wake can come up to 10 s later).
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · fix/narrow-panel-list · No narrow menu; one dock width
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 3032) said the narrow room must have no menu: the dock icon opens the panel with the list inside. In msg 3035 he could not open Equipe, and asked that the dock keep one width for every pane. In msg 3037 he asked for one pull request.
+- Decision:
+  - In a narrow room or with a call beside the chat, the panel shut, the bar has the panel icon ("Painel"). A click opens the panel on its list (the launcher), and it starts with no tabs, as the card does, so the list is always the home there. ⌥⌘B keeps its own rule (the active tab when there are tabs, Valls msg 217). A tablet's ⋮ has only the thread's actions. The narrow menu of #1450 and #1451 is gone.
+  - One dock width for every pane: option A (Equipe narrows the column to 360 px, with a slide) is gone from `geometry.ts`, `preview.ts` and `RoomLayoutFrame.svelte`. The width is the stored Doc width. Option B (`?team=b`, a grid of cards) stays, since it does not change the width, but it is no longer the default.
+  - Equipe could not be made to fail locally on main (card, chips, the narrow menu, ⌥⌘B, a thread, a stored 700 px width, team B, the rail). Option A's width slide was the only code that treated Equipe apart in the dock, and it is gone. `--side-panel` now checks that Equipe opens with its people, at 1440 and 1100 px.
+- Other options: Keep option A as the default (it is what moved the dock's width). Make ⌥⌘B also always open the list (it would undo Valls msg 217 on wide rooms).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · feat/phone-thread-bar · Phone: a thread's bar at the foot, one bar component
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes chose A (deco.chat df22340d msg 2985): in a thread the foot bar is the thread's bar instead of the tabs, with the same component and icons as the tabs and Chat in the middle as the main item. How to build it and some details were not given.
+- Decision: `PhoneBar` (the nav) and `PhoneBarItem` (one button: icon or cube, label, red number, filled with the rail's 24×3 bar when open) in `web/features/app-navigation/`. They are composed (the bar takes its items as children), not a list prop, so Mais can be the trigger of the existing ⋮ menu (`DropdownMenuTrigger` child). PhoneTabs and the thread's bar use them. The thread's bar is drawn by RoomHeader, which has the pane, call and thread actions, as a fixed bar; the room layout's unused tab-bar row keeps its place, so the composer sits on it, and both hide while the composer has the focus. Only a room's thread (not a main thread, a DM or a group) gets the thread's bar. Chat is `message-dots-square` (Gimenes picked option 4, msg 3063, from a mock of balloon-free and ellipsis icons), filled when open; Mais keeps `dots-horizontal`. The order is Gimenes's (msgs 3042 and 3065): Doc · Apps · Chat · Busca · Mais in every thread. Apps (`dots-grid`, the icon of a grid of apps in the set) is a menu with the desktop card's list (`sidePanelItems` without Doc: Equipe, Arquivos, Apps, Lembretes), so Equipe is one tap away; Mais keeps the thread's actions and the call. "Seus agents" stays on the smart Inbox's main thread, not in a thread's top bar. AGENTS.md rule 14 and docs/design.md say that a thread keeps Doc and Equipe in its bottom bar.
+- Other options: A `PhoneBar` with an `items` list prop (Mais needs the menu trigger around its button). Moving the ⋮ menu and the rename dialog out of RoomHeader to draw the bar in the layout's row (a larger change for the same result). The thread's bar in a room's main thread too (not asked: the mock is about threads).
+- Risk: medium
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · inbox-topbar-no-close · No ✕ in the Inbox chat's top bar; status first on the right
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 3100) asked to remove the ✕ from the top bar of the chats in the Inbox. In msg 3102 he asked to move the thread's status selector (A fazer, Em revisão, Feito…) to the left-most place of the top bar's buttons on the right.
+- Decision:
+  - The ✕ removed is `data-inbox-close` (RoomHeader, a thread open beside the Inbox's list on a computer), not the panel's ✕. Esc still closes the thread (HomeDesk; it goes to `/?inbox`, the smart Inbox's room), and the list stays in the sidebar to pick another row or "chat". `ApplicationRoomList.onclose` stays, for Esc. The phone never drew this ✕ (`md:inline-flex`, and a phone opens the room alone with ←), so the phone has no change.
+  - The status control moves out of RoomBarTitle into RoomHeader, as the first item of the right group (`data-header-status`), in the room and beside the Inbox's list. It keeps its menu, tooltip and ⌘⇧E; a narrow bar still shows only its icon. Phones still have no status control (#4065): the phone bar's right slot is full (◫/⋮, search), so it stays as it is.
+  - `--inbox-room` and `--topbar` fail if the ✕ shows, if the status is not the first button on the right (light and dark), or if Esc does not close the thread.
+- Other options: Keep a ✕ on a computer and only hide it (it is the only mouse way back to nothing open; the list's rows and "chat" stay). Put the status after the view controls of a call.
+- Risk: low
+- Undo: Revert the commit.
+
+### 2026-12-18 · fix/inbox-one-chat · One Inbox: chat's notices go into the Inbox, the channels move once
+
+- Agent: Claude Opus 5.5
+- Context: The retros of 2026-12-17 were sent to each person's chat channel (`ch…`). Since #1379 (Pamela) the Inbox "chat" showed only copies of the channel (`mirrorChannel`), and a first open copied the 3 newest, so Gimenes's Inbox showed 3 of his 41. Gimenes (deco.chat 38fcd452, msg 3122): "Gostaria de unificar os dois mundos. Ter somente o Inbox, ... mover as mensagens para lá e remover o legado". How to do it was not given.
+- Decision: `POST /api/admin/chat-channel/send` and `/files` keep their paths and bodies and write in the person's smart Inbox (`Book.inboxNotice`, made when missing; unread and pushed, no agent wakes; `client_id` `chat-notice-k-<key>`, the same "Aviso oficial"). The mirror is gone (`mirrorChannel`, `MIRROR_FIRST`, `Book.chatMirror`, `channelSince`, the `chat_mirror` meta, the channel's creation and its `/api/me` row). A one-time move (`moveChannels`: `POST /api/admin/chat-channel/move {dry}` with the admin token, or the `chat_channel_move` tool in a report room, since the agent has no admin token) copies every chat message of each channel into its owner's Inbox, oldest first, with its time and files (R2 bytes copied under the Inbox with the same file id, the file row in the Inbox), as quiet lines keyed `chat-notice-<channel id>`, the key the mirror used, so the mirror's copies are not doubled and a second run copies nothing. The moved lines get ids after what the Inbox has, so they show after its newer lines, each with its own day. The pinned "chat" reads the Inbox's own row of `/api/me` (listed once it has a line that is not quiet, as a DM with chat, as the channel was). The `ch…` rooms stay, read-only, with their guards (`isChatChannelId` in `closedRoom`, `channelWrite`, `CHANNEL_COMMANDS`), because the mirror's copies link to them and deleting them needs Gimenes's yes.
+- Other options: Reading the channel live from the Inbox (a second way to draw messages, more of #1379 changed). Keeping the mirror with all of history (two rooms for one conversation). Deleting the channels now (not approved).
+- Risk: medium (prod data copied; native apps see the Inbox row in `/api/me` instead of the channel's)
+- Undo: Revert the pull request; the moved lines are quiet copies and can stay.
+- Status: open
+
+### 2026-12-18 · remove-phone-threads-drawer · No threads drawer from the phone's title
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3135) asked to remove the drawer with the room's threads that the phone's top bar pulled down ("a topbar que, no mobile, desce o drawer com as threads da sala, vamos remover essa feature").
+- Decision:
+  - The phone's title (`data-phone-title`, RoomHeader) is a plain element: no button, no ▾, no "Trocar de conversa" label. A tap on it opens nothing.
+  - The phone's `side` sheet is gone: `RoomSheet` is only `"doc"`, RoomLayoutFrame draws no Drawer for the room's sidebar on a phone, and `onopenside`, the Sidebar's grab handle (`mountSheetHandle`, `hideSheetHandle`) and the `closeSidebar` label are deleted. The desktop sidebar (`aside[data-room-sidebar]`) does not change: it never used the drawer.
+  - On a phone the room's threads are reached as before the drawer's other routes: ← in a thread goes to the room's main chat, and the home's Threads tab lists your threads. No new entry point was added.
+  - The screens of phone scenes that opened the drawer (`--threads`, `--resume`, `--threadmenu`, `--kill-thread`, `--unread-only`, `--digits`, `--drafts`) keep only their desktop part. `--phone-thread-bar` fails if the title is a button, has ▾, or a tap on it opens a sheet, a drawer or another address (light and dark, 390 px). The application browser suite opens a thread on a phone as a link in the room does (a history entry, no reload).
+- Other options: Keep the drawer behind another control (the bar's Mais menu, or a Threads item); keep the room's inbox as a full-screen page on phones. Both add a feature that was not asked for.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · topbar-thread-link · The bar's link is the thread's in a thread; the Inbox's thread bar is the room's
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (thread e29d6c87, msg 3140, agreed in msg 3141): in a thread the bar's 🔗 copied the room's link; it should copy the thread's, and the Inbox's topbar should have everything the thread's has in the room.
+- Decision:
+  - RoomActions takes the open thread: in a thread the button is "Copiar link da thread" (`data-thread-copy-link`) and copies `threadLink` (`/b/<room>?t=<thread>`, the same as ThreadMenu's item); in the main view it stays "Copiar link da sala" (`data-main-copy-link`).
+  - The Inbox's thread was already RoomHeader; the `!list` gates on RoomActions (☆ 🔗 ⚡), "Convidar pessoas" and the call are gone, so it draws the same buttons by the component's own rules, but the star: Favoritar is only in a room, never in the Inbox (Gimenes msg 3167). ◫ follows the panel's state (it shows where the panel is shut and its card does not), so the scene compares the sets without it.
+  - ⚡ Webhooks stays the room's main thread's webhooks in a thread too (not asked; the thread's own webhooks are in its menu).
+- Other options: Make ⚡ open the thread's webhooks in a thread. Keep the invite and the call out of the Inbox's narrower column.
+- Risk: low
+- Undo: Revert the commit.
+
+### 2026-12-18 · perf/costs-single-flight · Costs report read once per isolate at a time
+
+- Agent: Claude Opus 5.5
+- Context: D1 analytics showed the costs query (`costsReport`, `src/costs.ts`) as 198 runs, 20.9M rows and 59.8 s at 21:18. On prod (read-only GraphQL) that is one sampled row with `sampleInterval` 198: one or a few real runs (~302 ms, ~105k rows each), 3 s after the 25ac5fc deploy, whose Durable Object resets match the errors of that minute. Its only caller is `GET /api/metrics/costs` (the app's `deco_chat_costs` tool goes through it), which already had the 10-minute Cache API entry. But N calls on a cold cache still ran N reads.
+- Decision: Single-flight per window in the isolate: concurrent calls await one promise; the first call's `waitUntil` keeps it alive, and a joiner waits at most 25 s before it reads alone (the hang that #1447's entry named). The cache, the access check before it and the response stay as they were. No retry-after error: no agent looped.
+- Other options: A cache shared across colos (KV, a D1 rollup): a schema or a binding for a report read a few times an hour. Single-flight for `aiSpend` and `infraMonitor` too: not asked; the same few lines can follow.
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · fix/chat-row-same-component · The Inbox's "chat" is a ConversationRow
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat 38fcd452 msg 3126): the sidebar's pinned "chat" (ChatPinned, #1379) was drawn by a different component than the other rows, and was narrower. It wrapped InboxRow without the rows' edge-to-edge inset (`-mx-2`) and had its own red dot instead of the unread number.
+- Decision: ChatPinned draws `ConversationRow` (the DM and group row of DmNav and of Pra você) with the Inbox's room (`inboxChatRow`, #1460) as its DM, in a `-mx-2` wrapper as DmNav's `li`. ConversationRow takes four optional props for chat only: `title`, `href` (null: a button, the Inbox opens on click), `pinned` and `fallback` (the line before chat wrote anything). The unread is the rows' number (StateBadge), so InboxRow's `dot` prop, used only here, is gone. Before the Inbox has a line, the row's room is the DM stand-in (`standIn`, now exported). `--inbox-chat` asserts that chat's row has the same box (left, width, height, padding) as a thread row under it, and the same left, width and padding as a DM row on the DMs tab, in light and dark.
+- Other options: Keep InboxRow and only add the inset (two components would drift again). A dot for news without a number (the rows have none).
+
+### 2026-12-18 · fix/phone-threads-button · Phone: a Threads button opens the room's threads
+
+- Agent: Claude Opus 5.5
+- Context: After #1462 (no threads drawer from the title) a phone had no way to the room's threads from the room's main chat: ← there goes to the home, and the home's Threads tab lists only your threads, not the room's. Gui reported it as a regression (deco.chat df22340d thread 08810332). Option A: a Threads button in the top bar of the room's main chat; the title stays plain (Gimenes, msg 3135).
+- Decision:
+  - The phone's `side` sheet and its Drawer come back as before #1462 (`RoomSheet` `"side"`, RoomLayoutFrame's Drawer, the `inert` guards, `closeSidebar`, `header.onopenside`). The Sidebar's grab handle does not come back: RoomScene hid it.
+  - The button is the first icon at the end of the bar, only in a room's main chat (not in a thread, a DM, a group or the smart Inbox). Its icon is `layers-two-01`, the icon of the home's Threads tab, and its label is "Threads".
+  - `--phone-thread-bar` also opens the room's main chat (light and dark, 390 px): the title is not a button, the Threads button opens the drawer with the thread, and a tap on the thread opens it and closes the drawer.
+- Other options: Revert #1462 (option B: the title opens the drawer again). Put the threads in ⋮ (hidden in a menu, against "Obvious before clean").
+- Risk: low
+
+### 2026-12-18 · pager-tts · Text to speech for the deco pager: Aura in English, WAV 16 kHz
+
+- Agent: Claude Opus 5.5
+- Context: Jonas is building the deco pager (an ESP32 that logs in with OAuth like any client). Its v2 reads answers aloud. The ESP32 has no good speech engine, so the voice comes from the server. Workers AI has no Portuguese voice (Aura speaks English or Spanish, MeloTTS en/es/fr/zh/ja/ko). Jonas: "vai em EN mesmo".
+- Decision:
+  - `POST /api/books/:id/tts {text}` (at most 2000 characters), members only, rate limit `UPLOAD_LIMIT` with the key `tts:<email>` (no new binding). The answer is `audio/wav`, 16 kHz mono 16-bit, streamed from `@cf/deepgram/aura-2-en` (`returnRawResponse`): the pager plays it on I2S as it arrives, with no decoder and no buffer for the whole file.
+  - `track("tts", {book, chars})` counts the use. The costs report does not show the Aura neurons yet: its Workers AI query filters on the Whisper model.
+- Other options: MP3 (smaller, but the ESP32 must decode it). MeloTTS (MP3 only). A provider with a Portuguese voice (a new secret on the server: an exception to rule 1, not approved).
+- Risk: low (a new route; a cost per character read)
+- Undo: Revert the pull request.
+
+### 2026-12-18 · fix/delete-legacy-channels · The legacy chat channels are deleted only when their Inbox holds them
+
+- Agent: Claude Opus 5.5
+- Context: After the move (#1460) Gimenes approved deleting the old `ch…` rooms (deco.chat 38fcd452, msg 3219). The coordinator asked to delete only the rooms that are fully covered. The app had no way to delete one: `deleteRoom` refuses a closed room.
+- Decision: `deleteChannels` (`src/smartInbox.ts`), run by `chat_channel_move {delete: true}` or `POST /api/admin/chat-channel/move {delete: true}`: a channel counts as covered when each of its messages with text or files has its copy in the owner's Inbox (`chat-notice-<id>`) with the same file ids. A covered channel is deleted with `deleteRoom` and a new `legacyChannel` flag that lets only a `ch…` room past the closed-room refusal. That is the app's own soft deletion (D1 rows, seats, waits, the Book closed); R2 bytes and Durable Object storage stay, as for any deleted room. The old mirror's copies of a message with files had only a link to the channel, so the move now puts the files on those copies (`Book.attachNoticeFiles`: R2 bytes copied under the Inbox, the file rows, the link card dropped; a file already there is not added twice), as the coordinator asked after Gimenes's yes. Coverage also checks that each file's bytes are in the Inbox's R2.
+- Other options: Raw SQL in D1 (skips the Book and the cleanup). Deleting every channel (the files the mirror only linked to would be lost).
+- Risk: low (`dry` first; only covered channels go)
+- Undo: Revert the pull request; a deleted room's data stays in D1 and R2.
+- Status: open
+
+### 2026-12-18 · fix/phone-bar-keyboard · The phone's foot bar hides on the keyboard, not the focus
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d msg 3238): a tap on the composer hid the thread's bar, the bar did not come back when the keyboard closed, and a character showed in the composer. The bar and its row hid on `:focus-within` of the composer: iOS (Done, a swipe) and Android (back) close the keyboard and keep the focus, and the focus comes at the tap, so the composer fell 58 px under the finger before the keyboard was up.
+- Decision: `watchKeyboard` (`web/features/app-navigation/keyboard.ts`, started by AppShell) sets `data-keyboard` on `<html>` while a text field has the focus and the visual viewport (times its zoom) ends over 150 px above the layout viewport (`documentElement.clientHeight`). The bar and the tab-bar row hide on `:root[data-keyboard]`. A blur, a resize or a focus change measures again in the next frame.
+- Other options: Blur the field when the viewport grows (it closes nothing on iOS and takes a draft's caret away). The `virtualKeyboard` API (Chrome only, not iOS). Hide on focus with a delay (the bar still would not come back on back or Done).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · phone-menu-tap-target · Phone menu items at least 44 px tall
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3266) said the Mais items are too short on a phone and should be as tall as the iPhone's, for better tap targets.
+- Decision: A new token, `--spacing-touch: 44px` (Apple HIG; chat-ux has no touch-target token), and `max-md:min-h-touch` on the shared `DropdownMenuItem`. Every dropdown item on a phone (under the `md` breakpoint, 901 px) gets the height, not only Mais: Apps, ⋮ and the other phone menus use the same component. Desktop items keep their size. `--phone-thread-bar` fails if a Mais item is under 44 px (light and dark, 390 px).
+- Other options: Only the Mais items (a class on each); the other phone menus would keep short targets.
+- Risk: low
+- Undo: Revert the commit.
+
+### 2026-12-18 · fix/phone-apps-opens-apps · The phone thread bar: five direct actions, the rest in the top bar's ⋮
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d): msg 3268, "Ao clicar em 'apps' no mobile, esperava abrir o apps, não um menu para team files etc. Mova essas opções para o 'mais' e apps abre o panel de apps mesmo."; msg 3272, "o Mais poderia ser um vertical dots no topo, e embaixo só ter botões realmente clicáveis"; msg 3279, the layout: top bar ← title · Busca · ⋮, foot bar Doc · Apps · Chat · Copiar link · Chamada. Msg 3266 (#1472) made phone menu items at least 44 px tall. Msg 3283 (thread 08810332) asked for Threads first in ⋮.
+- Decision: The thread's foot bar is Doc · Apps · Chat · Link · Chamada, each a direct action. Apps opens the Apps pane. Link copies the thread's link (`copyThreadLink`, as #1464; the room's in its main) with the "Copiado" toast and is never the open item. Chamada calls `onstartcall`, the same action as "Iniciar chamada", and is disabled (not hidden) when the room cannot start a call, so the bar keeps five items. The top bar in a thread gets Busca (the old Busca tab's action) and ⋮ (the room's phone ⋮) with Renomear, Matar thread, Call sem gravar, then the desktop card's panes but Doc and Apps (Equipe in a room, Arquivos, Lembretes, the side file) with the card's tinted icons and counts; its items are 44 px tall by #1472's `DropdownMenuItem` rule. Every pane is still reachable. `--phone-thread-bar` asserts at 390 px, light and dark, in a room and the Inbox, the five items, that Doc and Apps open their panes with no menu, that ⋮ lists Equipe (room only), Arquivos and Lembretes and each opens its pane, that Link says "Copiado" and is not the open item, and that only Busca and ⋮ follow the title.
+- Threads (Gimenes, df22340d thread 08810332 msg 3283): ⋮'s first item in a room, its main and its threads (not the smart Inbox, a DM or a group), opens the room's threads in the phone drawer that #1469 brought back (the same `header.onopenside`; the Sidebar marks the open thread). #1469's Threads button in a room's main top bar moves into ⋮ › Threads, so the phone top bar is ← title · Busca · ⋮ (msgs 3279, 3283). The ⋮ order is Threads, Renomear, Matar thread, Call sem gravar, Equipe, Arquivos, Lembretes; the scene asserts it, and that Threads opens the drawer with the thread marked and Back closes it.
+- Other options: Mais kept in the foot bar with the panes in it (msg 3268's first reading, replaced by 3272 and 3279). Chamada hidden without a call (the bar would change length).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · feat/broadcast-card-done · Broadcasts: the line's language counts only a picked language
+
+- Agent: Claude Opus 5.5
+- Context: Viktor saw a broadcast's first line in English (with the ISO due date) for a sender and recipients who read Portuguese. The line follows the recipient's `users.lang`, and both recipients had `en`. `/api/me` writes `users.lang` from the browser's language the first time, when the person never used the PT · EN switch. In production, more than half of the people with `users.lang` on the team's own domain have `en`. Viktor asked for the recipient's language, else the sender's, else Portuguese.
+- Decision:
+  - New column `users.lang_set` (1: the language came from the PT · EN switch, the `vb_lang` cookie). `/api/me` sets it with the cookie. The browser's language still fills `users.lang` for e-mails, as before.
+  - The broadcast's line and its nudges use `src/lang.ts` `messageLang`: the recipient's language when they picked it, else the sender's picked language, else Portuguese. A guessed language does not count. Lines already sent stay as they are.
+  - The due date in the line is written as the app writes it (`broadcastDueLabel`, "seg., 21/12"), one function for the Worker and the web.
+  - The DM card's button sends the same command as the thread's card (`epic.status`, `via: "broadcast"`), so the analytics event does not tell the two buttons apart.
+- Other options: Keep `users.lang` as is (the line stays in English for these people). Always use the sender's language (Viktor asked for the recipient's first). Count a guessed language of the sender (the same guess that caused this). A new `via` for the DM card (a protocol change for an analytics detail).
+- Risk: low. A person who reads English and never used the switch gets a Portuguese line from a sender with no picked language.
+- Undo: Revert the pull request. The column stays, unused.
+
+### 2026-12-18 · fix/topbar-loading-slots · The top bar's loading state has the loaded bar's slots; the status pill has one width
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat e29d6c87, msg 3287): the loading states of the top bar must match the buttons that render, to minimize its layout shift. `--topbar-cls` measured the desktop bar at 1440 px and 1100 px with calls on: a room's main thread and a DM already matched; a room's thread had no slot for its status pill (the loaded bar added a 113 px pill); a thread the Inbox opened (`?inbox=1`) drew ◫ and an old ✕ (2 slots) where the bar has the status, link, Webhooks, Convidar pessoas, Call and ◫ (6 slots).
+- Decision: `RoomSkeleton` draws the loaded bar's slots from the route: in a room's thread (also beside the Inbox's list) the status pill's slot first, then the star (only in the room), link, Webhooks, the invite (a member), Call, ⋮ (no hover) and ◫; no ✕. The status pill in the top bar has one width whatever its status, 128 px (the widest label, "Em revisão", is 126 px; 32 px with only its icon in a narrow bar), in `room-shell/shape.ts` for the bar and its loading slot, because the status is not known before the room loads. Call stays reserved, as before, where the room has calls (production); without `REALTIME_SFU_*` the loaded bar has no Call, so the scene needs calls on.
+- Other options: A loading pill as wide as "Fazendo" that grows or shrinks with the status (it moves the title and, beside the Inbox's list, all the buttons). Draw the status only after the room loads (the bar's buttons on the right stay, but the title shrinks).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · fix/stop-agents-after-archive · Stop agents after archive or leave
+
+- Agent: Claude Opus 5.5
+- Context: Viktor approved a fix: a listen went on in an archived room, and a member who left got "not a member of …", which the CLI retried forever as a network error. The runner kept the agents of a person who left, or who archived the room for themselves, until its next poll.
+- Decision:
+  - The fix is on the server only. `wait_for_messages` reads the member row and the room in one query (`listenEnd`, in place of `isMember`, so no new read in the loop) and answers the `removed` shape that each released CLI already exits on. The CLI is not changed and the version is not raised. A CLI that ends its listen on any non-JSON error would also end it on a short D1 error, because a thrown server error comes back as the same text.
+  - A sandbox's listen ends only when its person is not a member. In an archived room it waits as before, because nothing starts it again after a restore.
+  - A member who leaves or is removed: their seats in the room go off with `off_reason` NULL (as their own switch), so an invite back does not start the agents again. The personal archive does not change the seats: the desired list already leaves out the room, so a restore opens the agents again, as a restore of a room archived for everyone does.
+  - The personal archive and its restore poke the person (`{t:"me", book}` and `{t:"agents", book}`); before, they poked nothing.
+- Other options: End the CLI's listen on every non-JSON tool error (see above), which also needs a version bump. Keep the seats on after a leave (an invite back would start the agents with no action of the person). Turn the seats off on a personal archive (a restore would not open them, unlike a room restore).
+- Risk: low
+- Undo: Revert the commit.
+
+### 2026-12-18 · fix/phone-threads-in-bar · The phone foot bar: Threads replaces Apps, Apps goes to ⋮, and a room's main has the bar
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d msg 3325), on #1473: "Bota o Threads, que está atrás do vertical dots, no lugar do Apps na bottom bar, e move o Apps para o vertical dots menu. A ordem que está hoje, Team, Files, Reminders → Apps, Files, Team, Reminders." Follows msgs 3266, 3268, 3272, 3279 and 3283.
+- Decision: The thread's foot bar is Doc · Threads · Chat · Link · Chamada. In a room, Threads opens the room's threads drawer (#1469's, `header.onopenside`) and is the open item while it shows. The smart Inbox has no room drawer and its thread list is the Inbox itself, so there Threads goes to the Inbox's list (the home, `services.actions.home`, RoomScene's `onthreads`). In a thread, ⋮ is the panes first (Apps, Arquivos, Equipe in a room, Lembretes, the side file), then after a separator the thread's actions (Renomear, Matar thread, Call sem gravar). The message gave no place for the actions, so they go after the panes. Threads leaves ⋮. `--phone-thread-bar` asserts the five items, ⋮'s exact order, each pane opening from ⋮, Threads opening the drawer with the thread marked and lit (room), and Threads landing on the home's tabs (Inbox), at 390 px, light and dark.
+- Msg 3328 (and Gui, thread 08810332 msg 3327): the same foot bar shows in a room's main chat (`footBar` in RoomHeader, `threadBarSpace` in RoomScene): Link copies the room's link ("Copiar link da sala"), Chat is the open item, Doc, Threads and Chamada as in a thread, and the top bar is ← title · Busca · ⋮ (no Doc, Equipe or Threads icons there; Equipe is in ⋮). The smart Inbox's main, the chat channel's, DMs and groups keep their bars. The scene asserts the main's five items, Chat open, the room's Link, and only Busca and ⋮ after the title.
+- Other options: Threads in the Inbox going back to the Inbox's main chat (`back`): the Inbox's list is the home's, not that chat. The thread's actions before the panes.
+
+### 2026-12-18 · fix/phone-skeleton-bars · The phone's loading room has the loaded bars; the DM's and the Inbox's CLS stay open
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3296): the phone skeletons must take the bottom bar into account too. `--phone-cls` at 390 px (before #1476): a room's thread drew Doc and Equipe in the top bar and no foot bar, so the composer fell 62 px when it loaded (page CLS 0.048); the loading composer box was 56 px and the composer 60 px (its phone line is 36 px); the icon slot was 32 px and the room's icon 36 px, so the bar grew 4 px when your account landed (DM 0.038).
+- Decision: `RoomSkeleton` on a phone draws the top bar of the view (← title · search · ⋮ where the foot bar is, the room's name over the thread's title in a thread), the foot bar of a room's main and threads (`PhoneBar`, Doc · Threads · Chat · Link · Chamada, as #1476) and the room's place for it (`PHONE_THREAD_BAR_SPACE`, shared with RoomScene), a 36 px icon slot, a composer line as tall as the field (`COMPOSER_LINE`), no ▾ after the title (msg 3135), and the room's name line in the middle before the name lands. The scene checks the room's main and thread (CLS 0.0000 now) and the DM's bars; it measures without failing the DM's page CLS (0.07: its timeline swaps a 40 px row at its top for a 118 px one after loading; the messages at the foot do not move) and the Inbox's (0.27: the loading list shows the DM list under it until `data-home-layout=chats` is there, then the list moves 56 px). The Doc, Apps and search panes are not measured yet.
+- Other options: Fail the scene on the DM and the Inbox now (it would block this PR on views it does not change). Hide the thread's bar until the room loads (the composer would still move).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · fix/phone-cls-inbox-dm · The phone's Inbox and a DM load without moving: what landed late gets a reserved place or a new node
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3296), the coordinator's phase 3: fix the Inbox (`/?inbox`) CLS of 0.27 and a DM's of 0.07–0.20 at 390 px; measure the Doc, Apps and search panes. `--phone-cls` named the sources: the Inbox's list moved 56 px down when the bar (AppNavigation, drawn only with your account) landed; the DM list (AppShell's `aside[data-home-dms]`) sat under the Threads list and jumped down as it loaded; the list's loading row slid down when the next page came. In a short DM the timeline (bottom-anchored with `mt-auto`) grew upwards when older messages landed, and the older-messages line moved up over them.
+- Decision: AppShell keeps the bar's 56 px row (`data-app-navigation-placeholder`, phone only) on the Inbox route until your account loads. The DM list is hidden under the phone's Threads (`data-home-phone-inbox`): AppShell's comment says the DMs are in Salas, and the list was only reachable by scrolling past every thread. The timeline is `flex min-h-full flex-col justify-end` (its rows still at the chat's foot, the start of a long chat still reachable) so its box does not move. The loading row of the thread list and the older-messages line are keyed by page (`{#key}`), so the next page replaces them with a new node instead of moving them; surface.ts already re-observes the older line after each mutation. All views are 0.0000 now; the panes were already 0.0000 (they draw from the room's data).
+- Other options: Make the loading rows `position: absolute` (they would cover rows). Keep the DM list under Threads and reserve the viewport under the loading list (the list would jump up when short).
+- Risk: medium (the timeline's layout is in every chat; `--popin` checks that a short conversation stays at the foot)
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · fix/upload-message-before-file · A room app waits for the message its upload came with
+
+- Agent: Claude Opus 5.5
+- Context: The browser-app audit "document-answer-consistency" failed at `embedded-html-private-read-1` on 674d19b and cae853b (re-runs passed). `upload_file` indexed the file, so the Book sent `fileAdd`, and then posted its message. In the data flow a tab gets `fileAdd` as a live event with the file, but a message as a notice it then fetches over HTTP. A doc embed of `apps/<name>.html` mounts on `fileAdd`, and its `deco_chat_read` reads the tab's room, so an app that loaded before the fetch ended read the message before the upload. A loop of that audit at main failed 2 times in 20. Moving `fileAdd` after the message on the server alone still failed 2 in 20, because the fetch can end after the live event.
+- Decision: `upload_file` and `upload_link` store the file without `fileAdd` (`storeFile(..., announce=false)`), post the message, and then send `fileAdd` with `msg: {id, thread}` (`Book.announceFiles`; without `msg` when the post failed). `fileAdd` stays, so a tab that never loads that thread still gets the file. The client keeps it in `Room.fileMsgs`. A room app (AppFrame) of that file waits before it starts until its message is in the tab's room (`web/features/apps/uploadMessage.ts`): the named message, a message that carries the file, or, when nothing named it, any message as new as the file. The last two cover a file that reached the tab by another path first: `upload_file` opens the app in the person's tabs (`openApp`, sent to the person at once), and the Apps pane's files read can bring the file before `fileAdd` (a loop with only `fileAdd`'s msg still failed 1 in 20 that way). After 5 s it asks for a named message (`older` in its thread, before id + 1) and starts when that ends or after 5 s more, so a lost fetch never holds the app.
+- Other options: Make the audit's probe read again or wait (the app reads once, as a real app may do, and a person sees the same stale read). Reload a room app when a message comes (changes every app's lifecycle). Put the file in the message's own event only (a tab that never loads the thread would not get the file).
+- Risk: low
+- Undo: Revert the commit.
+
+### 2026-12-18 · fix/screens-fresh-fixtures · Screen scenes that post use a new room or DM for each run
+
+- Agent: Claude Opus 5.5
+- Context: The coordinator, after #1479 (deco.chat df22340d msg 3296): `--popin`'s "short chat at the foot" failed at 390 px dark on main, because its four runs (1440 and 390 px, light and dark) posted into one short room, which grew until it was not short. `--phone-cls` and `--topbar-cls` wrote a message into the same DM (one per test email and colleague) each run, so the DM's CLS grew from run to run (0.04 to 0.20).
+- Decision: `--popin` makes a new "Conversa curta" room with its two messages for each size and scheme. `--phone-cls` and `--topbar-cls` use a new colleague (`bia-<time>@<domain>`) each run, so their DM is new and has one message. Both scenes pass twice in a row.
+- Other options: Delete the posted messages after each run (no delete route for a test's messages). Use one room and assert relative to its first state (the check would no longer test a short chat).
+- Risk: low (test scripts only; local D1 gets a few more test rooms and users)
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · fix/announce-files-rollout · A new Durable Object RPC method has a fallback for one deploy
+
+- Agent: Claude Opus 5.5
+- Context: #1480 (ddb8f46) added `Book.announceFiles`, and `upload_file` (src/agent.ts) and `PUT /api/upload/:token` (src/index.ts) called it with a bare `await` after `storeFile` and `agentPost`. In the 23:50 UTC rollout the new Worker reached Book DOs on the old code, so the call threw "The RPC receiver does not implement the method announceFiles". For about 5 minutes uploads failed (6 `upload_link` 400s, and some `upload_file` errors) although the file and its message were saved. Agents that tried again posted duplicate messages.
+- Decision: Both paths call `announceFiles` through `rolloutRpc` (src/rooms.ts), which logs the failure with `console.error` and the room id and returns `undefined`. The upload then returns success. No other fallback is needed: an old Book ignores `x-file-announce: false`, so it already sent `fileAdd` (without `msg`) when `storeFile` indexed the file, which is the behaviour before #1480. Rule in docs/workflow.md ("A new Durable Object RPC method"): a Worker call to a new DO RPC method works without it for at least one deploy. The other DO methods added on 2026-12-18 (`inboxNotice`, `roomArchived`, `briefKeep`, the `broadcast*` methods) have already shipped, so they have no skew left.
+- Other options: Feature-detect the method on the stub (an RPC stub answers every property name, so it cannot be detected). Re-send the file through the old `/file` fetch (it inserts the row again). Make the upload paths retry (the DO stays old for minutes).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-19 · feat/phone-threads-panel · The phone's threads panel keeps the room's chips
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3364): the foot bar's Threads opens a real panel, as the other panels, with the room's threads in a scrolling list in the home's thread style, not the drawer from the top. He asked for a mock first.
+- Decision: The room's sidebar (`Sidebar`, `InboxList`) moves from the top drawer to a panel in the doc's place (`RoomLayoutFrame`, `data-room-threads-panel`), on the page's background, 16 px in as the home's list. The rows were already the home's `InboxRow`. The chips (Pra você, Todas) and "Não lidas" stay on top: they are `FilterChip` and `SidebarBarButton`, as the Inbox's sidebar, and a room's Pra você can be empty. Fixados is not on a phone (Gimenes, msg 3381). Their phone size is a separate proposal (msg 3381). Pra você loads its next page when the list's foot comes into view (msg 3381): first more of the room's own threads from the local copy (the bounded preview grows by a page), then the server's next page (the Inbox's `loadMore`), as the home's list does. The top bar names the panel ("Threads", the room under it) with ←; Back, Esc, Chat and Threads again close it. In the smart Inbox, Threads still goes to the Inbox's list (the home): proposed in the mock as a panel of the Inbox's threads later.
+- Other options: Drop the chips (the home's Threads tab has none), and show only the room's open threads. Make the Inbox's Threads a panel of `ThreadInbox` now.
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-19 · feat/phone-threads-segmented · The phone's Pra você | Todas uses the Tabs pill
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3427) picked variant B (a full-width segmented control, 44 px, on its own line) and no "Não lidas" on a phone.
+- Decision: On a phone, InboxList draws Pra você | Todas with the design system's `Tabs` (pill variant: its sliding thumb), `h-touch` and full width, in place of the `FilterChip` row. `FilterChip` is shared with the Inbox's sidebar on a computer, so it does not change. The "Não lidas" filter is off on a phone even when this browser saved it on.
+- Other options: A new segmented component (Tabs already is one). Make `FilterChip` taller under `md` (it would also change the sidebar chips of any other phone view).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · fix/topbar-skeleton-responsive · The top bar's loading state follows the bar's breakpoints
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat e29d6c87 msg 3382): the loading bar drew ◫ (the dock button) at widths where the loaded bar hides it. RoomHeader hides ◫ at `@6xl/room-layout` (the card beside the chat opens the panel there); RoomSkeleton drew it at every width, and its root was not the `room-layout` container. Its doc column also measured the inset frame, not the room's width, so from 901 px to 1100 px with the panel open the bar's controls sat 9 to 20 px off.
+- Decision: One class, `HEADER_PANEL_TOGGLE_CARD` in `room-shell/shape.ts`, used by both bars. The loading root is the `room-layout` container with the frame's inset as a margin, so it is as wide as RoomLayoutFrame's, and the doc column measures that root. `--topbar-cls` sweeps 390, 600, 900, 901, 960, 1024, 1100, 1150, 1180, 1200, 1220, 1240, 1280 and 1440 px (dark at 390 and 1440 px), with the panel open and shut.
+- Other options: Render RoomHeader itself as the loading bar (it needs the room's stores; a larger change). Hide ◫ in the skeleton by a media query (a copy of the rule that drifts when the room's container changes).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-18 · JonasJesus42/pager-sent-via · Labels for two new message sources
+
+- Agent: Claude Opus 5.5
+- Context: Jonas asked for two new sources of a message in "via": a new deco client and CarPlay. `sent_via` takes only known apps.
+- Decision: The values `pager` ("Decochat Pager") and `carplay` ("Decochat for CarPlay"), in the style of the other labels ("Decochat for Mac", "Decochat CLI").
+- Other options: Reuse a value of the list (wrong: the label would name another app).
+- Risk: low
+- Undo: Revert the pull request. Stored values then show no label (unknown values are ignored).
+- Status: open
+
+### 2026-12-19 · feat/phone-dms-tab · The phone's foot bar gets a DMs tab
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3428) first asked to move the Inbox out of the phone's foot bar and put the DMs there, for Dex (05315d44, msgs 3403, 3415, 3416). Then he changed it (msgs 3438, 3443, 3448): keep the Inbox in the bar and add DMs between Salas and Você, and ship.
+- Decision: The bar is Inbox · Threads · Salas · DMs · Você (`PhoneTabs`). DMs lists your DMs and groups (and the old "chat" channel), unread first, in the home's rows (`ChatList kind="dms"`, `chatListOf`). Salas lists only rooms. The smart Inbox's row is in neither list, because it is the Inbox tab. The DMs icon is the chat bubble, outline when closed and filled when open, and its number is how many DMs and groups have something unread (Dex's mock). Threads stays the default before any pick, and `vb:smart-tab` also keeps "dms". The two ways to move the Inbox to the top (the deco symbol beside the search, or a pinned row) were built for a mock only and dropped before the mock was posted.
+- Other options: Keep the DMs inside Salas. Count unread messages on the DMs tab, not conversations.
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-19 · fix/phone-home-skeleton · The phone home's loading state is the new home
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d msg 3437): after the phone home's redesign (#1484, #1485: only search on top, a floating +, a foot bar Inbox · Threads · Salas · Você), its loading state still drew the old bar with "Conversas" and a face, and no foot bar. Another agent is changing the bar's tabs.
+- Decision: HomeSkeleton draws the search, rows and the + from `home/shape.ts`, which HomePanel uses too. The foot bar in the loading state is the shell's own `PhoneTabs`, drawn before your account answers (counts 0, a placeholder for your face), so a change to its tabs shows in both with no copy. `Notice` rows present at the first draw skip their way-in motion: the install card grew in over 360 ms after the home landed and pushed the list (CLS 0.03). `--phone-cls` covers the home.
+- Other options: An inert copy of the bar in the skeleton, built from an exported tab list (two bars when the account is already loaded, and the profile item would still be a copy). Keep the card's motion and reserve its space (unknown until the account and the PWA state land).
+- Risk: low (the bar's items are live before your account loads; a tap on Threads or Salas works, Você opens settings)
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-19 · fix/phone-avatars-parity · Phone thread lists share the computer's rules
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msgs 3484 and 3491) asked to remove "N precisam de você · Abrir Inbox" from the phone home, to show the same avatars on a phone as on a computer, and to use the same order in the Inbox and Threads lists. The phone's Threads tab drew the room's marble in the corner of each row where the computer drew the room's icon (HomePanel did not pass `roomIcon` to ThreadInbox), and it did not drop the threads you dismissed or marked done a moment ago.
+- Decision: The line goes only from the phone home and from the phone's notice count (`userCenterCount`); the computer's sidebar keeps it, because a computer has no foot bar with an Inbox count. ThreadInbox's `roomIcon` and `lang` are required, and every list passes `roomIconById` (home/model.ts). Every list of the Inbox's threads takes its rows from `followedThreadRows` (threadInbox.ts), which needs the dismissals and the done set. The sort stays `conversationOrder` in all lists (unread first, then newest), which the phone and the computer already shared. `--avatar-parity` checks the avatars and the order of the same threads at 1440 and 390 px.
+- Other options: Remove the line on the computer too (it is the only Inbox count in a room's sidebar there). Give the phone its own row component (two rules again).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-19 · fix/session-expiry-401 · A 401 anywhere checks /api/me, then signs out
+
+- Agent: Claude Opus 5.5
+- Context: A browser session ends 30 days after sign-in. Only a 401 of `/api/me` sent the app to the sign-in page. A tab in the background calls `/api/rpc` (`room.here`) and `/api/org/rooms`, but not `/api/me`, so it got 401s for hours and showed a stale app. The personal socket (`/realtime`) checked the session only at its upgrade, and a refused reconnect was silent.
+- Decision: The app's fetch (`web/features/application/signedOut.ts`) sends each 401 of a same-origin `/api/` call to `checkSession`. `checkSession` reads `/api/me` at most once in 30 s. Only a 401 of `/api/me` runs the existing `denySession` (stop everything, go to `/login?next=`). The personal socket also calls `checkSession` when it closes before it opens, or with code 4401. The Worker gives the Person DO the session's end (`x-session-until`). The DO tags the app socket with it and closes the socket with 4401 after that time, before each delivery and presence alarm.
+- Other options: Sign out on the first 401 of any call (a single transient 401 would sign people out). Make each feature handle its own 401 (many call sites, easy to miss one again). A new "Sessão expirou" dialog (the sign-in page already exists and keeps `next`). The 30-day cap stays fixed; whether it slides on use is a question for Gimenes in the pull request.
+- Risk: low
+- Undo: Revert the commit. A socket without the `until:` tag (an older deploy, a native app) never closes for this reason.
+- Status: open
+
+### 2026-12-19 · fix/choice-buttons-clip · The message fold pads its clip; the buttons keep their look
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3618): the edge and the outline of the buttons in a message were cut, on the phone and the computer. The cause was the message fold (`web/features/chat/MessageFold.svelte`): it clips (`overflow: clip`) every message body until it knows whether the message is long, and the body has no padding. The pills draw their 1px edge with a box-shadow (`shadow-edge`) and their focus ring outside them (outline 2px, offset 2px), so a pill at the body's left side or foot lost its edge, and a focused one lost its ring. The composer's ask tabs (`data-ask-tabs`, `overflow-x: auto`) had no room above for the ring either.
+- Decision: The fold's viewport reaches 4px out (`-m-1`) and its content pads back 4px (`p-1`): the text stays where it was, and the clip has room for the ring. The fold's cap and its limit become `107` (105 + the 8px). The ask tabs get `pt-0.5` with `-mt-0.5`. `--pills` now focuses a choice from the keyboard and fails if an ancestor that clips cuts a button's border box plus its 4px ring, at 1440 and 390 px, light and dark.
+- Other options: Apply the clip only to a message that is long (a long message would flash in full before the measure). `overflow-clip-margin` (Safari does not support it, and the phone is where it showed). An inset ring or an inset edge on the pills (it changes the look of every DS button in a message).
+- Risk: low. A message body is 8px wider inside the clip, with the same layout.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-19 · wa-new-messages · New messages as in WhatsApp: ↓ and @ buttons, the unread line, one open rule
+
+- Agent: claude-opus-5-5
+- Context: Gimenes approved to copy WhatsApp's behaviour for new messages on the web, on a computer and a phone (deco.chat room b1e9be13fb69, thread df22340d, msg 3639), with one engine for both (msg 3641). Hugo's "open a notification at its message" (decocms/chat#1403) is folded into it (msg 3646): a room always opens at what you last read, and an @ button takes you to the mentions (msg 3648).
+- Decision:
+  - One engine in `web/features/chat-viewport/controller.ts` and one component each (`JumpToLatest.svelte`, `UnreadDivider.svelte`) in `Chat.svelte`, the same at 1440 and 390 px.
+  - A room or a thread always opens at the first unread message under "N mensagens não lidas", near the top, else at the newest message. A notification (in-tab or push) opens its room's thread the same way: the push's `#m<id>` is dropped in the service worker. Quotes, search hits and `#m` links still go to their message.
+  - The unread point is the room's read point in `/api/me` (`read_id`, human_reads) when the room opens, and per thread the newest message you saw there since. No new server field.
+  - The ↓ button shows when you are away from the newest message and new messages came, or you are more than one chat height above it. Its count is the messages that are not yours since you left the bottom, not mentions.
+  - The @ button over it counts your unread mentions in the thread after the read point that you have not seen on screen. A tap goes to the next one and lights it.
+  - The server still reads a room up to its newest message for a tab that is open but hidden (the room.here heartbeat). Only the line is drawn on return: what came while the tab was hidden goes under "N mensagens não lidas". Stopping the heartbeat on a hidden tab changes presence and notifications, so it is left for a human.
+  - From #1403 (by `hugo-ccabral`) only the in-tab notification's click is kept: it opens the room's thread. Its `msg` field and the Inbox's open-at-message are not needed by this rule.
+- Other options: a per-thread read point in the snapshot (from `thread_reads`); open a notification at its message (#1403).
+- Risk: low. A room with no read point opens at the newest message, as before.
+- Undo: revert the commit.
+
+### 2026-12-19 · feat/phone-thread-status-3651 · Phone thread ⋮ → Status opens a bottom sheet
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3651) picked option B: a phone thread's status is set from its ⋮ menu, as phones have no status pill (#4065). On the first screens (a submenu under the row) he asked for a sheet that comes up from the bottom (msg 3677). He did not say where the item goes in ⋮.
+- Decision: "Status ›" is the first of the thread's actions in ⋮ (before Renomear), with the current state's icon and name. A tap closes ⋮ and opens the app's bottom drawer (`Drawer`/`DrawerContent`: slide, drag, scrim, Esc and reduced motion) titled Status, with A fazer, Fazendo, Em revisão and Feito, the current one checked; a tap sets it and closes the sheet. The states are a new component, `EpicStatusChoices` (menu items or sheet rows), which the desktop pill (`EpicActions`) now uses too: one write path, the optimistic `epic.status` edit. `epic.status` accepts `via: "header"` for the analytics event.
+- Other options: A submenu under the row (the first version; Gimenes asked for the sheet). The four states inline in ⋮ (a long menu). A copy of the items in RoomHeader (two write paths).
+- Risk: low
+- Undo: Revert the pull request.
 - Status: open

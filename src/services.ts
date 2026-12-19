@@ -3,7 +3,12 @@ import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
 import { linkAgents } from "./roomAgents";
-import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
+import {
+  transcribeSpeech,
+  TTS_MODEL,
+  ttsInput,
+  WHISPER_MODEL,
+} from "./speechToText";
 import { readTweet } from "./tweets";
 import { readRecords } from "./records";
 // The services the typed routes (src/api.ts) get, built per request from the Worker's bindings for the signed-in
@@ -59,7 +64,7 @@ import {
   CHANNEL_NAME,
   closedRoom,
   groupPeople,
-  isChatChannelId,
+  isSmartInboxId,
   MUTUAL,
 } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
@@ -70,6 +75,7 @@ import {
   invitesFor,
   removeMember,
   deleteRoom,
+  archiveRoom,
   joinRoom,
   createBook,
   hookWaitCutoff,
@@ -261,7 +267,7 @@ export async function meFor(
   const readProfile = async (includeStaleAlerts = true) =>
     db
       .prepare(
-        `SELECT u.name, u.avatar, u.lang, u.auto_approve, ns.level AS notification_level,
+        `SELECT u.name, u.avatar, u.lang, u.lang_set, u.auto_approve, ns.level AS notification_level,
           ${includeStaleAlerts ? STALE_ALERTS_SQL : "ns.level = 'verbose'"} AS vibe_stale_alerts,
           (${ARCHIVED_DMS_SQL}) AS archived_dms
          FROM users u LEFT JOIN notification_settings ns ON ns.email = u.email WHERE u.email = ?1`,
@@ -300,9 +306,11 @@ export async function meFor(
          (SELECT u.avatar FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_avatar
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
-       -- A smart Inbox (src/smartInbox.ts) opens from its own button: it is in no list of rooms.
+       -- A smart Inbox (src/smartInbox.ts) is listed once it has a line: the pinned "chat" reads its last line and unread.
+       -- A legacy chat channel (src/chatChannel.ts) is not: its messages moved into the Inbox. A room archived for
+       -- everyone (books.archived_at) is only in /api/archived.
        -- A DM that has only your own broadcasts' lines (src/broadcasts.ts) stays out of your list until someone writes there.
-       WHERE m.email = ? AND m.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.id NOT GLOB 'ch*' OR b.last_by IS NOT NULL) AND (b.dm IS NULL OR (b.last_msg_id IS NOT NULL AND NOT ${QUIET_BROADCAST_DM_SQL})) ORDER BY b.updated_at DESC`,
+       WHERE m.email = ? AND m.archived_at IS NULL AND b.archived_at IS NULL AND (b.id NOT GLOB 'si*' OR b.last_by IS NOT NULL) AND b.id NOT GLOB 'ch*' AND (b.dm IS NULL OR (b.last_msg_id IS NOT NULL AND NOT ${QUIET_BROADCAST_DM_SQL})) ORDER BY b.updated_at DESC`,
       )
       .bind(email)
       .all(),
@@ -379,12 +387,15 @@ export async function meFor(
     email,
     friends.results.map((f) => String(f.email)),
   );
+  // lang_set = 1 marks the explicit choice: the browser's language is only a guess (src/lang.ts messageLang).
   const lang = selectedLanguage ?? (me?.lang ? null : reqLang(req));
   const rememberLanguage =
-    me && lang && lang !== me.lang
+    me &&
+    lang &&
+    (lang !== me.lang || (!!selectedLanguage && me.lang_set !== 1))
       ? db
-          .prepare(`UPDATE users SET lang = ? WHERE email = ?`)
-          .bind(lang, email)
+          .prepare(`UPDATE users SET lang = ?, lang_set = ? WHERE email = ?`)
+          .bind(lang, selectedLanguage ? 1 : null, email)
           .run()
       : undefined;
   if (rememberLanguage) ctx.waitUntil(rememberLanguage);
@@ -392,9 +403,9 @@ export async function meFor(
   const language = asLang(selectedLanguage ?? me?.lang ?? reqLang(req));
   const tombstone = language === "en" ? "Message deleted" : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
-  // Your chat channel (src/chatChannel.ts) is listed as a DM with chat, once it has a message.
+  // Your smart Inbox is listed as a DM with chat, once it has a line: the pinned "chat" (web ChatPinned).
   for (const b of books.results)
-    if (isChatChannelId(String(b.id))) {
+    if (isSmartInboxId(String(b.id))) {
       b.dm = 1;
       b.members = `${email},ai`;
       b.peer_name = CHANNEL_NAME;
@@ -563,6 +574,10 @@ export function services(
       transcribeSpeech(audio, query, (input) =>
         env.AI.run(WHISPER_MODEL, input),
       ),
+    allowTts: async () =>
+      (await env.UPLOAD_LIMIT.limit({ key: `tts:${email}` })).success,
+    speak: (text) =>
+      env.AI.run(TTS_MODEL, ttsInput(text), { returnRawResponse: true }),
     callsOn: callsOn(env),
     allowCall: async () =>
       (await env.AGENT_LIMIT.limit({ key: `call:${email}` })).success,
@@ -967,9 +982,30 @@ export function services(
       }
       return { ok: true };
     },
+    archiveRoom: async (roomId, archived) => {
+      const r = await archiveRoom(env, roomId, email, archived, en);
+      if (!("ok" in r)) return r;
+      // Every member's lists (rail, search, Inbox) and runners (the desired agents) read it again.
+      if (r.changed)
+        ctx.waitUntil(
+          Promise.all([
+            pokeRoom(env, roomId, { t: "me", book: roomId }),
+            pokeRoom(env, roomId, { t: "agents", book: roomId }),
+          ]),
+        );
+      return { ok: true };
+    },
     removeMember: async (roomId, who) => {
       const no = await removeMember(env, roomId, who, en);
-      if (!no) ctx.waitUntil(poke(env, [who], { t: "me" }));
+      // `me`: their lists and their CLI listens (which end, src/rooms.ts listenEnd); `agents`: their runners stop
+      // this room's agents now.
+      if (!no)
+        ctx.waitUntil(
+          Promise.all([
+            poke(env, [who], { t: "me" }),
+            poke(env, [who], { t: "agents", book: roomId }),
+          ]),
+        );
       return no;
     },
     pokeAgents: (roomId) =>
@@ -1065,6 +1101,7 @@ export function services(
         orgs_state: mine.state,
       };
     },
+    orgDomain: () => orgDomain(env.DB, email),
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
       if (closedRoom(roomId)) return false;
@@ -1317,6 +1354,7 @@ export function services(
     growthMetrics: (window, segment, since) =>
       growthMetrics(env, window, Date.now(), { segment, since }),
     externalPeople: (since) => externalPeople(env, since),
-    costs: (window) => costsReport(env, window),
+    costs: (window) =>
+      costsReport(env, window, Date.now(), (p) => ctx.waitUntil(p)),
   };
 }

@@ -38,6 +38,7 @@ import {
   CHAT_WINDOW_DRAW,
   CHAT_WINDOW_PHONE,
   createChatViewport,
+  type ChatBelow,
   type KeepChat,
 } from "../chat-viewport/controller";
 import { createChatSurface } from "../chat-viewport/surface";
@@ -303,9 +304,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   let appsStarted = false;
   let detachApplication = () => {};
   const clock = browser.clock;
+  // The ↓ button over the composer, the same on a phone and a computer (chat-viewport/controller.ts ChatBelow).
+  const below = writable<ChatBelow>({
+    show: false,
+    count: 0,
+    mentions: 0,
+  });
   const viewport = createChatViewport({
     current,
     size: () => (browser.phone?.() ? CHAT_WINDOW_PHONE : CHAT_WINDOW_DRAW),
+    below: (value) => below.set(value),
+    // Your read point in the room from /api/me (human_reads), read before this open moves it.
+    readPoint: (roomId) =>
+      me()?.books.find((book) => book.id === roomId)?.read_id,
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -1606,9 +1617,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
             },
-            onopenside: () => {
-              if (current()) layout.openSheet("side");
-            },
             onopen: (target) => {
               if (current()) pickThread(target);
             },
@@ -1642,6 +1650,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 room: value,
                 thread,
                 ...selectedMessages,
+                below,
+                onlatest: () => {
+                  if (owned()) viewport.latest();
+                },
+                onmention: () => {
+                  if (owned()) viewport.nextMention();
+                },
                 origin: origin ?? null,
                 replyCount,
                 vb: {
@@ -1904,6 +1919,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           room: canonical.book.dm ? null : canonical.book.title,
           en: lang === "en",
         }),
+      // Also after this room was left: the app goes back to its thread, which opens at what you last read, as every
+      // open does (Gimenes df22340d msg 3648); the @ button takes you to the mention.
+      (message) =>
+        services.actions.navigate({
+          roomId: scope.roomId,
+          thread: message.thread || "main",
+        }),
       activity,
     );
   }
@@ -2103,6 +2125,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   track(
     browser.listenVisibility(() => {
       if (current()) {
+        viewport.visibility(browser.visible());
         syncAgent();
         project("stay");
       }

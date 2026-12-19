@@ -164,13 +164,14 @@ export function scanReasons(
   return out;
 }
 
-/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive. */
+/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive and that
+ *  nobody archived for everyone (books.archived_at). */
 export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
   ${FOLLOW_JOIN_SQL("f")}
-  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
+  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
   ORDER BY f.ts DESC LIMIT ?3`;
 export const FOR_YOU_OPEN_MAX = 200,
   FOR_YOU_DONE_MAX = 20;
@@ -267,7 +268,7 @@ const gapsSql = (
   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
   LEFT JOIN users u ON u.email = w.author
   ${FOLLOW_JOIN_SQL("w")}
-  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
+  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
     AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%' OR w.ref LIKE 'c%')
     AND NOT (w.ref LIKE 'a%' AND w.ts < ?2)
     ${room ? "AND w.book_id = ?3" : ""}
@@ -352,7 +353,7 @@ const pageSql = (
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
   ${FOLLOW_JOIN_SQL("f")}
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
     ${room ? "AND f.book_id = ?6" : ""}
     AND (?2 IS NULL OR f.ts < ?2 OR (f.ts = ?2 AND (f.book_id < ?3 OR (f.book_id = ?3 AND f.thread < ?4))))
   ORDER BY f.ts DESC, f.book_id DESC, f.thread DESC LIMIT ?5`;
@@ -369,7 +370,7 @@ const waitingSql = (
   JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email
   LEFT JOIN users u ON u.email = f.last_author
   ${FOLLOW_JOIN_SQL("f")}
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
     ${room ? "AND f.book_id = ?2" : ""}
     AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'c%')
   ORDER BY f.ts DESC LIMIT 100`;

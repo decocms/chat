@@ -3,6 +3,7 @@ import type { CommandOutcome } from "../../../shared/commands";
 import type { MeResult } from "../../../shared/schemas";
 import type { RoomTint } from "../home/api";
 import type { PersonalSession } from "../home/personal";
+import { archiveScopeOf } from "../../../shared/roomArchive";
 import { orderedRooms, roomsOnly } from "../home/model";
 import {
   railEntries,
@@ -159,7 +160,17 @@ export function createRoomsSession(
     archive(id: string) {
       return run(
         `archive:${id}`,
-        (signal) => personal.api.archive(id, true, signal),
+        (signal) =>
+          personal.api.archive(
+            id,
+            true,
+            signal,
+            archiveScopeOf(
+              get(personal.state).me?.books.find((room) => room.id === id) ?? {
+                id,
+              },
+            ),
+          ),
         (me) => !me.books.some((room) => room.id === id),
         id,
       );

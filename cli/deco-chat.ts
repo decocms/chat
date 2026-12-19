@@ -140,8 +140,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.173" */
-const VERSION = "1.10.173";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.177" */
+const VERSION = "1.10.177";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -3896,7 +3896,9 @@ async function hub() {
   // deco.chat's /mcp for every CLI process of this machine (cli/hubProxy.ts), with the hub's session.
   const proxy = hubProxy({ session: () => session(), machine: machineHeaders });
   let lastUse = Date.now(),
-    backoff = 1000;
+    backoff = 1000,
+    // A socket of this hub opened before: the next open is a reconnect (after a deploy every hub reconnects at once).
+    reopened = false;
   // Which listeners a poke wakes (cli/hubWake.ts): self = the listener's agent in its one room (`a_…`, from
   // wait_for_messages' agent_id), for a targeted wake.
   const wake = hubWake();
@@ -4377,8 +4379,10 @@ async function hub() {
   // retries for good: the hub stayed up for days with no socket, so no listener or runner heard any event (Nov 2026).
   const retry = () => {
     clearInterval(ping);
-    note({ kind: "retry", ms: backoff });
-    setTimeout(connect, backoff);
+    // Jittered (x0.5-1.5): after a deploy every machine's hub retries; they must not all come back in one second.
+    const ms = Math.round(backoff * (0.5 + Math.random()));
+    note({ kind: "retry", ms });
+    setTimeout(connect, ms);
     backoff = Math.min(backoff * 2, 60_000);
   };
   const connect = () =>
@@ -4442,9 +4446,16 @@ async function hub() {
       setTimeout(sendLive, 0);
       openedAt = Date.now();
       heard = Date.now();
-      wake.bump();
-      wake.bumpAgents();
-      void replica?.reconnected();
+      // A reconnect wakes every listener of this machine (each checks the server once): after a random 0-10 s, so the
+      // machines that a deploy reconnected together do not all read D1 in the same second. The first open: at once.
+      const everyone = () => {
+        wake.bump();
+        wake.bumpAgents();
+        void replica?.reconnected();
+      };
+      if (reopened) setTimeout(everyone, Math.random() * 10_000);
+      else everyone();
+      reopened = true;
       clearInterval(ping);
       ping = setInterval(() => {
         if (Date.now() - heard > 120_000) return again();
@@ -5069,6 +5080,16 @@ async function main() {
           await new Promise((resolve) => setTimeout(resolve, 5_000));
         return false;
       };
+      // A failed check (a 5xx while a deploy reconnects everyone, a network error): wait 15 s, doubling up to 5 min while
+      // it keeps failing, jittered (x0.5-1.5) so the listeners that failed together do not retry together.
+      let fails = 0;
+      const failWait = () =>
+        new Promise((r) =>
+          setTimeout(
+            r,
+            Math.min(300_000, 15_000 * 2 ** fails++) * (0.5 + Math.random()),
+          ),
+        );
       // A hub without its socket (Node < 22, DECO_CHAT_NO_HUB) hears no pokes: long-poll the server through it below.
       const port = await hubOrDie();
       // From here every call is in a loop that waits and tries again: a hub that goes away (an app update replaces
@@ -5106,8 +5127,9 @@ async function main() {
               try {
                 if (await deliverCodexWake(retryWake, () => check(0), woken))
                   return;
+                fails = 0;
               } catch {
-                await new Promise((r) => setTimeout(r, 15_000));
+                await failWait();
               }
               last = Date.now();
             }
@@ -5144,8 +5166,9 @@ async function main() {
                 ),
               ),
             );
+          fails = 0;
         } catch (e) {
-          await new Promise((r) => setTimeout(r, 15_000));
+          await failWait();
         }
       }
     }

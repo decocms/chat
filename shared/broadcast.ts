@@ -76,6 +76,19 @@ export function broadcastWaitLine(
     : `Comunicado de ${from}: ${what}${due}`;
 }
 
+/** A due day (YYYY-MM-DD) as the app shows it: "sex., 19/12" (pt) or "Fri, 12/19" (en). Any other text stays as it is. */
+export function broadcastDueLabel(due: string, en: boolean) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(due);
+  if (!m) return due;
+  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return date.toLocaleDateString(en ? "en-US" : "pt-BR", {
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  });
+}
+
 /** The line that opens a recipient's thread, in the DM's main, by the sender: the title in bold, the body, the due
  *  date and what to do. One person's line in a DM: it alerts the recipient once (the DM rule). */
 export function broadcastLine(input: {
@@ -87,7 +100,9 @@ export function broadcastLine(input: {
 }) {
   const { en } = input;
   const head = `**${en ? "Announcement" : "Comunicado"}: ${input.title}**`;
-  const due = input.due ? `\n\n${en ? "Due" : "Prazo"}: ${input.due}` : "";
+  const due = input.due
+    ? `\n\n${en ? "Due" : "Prazo"}: ${broadcastDueLabel(input.due, en)}`
+    : "";
   const ask = en
     ? input.mode === "ack"
       ? "Mark this thread's task when you have read it."

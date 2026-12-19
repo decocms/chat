@@ -1011,7 +1011,6 @@ const EN: Readonly<Record<string, string>> = {
   "Fechar documento": "Close document",
   "Editar sala": "Edit room",
   "Editar sala…": "Edit room…",
-  "Trocar de conversa": "Switch conversation",
   "Trocar de sala": "Switch room",
   "Ir pro seu agent desta sala no herdr":
     "Go to your agent for this room in herdr",
@@ -1158,8 +1157,19 @@ const EN: Readonly<Record<string, string>> = {
   DMs: "DMs",
   "Lista da barra lateral": "Sidebar list",
   "Abas do início": "Home tabs",
+  "Barra da thread": "Thread bar",
+  Busca: "Search",
+  Mais: "More",
+  Apps: "Apps",
+  Chat: "Chat",
+  Chamada: "Call",
   // The chat channel (src/chatChannel.ts), in the composer's place.
   "Esta conversa é só para receber.": "This conversation is receive-only.",
+  "Sala arquivada": "Archived room",
+  "{who} arquivou em {when}. Fora da busca geral e do Inbox; agents e lembretes pausados.":
+    "{who} archived it on {when}. Out of the search and the Inbox; agents and reminders paused.",
+  "Sala arquivada: só leitura.": "Archived room: read-only.",
+  "Restaurar para escrever": "Restore to write",
   // The threads tabs: the same English words in both languages (Viktor).
   Mine: "Mine",
   Open: "Open",
@@ -1481,6 +1491,13 @@ const EN: Readonly<Record<string, string>> = {
   "{d}/{n} tarefas": "{d}/{n} tasks",
   "1 resposta": "1 reply",
   "{n} respostas": "{n} replies",
+  "1 mensagem nova. Ir para a mais recente": "1 new message. Go to the latest",
+  "{n} mensagens novas. Ir para a mais recente":
+    "{n} new messages. Go to the latest",
+  "Ir para a mensagem mais recente": "Go to the latest message",
+  "1 menção a você. Ir para ela": "1 mention of you. Go to it",
+  "{n} menções a você. Ir para a próxima":
+    "{n} mentions of you. Go to the next",
   "{a}, {b} e mais {n}": "{a}, {b} and {n} more",
   "{a} e {b}": "{a} and {b}",
   "começaram a ouvir": "started listening",
@@ -1962,7 +1979,6 @@ const EN: Readonly<Record<string, string>> = {
     "Notices and your summary arrive even without an agent",
   "Fale com @{name}…": "Talk to @{name}…",
   Fixada: "Pinned",
-  Novidade: "Something new",
   "Comunicado de {name}": "Announcement from {name}",
   "prazo {date}": "due {date}",
   "Marcar como ciente": "Confirm you read it",

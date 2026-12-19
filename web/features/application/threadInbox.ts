@@ -134,6 +134,21 @@ export function inboxDismissSeenId(
 export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
   `${item.book_id}/${item.thread}`;
 
+/** The Inbox's threads as every list of them shows them, on a computer and on a phone (Gimenes, df22340d msg 3491):
+ *  the same rows (without the ones you dismissed or marked done a moment ago) for the same sort (ThreadInbox,
+ *  conversationOrder). Every argument is required, so a list cannot leave one out and show other rows. */
+export function followedThreadRows(
+  threads: readonly InboxThread[],
+  me: Parameters<typeof threadInboxRows>[1],
+  activity: Readonly<Record<string, number>>,
+  dismissals: ReadonlyMap<string, ThreadDismissal>,
+  done: ReadonlySet<string>,
+): ThreadInboxRow[] {
+  return threadInboxRows(threads, me, activity, dismissals).filter(
+    (row) => !done.has(row.key),
+  );
+}
+
 /** The rows, newest activity first, before the inbox groups them by unread status.
  *  `activity`: what an alert told of a moment ago, by thread key (personal.ts `state.activity`): that thread sorts as
  *  at least that new, with its red number, before the Inbox's next read has it. */

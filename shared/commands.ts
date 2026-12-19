@@ -156,12 +156,13 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   }),
   // The epic bar's status menu: "done" and "dismissed" mark it done, the open ones reopen it (Book.setEpicStatus).
   // via "menu": the sidebar's thread menu sent it; "shortcut": ⌘⇧E; "broadcast": the button of a broadcast's card in
-  // its thread (web/features/broadcasts/BroadcastCard.svelte). Only the analytics event differs.
+  // its thread (web/features/broadcasts/BroadcastCard.svelte); "header": the phone thread's ⋮ → Status (msg 3651). Only
+  // the analytics event differs.
   z.object({
     t: z.literal("epic.status"),
     id,
     status: z.enum(EPIC_STATUSES),
-    via: z.optional(z.enum(["menu", "shortcut", "broadcast"])),
+    via: z.optional(z.enum(["menu", "shortcut", "broadcast", "header"])),
   }),
   z.object({ t: z.literal("epic.order"), ids: z.array(z.string()) }),
   z.object({ t: z.literal("epic.pin"), id: z.string(), pinned: z.boolean() }),
