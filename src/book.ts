@@ -137,7 +137,7 @@ import {
   type Ring,
 } from "../shared/room";
 import { isMarkDone } from "../shared/epicStatus";
-import { humanSentVia, type SentVia } from "../shared/sentVia";
+import { humanSentVia, sentViaOf, type SentVia } from "../shared/sentVia";
 import {
   mentionedIn,
   threadReason,
@@ -10536,6 +10536,9 @@ export class Book extends DurableObject<Env> {
             ? claimedById(m.id)
             : undefined,
         agent_id: m.agent_id || undefined,
+        // The app it was sent from (shared/sentVia.ts), as the room shows it in "via": an agent can fit its answer
+        // to it (a "pager" message was spoken and is read aloud: short, no Markdown).
+        sent_via: sentViaOf(m.sent_via) ?? undefined,
         refs: m.refs,
         // It is for agents of the human that are offline (msg 7268 2.4): it waits in their queue until they come back.
         queued:
