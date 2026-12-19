@@ -9856,10 +9856,21 @@ async function inboxBriefScreens(
         await page.keyboard.press("s");
         await brief.locator("[data-brief-receipts]").waitFor();
         await take(page, `inbox-brief-triage-receipts-${scheme}-${width}.png`);
-        await page.keyboard.press("j");
-        await page.keyboard.press("j");
-        await page.keyboard.press("j");
-        await brief.locator("[data-brief-end]").waitFor();
+        // The queue is the 4 needs, then the 2 that look done (#1379, mock chat-inbox-v3 item 3), then the 1 stuck: E
+        // and S took the first two, J walks the other five to the end.
+        const progress = brief.locator("[data-brief-progress]");
+        for (let at = 3; at <= 7; at++) {
+          await progress
+            .filter({ hasText: new RegExp(`^\\s*${at} de 7\\s*$`) })
+            .waitFor();
+          await page.keyboard.press("j");
+        }
+        const end = brief.locator("[data-brief-end]");
+        await end.waitFor();
+        assert.match(
+          (await end.textContent())?.replace(/\s+/g, " ") ?? "",
+          /Fim da triagem\s*· 1 concluída, 1 adiada, 5 para depois · próximo resumo amanhã/,
+        );
         await take(page, `inbox-brief-end-${scheme}-${width}.png`);
         await page.keyboard.press("Escape");
         await page.locator("[data-document-bar]:visible").first().waitFor();
@@ -9881,8 +9892,9 @@ async function inboxBriefScreens(
       if (width < 900) {
         await page.goto(`${base}/`, { waitUntil: "networkidle" });
         await page.locator("[data-phone-tabs]").waitFor();
+        // :visible: the computer's sidebar (AppShell) keeps its line in the DOM, hidden under md.
         assert.equal(
-          await page.locator("[data-inbox-shortcut]").count(),
+          await page.locator("[data-inbox-shortcut]:visible").count(),
           0,
           "the phone home shows the Inbox shortcut",
         );
