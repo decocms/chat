@@ -2,7 +2,7 @@ import { encodeCall } from "../shared/jsonRpc";
 import { slide, type Window } from "./mcpCap";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
-import { PersonEventSchemas, type PersonEvent } from "../shared/person";
+import { PersonEventSchemas, SESSION_ENDED, socketUntil, UNTIL_TAG, type PersonEvent } from "../shared/person";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
 import { applyLiveSessions, expireRoomListeners, markMachineDown, type HubSocket } from "./agentPresence";
@@ -34,6 +34,8 @@ export const isAppSocketPath = (path: string) => path === "/realtime" || path ==
 export const ROOM_LOG = 200;
 type RoomLogEvent = Extract<PersonEvent, { t: "room" }>;
 const logKey = (seq: number) => `e:${String(seq).padStart(15, "0")}`;
+/** The Worker's header on an app socket's upgrade: when the browser session ends (ms, src/auth.ts sessionUntil). */
+export const SESSION_UNTIL = "x-session-until";
 /** A CLI hub's socket carries `m:<machine id>` (src/agent.ts checks that the machine is the person's). */
 const MACHINE_TAG = "m:";
 const machineOf = (tags: string[]) => tags.find((t) => t.startsWith(MACHINE_TAG))?.slice(MACHINE_TAG.length);
@@ -60,7 +62,8 @@ export class Person extends DurableObject<Env> {
       const app = isAppSocketPath(url.pathname);
       const machine = app ? null : req.headers.get("x-hub-machine");
       if (app) {
-        await this.openAppSocket(server, url);
+        const until = Number(req.headers.get(SESSION_UNTIL));
+        await this.openAppSocket(server, url, until > 0 ? until : null);
         await this.appOpened(server, req.headers.get("x-person"));
       } else {
         const rooms = !!machine && req.headers.get("x-hub-rooms") === "1";
@@ -141,6 +144,7 @@ export class Person extends DurableObject<Env> {
   }
   /** One poke: logged when it is a room event, then sent to the sockets. */
   private async deliver(raw: string, keepMeCache = false, activity = false) {
+    this.closeEnded();
     let msg = raw;
     // A room's message event (the ws-me data flow): numbered, kept for /realtime?since=, and sent to the app only.
     // A live event is neither numbered nor kept.
@@ -182,12 +186,12 @@ export class Person extends DurableObject<Env> {
   /** An app socket opens. The catch-up goes first, and nothing else runs in between: the log read, the accept and its
    *  sends are one step, so a room event that comes now lands after them, never between or twice (the app also drops
    *  a seq it has). Without since: {t:"seq"}, where the log is now. */
-  async openAppSocket(server: WebSocket, url: URL) {
+  async openAppSocket(server: WebSocket, url: URL, until: number | null = null) {
     const since = url.searchParams.get("since");
     await this.ctx.blockConcurrencyWhile(async () => {
       const after = since !== null && /^\d{1,15}$/.test(since) ? await this.eventsAfter(Number(since)) : null;
       const seq = (await this.ctx.storage.get<number>("seq")) ?? 0;
-      this.ctx.acceptWebSocket(server, [socketWire(url), APP]);
+      this.ctx.acceptWebSocket(server, [socketWire(url), APP, ...(until ? [`${UNTIL_TAG}${until}`] : [])]);
       const send = (event: PersonEvent) => { try { server.send(encodeCall(event)); } catch {} };
       // The old name (/ws-me) is the app without the data flow: it gets none of this.
       if (url.pathname !== "/realtime") return;
@@ -297,7 +301,20 @@ export class Person extends DurableObject<Env> {
   }
   async webSocketError(ws: WebSocket) { await this.webSocketClose(ws); }
   /** The end of the grace period, or the periodic refresh while online. */
-  async alarm() { await this.applyPresence("alarm", this.appSockets()); }
+  async alarm() {
+    this.closeEnded();
+    await this.applyPresence("alarm", this.appSockets());
+  }
+  /** App sockets whose browser session ended (30 days after sign-in, src/auth.ts) close with SESSION_ENDED: the
+   *  upgrade checked the session once, and a socket must not outlive it. Runs before each delivery and presence alarm. */
+  private closeEnded() {
+    const now = Date.now();
+    // webSocketClose (when the app answers the close) updates presence, as for any other close.
+    for (const ws of this.ctx.getWebSockets(APP)) {
+      const until = socketUntil(this.ctx.getTags(ws));
+      if (until !== null && until <= now) try { ws.close(SESSION_ENDED, "session ended"); } catch {}
+    }
+  }
 
   /** The open app sockets, without the one that is closing now. */
   private appSockets(closing?: WebSocket) {

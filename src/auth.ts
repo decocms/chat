@@ -92,6 +92,13 @@ async function readSession<E extends { Bindings: Env }>(c: Context<E>): Promise<
     return null;
   }
 }
+/** When the browser session of this request ends (ms): its start (iat) + MAX_AGE, the same age rule as every request.
+ *  Null without a session cookie (a native app's grant has its own token expiry). A long-lived socket (/realtime)
+ *  carries it, so the Person DO closes the socket at that time and the app sees the session end (src/person.ts). */
+export async function sessionUntil<E extends { Bindings: Env }>(c: Context<E>): Promise<number | null> {
+  const session = await readSession(c);
+  return session ? session.iat + MAX_AGE * 1000 : null;
+}
 /** Email of the signed-in user, or null. */
 export async function sessionEmail<E extends { Bindings: Env }>(c: Context<E>): Promise<string | null> {
   return (await readSession(c))?.email ?? null;

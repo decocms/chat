@@ -1,4 +1,4 @@
-import { parsePersonEvent } from "../../../shared/person";
+import { parsePersonEvent, SESSION_ENDED } from "../../../shared/person";
 import { authClock, type AuthClock } from "../auth/owner";
 import { noteRealtime } from "./realtimeState";
 export type PresenceUpdate = {
@@ -103,6 +103,9 @@ export function createPersonalConnection(options: {
   /** `again`: a socket of this connection opened before (a reconnect, e.g. after a deploy), not the first one. */
   onConnected?: (again: boolean) => void;
   onDisconnected?: () => void;
+  /** The server closed the socket because the session ended (SESSION_ENDED, src/person.ts), or the socket closed
+   *  before it opened (a refused upgrade: the browser hides its 401). The app checks /api/me. */
+  onRefused?: () => void;
   currentRoom: () => string | null;
   visible: () => boolean;
   listenVisibility: (callback: () => void) => () => void;
@@ -173,9 +176,10 @@ export function createPersonalConnection(options: {
         options.onLive?.(notice.book, notice.event);
       else options.onPresence?.({ people: notice.people, all: notice.all });
     };
-    current.onclose = () => {
+    current.onclose = (event) => {
       if (!active || socket !== current) return;
       socket = null;
+      if (!opened || event?.code === SESSION_ENDED) options.onRefused?.();
       noteRealtime("closed");
       clear(stable);
       stable = null;

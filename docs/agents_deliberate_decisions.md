@@ -8359,3 +8359,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-19 · fix/session-expiry-401 · A 401 anywhere checks /api/me, then signs out
+
+- Agent: Claude Opus 5.5
+- Context: A browser session ends 30 days after sign-in. Only a 401 of `/api/me` sent the app to the sign-in page. A tab in the background calls `/api/rpc` (`room.here`) and `/api/org/rooms`, but not `/api/me`, so it got 401s for hours and showed a stale app. The personal socket (`/realtime`) checked the session only at its upgrade, and a refused reconnect was silent.
+- Decision: The app's fetch (`web/features/application/signedOut.ts`) sends each 401 of a same-origin `/api/` call to `checkSession`. `checkSession` reads `/api/me` at most once in 30 s. Only a 401 of `/api/me` runs the existing `denySession` (stop everything, go to `/login?next=`). The personal socket also calls `checkSession` when it closes before it opens, or with code 4401. The Worker gives the Person DO the session's end (`x-session-until`). The DO tags the app socket with it and closes the socket with 4401 after that time, before each delivery and presence alarm.
+- Other options: Sign out on the first 401 of any call (a single transient 401 would sign people out). Make each feature handle its own 401 (many call sites, easy to miss one again). A new "Sessão expirou" dialog (the sign-in page already exists and keeps `next`). The 30-day cap stays fixed; whether it slides on use is a question for Gimenes in the pull request.
+- Risk: low
+- Undo: Revert the commit. A socket without the `until:` tag (an older deploy, a native app) never closes for this reason.
+- Status: open
