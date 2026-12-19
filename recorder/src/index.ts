@@ -11,6 +11,8 @@ type Env = {
   GRAIN_API_TOKEN: string;
   /** Workers AI: the speech-to-text of the call's audio (Whisper). */
   AI: Ai;
+  /** The chat's own bucket (chat-files): the files of a call that failed go under call-recovery/. */
+  SAVES: R2Bucket;
 };
 /** `attempt`: 0 at the start of a call, more when the chat asks again in the same call (a new container each time). */
 type Job = { room: string; joinUrl: string; attempt?: number; recorder?: string; title?: string };
@@ -58,8 +60,15 @@ function base64(bytes: Uint8Array) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method !== "POST" || !["/start", "/transcribe"].includes(url.pathname)) return new Response("not found", { status: 404 });
+    if (request.method !== "POST" || !["/start", "/transcribe", "/save"].includes(url.pathname)) return new Response("not found", { status: 404 });
     if (!env.RECORDER_SECRET || !same(request.headers.get("authorization") ?? "", `Bearer ${env.RECORDER_SECRET}`)) return new Response("forbidden", { status: 403 });
+    if (url.pathname === "/save") {
+      // From the container, after a failure: one part of the recording, kept so that a person can send it to Grain.
+      const key = url.searchParams.get("key") ?? "";
+      if (!/^call-recovery\/[a-z0-9]{6,40}\/[0-9TZ-]+\/[\w.-]+$/.test(key) || !request.body) return new Response("bad request", { status: 400 });
+      await env.SAVES.put(key, await request.arrayBuffer());
+      return new Response("saved");
+    }
     if (url.pathname === "/transcribe") {
       // From the container: one part of the call's audio. The answer: its pieces of text, with their times.
       // vad_filter: the model drops the parts with no voice first. Without it, it writes words for silence
