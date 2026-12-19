@@ -11545,12 +11545,13 @@ async function topbarScreens(
 /**
  * --topbar-cls (Gimenes, deco.chat thread e29d6c87, msg 3287): the desktop top bar does not move from its loading
  * state (RoomSkeleton) to the loaded room (RoomHeader). For a room's main thread, a room's thread, a thread the Inbox
- * opened (`?inbox=1`) and a DM, at 1440 px and 1100 px (under the room's `@6xl`), light and dark, it holds the room's
+ * opened (`?inbox=1`) and a DM, at every width where the bar changes (390 px to 1440 px, around `md`, the bar's
+ * `@max-xl` and the room's `@6xl`), with the panel open and shut (msg 3382), light (dark at 390 and 1440 px), it holds the room's
  * socket and slows `/api`, records each frame's controls on the right of the bar (x and width) and the page's
  * `layout-shift` entries whose sources are in the bar, then lets the room load. The run fails if the loading bar has
  * other slots than the loaded bar, a slot's x or width differs by more than 0.5 px, a control moves after the load, or
  * the bar's CLS is 0.001 or more (`--before` prints the same numbers without failing). It saves the bar loading and
- * loaded for the room's thread at 1440 px. Calls must be on (`REALTIME_SFU_APP_ID` and `REALTIME_SFU_APP_SECRET` in
+ * loaded for the room's main with the panel shut at 1440 px. Calls must be on (`REALTIME_SFU_APP_ID` and `REALTIME_SFU_APP_SECRET` in
  * `.dev.vars`, any value): without them the loaded bar has no Call.
  */
 async function topbarClsScreens(
@@ -11601,8 +11602,22 @@ async function topbarClsScreens(
     moved: number;
   }[] = [];
   const problems: string[] = [];
-  for (const scheme of ["light", "dark"] as const) {
-    for (const width of [1440, 1100]) {
+  // Every width where the bar changes (Gimenes msg 3382: the loading bar must follow the same breakpoints): the phone,
+  // `md` (901 px), the bar's own `@max-xl/room-topbar` (36rem) and the room's `@6xl/room-layout` (1152 px, where the
+  // card beside the chat replaces ◫), with the panel open and shut. Light sweeps them; dark checks two.
+  const widths = [
+    390, 600, 900, 901, 960, 1024, 1100, 1150, 1180, 1200, 1220, 1240, 1280,
+    1440,
+  ];
+  const runs = [
+    ...widths.map((width) => ["light", width] as const),
+    ["dark", 390] as const,
+    ["dark", 1440] as const,
+  ];
+  for (const [scheme, width] of runs) {
+    for (const panel of width > 900
+      ? (["open", "shut"] as const)
+      : (["open"] as const)) {
       for (const [where, path, room] of contexts) {
         const context = await browser.newContext({
           viewport: { width, height: 800 },
@@ -11610,13 +11625,14 @@ async function topbarClsScreens(
           locale: "pt-BR",
         });
         // Slow data: /api/me (what the home already knows) waits 400 ms; the room's data (the rest of /api and the
-        // socket's frames) waits until the script lets it go.
+        // socket's frames) waits until the script lets it go. A first visit, not held, leaves the panel shut.
         let release = () => {};
-        const gate = new Promise<void>((done) => (release = done));
+        let hold: Promise<void> = Promise.resolve();
+        let slowMe = false;
         await context.route("**/api/**", async (route) => {
-          if (new URL(route.request().url()).pathname === "/api/me")
-            await new Promise((done) => setTimeout(done, 400));
-          else await gate;
+          if (new URL(route.request().url()).pathname === "/api/me") {
+            if (slowMe) await new Promise((done) => setTimeout(done, 400));
+          } else await hold;
           await route.continue().catch(() => {});
         });
         await context.routeWebSocket(
@@ -11624,12 +11640,25 @@ async function topbarClsScreens(
             url.pathname === "/realtime" || url.pathname === `/ws/${room}`,
           (socket) => {
             const server = socket.connectToServer();
+            let order: Promise<void> = Promise.resolve();
             socket.onMessage((frame) => server.send(frame));
             server.onMessage((frame) => {
-              void gate.then(() => socket.send(frame));
+              const wait = hold;
+              order = order.then(() => wait).then(() => socket.send(frame));
             });
           },
         );
+        if (panel === "shut") {
+          const first = await context.newPage();
+          await first.goto(`${base}${path}`, { waitUntil: "networkidle" });
+          await first.locator("[data-room-bar]:visible").first().waitFor();
+          await first.waitForTimeout(500);
+          await closePanel(first);
+          await first.waitForTimeout(300);
+          await first.close();
+        }
+        hold = new Promise<void>((done) => (release = done));
+        slowMe = true;
         await context.addInitScript(() => {
           const probe = {
             cls: 0,
@@ -11640,7 +11669,7 @@ async function topbarClsScreens(
             const element =
               node instanceof Element ? node : (node?.parentElement ?? null);
             return !!element?.closest(
-              "[data-room-bar], [data-room-skeleton-header]",
+              "[data-room-bar], [data-room-skeleton-header], [data-room-skeleton-phone-header]",
             );
           };
           new PerformanceObserver((list) => {
@@ -11662,7 +11691,7 @@ async function topbarClsScreens(
           const sample = () => {
             const header = [
               ...document.querySelectorAll<HTMLElement>(
-                "[data-room-skeleton-header], [data-room-bar]",
+                "[data-room-skeleton-header], [data-room-skeleton-phone-header], [data-room-bar]",
               ),
             ].find(
               (node) =>
@@ -11671,7 +11700,10 @@ async function topbarClsScreens(
             );
             if (header) {
               const slots = [...header.querySelectorAll<HTMLElement>(pick)]
-                .filter((node) => !node.closest("[data-header-title]"))
+                .filter(
+                  (node) =>
+                    !node.closest("[data-header-title], [data-phone-title]"),
+                )
                 .filter((node) => !node.parentElement?.closest(pick))
                 .filter(
                   (node) =>
@@ -11685,7 +11717,9 @@ async function topbarClsScreens(
                     Math.round(box.width * 10) / 10,
                   ];
                 });
-              const kind = header.hasAttribute("data-room-skeleton-header")
+              const kind = header.matches(
+                "[data-room-skeleton-header], [data-room-skeleton-phone-header]",
+              )
                 ? "skeleton"
                 : "bar";
               const last = probe.frames.at(-1);
@@ -11702,10 +11736,15 @@ async function topbarClsScreens(
         });
         const page = await context.newPage();
         await page.goto(`${base}${path}`, { waitUntil: "commit" });
-        const skeleton = page.locator("[data-room-skeleton-header]");
+        const skeleton = page
+          .locator(
+            "[data-room-skeleton-header]:visible, [data-room-skeleton-phone-header]:visible",
+          )
+          .first();
         await skeleton.waitFor();
         await page.waitForTimeout(800);
-        const crop = width === 1440 && where === "room-thread";
+        const crop =
+          width === 1440 && where === "room-main" && panel === "shut";
         const head = (await skeleton.boundingBox())!;
         const clip = {
           x: head.x,
@@ -11714,7 +11753,7 @@ async function topbarClsScreens(
           height: head.y + head.height + 1,
         };
         if (crop) {
-          const file = `topbar-cls-loading-${scheme}.png`;
+          const file = `topbar-cls-loading-shut-${scheme}.png`;
           await page.screenshot({ path: join(out, file), clip });
           shots.push(file);
         }
@@ -11723,7 +11762,7 @@ async function topbarClsScreens(
         await page.waitForLoadState("networkidle");
         await page.waitForTimeout(1500);
         if (crop) {
-          const file = `topbar-cls-loaded-${scheme}.png`;
+          const file = `topbar-cls-loaded-shut-${scheme}.png`;
           await page.screenshot({ path: join(out, file), clip });
           shots.push(file);
         }
@@ -11731,7 +11770,7 @@ async function topbarClsScreens(
           () => (window as unknown as { __topbar: unknown }).__topbar,
         )) as { cls: number; frames: Frame[] };
         await context.close();
-        const label = `${where} ${width} ${scheme}`;
+        const label = `${where} ${width} ${scheme} panel ${panel}`;
         const skeletonSlots =
           probe.frames.filter((frame) => frame.kind === "skeleton").at(-1)
             ?.slots ?? [];

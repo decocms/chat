@@ -33,9 +33,11 @@
     HEADER_PANEL_TAB,
     HEADER_PANEL_TAB_CLOSE,
     HEADER_PANEL_TAB_CONTENT,
+    HEADER_PANEL_TOGGLE_CARD,
     HEADER_PHONE_ICON,
     HEADER_STATUS_SLOT,
     PHONE_THREAD_BAR_SPACE,
+    ROOM_LAYOUT_CONTAINER,
     HEADER_TITLE_MIN,
     MESSAGE_AVATAR,
     MESSAGE_ROW,
@@ -151,8 +153,8 @@
 <div
   data-room-skeleton
   class={[
-    "grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden bg-background font-sans text-sm text-foreground [container-type:inline-size] md:bg-sidebar md:py-2 md:pr-2",
-    !half && "md:pl-px",
+    "grid h-full min-h-0 w-full min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden bg-background font-sans text-sm text-foreground [container-type:inline-size] md:bg-sidebar",
+    ROOM_LAYOUT_CONTAINER,
   ]}
 >
   <!-- Desktop: the room's one frame (RoomLayoutFrame): sidebar, one top bar over
@@ -160,6 +162,10 @@
   <div
     class={[
       "contents md:grid md:min-h-0 md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-rows-[var(--spacing-room-header)_minmax(0,1fr)] md:overflow-hidden md:bg-background",
+      // The frame's inset is a margin, not the root's padding: the root is the room layout's container, as wide as
+      // RoomLayoutFrame's, so `@6xl/room-layout` and the doc column's `cqw` match the room's (msg 3382).
+      "md:my-2 md:mr-2",
+      !half && "md:ml-px",
       // A DM: the app shell draws the DM list and the frame around it (AppShell); this is its right half.
       half ? "md:rounded-r-surface" : "md:rounded-surface md:shadow-edge",
     ]}
@@ -234,33 +240,37 @@
         "pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex",
       ]}
     >
-      <div
-        data-header-title
-        class={["flex flex-1 items-center", HEADER_TITLE_MIN]}
-      >
-        {#if solo && thread === "main"}<span
-            class="flex min-w-0 flex-col leading-5"
-            ><b class="truncate text-sm font-semibold">chat</b><span
-              class="truncate text-xs text-muted-foreground"
-              >{t("Seu Inbox · avisos, novidades e resumo")}</span
-            ></span
-          >{:else}
-          {@render mark("size-6")}
-          <span class="flex min-w-0 items-center gap-1 pl-1">
-            {#if title}<span class="max-w-56 min-w-0 truncate font-medium"
-                >{title}</span
-              >
-            {:else}{@render line("w-24")}{/if}
-            {#if !dm && thread !== "main"}
-              <Icon
-                icon="chevron-right"
-                size={14}
-                class="shrink-0 text-subtle-foreground"
-              />
-              {@render line("w-40")}
-            {/if}
-          </span>
-        {/if}
+      <!-- The title in a box that may shrink under its minimum, as RoomHeader's: in a narrow bar the slots keep the bar's
+           end and overlap the title, rather than running past the end (msg 3382). -->
+      <div class="flex min-w-0 flex-1 basis-0 items-center">
+        <div
+          data-header-title
+          class={["flex flex-1 basis-0 items-center", HEADER_TITLE_MIN]}
+        >
+          {#if solo && thread === "main"}<span
+              class="flex min-w-0 flex-col leading-5"
+              ><b class="truncate text-sm font-semibold">chat</b><span
+                class="truncate text-xs text-muted-foreground"
+                >{t("Seu Inbox · avisos, novidades e resumo")}</span
+              ></span
+            >{:else}
+            {@render mark("size-6")}
+            <span class="flex min-w-0 items-center gap-1 pl-1">
+              {#if title}<span class="max-w-56 min-w-0 truncate font-medium"
+                  >{title}</span
+                >
+              {:else}{@render line("w-24")}{/if}
+              {#if !dm && thread !== "main"}
+                <Icon
+                  icon="chevron-right"
+                  size={14}
+                  class="shrink-0 text-subtle-foreground"
+                />
+                {@render line("w-40")}
+              {/if}
+            </span>
+          {/if}
+        </div>
       </div>
       <!-- The loaded bar's slots, in its order and sizes (RoomHeader), from what the route already says (Gimenes msg
            3287): a thread's status, the room's actions (the star only in the room, not beside the Inbox's list), the
@@ -286,7 +296,11 @@
           "dots-vertical",
           "[@media(hover:hover)]:hidden",
         )}{/if}
-      {#if !documentOpen}{@render desktopIcon("layout-right")}{/if}
+      <!-- ◫ with the panel shut, hidden where the card beside the chat shows: RoomHeader's rule on the same container. -->
+      {#if !documentOpen}{@render desktopIcon(
+          "layout-right",
+          HEADER_PANEL_TOGGLE_CARD,
+        )}{/if}
       {#if solo}{@render desktopIcon("cpu-chip-01", "size-9 rounded-full")}{/if}
     </header>
 

@@ -51,6 +51,7 @@
     HEADER_COMPACT_LABEL,
     HEADER_CONTAINER,
     HEADER_ICON_BUTTON,
+    HEADER_PANEL_TOGGLE_CARD,
     HEADER_PHONE_ICON,
     HEADER_STATUS_WIDTH,
     HEADER_TITLE_MIN,
@@ -787,9 +788,10 @@
             tooltipSide="bottom"
             data-room-panel-toggle
             size={HEADER_ICON_BUTTON}
-            class={cardOpens
-              ? "shrink-0 text-muted-foreground hover:text-foreground @6xl/room-layout:hidden"
-              : "shrink-0 text-muted-foreground hover:text-foreground"}
+            class={[
+              "shrink-0 text-muted-foreground hover:text-foreground",
+              cardOpens ? HEADER_PANEL_TOGGLE_CARD : "",
+            ].join(" ")}
             onclick={(event) => {
               if (!live(event)) return;
               if (onopenlist) onopenlist();
