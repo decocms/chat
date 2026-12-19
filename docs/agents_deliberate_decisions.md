@@ -8369,3 +8369,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit. A socket without the `until:` tag (an older deploy, a native app) never closes for this reason.
 - Status: open
+
+### 2026-12-19 · fix/choice-buttons-clip · The message fold pads its clip; the buttons keep their look
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3618): the edge and the outline of the buttons in a message were cut, on the phone and the computer. The cause was the message fold (`web/features/chat/MessageFold.svelte`): it clips (`overflow: clip`) every message body until it knows whether the message is long, and the body has no padding. The pills draw their 1px edge with a box-shadow (`shadow-edge`) and their focus ring outside them (outline 2px, offset 2px), so a pill at the body's left side or foot lost its edge, and a focused one lost its ring. The composer's ask tabs (`data-ask-tabs`, `overflow-x: auto`) had no room above for the ring either.
+- Decision: The fold's viewport reaches 4px out (`-m-1`) and its content pads back 4px (`p-1`): the text stays where it was, and the clip has room for the ring. The fold's cap and its limit become `107` (105 + the 8px). The ask tabs get `pt-0.5` with `-mt-0.5`. `--pills` now focuses a choice from the keyboard and fails if an ancestor that clips cuts a button's border box plus its 4px ring, at 1440 and 390 px, light and dark.
+- Other options: Apply the clip only to a message that is long (a long message would flash in full before the measure). `overflow-clip-margin` (Safari does not support it, and the phone is where it showed). An inset ring or an inset edge on the pills (it changes the look of every DS button in a message).
+- Risk: low. A message body is 8px wider inside the clip, with the same layout.
+- Undo: Revert the pull request.
+- Status: open

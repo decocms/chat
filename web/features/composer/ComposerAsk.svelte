@@ -575,7 +575,7 @@
         role="tablist"
         aria-label={vb.t("Pedidos do seu Claude")}
         data-ask-tabs
-        class="-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 pr-8 pb-0.5"
+        class="-mx-1 -mt-0.5 flex min-w-0 gap-1 overflow-x-auto px-1 pt-0.5 pr-8 pb-0.5"
       >
         {#each open as ask, index (ask.id)}{@const on =
             current?.id === ask.id}<button
