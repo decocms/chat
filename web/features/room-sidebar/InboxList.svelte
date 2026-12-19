@@ -25,6 +25,9 @@
   import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { MediaQuery } from "svelte/reactivity";
+  import Tabs from "../../lib/studio/Tabs.svelte";
+  import TabsList from "../../lib/studio/TabsList.svelte";
+  import TabsTrigger from "../../lib/studio/TabsTrigger.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import {
     DIGIT_ROWS,
@@ -220,15 +223,16 @@
       /* Disabled storage: the toggle lasts this page. */
     }
   }
+  // A phone's threads panel (Gimenes, df22340d msgs 3381, 3427): no Fixados and no "Não lidas" (unread threads already
+  // come first, conversationOrder), and Pra você | Todas is a full-width segmented control, a finger's height.
+  const phone = new MediaQuery(MOBILE_QUERY, false);
   const view = $derived({
     rows: inboxUnreadOnly(
       whole.rows.filter((row) => passes(row, active)),
-      unreadOnly,
+      unreadOnly && !phone.current,
     ),
   });
 
-  // A phone has no Fixados (Gimenes, df22340d msg 3381): the threads panel is only the threads.
-  const phone = new MediaQuery(MOBILE_QUERY, false);
   // The pinned items at the top, on or off per room (this browser).
   const pinsKey = $derived(`vb:inboxPins:${room.id}`);
   let pinsOpen = $state(false);
@@ -637,70 +641,85 @@
   data-sidebar-inbox
   class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col"
 >
-  <SidebarHeader class="@container relative mx-0! px-3! max-md:h-8">
-    <div
-      class={cn(
-        "flex min-w-0 gap-1 overflow-x-auto transition-[opacity,translate] duration-[180ms] ease-out [scrollbar-width:none] motion-reduce:transition-none",
-        searching && "pointer-events-none -translate-x-3 opacity-0",
-      )}
-      inert={searching}
-      role="tablist"
-    >
-      {#each chips as [key, label, tip] (key)}<FilterChip
-          active={active === key}
-          tooltip={tip}
-          data-inbox-chip={key}
-          onclick={() => pick(key)}>{label}</FilterChip
-        >{/each}
-    </div>
-    <div
-      class={cn(
-        "ml-auto flex shrink-0 gap-0.5 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none",
-        searching && "pointer-events-none opacity-0",
-      )}
-      inert={searching}
-    >
-      <!-- The filter toggle (inboxUnreadOnly), a toggle like the pins. A narrow sidebar keeps the chips whole: its
+  {#if phone.current}<div data-inbox-segments class="shrink-0 px-1 pb-2">
+      <Tabs
+        value={active}
+        onValueChange={(value) => {
+          if (value === "you" || value === "all") pick(value);
+        }}
+      >
+        <TabsList class="h-touch w-full"
+          >{#each chips as [key, label] (key)}<TabsTrigger
+              value={key}
+              data-inbox-chip={key}
+              class="h-9 text-sm">{label}</TabsTrigger
+            >{/each}</TabsList
+        >
+      </Tabs>
+    </div>{:else}<SidebarHeader class="@container relative mx-0! px-3!">
+      <div
+        class={cn(
+          "flex min-w-0 gap-1 overflow-x-auto transition-[opacity,translate] duration-[180ms] ease-out [scrollbar-width:none] motion-reduce:transition-none",
+          searching && "pointer-events-none -translate-x-3 opacity-0",
+        )}
+        inert={searching}
+        role="tablist"
+      >
+        {#each chips as [key, label, tip] (key)}<FilterChip
+            active={active === key}
+            tooltip={tip}
+            data-inbox-chip={key}
+            onclick={() => pick(key)}>{label}</FilterChip
+          >{/each}
+      </div>
+      <div
+        class={cn(
+          "ml-auto flex shrink-0 gap-0.5 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none",
+          searching && "pointer-events-none opacity-0",
+        )}
+        inert={searching}
+      >
+        <!-- The filter toggle (inboxUnreadOnly), a toggle like the pins. A narrow sidebar keeps the chips whole: its
            label goes to screen readers only there, and the tooltip stays. Search is always the last button, as in
            the Inbox's bar (SmartSidebar; Gimenes). -->
-      <SidebarBarButton
-        data-inbox-unread-only
-        pressed={unreadOnly}
-        label={vb.t("Não lidas")}
-        tooltip={vb.t("Só não lidas")}
-        onclick={toggleUnread}
-        ><Icon icon="mail-01" size={15} /><span class="@max-[20rem]:sr-only"
-          >{vb.t("Não lidas")}</span
-        ></SidebarBarButton
-      >{#if pinned && !phone.current}<SidebarBarButton
-          data-inbox-pins
-          pressed={pinsOpen}
-          label={vb.t("Mostrar fixados")}
-          tooltip={vb.t("Fixados")}
-          onclick={togglePins}
-          ><Icon icon="pin-02" size={15} /></SidebarBarButton
-        >{/if}<SidebarBarButton
-        bind:ref={searchTrigger}
-        data-inbox-search-open
-        aria-expanded={searching}
-        label={vb.t("Buscar")}
-        tooltip={vb.t("Buscar na sala (/)")}
-        class="max-md:hidden"
-        onclick={openSearch}
-        ><Icon icon="search-md" size={15} /></SidebarBarButton
-      >
-    </div>
-    <InboxSearchField
-      open={searching}
-      surface={searchSurface}
-      bind:value={searchValue}
-      members={room.members}
-      me={room.me}
-      {vb}
-      placeholder={vb.t("Buscar threads e mensagens")}
-      onclose={closeSearch}
-    />
-  </SidebarHeader>
+        <SidebarBarButton
+          data-inbox-unread-only
+          pressed={unreadOnly}
+          label={vb.t("Não lidas")}
+          tooltip={vb.t("Só não lidas")}
+          onclick={toggleUnread}
+          ><Icon icon="mail-01" size={15} /><span class="@max-[20rem]:sr-only"
+            >{vb.t("Não lidas")}</span
+          ></SidebarBarButton
+        >{#if pinned && !phone.current}<SidebarBarButton
+            data-inbox-pins
+            pressed={pinsOpen}
+            label={vb.t("Mostrar fixados")}
+            tooltip={vb.t("Fixados")}
+            onclick={togglePins}
+            ><Icon icon="pin-02" size={15} /></SidebarBarButton
+          >{/if}<SidebarBarButton
+          bind:ref={searchTrigger}
+          data-inbox-search-open
+          aria-expanded={searching}
+          label={vb.t("Buscar")}
+          tooltip={vb.t("Buscar na sala (/)")}
+          class="max-md:hidden"
+          onclick={openSearch}
+          ><Icon icon="search-md" size={15} /></SidebarBarButton
+        >
+      </div>
+      <InboxSearchField
+        open={searching}
+        surface={searchSurface}
+        bind:value={searchValue}
+        members={room.members}
+        me={room.me}
+        {vb}
+        placeholder={vb.t("Buscar threads e mensagens")}
+        onclose={closeSearch}
+      />
+    </SidebarHeader>{/if}
   {@render beforeRows?.()}
   <!-- Its own scroller (#869): "Fixados" sticks at its top, 0px. The sidebar's --sidebar-sticky-top (2.75rem, for a
        sidebar that scrolls under the room's name) would hold it 44px down here, and the rows scrolled up showed in
