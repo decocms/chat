@@ -19,8 +19,8 @@
    * The epic's status: a pill that opens the list of statuses (A fazer …
    * Feito). "Feito" marks the epic done, an open status
    * reopens it (Book.setEpicStatus). It sits right after the desktop top
-   * bar's title. Phones have no pill (Gimenes #4065): their thread's ⋮ has
-   * Status (msg 3651), with the same items (EpicStatusChoices). The menu also
+   * bar's title. Phones have no pill (Gimenes #4065): their thread's ⋮ → Status
+   * opens a sheet with the same states (EpicStatusChoices, msgs 3651, 3677). The menu also
    * pins the epic (Gimenes #3924, #3933); the sidebar's row menu (ThreadMenu)
    * only copies the link and marks done or reopens. It does not pick the owner
    * (Gimenes #3975).

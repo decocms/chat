@@ -260,10 +260,10 @@ To add controls for a view:
 
 The top bar on phones has no space for the controls of a view. That is why the view draws them on phones. Use one component for the two places, so that they stay the same.
 
-| View                                                       | Controls of the view                                                   | Component                                                                                                                                           |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Epic thread                                                | The status pill ("A fazer" … "Arquivado"), with a menu of the statuses | `EpicActions`, in `RoomBarTitle`. Phones have no pill (Gimenes #4065): the thread's ⋮ has Status ›, the same items (`EpicStatusChoices`, msg 3651). |
-| Each thread of a room, while people are in the room's call | The green phone with how many are in it                                | `CallControls`, from `RoomScene`. With no call, "Call" is a button in the bar on desktop, and in ⋮ on phones.                                       |
+| View                                                       | Controls of the view                                                   | Component                                                                                                                                                                        |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Epic thread                                                | The status pill ("A fazer" … "Arquivado"), with a menu of the statuses | `EpicActions`, in `RoomBarTitle`. Phones have no pill (Gimenes #4065): the thread's ⋮ → Status opens a bottom sheet with the same states (`EpicStatusChoices`, msgs 3651, 3677). |
+| Each thread of a room, while people are in the room's call | The green phone with how many are in it                                | `CallControls`, from `RoomScene`. With no call, "Call" is a button in the bar on desktop, and in ⋮ on phones.                                                                    |
 
 ### The call
 

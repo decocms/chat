@@ -76,9 +76,9 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
-  import DropdownMenuSub from "../../lib/studio/DropdownMenuSub.svelte";
-  import DropdownMenuSubTrigger from "../../lib/studio/DropdownMenuSubTrigger.svelte";
-  import DropdownMenuSubContent from "../../lib/studio/DropdownMenuSubContent.svelte";
+  import Drawer from "../../lib/studio/Drawer.svelte";
+  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
+  import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import { studioType } from "../../lib/components/type";
   import { NO_SEARCH, roomSearch, searchPlaceholder } from "../chat/roomSearch";
   import Count from "../../lib/components/Count.svelte";
@@ -250,6 +250,18 @@
     return phoneEpic
       ? epicStatusLook(epicStatus(header.owner.drawn(phoneEpic)))
       : undefined;
+  });
+  // ⋮ → Status opens a sheet from the bottom (Gimenes, df22340d msg 3677). After the menu has closed and given the
+  // focus back, so the sheet keeps it.
+  let statusOpen = $state(false);
+  let statusThreadId = "";
+  function openStatus() {
+    if (!current() || !phoneEpic) return;
+    statusThreadId = phoneEpic.id;
+    setTimeout(() => (statusOpen = true));
+  }
+  $effect(() => {
+    if (!phoneEpic || header.thread !== statusThreadId) statusOpen = false;
   });
   // Phone: "Matar thread" in ⋮ for the open thread, only for the people who can (shared/threadKill.ts).
   const phoneKillable = $derived(
@@ -907,28 +919,16 @@
         >{item.count}</span
       >{/if}</DropdownMenuItem
   >{/snippet}
-{#snippet statusItem()}{#if phoneEpic && phoneStatus}<DropdownMenuSub
-      ><!-- A finger's target, as the items (min-h-touch). --><DropdownMenuSubTrigger
-        data-phone-more-item="status"
-        class="max-md:min-h-touch"
-        ><Icon icon={phoneStatus.icon} class={phoneStatus.text} /><span
-          class="min-w-0 flex-1 truncate">{t("Status")}</span
-        ><span class="text-xs text-muted-foreground"
-          >{t(phoneStatus.label)}</span
-        ></DropdownMenuSubTrigger
-      ><!-- A phone has no room beside the menu: the statuses open under the row (as RoomMenu's submenus). --><DropdownMenuSubContent
-        data-phone-status-menu
-        side="bottom"
-        align="end"
-        class={[studioType, "w-52"].join(" ")}
-        ><EpicStatusChoices
-          epic={phoneEpic}
-          owner={header.owner}
-          t={header.vb.t}
-          ondone={list ? () => list.ondone(phoneEpic.id) : undefined}
-          via="header"
-        /></DropdownMenuSubContent
-      ></DropdownMenuSub
+{#snippet statusItem()}{#if phoneEpic && phoneStatus}<DropdownMenuItem
+      data-phone-more-item="status"
+      onSelect={openStatus}
+      ><Icon icon={phoneStatus.icon} class={phoneStatus.text} /><span
+        class="min-w-0 flex-1 truncate">{t("Status")}</span
+      ><span class="text-xs text-muted-foreground">{t(phoneStatus.label)}</span
+      ><Icon
+        icon="chevron-right"
+        class="text-muted-foreground"
+      /></DropdownMenuItem
     >{/if}{/snippet}
 {#snippet phoneMoreItems()}{#if footBar}<!-- A thread (Gimenes, df22340d msg 3325): the panes first (Apps, Arquivos,
      Equipe, Lembretes…), then the thread's actions. Threads is the foot bar's. -->{#each barOthers as item (item.pane)}{@render paneItem(
@@ -1056,6 +1056,31 @@
       }}
     /></PhoneBar
   >{/if}
+{#if phoneEpic}<Drawer bind:open={statusOpen}>
+    <DrawerContent
+      side="bottom"
+      closeLabel={t("Fechar")}
+      data-phone-status-sheet
+      class="gap-1 px-3 font-sans text-sm"
+    >
+      <SheetTitle class="px-3 pb-2 text-base">{t("Status")}</SheetTitle>
+      <div
+        role="radiogroup"
+        aria-label={t("Status")}
+        class="flex flex-col gap-1"
+      >
+        <EpicStatusChoices
+          epic={phoneEpic}
+          owner={header.owner}
+          t={header.vb.t}
+          ondone={list ? () => list.ondone(phoneEpic.id) : undefined}
+          onpicked={() => (statusOpen = false)}
+          via="header"
+          look="sheet"
+        />
+      </div>
+    </DrawerContent>
+  </Drawer>{/if}
 {#if phoneRenamable}<TitledDialog
     bind:open={renameOpen}
     title={t("Renomear thread")}
