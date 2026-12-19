@@ -592,6 +592,28 @@ export function chatList(
     }))
     .sort(conversationOrder);
 }
+/** A phone's foot bar splits the list (Dex, 05315d44; Gimenes, df22340d msg 3438): Salas is your rooms, DMs your DMs
+ *  and groups (and the old "chat" channel), each unread first. The smart Inbox is in neither: it is the bar's Inbox.
+ *  "all" is the one list of a home with no foot bar. */
+export type ChatListKind = "all" | "rooms" | "dms";
+export function chatListOf(
+  me: MeResult | null,
+  seen: Readonly<Record<string, number>> = {},
+  kind: ChatListKind = "all",
+) {
+  const rows = chatList(me, seen);
+  if (kind === "all") return rows;
+  return rows.filter(
+    ({ room }) =>
+      !isSmartInboxId(room.id) &&
+      isConversationRoom(me, room.id) === (kind === "dms"),
+  );
+}
+/** The DMs tab's number: how many DMs and groups have something unread (Dex, 05315d44 msg 3416). */
+export const unreadConversations = (
+  me: MeResult | null,
+  seen: Readonly<Record<string, number>> = {},
+) => chatListOf(me, seen, "dms").filter((row) => row.unread).length;
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",
  * "Claude: …" or "chat: …". A DM leaves out the other person's name (the row

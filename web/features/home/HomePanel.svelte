@@ -394,7 +394,13 @@
     >
       <h1 class="sr-only">
         {smartTab
-          ? appText(smartTab === "threads" ? "Threads" : "Salas")
+          ? appText(
+              smartTab === "threads"
+                ? "Threads"
+                : smartTab === "dms"
+                  ? "DMs"
+                  : "Salas",
+            )
           : text("chatsTitle")}
       </h1>
       <button
@@ -483,6 +489,11 @@
       >{#if !smartTab}<AccountRow me={$account.me} row={false} />{/if}
     </div>
     {#if listShown === "all"}<ChatList
+        kind={smartTab === "dms"
+          ? "dms"
+          : smartTab === "rooms"
+            ? "rooms"
+            : "all"}
         me={$account.me}
         seen={$account.seen}
         now={$account.now}
