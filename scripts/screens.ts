@@ -4363,15 +4363,20 @@ try {
     }
   }
   if (flag("phone-tabs")) {
-    // The phone's foot bar with numbers on Inbox and Threads (Gimenes, 2026-12-18: the red number touched the bar's top
-    // line). The page's /api/me is faked (test data): 52 mention waits (Inbox) and 11 unread in one thread (Threads).
-    // At 390 px, light and dark, it saves the bar's bottom 120 px. The run fails if a number is less than 2 px under
-    // the bar's top line, or if the two numbers differ in height or in where they sit. The desktop rail's mark
+    // The phone's foot bar with a number on every tab (Gimenes, 2026-12-18: the red number touched the bar's top line;
+    // df22340d msg 3798: one count for every tab). The page's /api/me is faked (test data): 11 threads unread for you
+    // (Threads), this run's room's main unread (Salas), two DMs unread (DMs), and 52 mentions, which no number counts
+    // (shared/needsYou.ts). The run fails if a tab's number is not its unread, Inbox is not the three summed (14), or
+    // opening the room does not take it out of Salas and Inbox. At 390 px, light and dark, it saves the bar's bottom
+    // 120 px. The run fails if a number is less than 2 px under the bar's top line, or if the numbers differ in height
+    // or in where they sit. The desktop rail's mark
     // (RailPill, Gimenes chose B in df22340d): only the open tab (Threads) has a bar, 24×3 px, 2 px above its foot;
     // Inbox (a number) and Salas have none (Gimenes, msg 2863). The run fails if it is missing, not there, or on another tab.
     // The icons (Gimenes, msg 2918): layers (Threads) and a grid (Salas), filled on the open tab and an outline on the
     // others; the cube is grey and faded when Inbox is not open. The run fails if one is not so.
     const book = "ffffffffffff";
+    const dms = [1, 2].map((n) => `dm${String(n).repeat(20)}`);
+    let roomRead = false;
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
         const response = await route.fetch();
@@ -4380,7 +4385,16 @@ try {
           response,
           json: {
             ...me,
-            counts: { [book]: { t0000001: 11 } },
+            counts: {
+              [book]: Object.fromEntries(
+                Array.from({ length: 11 }, (_, i) => [
+                  `t${String(i).padStart(7, "0")}`,
+                  1,
+                ]),
+              ),
+              ...(roomRead ? {} : { [room]: { main: 1 } }),
+              ...Object.fromEntries(dms.map((id) => [id, { main: 1 }])),
+            },
             waits: Array.from({ length: 52 }, (_, i) => ({
               book_id: book,
               room: "Produto",
@@ -4395,7 +4409,25 @@ try {
           },
         });
       });
+    const numbers = (page: Page) =>
+      page
+        .locator("[data-phone-tabs]")
+        .evaluate((nav) =>
+          Object.fromEntries(
+            [...nav.querySelectorAll<HTMLElement>("[data-phone-tab]")].map(
+              (tab) => [
+                tab.dataset.phoneTab!,
+                Number(
+                  tab
+                    .querySelector("[data-phone-bar-count] [data-state-badge]")
+                    ?.textContent?.trim() || 0,
+                ),
+              ],
+            ),
+          ),
+        );
     for (const scheme of ["light", "dark"] as const) {
+      roomRead = false;
       const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
         isMobile: true,
@@ -4408,34 +4440,36 @@ try {
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
       const bar = page.locator("[data-phone-tabs]");
       await bar.waitFor();
-      await page.locator("[data-phone-bar-count]").nth(1).waitFor();
+      await page.locator("[data-phone-bar-count]").nth(3).waitFor();
+      const counts = { inbox: 14, threads: 11, rooms: 1, dms: 2, profile: 0 };
+      assert.deepEqual(
+        await numbers(page),
+        counts,
+        "a tab's number is not its unread, or Inbox is not the sum",
+      );
       const top = (await bar.boundingBox())!.y;
       const boxes = await Promise.all(
         (
           await page.locator("[data-phone-bar-count] [data-state-badge]").all()
         ).map(async (badge) => (await badge.boundingBox())!),
       );
-      assert.equal(
-        boxes.length,
-        2,
-        "Inbox and Threads do not both have a number",
-      );
-      for (const box of boxes)
+      assert.equal(boxes.length, 4, "a tab has no number");
+      for (const box of boxes) {
         assert.ok(
           box.y - top >= 2,
           `a number is ${box.y - top}px under the bar's top line`,
         );
-      const [inbox, threads] = boxes as [(typeof boxes)[0], (typeof boxes)[0]];
-      assert.equal(
-        inbox.height,
-        threads.height,
-        "the two numbers differ in height",
-      );
-      assert.equal(
-        inbox.y,
-        threads.y,
-        "the two numbers are not at the same height",
-      );
+        assert.equal(
+          box.height,
+          boxes[0]!.height,
+          "the numbers differ in height",
+        );
+        assert.equal(
+          box.y,
+          boxes[0]!.y,
+          "the numbers are not at the same height",
+        );
+      }
       for (const [tab, state, width] of [
         ["threads", "selected", 24],
       ] as const) {
@@ -4516,6 +4550,31 @@ try {
         clip: { x: 0, y: 844 - 120, width: 390, height: 120 },
       });
       shots.push(`phone-tabs-${scheme}-390.png`);
+      // Opening the room reads it: its number leaves Salas and Inbox.
+      await bar.locator('[data-phone-tab="rooms"]').click();
+      roomRead = true;
+      await page
+        .locator(`[data-home-chats=rooms] [data-home-chat="${room}"]`)
+        .click();
+      await page.waitForURL(new RegExp(`/b/${room}`));
+      await page.goBack();
+      await bar.waitFor();
+      await page.waitForFunction(
+        () =>
+          !document.querySelector(
+            '[data-phone-tab="rooms"] [data-phone-bar-count] [data-state-badge]',
+          ),
+      );
+      assert.deepEqual(
+        await numbers(page),
+        { ...counts, inbox: 13, rooms: 0 },
+        "opening the room did not take it out of Salas and Inbox",
+      );
+      await page.screenshot({
+        path: join(out, `phone-tabs-read-${scheme}-390.png`),
+        clip: { x: 0, y: 844 - 120, width: 390, height: 120 },
+      });
+      shots.push(`phone-tabs-read-${scheme}-390.png`);
       await context.close();
     }
   }
@@ -18208,7 +18267,7 @@ async function phoneDmsTabScreens(
         json: {
           ...me,
           books: [...me.books, ...dms, group, inbox],
-          counts: { [`dm${hex(1)}`]: { main: 3 }, ffffffffffff: { main: 1 } },
+          counts: { [`dm${hex(1)}`]: { main: 1 }, ffffffffffff: { main: 1 } },
           waits: ["m900001", "m900002"].map((ref, i) => ({
             book_id: "ffffffffffff",
             room: "Bia, Caio",

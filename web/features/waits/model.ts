@@ -4,6 +4,7 @@ import { broadcastWaitLabel } from "../broadcasts/model";
 import {
   needsYouCounts,
   roomNeedsYou,
+  tabNeedsYou,
   threadNeedsYou,
   totalNeedsYou,
   type NeedsYouCounts,
@@ -47,13 +48,8 @@ export type { NeedsYouCounts };
 export function inboxNeedsYou(
   me: Pick<MeResult, "waits" | "counts"> | null | undefined,
 ): NeedsYouHere {
-  const counts = countsOf(me);
-  let count = 0;
-  for (const threads of Object.values(counts))
-    for (const [thread, n] of Object.entries(threads))
-      if (thread !== "main") count += n;
   return {
-    count,
+    count: tabNeedsYou(countsOf(me), () => false).threads,
     waits: (me?.waits ?? []).filter((wait) => wait.thread !== "main"),
   };
 }

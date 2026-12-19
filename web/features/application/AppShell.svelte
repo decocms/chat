@@ -35,10 +35,9 @@
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
-  import { inboxNeedsYou } from "../waits/model";
   import {
     inboxChatRow,
-    unreadConversations,
+    phoneTabCounts,
     isConversationRoom,
     personName,
     personVersion,
@@ -47,7 +46,6 @@
   import type { SearchFilter } from "../chat/roomSearch";
   import { isSmartInboxId } from "../../../shared/dm";
   import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
-  import { waitsByAction } from "../smart-inbox/groups";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import type { Room } from "../../../shared/room";
   import {
@@ -1213,16 +1211,7 @@
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
       current={smartPhoneRoom ? "inbox" : smartTab}
-      inboxCount={$personal.me
-        ? waitsByAction($personal.me.waits ?? []).reduce(
-            (sum, group) => sum + group.waits.length,
-            0,
-          )
-        : 0}
-      threadsCount={$personal.me ? inboxNeedsYou($personal.me).count : 0}
-      dmsCount={$personal.me
-        ? unreadConversations($personal.me, $personal.seen)
-        : 0}
+      counts={phoneTabCounts($personal.me ?? null)}
       t={services.t}
       onpick={pickPhone}
       me={$personal.me ?? undefined}
