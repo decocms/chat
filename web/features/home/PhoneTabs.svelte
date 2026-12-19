@@ -1,14 +1,14 @@
 <script lang="ts" module>
-  /** The smart Inbox's three places on a phone (approved mock v5; from Pamela's "uma navegação",
-   *  #1225; Gui: one menu, at the foot). */
-  export type PhoneTab = "inbox" | "threads" | "rooms";
+  /** The smart Inbox's places on a phone (approved mock v5; from Pamela's "uma navegação", #1225; Gui: one menu, at
+   *  the foot), and DMs (Dex, 05315d44; Gimenes, df22340d msg 3438). */
+  export type PhoneTab = "inbox" | "threads" | "rooms" | "dms";
 </script>
 
 <script lang="ts">
   // The phone's one bar at the foot of the home and of the smart Inbox (Gui, nav mobile,
   // c59b2cf1; the PhoneTabs of Inbox v2, deleted in #1185, back with three places in #1225): Inbox (the smart Inbox's
-  // room: your agent's review), Threads (the threads for you in all your rooms, the old "Pra você" chip) and Salas (every
-  // room, group and DM, the old "Todas" chip). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
+  // room: your agent's review), Threads (the threads for you in all your rooms, the old "Pra você" chip), Salas (your
+  // rooms) and DMs (your DMs and groups, unread first: Dex, 05315d44; Gimenes, df22340d msg 3438). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
   import PhoneBar from "../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
   // The profile is the bar's last item, at the bottom right under the home's floating + (Gimenes, df22340d msg 3388:
@@ -17,6 +17,7 @@
     current,
     inboxCount = 0,
     threadsCount = 0,
+    dmsCount = 0,
     t,
     onpick,
     me,
@@ -27,6 +28,8 @@
     inboxCount?: number;
     /** The threads unread for you (the desktop rail's number). */
     threadsCount?: number;
+    /** How many DMs and groups have something unread (Dex, 05315d44 msg 3416). */
+    dmsCount?: number;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: PhoneTab) => void;
     /** You: your face, as the last item; a tap calls `onprofile` (your settings). */
@@ -34,7 +37,8 @@
     onprofile?: () => void;
   } = $props();
   const tabs = $derived([
-    // Layers and a grid (Gimenes, msg 2918); the cube for Inbox.
+    // Layers and a grid (Gimenes, msg 2918); the cube for Inbox; a chat bubble for DMs, outline when closed and filled
+    // when open (Dex).
     {
       id: "inbox" as const,
       label: t("Inbox"),
@@ -52,6 +56,12 @@
       label: t("Salas"),
       icon: "grid-01" as const,
       count: 0,
+    },
+    {
+      id: "dms" as const,
+      label: t("DMs"),
+      icon: "message-circle-01" as const,
+      count: dmsCount,
     },
   ]);
 </script>

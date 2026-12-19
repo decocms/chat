@@ -8329,3 +8329,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request. Stored values then show no label (unknown values are ignored).
 - Status: open
+
+### 2026-12-19 · feat/phone-dms-tab · The phone's foot bar gets a DMs tab
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3428) first asked to move the Inbox out of the phone's foot bar and put the DMs there, for Dex (05315d44, msgs 3403, 3415, 3416). Then he changed it (msgs 3438, 3443, 3448): keep the Inbox in the bar and add DMs between Salas and Você, and ship.
+- Decision: The bar is Inbox · Threads · Salas · DMs · Você (`PhoneTabs`). DMs lists your DMs and groups (and the old "chat" channel), unread first, in the home's rows (`ChatList kind="dms"`, `chatListOf`). Salas lists only rooms. The smart Inbox's row is in neither list, because it is the Inbox tab. The DMs icon is the chat bubble, outline when closed and filled when open, and its number is how many DMs and groups have something unread (Dex's mock). Threads stays the default before any pick, and `vb:smart-tab` also keeps "dms". The two ways to move the Inbox to the top (the deco symbol beside the search, or a pinned row) were built for a mock only and dropped before the mock was posted.
+- Other options: Keep the DMs inside Salas. Count unread messages on the DMs tab, not conversations.
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

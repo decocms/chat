@@ -3442,6 +3442,7 @@ try {
   if (flag("inbox-chat")) await inboxBriefScreens(browser, shots, true);
   if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
   if (flag("home-fab")) await homeFabScreens(browser, shots);
+  if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -17549,6 +17550,210 @@ async function orgRoomsScreens(
     await shot(mobile, "org-rooms-list-390.png");
   }
   await phone.close();
+}
+
+// The phone's foot bar Inbox · Threads · Salas · DMs · Você (Dex, 05315d44; Gimenes, df22340d msg 3438): DMs lists
+// your DMs and groups, unread first; Salas only your rooms. /api/me is faked (test data only): four DMs and a group
+// (two unread), the Inbox's row and two waits. At 390 px, light and dark: Salas and DMs, and the bar at 360 px. The
+// run fails if the bar is not those five, a label is cut at 390 or 360 px, Salas lists a DM, a group or the Inbox, DMs
+// lists a room or is not unread first, the DMs number is not 2, or Inbox does not open the smart Inbox.
+async function phoneDmsTabScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const current = (await (await fetch(`${base}/api/me`)).json()) as {
+    books?: unknown[];
+  };
+  for (let i = current.books?.length ?? 0; i < 12; i++)
+    await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: `Sala ${i + 1}` }),
+    });
+  const now = Date.now();
+  const hex = (n: number) => n.toString(16).padStart(20, "0");
+  const book = (id: string, extra: Record<string, unknown>) => ({
+    id,
+    title: null,
+    folder: null,
+    summary: null,
+    updated_at: now,
+    created_at: now - 86_400_000,
+    icon: null,
+    busy_until: null,
+    position: null,
+    tint: null,
+    opened_at: null,
+    last_human_id: 1,
+    last_agent_id: 0,
+    read_id: 1,
+    sandboxes_running: 0,
+    members: "",
+    ...extra,
+  });
+  const people = [
+    ["bia@example.test", "Bia de Teste", "Bora revisar amanhã?", 12, 3],
+    ["caio@example.test", "Caio de Teste", "Te mando o link", 120, 0],
+    ["duda@example.test", "Duda de Teste", "Valeu!", 180, 0],
+    ["eli@example.test", "Eli de Teste", "Combinado", 1440, 0],
+  ] as const;
+  const fake = (page: Page) =>
+    page.route(/\/api\/me(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const me = (await response.json()) as {
+        email: string;
+        books: Record<string, unknown>[];
+      } & Record<string, unknown>;
+      const dms = people.map(([email, name, text, minutes, unread], i) =>
+        book(`dm${hex(i + 1)}`, {
+          dm: 1,
+          members: `${me.email},${email}`,
+          peer_name: name,
+          updated_at: now - minutes * 60_000,
+          last_by: i === 2 ? me.email : email,
+          last_by_name: i === 2 ? null : name,
+          last_text: text,
+          last_human_id: 1 + unread,
+        }),
+      );
+      const group = book("ffffffffffff", {
+        group: 1,
+        title: "Bia, Caio",
+        members: `${me.email},bia@example.test,caio@example.test`,
+        updated_at: now - 300 * 60_000,
+        last_by: "caio@example.test",
+        last_by_name: "Caio de Teste",
+        last_text: "Fechado, sexta então",
+        last_human_id: 2,
+      });
+      const inbox = book(`si${hex(1)}`, {
+        title: "Inbox",
+        members: me.email,
+        updated_at: now - 5 * 60_000,
+        last_by: "ai",
+        last_by_name: "chat",
+        last_text: "Resumo da manhã: 3 threads pedem você",
+        last_human_id: 3,
+      });
+      await route.fulfill({
+        response,
+        json: {
+          ...me,
+          books: [...me.books, ...dms, group, inbox],
+          counts: { [`dm${hex(1)}`]: { main: 3 }, ffffffffffff: { main: 1 } },
+          waits: ["m900001", "m900002"].map((ref, i) => ({
+            book_id: "ffffffffffff",
+            room: "Bia, Caio",
+            ref,
+            thread: "main",
+            topic: "",
+            author: "bia@example.test",
+            author_name: "Bia de Teste",
+            text: `@Ana pode revisar? ${i + 1}`,
+            ts: now - i * 60_000,
+          })),
+        },
+      });
+    });
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    await fake(page);
+    await page.addInitScript(() =>
+      localStorage.setItem("vb:smart-tab", "rooms"),
+    );
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    const bar = page.locator("[data-phone-tabs]");
+    await bar.waitFor();
+    assert.deepEqual(
+      await bar
+        .locator("[data-phone-tab]")
+        .evaluateAll((tabs) =>
+          tabs.map((tab) => (tab as HTMLElement).dataset.phoneTab),
+        ),
+      ["inbox", "threads", "rooms", "dms", "profile"],
+      "the foot bar is not Inbox · Threads · Salas · DMs · Você",
+    );
+    const shot = async (file: string, clip?: { y: number; height: number }) => {
+      await page.screenshot({
+        path: join(out, file),
+        clip: clip && { x: 0, width: page.viewportSize()!.width, ...clip },
+      });
+      shots.push(file);
+    };
+    // Every label whole: no ellipsis at 390 or 360 px.
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.waitForTimeout(300);
+      const cut = await bar
+        .locator("[data-phone-tab] > span:last-of-type")
+        .evaluateAll((labels) =>
+          labels
+            .filter((label) => label.scrollWidth > label.clientWidth)
+            .map((label) => label.textContent),
+        );
+      assert.deepEqual(cut, [], `a label is cut at ${width}px`);
+      if (width === 360)
+        await shot(`phone-dms-bar-${scheme}-360.png`, {
+          y: 844 - 120,
+          height: 120,
+        });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("[data-home-chats=rooms]").waitFor();
+    const rows = (kind: string) =>
+      page
+        .locator(`[data-home-chats=${kind}] [data-home-chat]`)
+        .evaluateAll((all) =>
+          all.map((row) => (row as HTMLElement).dataset.homeChat!),
+        );
+    const rooms = await rows("rooms");
+    assert.ok(rooms.length >= 12, "Salas does not list the rooms");
+    assert.ok(
+      rooms.every((id) => !/^(dm|si)/.test(id) && id !== "ffffffffffff"),
+      "Salas lists a DM, a group or the Inbox",
+    );
+    assert.equal(
+      await page
+        .locator(
+          "[data-phone-tab=dms] [data-phone-bar-count] [data-state-badge]",
+        )
+        .textContent()
+        .then((text) => text?.trim()),
+      "2",
+      "the DMs number is not 2",
+    );
+    await page.waitForTimeout(400);
+    await shot(`phone-salas-rooms-${scheme}-390.png`);
+    await page.locator("[data-phone-tab=dms]").click();
+    await page.locator("[data-home-chats=dms]").waitFor();
+    const dms = await rows("dms");
+    assert.deepEqual(
+      dms.slice(0, 2).sort(),
+      [`dm${hex(1)}`, "ffffffffffff"].sort(),
+      "DMs is not unread first",
+    );
+    assert.ok(
+      dms.every((id) => id.startsWith("dm") || id === "ffffffffffff"),
+      "DMs lists a room or the Inbox",
+    );
+    assert.equal(
+      await page.locator("[data-phone-tab=dms]").getAttribute("aria-current"),
+      "page",
+    );
+    await page.waitForTimeout(400);
+    await shot(`phone-dms-tab-${scheme}-390.png`);
+    await page.locator("[data-phone-tab=inbox]").click();
+    await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+    await page.locator('[data-phone-tab=inbox][aria-current="page"]').waitFor();
+    await context.close();
+  }
 }
 
 // The phone home with only search on top, the profile in the foot bar and a floating + (Gimenes, df22340d msg 3388).

@@ -38,6 +38,7 @@
   import { inboxNeedsYou } from "../waits/model";
   import {
     inboxChatRow,
+    unreadConversations,
     isConversationRoom,
     personName,
     personVersion,
@@ -470,15 +471,15 @@
     moveKey(event);
   }
   // The smart Inbox on a phone (approved mock v5, from Pamela's "uma navegação", #1225): one bar at the foot of the home
-  // and of the smart Inbox, Inbox · Threads · Salas. Inbox is the smart Inbox's room; Threads and Salas are the home's
-  // lists (HomePanel `smartTab`), the last one picked kept in this browser. The DMs are in Salas.
+  // and of the smart Inbox, Inbox · Threads · Salas · DMs. Inbox is the smart Inbox's room; Threads, Salas (your rooms)
+  // and DMs (your DMs and groups: Dex, 05315d44; Gimenes, df22340d msg 3438) are the home's lists (HomePanel
+  // `smartTab`), the last one picked kept in this browser; Threads before any pick.
   const SMART_TAB_KEY = "vb:smart-tab";
-  let smartTab = $state<"threads" | "rooms">(
+  let smartTab = $state<Exclude<PhoneTab, "inbox">>(
     untrack(() => {
       try {
-        return localStorage.getItem(SMART_TAB_KEY) === "rooms"
-          ? "rooms"
-          : "threads";
+        const kept = localStorage.getItem(SMART_TAB_KEY);
+        return kept === "rooms" || kept === "dms" ? kept : "threads";
       } catch {
         return "threads";
       }
@@ -963,7 +964,7 @@
         class={[
           phoneWelcome && "max-md:hidden",
           settings || dmRoute ? "hidden md:flex" : "",
-          // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are in Salas (smartTab), and under the list they
+          // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are the foot bar's DMs (smartTab), and under the list they
           // jumped down when it loaded (Gimenes, df22340d msg 3296).
           "max-md:group-has-[[data-home-phone-inbox]]/shell:hidden",
           "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
@@ -1219,6 +1220,7 @@
         0,
       )}
       threadsCount={inboxNeedsYou($personal.me).count}
+      dmsCount={unreadConversations($personal.me, $personal.seen)}
       t={services.t}
       onpick={pickPhone}
       me={$personal.me}

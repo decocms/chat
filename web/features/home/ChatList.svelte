@@ -13,7 +13,7 @@
   import { homeText, type HomeLanguage } from "./copy";
   import { needsYouHere } from "../waits/model";
   import {
-    chatList,
+    chatListOf,
     callText,
     groupEntries,
     lastLine,
@@ -22,6 +22,7 @@
     asksYou,
     unreadCount,
     waitsByRoom,
+    type ChatListKind,
     type RoomTarget,
   } from "./model";
   /**
@@ -46,6 +47,7 @@
     onnavigate,
     onmenu,
     mentioned,
+    kind = "all",
   }: {
     me: MeResult;
     seen: Record<string, number>;
@@ -57,11 +59,13 @@
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
     /** Rooms with an @ of you not yet seen (the Inbox's mentions); asks waiting on you count without it. */
     mentioned?: ReadonlySet<string>;
+    /** The foot bar's Salas (rooms) or DMs (DMs and groups); "all" with no foot bar. */
+    kind?: ChatListKind;
   } = $props();
   const mentionsYou = (roomId: string) =>
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
-  const rows = $derived(chatList(me, seen));
+  const rows = $derived(chatListOf(me, seen, kind));
   // A group conversation's row shows two of its people's faces (a group's Avatar), not the room's.
   const groups = $derived(
     new Map(groupEntries(me).map((entry) => [entry.room.id, entry])),
@@ -94,7 +98,11 @@
   });
 </script>
 
-<nav data-home-chats aria-label={homeText(lang, "chats")} class="w-full px-2">
+<nav
+  data-home-chats={kind}
+  aria-label={homeText(lang, "chats")}
+  class="w-full px-2"
+>
   <ul bind:this={list} class="m-0 list-none p-0">
     {#each rows as { room, dm } (room.id)}{@const here = needsYouHere(
         me,
