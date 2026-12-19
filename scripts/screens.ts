@@ -1751,7 +1751,8 @@ try {
         const context = await browser.newContext({
           viewport: { width, height: width === 390 ? 844 : 900 },
           colorScheme: scheme,
-          reducedMotion: "reduce",
+          // Light with motion (the ↓ glides), dark with reduced motion (it jumps).
+          reducedMotion: scheme === "light" ? "no-preference" : "reduce",
         });
         const page = await context.newPage();
         const chat = page.locator("[data-room-chat]");
@@ -1821,8 +1822,27 @@ try {
         );
         await page.screenshot({ path: join(out, `mention-${tag}.png`) });
         shots.push(`mention-${tag}.png`);
-        // ↓: to the end; the buttons go (the last mention is on screen there).
-        await latest.click();
+        // ↓: to the end; the buttons go (the last mention is on screen there). With motion it glides: the chat passes
+        // through positions between start and end over several frames, not one jump (Gimenes df22340d msg 3686).
+        const path = await chat.evaluate(async (node) => {
+          const tops = [node.scrollTop];
+          node
+            .closest("body")!
+            .querySelector<HTMLElement>("[data-chat-latest]")!
+            .click();
+          for (let frame = 0; frame < 60; frame++) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            tops.push(node.scrollTop);
+          }
+          return { tops, end: node.scrollHeight - node.clientHeight };
+        });
+        const between = path.tops.filter(
+          (top) => top > path.tops[0] + 1 && top < path.end - 1,
+        );
+        if (scheme === "light" && new Set(between).size < 2)
+          throw new Error(
+            `new-messages ${tag}: ↓ jumped instead of gliding (${path.tops.slice(0, 12).join(", ")})`,
+          );
         await expect(
           () => gap(),
           (value) => value < 2,

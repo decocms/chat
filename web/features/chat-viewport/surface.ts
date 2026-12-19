@@ -79,12 +79,18 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         ? line.getBoundingClientRect().top - element.getBoundingClientRect().top
         : undefined;
     },
-    end() {
+    end(near = false) {
       if (!visible()) return;
-      element.scrollTo({
-        top: element.scrollHeight,
-        behavior: reducedMotion() ? "instant" : "smooth",
-      });
+      if (reducedMotion()) {
+        element.scrollTo({ top: element.scrollHeight, behavior: "instant" });
+        return;
+      }
+      // From far up, as WhatsApp: at once to one screen above the newest message, then a short glide down.
+      const client = element.clientHeight,
+        last = element.scrollHeight - client;
+      if (!near && last - element.scrollTop > client * 2)
+        element.scrollTop = last - client;
+      element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
     },
     message(id) {
       const target = element.querySelector<HTMLElement>(`#m${id}`);
