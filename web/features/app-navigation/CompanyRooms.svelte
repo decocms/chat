@@ -53,8 +53,8 @@
     onopenorg?: (main: string) => void;
     /** The phone bar's round button instead of the rail's. */
     phone?: boolean;
-    /** A row of the phone home's announcements (UserCenter phone) in place of a button: the top has only search
-     *  (Gimenes, df22340d msg 3388). It names what is new ("1 nova"), or what is behind it. */
+    /** A row of the phone home's announcements (UserCenter phone) in place of a button: "Ver todas (N)", under the
+     *  first rooms drawn there as cards (Requests `company`; Gimenes, df22340d msgs 3388, 3404, 3405). */
     row?: boolean;
     /** Joins a room open to your company and opens it. */
     onjoin?: (room: string) => Promise<void>;
@@ -142,15 +142,7 @@
       ><span class="flex min-w-0 flex-1 flex-col"
         ><span class="truncate font-medium">{title}</span><span
           class="truncate text-xs leading-4 text-muted-foreground"
-          >{fresh
-            ? homeText(
-                lang,
-                fresh === 1 ? "companyRoomsRowOne" : "companyRoomsRow",
-                {
-                  n: fresh,
-                },
-              )
-            : homeText(lang, "companyRoomsRowNone")}</span
+          >{homeText(lang, "companyRoomsAll", { n: rooms.length })}</span
         ></span
       ><Icon
         icon="chevron-right"

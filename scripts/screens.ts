@@ -17265,8 +17265,8 @@ async function orgRoomsScreens(
 }
 
 // The phone home with only search on top, the profile in the foot bar and a floating + (Gimenes, df22340d msg 3388).
-// /api/me is faked with a pending room invite and a message request, /api/org/rooms with one new company room (test
-// data only). At 390 px, light and dark: the home, the home scrolled, and the + sheet open. It makes rooms until the
+// /api/me is faked with a pending room invite, /api/org/rooms with three company rooms (test data only): two cards at
+// most (msg 3405), the invite and the newest company room with Entrar (msg 3404), then "Ver todas (3)". At 390 px, light and dark: the home, the home scrolled, and the + sheet open. It makes rooms until the
 // list scrolls. Run it on main too for the "before" (`--name`).
 async function homeFabScreens(
   browser: import("playwright").Browser,
@@ -17301,14 +17301,7 @@ async function homeFabScreens(
               created_at: Date.now(),
             },
           ],
-          requests: [
-            {
-              email: "caio@example.test",
-              name: "Caio Teste",
-              avatar: null,
-              msg: "Oi! Posso falar com você?",
-            },
-          ],
+          requests: [],
         },
       });
     });
@@ -17316,18 +17309,18 @@ async function homeFabScreens(
       route.fulfill({
         json: {
           domain: "example.test",
-          rooms: [
-            {
-              id: "aaaaaaaaaaaa",
-              title: "Planejamento do trimestre",
+          rooms: ["Planejamento do trimestre", "Design", "Vendas"].map(
+            (title, i) => ({
+              id: `aaaaaaaaaaa${i}`,
+              title,
               icon: null,
-              people: 4,
+              people: 4 + i,
               opened_by: "bia@example.test",
               opened_by_name: "Bia Souza",
-              opened_at: Date.now() - 3_600_000,
-              new: true,
-            },
-          ],
+              opened_at: Date.now() - (i + 1) * 3_600_000,
+              new: i === 0,
+            }),
+          ),
           orgs: [],
           orgs_state: "fresh",
         },

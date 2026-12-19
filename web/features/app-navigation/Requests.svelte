@@ -8,7 +8,11 @@
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
-  import type { MeFriendRequest, MeInvite } from "../../../shared/schemas";
+  import type {
+    MeFriendRequest,
+    MeInvite,
+    OrgRoom,
+  } from "../../../shared/schemas";
   /**
    * "Pedidos": what waits for your yes, one row each, built like the rows
    * around it. A room invite: the room's avatar with the inviter's face on
@@ -33,6 +37,9 @@
     center = false,
     cards = false,
     title,
+    company = [],
+    oncompany,
+    limit = Infinity,
     onjoin,
     onanswer,
   }: {
@@ -45,26 +52,54 @@
      *  Entrar (or Aceitar), at a thumb's size (Gimenes, df22340d msg 3388). */
     cards?: boolean;
     title?: string;
+    /** Rooms open to your company that you did not join, each its own card with Entrar (the phone home's
+     *  announcements, Gimenes df22340d msg 3404: "flat nas notifications"). They cannot be declined: they stay until
+     *  you join, and the full list is "Salas da empresa" (CompanyRooms). */
+    company?: readonly OrgRoom[];
+    /** Joins a company room and opens it. */
+    oncompany?: (room: string) => Promise<void>;
+    /** With `cards`: the most invites and requests drawn (the box stays short, Gimenes msg 3405); "Ver todos (N)"
+     *  shows the rest in place. */
+    limit?: number;
     onjoin?: (room: string, yes: boolean) => Promise<void>;
     onanswer?: (email: string, accept: boolean) => Promise<void>;
   } = $props();
   type Face = { email: string; version: number | null | undefined };
   /** What stands for a request: a room (with who invited you) or a person. */
   type Cover =
-    { kind: "room"; title: string; by: Face } | ({ kind: "person" } & Face);
+    | { kind: "room"; title: string; by: Face | null }
+    | ({ kind: "person" } & Face);
   let busy = $state<string | null>(null),
     failed = $state<string | null>(null);
   const small = $derived(variant === "sidebar");
-  const count = $derived(invites.length + requests.length);
+  const count = $derived(invites.length + requests.length + company.length);
   // The last ones stay drawn while the section leaves (Notice).
   let kept = $state<{
     invites: readonly MeInvite[];
     requests: readonly MeFriendRequest[];
-  }>({ invites: [], requests: [] });
+    company: readonly OrgRoom[];
+  }>({ invites: [], requests: [], company: [] });
   $effect.pre(() => {
-    if (count) kept = { invites, requests };
+    if (count) kept = { invites, requests, company };
   });
-  const shown = $derived(count ? { invites, requests } : kept);
+  let all = $state(false);
+  const drawn = $derived.by(() => {
+    const from = count ? { invites, requests, company } : kept;
+    if (all || from.invites.length + from.requests.length <= limit) return from;
+    const first = from.invites.slice(0, limit);
+    return {
+      invites: first,
+      requests: from.requests.slice(0, limit - first.length),
+      company: from.company,
+    };
+  });
+  const hidden = $derived(
+    invites.length +
+      requests.length -
+      drawn.invites.length -
+      drawn.requests.length,
+  );
+  const shown = $derived(drawn);
   async function run(key: string, task: (() => Promise<void>) | undefined) {
     if (busy || !task) return;
     busy = key;
@@ -86,15 +121,19 @@
         title={of.title}
         {lang}
         surface={small ? "sidebar" : "background"}
-      /><Avatar
-        subject={{ kind: "person", email: of.by.email, version: of.by.version }}
-        size={small ? "3xs" : "2xs"}
-        aria-hidden="true"
-        class={[
-          "absolute -right-1 -bottom-1 rounded-full ring-2",
-          small ? "ring-sidebar" : "ring-background",
-        ].join(" ")}
-      /></span
+      />{#if of.by}<Avatar
+          subject={{
+            kind: "person",
+            email: of.by.email,
+            version: of.by.version,
+          }}
+          size={small ? "3xs" : "2xs"}
+          aria-hidden="true"
+          class={[
+            "absolute -right-1 -bottom-1 rounded-full ring-2",
+            small ? "ring-sidebar" : "ring-background",
+          ].join(" ")}
+        />{/if}</span
     >{:else}<Avatar
       subject={{ kind: "person", email: of.email, version: of.version }}
       size={small ? "xs" : "md"}
@@ -110,6 +149,7 @@
   full: string | undefined,
   yesLabel: string,
   answer: ((yes: boolean) => Promise<void>) | undefined,
+  declines = true,
 )}<li data-request={key}>
     {#if cards}<div
         data-request-card
@@ -125,14 +165,14 @@
             >
           </span>
         </span>
-        <span class="grid grid-cols-2 gap-2">
-          <Button
-            variant="secondary"
-            class="h-10"
-            disabled={!!busy || !answer}
-            onclick={() => run(key, answer && (() => answer(false)))}
-            >{homeText(lang, "decline")}</Button
-          ><Button
+        <span class={["grid gap-2", declines ? "grid-cols-2" : "grid-cols-1"]}>
+          {#if declines}<Button
+              variant="secondary"
+              class="h-10"
+              disabled={!!busy || !answer}
+              onclick={() => run(key, answer && (() => answer(false)))}
+              >{homeText(lang, "decline")}</Button
+            >{/if}<Button
             class="h-10"
             disabled={!!busy || !answer}
             aria-busy={busy === key || undefined}
@@ -233,6 +273,39 @@
           homeText(lang, "accept"),
           onanswer && ((yes) => onanswer(request.email, yes)),
         )}{/each}
+      {#each shown.company as room (room.id)}{@render row(
+          `org:${room.id}`,
+          {
+            kind: "room",
+            title: room.title,
+            by: room.opened_by
+              ? { email: room.opened_by, version: null }
+              : null,
+          },
+          room.title,
+          room.opened_by_name || room.opened_by
+            ? homeText(lang, room.people === 1 ? "openedByOne" : "openedBy", {
+                who: room.opened_by_name || room.opened_by || "",
+                n: room.people,
+              })
+            : homeText(lang, "companyRooms"),
+          undefined,
+          homeText(lang, "join"),
+          oncompany &&
+            (async (yes) => {
+              if (yes) await oncompany(room.id);
+            }),
+          false,
+        )}{/each}
     </ul>
+    {#if hidden > 0}<button
+        type="button"
+        data-requests-all
+        class="mt-1 flex h-10 w-full cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent font-sans text-sm font-medium text-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        onclick={() => (all = true)}
+        >{homeText(lang, "requestsAll", {
+          n: invites.length + requests.length,
+        })}</button
+      >{/if}
   </section></Notice
 >

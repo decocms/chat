@@ -94,13 +94,30 @@
     }),
   );
   const mobile = new MediaQuery(MOBILE_QUERY);
-  // "Salas da empresa" in the phone's announcements, where its 2×2 button was in the top bar.
-  const companyShown = $derived(
+  // The phone's announcements stay short (Gimenes, df22340d msg 3405): two cards at most, across your room invites,
+  // message requests and the rooms open to your company (flat there, msg 3404), in that order. Invites and requests
+  // past two show in place under "Ver todos (N)" (Requests `limit`); company rooms past the free cards are behind
+  // "Salas da empresa · Ver todas (N)", the sheet that was the top bar's 2×2 button.
+  const CARDS = 2;
+  const companyOn = $derived(
     !!$account.me &&
       !!(
         corporateDomain($account.me.email) ||
         (ORGS_PREVIEW && $orgs?.list.length)
       ),
+  );
+  const companyCards = $derived.by(() => {
+    if (!companyOn) return [];
+    const taken =
+      ($account.me?.invites?.length ?? 0) + ($account.me?.requests.length ?? 0);
+    return [...($company ?? [])]
+      .sort((a, b) => Number(b.new) - Number(a.new))
+      .slice(0, Math.max(0, CARDS - taken));
+  });
+  const companyShown = $derived(
+    companyOn &&
+      (($company?.length ?? 0) > companyCards.length ||
+        !!(ORGS_PREVIEW && $orgs?.list.length)),
   );
   const text = (
     key: Parameters<typeof homeText>[1],
@@ -394,16 +411,26 @@
       the search, then "Salas da empresa" (rooms open to your company: the old 2×2 button of the top bar). Room invites
       and message requests are cards with their two answers. Each notice goes when it is done; inside a room only
       their count shows, on ← (RoomHeader). This list draws only on a phone. -->
-    {#if centerCount || companyShown}<div class="mb-2 px-2">
+    {#if centerCount || companyCards.length || companyShown}<div
+        class="mb-2 px-2"
+      >
         <UserCenter phone
           ><UpdateRow show={!!$account.updateAvailable} {lang} /><InstallCard
             owner={pwa}
             {lang}
             row
-          /><NotifyOffer
-            owner={pwa}
+          /><NotifyOffer owner={pwa} {lang} row /><Requests
+            center
+            cards
+            variant="list"
+            limit={CARDS}
+            company={companyCards}
+            {oncompany}
+            invites={$account.me.invites ?? []}
+            requests={$account.me.requests}
             {lang}
-            row
+            {onjoin}
+            {onanswer}
           />{#if companyShown}<CompanyRooms
               phone
               row
@@ -415,16 +442,7 @@
               onopenorg={onorg}
               onopen={oncompanyopen}
               onclose={oncompanyclose}
-            />{/if}<Requests
-            center
-            cards
-            variant="list"
-            invites={$account.me.invites ?? []}
-            requests={$account.me.requests}
-            {lang}
-            {onjoin}
-            {onanswer}
-          />{#if onsmartinbox}<InboxShortcut
+            />{/if}{#if onsmartinbox}<InboxShortcut
               waits={$account.me.waits}
               {lang}
               onopen={onsmartinbox}
