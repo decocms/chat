@@ -8289,3 +8289,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-19 · feat/phone-threads-panel · The phone's threads panel keeps the room's chips
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3364): the foot bar's Threads opens a real panel, as the other panels, with the room's threads in a scrolling list in the home's thread style, not the drawer from the top. He asked for a mock first.
+- Decision: The room's sidebar (`Sidebar`, `InboxList`) moves from the top drawer to a panel in the doc's place (`RoomLayoutFrame`, `data-room-threads-panel`), on the page's background, 16 px in as the home's list. The rows were already the home's `InboxRow`. The chips (Pra você, Todas) and "Não lidas" stay on top: they are `FilterChip` and `SidebarBarButton`, as the Inbox's sidebar, and a room's Pra você can be empty. Fixados is not on a phone (Gimenes, msg 3381). Their phone size is a separate proposal (msg 3381). Pra você loads its next page when the list's foot comes into view (msg 3381): first more of the room's own threads from the local copy (the bounded preview grows by a page), then the server's next page (the Inbox's `loadMore`), as the home's list does. The top bar names the panel ("Threads", the room under it) with ←; Back, Esc, Chat and Threads again close it. In the smart Inbox, Threads still goes to the Inbox's list (the home): proposed in the mock as a panel of the Inbox's threads later.
+- Other options: Drop the chips (the home's Threads tab has none), and show only the room's open threads. Make the Inbox's Threads a panel of `ThreadInbox` now.
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

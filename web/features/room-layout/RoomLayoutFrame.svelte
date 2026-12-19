@@ -1,7 +1,5 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import Drawer from "../../lib/studio/Drawer.svelte";
-  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
@@ -163,34 +161,26 @@
     ]}
   >
     {#if $view.mobile}
-      <!-- Phones: the room's threads are a drawer from the top, the same Drawer as every phone drawer (Gimenes #6221),
-           opened by the Threads button of a room's main chat and ⋮ › Threads (Gimenes, df22340d thread 08810332 msg
-           3283). Closing it goes through the room's history, so Back closes it too. -->
-      <Drawer
-        open={$view.active && $view.sheet === "side"}
-        onOpenChange={(open) => {
-          if (!open) owner.closeSheet();
-        }}
-      >
-        <DrawerContent
-          side="top"
-          fill
-          closeLabel={props.labels.closeSidebar}
-          aria-label={props.labels.closeSidebar}
+      <!-- Phones: the room's threads are a panel, as the doc and the other panes (Gimenes, df22340d msg 3364): it takes
+           the chat's place under the top bar, the foot bar stays, and the top bar names it ("Threads", the room under
+           it) with ← to close. The foot bar's Threads opens it. Closing it goes through the room's history, so Back
+           closes it too. -->
+      {#if $view.active && $view.sheet === "side"}<section
           data-room-sidebar
-          overlayProps={{
-            "data-room-scrim": "",
-            "aria-label": props.labels.closeSheet,
-          }}
-          surfaceClass="bg-sidebar text-sidebar-foreground"
+          data-room-threads-panel
+          aria-label={props.labels.threads}
+          class={[
+            "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 animate-in flex-col overflow-hidden bg-background duration-150 fade-in motion-reduce:animate-none",
+            tabs ? "row-end-6" : "row-end-6 pb-[env(safe-area-inset-bottom)]",
+          ]}
         >
+          <!-- The rows sit 16 px in from the edges, as the home's Threads list (HomePanel). -->
           <div
-            class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+            class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4"
           >
             {@render props.sidebar()}
           </div>
-        </DrawerContent>
-      </Drawer>
+        </section>{/if}
     {:else if !props.noSidebar}
       <aside
         data-room-sidebar
@@ -221,7 +211,6 @@
       ></div>{/if}
     <div
       bind:this={header}
-      inert={$view.mobile && $view.sheet === "side"}
       data-room-header
       class={[
         // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
@@ -403,7 +392,6 @@
     </section>
     {#if tabs}<div
         data-room-tabbar
-        inert={$view.sheet === "side"}
         class="pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden"
       >
         {@render props.tabbar?.()}
