@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3443,6 +3443,7 @@ try {
   if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
   if (flag("home-fab")) await homeFabScreens(browser, shots);
   if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
+  if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -9875,8 +9876,20 @@ async function inboxBriefScreens(
         shots.push(`inbox-brief-agent-foot-${scheme}-${width}.png`);
       }
       // Outside the Inbox your agents' two questions are one quiet line, "2 precisam de você · Abrir Inbox", that
-      // answers nothing and opens the Inbox: a room's sidebar on a computer, the home's user center on a phone.
-      await page.goto(width > 900 ? `${base}/b/${produto}` : `${base}/`, {
+      // answers nothing and opens the Inbox: a room's sidebar on a computer. Not on a phone: the foot bar's Inbox tab
+      // has the number and opens it (Gimenes, df22340d msg 3484).
+      if (width < 900) {
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.locator("[data-phone-tabs]").waitFor();
+        assert.equal(
+          await page.locator("[data-inbox-shortcut]").count(),
+          0,
+          "the phone home shows the Inbox shortcut",
+        );
+        await context.close();
+        continue;
+      }
+      await page.goto(`${base}/b/${produto}`, {
         waitUntil: "networkidle",
       });
       const shortcut = page.locator('[data-inbox-shortcut="2"]:visible');
@@ -17883,4 +17896,256 @@ async function homeFabScreens(
     await shot(`home-fab-sheet-${scheme}.png`);
     await context.close();
   }
+}
+
+/**
+ * --avatar-parity: a thread's row shows the same avatar on a computer and on a phone (Gimenes, df22340d msg 3484: "o
+ * do desktop está correto, faz o mobile usar a mesma lógica dos avatares de threads"). A room with an icon and three
+ * threads that are for Ana: one she opened, one Bruno opened (Ana answered) and one her agent opened. At 1440 px it reads
+ * the avatar of each row in the Inbox's list and in the room's thread list; at 390 px, in the home's Threads tab and in
+ * the room's Threads panel. Each avatar is its tiles in order (person, agent, room icon or marble). The run fails if a
+ * thread's avatar on the phone is not the computer's, in the same list. Light and dark: the rows at both sizes.
+ */
+async function avatarParityScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const bruno = "bruno@example.test";
+  const ana = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  await post("/api/me", { name: "Ana Souza" });
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const { id: room } = await post("/api/books", { title: "Avatares · Design" });
+  await post(`/api/books/${room}/members`, { email: bruno });
+  await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+  const [mine, his] = ["a", "b"].map(() => crypto.randomUUID().slice(0, 8)) as [
+    string,
+    string,
+  ];
+  const seed = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  await commands(seed, room!, [
+    { t: "epic", title: "Ícones novos do app", id: his },
+    { t: "epic", title: "Textos da tela inicial", id: mine },
+    {
+      t: "msg",
+      thread: mine,
+      text: "Mandei a primeira versão dos textos.",
+      client_id: crypto.randomUUID(),
+    },
+  ]);
+  await seed.close();
+  await post(
+    `/api/books/${room}/post`,
+    { text: "Subi os ícones no Figma.", thread: his },
+    bruno,
+  );
+  await post(`/api/books/${room}/post`, {
+    text: "Ficaram ótimos.",
+    thread: his,
+  });
+  // A DM with Bruno: its row is his face on both sizes.
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret)
+    throw new Error("avatar-parity: SESSION_SECRET is not in .dev.vars");
+  const dm = await dmId({ SESSION_SECRET: secret } as never, ana, bruno);
+  const opener = await browser.newPage();
+  await opener.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+  await opener.close();
+  await post(
+    `/api/books/${dm}/post`,
+    { text: "Viu os ícones?", thread: "main" },
+    bruno,
+  );
+  const agent = await connectTestAgent(ana, "Claude Code (test)");
+  await agent.switchOn(room!);
+  // Ana's agent opens the third thread and writes its first message: its row's face is the agent.
+  const made = (await agent("start_thread", {
+    room_id: room,
+    title: "Revisão do onboarding",
+    why: "Três textos do onboarding pedem ajuste.",
+  })) as { id?: string; epic_id?: string };
+  const agents = made.epic_id ?? made.id;
+  if (!agents)
+    throw new Error(`avatar-parity: start_thread gave ${JSON.stringify(made)}`);
+  await agent("post", {
+    room_id: room,
+    thread: agents,
+    text: "Revisei o onboarding: três textos pedem ajuste.",
+  });
+  // The room has an icon: its tile is a picture, not its marble (test data only: /api/me says so and the icon is
+  // the app's own).
+  const png = readFileSync(join("public", "icon-192.png"));
+  const fake = async (page: Page) => {
+    await page.route(/\/api\/me(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const me = (await response.json()) as {
+        books: { id: string; icon?: number | null }[];
+      } & Record<string, unknown>;
+      await route.fulfill({
+        response,
+        json: {
+          ...me,
+          books: me.books.map((book) =>
+            book.id === room ? { ...book, icon: 1 } : book,
+          ),
+        },
+      });
+    });
+    await page.route(new RegExp(`/api/books/${room}/icon`), (route) =>
+      route.fulfill({ contentType: "image/png", body: png }),
+    );
+  };
+  // Each row's avatar, as its tiles in order: "agent", "room:icon", "room:marble" or "person:<picture or initials>".
+  const avatars = (rows: Locator, key: string) =>
+    rows.evaluateAll(
+      (all, key) =>
+        Object.fromEntries(
+          all.map((row) => [
+            (row as HTMLElement).getAttribute(key)!,
+            [...row.querySelectorAll("[data-inbox-avatar] [data-slot=avatar]")]
+              .map((tile) =>
+                tile.matches("[data-avatar=agent]")
+                  ? "agent"
+                  : tile.hasAttribute("data-room-mark")
+                    ? `room:${tile.getAttribute("data-room-mark")}`
+                    : `person:${tile.querySelector("img")?.getAttribute("src") ?? (tile.textContent?.trim() || "initials")}`,
+              )
+              .join(" + "),
+          ]),
+        ) as Record<string, string>,
+      key,
+    );
+  const take = async (page: Page, file: string) => {
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const inboxKey = (thread: string) => `${room}/${thread}`;
+  const seen: Record<string, Record<string, Record<string, string>>> = {};
+  const orders: Record<string, Record<string, string[]>> = {};
+  const ours = (keys: string[], wanted: string[]) =>
+    keys.filter((key) => wanted.includes(key));
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const phone = width < 900;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      await fake(page);
+      const lists: Record<string, Record<string, string>> = {};
+      const order: Record<string, string[]> = {};
+      // The Inbox's threads: the smart Inbox's sidebar (a computer), the foot bar's Threads (a phone).
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      let inbox: Locator;
+      if (phone) {
+        await page.locator("[data-phone-tab=threads]").click();
+        inbox = page.locator("[data-home-inbox-list] [data-thread-inbox-row]");
+      } else {
+        await page.locator("[data-tour=inbox] button:visible").click();
+        await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+        inbox = page.locator("[data-thread-inbox-row]:visible");
+      }
+      await page
+        .locator(`[data-thread-inbox-row="${inboxKey(agents)}"]:visible`)
+        .waitFor();
+      await page.waitForTimeout(400);
+      const inboxRows = await avatars(inbox, "data-thread-inbox-row");
+      order.inbox = ours(
+        Object.keys(inboxRows),
+        [mine, his, agents].map(inboxKey),
+      );
+      lists.inbox = Object.fromEntries(
+        [mine, his, agents].map((id) => [id, inboxRows[inboxKey(id)] ?? ""]),
+      );
+      await take(page, `avatar-parity-inbox-${scheme}-${width}.png`);
+      // The room's threads: the sidebar (a computer), the Threads panel (a phone).
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      let threads: Locator;
+      if (phone) {
+        await page
+          .locator('[data-phone-thread-bar] [data-phone-thread-item="threads"]')
+          .tap();
+        threads = page.locator("[data-room-threads-panel] [data-inbox-row]");
+      } else threads = page.locator("[data-inbox-row]:visible");
+      await page.locator(`[data-inbox-row="${agents}"]:visible`).waitFor();
+      await page.waitForTimeout(400);
+      const roomRows = await avatars(threads, "data-inbox-row");
+      order.room = ours(Object.keys(roomRows), [mine, his, agents]);
+      lists.room = Object.fromEntries(
+        [mine, his, agents].map((id) => [id, roomRows[id] ?? ""]),
+      );
+      await take(page, `avatar-parity-room-${scheme}-${width}.png`);
+      // The DMs: the Inbox's DMs tab (a computer), the foot bar's DMs (a phone).
+      let dms: Locator;
+      let dmKey: string;
+      if (phone) {
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.locator("[data-phone-tab=dms]").click();
+        dms = page.locator("[data-home-chats=dms] [data-home-chat]");
+        dmKey = "data-home-chat";
+      } else {
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.locator("[data-tour=inbox] button:visible").click();
+        await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+        await page.locator("[data-home-tab=dms]").click();
+        dms = page.locator("[data-dm-nav] li[data-dm]:visible");
+        dmKey = "data-dm";
+      }
+      await page.locator(`[${dmKey}="${dm}"]:visible`).first().waitFor();
+      await page.waitForTimeout(400);
+      const dmRows = await avatars(dms, dmKey);
+      lists.dm = { [dm]: dmRows[dm] ?? "" };
+      await take(page, `avatar-parity-dms-${scheme}-${width}.png`);
+      orders[`${scheme}-${width}`] = order;
+      seen[`${scheme}-${width}`] = lists;
+      console.log(`avatar-parity ${scheme} ${width}`, JSON.stringify(lists));
+      await context.close();
+    }
+  for (const scheme of ["light", "dark"] as const)
+    for (const list of ["inbox", "room"] as const) {
+      // The same order: one sort (conversationOrder) on both sizes (Gimenes, df22340d msg 3491).
+      assert.equal(
+        orders[`${scheme}-1440`]![list]!.length,
+        3,
+        `avatar-parity: ${list} rows at 1440`,
+      );
+      assert.deepEqual(
+        orders[`${scheme}-390`]![list],
+        orders[`${scheme}-1440`]![list],
+        `avatar-parity: ${list} order differs on a phone (${scheme})`,
+      );
+    }
+  for (const scheme of ["light", "dark"] as const)
+    for (const list of ["inbox", "room", "dm"] as const)
+      for (const id of list === "dm" ? [dm] : [mine, his, agents]) {
+        const desk = seen[`${scheme}-1440`]![list]![id]!;
+        assert.ok(desk, `avatar-parity: no ${list} row for ${id} at 1440`);
+        assert.equal(
+          seen[`${scheme}-390`]![list]![id],
+          desk,
+          `avatar-parity: ${list} row ${id} differs on a phone (${scheme})`,
+        );
+      }
 }

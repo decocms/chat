@@ -43,8 +43,8 @@
     empty,
     more = false,
     onmore,
-    roomIcon = () => null,
-    lang = "pt",
+    roomIcon,
+    lang,
     menuOwner,
     onstatus,
   }: {
@@ -65,9 +65,11 @@
     /** More rows wait on the server: the foot of the list asks for them (onmore). */
     more?: boolean;
     onmore?: () => void;
-    /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
-    roomIcon?: (bookId: string) => string | null;
-    lang?: "pt" | "en";
+    /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. Required, as `lang`: a
+     *  list that left it out drew every room's marble on a phone where the computer drew its icon (Gimenes, df22340d
+     *  msg 3484). Pass home/model.ts `roomIconById`. */
+    roomIcon: (bookId: string) => string | null;
+    lang: "pt" | "en";
     /** The owner of the Inbox that can dismiss notifications. Pinned previews have no row menu. */
     menuOwner?: ApplicationInbox;
     /** The desktop list can mark a thread done and navigate away from its open pane. */

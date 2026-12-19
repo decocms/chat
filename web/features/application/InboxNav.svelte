@@ -9,7 +9,7 @@
   import { onMount, untrack } from "svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { homeText } from "../home/copy";
-  import { personVersion, roomIcon } from "../home/model";
+  import { personVersion, roomIconById } from "../home/model";
   import ThreadInbox from "./ThreadInbox.svelte";
   import { countsOf } from "../waits/model";
   import ConversationRow from "../app-navigation/ConversationRow.svelte";
@@ -25,7 +25,7 @@
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import {
     inboxTarget,
-    threadInboxRows,
+    followedThreadRows,
     type ThreadInboxRow,
   } from "./threadInbox";
   let {
@@ -46,12 +46,13 @@
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const followed = $derived(
-    threadInboxRows(
+    followedThreadRows(
       $inbox.threads,
       $personal.me,
       $personal.activity,
       $dismissals,
-    ).filter((row) => !$done.has(row.key)),
+      $done,
+    ),
   );
   // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
   const openRoom = $derived(
@@ -107,11 +108,7 @@
     }).format(ts);
   };
   const nameOf = (email: string) => email.split("@")[0] ?? email;
-  const icons = $derived(
-    new Map(
-      ($personal.me?.books ?? []).map((room) => [room.id, roomIcon(room)]),
-    ),
-  );
+  const icons = $derived(roomIconById($personal.me));
   // The row open beside the list: the route's (`?inbox=1`).
   const selected = $derived.by(() => {
     const route = $application.route;
@@ -193,7 +190,7 @@
           {lang}
           name={nameOf}
           avatarVersion={(email) => personVersion($personal.me ?? null, email)}
-          roomIcon={(id) => icons.get(id) || null}
+          roomIcon={icons}
           onopen={(row) => {
             if (owns())
               services.actions.navigate({ ...inboxTarget(row), inbox: true });
