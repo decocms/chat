@@ -1154,7 +1154,7 @@
           />{:else if $homeModuleView.phase !== "error"}<HomeSkeleton
             page
             label={services.language === "en" ? "Loading…" : "Carregando…"}
-            title={services.language === "en" ? "Chats" : "Conversas"}
+            lang={services.language === "en" ? "en" : "pt"}
           />{:else}<DeferredRouteStatus
             phase={$homeModuleView.phase}
             lang={services.language}
@@ -1213,17 +1213,23 @@
         </div>{/if}
     </div>
   {/if}
-  {#if phoneTabs && !phoneWelcome && $personal.me}<PhoneTabs
+  <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
+    and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
+  {#if phoneTabs && !phoneWelcome}<PhoneTabs
       current={smartPhoneRoom ? "inbox" : smartTab}
-      inboxCount={waitsByAction($personal.me.waits ?? []).reduce(
-        (sum, group) => sum + group.waits.length,
-        0,
-      )}
-      threadsCount={inboxNeedsYou($personal.me).count}
-      dmsCount={unreadConversations($personal.me, $personal.seen)}
+      inboxCount={$personal.me
+        ? waitsByAction($personal.me.waits ?? []).reduce(
+            (sum, group) => sum + group.waits.length,
+            0,
+          )
+        : 0}
+      threadsCount={$personal.me ? inboxNeedsYou($personal.me).count : 0}
+      dmsCount={$personal.me
+        ? unreadConversations($personal.me, $personal.seen)
+        : 0}
       t={services.t}
       onpick={pickPhone}
-      me={$personal.me}
+      me={$personal.me ?? undefined}
       onprofile={() => {
         if (current()) services.actions.navigate(settingsHref());
       }}

@@ -43,6 +43,13 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import HomeSkeleton from "./HomeSkeleton.svelte";
+  import {
+    HOME_BAR,
+    HOME_FAB,
+    HOME_FAB_ALONE,
+    HOME_FAB_OVER_TABS,
+    HOME_SEARCH,
+  } from "./shape";
   import { mountCube } from "./cube";
   import { byImportance, fanClasses, inFan } from "./deskHand";
   import NewMessage from "../app-navigation/NewMessage.svelte";
@@ -365,8 +372,8 @@
   ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
 >
 {#if mobile.current && !$account.me && !$account.error}
-  <!-- A phone while your account loads: the list's bar, title on the left (Gimenes #3878). -->
-  <HomeSkeleton label={text("loading")} title={text("chatsTitle")} chats />
+  <!-- A phone while your account loads: the search, rows and + where the home draws them (Gimenes msg 3437). -->
+  <HomeSkeleton label={text("loading")} {lang} chats />
 {:else if mobile.current && $account.me && chatList($account.me).length}
   <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).
        Someone with no conversation yet gets the desk below, with its way in.
@@ -388,10 +395,7 @@
     <!-- Only search on top (Gimenes, df22340d msg 3388): no title (the foot bar names the list; the h1 stays for
       screen readers), no buttons. + is the floating button at the bottom right, you are the foot bar's last item
       (PhoneTabs), and "Salas da empresa" is a row of the announcements under the search. -->
-    <header
-      data-home-bar
-      class="sticky top-0 z-40 -mx-2 bg-background px-4 pt-2 pb-2"
-    >
+    <header data-home-bar class={HOME_BAR}>
       <h1 class="sr-only">
         {smartTab
           ? appText(
@@ -406,7 +410,10 @@
       <button
         type="button"
         data-home-search
-        class="flex h-11 w-full cursor-pointer items-center gap-3 rounded-full border-0 bg-muted px-4 text-left font-sans text-lg text-muted-foreground outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        class={[
+          HOME_SEARCH,
+          "cursor-pointer outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+        ]}
         onclick={() => onsearch()}
         ><Icon icon="search-md" class="size-5 shrink-0" /><span
           class="min-w-0 truncate">{text("searchPlaceholder")}</span
@@ -460,12 +467,7 @@
       bar's last item under it. With no foot bar, your face sits under it instead. -->
     <div
       data-home-fab
-      class={[
-        "fixed right-4 z-40 flex flex-col items-center gap-3",
-        smartTab
-          ? "bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
-          : "bottom-[calc(1rem+env(safe-area-inset-bottom))]",
-      ]}
+      class={[HOME_FAB, smartTab ? HOME_FAB_OVER_TABS : HOME_FAB_ALONE]}
     >
       <NewMessage
         me={$account.me}
@@ -594,10 +596,7 @@
             >{#if $account.loading}<Spinner size="xs" />{/if}{text(
               "retry",
             )}</Button
-          >{:else}<HomeSkeleton
-            label={text("loading")}
-            title={text("chatsTitle")}
-          />{/if}
+          >{:else}<HomeSkeleton label={text("loading")} {lang} />{/if}
       </section>
       {#if $account.me}{@const me = $account.me}
         <div

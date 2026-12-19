@@ -8339,3 +8339,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-19 · fix/phone-home-skeleton · The phone home's loading state is the new home
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d msg 3437): after the phone home's redesign (#1484, #1485: only search on top, a floating +, a foot bar Inbox · Threads · Salas · Você), its loading state still drew the old bar with "Conversas" and a face, and no foot bar. Another agent is changing the bar's tabs.
+- Decision: HomeSkeleton draws the search, rows and the + from `home/shape.ts`, which HomePanel uses too. The foot bar in the loading state is the shell's own `PhoneTabs`, drawn before your account answers (counts 0, a placeholder for your face), so a change to its tabs shows in both with no copy. `Notice` rows present at the first draw skip their way-in motion: the install card grew in over 360 ms after the home landed and pushed the list (CLS 0.03). `--phone-cls` covers the home.
+- Other options: An inert copy of the bar in the skeleton, built from an exported tab list (two bars when the account is already loaded, and the profile item would still be a copy). Keep the card's motion and reserve its space (unknown until the account and the PWA state land).
+- Risk: low (the bar's items are live before your account loads; a tap on Threads or Salas works, Você opens settings)
+- Undo: Revert the pull request.
+- Status: open
