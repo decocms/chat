@@ -8395,4 +8395,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: a per-thread read point in the snapshot (from `thread_reads`); open a notification at its message (#1403).
 - Risk: low. A room with no read point opens at the newest message, as before.
 - Undo: revert the commit.
+
+### 2026-12-19 · feat/phone-thread-status-3651 · Phone thread ⋮ → Status opens a bottom sheet
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat df22340d, msg 3651) picked option B: a phone thread's status is set from its ⋮ menu, as phones have no status pill (#4065). On the first screens (a submenu under the row) he asked for a sheet that comes up from the bottom (msg 3677). He did not say where the item goes in ⋮.
+- Decision: "Status ›" is the first of the thread's actions in ⋮ (before Renomear), with the current state's icon and name. A tap closes ⋮ and opens the app's bottom drawer (`Drawer`/`DrawerContent`: slide, drag, scrim, Esc and reduced motion) titled Status, with A fazer, Fazendo, Em revisão and Feito, the current one checked; a tap sets it and closes the sheet. The states are a new component, `EpicStatusChoices` (menu items or sheet rows), which the desktop pill (`EpicActions`) now uses too: one write path, the optimistic `epic.status` edit. `epic.status` accepts `via: "header"` for the analytics event.
+- Other options: A submenu under the row (the first version; Gimenes asked for the sheet). The four states inline in ⋮ (a long menu). A copy of the items in RoomHeader (two write paths).
+- Risk: low
+- Undo: Revert the pull request.
 - Status: open

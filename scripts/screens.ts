@@ -4723,8 +4723,8 @@ try {
                     item.getAttribute("data-phone-more-item"),
                   ),
                 ),
-              [...others, "rename", "kill"],
-              `${where}: ⋮'s items and order (msg 3325)`,
+              [...others, "status", "rename", "kill"],
+              `${where}: ⋮'s items and order (msgs 3325, 3651)`,
             );
             assert.equal(
               await menu.locator('[data-phone-more-item="people"]').count(),
@@ -4795,6 +4795,89 @@ try {
           "page",
           `${where}: Chat does not go back to the conversation`,
         );
+        // ⋮ → Status (Gimenes, df22340d msgs 3651, 3677): ⋮ closes and a sheet slides up from the bottom with the four
+        // states, the current one checked; a tap sets it and closes the sheet. "Fazendo" shows at once (optimistic)
+        // and after a reload. Esc and a tap on the scrim close the sheet. The dark run starts from the light run's
+        // "Fazendo": it goes back to "A fazer" first.
+        if (where === "room") {
+          const more = page.locator("[data-room-bar] [data-phone-more]");
+          const sheet = page.locator("[data-phone-status-sheet]");
+          const openSheet = async () => {
+            await more.click();
+            const trigger = page.locator(
+              '[data-phone-more-menu] [data-phone-more-item="status"]',
+            );
+            const text = (await trigger.innerText()).replace(/\s+/g, " ");
+            await trigger.click();
+            await sheet.waitFor();
+            await page.waitForTimeout(500);
+            assert.equal(
+              await page.locator("[data-phone-more-menu]").count(),
+              0,
+              `${where}: ⋮ stays open under the Status sheet`,
+            );
+            const box = (await sheet.boundingBox())!;
+            assert.ok(
+              Math.abs(box.y + box.height - 844) <= 2,
+              `${where}: the Status sheet is not at the bottom (${box.y}+${box.height})`,
+            );
+            const choices = sheet.locator("[data-epic-status-choice]");
+            assert.deepEqual(
+              await choices.evaluateAll((items) =>
+                items.map((item) =>
+                  item.getAttribute("data-epic-status-choice"),
+                ),
+              ),
+              ["todo", "doing", "review", "done"],
+              `${where}: ⋮ → Status's states`,
+            );
+            const checked = await choices.evaluateAll((items) =>
+              items
+                .filter((item) => item.getAttribute("aria-checked") === "true")
+                .map((item) => item.getAttribute("data-epic-status-choice")),
+            );
+            return { text, checked };
+          };
+          const pick = async (status: string) => {
+            await openSheet();
+            await sheet
+              .locator(`[data-epic-status-choice="${status}"]`)
+              .click();
+            await sheet.waitFor({ state: "detached" });
+          };
+          const before = await openSheet();
+          await page.keyboard.press("Escape");
+          await sheet.waitFor({ state: "detached" });
+          if (before.checked[0] === "doing") await pick("todo");
+          await pick("doing");
+          const now = await openSheet();
+          assert.ok(
+            now.text.includes("Fazendo"),
+            `${where}: ⋮ → Status does not say Fazendo at once (${now.text})`,
+          );
+          assert.deepEqual(
+            now.checked,
+            ["doing"],
+            `${where}: the sheet checks ${now.checked.join(",")}, not Fazendo`,
+          );
+          await page.screenshot({
+            path: join(out, `phone-thread-status-${scheme}-390.png`),
+          });
+          shots.push(`phone-thread-status-${scheme}-390.png`);
+          // A tap on the scrim, above the sheet, closes it.
+          await page.touchscreen.tap(195, 80);
+          await sheet.waitFor({ state: "detached" });
+          await page.reload({ waitUntil: "networkidle" });
+          await bar.waitFor();
+          const saved = await openSheet();
+          assert.deepEqual(
+            saved.checked,
+            ["doing"],
+            `${where}: Fazendo is not saved (${saved.checked.join(",")})`,
+          );
+          await page.keyboard.press("Escape");
+          await sheet.waitFor({ state: "detached" });
+        }
         // The keyboard (msg 3238): a tap on the composer does not move it (the bar hides with the keyboard, not the
         // focus); the bar and its row hide while the keyboard is open and come back as soon as it goes without a blur;
         // nothing is typed. The Inbox ("chat", #1379) has no field until your agent is on, only its card.
@@ -11790,11 +11873,16 @@ async function topbarScreens(
   });
   const phone = await phoneContext.newPage();
   await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  await phone.locator('[data-room-pane-button="people"]:visible').waitFor();
+  // The phone's bar has no Equipe button any more: Equipe is under ⋮ (Gimenes, df22340d msgs 3325, 3328).
+  const phoneMore = phone.locator("[data-room-bar] [data-phone-more]");
+  await phoneMore.waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-390.png") });
   shots.push("topbar-phone-390.png");
-  await phone.locator('[data-room-pane-button="people"]:visible').click();
+  await phoneMore.click();
+  await phone
+    .locator('[data-phone-more-menu] [data-phone-more-item="people"]')
+    .click();
   await phone.locator("[data-pane-people]").waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-people-390.png") });
