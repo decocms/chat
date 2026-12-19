@@ -12,8 +12,8 @@
   import Requests from "../app-navigation/Requests.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
-  import { personVersion, roomIcon } from "../home/model";
-  import { inboxTarget, threadInboxRows } from "./threadInbox";
+  import { personVersion, roomIconById } from "../home/model";
+  import { followedThreadRows, inboxTarget } from "./threadInbox";
   import { homeText } from "../home/copy";
   import { mountCube } from "../home/cube";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
@@ -42,6 +42,7 @@
   } = $props();
   const inbox = untrack(() => owner.state),
     dismissals = untrack(() => owner.dismissals),
+    done = untrack(() => owner.done),
     t = untrack(() => services.t),
     personal = untrack(() => services.personal.state),
     application = untrack(() => services.state);
@@ -59,11 +60,12 @@
     if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
   });
   const rows = $derived(
-    threadInboxRows(
+    followedThreadRows(
       $inbox.threads,
       $personal.me,
       $personal.activity,
       $dismissals,
+      $done,
     ),
   );
   const invites = $derived($personal.me?.invites ?? []),
@@ -182,10 +184,7 @@
           name={nameOf}
           avatarVersion={(email) => personVersion($personal.me ?? null, email)}
           {lang}
-          roomIcon={(id) => {
-            const book = $personal.me?.books.find((room) => room.id === id);
-            return (book && roomIcon(book)) || null;
-          }}
+          roomIcon={roomIconById($personal.me)}
           onopen={(row) => services.actions.navigate(inboxTarget(row))}
           more={!!$inbox.next}
           onmore={() => {

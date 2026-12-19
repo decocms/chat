@@ -90,6 +90,20 @@
           "Este bot está em mais de uma sala: só quem o criou pode trocar a imagem.",
         )
       : null;
+  /** A 409 handle_taken: the bot's @ is someone's (a person, another bot, an agent here) or deco.chat's. */
+  const takenText = (e: unknown) => {
+    const taken = e instanceof HooksFailure ? e.taken : undefined;
+    if (!taken) return null;
+    const handle = taken.handle ?? "";
+    if (taken.taken_by === "reserved")
+      return t("@{handle} é reservado pelo deco.chat.", { handle });
+    return taken.suggestion
+      ? t("@{handle} já está em uso. Que tal @{suggestion}?", {
+          handle,
+          suggestion: taken.suggestion,
+        })
+      : t("@{handle} já está em uso.", { handle });
+  };
   function pickImage(id: string) {
     pickerFor = id;
     picker?.click();
@@ -189,10 +203,12 @@
       );
       bots = [added, ...(bots ?? [])];
       open = false;
-    } catch {
-      formError = byToken
-        ? t("Não deu pra adicionar: confira o id e o token.")
-        : t("Não deu pra adicionar o bot. Tente de novo.");
+    } catch (e) {
+      formError =
+        takenText(e) ??
+        (byToken
+          ? t("Não deu pra adicionar: confira o id e o token.")
+          : t("Não deu pra adicionar o bot. Tente de novo."));
     } finally {
       busy = false;
     }
@@ -219,8 +235,9 @@
         }
       made = result;
       bots = [result, ...(bots ?? [])];
-    } catch {
-      formError = t("Não deu pra adicionar o bot. Tente de novo.");
+    } catch (e) {
+      formError =
+        takenText(e) ?? t("Não deu pra adicionar o bot. Tente de novo.");
     } finally {
       busy = false;
     }
@@ -369,6 +386,15 @@
             )}</AlertDescription
           >
         </Alert>
+        {#if made.asked}<p
+            data-bot-asked
+            class="m-0 text-xs text-muted-foreground"
+          >
+            {t("@{asked} é de uma pessoa, então o bot ficou @{name}.", {
+              asked: made.asked,
+              name: made.name,
+            })}
+          </p>{/if}
         {#if imageFailed}<p role="alert" class="m-0 text-xs text-destructive">
             {t(
               "O bot foi adicionado, mas a imagem não subiu. Troque a imagem na lista.",

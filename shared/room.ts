@@ -29,6 +29,8 @@ export const BookMetaSchema = z.object({
   folder: maybe(str),
   /** A direct-message room (src/dm.ts): titled with the other person for each side. */
   dm: maybe(z.boolean()),
+  /** Archived for everyone (shared/roomArchive.ts): when, and the email of the member who did it. Absent = not. */
+  archived: maybe(z.object({ at: num, by: str })),
 });
 export type BookMeta = z.infer<typeof BookMetaSchema>;
 export const SuggestionSchema = z.object({
@@ -127,6 +129,10 @@ export const EpicSchema = z.object({
   pinned: opt(bool),
   /** Who can kill the thread (shared/threadKill.ts): absent = only its owner. */
   can_kill: opt(strings),
+  /** A broadcast's thread in a DM (shared/broadcast.ts): its mode ("done" Feito or "ack" Ciente; read anything else
+   *  as "done"), its due day (YYYY-MM-DD) and its sender. Its recipient owns its one task. It stays after the
+   *  recipient's c wait is gone, so the thread's card still knows what to say. Only in a DM; absent elsewhere. */
+  broadcast: opt(z.object({ mode: str, due: maybe(str), sender: str })),
 });
 export type Epic = z.infer<typeof EpicSchema>;
 export const AttachmentSchema = z.object({
@@ -362,6 +368,8 @@ export type Room = z.infer<typeof RoomSnapshotSchema> & {
   typing: Record<string, string>;
   /** Earlier versions of messages the room owner asked for (msg.history), by message id. */
   history?: Record<number, MessageVersion[]>;
+  /** The message an agent's upload came with, by file id (fileAdd's msg): a room app of the file waits for it. */
+  fileMsgs?: Record<string, { id: number; thread: string }>;
 };
 
 export type {

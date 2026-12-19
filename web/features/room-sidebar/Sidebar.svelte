@@ -60,9 +60,6 @@
     presence = { agents: [], sandboxes: [] },
     ontogglerail = () => {},
     onrenameroom = () => {},
-    onopenside = () => {},
-    mountSheetHandle,
-    hideSheetHandle = false,
     footer,
     call,
     callPanel,
@@ -170,9 +167,6 @@
     if (vb.notice) vb.notice(text, action);
     else announcement = text;
   }
-  function sheetHandle(node: HTMLElement) {
-    return { destroy: mountSheetHandle?.(node) };
-  }
 </script>
 
 <section
@@ -180,7 +174,8 @@
   data-room-sidebar-panel
   class={cn(
     studioType,
-    "flex h-full min-h-[32rem] flex-col overflow-x-hidden bg-sidebar p-2 text-sm leading-5 text-sidebar-foreground",
+    // A phone draws it as the threads panel, on the page's background as the home's Threads (msg 3364).
+    "flex h-full min-h-[32rem] flex-col overflow-x-hidden bg-sidebar p-2 text-sm leading-5 text-sidebar-foreground max-md:bg-background",
     // Expanded, the sections take their full height and the sidebar scrolls whole.
     // A phone's title menu keeps its shortcuts and the room's row in place:
     // only the epics scroll (Gimenes #3775).
@@ -284,13 +279,6 @@
         {@render footer?.(true)}
       </div>{/if}
   {:else}
-    {#if !hideSheetHandle}<button
-        type="button"
-        use:sheetHandle
-        aria-label={vb.t("Fechar")}
-        class="mx-auto h-5 w-12 shrink-0 cursor-pointer rounded-full border-0 bg-muted md:hidden"
-        onclick={onopenside}
-      ></button>{/if}
     <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
     {@render thisRoom()}
     {#snippet thisRoom()}{#if dm && appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->

@@ -45,8 +45,11 @@
     menuOpen = false,
     shortcut = null,
     ask = null,
+    pinned = null,
     ...rest
   }: {
+    /** Pinned on top of its list (the Inbox's "chat"): a pin after the title, with these words for a screen reader. */
+    pinned?: string | null;
     /** A link (a DM) or, without it, a button (a thread). */
     href?: string;
     selected?: boolean;
@@ -141,8 +144,15 @@
           "min-w-0 flex-1 truncate text-[13px] leading-5",
           strong ? "font-semibold" : "font-medium",
           muted && "text-muted-foreground",
+          pinned && "flex-none",
         )}>{localTimes(title)}</span
-      >
+      >{#if pinned}<Icon
+          icon="pin-02"
+          size={12}
+          aria-label={pinned}
+          data-inbox-pinned
+          class="shrink-0 text-muted-foreground"
+        /><span class="flex-1"></span>{/if}
       {#if count}<!-- A count is red, as every notification count (Gimenes): the number, its words for a screen reader. --><span
           data-inbox-count
           role="img"

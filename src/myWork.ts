@@ -8,6 +8,7 @@ import { parseUsage, USAGE_CLIENTS } from "../shared/subscriptionUsage";
 import { isUnreadWait } from "../shared/threadForYou";
 import { usagePace } from "../shared/usagePace";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
+import { broadcastWait, broadcastWaitLine } from "../shared/broadcast";
 import type { Env } from "./index";
 import { inbox } from "./rooms";
 import { classifyBrief } from "../shared/inboxBrief";
@@ -26,15 +27,17 @@ const link = (origin: string, room: string, thread: string, msg?: number) =>
 
 /** The kind of a wait, by its ref (shared/schemas.ts MeWait). */
 const waitKind = (ref: string) =>
-  ref.startsWith("t")
-    ? "task_in_review"
-    : ref.startsWith("e")
-      ? "thread_to_close"
-      : /^[ab]/.test(ref)
-        ? "your_agent_asks"
-        : ref.startsWith("r")
-          ? "answer_to_you"
-          : "asked";
+  ref.startsWith("c")
+    ? "broadcast_to_mark_done"
+    : ref.startsWith("t")
+      ? "task_in_review"
+      : ref.startsWith("e")
+        ? "thread_to_close"
+        : /^[ab]/.test(ref)
+          ? "your_agent_asks"
+          : ref.startsWith("r")
+            ? "answer_to_you"
+            : "asked";
 
 const iso = (ms: number | null) =>
   ms ? new Date(ms).toISOString() : undefined;
@@ -122,7 +125,12 @@ export async function myWork(env: Env, email: string, origin: string) {
         thread_id: w.thread,
         thread: w.topic || "main",
         from: w.author ? who(w.author, w.author_name) : undefined,
-        text: ((t) => (t ? threadWaitLine(t, true) : w.text))(threadWait(w)), // raw-text: waits.text, flattened when written
+        text: ((t, b) =>
+          t
+            ? threadWaitLine(t, true)
+            : b
+              ? `${broadcastWaitLine(b, w.author_name || w.author, true)} (only your human marks it done)`
+              : w.text)(threadWait(w), broadcastWait(w)), // raw-text: waits.text, flattened when written
         since: new Date(w.ts).toISOString(),
         url: link(origin, w.book_id, w.thread),
       })),

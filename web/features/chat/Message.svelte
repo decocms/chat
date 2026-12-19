@@ -34,7 +34,12 @@
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
   import { isCallNote } from "../../../shared/call";
-  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
+  import {
+    CHANNEL_NAME,
+    isChatChannelId,
+    isChatNotice,
+    isSmartInboxId,
+  } from "../../../shared/dm";
   import { channelBotId } from "../../../shared/channelBot";
   import { sentViaText } from "../../../shared/sentVia";
   import {
@@ -83,6 +88,7 @@
     ondiscard,
     quiet = false,
     answered = false,
+    still = false,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -104,6 +110,8 @@
     /** You reacted to it or wrote after it in its thread (model.ts answeredByReader): its purple mention and its
      *  orange wait go, at once and for good. */
     answered?: boolean;
+    /** A message drawn outside a room (the welcome's guide, web/features/welcome): the same look, no actions. */
+    still?: boolean;
   } = $props();
   // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
   // enviada" when it failed. It has no actions, reactions or footer: it is not in the room yet.
@@ -362,6 +370,15 @@
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
   const channel = $derived(isChatChannelId(room.id));
+  /** In the Inbox ("chat", the smart Inbox): chat's copy of a notice of the chat channel is an "Aviso oficial"; chat's
+   *  other lines there (the summary of the day) are the person's own, "só você vê" (mock chat-inbox-v3). */
+  const chatMark = $derived(
+    isSmartInboxId(room.id) && m.author === "ai" && !isCallNote(m)
+      ? isChatNotice(m)
+        ? ("notice" as const)
+        : ("private" as const)
+      : null,
+  );
   const author = (message: ChatMessage) =>
     channel && message.author === "ai"
       ? CHANNEL_NAME
@@ -448,8 +465,8 @@
   }}
   bind:this={article}
   data-forward-pick={pickable ? (picked ? "on" : "off") : undefined}
-  onpointerenter={selecting ? undefined : showToolbar}
-  onfocusin={selecting ? undefined : showToolbar}
+  onpointerenter={selecting || still ? undefined : showToolbar}
+  onfocusin={selecting || still ? undefined : showToolbar}
   onclickcapture={pickClick}
   class={[
     // Spacing is the layout's, not the rows': a new group (avatar and name) always starts 24px (mt-5 + pt-1) below the
@@ -692,7 +709,19 @@
                 "transcrição",
               )}</Badge
             >{/if}<time title={timestamp}>{vb.hhmm(m.ts)}</time
-          >{#if sentVia}<!-- Next to the time, and cut when that line is too short (whole in its tooltip). On a phone it is
+          >{#if chatMark === "notice"}<Badge
+              size="sm"
+              class="select-none"
+              variant="lime"
+              data-chat-notice
+              ><Icon icon="bell-01" size={12} />{vb.t("Aviso oficial")}</Badge
+            >{:else if chatMark === "private"}<Badge
+              size="sm"
+              class="select-none"
+              variant="muted"
+              data-chat-private
+              ><Icon icon="lock-01" size={12} />{vb.t("só você vê")}</Badge
+            >{/if}{#if sentVia}<!-- Next to the time, and cut when that line is too short (whole in its tooltip). On a phone it is
                its own line under the name, without the dot: next to the time, an agent's app and model did not fit at
                390 px and wrapped with the dot first. --><span
               data-sent-via
@@ -915,7 +944,7 @@
         onclick={() => ondiscard?.(outgoing.clientId)}>{vb.t("Apagar")}</Button
       >
     </p>{/if}
-  {#if editing || selecting || outgoing}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
+  {#if editing || selecting || outgoing || still}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
       bind:this={actionController}
       bind:sheet
       floating
@@ -933,10 +962,7 @@
           : undefined}
       threadOpen={!threadable && !!hasThread}
       canEdit={editable}
-      canDelete={!m.deleted &&
-        !startsThread(room, m) &&
-        ((m.author === room.me && m.kind !== "agent") ||
-          room.book.owner === room.me)}
+      canDelete={!m.deleted && !startsThread(room, m) && m.author === room.me}
       history={room.book.owner === room.me && (m.edited || m.deleted)
         ? (room.history?.[m.id] ?? null)
         : undefined}

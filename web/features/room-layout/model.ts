@@ -8,12 +8,6 @@ export const TIMELINE_MS = 1000,
   DRAG_THRESHOLD = DRAWER_DRAG_THRESHOLD;
 export const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
-export function hasSheetSurface(
-  sheet: "side" | "doc",
-  state: { documentVisible: boolean },
-) {
-  return sheet === "side" || state.documentVisible;
-}
 export function documentMaximum(containerWidth: number, collapsed: boolean) {
   return Math.max(
     DOCUMENT_MIN,

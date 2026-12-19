@@ -1,3 +1,4 @@
+import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
 import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
@@ -65,10 +66,12 @@ import type {
   ApplicationRoomIntent,
 } from "./types";
 import type { FetchLike } from "../../app/transport";
+import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
+import { goBack } from "../navigation/back";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -371,9 +374,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       inbox: () => navigate("/?inbox"),
       smartInbox: async (replace = false) => {
         const from = browser.href();
-        const { id } = await personal.api.smartInbox(
-          AbortSignal.timeout(15_000),
-        );
+        const account = get(personal.state).me?.email;
+        // One request per account, shared with the sidebar's search (inboxId.ts).
+        const id = account
+          ? await smartInboxId(account, personal.api.smartInbox)
+          : (await personal.api.smartInbox(AbortSignal.timeout(15_000))).id;
         // In place of a page you already left: nothing (you went elsewhere while it opened).
         if (replace && browser.href() !== from) return;
         navigate({ roomId: id, document: true }, replace);
@@ -574,6 +579,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onScreen: () => {
       if (dataflow && dataflowOn()) void dataflow.catchUp();
     },
+    // The socket closed for an ended session (4401), or its upgrade was refused (a 401 the browser does not show).
+    onRefused: () => checkSession(),
     visible: browser.visible,
     listenVisibility: browser.listenVisibility,
   });
@@ -888,6 +895,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       pwa.dispose();
     }
   }
+  /** A call got 401 (signedOut.ts): /api/me says if the session ended. Its 401 runs denySession. A route's own 401
+   *  (an MCP server's sign-in) gets a 200 there and changes nothing. */
+  const checkSession = createSessionCheck({
+    confirm: () => {
+      if (active && !sessionDenied) return personal.refresh();
+    },
+  });
   /** Called only for an already-classified global unauthenticated response;
    * membership/report/MCP sign-in errors must not invoke this document boundary. */
   function denySession() {
@@ -914,6 +928,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   }
   return {
     active: () => active && started && !sessionDenied,
+    checkSession,
     state: readonly(state),
     personal,
     rooms,
@@ -985,6 +1000,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       },
       navigate,
       home: () => navigate("/"),
+      /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */
+      back: (fallback: () => void) => goBack(browser.history, fallback),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

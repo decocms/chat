@@ -342,8 +342,20 @@ const arch = (on: boolean) => fetch(`${BASE}/api/books/${room}/archive`, { metho
 await arch(true);
 check(!(await g.tool("inbox")).out?.rooms?.some((r: { room_id: string }) => r.room_id === room), "an archived room leaves the owner's agent inbox");
 check((await m.tool("inbox")).out?.rooms?.some((r: { room_id: string }) => r.room_id === room), "other members still see the room");
+// A listen in a room that its person archived ends (removed: the CLI exits), it is not an error that the CLI retries.
+const archivedListen = await g.tool("wait_for_messages", { timeout_seconds: 5, room_id: room });
+check(archivedListen.out?.removed === true && !archivedListen.error, "a listen in a room its person archived ends (removed)");
+check((await m.tool("wait_for_messages", { timeout_seconds: 5, room_id: room })).out?.removed !== true, "another member's listen there goes on");
 await arch(false);
 check((await g.tool("inbox")).out?.rooms?.some((r: { room_id: string }) => r.room_id === room), "restoring brings it back");
+check((await g.tool("wait_for_messages", { timeout_seconds: 5, room_id: room })).out?.removed !== true, "after the restore a listen waits again");
+
+// Archived for everyone: every member's listen ends; a restore lets them listen again.
+const archAll = (on: boolean) => fetch(`${BASE}/api/books/${room}/archive`, { method: "POST", headers: { cookie: `dev_as=${encodeURIComponent(gui)}`, "content-type": "application/json" }, body: JSON.stringify({ archived: on, scope: "room" }) });
+check((await archAll(true)).ok, "a member archives the room for everyone");
+check((await m.tool("wait_for_messages", { timeout_seconds: 5, room_id: room })).out?.removed === true, "a listen in a room archived for everyone ends (removed)");
+check((await archAll(false)).ok, "a member restores it");
+check((await m.tool("wait_for_messages", { timeout_seconds: 5, room_id: room })).out?.removed !== true, "after the restore the listen waits again");
 
 const o = await connectAgent(outsider, "Intruder (test)");
 const sneak = await o.tool("read_room", { room_id: room });
@@ -353,6 +365,11 @@ const grants = await fetch(`${BASE}/api/agents`, { headers: { cookie: `dev_as=${
 check(grants.agents?.length === 1, "/api/agents lists the connection");
 await fetch(`${BASE}/api/agents/${grants.agents[0].id}`, { method: "DELETE", headers: { cookie: `dev_as=${encodeURIComponent(outsider)}`, origin: BASE } });
 check((await o.rpc("tools/list")).error?.status === 401, "after revoke, the agent's token is rejected");
+
+// A member who leaves: their listen there ends (removed), it is not "not a member" (an error the CLI retried forever).
+check((await fetch(`${BASE}/api/books/${room}/leave`, { method: "POST", headers: { cookie: `dev_as=${encodeURIComponent(marina)}` } })).ok, "Marina leaves the room");
+const leftListen = await m.tool("wait_for_messages", { timeout_seconds: 5, room_id: room });
+check(leftListen.out?.removed === true && !leftListen.error, "the listen of a member who left ends (removed)");
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

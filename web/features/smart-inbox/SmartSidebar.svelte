@@ -23,26 +23,37 @@
     t,
     onpick,
     action,
+    top,
     chats,
     dms,
+    pinned,
     search,
     searchPeople,
+    searchLabel = t("Buscar no Inbox"),
+    searchTooltip = t("Buscar no Inbox (/)"),
   }: {
+    /** "chat", the Inbox, pinned on top of both tabs (ChatPinned; mock chat-inbox-v3, item 4). */
+    pinned?: Snippet;
     mode: SmartSidebarTab;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
     /** The + of a new DM (NewMessage), before the search on both tabs, never squeezed (Gimenes #12887). */
     action?: Snippet;
+    /** A row above the lists (the welcome preview's "Boas-vindas", web/features/welcome). */
+    top?: Snippet;
     /** The threads you follow and your DMs (InboxNav). */
     chats: Snippet;
     /** The DM list (DmNav). */
     dms: Snippet;
-    /** Message search in the personal Inbox's room. */
+    /** The search of the sidebar bar, always passed on a computer (AppShell): the open DM, else the smart Inbox. */
     search?: Snippet<[SearchFilter]>;
     searchPeople?: Pick<
       ComponentProps<typeof InboxSearchField>,
       "me" | "members" | "vb"
     >;
+    /** The search's name and tooltip: the Inbox's, or the open DM's ("Buscar na conversa"; Gimenes, 2026-12-18). */
+    searchLabel?: string;
+    searchTooltip?: string;
   } = $props();
   // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM and the search, always the last button
   // (#12887; Pra você is always unread first, then by time). The buttons are the room sidebar's (SidebarBarButton, 26px),
@@ -140,8 +151,8 @@
             >{@render action()}</span
           >{/if}{#if search}<SidebarBarButton
             bind:ref={searchTrigger}
-            label={t("Buscar no Inbox")}
-            tooltip={t("Buscar no Inbox (/)")}
+            label={searchLabel}
+            tooltip={searchTooltip}
             data-inbox-search-open
             aria-expanded={searching}
             onclick={() => (searching = true)}
@@ -153,10 +164,11 @@
         surface={searchSurface}
         bind:value={searchValue}
         {...searchPeople}
-        placeholder={t("Buscar no Inbox")}
+        placeholder={searchLabel}
         onclose={closeSearch}
       />{/if}
   </SidebarHeader>
+  {#if top && !(searching && search)}{@render top()}{/if}
   {#if searching && search}<div
       data-smart-search-results
       class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3"
@@ -177,6 +189,6 @@
             enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
           ]}
         >
-          {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
+          {@render pinned?.()}{#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
         </div>{/if}{/each}{/if}
 </div>

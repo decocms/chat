@@ -3,7 +3,12 @@ import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
 import { linkAgents } from "./roomAgents";
-import { transcribeSpeech, WHISPER_MODEL } from "./speechToText";
+import {
+  transcribeSpeech,
+  TTS_MODEL,
+  ttsInput,
+  WHISPER_MODEL,
+} from "./speechToText";
 import { readTweet } from "./tweets";
 import { readRecords } from "./records";
 // The services the typed routes (src/api.ts) get, built per request from the Worker's bindings for the signed-in
@@ -14,6 +19,7 @@ import * as z from "zod/mini";
 import {
   LISTEN_FRESH,
   ME_CACHE_LANGUAGE,
+  ME_PEOPLE_AT,
   poke,
   pokeRoom,
   pokeRoommates,
@@ -34,15 +40,31 @@ import {
   NotificationLevel,
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
+import type { OrgsAnswer } from "./studioOrgs";
+import { ORG_MAIN_ROOMS, syncOrgMains } from "./orgMain";
 import { ARCHIVED_DMS_SQL } from "./archived";
-import { canDm, dmIds, openDm, openDmWith } from "./dm";
+import { canDm, dmIds, openDmWith } from "./dm";
 import { openSmartInbox } from "./smartInbox";
+import {
+  broadcastDetail,
+  closeBroadcast,
+  createBroadcast,
+  dismissRecipient,
+  listBroadcasts,
+  nudgeBroadcast,
+  ownDomains,
+  previewOf,
+  QUIET_BROADCAST_DM_SQL,
+  resolveAudience,
+  searchPeople,
+  touchTracker,
+} from "./broadcasts";
 import { findSecret } from "./secrets";
 import {
   CHANNEL_NAME,
   closedRoom,
   groupPeople,
-  isChatChannelId,
+  isSmartInboxId,
   MUTUAL,
 } from "../shared/dm";
 import { orgDomain, orgDomainsOf } from "./orgDomains";
@@ -53,6 +75,7 @@ import {
   invitesFor,
   removeMember,
   deleteRoom,
+  archiveRoom,
   joinRoom,
   createBook,
   hookWaitCutoff,
@@ -69,6 +92,7 @@ import {
   typesError,
   waitsFor,
   waitCountsFor,
+  openRoom,
 } from "./rooms";
 import { sendInviteEmail } from "./invite-mail";
 import { track } from "./track";
@@ -83,12 +107,12 @@ import {
 import { pushTo } from "./webpush";
 import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
-import { studioProjects, studioSignOut } from "./studioSandbox";
 import { connOps } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
+import { externalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
@@ -105,6 +129,7 @@ import {
   orgRooms,
   requestAccess,
   roomOrg,
+  setRoomOrgOpen,
   seeOrgRooms,
   setRoomOrg,
 } from "./orgRooms";
@@ -146,16 +171,53 @@ async function withAgentNames(env: Env, rows: Record<string, unknown>[]) {
 /** You and `col` share a room (both joined, not a DM); binds ?1 = you. */
 const SHARED = (col: string) =>
   `EXISTS (SELECT 1 FROM members x JOIN members y ON y.book_id = x.book_id JOIN books k ON k.id = x.book_id AND k.dm IS NULL WHERE x.email = ?1 AND y.email = ${col})`;
-const roomTitles = (json: string) => {
-  try {
-    const list: unknown = JSON.parse(json);
-    return Array.isArray(list)
-      ? list.filter((t): t is string => typeof t === "string").slice(0, 2)
-      : [];
-  } catch {
-    return [];
-  }
+type SharedRow = {
+  email: string;
+  name: string | null;
+  avatar: number | null;
+  handle: string | null;
+  title: string | null;
+  updated_at: number | null;
 };
+type SharedPerson = Omit<SharedRow, "title" | "updated_at"> & {
+  last: number;
+  rooms: string[];
+};
+/** The people of your rooms from one row per (person, shared room): the 200 most recently active, each with the
+ *  titles of the 2 newest rooms you share. */
+export function sharedPeople(rows: SharedRow[]): SharedPerson[] {
+  const by = new Map<string, { p: SharedPerson; r: SharedRow[] }>();
+  for (const row of rows) {
+    const at = Number(row.updated_at ?? 0);
+    const e = by.get(row.email);
+    if (!e)
+      by.set(row.email, {
+        p: {
+          email: row.email,
+          name: row.name,
+          avatar: row.avatar,
+          handle: row.handle,
+          last: at,
+          rooms: [],
+        },
+        r: [row],
+      });
+    else {
+      e.r.push(row);
+      if (at > e.p.last) e.p.last = at;
+    }
+  }
+  return [...by.values()]
+    .sort((a, b) => b.p.last - a.p.last)
+    .slice(0, 200)
+    .map(({ p, r }) => ({
+      ...p,
+      rooms: r
+        .sort((a, b) => Number(b.updated_at ?? 0) - Number(a.updated_at ?? 0))
+        .slice(0, 2)
+        .flatMap((x) => (typeof x.title === "string" ? [x.title] : [])),
+    }));
+}
 
 export async function meFor(
   env: Env,
@@ -187,16 +249,25 @@ export async function meFor(
         flags: meFlags(env, email),
       };
   }
+  // A miss after activity pokes only (a message, an unread, a read: src/person.ts): the Person DO kept the `people`
+  // list, at most 5 min old. A message in a big room pokes every member at once, and this list is the costliest read
+  // here, so it is reused, not read again.
+  const keptAt = Number(cached?.headers.get(ME_PEOPLE_AT));
+  const kept =
+    cached?.status === 404 && keptAt > 0
+      ? z.array(MePerson).safeParse(await cached.json().catch(() => null))
+      : null;
+  const keptPeople = kept?.success ? kept.data : null;
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
   // people from your rooms. Free providers (gmail.com…) have none (Gimenes #5006).
-  const domain = await orgDomain(db, email);
+  const domain = keptPeople ? null : await orgDomain(db, email);
   const domains = domain
     ? JSON.stringify(await orgDomainsOf(db, domain))
     : null;
   const readProfile = async (includeStaleAlerts = true) =>
     db
       .prepare(
-        `SELECT u.name, u.avatar, u.lang, u.auto_approve, ns.level AS notification_level,
+        `SELECT u.name, u.avatar, u.lang, u.lang_set, u.auto_approve, ns.level AS notification_level,
           ${includeStaleAlerts ? STALE_ALERTS_SQL : "ns.level = 'verbose'"} AS vibe_stale_alerts,
           (${ARCHIVED_DMS_SQL}) AS archived_dms
          FROM users u LEFT JOIN notification_settings ns ON ns.email = u.email WHERE u.email = ?1`,
@@ -220,7 +291,7 @@ export async function meFor(
     db
       .prepare(
         // raw-text: books.last_text, flattened when written (Book.touch)
-        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
+        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.org_id, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(b.last_news_id, 0) AS last_news_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_deleted, b.last_agent,
          -- The last agent's current name by its id (a rename shows at once), the stored one for a row with no id.
@@ -235,8 +306,11 @@ export async function meFor(
          (SELECT u.avatar FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_avatar
        FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN human_reads r ON r.email = m.email AND r.book_id = b.id
-       -- A smart Inbox (src/smartInbox.ts) opens from its own button: it is in no list of rooms.
-       WHERE m.email = ? AND m.archived_at IS NULL AND b.id NOT GLOB 'si*' AND (b.id NOT GLOB 'ch*' OR b.last_by IS NOT NULL) AND (b.dm IS NULL OR b.last_msg_id IS NOT NULL) ORDER BY b.updated_at DESC`,
+       -- A smart Inbox (src/smartInbox.ts) is listed once it has a line: the pinned "chat" reads its last line and unread.
+       -- A legacy chat channel (src/chatChannel.ts) is not: its messages moved into the Inbox. A room archived for
+       -- everyone (books.archived_at) is only in /api/archived.
+       -- A DM that has only your own broadcasts' lines (src/broadcasts.ts) stays out of your list until someone writes there.
+       WHERE m.email = ? AND m.archived_at IS NULL AND b.archived_at IS NULL AND (b.id NOT GLOB 'si*' OR b.last_by IS NOT NULL) AND b.id NOT GLOB 'ch*' AND (b.dm IS NULL OR (b.last_msg_id IS NOT NULL AND NOT ${QUIET_BROADCAST_DM_SQL})) ORDER BY b.updated_at DESC`,
       )
       .bind(email)
       .all(),
@@ -267,25 +341,20 @@ export async function meFor(
       .all(),
     invitesFor(db, email),
     // People you share a room with (both joined), for "Nova mensagem": the rooms you share, most recent first.
-    // For a single shared room, look up its title by rowid. This keeps long titles out of the GROUP BY sort.
-    db
-      .prepare(
-        `SELECT y.email, u.name, u.avatar, u.handle, max(k.updated_at) AS last,
-              CASE WHEN count(*) = 1 THEN json_array((SELECT title FROM books WHERE rowid = k.rowid))
-              ELSE (SELECT json_group_array(t) FROM (SELECT k2.title AS t FROM members x2 JOIN members y2 ON y2.book_id = x2.book_id
-                 JOIN books k2 ON k2.id = x2.book_id AND k2.dm IS NULL WHERE x2.email = ?1 AND y2.email = y.email ORDER BY k2.updated_at DESC LIMIT 2)) END AS rooms
+    // One flat row per (person, shared room), grouped here (sharedPeople). A GROUP BY with a title subquery per
+    // person read ~10k rows a call for the people in the most rooms, and was the largest D1 cost.
+    keptPeople
+      ? Promise.resolve([] as SharedPerson[])
+      : db
+          .prepare(
+            `SELECT y.email, u.name, u.avatar, u.handle, k.title, k.updated_at
          FROM members x JOIN members y ON y.book_id = x.book_id AND y.email != x.email
          JOIN books k ON k.id = x.book_id AND k.dm IS NULL LEFT JOIN users u ON u.email = y.email
-        WHERE x.email = ?1 GROUP BY y.email ORDER BY last DESC LIMIT 200`,
-      )
-      .bind(email)
-      .all<{
-        email: string;
-        name: string | null;
-        avatar: number | null;
-        handle: string | null;
-        rooms: string;
-      }>(),
+        WHERE x.email = ?1`,
+          )
+          .bind(email)
+          .all<SharedRow>()
+          .then((r) => sharedPeople(r.results)),
     readProfile().catch((error) => {
       // Keep the account readable while the optional setting's migration retries.
       if (!/\bno such column: vibe_stale_alerts\b/i.test(String(error)))
@@ -310,7 +379,7 @@ export async function meFor(
     railFolders(db, email),
     waitCountsFor(db, email),
   ]);
-  const inRooms = new Set(people.results.map((r) => r.email));
+  const inRooms = new Set(people.map((r) => r.email));
   // Remember the language for emails sent later (mentions, invites): an explicit choice wins, else the browser's, once.
   // Your DM with each friend and your own ("Você"): src/dm.ts. An empty DM is left out of `books` above.
   const dms = await dmIds(
@@ -318,12 +387,15 @@ export async function meFor(
     email,
     friends.results.map((f) => String(f.email)),
   );
+  // lang_set = 1 marks the explicit choice: the browser's language is only a guess (src/lang.ts messageLang).
   const lang = selectedLanguage ?? (me?.lang ? null : reqLang(req));
   const rememberLanguage =
-    me && lang && lang !== me.lang
+    me &&
+    lang &&
+    (lang !== me.lang || (!!selectedLanguage && me.lang_set !== 1))
       ? db
-          .prepare(`UPDATE users SET lang = ? WHERE email = ?`)
-          .bind(lang, email)
+          .prepare(`UPDATE users SET lang = ?, lang_set = ? WHERE email = ?`)
+          .bind(lang, selectedLanguage ? 1 : null, email)
           .run()
       : undefined;
   if (rememberLanguage) ctx.waitUntil(rememberLanguage);
@@ -331,9 +403,9 @@ export async function meFor(
   const language = asLang(selectedLanguage ?? me?.lang ?? reqLang(req));
   const tombstone = language === "en" ? "Message deleted" : "Mensagem apagada";
   for (const b of books.results) if (b.last_deleted) b.last_text = tombstone; // raw-text: written, not read: the tombstone
-  // Your chat channel (src/chatChannel.ts) is listed as a DM with chat, once it has a message.
+  // Your smart Inbox is listed as a DM with chat, once it has a line: the pinned "chat" (web ChatPinned).
   for (const b of books.results)
-    if (isChatChannelId(String(b.id))) {
+    if (isSmartInboxId(String(b.id))) {
       b.dm = 1;
       b.members = `${email},ai`;
       b.peer_name = CHANNEL_NAME;
@@ -386,12 +458,14 @@ export async function meFor(
       sent.results.map((r) => ({ ...r, declined: Number(r.declined ?? 0) })),
     ),
     invites: keep("invites", MeInvite, invites),
-    people: keep("people", MePerson, [
-      ...people.results.map((r) => ({ ...r, rooms: roomTitles(r.rooms) })),
-      ...colleagues
-        .filter((r) => !inRooms.has(r.email))
-        .map((r) => ({ ...r, rooms: [], domain: true })),
-    ]),
+    people:
+      keptPeople ??
+      keep("people", MePerson, [
+        ...people,
+        ...colleagues
+          .filter((r) => !inRooms.has(r.email))
+          .map((r) => ({ ...r, rooms: [], domain: true })),
+      ]),
     folders: keep("folders", MeFolder, folders),
     read_receipts: true,
     auto_approve: autoApproveOn(me?.auto_approve as number | null | undefined),
@@ -433,6 +507,8 @@ export async function meFor(
             headers: {
               "x-gen": gen,
               ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}),
+              // A reused list keeps its own age: it is read again 5 min after it was read, not after this answer.
+              ...(keptPeople ? { [ME_PEOPLE_AT]: String(keptAt) } : {}),
             },
           }),
         )
@@ -475,9 +551,20 @@ export function services(
   ctx: { waitUntil(p: Promise<unknown>): void },
   email: string,
   req0: Request,
-  opts: { agentRpc?: boolean } = {},
+  opts: {
+    agentRpc?: boolean;
+    /** The person's deco organizations from this request's session (src/auth.ts orgsForRequest). */
+    orgs?: () => Promise<OrgsAnswer>;
+  } = {},
 ): ApiServices {
   const en = reqLang(req0) === "en";
+  // Asked only when a route needs them, and at most once a request (src/studioOrgs.ts caches them per person).
+  let orgsOnce: Promise<OrgsAnswer> | undefined;
+  const orgs = (): Promise<OrgsAnswer> =>
+    (orgsOnce ??= opts.orgs
+      ? opts.orgs()
+      : Promise.resolve({ state: "none", orgs: [] }));
+  const myOrgs = async () => (await orgs()).orgs;
   return {
     en,
     isMember: (roomId) => isMember(env.DB, roomId, email),
@@ -487,6 +574,10 @@ export function services(
       transcribeSpeech(audio, query, (input) =>
         env.AI.run(WHISPER_MODEL, input),
       ),
+    allowTts: async () =>
+      (await env.UPLOAD_LIMIT.limit({ key: `tts:${email}` })).success,
+    speak: (text) =>
+      env.AI.run(TTS_MODEL, ttsInput(text), { returnRawResponse: true }),
     callsOn: callsOn(env),
     allowCall: async () =>
       (await env.AGENT_LIMIT.limit({ key: `call:${email}` })).success,
@@ -571,10 +662,14 @@ export function services(
         return { online: out.online };
       },
       call: (roomId) => bookStub(env, roomId).callState(roomId),
-      // As /ws/:id: the first open of your DM makes it. Not for a CLI hub's grant (it only reads).
+      // As /ws/:id: the first open of your DM makes it, a room open to your company lets you in. Not for a CLI hub's
+      // grant (it only reads).
       ...(opts.agentRpc
         ? {}
-        : { openDm: (roomId: string) => openDm(env, roomId, email) }),
+        : {
+            openRoom: (roomId: string) =>
+              openRoom(env, roomId, email, myOrgs),
+          }),
     },
     roomState: (roomId, query) =>
       bookStub(env, roomId).roomState(roomId, email, query),
@@ -887,9 +982,30 @@ export function services(
       }
       return { ok: true };
     },
+    archiveRoom: async (roomId, archived) => {
+      const r = await archiveRoom(env, roomId, email, archived, en);
+      if (!("ok" in r)) return r;
+      // Every member's lists (rail, search, Inbox) and runners (the desired agents) read it again.
+      if (r.changed)
+        ctx.waitUntil(
+          Promise.all([
+            pokeRoom(env, roomId, { t: "me", book: roomId }),
+            pokeRoom(env, roomId, { t: "agents", book: roomId }),
+          ]),
+        );
+      return { ok: true };
+    },
     removeMember: async (roomId, who) => {
       const no = await removeMember(env, roomId, who, en);
-      if (!no) ctx.waitUntil(poke(env, [who], { t: "me" }));
+      // `me`: their lists and their CLI listens (which end, src/rooms.ts listenEnd); `agents`: their runners stop
+      // this room's agents now.
+      if (!no)
+        ctx.waitUntil(
+          Promise.all([
+            poke(env, [who], { t: "me" }),
+            poke(env, [who], { t: "agents", book: roomId }),
+          ]),
+        );
       return no;
     },
     pokeAgents: (roomId) =>
@@ -936,17 +1052,56 @@ export function services(
         },
         roomId,
         email,
+        myOrgs,
       ),
-    roomOrg: (roomId) => roomOrg(env.DB, roomId, email),
+    roomOrg: (roomId) => roomOrg(env.DB, roomId, email, myOrgs),
     shareApp: (roomId, fileId) =>
       createShare(env, email, new URL(req0.url).origin, roomId, fileId, en),
     unshareApp: (token) => revokeShare(env, email, token),
     sharedApp: (roomId, fileId) =>
       findShare(env, email, new URL(req0.url).origin, roomId, fileId),
     setRoomOrg: (roomId, open) => setRoomOrg(env.DB, roomId, email, open),
+    setRoomOrgOpen: (roomId, open) =>
+      setRoomOrgOpen(env.DB, roomId, email, open, myOrgs),
     saveRail: (items) => saveRail(env.DB, email, items),
     setRailFolder: (id, patch) => setRailFolder(env.DB, email, id, patch),
-    orgRooms: () => orgRooms(env.DB, email),
+    // Your deco organizations, with the rooms open to their members. Their main rooms (src/orgMain.ts) are made, and
+    // you are put in them, only when ORG_MAIN_ROOMS is on (off for now: no D1 write here). Then one D1 batch at most
+    // once an hour, and the rooms that got you tell their members' lists.
+    orgRooms: async () => {
+      const mine = await orgs();
+      const synced = ORG_MAIN_ROOMS
+        ? await syncOrgMains(env, email, mine.orgs)
+        : { orgs: mine.orgs.map((o) => ({ ...o, main: null })), joined: [] };
+      if (synced.joined.length)
+        ctx.waitUntil(
+          Promise.all([
+            ...synced.joined.map((id) =>
+              bookStub(env, id)
+                .fetch("https://book/members-changed", { method: "POST" })
+                .catch(() => {}),
+            ),
+            poke(env, [email], { t: "me" }),
+            track(env, "org_main_joined", {
+              user: email,
+              dims: { n: synced.joined.length },
+            }),
+          ]),
+        );
+      const out = await orgRooms(env.DB, email, Date.now(), myOrgs);
+      return {
+        ...out,
+        orgs: synced.orgs.map(({ id, slug, name, logo, main }) => ({
+          id,
+          slug,
+          name,
+          logo,
+          main,
+        })),
+        orgs_state: mine.state,
+      };
+    },
+    orgDomain: () => orgDomain(env.DB, email),
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
       if (closedRoom(roomId)) return false;
@@ -985,7 +1140,11 @@ export function services(
       });
       return true;
     },
-    createRoom: (title) => createBook(env, email, title),
+    createRoom: async (title, orgId) => {
+      if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
+        return "not_in_org";
+      return createBook(env, email, title, orgId);
+    },
     openSmartInbox: () => openSmartInbox(env, email, en, ctx),
     snoozeBrief: async (book, thread, until) => {
       const id = await openSmartInbox(env, email, en);
@@ -995,6 +1154,53 @@ export function services(
         `${book}/${thread}`,
         until,
       );
+    },
+    keepBrief: async (book, thread) => {
+      const id = await openSmartInbox(env, email, en);
+      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
+    },
+    broadcasts: {
+      preview: async (audience) => {
+        const r = await resolveAudience(env.DB, email, audience);
+        return "error" in r ? r : previewOf(r);
+      },
+      create: (input) =>
+        createBroadcast(env, email, input, {
+          tracker: () => openSmartInbox(env, email, en),
+          kick: (trackerId, b) =>
+            bookStub(env, trackerId).broadcastKick(trackerId, {
+              ...b,
+              owner: email,
+              en,
+            }),
+        }),
+      list: async () => ({ broadcasts: await listBroadcasts(env.DB, email) }),
+      get: (id) => broadcastDetail(env.DB, email, id),
+      nudge: async (id) => {
+        const out = await nudgeBroadcast(env, email, id, async (trackerId) => {
+          await bookStub(env, trackerId).broadcastWake(trackerId);
+        });
+        if (!("error" in out) && out.nudged) await touchTracker(env, id);
+        return out;
+      },
+      close: async (id) => {
+        const out = await closeBroadcast(env, email, id);
+        if (out === "ok") await touchTracker(env, id);
+        return out;
+      },
+      dismiss: async (id, who, undo) => {
+        const out = await dismissRecipient(env, email, id, who, undo, {
+          rewait: (bookId) => bookStub(env, bookId).broadcastRewait(bookId),
+          kick: (trackerId) =>
+            bookStub(env, trackerId).broadcastWake(trackerId),
+        });
+        if (out === "ok") await touchTracker(env, id);
+        return out;
+      },
+      check: (roomId, task) =>
+        bookStub(env, roomId).broadcastCheck(roomId, email, task),
+      domains: () => ownDomains(env.DB, email),
+      people: (q) => searchPeople(env.DB, email, q),
     },
     openGroup: async (emails) => {
       const out = await openGroup(
@@ -1018,7 +1224,9 @@ export function services(
         );
       return out;
     },
-    startRoom: async (text) => {
+    startRoom: async (text, orgId) => {
+      if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
+        return "not_in_org";
       if (!(await env.AI_LIMIT.limit({ key: email })).success) return false;
       const out = await startRoom(
         env,
@@ -1027,6 +1235,7 @@ export function services(
         email,
         text,
         reqLang(req0),
+        orgId,
       );
       ctx.waitUntil(
         track(env, "book_created", {
@@ -1049,11 +1258,6 @@ export function services(
       (await env.LOGIN_LIMIT.limit({ key })).success,
     saveSecret: (table, value) => saveKey(env, email, value, table),
     checkFreestyleKey: (key) => checkFreestyleKey(env, key),
-    studio: {
-      disconnect: () => studioSignOut(env, email),
-      projects: (org) =>
-        studioProjects(env, new URL(req0.url).origin, email, org),
-    },
     listenFresh: LISTEN_FRESH,
     hubSockets: async () => {
       const r = await env.PEOPLE.get(
@@ -1147,7 +1351,10 @@ export function services(
       ctx.waitUntil(recordRum(env, report));
       return true;
     },
-    growthMetrics: (window) => growthMetrics(env, window),
-    costs: (window) => costsReport(env, window),
+    growthMetrics: (window, segment, since) =>
+      growthMetrics(env, window, Date.now(), { segment, since }),
+    externalPeople: (since) => externalPeople(env, since),
+    costs: (window) =>
+      costsReport(env, window, Date.now(), (p) => ctx.waitUntil(p)),
   };
 }

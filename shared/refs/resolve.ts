@@ -1,5 +1,6 @@
 // Tokens to ids, given a room (refs plan, item 5): who a message mentions, stored in messages.refs. Pure, no I/O.
-import { mentionWho } from "../mention";
+import { foldHandle, mentionWho, type MentionPeople } from "../mention";
+import { channelBotId } from "../channelBot";
 import { agentTagOf } from "./format";
 import { parseRefs } from "./parse";
 import { mentionLinks } from "../inline/mention";
@@ -29,15 +30,62 @@ export type MessageRefs = {
 };
 
 /** @room, @sala, @todos: everyone (src/mentionmail.ts ROOM_TAGS). */
-export const ROOM_TAGS = new Set(["room", "sala", "todos"]);
+export const ROOM_TAGS: ReadonlySet<string> = new Set([
+  "room",
+  "sala",
+  "todos",
+]);
+
+/** The tags that name the room's agents: each one's full form (`@<handle>-<agent>`), and a channel bot also by its
+ *  own @handle (its seat name, unique with the people's handles, src/handles.ts). A full form wins over a bot's
+ *  handle; the first agent with a tag keeps it. */
+export function agentTags<A extends { owner: string; name: string }>(
+  agents: readonly A[],
+  handles: Readonly<Record<string, string | null | undefined>>,
+): Map<string, A> {
+  const out = new Map<string, A>();
+  for (const a of agents) {
+    const full = agentTagOf(a.name, a.owner, handles);
+    if (!out.has(full)) out.set(full, a);
+  }
+  for (const a of agents) {
+    const own = channelBotId(a.owner) ? foldHandle(a.name) : "";
+    if (own && !out.has(own)) out.set(own, a);
+  }
+  return out;
+}
+
+/** What one plain @tag (folded) names in a room: the one rule of the server, linkText and the clients.
+ *  1. @room, @sala, @todos: the room, never a person (a person whose handle is `todos` is not reached by it).
+ *  2. A member's exact @handle.
+ *  3. An agent's full form (`agents`, from agentTags).
+ *  4. The looser person tiers (the email before the @, the first name), only if one person matches.
+ *  5. A channel bot's @handle. It comes after 4: the namespace (src/handles.ts) checks a bot's handle against people's
+ *     handles, not their email or first name, so a bot named "Dex" must not take `@dex` from a member dex@… whose
+ *     handle is `dex-silva` (and get the lines meant for them). */
+export function resolveTag<A extends { owner: string }>(
+  key: string,
+  people: MentionPeople,
+  agents: ReadonlyMap<string, A>,
+): { room: true } | { person: string } | { agent: A } | null {
+  if (!key) return null;
+  if (ROOM_TAGS.has(key)) return { room: true };
+  const exact = mentionWho(key, people, { to: 1 });
+  if (exact) return { person: exact };
+  const agent = agents.get(key);
+  if (agent && !channelBotId(agent.owner)) return { agent };
+  const loose = mentionWho(key, people, { from: 1 });
+  if (loose) return { person: loose };
+  return agent ? { agent } : null;
+}
 /** Does this text call everyone (@room, @sala, @todos)? The open tab's check (web/features/notifications/policy.ts);
  *  the server reads MessageRefs.room. */
 export const mentionsRoom = (text: string) =>
   parseRefs(text).some((t) => ROOM_TAGS.has(t.key));
 
-/** Who `text` mentions. `author`: the human the message is from (an agent's message is from its human). A token can
- *  hit a person and an agent at once, as today; a tie between people reaches no one (shared/mention.ts). An agent is
- *  named only by its full form (`@bruna-claude`), by everyone, its own human too: a bare `@claude` is no agent. */
+/** Who `text` mentions. `author`: the human the message is from (an agent's message is from its human). Each token
+ *  names one thing at most (resolveTag); a tie between people reaches no one (shared/mention.ts). An agent is named
+ *  only by its full form (`@bruna-claude`), by everyone, its own human too: a bare `@claude` is no agent. */
 export function resolveRefs(
   text: string,
   ctx: RefCtx,
@@ -49,27 +97,22 @@ export function resolveRefs(
     names: ctx.names,
     handles: ctx.handles,
   };
-  const full = new Map(
-    ctx.agents.map((a) => [agentTagOf(a.name, a.owner, ctx.handles), a]),
-  );
+  const tags = agentTags(ctx.agents, ctx.handles);
   for (const t of parseRefs(text)) {
     const span = { start: t.start, end: t.end };
-    if (ROOM_TAGS.has(t.key)) {
-      out.room = true;
-      continue;
-    }
-    const who = mentionWho(t.key, people);
-    // A full form that is also a person's tag (an old collision, shared/refs/collide.ts): the person wins.
-    // Only the full form names an agent, for everyone, its own human too (Gimenes: no short aliases).
-    const agent = who ? undefined : full.get(t.key);
-    if (who) out.people.push({ email: who, ...span });
-    if (agent)
+    const hit = resolveTag(t.key, people, tags);
+    if (hit && "room" in hit) out.room = true;
+    else if (hit && "person" in hit)
+      out.people.push({ email: hit.person, ...span });
+    // Only the full form (or a channel bot's own @handle) names an agent, for everyone, its own human too (Gimenes:
+    // no short aliases).
+    else if (hit)
       out.agents.push({
-        agent_id: agent.agent_id,
+        agent_id: hit.agent.agent_id,
         ...span,
-        addresses: !t.quoted && agent.owner === author,
+        addresses: !t.quoted && hit.agent.owner === author,
       });
-    if (!who && !agent) out.unresolved.push({ raw: t.raw, ...span });
+    else out.unresolved.push({ raw: t.raw, ...span });
   }
   // Mention links (shared/inline/mention.ts, mentions-as-links plan §6): the id decides, never the label. Only a seated
   // agent or a member counts; a link on a quote line can notify, never address.

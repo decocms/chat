@@ -9,7 +9,12 @@ import { countsOf, roomNeedsYou, waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
-import { isChatChannelId, isDmId } from "../../../shared/dm";
+import {
+  isChatChannelId,
+  isDmId,
+  isOwnerOnlyId,
+  isSmartInboxId,
+} from "../../../shared/dm";
 import { roomIconUrl } from "../../../shared/avatar";
 import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
@@ -67,7 +72,8 @@ export type DmEntry = {
   room: RoomSummary;
   self: boolean;
 };
-const standIn = (id: string, members: string[]): RoomSummary => ({
+/** A DM's room before the server lists it (nothing written yet): its id and members, nothing else. */
+export const standIn = (id: string, members: string[]): RoomSummary => ({
   id,
   title: null,
   folder: null,
@@ -164,8 +170,16 @@ export function inboxDms(me: MeResult | null) {
   const dms = dmEntries(me);
   if (!dms) return [];
   const self = me?.books.find((room) => room.id === me.dm && room.dm);
-  return [...(self?.last_text ? [dms.self] : []), ...dms.talked];
+  // The Inbox is the pinned "chat" on top of the list (web/features/smart-inbox/ChatPinned), not a row.
+  return [
+    ...(self?.last_text ? [dms.self] : []),
+    ...dms.talked.filter((dm) => !isOwnerOnlyId(dm.room.id)),
+  ];
 }
+/** Your Inbox's row in /api/me (src/services.ts), once it has a line (chat's notices are written there,
+ *  src/chatChannel.ts): the pinned "chat" reads its last line and unread from it. */
+export const inboxChatRow = (me: MeResult | null | undefined) =>
+  me?.books.find((room) => isSmartInboxId(room.id)) ?? null;
 /** The DM this room id is, when it's one of yours: whom it's with (its face and name stand for it). */
 export const dmEntry = (me: MeResult | null, roomId: string) =>
   switcherDms(me).find((entry) => entry.room.id === roomId);
@@ -201,8 +215,10 @@ export function unreadDms(
     ...self,
     ...dms.talked.filter(
       (entry) =>
-        unread(entry.room, seen[entry.room.id] ?? 0) ||
-        roomNeedsYou(counts, entry.room.id) > 0,
+        // The Inbox's news show on its pinned "chat" (ChatPinned), not as a second picture here.
+        !isOwnerOnlyId(entry.room.id) &&
+        (unread(entry.room, seen[entry.room.id] ?? 0) ||
+          roomNeedsYou(counts, entry.room.id) > 0),
     ),
   ]
     .filter((entry) => entry.room.id !== current)
@@ -397,6 +413,17 @@ export const personName = (me: MeResult | null, email: string) =>
 export const roomMembers = (room: RoomSummary) =>
   (room.members ?? "").split(",").filter(Boolean);
 export const roomIcon = (room: RoomSummary) => roomIconUrl(room.id, room.icon);
+/** The room tile in the corner of a thread's row (ThreadInbox `roomIcon`), by room id: its icon, else null (the
+ *  marble its title draws). One function for every list of threads, on a computer and on a phone (Gimenes, df22340d
+ *  msg 3484: the phone's Threads drew the marble where the computer drew the icon). */
+export const roomIconById = (
+  me: Pick<MeResult, "books"> | null | undefined,
+) => {
+  const icons = new Map(
+    (me?.books ?? []).map((room) => [room.id, roomIcon(room)]),
+  );
+  return (id: string) => icons.get(id) || null;
+};
 export const fold = (value: string) =>
   value
     .normalize("NFD")
@@ -547,7 +574,9 @@ export function plainWaitText(value: string) {
 }
 /** A wait's line for the home, plain: an open thread of yours reads as its state ("Pronta pra fechar · 3/3 tarefas"). */
 export const homeWaitText = (wait: Wait, lang: HomeLanguage) =>
-  plainWaitText(waitText(wait, createApplicationCopy(lang)));
+  plainWaitText(
+    waitText(wait, createApplicationCopy(lang), lang === "en" ? "en" : "pt"),
+  );
 /**
  * The phone's list of rooms, like a chat app: every room and DM you talked in,
  * unread first, then the newest message in each group. Your own DM ("Você")
@@ -574,6 +603,28 @@ export function chatList(
     }))
     .sort(conversationOrder);
 }
+/** A phone's foot bar splits the list (Dex, 05315d44; Gimenes, df22340d msg 3438): Salas is your rooms, DMs your DMs
+ *  and groups (and the old "chat" channel), each unread first. The smart Inbox is in neither: it is the bar's Inbox.
+ *  "all" is the one list of a home with no foot bar. */
+export type ChatListKind = "all" | "rooms" | "dms";
+export function chatListOf(
+  me: MeResult | null,
+  seen: Readonly<Record<string, number>> = {},
+  kind: ChatListKind = "all",
+) {
+  const rows = chatList(me, seen);
+  if (kind === "all") return rows;
+  return rows.filter(
+    ({ room }) =>
+      !isSmartInboxId(room.id) &&
+      isConversationRoom(me, room.id) === (kind === "dms"),
+  );
+}
+/** The DMs tab's number: how many DMs and groups have something unread (Dex, 05315d44 msg 3416). */
+export const unreadConversations = (
+  me: MeResult | null,
+  seen: Readonly<Record<string, number>> = {},
+) => chatListOf(me, seen, "dms").filter((row) => row.unread).length;
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",
  * "Claude: …" or "chat: …". A DM leaves out the other person's name (the row

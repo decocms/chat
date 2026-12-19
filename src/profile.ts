@@ -3,9 +3,15 @@
 // Who can see one: yourself, anyone who shares a room with you (the hover card), and anyone at all once you turn the
 // public page on (/u/<handle>).
 import { UID_RE } from "../shared/inline/urls";
-import { AGENT_HANDLE } from "../shared/agentNames";
+import { reservedHandle } from "../shared/mention";
 import { agentFullName, handleClashes, ownerHandle } from "../shared/refs";
 import { namesRoomsOf } from "./refsNames";
+import {
+  changeHandle,
+  claimFirstHandle,
+  handleHolder,
+  type TakenBy,
+} from "./handles";
 import {
   HANDLE_RE,
   type ProfileResult,
@@ -149,7 +155,9 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 24) || "pessoa";
 
-/** The person's handle, made once from their name (else the email's local part), unique with a number. */
+/** The person's handle, made once from their name (else the email's local part), unique with a number. A candidate is
+ *  skipped when the namespace has its key (a person, a bot, a reserved word: src/handles.ts) or when it is an agent's
+ *  full form or a bot's @handle in a room the person is in (check 3, shared/refs/collide.ts). */
 export async function ensureHandle(
   db: Db,
   email: string,
@@ -158,23 +166,32 @@ export async function ensureHandle(
 ) {
   if (handle) return handle;
   const base = slug(name || email.split("@")[0] || "");
+  let rooms: Awaited<ReturnType<typeof namesRoomsOf>> | undefined;
+  const clashes = async (h: string) => {
+    rooms ??= await namesRoomsOf(db, email).catch(() => new Map());
+    for (const room of rooms.values())
+      if (handleClashes(room, email, h).length) return true;
+    return false;
+  };
+  const again = () =>
+    db
+      .prepare(`SELECT handle FROM users WHERE email = ?`)
+      .bind(email)
+      .first<{ handle: string | null }>()
+      .then((r) => r?.handle ?? null)
+      .catch(() => null);
   for (let i = 0; i < 20; i++) {
     const h = i ? `${base}-${i + 1}` : base;
-    const r = await db
-      .prepare(
-        `UPDATE users SET handle = ? WHERE email = ? AND handle IS NULL AND NOT EXISTS (SELECT 1 FROM users WHERE handle = ?)`,
-      )
-      .bind(h, email, h)
-      .run()
-      .catch(() => null);
-    if (r?.meta.changes) return h;
+    if (reservedHandle(h)) continue;
+    if (await handleHolder(db, h, email).catch(() => null)) continue;
+    if (await clashes(h)) continue;
+    if (await claimFirstHandle(db, email, h)) return h;
+    const now = await again();
+    if (now) return now;
   }
   const h = `${base}-${crypto.randomUUID().slice(0, 6)}`;
-  await db
-    .prepare(`UPDATE users SET handle = ? WHERE email = ? AND handle IS NULL`)
-    .bind(h, email)
-    .run();
-  return h;
+  if (await claimFirstHandle(db, email, h)) return h;
+  return (await again()) ?? h;
 }
 
 type UserRow = {
@@ -297,33 +314,39 @@ export async function setProfilePublic(
   return { handle, public: on };
 }
 
-/** Change your @handle: folded, checked, and only if no one else has it ("taken"). */
+/** Change your @handle: folded, checked, and only if its key is free in the namespace of people and bots
+ *  (src/handles.ts) and it is no agent's full form or bot's @handle in your rooms. `taken_by` says what has it (a kind,
+ *  never who). */
 export async function setHandle(
   db: Db,
   email: string,
   wanted: string,
-): Promise<{ handle: string } | { error: "invalid" | "taken" }> {
+): Promise<
+  | { handle: string }
+  | { error: "invalid" }
+  | { error: "taken"; taken_by: TakenBy; handle: string }
+> {
   const handle = wanted
     .trim()
     .replace(/^@/, "")
+    .normalize("NFKC")
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
   if (!HANDLE_RE.test(handle)) return { error: "invalid" };
-  // @claude, @codex-2, @agent are agents' names in a room (src/agentNames.ts), never a person's.
-  if (AGENT_HANDLE.test(handle)) return { error: "taken" };
-  // Refs plan PR 3, check 3: not an agent's full form (`@bruna-claude`) in a room you are in, and your agents' full
-  // forms with the new handle do not clash there.
+  // @claude, @codex-2, @agent are agents' names in a room (src/agentNames.ts), never a person's; @room, @todos, @vibe…
+  // are the app's (shared/mention.ts RESERVED_HANDLES).
+  if (reservedHandle(handle))
+    return { error: "taken", taken_by: "reserved", handle };
+  // Refs plan PR 3, check 3: not an agent's full form (`@bruna-claude`) or a bot's @handle in a room you are in, and
+  // your agents' full forms with the new handle do not clash there.
   for (const room of (await namesRoomsOf(db, email)).values())
-    if (handleClashes(room, email, handle).length) return { error: "taken" };
-  const r = await db
-    .prepare(
-      `UPDATE users SET handle = ?1 WHERE email = ?2 AND NOT EXISTS (SELECT 1 FROM users WHERE handle = ?1 AND email != ?2)`,
-    )
-    .bind(handle, email)
-    .run()
-    .catch(() => null);
-  return r?.meta.changes ? { handle } : { error: "taken" };
+    if (handleClashes(room, email, handle).length)
+      return { error: "taken", taken_by: "agent", handle };
+  const held = await handleHolder(db, handle, email);
+  if (held) return { error: "taken", taken_by: held, handle };
+  const r = await changeHandle(db, email, handle);
+  return r === true ? { handle } : { error: "taken", taken_by: r, handle };
 }
 
 /** Whose avatar a public /u/<handle>/avatar serves: only a profile the viewer may see. */

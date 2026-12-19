@@ -43,11 +43,6 @@ export type SidebarProps = {
   presence?: import("../features/room-sidebar/model").Presence;
   ontogglerail?: () => void;
   onrenameroom?: () => void;
-  onopenside?: () => void;
-  /** Mounts the phone sheet's grab handle; returns its cleanup. */
-  mountSheetHandle?: (node: HTMLElement) => () => void;
-  /** RoomLayout draws the phone grab handle itself. */
-  hideSheetHandle?: boolean;
   /** The room's call while one is on: a row under the room's name (a green phone in the narrow rail). */
   call?: import("svelte").Snippet<[collapsed: boolean]>;
   /** The call I am in, right above the foot (CallPanel); in the narrow rail, a green phone over the foot. */

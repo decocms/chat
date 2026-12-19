@@ -164,13 +164,14 @@ export function scanReasons(
   return out;
 }
 
-/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive. */
+/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive and that
+ *  nobody archived for everyone (books.archived_at). */
 export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
   ${FOLLOW_JOIN_SQL("f")}
-  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
+  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
   ORDER BY f.ts DESC LIMIT ?3`;
 export const FOR_YOU_OPEN_MAX = 200,
   FOR_YOU_DONE_MAX = 20;
@@ -253,7 +254,8 @@ export function forYouEpicSig(
   ]);
 }
 
-/** What waits on a person in a thread (u unread for you, t a task in review, a/b your agent asks, e a thread you own)
+/** What waits on a person in a thread (u unread for you, t a task in review, a/b your agent asks, e a thread you own,
+ *  c a broadcast to mark done)
  *  that has no for_you row yet: a room that wrote no row for it (a wait older than the projection, in a room the fill
  *  did not reach and the person has not opened since). The Inbox shows it from the wait's own data and the room
  *  writes its row (Book.forYouNeed), so no thread counts in the Inbox number without a row (Gimenes: "the numbers
@@ -266,8 +268,8 @@ const gapsSql = (
   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
   LEFT JOIN users u ON u.email = w.author
   ${FOLLOW_JOIN_SQL("w")}
-  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
-    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%')
+  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
+    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%' OR w.ref LIKE 'c%')
     AND NOT (w.ref LIKE 'a%' AND w.ts < ?2)
     ${room ? "AND w.book_id = ?3" : ""}
     AND ${FOLLOWING_SQL}
@@ -289,7 +291,7 @@ export type ForYouGap = {
   follow_revision?: number | null;
 };
 /** One row per thread from its waits (the newest first): its title and, from a message wait (u, a, b), who said
- *  what. A task in review (t) or a thread you own (e) carry no message: no preview. */
+ *  what. A task in review (t), a thread you own (e) or a broadcast (c) carry no message: no preview. */
 export function gapThreads(gaps: readonly ForYouGap[]): InboxThread[] {
   const out = new Map<string, InboxThread>();
   for (const g of gaps) {
@@ -351,14 +353,14 @@ const pageSql = (
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
   ${FOLLOW_JOIN_SQL("f")}
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
     ${room ? "AND f.book_id = ?6" : ""}
     AND (?2 IS NULL OR f.ts < ?2 OR (f.ts = ?2 AND (f.book_id < ?3 OR (f.book_id = ?3 AND f.thread < ?4))))
   ORDER BY f.ts DESC, f.book_id DESC, f.thread DESC LIMIT ?5`;
 export const FOR_YOU_PAGE_SQL = pageSql();
 export const FOR_YOU_ROOM_PAGE_SQL = pageSql(true);
 /** The open threads where something waits on the person (their red number, or a task, a question, a thread of
- *  theirs): on the first page whatever their age, so every row with a badge is in the list from the start and the
+ *  theirs, a broadcast to mark done): on the first page whatever their age, so every row with a badge is in the list from the start and the
  *  Inbox number always has its rows. */
 const waitingSql = (
   room = false,
@@ -368,9 +370,9 @@ const waitingSql = (
   JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email
   LEFT JOIN users u ON u.email = f.last_author
   ${FOLLOW_JOIN_SQL("f")}
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
     ${room ? "AND f.book_id = ?2" : ""}
-    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%')
+    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'c%')
   ORDER BY f.ts DESC LIMIT 100`;
 export const FOR_YOU_WAITING_SQL = waitingSql();
 export const FOR_YOU_ROOM_WAITING_SQL = waitingSql(true);
