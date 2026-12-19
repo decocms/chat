@@ -82,8 +82,8 @@ export type ChatSurface = {
   offset?(id: number): number | undefined;
   /** The top of the "N mensagens não lidas" line, from the chat's top (px). */
   divider?(): number | undefined;
-  /** Scrolls to the newest message: smoothly, or at once with reduced motion. */
-  end?(): void;
+  /** Scrolls to the newest message: smoothly, or at once with reduced motion. `near`: no jump first from far up. */
+  end?(near?: boolean): void;
   message(id: number): {
     /** Scrolls the message to the middle of the chat: smoothly, or at once (instant, or reduced motion). */
     reveal(instant?: boolean): void;
@@ -142,7 +142,9 @@ export function createChatViewport(options: {
     opening = false,
     hiddenAt: number | null = null,
     // The ↓ button's smooth scroll to the newest message: a growth does not cut it with an instant scroll.
-    gliding: unknown = null;
+    gliding: unknown = null,
+    // The ↓ button was pressed: its glide starts after the render that draws the newest rows.
+    glideNext = false;
   const seen = new Map<string, number>(),
     passed = new Set<number>();
   let mentionCache: { list: Message[]; from: number; ids: number[] } | null =
@@ -393,6 +395,7 @@ export function createChatViewport(options: {
     for (const value of deferred) cancel(value);
     deferred.clear();
     gliding = null;
+    glideNext = false;
   }
   function clearReads(keep?: HistoryRead) {
     for (const [key, value] of reads) {
@@ -459,9 +462,28 @@ export function createChatViewport(options: {
       count: all.slice(index).filter((message) => !mine(message)).length,
     };
   }
+  /** The ↓ button's smooth scroll to the newest message. A growth or a render meanwhile does not cut it. */
+  function glide(target: ChatSurface) {
+    glideNext = false;
+    if (!current() || surface !== target || !target.connected() || !target.end)
+      return;
+    if (gliding !== null) cancel(gliding);
+    gliding = later(() => {
+      gliding = null;
+      bottom();
+    }, JUMP_SETTLE_MS);
+    target.end();
+  }
   function bottom() {
-    if (current() && surface?.connected() && pinned && gliding === null)
-      surface.top(surface.metrics().height);
+    if (!current() || !surface?.connected() || !pinned) return;
+    // The chat grew under the ↓ button's glide (the newest rows draw in): the glide aims at the new end, not a jump.
+    if (gliding !== null) {
+      const value = surface.metrics();
+      if (value.height - value.top - value.client > 1 && surface.end)
+        surface.end(true);
+      return;
+    }
+    surface.top(surface.metrics().height);
   }
   function pull(fill = false, observer = false) {
     if (!current() || thread.startsWith("pre:") || reads.has(thread)) return;
@@ -942,7 +964,7 @@ export function createChatViewport(options: {
           );
         else ownedSurface.top(before.top);
       } else if (keep === "stay") {
-        if (!jump) ownedSurface.top(before.top);
+        if (!jump && gliding === null) ownedSurface.top(before.top);
       } else if (keep)
         ownedSurface.top(
           before.top + ownedSurface.metrics().height - before.height,
@@ -973,6 +995,7 @@ export function createChatViewport(options: {
         const value = ownedSurface.metrics();
         lastTop = value.top;
       }
+      if (glideNext) glide(ownedSurface);
       report();
     },
     pinned: () => pinned,
@@ -1001,18 +1024,21 @@ export function createChatViewport(options: {
       jumped = false;
       toDivider = false;
       pin();
-      // The newest rows draw where the reader is, then the chat scrolls down to them.
-      options.render("stay");
-      if (current() && surface === target && target.connected()) {
-        if (target.end) {
-          if (gliding !== null) cancel(gliding);
-          gliding = later(() => {
-            gliding = null;
-            bottom();
-          }, JUMP_SETTLE_MS);
-          target.end();
-        } else bottom();
+      // The newest rows draw where the reader is, then the chat scrolls down to them: the glide starts once that
+      // render has landed (afterRender). Started here, the render's own scrollTop write cut it into one jump
+      // (Gimenes df22340d msg 3686). If no render lands, it starts on its own a moment later.
+      if (!target.end) {
+        options.render("stay");
+        bottom();
+        report();
+        return;
       }
+      glideNext = true;
+      options.render("stay");
+      if (glideNext)
+        later(() => {
+          if (glideNext) glide(target);
+        }, 50);
       report();
     },
     /** The @ button: to your next unread mention, lit, as in WhatsApp. */
