@@ -8031,6 +8031,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Measured on prod (one-room listener, caught up): before 2 statements, ~0.35 + ~0.45 ms; after 1 statement, ~0.2 ms (~-70% per idle check). A room with unread but switched off still runs the full unread query, and the gate replaces the brief_wake query there, so that case is cheaper too.
 - Other options: A covering index (the queries read 0-6 rows; their cost is the statement, not the rows). An in-isolate "last change" cache (isolates do not share it, a listener's next call lands elsewhere). A per-person Durable Object with push (the real upgrade; larger change).
 - Risk: low
+
+### 2026-12-18 · feat/room-done-opens-next · Done in a room opens the room's next thread
+
+- Agent: Claude Opus 5.5
+- Context: Gui asked that marking the open thread done in a room's thread list open the next thread of that room, as the Inbox does since #1173.
+- Decision:
+  - The room's list (`InboxList`) moves on only when the thread was marked done here: the status control, ⌘⇧E or the row's menu (`RoomMutations.markedDone`, an edit to done not confirmed yet). Done by someone else does not move you, as in the Inbox.
+  - "Next" is the next row of the list as it was drawn before the change, in the open chip; else the nearest one above. In Todas a done thread stays as a muted row, so done rows are skipped. With no open thread left, the done thread stays open (a room has no empty state for the thread column).
+  - Not on a phone: the thread fills the screen there, and the Inbox does not move on a phone either.
+  - The deco.chat desktop app (decocms/chat-desktop) is a native client (Rust, egui) and does not load the web UI: it does not get this change.
+- Other options: Open the main thread when none is left. Move on on a phone too. Also move on when someone else marks it done.
+- Risk: low. Client only; the edit is the same `epic.status` command.
 - Undo: Revert the commit.
 - Status: open
 

@@ -453,6 +453,28 @@ export function inboxDiff(before: readonly string[], after: readonly string[]) {
   };
 }
 
+/** The thread that opens when the open one is marked done here (Gimenes, as the Inbox, #1173): the next open row of
+ *  the list as it was drawn before, or the nearest one above when it was the last. `after` is the list now; a row
+ *  that left it or is done is skipped. Null: the thread was not in the list, or no open thread is left. */
+export function threadAfterDone(
+  before: readonly { epic: { id: string } }[],
+  after: readonly { epic: { id: string }; done: boolean }[],
+  id: string,
+): string | null {
+  const at = before.findIndex((row) => row.epic.id === id);
+  if (at < 0) return null;
+  const open = new Set(
+    after
+      .filter((row) => !row.done && row.epic.id !== id)
+      .map((row) => row.epic.id),
+  );
+  const below = before.slice(at + 1).find((row) => open.has(row.epic.id));
+  if (below) return below.epic.id;
+  for (let index = at - 1; index >= 0; index--)
+    if (open.has(before[index]!.epic.id)) return before[index]!.epic.id;
+  return null;
+}
+
 /** "For you" is worked out from the messages the app has loaded, and opening a thread can load or drop other threads'
  *  messages: a thread that was for you stays for you in this room (until it is done), so selecting a row never makes
  *  others leave and come back. `kept` holds the ids seen as for you; it is updated in place. */

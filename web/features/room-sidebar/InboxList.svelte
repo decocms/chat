@@ -45,6 +45,7 @@
     type InboxFace,
     keepForYou,
     nextTask,
+    threadAfterDone,
     waitKinds,
     withLeaving,
     type InboxRow as InboxRowData,
@@ -71,6 +72,7 @@
     beforeRows,
     onmenu,
     menuThread,
+    markedDone,
   }: {
     room: Room;
     scopedForYou?: ScopedForYou;
@@ -96,6 +98,8 @@
     onmenu?: (id: string, seenId: number, at: number) => OpenRoomMenu;
     /** The thread whose menu is open. */
     menuThread?: string;
+    /** The thread was marked done here and the room's copy does not show it yet (RoomMutations.markedDone). */
+    markedDone?: (id: string) => boolean;
   } = $props();
   let filter = $state<InboxFilter>("you");
   // The threads seen as for you in this room (keepForYou): a row never flickers out when a select reloads messages.
@@ -448,6 +452,21 @@
         leaving = new Map();
         fresh = new Set();
         return;
+      }
+      // The open thread was marked done here (its status control, ⌘⇧E, its row's menu): the next thread of the list
+      // opens in its place, or the one above when it was the last, as in the Inbox (Gimenes, #1173). Done by someone
+      // else does not move you, and neither does a phone (as the Inbox's): there the thread fills the screen.
+      const open = thread,
+        was = before.rows.find((row) => row.epic.id === open);
+      if (
+        was &&
+        !was.done &&
+        whole.rows.find((row) => row.epic.id === open)?.done &&
+        markedDone?.(open) &&
+        !matchMedia(MOBILE_QUERY).matches
+      ) {
+        const next = threadAfterDone(before.rows, rows, open);
+        if (next) onopen(next);
       }
       const { entered, left } = inboxDiff(
         before.rows.map((row) => row.epic.id),
@@ -849,6 +868,7 @@
                 <div class="min-h-0 overflow-hidden">
                   <InboxRow
                     data-inbox-row={row.epic.id}
+                    data-inbox-done={row.done ? "" : undefined}
                     selected={thread === row.epic.id}
                     title={row.epic.title}
                     time={row.at ? vb.ago(row.at) : null}
