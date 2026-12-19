@@ -94,6 +94,31 @@
     }),
   );
   const mobile = new MediaQuery(MOBILE_QUERY);
+  // The phone's announcements stay short (Gimenes, df22340d msg 3405): two cards at most, across your room invites,
+  // message requests and the rooms open to your company (flat there, msg 3404), in that order. Invites and requests
+  // past two show in place under "Ver todos (N)" (Requests `limit`); company rooms past the free cards are behind
+  // "Salas da empresa · Ver todas (N)", the sheet that was the top bar's 2×2 button.
+  const CARDS = 2;
+  const companyOn = $derived(
+    !!$account.me &&
+      !!(
+        corporateDomain($account.me.email) ||
+        (ORGS_PREVIEW && $orgs?.list.length)
+      ),
+  );
+  const companyCards = $derived.by(() => {
+    if (!companyOn) return [];
+    const taken =
+      ($account.me?.invites?.length ?? 0) + ($account.me?.requests.length ?? 0);
+    return [...($company ?? [])]
+      .sort((a, b) => Number(b.new) - Number(a.new))
+      .slice(0, Math.max(0, CARDS - taken));
+  });
+  const companyShown = $derived(
+    companyOn &&
+      (($company?.length ?? 0) > companyCards.length ||
+        !!(ORGS_PREVIEW && $orgs?.list.length)),
+  );
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
@@ -354,70 +379,24 @@
     data-home-tab={smartTab}
     class={[
       "min-h-full bg-background px-2 font-sans text-base leading-6 text-foreground",
+      // The last row scrolls clear of the floating +.
       smartTab
-        ? "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
-        : "pb-[calc(1rem+env(safe-area-inset-bottom))]",
+        ? "pb-[calc(9rem+env(safe-area-inset-bottom))]"
+        : "pb-[calc(8rem+env(safe-area-inset-bottom))]",
     ]}
   >
+    <!-- Only search on top (Gimenes, df22340d msg 3388): no title (the foot bar names the list; the h1 stays for
+      screen readers), no buttons. + is the floating button at the bottom right, you are the foot bar's last item
+      (PhoneTabs), and "Salas da empresa" is a row of the announcements under the search. -->
     <header
       data-home-bar
-      class="sticky top-0 z-40 -mx-2 flex h-14 items-center gap-2 bg-background pr-3 pl-4"
+      class="sticky top-0 z-40 -mx-2 bg-background px-4 pt-2 pb-2"
     >
-      <!-- A 28px title (PO: WhatsApp's 34px was too big), its search field (44px, 17px type) and its rows (ChatList). -->
-      <h1
-        class="m-0 min-w-0 flex-1 truncate text-[1.75rem] leading-9 font-bold tracking-tight"
-      >
+      <h1 class="sr-only">
         {smartTab
           ? appText(smartTab === "threads" ? "Threads" : "Salas")
           : text("chatsTitle")}
       </h1>
-      <!-- Rooms open to your company that you did not join (2×2 grid): never in the list, join one from here. -->
-      {#if $account.me && (corporateDomain($account.me.email) || (ORGS_PREVIEW && $orgs?.list.length))}<CompanyRooms
-          phone
-          rooms={$company ?? []}
-          orgs={$orgs?.list ?? []}
-          orgsState={$orgs?.state ?? "fresh"}
-          {lang}
-          onjoin={oncompany}
-          onopenorg={onorg}
-          onopen={oncompanyopen}
-          onclose={oncompanyclose}
-        />{/if}
-      <!-- New: a DM (people from your rooms, or an email) or a room (Gui #4572), as WhatsApp's top-right action. -->
-      {#if $account.me}<NewMessage
-          me={$account.me}
-          {lang}
-          sheet
-          {onconnect}
-          {ondismiss}
-          {ongroup}
-          onbroadcast={openBroadcastComposer}
-          onroom={(trigger) => {
-            if (trigger?.isConnected) onnew(trigger);
-            else onnew();
-          }}
-          >{#snippet trigger({ props })}<Button
-              {...props}
-              variant="secondary"
-              data-home-new
-              aria-label={text("newMessage")}
-              class="size-10 shrink-0 rounded-full p-0"
-              ><Icon icon="plus" class="size-[22px]" /></Button
-            >{/snippet}</NewMessage
-        >{/if}
-      <AccountRow
-        me={$account.me}
-        row={false}
-        badge={{
-          count: centerCount,
-          label:
-            centerCount === 1
-              ? text("centerOne")
-              : text("centerMany", { n: centerCount }),
-        }}
-      />
-    </header>
-    <div class="px-2 pb-2">
       <button
         type="button"
         data-home-search
@@ -427,10 +406,14 @@
           class="min-w-0 truncate">{text("searchPlaceholder")}</span
         ></button
       >
-    </div>
-    <!-- The phone's user center (Gimenes, step 4): the desktop sidebar's rows, in its order, under the search. Each row
-      goes when it is done; inside a room only their count shows, on ← (RoomHeader). This list draws only on a phone. -->
-    {#if centerCount}<div class="mb-2 px-2">
+    </header>
+    <!-- The announcements (the phone's user center, Gimenes step 4): the desktop sidebar's rows, in its order, under
+      the search, then "Salas da empresa" (rooms open to your company: the old 2×2 button of the top bar). Room invites
+      and message requests are cards with their two answers. Each notice goes when it is done; inside a room only
+      their count shows, on ← (RoomHeader). This list draws only on a phone. -->
+    {#if centerCount || companyCards.length || companyShown}<div
+        class="mb-2 px-2"
+      >
         <UserCenter phone
           ><UpdateRow show={!!$account.updateAvailable} {lang} /><InstallCard
             owner={pwa}
@@ -438,18 +421,67 @@
             row
           /><NotifyOffer owner={pwa} {lang} row /><Requests
             center
+            cards
+            variant="list"
+            limit={CARDS}
+            company={companyCards}
+            {oncompany}
             invites={$account.me.invites ?? []}
             requests={$account.me.requests}
             {lang}
             {onjoin}
             {onanswer}
-          />{#if onsmartinbox}<InboxShortcut
+          />{#if companyShown}<CompanyRooms
+              phone
+              row
+              rooms={$company ?? []}
+              orgs={$orgs?.list ?? []}
+              orgsState={$orgs?.state ?? "fresh"}
+              {lang}
+              onjoin={oncompany}
+              onopenorg={onorg}
+              onopen={oncompanyopen}
+              onclose={oncompanyclose}
+            />{/if}{#if onsmartinbox}<InboxShortcut
               waits={$account.me.waits}
               {lang}
               onopen={onsmartinbox}
             />{/if}</UserCenter
         >
       </div>{/if}
+    <!-- New, as WhatsApp's floating button: a DM, a group, a room (Gui #4572) or an announcement, in the same sheet as
+      the old top bar's +. 56px at the bottom right, over the foot bar and the safe area; you (the profile) are the
+      bar's last item under it. With no foot bar, your face sits under it instead. -->
+    <div
+      data-home-fab
+      class={[
+        "fixed right-4 z-40 flex flex-col items-center gap-3",
+        smartTab
+          ? "bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
+          : "bottom-[calc(1rem+env(safe-area-inset-bottom))]",
+      ]}
+    >
+      <NewMessage
+        me={$account.me}
+        {lang}
+        sheet
+        {onconnect}
+        {ondismiss}
+        {ongroup}
+        onbroadcast={openBroadcastComposer}
+        onroom={(trigger) => {
+          if (trigger?.isConnected) onnew(trigger);
+          else onnew();
+        }}
+        >{#snippet trigger({ props })}<Button
+            {...props}
+            data-home-new
+            aria-label={text("newMessage")}
+            class="size-14 shrink-0 rounded-full p-0 shadow-lg"
+            ><Icon icon="plus" class="size-6" /></Button
+          >{/snippet}</NewMessage
+      >{#if !smartTab}<AccountRow me={$account.me} row={false} />{/if}
+    </div>
     {#if listShown === "all"}<ChatList
         me={$account.me}
         seen={$account.seen}

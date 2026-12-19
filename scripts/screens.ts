@@ -3441,6 +3441,7 @@ try {
   if (flag("archive")) await archiveScreens(browser, shots);
   if (flag("inbox-chat")) await inboxBriefScreens(browser, shots, true);
   if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
+  if (flag("home-fab")) await homeFabScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
@@ -17460,4 +17461,103 @@ async function orgRoomsScreens(
     await shot(mobile, "org-rooms-list-390.png");
   }
   await phone.close();
+}
+
+// The phone home with only search on top, the profile in the foot bar and a floating + (Gimenes, df22340d msg 3388).
+// /api/me is faked with a pending room invite, /api/org/rooms with three company rooms (test data only): two cards at
+// most (msg 3405), the invite and the newest company room with Entrar (msg 3404), then "Ver todas (3)". At 390 px, light and dark: the home, the home scrolled, and the + sheet open. It makes rooms until the
+// list scrolls. Run it on main too for the "before" (`--name`).
+async function homeFabScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const current = (await (await fetch(`${base}/api/me`)).json()) as {
+    books?: unknown[];
+  };
+  for (let i = current.books?.length ?? 0; i < 14; i++)
+    await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: `Sala ${i + 1}` }),
+    });
+  const fake = async (page: Page) => {
+    await page.route(/\/api\/me(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const me = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({
+        response,
+        json: {
+          ...me,
+          invites: [
+            {
+              book_id: "zzzzzz",
+              title: "Viagem de teste",
+              icon: null,
+              inviter: "bia@example.test",
+              inviter_name: "Bia Teste",
+              inviter_avatar: null,
+              people: 3,
+              created_at: Date.now(),
+            },
+          ],
+          requests: [],
+        },
+      });
+    });
+    await page.route(/\/api\/org\/rooms(\?|$)/, (route) =>
+      route.fulfill({
+        json: {
+          domain: "example.test",
+          rooms: ["Planejamento do trimestre", "Design", "Vendas"].map(
+            (title, i) => ({
+              id: `aaaaaaaaaaa${i}`,
+              title,
+              icon: null,
+              people: 4 + i,
+              opened_by: "bia@example.test",
+              opened_by_name: "Bia Souza",
+              opened_at: Date.now() - (i + 1) * 3_600_000,
+              new: i === 0,
+            }),
+          ),
+          orgs: [],
+          orgs_state: "fresh",
+        },
+      }),
+    );
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    await fake(page);
+    // Salas: the list of every room, long enough to scroll.
+    await page.addInitScript(() =>
+      localStorage.setItem("vb:smart-tab", "rooms"),
+    );
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.locator("[data-home-new]").waitFor();
+    await page.locator("[data-request]:visible").first().waitFor();
+    await page.waitForTimeout(600);
+    const shot = async (file: string) => {
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    await shot(`home-fab-${scheme}.png`);
+    await page.mouse.move(195, 500);
+    await page.mouse.wheel(0, 700);
+    await page.waitForTimeout(400);
+    await shot(`home-fab-scrolled-${scheme}.png`);
+    await page.mouse.wheel(0, -2000);
+    await page.locator("[data-home-new]").click();
+    await page.locator("[role=dialog]").last().waitFor();
+    await page.waitForTimeout(500);
+    await shot(`home-fab-sheet-${scheme}.png`);
+    await context.close();
+  }
 }

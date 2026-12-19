@@ -37,6 +37,7 @@
     orgsState: orgsStateIn = "fresh",
     lang,
     phone = false,
+    row = false,
     onjoin,
     onopenorg,
     onopen,
@@ -52,6 +53,9 @@
     onopenorg?: (main: string) => void;
     /** The phone bar's round button instead of the rail's. */
     phone?: boolean;
+    /** A row of the phone home's announcements (UserCenter phone) in place of a button: "Ver todas (N)", under the
+     *  first rooms drawn there as cards (Requests `company`; Gimenes, df22340d msgs 3388, 3404, 3405). */
+    row?: boolean;
     /** Joins a room open to your company and opens it. */
     onjoin?: (room: string) => Promise<void>;
     /** Called each time the list opens: reads it again and marks what it shows as seen. */
@@ -123,7 +127,28 @@
       class="pointer-events-none absolute top-0.5 right-0.5 size-2.5 rounded-full bg-destructive ring-2 {ring}"
     ></span>{/if}{/snippet}
 
-{#snippet trigger(props: Record<string, unknown>)}{#if phone}<Button
+{#snippet trigger(props: Record<string, unknown>)}{#if row}<button
+      {...props}
+      type="button"
+      data-company-rooms-button
+      data-new={fresh || undefined}
+      aria-label={label}
+      class="flex min-h-12 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left font-sans text-sm text-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      ><span
+        class="relative flex size-10 shrink-0 items-center justify-center rounded-lg bg-background"
+        ><Icon icon="grid-01" class="size-5" />{@render dot(
+          "ring-background",
+        )}</span
+      ><span class="flex min-w-0 flex-1 flex-col"
+        ><span class="truncate font-medium">{title}</span><span
+          class="truncate text-xs leading-4 text-muted-foreground"
+          >{homeText(lang, "companyRoomsAll", { n: rooms.length })}</span
+        ></span
+      ><Icon
+        icon="chevron-right"
+        class="size-4 shrink-0 text-muted-foreground"
+      /></button
+    >{:else if phone}<Button
       {...props}
       variant="secondary"
       data-company-rooms-button

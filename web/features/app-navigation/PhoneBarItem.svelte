@@ -5,6 +5,7 @@
   import type { HTMLButtonAttributes } from "svelte/elements";
   import type { IconName } from "../../lib/studio/icons";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
   import { cn } from "../../lib/studio/utils";
   import StateBadge from "../waits/StateBadge.svelte";
   import VibeCube from "../home/VibeCube.svelte";
@@ -12,6 +13,7 @@
   let {
     label,
     icon,
+    face,
     active = false,
     count = 0,
     t,
@@ -20,6 +22,8 @@
   }: Omit<HTMLButtonAttributes, "class" | "children"> & {
     label: string;
     icon: IconName | "cube";
+    /** A person's face in place of the icon: the profile, the bar's last item on the home (Gimenes, df22340d msg 3388). */
+    face?: { email: string; version: number | null | undefined };
     active?: boolean;
     count?: number;
     /** For the number's screen-reader label (StateBadge). */
@@ -41,7 +45,11 @@
   ><!-- One 24px box for the cube and the icons, so each number sits at the same place; one badge for every number,
     the sidebar's (StateBadge), so they have the same height and font (Gimenes, df22340d). --><span
     class="relative flex size-6 items-center justify-center"
-    >{#if icon === "cube"}<VibeCube
+    >{#if face}<Avatar
+        subject={{ kind: "person", email: face.email, version: face.version }}
+        size="xs"
+        aria-hidden="true"
+      />{:else if icon === "cube"}<VibeCube
         size="xs"
         class={active ? undefined : "opacity-55 grayscale"}
       />{:else}<Icon
