@@ -89,6 +89,7 @@ import type { Env } from "./index";
 import { checkEmbed, EMBED_MAX, withBridge } from "./embed";
 import {
   bookStub,
+  rolloutRpc,
   removeMember,
   transferOwner,
   createBook,
@@ -3269,8 +3270,12 @@ async function call(
       // Always posted, so the file shows up in the chat where people (and agents) will look for it.
       // The file reaches the tabs after its message, posted or not (storeFile announce=false), with its id.
       const thread = str(a.thread) || "main",
+        // A Book on the old code (deploy skew) has no announceFiles, but it ignored x-file-announce and
+        // already sent fileAdd when storeFile indexed the file: the tabs have it, and the upload succeeded.
         announce = (msg?: { id: number; thread: string }) =>
-          bookStub(env, id).announceFiles(id, [meta.id], msg);
+          rolloutRpc("announceFiles", id, () =>
+            bookStub(env, id).announceFiles(id, [meta.id], msg),
+          );
       let posted: Awaited<
         ReturnType<ReturnType<typeof bookStub>["agentPost"]>
       >;

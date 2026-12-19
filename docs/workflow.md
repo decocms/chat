@@ -225,6 +225,15 @@ The recorder (`recorder/`) is a Worker of its own, `chat-recorder`, with a conta
 - In the `chat` Worker: `RECORDER_URL` (the recorder's address), `RECORDER_SECRET` (the same value) and `CALL_RECORD_ROOMS` (room ids with commas, or `*`). Without them, no call is recorded.
 - Deploy the recorder before the chat when the two change together. A recorder that is newer than the chat is safe.
 
+### A new Durable Object RPC method
+
+Workers Builds deploys the Worker and its Durable Objects separately. For a few minutes after a deploy the new Worker calls Durable Objects (a room's `Book`, and the others) that still run the old code. A call to an RPC method that the deploy adds then throws `The RPC receiver does not implement the method <name>`.
+
+- A Worker call to a new DO RPC method must work without it for at least one deploy. Wrap the call in `rolloutRpc(method, roomId, call)` (`src/rooms.ts`): it logs the failure with the room and returns `undefined`. Then keep the old behaviour, and do not fail a request whose work is already done.
+- In the same way, a new header or field that a new DO reads must be safe when an old DO ignores it.
+- A later pull request can drop the fallback, once the method has shipped.
+- Dec 2026: `Book.announceFiles` (#1480) was called with a bare `await`. For about 5 minutes `upload_file` and `upload_link` returned errors although the file and its message were saved, and agents that tried again posted the message twice.
+
 ## Roll back
 
 - Worker code: revert the commit on `main`. Workers Builds deploys the revert.
