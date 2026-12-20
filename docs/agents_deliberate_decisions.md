@@ -8603,3 +8603,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low to medium. The address of a room opened from a list now ends with `?threads=1`. The rows' `href` did not change, so ⌘-click or a new tab on a room still opens `/b/:id` (its main chat). A collapsed computer sidebar stays collapsed.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · fix/one-skeleton · A phone's load shows one skeleton
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (df22340d msg 4121) saw two skeletons on a phone's load after #1516. `HomePanel` drew `HomeSkeleton` until `/api/me` came, then the real home with `ThreadInbox`'s own skeleton until the list's first page (`loaded`, #1516): two shapes, one after the other (`--list-settle`: `home-skeleton → thread-inbox-loading → rows`).
+- Decision: One gate in `HomePanel`: `HomeSkeleton` stays while the account loads and, on Threads, until the list's first page is in (`threadsLoading`). The real home and the list then draw at once, in their final order. On a computer the list's skeleton (`ThreadInbox` in `InboxNav`) is already the only skeleton; the spinner before `/api/me` (`HomeInbox` `PaneLoading`, before the shell draws) is not changed.
+- Other options: Drop `ThreadInbox`'s skeleton and draw the list empty until its page: a blank list. Give `ThreadInbox` the home's skeleton rows: still two components that hand over. Draw the computer's shell before `/api/me`: a larger change that the account copy on the device (state module PR 8) makes simple.
+- Risk: low. Back to Threads draws the home's skeleton (with its search bar) until the page, not the real search over the list's skeleton.
+- Undo: Revert the pull request.
+- Status: open
