@@ -476,6 +476,15 @@ export async function openIntegratedSidebar(page: Page) {
   const layout = page.locator("[data-room-layout]");
   await expect(layout).toBeVisible();
   if ((page.viewportSize()?.width ?? 1440) <= 900) {
+    // A room opened by itself lands on its threads list (`?threads=1`, Gimenes msg 4096), which a phone draws as its
+    // threads panel: the foot bar's Chat swaps it for the main chat in place, as a person does.
+    const list = page.locator("[data-room-threads-panel]");
+    if (await list.isVisible()) {
+      await page
+        .locator('[data-phone-thread-bar] [data-phone-thread-item="chat"]')
+        .click();
+      await expect(list).toHaveCount(0);
+    }
     // Phones have no threads drawer (Gimenes, df22340d msg 3135): a tap on the title opens nothing.
     const sheet = await layout.getAttribute("data-sheet");
     await page.locator("[data-room-bar] [data-phone-title]").click();
