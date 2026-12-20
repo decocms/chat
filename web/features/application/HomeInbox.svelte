@@ -10,7 +10,6 @@
   import HomeDesk from "./HomeDesk.svelte";
   import ThreadInbox from "./ThreadInbox.svelte";
   import Requests from "../app-navigation/Requests.svelte";
-  import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { personVersion, roomIconById } from "../home/model";
   import { followedThreadRows, inboxTarget } from "./threadInbox";
@@ -121,9 +120,9 @@
             />{/snippet}</Snapshot
         >{/key}
     {:else if $application.route.kind === "home" && !$personal.me}
-      {#if $personal.loading}
-        <PaneLoading label={homeText(lang, "loading")} />
-      {:else if $personal.error}
+      <!-- While your account loads, the shell draws the list's skeleton beside this page (AppShell `deskListLoading`):
+           no spinner here. -->
+      {#if $personal.error}
         <div class="m-auto max-w-md p-4">
           <ErrorState
             title={homeText(lang, "deskLoadFailed")}

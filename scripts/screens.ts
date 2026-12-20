@@ -19632,6 +19632,26 @@ async function listSettleScreens(
               (node) => node.getClientRects().length > 0,
             ),
           );
+          // A spinner is a loading state too (msg 4121: a spinner, then a skeleton, reads as two).
+          // Before the shell draws (no rail yet) a spinner is the whole page's loading state. After it, a spinner in the
+          // page beside the list (the smart Inbox, a room or one of its messages opening) is that page's, not the list's.
+          const shell = !!document.querySelector("[data-app-navigation]");
+          for (const node of document.querySelectorAll(".animate-spin")) {
+            if (
+              !node.getClientRects().length ||
+              (shell && node.closest("[data-application-route]"))
+            )
+              continue;
+            const owner = node.closest(
+              "[data-deferred-view], [data-smart-landing], [data-home-inbox], [data-app-shell]",
+            );
+            const where = owner
+              ? (owner.getAttributeNames().find((n) => n.startsWith("data-")) ??
+                "")
+              : "";
+            const name = `spinner(${where.replace(/^data-/, "")}${owner?.getAttribute("aria-label") ? ` ${owner.getAttribute("aria-label")}` : ""})`;
+            if (!skeleton.includes(name)) skeleton.push(name);
+          }
           if (rows.length || skeleton.length)
             frames.push({
               at: Math.round(performance.now() - start),
