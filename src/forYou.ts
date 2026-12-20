@@ -361,18 +361,21 @@ export const FOR_YOU_PAGE_SQL = pageSql();
 export const FOR_YOU_ROOM_PAGE_SQL = pageSql(true);
 /** The open threads where something waits on the person (their red number, or a task, a question, a thread of
  *  theirs, a broadcast to mark done): on the first page whatever their age, so every row with a badge is in the list from the start and the
- *  Inbox number always has its rows. */
+ *  Inbox number always has its rows.
+ *  The person's waits are read once (IN with a list subquery), not once per open row: a JOIN on waits read all the
+ *  person's waits (waits_email) for each open row and needed DISTINCT, ~160k rows per call in production
+ *  (scripts/for-you-waiting.test.ts). */
 const waitingSql = (
   room = false,
-) => `SELECT DISTINCT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
+) => `SELECT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
-  JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email
   LEFT JOIN users u ON u.email = f.last_author
   ${FOLLOW_JOIN_SQL("f")}
   WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
     ${room ? "AND f.book_id = ?2" : ""}
-    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'c%')
+    AND (f.book_id, f.thread) IN (SELECT w.book_id, w.thread FROM waits w WHERE w.email = ?1
+      AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'c%'))
   ORDER BY f.ts DESC LIMIT 100`;
 export const FOR_YOU_WAITING_SQL = waitingSql();
 export const FOR_YOU_ROOM_WAITING_SQL = waitingSql(true);
