@@ -698,6 +698,7 @@ export class Book extends DurableObject<Env> {
       DROP TABLE IF EXISTS routed;
       CREATE INDEX IF NOT EXISTS message_edits_msg ON message_edits (msg_id, ts);
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
+      CREATE TABLE IF NOT EXISTS ask_waits (email TEXT, thread TEXT, id INTEGER, PRIMARY KEY (email, id));
       CREATE TABLE IF NOT EXISTS thread_dismissals (email TEXT, thread TEXT, marker INTEGER, dismissed INTEGER, synced INTEGER, revision INTEGER, PRIMARY KEY (email, thread));
       CREATE TABLE IF NOT EXISTS for_you_people (thread TEXT, email TEXT, why TEXT, PRIMARY KEY (thread, email));
       CREATE TABLE IF NOT EXISTS for_you_participation (thread TEXT, email TEXT, first_id INTEGER NOT NULL, PRIMARY KEY (thread, email));
@@ -7431,7 +7432,9 @@ export class Book extends DurableObject<Env> {
   }
   /** The people a message waits on become D1 `waits` rows (home, rail, MCP `pending`) and get a push. Whoever already
    *  wrote in the thread after it, or reacted to it, is left out: answeredHere and reactedHere already ran for them,
-   *  before this pass (an LLM call) was done, so the message would stay orange (Gimenes #4604). */
+   *  before this pass (an LLM call) was done, so the message would stay orange (Gimenes #4604). So is whoever already
+   *  saw it: their read point in the thread is past it (thread_reads, readThread), as a read after it clears it
+   *  (Gimenes, df22340d msg 4051: a mention is read as the unread is). */
   async saveWaits(id: number, emails: string[]) {
     const bookId = this.get("book_id");
     const m = this.sql
@@ -7459,30 +7462,53 @@ export class Book extends DurableObject<Env> {
     );
     for (const who of Object.values(storedReactions(m.reactions) ?? {}).flat())
       later.add(who);
+    for (const { email } of this.sql
+      .exec<{ email: string }>(
+        `SELECT email FROM thread_reads WHERE thread = ? AND last_id >= ?`,
+        m.thread,
+        id,
+      )
+      .toArray())
+      later.add(email);
     const asked = emails.filter((e) => !later.has(e));
     const topic =
       m.thread === "main"
         ? ""
         : (this.epics().find((e) => e.id === m.thread)?.title ?? "");
     if (asked.length) {
+      // The room keeps which asks it wrote, so a read clears them in D1 only when it passes one (readThread).
+      for (const e of asked)
+        this.sql.exec(
+          `INSERT OR IGNORE INTO ask_waits (email, thread, id) VALUES (?, ?, ?)`,
+          e,
+          m.thread,
+          id,
+        );
       // No push: an ask (m) is not in the red number; the push follows what is unread for you (pingUnread).
+      // On the unread queue: a read that comes after this check deletes the row after this write, never before it.
       const DB = this.env.DB;
-      await DB.batch(
-        asked.map((e) =>
-          DB.prepare(
-            `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).bind(
-            bookId,
-            `m${id}`,
-            e,
-            m.thread,
-            topic,
-            m.author,
-            flatText(m.text).slice(0, 280),
-            m.ts,
+      let failed: unknown = null;
+      await this.unreadD1(() =>
+        DB.batch(
+          asked.map((e) =>
+            DB.prepare(
+              `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            ).bind(
+              bookId,
+              `m${id}`,
+              e,
+              m.thread,
+              topic,
+              m.author,
+              flatText(m.text).slice(0, 280),
+              m.ts,
+            ),
           ),
-        ),
+        ).catch((e: unknown) => {
+          failed = e;
+        }),
       );
+      if (failed) throw failed;
       this.pokeMembers();
     }
     // findWaits skips a person's message that this pass read (the newest 200 ids).
@@ -9118,14 +9144,31 @@ export class Book extends DurableObject<Env> {
       0;
     const unreadThrough = clearThrough ?? id;
     if (thread !== "main") this.broadcastRead([email], thread, id);
-    if (id)
-      this.sql.exec(
-        `INSERT INTO thread_reads (email, thread, last_id) VALUES (?, ?, ?)
-         ON CONFLICT(email, thread) DO UPDATE SET last_id = excluded.last_id WHERE coalesce(last_id, 0) < excluded.last_id`,
-        email,
-        thread,
-        id,
-      );
+    const moved =
+      !!id &&
+      this.sql
+        .exec(
+          `INSERT INTO thread_reads (email, thread, last_id) VALUES (?, ?, ?)
+         ON CONFLICT(email, thread) DO UPDATE SET last_id = excluded.last_id WHERE coalesce(last_id, 0) < excluded.last_id
+         RETURNING email`,
+          email,
+          thread,
+          id,
+        )
+        .toArray().length > 0;
+    // A mention or an ask of you (m<id>) is read as the unread is (Gimenes, df22340d msg 4051): the read point passed it.
+    if (
+      moved &&
+      this.sql
+        .exec(
+          `DELETE FROM ask_waits WHERE email = ? AND thread = ? AND id <= ? RETURNING id`,
+          email,
+          thread,
+          id,
+        )
+        .toArray().length
+    )
+      this.clearReadAsks(email, thread, id);
     if (
       this.sql
         .exec(
@@ -9161,6 +9204,26 @@ export class Book extends DurableObject<Env> {
         .bind(bookId, email, unreadWaitRef(thread), upto)
         .run();
       if (r.meta.changes)
+        await poke(this.env, [email], { t: "me" }, { activity: true });
+    });
+  }
+  /** The D1 side of a read that passed an ask of the person (m<id>, saveWaits): it goes, with the mention held for the
+   *  digest there. On the unread queue, after the write of the ask. Tasks and your Claude's questions (t, a, b, e, c)
+   *  stay until they are done or answered. */
+  clearReadAsks(email: string, thread: string, upto: number) {
+    const bookId = this.get("book_id");
+    if (!bookId) return Promise.resolve();
+    const DB = this.env.DB;
+    return this.unreadD1(async () => {
+      const [asks, held] = await DB.batch([
+        DB.prepare(
+          `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND ref LIKE 'm%' AND CAST(substr(ref, 2) AS INTEGER) <= ?`,
+        ).bind(bookId, email, thread, upto),
+        DB.prepare(
+          `DELETE FROM digest_items WHERE book_id = ? AND email = ? AND thread = ? AND msg_id <= ?`,
+        ).bind(bookId, email, thread, upto),
+      ]);
+      if (asks?.meta.changes || held?.meta.changes)
         await poke(this.env, [email], { t: "me" }, { activity: true });
     });
   }
@@ -9309,25 +9372,41 @@ export class Book extends DurableObject<Env> {
       { action: true, poke: true, push },
     );
   }
-  /** The room opens for a person: their u rows of conversations the room has as read go (a D1 write that failed, or
-   *  a row an older deploy left). One D1 statement per open, none per heartbeat. */
+  /** The room opens for a person: their u rows of conversations the room has as read go, and so do their asks (m<id>)
+   *  that their read point in the thread already passed (a D1 write that failed, or a row an older deploy left). One D1
+   *  batch per open, none per heartbeat. */
   reconcileUnread(email: string) {
     const bookId = this.get("book_id");
     if (!bookId) return;
-    const keep = this.sql
-      .exec<{ thread: string }>(
-        `SELECT thread FROM thread_reads WHERE email = ? AND ping_id IS NOT NULL`,
+    const rows = this.sql
+      .exec<{ thread: string; last_id: number | null; ping_id: number | null }>(
+        `SELECT thread, last_id, ping_id FROM thread_reads WHERE email = ?`,
         email,
       )
-      .toArray()
+      .toArray();
+    const keep = rows
+      .filter((r) => r.ping_id != null)
       .map((r) => unreadWaitRef(r.thread));
+    const read = Object.fromEntries(
+      rows.filter((r) => r.last_id).map((r) => [r.thread, r.last_id]),
+    );
+    this.sql.exec(
+      `DELETE FROM ask_waits WHERE email = ? AND id <= coalesce((SELECT last_id FROM thread_reads r WHERE r.email = ask_waits.email AND r.thread = ask_waits.thread), 0)`,
+      email,
+    );
+    const DB = this.env.DB;
     this.unreadD1(async () => {
-      const r = await this.env.DB.prepare(
-        `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref LIKE 'u%' AND ref NOT IN (SELECT value FROM json_each(?))`,
-      )
-        .bind(bookId, email, JSON.stringify(keep))
-        .run();
-      if (r.meta.changes) await poke(this.env, [email], { t: "me" });
+      const [unread, asks] = await DB.batch([
+        DB.prepare(
+          `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref LIKE 'u%' AND ref NOT IN (SELECT value FROM json_each(?))`,
+        ).bind(bookId, email, JSON.stringify(keep)),
+        DB.prepare(
+          `DELETE FROM waits WHERE book_id = ?1 AND email = ?2 AND ref LIKE 'm%'
+             AND CAST(substr(ref, 2) AS INTEGER) <= coalesce((SELECT value FROM json_each(?3) WHERE key = waits.thread), 0)`,
+        ).bind(bookId, email, JSON.stringify(read)),
+      ]);
+      if (unread?.meta.changes || asks?.meta.changes)
+        await poke(this.env, [email], { t: "me" });
     });
   }
   /** A ✓ on what is unread for you (the Inbox): the room reads that conversation for this person, then its u row is
@@ -9351,6 +9430,7 @@ export class Book extends DurableObject<Env> {
       `UPDATE thread_reads SET ping_id = NULL WHERE email = ? AND ping_id IS NOT NULL`,
       email,
     );
+    this.sql.exec(`DELETE FROM ask_waits WHERE email = ?`, email);
     await this.unreadD1(() =>
       this.env.DB.prepare(
         `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref LIKE 'u%' OR ref LIKE 'm%')`,
@@ -9724,26 +9804,22 @@ export class Book extends DurableObject<Env> {
       return false;
     });
   }
-  /** Reading a message clears the notifications it made (PO #5172), like opening the thread and seeing it: what it
-   *  asked of you (waits m<id>, a mention or your own agent's message) and the mention held back for the Inbox and the digest (digest_items). Work stays until
-   *  done: tasks in review (t), your Claude's questions (a/b). */
+  /** Reading the room clears the mentions held back for the Inbox and the digest (digest_items). What a message asked
+   *  of you (waits m<id>, a mention or your own agent's message) goes only when you saw it: the read of its thread
+   *  passed it (readThread, clearReadAsks), as the unread goes (Gimenes, df22340d msg 4051). Opening the room on another
+   *  thread does not see it. Work stays until done: tasks in review (t), your Claude's questions (a/b). */
   async readWaits(emails: string[], upto: number) {
     const id = this.get("book_id");
     if (!id || !emails.length) return;
     const DB = this.env.DB;
     const r = await DB.batch(
-      emails.flatMap((e) => [
-        DB.prepare(
-          `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref LIKE 'm%' AND CAST(substr(ref, 2) AS INTEGER) <= ?`,
-        ).bind(id, e, upto),
+      emails.map((e) =>
         DB.prepare(
           `DELETE FROM digest_items WHERE book_id = ? AND email = ? AND msg_id <= ?`,
         ).bind(id, e, upto),
-      ]),
+      ),
     );
-    const cleared = emails.filter(
-      (_, i) => r[2 * i]?.meta.changes || r[2 * i + 1]?.meta.changes,
-    );
+    const cleared = emails.filter((_, i) => r[i]?.meta.changes);
     if (cleared.length)
       await poke(this.env, cleared, { t: "me" }, { activity: true });
   }
