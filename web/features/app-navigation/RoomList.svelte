@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { MeResult } from "../../../shared/schemas";
-  import { needsYouHere } from "../waits/model";
+  import type { Facts } from "../../../shared/state/types";
+  import { badge } from "../../../shared/state/select";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import {
     orderedRooms,
@@ -19,7 +19,7 @@
   let {
     rooms,
     dms = [],
-    me,
+    facts,
     seen,
     now,
     current = null,
@@ -30,7 +30,8 @@
     rooms: readonly RoomSummary[];
     dms?: readonly DmEntry[];
     /** Your waits and their counts (/api/me): each room's StateBadge. */
-    me: Pick<MeResult, "waits" | "counts">;
+    /** The state module's facts: the rows' red numbers are its `badge`. */
+    facts: Facts;
     seen: Record<string, number>;
     now: number;
     /** The open room's id; null on Home. */
@@ -47,7 +48,7 @@
       {dm}
       selfLabel={homeText(lang, "you")}
       seen={seen[room.id] ?? 0}
-      waiting={needsYouHere(me, room.id)}
+      waiting={badge(facts, { room: room.id })}
       {now}
       {lang}
       variant="list"
@@ -62,7 +63,7 @@
       <HomeRow
         variant="list"
         selected={!current}
-        waiting={needsYouHere(me)}
+        waiting={badge(facts, "all")}
         {lang}
         {onhome}
       />

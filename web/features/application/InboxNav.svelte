@@ -11,7 +11,7 @@
   import { homeText } from "../home/copy";
   import { personVersion, roomIconById } from "../home/model";
   import ThreadInbox from "./ThreadInbox.svelte";
-  import { countsOf } from "../waits/model";
+  import { countsOf } from "../../../shared/state/facts";
   import ConversationRow from "../app-navigation/ConversationRow.svelte";
   import {
     groupEntries,
@@ -42,6 +42,7 @@
     done = untrack(() => owner.done),
     dismissals = untrack(() => owner.dismissals),
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
@@ -49,6 +50,7 @@
     followedThreadRows(
       $inbox.threads,
       $personal.me,
+      $facts,
       $personal.activity,
       $dismissals,
       $done,
@@ -211,6 +213,7 @@
                 <ConversationRow
                   conversation={item.conversation}
                   me={$personal.me}
+                  facts={$facts}
                   seen={$personal.seen}
                   online={$personal.online}
                   now={$personal.now}

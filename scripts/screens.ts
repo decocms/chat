@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3728,6 +3728,7 @@ try {
   if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
   if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
   if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
+  if (flag("one-count")) await oneCountScreens(browser, shots, room);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -19117,4 +19118,194 @@ async function hiddenReadScreens(
       await context.close();
     }
   assert.deepEqual(problems, [], problems.join("\n"));
+}
+
+/**
+ * One count for every badge (--one-count, docs/architecture.md "The state module"): one account whose /api/me (faked
+ * over the real one, test data) has this run's room's main unread for you, three threads of a room "Produto" unread
+ * for you (one of them dismissed), a DM unread, the smart Inbox's main and one of its threads unread, and a second
+ * room with only a task waiting on you. Every number surface must say the same: the rail's cube and the phone's
+ * Threads tab 2 (the Inbox's red rows: not the dismissed thread, not the smart Inbox's), Salas 1, DMs 1, and the
+ * phone's Inbox tab, the window's title and the app's icon 4 (the tabs summed); the room's tile 1; the favicon has its
+ * dot; "Marcar como lido" is off on the room with only a task (nothing to read). At 1440 and 390 px, light and dark.
+ * Every variant runs to its end, so a failing run still saves each screen (the "before" of a pull request).
+ */
+async function oneCountScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const made = await fetch(`${base}/api/books`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ title: "Sala só com tarefa" }),
+  });
+  const { id: quiet } = (await made.json()) as { id: string };
+  const product = "ffffffffffff",
+    dm = `dm${"1".repeat(20)}`,
+    smart = `si${"2".repeat(20)}`;
+  const thread = (n: number) => `t${String(n).padStart(7, "0")}`;
+  const wait = (book: string, ref: string, at: string, extra = {}) => ({
+    book_id: book,
+    room: "Produto",
+    ref,
+    thread: at,
+    topic: `Thread ${at}`,
+    author: "bia@example.test",
+    author_name: "Bia de Teste",
+    text: "Pode revisar?",
+    ts: Date.now() - 60_000,
+    ...extra,
+  });
+  const fake = (page: Page) =>
+    page.route(/\/api\/me(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const me = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({
+        response,
+        json: {
+          ...me,
+          counts: {
+            [room]: { main: 1 },
+            [product]: { [thread(1)]: 1, [thread(2)]: 1, [thread(3)]: 1 },
+            [dm]: { main: 1 },
+            [smart]: { main: 1, [thread(9)]: 1 },
+          },
+          waits: [
+            wait(product, `u${thread(1)}`, thread(1)),
+            wait(product, `u${thread(2)}`, thread(2)),
+            wait(product, `u${thread(3)}`, thread(3), { thread_dismissed: 1 }),
+            wait(quiet, "t000001", "main", { room: "Sala só com tarefa" }),
+          ],
+        },
+      });
+    });
+  const want = { threads: 2, rooms: 1, dms: 1, all: 4, tile: 1 };
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  const badgeOf = async (scope: Locator) => {
+    const badge = scope.locator("[data-state-badge]").first();
+    return (await badge.count())
+      ? Number((await badge.textContent())?.trim() || 0)
+      : 0;
+  };
+  const titleOf = async (page: Page) =>
+    Number(/\((\d+)\)/.exec(await page.title())?.[1] ?? 0);
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      // The app's icon (the Badging API): what the page set last.
+      await context.addInitScript(() => {
+        const record = (n: number) => {
+          (window as unknown as { appBadge: number }).appBadge = n;
+          return Promise.resolve();
+        };
+        Object.defineProperty(navigator, "setAppBadge", {
+          value: (n?: number) => record(n ?? 0),
+        });
+        Object.defineProperty(navigator, "clearAppBadge", {
+          value: () => record(0),
+        });
+      });
+      const page = await context.newPage();
+      await fake(page);
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      const tag = `${scheme}-${width}`;
+      // The numbers land with /api/me: wait for the title's.
+      await page
+        .waitForFunction(() => /\(\d+\)/.test(document.title), null, {
+          timeout: 15_000,
+        })
+        .catch(() => {});
+      await page.waitForTimeout(500);
+      const title = await titleOf(page);
+      const icon = await page.evaluate(
+        () => (window as unknown as { appBadge?: number }).appBadge ?? -1,
+      );
+      const favicon = await page.evaluate(() => {
+        const link =
+          document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+        return (
+          !!link?.dataset.plainHref && link.href !== link.dataset.plainHref
+        );
+      });
+      check(
+        title === want.all,
+        `${tag}: the title says ${title}, not ${want.all}`,
+      );
+      check(
+        icon === want.all,
+        `${tag}: the app's icon says ${icon}, not ${want.all}`,
+      );
+      check(favicon, `${tag}: the favicon has no dot`);
+      if (phone) {
+        const bar = page.locator("[data-phone-tabs]");
+        await bar.waitFor();
+        const tabs: Record<string, number> = {};
+        for (const tab of ["inbox", "threads", "rooms", "dms"])
+          tabs[tab] = await badgeOf(bar.locator(`[data-phone-tab="${tab}"]`));
+        check(
+          tabs.inbox === tabs.threads! + tabs.rooms! + tabs.dms!,
+          `${tag}: the Inbox tab (${tabs.inbox}) is not the tabs summed`,
+        );
+        check(
+          tabs.inbox === title,
+          `${tag}: the Inbox tab (${tabs.inbox}) is not the title's (${title})`,
+        );
+        for (const [tab, n] of [
+          ["inbox", want.all],
+          ["threads", want.threads],
+          ["rooms", want.rooms],
+          ["dms", want.dms],
+        ] as const)
+          check(
+            tabs[tab] === n,
+            `${tag}: the ${tab} tab says ${tabs[tab]}, not ${n}`,
+          );
+      } else {
+        const cube = await badgeOf(page.locator('[data-tour="inbox"]'));
+        check(
+          cube === want.threads,
+          `${tag}: the rail's cube says ${cube}, not ${want.threads}`,
+        );
+        const tile = await badgeOf(
+          page.locator(`[data-rail-item="${room}"]`).first(),
+        );
+        check(
+          tile === want.tile,
+          `${tag}: the room's tile says ${tile}, not ${want.tile}`,
+        );
+      }
+      await page.screenshot({ path: join(out, `one-count-${tag}.png`) });
+      shots.push(`one-count-${tag}.png`);
+      if (!phone) {
+        // "Marcar como lido" on a room with only a task waiting: nothing to read, so it is off.
+        await page
+          .locator(`[data-rail-item="${quiet}"]`)
+          .first()
+          .click({ button: "right" });
+        await page.locator(`[data-room-menu="${quiet}"]`).waitFor();
+        const item = page.getByRole("menuitem", { name: "Marcar como lido" });
+        check(
+          (await item.getAttribute("aria-disabled")) === "true" ||
+            (await item.getAttribute("data-disabled")) !== null,
+          `${tag}: "Marcar como lido" is on for a room with nothing to read`,
+        );
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(out, `one-count-menu-${tag}.png`) });
+        shots.push(`one-count-menu-${tag}.png`);
+        await page.keyboard.press("Escape");
+      }
+      await context.close();
+    }
+  if (problems.length) throw new Error(`one-count:\n${problems.join("\n")}`);
 }

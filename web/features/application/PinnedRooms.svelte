@@ -19,7 +19,7 @@
   import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import RailRoom from "../app-navigation/RailRoom.svelte";
   import { favoriteRooms, personVersion, roomIcon } from "../home/model";
-  import { needsYouHere } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   import type { BrowserApplicationServices } from "./browser";
   import ThreadInbox from "./ThreadInbox.svelte";
   import { threadInboxRows } from "./threadInbox";
@@ -34,6 +34,7 @@
   const pinned = untrack(() => createPinnedThreads(services)),
     list = pinned.state,
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     starred = untrack(() => services.navigation.rooms.starred),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
@@ -76,6 +77,7 @@
     threadInboxRows(
       $list.threads.filter((thread) => thread.book_id === id && !thread.done),
       $personal.me,
+      $facts,
     );
   function show(id: string, next: boolean) {
     // A click on the tile opened the room: no list over it. The page draws the room under a still pointer, which the
@@ -153,7 +155,7 @@
                       now={$personal.now}
                       selected={here?.roomId === room.id}
                       seen={$personal.seen[room.id] ?? 0}
-                      waiting={needsYouHere($personal.me, room.id)}
+                      waiting={badge($facts, { room: room.id })}
                       onnavigate={services.navigation.callbacks.navigate}
                       onmenu={services.navigation.openMenu}
                     />
