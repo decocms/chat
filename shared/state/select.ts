@@ -52,12 +52,17 @@ function inScope(
   );
 }
 
+/** A conversation's red number counts while a list shows it: a done or dismissed thread is on no list (not the Inbox,
+ *  not its room's sidebar), so it is in no number, not even its room's. */
+const counted = (one: Conversation) =>
+  one.red > 0 && (one.thread === "main" || (!one.done && !one.dismissed));
+
 /** The red number of a scope: the conversations unread for you there, 1 each. Every red number on screen is this one
  *  (the tabs, the rail, the tiles, the folders, the rows, the title, the favicon, the app's icon). */
 export function badge(facts: Facts, scope: Scope) {
   let sum = 0;
   for (const one of facts.conversations.values())
-    if (one.red && inScope(facts, scope, one)) sum += one.red;
+    if (counted(one) && inScope(facts, scope, one)) sum += one.red;
   return sum;
 }
 
@@ -90,7 +95,7 @@ export const roomUnread = (facts: Facts, room: string) =>
 export function roomRows(facts: Facts, scope: Scope): RoomRow[] {
   const reds = new Map<string, number>();
   for (const one of facts.conversations.values())
-    if (one.red) reds.set(one.room, (reds.get(one.room) ?? 0) + one.red);
+    if (counted(one)) reds.set(one.room, (reds.get(one.room) ?? 0) + one.red);
   const rows: RoomRow[] = [];
   for (const room of facts.rooms.values()) {
     const main = {

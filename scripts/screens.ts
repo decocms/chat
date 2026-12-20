@@ -3728,7 +3728,7 @@ try {
   if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
   if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
   if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
-  if (flag("one-count")) await oneCountScreens(browser, shots, room);
+  if (flag("one-count")) await oneCountScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -19121,66 +19121,167 @@ async function hiddenReadScreens(
 }
 
 /**
- * One count for every badge (--one-count, docs/architecture.md "The state module"): one account whose /api/me (faked
- * over the real one, test data) has this run's room's main unread for you, three threads of a room "Produto" unread
- * for you (one of them dismissed), a DM unread, the smart Inbox's main and one of its threads unread, and a second
- * room with only a task waiting on you. Every number surface must say the same: the rail's cube and the phone's
- * Threads tab 2 (the Inbox's red rows: not the dismissed thread, not the smart Inbox's), Salas 1, DMs 1, and the
- * phone's Inbox tab, the window's title and the app's icon 4 (the tabs summed); the room's tile 1; the favicon has its
- * dot; "Marcar como lido" is off on the room with only a task (nothing to read). At 1440 and 390 px, light and dark.
- * Every variant runs to its end, so a failing run still saves each screen (the "before" of a pull request).
+ * One count for every badge (--one-count, docs/architecture.md "The state module"). One seeded account, all real data
+ * on the dev server (no faked /api/me): Ana (level "activity") and Bruno. In "Produto", three threads of Ana where
+ * Bruno replied (unread for Ana), one of them dismissed by Ana; in "Vendas", Bruno wrote in the main; Bruno wrote in
+ * his DM with Ana; the smart Inbox's main has a notice unread; "Sala só com tarefa" has only a task waiting on Ana.
+ * Every number must be its rows: the phone's Threads tab = the red rows of its list (2: the dismissed thread is on no
+ * list and in no number); DMs = the numbers of the DMs' rows (1); Salas = the rooms' mains (1: Bruno @mentioned Ana in
+ * "Vendas"), and Salas' rows (each room's number, its main and its threads) sum to Salas + Threads; the Inbox tab, the
+ * window's title and the app's icon = the three tabs summed (4: not the smart Inbox's main); the rail's cube = Threads;
+ * the favicon has its dot; "Marcar como lido" is off on the room with only a task.
+ * At 390 and 1440 px, light and dark. The account is made once and kept: with SCREENS_PERSIST (the dev server's
+ * --persist-to), the run on main and the run on the branch draw the same rows on one fresh database, so only the
+ * numbers differ. Every variant runs to its end, so a failing run still saves each screen (the "before").
  */
 async function oneCountScreens(
   browser: import("playwright").Browser,
   shots: string[],
-  room: string,
 ) {
-  const made = await fetch(`${base}/api/books`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: base },
-    body: JSON.stringify({ title: "Sala só com tarefa" }),
-  });
-  const { id: quiet } = (await made.json()) as { id: string };
-  const product = "ffffffffffff",
-    dm = `dm${"1".repeat(20)}`,
-    smart = `si${"2".repeat(20)}`;
-  const thread = (n: number) => `t${String(n).padStart(7, "0")}`;
-  const wait = (book: string, ref: string, at: string, extra = {}) => ({
-    book_id: book,
-    room: "Produto",
-    ref,
-    thread: at,
-    topic: `Thread ${at}`,
-    author: "bia@example.test",
-    author_name: "Bia de Teste",
-    text: "Pode revisar?",
-    ts: Date.now() - 60_000,
-    ...extra,
-  });
-  const fake = (page: Page) =>
-    page.route(/\/api\/me(\?|$)/, async (route) => {
-      const response = await route.fetch();
-      const me = (await response.json()) as Record<string, unknown>;
-      await route.fulfill({
-        response,
-        json: {
-          ...me,
-          counts: {
-            [room]: { main: 1 },
-            [product]: { [thread(1)]: 1, [thread(2)]: 1, [thread(3)]: 1 },
-            [dm]: { main: 1 },
-            [smart]: { main: 1, [thread(9)]: 1 },
-          },
-          waits: [
-            wait(product, `u${thread(1)}`, thread(1)),
-            wait(product, `u${thread(2)}`, thread(2)),
-            wait(product, `u${thread(3)}`, thread(3), { thread_dismissed: 1 }),
-            wait(quiet, "t000001", "main", { room: "Sala só com tarefa" }),
-          ],
-        },
-      });
+  const persist = process.env.SCREENS_PERSIST;
+  const d1 = (sql: string) =>
+    persist
+      ? $`bunx wrangler d1 execute chat --local --json --persist-to ${persist} --command ${sql}`.quiet()
+      : $`bunx wrangler d1 execute chat --local --json --command ${sql}`.quiet();
+  const ana = "ana.onecount@example.test",
+    bruno = "bruno.onecount@example.test";
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
-  const want = { threads: 2, rooms: 1, dms: 1, all: 4, tile: 1 };
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  type Book = { id: string; title: string | null };
+  const meOf = async () =>
+    (await call("GET", "/api/me", undefined, ana)) as {
+      books: Book[];
+      counts: Record<string, Record<string, number>>;
+    };
+  const byTitle = (books: Book[], title: string) =>
+    books.find((book) => book.title === title)?.id;
+  let books = (await meOf()).books;
+  if (!byTitle(books, "Produto")) {
+    await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+    await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+    await d1(
+      `INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`,
+    );
+    const room = async (title: string) => {
+      const { id } = (await call("POST", "/api/books", { title }, ana)) as {
+        id: string;
+      };
+      await call("POST", `/api/books/${id}/members`, { email: bruno }, ana);
+      await call("POST", `/api/books/${id}/invite`, { yes: true }, bruno);
+      return id;
+    };
+    const product = await room("Produto");
+    const sales = await room("Vendas");
+    const quiet = await room("Sala só com tarefa");
+    const threads = [
+      ["Contrato do cliente", "Revisei a cláusula 4, pode olhar?"],
+      ["Deploy da API nova", "A migração rodou no staging."],
+      ["Progresso da semana", "Resumo da semana no doc."],
+    ].map(([title, reply]) => ({
+      id: crypto.randomUUID().slice(0, 8),
+      title: title!,
+      reply: reply!,
+    }));
+    const seeding = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seeding.addCookies([{ name: "dev_as", value: ana, url: base }]);
+    const seed = await seeding.newPage();
+    await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    await commands(
+      seed,
+      product,
+      threads.flatMap((thread) => [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text: `Abri: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]),
+    );
+    await seed.goto(`${base}/`, { waitUntil: "networkidle" });
+    await seeding.close();
+    for (const thread of threads)
+      await call(
+        "POST",
+        `/api/books/${product}/post`,
+        { text: thread.reply, thread: thread.id },
+        bruno,
+      );
+    // In a room's main, only a mention makes it unread for you (shared/threadForYou.ts).
+    const users = JSON.parse(
+      (await d1(`SELECT uid FROM users WHERE email = '${ana}'`)).stdout
+        .toString()
+        .replace(/^[^[]*/, ""),
+    ) as { results: { uid: string | null }[] }[];
+    const uid = users[0]?.results[0]?.uid;
+    if (!uid) throw new Error("one-count: Ana has no uid");
+    await call(
+      "POST",
+      `/api/books/${sales}/post`,
+      {
+        text: `[@Ana Souza](https://chat.decocms.com/u/${uid}) fechei a proposta da Acme, pode olhar?`,
+      },
+      bruno,
+    );
+    const secret = (await Bun.file(".dev.vars").text()).match(
+      /^SESSION_SECRET=["']?([^"'\n]+)/m,
+    )?.[1];
+    if (!secret)
+      throw new Error("one-count: SESSION_SECRET is not in .dev.vars");
+    const dm = await dmId({ SESSION_SECRET: secret } as never, bruno, ana);
+    const writing = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await writing.addCookies([{ name: "dev_as", value: bruno, url: base }]);
+    const writer = await writing.newPage();
+    await writer.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await send(writer, "Oi Ana! Viu o contrato?");
+    await writing.close();
+    // Ana dismissed one thread ("Deixar de acompanhar"), the smart Inbox's main has a notice unread for her, and a
+    // task waits on her in a room with nothing to read (D1, as the room and the notice writer write them).
+    const { id: smart } = (await call("POST", "/api/smart-inbox", {}, ana)) as {
+      id: string;
+    };
+    const now = Date.now();
+    await d1(
+      `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision) VALUES ('${product}', '${threads[2]!.id}', '${ana}', ${now}, 1, 1);
+       INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES
+         ('${smart}', 'umain', '${ana}', 'main', NULL, 'chat', 'Seu resumo de hoje', ${now}),
+         ('${quiet}', 't1', '${ana}', 'main', NULL, '${bruno}', 'Revisar o orçamento', ${now})`,
+    );
+    // The u waits land when the rooms write them.
+    for (let i = 0; i < 40; i++) {
+      const counts = (await meOf()).counts;
+      const n = Object.values(counts).reduce(
+        (sum, threads) => sum + Object.keys(threads).length,
+        0,
+      );
+      if (n >= 6) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    books = (await meOf()).books;
+  }
+  const quiet = byTitle(books, "Sala só com tarefa")!;
+  const want = { threads: 2, rooms: 1, dms: 1, all: 4 };
   const problems: string[] = [];
   const check = (ok: unknown, problem: string) => {
     if (!ok) problems.push(problem);
@@ -19191,10 +19292,15 @@ async function oneCountScreens(
       ? Number((await badge.textContent())?.trim() || 0)
       : 0;
   };
+  /** The rows of a list with a red number. */
+  const redRows = (rows: Locator) =>
+    rows
+      .filter({ has: rows.page().locator('[data-state-badge="unread"]') })
+      .count();
   const titleOf = async (page: Page) =>
     Number(/\((\d+)\)/.exec(await page.title())?.[1] ?? 0);
   for (const scheme of ["light", "dark"] as const)
-    for (const width of [1440, 390] as const) {
+    for (const width of [390, 1440] as const) {
       const phone = width === 390;
       const context = await browser.newContext({
         viewport: { width, height: phone ? 844 : 900 },
@@ -19203,6 +19309,7 @@ async function oneCountScreens(
         locale: "pt-BR",
         colorScheme: scheme,
       });
+      await context.addCookies([{ name: "dev_as", value: ana, url: base }]);
       // The app's icon (the Badging API): what the page set last.
       await context.addInitScript(() => {
         const record = (n: number) => {
@@ -19217,16 +19324,17 @@ async function oneCountScreens(
         });
       });
       const page = await context.newPage();
-      await fake(page);
-      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      // A computer opens the room with only a task (`/` would open the smart Inbox and read its main).
+      await page.goto(phone ? `${base}/` : `${base}/b/${quiet}`, {
+        waitUntil: "networkidle",
+      });
       const tag = `${scheme}-${width}`;
-      // The numbers land with /api/me: wait for the title's.
       await page
         .waitForFunction(() => /\(\d+\)/.test(document.title), null, {
           timeout: 15_000,
         })
         .catch(() => {});
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(1000);
       const title = await titleOf(page);
       const icon = await page.evaluate(
         () => (window as unknown as { appBadge?: number }).appBadge ?? -1,
@@ -19235,7 +19343,8 @@ async function oneCountScreens(
         const link =
           document.querySelector<HTMLLinkElement>('link[rel="icon"]');
         return (
-          !!link?.dataset.plainHref && link.href !== link.dataset.plainHref
+          !!link?.dataset.plainHref &&
+          link.getAttribute("href") !== link.dataset.plainHref
         );
       });
       check(
@@ -19271,24 +19380,51 @@ async function oneCountScreens(
             tabs[tab] === n,
             `${tag}: the ${tab} tab says ${tabs[tab]}, not ${n}`,
           );
+        // Each tab's number is the red rows of its list.
+        const threadRows = page.locator("[data-thread-inbox-row]");
+        await threadRows.first().waitFor();
+        await page.waitForTimeout(500);
+        const threadsRed = await redRows(threadRows);
+        check(
+          threadsRed === tabs.threads,
+          `${tag}: Threads says ${tabs.threads} but its list has ${threadsRed} red rows`,
+        );
+        await page.screenshot({
+          path: join(out, `one-count-threads-${tag}.png`),
+        });
+        shots.push(`one-count-threads-${tag}.png`);
+        for (const tab of ["rooms", "dms"] as const) {
+          await bar.locator(`[data-phone-tab="${tab}"]`).tap();
+          const rows = page.locator(
+            `[data-home-chats=${tab}] [data-home-chat]`,
+          );
+          await rows.first().waitFor();
+          await page.waitForTimeout(500);
+          // A room's row has the room's number (its main and its threads); the tab has the mains only, the threads
+          // are Threads' (Gimenes, df22340d msgs 3748 and 3798). So Salas' rows sum to Salas + Threads (every
+          // thread here is in a room), and DMs' rows to DMs.
+          let sum = 0;
+          for (const row of await rows.all()) sum += await badgeOf(row);
+          const should =
+            tab === "rooms" ? tabs.rooms! + tabs.threads! : tabs.dms!;
+          check(
+            sum === should,
+            `${tag}: ${tab}'s rows sum to ${sum}, not ${should} (the tab says ${tabs[tab]})`,
+          );
+          await page.screenshot({
+            path: join(out, `one-count-${tab}-${tag}.png`),
+          });
+          shots.push(`one-count-${tab}-${tag}.png`);
+        }
       } else {
         const cube = await badgeOf(page.locator('[data-tour="inbox"]'));
         check(
           cube === want.threads,
           `${tag}: the rail's cube says ${cube}, not ${want.threads}`,
         );
-        const tile = await badgeOf(
-          page.locator(`[data-rail-item="${room}"]`).first(),
-        );
-        check(
-          tile === want.tile,
-          `${tag}: the room's tile says ${tile}, not ${want.tile}`,
-        );
-      }
-      await page.screenshot({ path: join(out, `one-count-${tag}.png`) });
-      shots.push(`one-count-${tag}.png`);
-      if (!phone) {
-        // "Marcar como lido" on a room with only a task waiting: nothing to read, so it is off.
+        await page.screenshot({ path: join(out, `one-count-${tag}.png`) });
+        shots.push(`one-count-${tag}.png`);
+        // "Marcar como lido" on the room with only a task waiting: nothing to read, so it is off.
         await page
           .locator(`[data-rail-item="${quiet}"]`)
           .first()

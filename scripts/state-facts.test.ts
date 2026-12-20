@@ -175,8 +175,8 @@ const server = (fields: Partial<Server> = {}): Server => ({
 
 describe("badge: the red numbers", () => {
   const drawn = facts(server());
-  test("a thread and a room: /api/me's counts", () => {
-    expect(badge(drawn, { room: A })).toBe(3);
+  test("a thread and a room: /api/me's counts, without a dismissed thread (tA3), as the room's list shows it", () => {
+    expect(badge(drawn, { room: A })).toBe(2);
     expect(badge(drawn, { room: A, thread: "tA1" })).toBe(1);
     expect(badge(drawn, { room: A, thread: "tA2" })).toBe(0);
     expect(badge(drawn, { room: B })).toBe(0);
@@ -185,7 +185,7 @@ describe("badge: the red numbers", () => {
   });
   test("a folder and a closed rail folder: their rooms summed", () => {
     expect(badge(drawn, { folder: "f1" })).toBe(1);
-    expect(badge(drawn, { rooms: [A, C] })).toBe(4);
+    expect(badge(drawn, { rooms: [A, C] })).toBe(3);
   });
   test("the phone's tabs: the total is the tabs summed", () => {
     const tabs = {
@@ -223,7 +223,7 @@ describe("badge: the red numbers", () => {
       }),
     );
     expect(badge(done, "threads")).toBe(1);
-    expect(badge(done, { room: C })).toBe(1);
+    expect(badge(done, { room: C })).toBe(0);
   });
   test("divergence 9: a room has something to read for its red number or a bold main, not for any wait", () => {
     expect(roomUnread(drawn, A)).toBe(true);
@@ -276,7 +276,7 @@ describe("the one order", () => {
     const rows = new Map(
       roomRows(facts(server()), "all").map((row) => [row.room.id, row]),
     );
-    expect(rows.get(A)).toMatchObject({ red: 3, unread: true });
+    expect(rows.get(A)).toMatchObject({ red: 2, unread: true });
     expect(rows.get(C)).toMatchObject({ red: 1, unread: true });
     expect(rows.get(G)).toMatchObject({ red: 0, unread: false });
   });
@@ -307,8 +307,8 @@ describe("the open room is newer for its own threads", () => {
       red: 1,
     });
   });
-  test("the red number stays /api/me's", () => {
-    expect(badge(drawn, { room: A })).toBe(3);
+  test("the red number is /api/me's, without the thread that the room says is done", () => {
+    expect(badge(drawn, { room: A })).toBe(1);
   });
   test("the rows follow the room", () => {
     expect(threadRows(drawn, { room: A }).map((row) => row.key)).toEqual([
@@ -415,7 +415,7 @@ describe("act", () => {
       send: () => ({ ok: false, error: "forbidden" }),
     });
     expect(result.outcome).toBe("refused");
-    expect(last(state.badge({ room: A }))).toBe(3);
+    expect(last(state.badge({ room: A }))).toBe(2);
   });
   test("an answered intent stays until /api/me shows it", async () => {
     const { clock, advance } = fakeClock();
@@ -426,7 +426,7 @@ describe("act", () => {
       ...intents.read(A, "main", 12),
       send: () => ({ ok: true }),
     });
-    expect(last(state.badge({ room: A }))).toBe(2);
+    expect(last(state.badge({ room: A }))).toBe(1);
     state.setMe({
       ...fixture,
       books: fixture.books.map((value) =>
@@ -434,7 +434,7 @@ describe("act", () => {
       ),
       counts: { ...fixture.counts, [A]: { tA1: 1, tA3: 1 } },
     });
-    expect(last(state.badge({ room: A }))).toBe(2);
+    expect(last(state.badge({ room: A }))).toBe(1);
     advance(CONFIRM_MS);
     expect(rereads).toBe(0);
   });
@@ -447,9 +447,9 @@ describe("act", () => {
       ...intents.read(A, "main", 12),
       send: () => ({ ok: true }),
     });
-    expect(last(state.badge({ room: A }))).toBe(2);
+    expect(last(state.badge({ room: A }))).toBe(1);
     advance(CONFIRM_MS);
-    expect(last(state.badge({ room: A }))).toBe(3);
+    expect(last(state.badge({ room: A }))).toBe(2);
     expect(rereads).toBe(1);
   });
   test("another account clears every intent", async () => {
@@ -476,7 +476,7 @@ describe("one read rule", () => {
       red: 1,
       readId: 12,
     });
-    expect(badge(drawn, { room: A })).toBe(2);
+    expect(badge(drawn, { room: A })).toBe(1);
   });
   test("a look reads the thread, not the room's read point (upto 0)", () => {
     const drawn = draw(base, [intents.read(A, "tA1", 0)]);
@@ -509,9 +509,9 @@ describe("one read rule", () => {
     const state = createState({ clock });
     state.setMe(fixture);
     const child = state.hold(readA1);
-    expect(last(state.badge({ room: A }))).toBe(2);
+    expect(last(state.badge({ room: A }))).toBe(1);
     child.settle("refused");
-    expect(last(state.badge({ room: A }))).toBe(3);
+    expect(last(state.badge({ room: A }))).toBe(2);
   });
   test("the personal session's me and seen draw the reads", async () => {
     const { clock } = fakeClock();
