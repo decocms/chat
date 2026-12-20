@@ -42,6 +42,8 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import HomeSkeleton from "./HomeSkeleton.svelte";
+  import HomeSearch from "./HomeSearch.svelte";
+  import HomeSearchResults from "./HomeSearchResults.svelte";
   import {
     HOME_BAR,
     HOME_FAB,
@@ -74,6 +76,7 @@
     onnew,
     onroommenu,
     onsearch,
+    search,
     onjoin,
     onanswer,
     onconnect,
@@ -144,6 +147,12 @@
       !!$inboxView &&
       !$inboxView.loaded &&
       !$inboxView.error,
+  );
+  // The search in place (HomeSearch): with words in the field, its results take the place of the list and the
+  // announcements, which stay drawn under them (hidden), so Back finds them as they were.
+  const searchView = untrack(() => search?.state);
+  const found = $derived(
+    !!$searchView?.open && $searchView.inline && !!$searchView.query.trim(),
   );
   const threadRows = $derived(
     $inboxView && $account.me
@@ -424,24 +433,25 @@
             )
           : text("chatsTitle")}
       </h1>
-      <button
-        type="button"
-        data-home-search
-        class={[
-          HOME_SEARCH,
-          "cursor-pointer outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-        ]}
-        onclick={() => onsearch()}
-        ><Icon icon="search-md" class="size-5 shrink-0" /><span
-          class="min-w-0 truncate">{text("searchPlaceholder")}</span
-        ></button
-      >
+      {#if search}<HomeSearch {search} {lang} />{:else}<button
+          type="button"
+          data-home-search
+          class={[
+            HOME_SEARCH,
+            "cursor-pointer outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+          ]}
+          onclick={() => onsearch()}
+          ><Icon icon="search-md" class="size-5 shrink-0" /><span
+            class="min-w-0 truncate">{text("searchPlaceholder")}</span
+          ></button
+        >{/if}
     </header>
     <!-- The announcements (the phone's user center, Gimenes step 4): the desktop sidebar's rows, in its order, under
       the search, then "Salas da empresa" (rooms open to your company: the old 2×2 button of the top bar). Room invites
       and message requests are cards with their two answers. Each notice goes when it is done; inside a room only
       their count shows, on ← (RoomHeader). This list draws only on a phone. -->
     {#if centerCount || companyCards.length || companyShown}<div
+        hidden={found}
         class="mb-2 px-2"
       >
         <UserCenter phone
@@ -504,7 +514,18 @@
           >{/snippet}</NewMessage
       >{#if !smartTab}<AccountRow me={$account.me} row={false} />{/if}
     </div>
+    {#if search && found}<HomeSearchResults
+        {search}
+        me={$account.me}
+        facts={$facts}
+        now={$account.now}
+        {lang}
+        {ago}
+        onmenu={onroommenu}
+        mentioned={mentionRooms}
+      />{/if}
     {#if listShown === "all"}<ChatList
+        hidden={found}
         kind={smartTab === "dms"
           ? "dms"
           : smartTab === "rooms"
@@ -519,6 +540,7 @@
         onmenu={onroommenu}
         mentioned={mentionRooms}
       />{:else}<nav
+        hidden={found}
         data-home-inbox-list={listShown}
         aria-label={appText("Pra você")}
         class="w-full px-2"

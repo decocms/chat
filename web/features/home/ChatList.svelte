@@ -48,6 +48,9 @@
     onmenu,
     mentioned,
     kind = "all",
+    only,
+    label,
+    hidden = false,
   }: {
     me: MeResult;
     /** The state module's facts: the rows, their order, bold and red number (`roomRows`). */
@@ -62,11 +65,17 @@
     mentioned?: ReadonlySet<string>;
     /** The foot bar's Salas (rooms) or DMs (DMs and groups); "all" with no foot bar. */
     kind?: ChatListKind;
+    /** Only these rooms and DMs, in the list's own order: the phone home's search in place (HomeSearchResults). */
+    only?: readonly string[];
+    /** The list's name for a screen reader, when it is not the home's list ("Conversas"). */
+    label?: string;
+    /** Out of sight but kept, with its rows and scroll: the home while its search shows results. */
+    hidden?: boolean;
   } = $props();
   const mentionsYou = (roomId: string) =>
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
-  const rows = $derived(roomRows(facts, kind));
+  const rows = $derived(roomRows(facts, only ? { rooms: only } : kind));
   // A DM's row shows its person, a group's two of its people's faces (a group's Avatar), not the room's.
   const conversations = $derived(conversationEntries(me));
   const byRoom = $derived(waitsByRoom(me.waits));
@@ -89,8 +98,9 @@
 </script>
 
 <nav
-  data-home-chats={kind}
-  aria-label={homeText(lang, "chats")}
+  {hidden}
+  data-home-chats={only ? undefined : kind}
+  aria-label={label ?? homeText(lang, "chats")}
   class="w-full px-2"
 >
   <ul bind:this={list} class="m-0 list-none p-0">

@@ -8,6 +8,7 @@ import type { RoomTarget } from "./model";
 import type { AccountSession } from "../account/session";
 import type { NewRoomSession } from "./session";
 import type { ApplicationInbox } from "../application/inbox";
+import type { SearchSession } from "../app-navigation/search";
 export type HomeBridge = {
   pwa: PwaService;
   personal: PersonalSession;
@@ -27,6 +28,8 @@ export type HomeBridge = {
     point?: { x: number; y: number },
   ) => void;
   onsearch: () => void;
+  /** Search, as Cmd+K: the phone home's field searches in place with it (HomeSearch), with no dialog. */
+  search?: SearchSession;
   /** The application's Inbox, held open by the page on a phone's `/`: its tabs are the list's chips. */
   inbox?: ApplicationInbox;
   /** Answers a room invite: the phone's home shows invites over its list. */

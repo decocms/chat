@@ -766,6 +766,7 @@
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },
+    search: services.navigation.search,
     onjoin: services.navigation.callbacks.answerInvite,
     onanswer: services.navigation.callbacks.answerRequest,
     onconnect: services.navigation.callbacks.connect,
