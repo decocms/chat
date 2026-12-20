@@ -24,6 +24,7 @@ import type {
   Conversation,
   Facts,
   Intent,
+  MeBook,
   Scope,
   Server,
 } from "../../../shared/state/types";
@@ -89,6 +90,36 @@ export function withWaits(
   return next ? { ...drawn, conversations: next } : drawn;
 }
 
+/** The rooms as the personal session draws them (state/account.ts: the activity of an alert or a send a moment ago,
+ *  `withActivity`; a rename, `roomMeta`) over the facts, until their writers send intents (`sent`, `arrived`, the
+ *  room's fields). A room's main is at least as new as its drawn `updated_at`. Same object when it draws nothing. */
+export function withRooms(
+  drawn: Facts,
+  books: readonly MeBook[] | null,
+): Facts {
+  if (!books) return drawn;
+  let rooms: Map<string, MeBook> | null = null;
+  let conversations: Map<string, Conversation> | null = null;
+  for (const book of books) {
+    if (drawn.rooms.get(book.id) === book) continue;
+    (rooms ??= new Map(drawn.rooms)).set(book.id, book);
+    const key = conversationKey(book.id, "main"),
+      main = drawn.conversations.get(key);
+    if (main && (book.updated_at ?? 0) > main.at)
+      (conversations ??= new Map(drawn.conversations)).set(key, {
+        ...main,
+        at: book.updated_at ?? 0,
+      });
+  }
+  return rooms
+    ? {
+        ...drawn,
+        rooms,
+        conversations: conversations ?? drawn.conversations,
+      }
+    : drawn;
+}
+
 /** The conversations that the intents changed, by key: what the old shapes (state/account.ts `me` and `seen`) draw over
  *  the server's copy until every view reads the module. Empty when no intent draws. */
 export function changes(
@@ -127,10 +158,14 @@ export function createState(
   const own: Readable<Facts> = derived([server, overlay], ([value]) =>
     draw(value, overlay.values()),
   );
+  /** The rooms as the personal session draws them (withRooms). */
+  const books = writable<readonly MeBook[] | null>(null);
   /** The facts every view reads. */
-  const drawn: Readable<Facts> = waits
-    ? derived([own, waits], ([value]) => withWaits(value, waits))
-    : own;
+  const drawn: Readable<Facts> = derived(
+    waits ? [own, books, waits] : [own, books],
+    ([value, rooms]) =>
+      withRooms(waits ? withWaits(value, waits) : value, rooms),
+  );
 
   function change(patch: (value: Server) => Server) {
     if (!active) return;
@@ -212,6 +247,10 @@ export function createState(
     setRoom(room: Room | null) {
       change((value) => (value.room === room ? value : { ...value, room }));
     },
+    /** The rooms as the personal session draws them (withRooms). */
+    setRooms(next: readonly MeBook[] | null) {
+      if (active && get(books) !== next) books.set(next);
+    },
     setOnline(next: Readonly<Record<string, boolean>>) {
       change((value) =>
         value.online === next ? value : { ...value, online: next },
@@ -225,8 +264,8 @@ export function createState(
     badge: (scope: Scope) => derived(drawn, (value) => badge(value, scope)),
     threadRows: (scope: Scope) =>
       derived(drawn, (value) => threadRows(value, scope)),
-    roomRows: (scope: Scope) =>
-      derived(drawn, (value) => roomRows(value, scope)),
+    roomRows: (scope: Scope, open: string | null = null) =>
+      derived(drawn, (value) => roomRows(value, scope, open)),
     readPoint: (room: string, thread: string) =>
       derived(drawn, (value) => readPoint(value, room, thread)),
     online: (email: string) => derived(server, (value) => online(value, email)),

@@ -1,13 +1,13 @@
 // The state module's facts (shared/state/): one fixture of /api/me, the Inbox's threads and an open room. Every red
-// number on screen is `badge` (no helper outside shared/state/ counts any more); the orders are still pinned against
-// today's helpers until the lists read the module (divergences 1, 2 and 9 of the one-state-module design, #1505, are
-// the module's numbers below).
+// number on screen is `badge`, every room's and DM's row is `roomRows` (no helper outside shared/state/ counts or
+// orders them any more; divergences 1, 2, 8 and 9 of the one-state-module design, #1505, are the module's below).
 import { describe, expect, test } from "bun:test";
 import { facts } from "../shared/state/facts";
 import {
   badge,
   conversationOrder,
   readPoint,
+  roomRow,
   roomRows,
   roomUnread,
   threadRows,
@@ -16,8 +16,12 @@ import type { MeBook, MeWait, Server } from "../shared/state/types";
 import type { Room } from "../shared/room";
 import type { InboxThread, MeResult } from "../shared/schemas";
 import { threadInboxRows } from "../web/features/application/threadInbox";
-import { chatListOf } from "../web/features/home/model";
-import { changes, createState, draw } from "../web/features/state";
+import { changes, createState, draw, withRooms } from "../web/features/state";
+import {
+  conversationEntries,
+  roomsOnly,
+  rowTitle,
+} from "../web/features/home/model";
 import { createPersonalSession } from "../web/features/state/account";
 import { createOptimisticWaits } from "../web/features/waits/optimistic";
 import type { HomeApi } from "../web/features/home/api";
@@ -257,21 +261,6 @@ describe("the one order", () => {
       threadRows(facts(server()), "threads").map((row) => row.key),
     ).toEqual(today);
   });
-  test("roomRows has the order of today's chat lists", () => {
-    const drawn = facts(server());
-    for (const kind of ["all", "rooms", "dms"] as const)
-      expect(roomRows(drawn, kind).map((row) => row.room.id)).toEqual(
-        chatListOf(fixture, {}, kind).map((row) => row.room.id),
-      );
-    expect(roomRows(drawn, "all").map((row) => row.room.id)).toEqual([
-      DM,
-      C,
-      A,
-      SI,
-      B,
-      G,
-    ]);
-  });
   test("a room's row is unread for its red number or a bold main", () => {
     const rows = new Map(
       roomRows(facts(server()), "all").map((row) => [row.room.id, row]),
@@ -279,6 +268,155 @@ describe("the one order", () => {
     expect(rows.get(A)).toMatchObject({ red: 2, unread: true });
     expect(rows.get(C)).toMatchObject({ red: 1, unread: true });
     expect(rows.get(G)).toMatchObject({ red: 0, unread: false });
+  });
+});
+
+describe("roomRows: one row list for rooms and DMs", () => {
+  const ids = (rows: { room: { id: string } }[]) =>
+    rows.map((row) => row.room.id);
+  test("one order (unread first, then the newest), one set per list; the smart Inbox is in none", () => {
+    const drawn = facts(server());
+    expect(ids(roomRows(drawn, "all"))).toEqual([DM, C, A, B, G]);
+    expect(ids(roomRows(drawn, "rooms"))).toEqual([C, A, B]);
+    expect(ids(roomRows(drawn, "dms"))).toEqual([DM, G]);
+    expect(ids(roomRows(drawn, { rooms: [SI, A] }))).toEqual([A, SI]);
+    expect(ids(roomRows(drawn, { folder: "f1" }))).toEqual([C, B]);
+    // The rail and the room grid (roomsOnly) are the rooms of Salas, in your order.
+    expect(roomsOnly(fixture.books).map((room) => room.id)).toEqual([A, B, C]);
+  });
+  test("each row: its red number, bold, who wrote since you read and about how many", () => {
+    const rows = new Map(
+      roomRows(facts(server()), "all").map((row) => [row.room.id, row]),
+    );
+    expect(rows.get(A)).toMatchObject({
+      kind: "rooms",
+      red: 2,
+      unread: true,
+      news: "human",
+      newCount: 2,
+      at: 1000,
+    });
+    expect(rows.get(C)).toMatchObject({
+      red: 1,
+      unread: true,
+      news: "agent",
+      newCount: "dot",
+    });
+    expect(rows.get(DM)).toMatchObject({
+      kind: "dms",
+      self: false,
+      red: 1,
+      unread: true,
+      news: "human",
+    });
+    expect(rows.get(G)).toMatchObject({
+      kind: "dms",
+      red: 0,
+      unread: false,
+      news: null,
+      newCount: null,
+    });
+    // roomRow is the same row; roomUnread ("Marcar como lido") is its bold.
+    for (const [id, row] of rows) {
+      expect(roomRow(facts(server()), id)).toEqual(row);
+      expect(roomUnread(facts(server()), id)).toBe(row.unread);
+    }
+  });
+  test("the room on screen: its news are read, its red number stays", () => {
+    const quiet = { ...fixture, counts: {}, waits: [] };
+    const drawn = facts(server({ me: quiet }));
+    expect(roomRow(drawn, A)).toMatchObject({ unread: true, news: "human" });
+    expect(roomRow(drawn, A, A)).toMatchObject({
+      unread: false,
+      news: null,
+      newCount: null,
+    });
+    expect(roomRow(facts(server()), DM, DM)).toMatchObject({
+      red: 1,
+      unread: true,
+      news: null,
+    });
+  });
+  test("divergence 8: your own DM is a DM row once written, new only for your agents' news", () => {
+    const own = (fields: Partial<MeBook>) =>
+      facts(
+        server({
+          me: {
+            ...fixture,
+            books: [
+              ...fixture.books,
+              book(OWN, {
+                dm: 1,
+                updated_at: 4000,
+                read_id: 2,
+                last_agent_id: 9,
+                last_text: "pronto",
+                ...fields,
+              }),
+            ],
+          },
+        }),
+      );
+    // Routine lines of your agents: not new, so it is not first.
+    expect(ids(roomRows(own({}), "dms"))).toEqual([DM, OWN, G]);
+    expect(roomRow(own({}), OWN)).toMatchObject({
+      self: true,
+      unread: false,
+      news: null,
+    });
+    expect(roomUnread(own({}), OWN)).toBe(false);
+    // A done post or a reply to you (last_news_id): new, the rail shows it, first in the list.
+    expect(roomRow(own({ last_news_id: 5 }), OWN)).toMatchObject({
+      self: true,
+      unread: true,
+      news: "agent",
+    });
+    expect(ids(roomRows(own({ last_news_id: 5 }), "dms"))).toEqual([
+      OWN,
+      DM,
+      G,
+    ]);
+  });
+  test("the rooms as the personal session draws them: an alert's activity moves the row up, a rename shows", () => {
+    const drawn = facts(server());
+    const bumped = fixture.books.map((room) =>
+      room.id === G ? { ...room, updated_at: 9000, title: "Novo nome" } : room,
+    );
+    const rows = roomRows(withRooms(drawn, bumped), "dms");
+    expect(ids(rows)).toEqual([DM, G]);
+    expect(rows[1]).toMatchObject({ at: 9000, unread: false });
+    expect(rows[1]!.room.title).toBe("Novo nome");
+    expect(ids(roomRows(withRooms(drawn, bumped), "all"))).toEqual([
+      DM,
+      C,
+      A,
+      G,
+      B,
+    ]);
+    expect(withRooms(drawn, fixture.books)).toBe(drawn);
+    expect(withRooms(drawn, null)).toBe(drawn);
+  });
+  test("one name in every list: a group without a title is named after its people", () => {
+    const named = {
+      ...fixture,
+      books: fixture.books.map((room) =>
+        room.id === G
+          ? { ...room, title: "", members: `${me},bia@example.test` }
+          : room,
+      ),
+    };
+    const entries = conversationEntries(named);
+    expect(rowTitle({ title: "" }, entries.get(G), "pt")).toBe(
+      "bia@example.test",
+    );
+    expect(rowTitle({ title: "Sala" }, null, "pt")).toBe("Sala");
+    expect(rowTitle({ title: null }, null, "pt")).toBe("deco.chat");
+    expect(
+      rowTitle({ title: null }, conversationEntries(fixture).get(OWN), "pt"),
+    ).toBe("Você");
+    expect(conversationEntries(fixture).get(DM)).toMatchObject({
+      dm: { email: "bia@example.test", self: false },
+    });
   });
 });
 
@@ -542,7 +680,7 @@ describe("one read rule", () => {
     child.settle("refused");
     expect(last(state.badge({ room: A }))).toBe(2);
   });
-  test("the personal session's me and seen draw the reads", async () => {
+  test("the personal session's me draws the reads, the rows read the module", async () => {
     const { clock } = fakeClock();
     const state = createState({ clock });
     const personal = createPersonalSession(
@@ -562,12 +700,21 @@ describe("one read rule", () => {
     expect(drawn.me?.waits.some((value) => value.ref === "utA1")).toBe(false);
     // The thread's mention is read with it (msg 4051).
     expect(drawn.me?.waits.some((value) => value.ref === "m7")).toBe(false);
-    expect(drawn.seen).toEqual({ [A]: 12 });
+    // A's main: read up to 12, its last message: no news on its row (the rail's mark), its red number stays.
+    expect(roomRow(last(state.drawn), A)).toMatchObject({
+      news: null,
+      red: 1,
+      unread: true,
+    });
     // The server's copy is never drawn over: the module confirms with it.
     expect(last(personal.server)?.counts?.[A]?.tA1).toBe(1);
     state.hold(intents.readRoom(A)).settle("ok");
     expect(last(personal.state).me?.counts?.[A]).toBeUndefined();
-    expect(last(personal.state).seen).toEqual({ [A]: 12 });
+    expect(roomRow(last(state.drawn), A)).toMatchObject({
+      news: null,
+      red: 0,
+      unread: false,
+    });
     stop();
     personal.dispose();
   });

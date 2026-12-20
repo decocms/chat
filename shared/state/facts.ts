@@ -10,7 +10,7 @@
 import { epicStatus } from "../epicStatus";
 import type { MeResult } from "../schemas";
 import { isUnreadWait } from "../threadForYou";
-import type { Conversation, Facts, Server } from "./types";
+import type { Conversation, Facts, MeBook, Server } from "./types";
 
 export type NeedsYouWait = {
   book_id: string;
@@ -83,6 +83,11 @@ export function withoutHidden(
   return out;
 }
 
+/** Your own DM ("Você"): a DM with you alone in it. */
+export const ownDm = (book: Pick<MeBook, "dm" | "members">) =>
+  !!book.dm &&
+  new Set((book.members ?? "").split(",").filter(Boolean)).size <= 1;
+
 export const conversationKey = (room: string, thread: string) =>
   `${room}/${thread}`;
 
@@ -124,7 +129,11 @@ export function facts(server: Server): Facts {
     const main = at(book.id, "main");
     main.readId = book.read_id;
     main.lastId = Math.max(book.last_human_id, book.last_agent_id);
-    main.bold = main.lastId > book.read_id;
+    // Your own DM ("Você"): only your agents write there, so only their news (a done post, a reply to your message:
+    // books.last_news_id) is new for you, not every routine line of theirs.
+    main.bold = ownDm(book)
+      ? (book.last_news_id ?? 0) > book.read_id
+      : main.lastId > book.read_id;
     main.at = book.updated_at ?? 0;
     main.listed = true;
   }

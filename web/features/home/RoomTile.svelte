@@ -8,11 +8,11 @@
     roomIcon,
     roomStatus,
     targetHref,
-    unread,
     type RoomSummary,
     type RoomTarget,
   } from "./model";
   import type { HomeLanguage } from "./copy";
+  import type { RoomRow } from "../../../shared/state/select";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -22,7 +22,7 @@
     room,
     lang,
     now,
-    seen = 0,
+    news = null,
     waiting = 0,
     size = "md",
     onnavigate,
@@ -31,7 +31,8 @@
     room: RoomSummary;
     lang: HomeLanguage;
     now: number;
-    seen?: number;
+    /** Who wrote since you read it (the state module's `roomRow`). */
+    news?: RoomRow["news"];
     /** The red number here (the state module's `badge`, shared/state/select.ts). */
     waiting?: number;
     size?: AvatarSize;
@@ -39,12 +40,11 @@
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
-  const news = $derived(unread(room, seen));
   const title = $derived(room.title ?? "deco.chat");
   const busy = $derived((room.busy_until ?? 0) > now);
   // The same words, in the same order, as the rail's tooltip.
   const description = $derived(
-    [title, ...roomStatus(room, seen, waiting, now, lang)].join(" · "),
+    [title, ...roomStatus(room, news, waiting, now, lang)].join(" · "),
   );
 </script>
 

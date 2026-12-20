@@ -10,13 +10,13 @@
     roomIcon,
     roomStatus,
     targetHref,
-    unread,
     type DmEntry,
     type GroupEntry,
     type RoomSummary,
     type RoomTarget,
   } from "../home/model";
   import RoomRow from "./RoomRow.svelte";
+  import type { RoomRow as Row } from "../../../shared/state/select";
   /**
    * A room as a row: its avatar with the rail's badges (unread, ✻, waits),
    * its name and, with `status`, its most pressing state as a line under it.
@@ -28,7 +28,7 @@
     dm,
     group,
     selfLabel = "",
-    seen,
+    news,
     waiting,
     now,
     lang,
@@ -48,7 +48,8 @@
     /** A group conversation (MeBook.group): two of its people's faces stand for it (a group's Avatar). */
     group?: GroupEntry;
     selfLabel?: string;
-    seen: number;
+    /** Who wrote since you read it (the state module's `roomRow`). */
+    news: Row["news"];
     /** The red number here (the state module's `badge`, shared/state/select.ts). */
     waiting: number;
     now: number;
@@ -90,7 +91,7 @@
   const meta = $derived(
     line ??
       (status
-        ? (roomStatus(room, seen, waiting, now, lang)[0] ?? note)
+        ? (roomStatus(room, news, waiting, now, lang)[0] ?? note)
         : // A DM shows the other person's email: names and photos can be anyone's (Gui #7256).
           dm && !dm.self && dm.name !== dm.email
           ? dm.email
@@ -128,9 +129,7 @@
         {presence}
         {lang}
         surface={variant === "sidebar" ? "sidebar" : "background"}
-        unread={selected || dm || variant === "chats"
-          ? null
-          : unread(room, seen)}
+        unread={selected || dm || variant === "chats" ? null : news}
         busy={(room.busy_until ?? 0) > now}
         waiting={variant === "chats" ? undefined : waiting}
         call={callText(room, lang) || null}
