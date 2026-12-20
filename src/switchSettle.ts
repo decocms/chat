@@ -153,3 +153,37 @@ export async function settleSwitches(
   );
   return n;
 }
+
+/** The reasons the server gives a runner's switch while its machine is away (asleep): the machine is offline, or its
+ *  stages ran past their limits because nothing on it answered. Not `cli` (an old runner) and not `session` (by hand). */
+const AWAY_REASONS = ["offline", "runner", "bind", "listen", "ended"] as const satisfies readonly AgentStageReason[];
+
+/** A machine's runner or hub is here again (its check-in, or its hub socket that asks for the desired list). When it was
+ *  last seen more than MACHINE_FRESH ago (a laptop that slept), it is seen now, and its switches come back: the switch is
+ *  the person's intent and "away" is only presence (Gui, thread 69562be2). Each switch of its runner's agents that the
+ *  server turned off while it was away is on again, and each one still on starts its stages again, so the settle that
+ *  follows does not fail them on timers from before the sleep. A switch its person turned off (off_reason NULL) stays
+ *  off. The launch (token, epoch) stays: a Claude that slept in its terminal listens again as the same session, and the
+ *  runner reopens only a terminal that is gone (no duplicate). Call it before settleSwitches. Returns how many switches
+ *  it touched. */
+export async function machineBack(db: SettleDb, email: string, machine: string, now = Date.now()): Promise<number> {
+  const [m] = (await db.prepare(`SELECT seen_at FROM machines WHERE id = ?1 AND email = ?2`).bind(machine, email).all<{ seen_at: number | null }>()).results;
+  const since = m?.seen_at;
+  if (!since || now - since <= MACHINE_FRESH) return 0;
+  // Only one caller rearms for one return (the check-in and the hub socket can come at the same time).
+  const won = await db.prepare(`UPDATE machines SET seen_at = ?1 WHERE id = ?2 AND email = ?3 AND seen_at = ?4`).bind(now, machine, email, since).run();
+  if (!won.meta.changes) return 0;
+  const r = await db
+    .prepare(
+      `UPDATE room_agents SET on_ = 1, switched_at = ?3, runner_at = NULL, started_at = NULL, off_reason = NULL, off_at = NULL
+       WHERE email = ?1 AND ${LIVE_SEAT()} AND coalesce(kind, '') != 'sandbox'
+         AND (on_ = 1 OR (off_reason IN (${AWAY_REASONS.map((x) => `'${x}'`).join(",")}) AND off_at >= ?4))
+         AND agent_id IN (SELECT e.id FROM agents e WHERE e.email = ?1 AND e.managed = 1 AND coalesce(e.state, '') != 'removed'
+           AND coalesce(e.machine_id, room_agents.machine_id) = ?2)`,
+    )
+    .bind(email, machine, now, since)
+    .run();
+  const n = r.meta.changes;
+  if (n) await track({ DB: db }, "agent_rearm", { user: email, dims: { machine, n, away_s: ageS(now, since) } });
+  return n;
+}
