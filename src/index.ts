@@ -104,6 +104,7 @@ import {
   ROOM_AGENTS_ALTERS,
   ROOM_AGENTS_NAME_INDEX,
   ROOM_AGENTS_SCHEMA,
+  ROOM_SESSIONS_INDEXES,
   AGENT_NAMES_INDEX,
   AGENT_NAMES_SCHEMA,
 } from "./roomAgents";
@@ -470,6 +471,8 @@ const POST_ALTERS = [
   AGENTS_CONN_INDEX,
   // The @name is unique among live seats only (soft delete, refs plan PR 4a).
   ROOM_AGENTS_NAME_INDEX,
+  // GET /api/books/:id/agents reads its candidate sessions by these (src/roomAgents.ts ROOM_SESSIONS_SQL).
+  ...ROOM_SESSIONS_INDEXES,
   HANDLES_OWNER_INDEX,
   // TEMPORARY (unique handles PR; a follow-up PR removes it once it has run in production): fills `handles` from
   // users.handle and the channel bots' seats. Idempotent, so it may run again with a later schema change.

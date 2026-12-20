@@ -8623,3 +8623,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. No schema change.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · perf/room-sessions · Room agents list reads its candidates by index
+
+- Agent: Claude Opus 5.5
+- Context: `GET /api/books/:id/agents` lists the room's sessions (now `ROOM_SESSIONS_SQL`, `src/roomAgents.ts`). SQLite read every session of every member (`members` → `agents_email`) and only then applied the WHERE: 16k rows for one call in the largest room in production (37 members, ~11k sessions), for 6 rows. The suggested fix was `ag.seen_at > now - 14 days` with an index `agents (email, seen_at)`.
+- Decision: The WHERE stays the same, and an `ag.id IN (…)` list of the only sessions that can pass it comes first. These are a fresh listener of the room (`agent_listeners` by `(book_id, listening_at)`), a fresh legacy listener (`agents (listening_at)`), and a reader here in the last 14 days (`agent_reads (book_id, seen_at)`). These are three new indexes in POST_ALTERS. The rows are the same by construction. Production with EXCEPT both ways gave 0 rows, and `scripts/room-sessions.test.ts` checks the same. The estimate is ~500 rows per call.
+- Other options: The 14-day `seen_at` filter. `agents.seen_at` is written on each MCP call (at most once a minute per isolate) and by the hub's room heartbeat, so a live session is not hidden. But the filter still reads ~2.9k sessions per call in the largest rooms, and its correctness depends on that write. The other option was a covering index on `agents (email, …)`, which keeps the per-member read.
+- Risk: low. There are three more indexes to write: `agents.listening_at` changes on each listen call, and `agent_reads.seen_at` at most once a minute per session and room.
+- Undo: Revert the pull request. The indexes stay until a human drops them.
+- Status: open

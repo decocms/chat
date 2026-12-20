@@ -9,10 +9,9 @@ import {
   APP_SQL,
   MACHINE_FRESH,
   sandboxMachine,
-  seatJoin,
-  seatOn,
 } from "./delivery";
-import { agentListens, agentWorking, roomListenAt } from "./agentEntity";
+import { agentListens, agentWorking } from "./agentEntity";
+import { ROOM_SESSIONS_SQL } from "./roomAgents";
 import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
 import { machineUsage } from "../shared/subscriptionUsage";
@@ -2564,26 +2563,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   await svc.seats
     ?.settle?.(id, (m) => machineDownSince(hubs, m, now))
     .catch((e) => console.error("settle", String(e)));
-  // listen_room = NULL is global only while the legacy global heartbeat is fresh. The hub clears both legacy fields
-  // when one room stops; another room can still have a fresh agent_listeners row, which must keep its own room label.
-  const listenRoom = `CASE WHEN ag.listen_room IS NULL AND coalesce(ag.listening_at, 0) > ?2 THEN NULL
-    WHEN ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END`;
   const [rows, machines, mine, sbx, own, removing, roster, gone] =
     await Promise.all([
-      // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
-      // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
-      // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
-      // anywhere: with herdr that's one per room, and every room listed all of them (Gui #3100, 17 rows).
+      // The sessions connected to this room (src/roomAgents.ts ROOM_SESSIONS_SQL).
       svc.sqlAll(
-        `SELECT ag.id, ag.client, ag.machine_id, ra_d.agent_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ${roomListenAt("ag", "?1")} AS listening_at,
-         ${listenRoom} AS listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
-       FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
-       LEFT JOIN agent_reads r ON r.agent = ag.id AND r.book_id = ?1
-       LEFT JOIN books lb ON lb.id = ${listenRoom}
-       ${seatJoin("?1")}
-       WHERE substr(ag.id, 1, 2) != 'n_' AND ((${roomListenAt("ag", "?1")} > ?2) OR r.seen_at > ?3
-         OR (ag.email = ?4 AND r.seen_at > ?5))
-       ORDER BY ag.seen_at DESC LIMIT 40`,
+        ROOM_SESSIONS_SQL,
         id,
         now - svc.listenFresh,
         now - 3600_000,
