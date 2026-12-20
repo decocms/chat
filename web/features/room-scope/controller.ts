@@ -1639,8 +1639,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             owner: mutations,
             vb: sidebarBridge,
             roomIcon: icon,
-            onopenside: () => {
-              if (current()) layout.openSheet("side");
+            // In the main chat the threads list is a page of the room (`?threads=1`), so Back from a thread comes back
+            // to it; the phone's Threads and Chat swap it in place (Gui #1512). In a thread it opens over the thread,
+            // as before, with the thread marked.
+            onopenside: (open = true) => {
+              if (!current()) return;
+              if (selected() !== "main") layout.openSheet("side");
+              else
+                services.actions.navigate(
+                  open
+                    ? { roomId: scope.roomId, threads: true }
+                    : { roomId: scope.roomId, thread: "main" },
+                  true,
+                );
             },
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
@@ -1899,6 +1910,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     else if (intent.target.fileId) openFile(intent.target.fileId);
     else if (intent.target.document) openLinkedDoc();
     else if (intent.target.app) openAppRoute(intent.target.app);
+    // The room's threads list (Gimenes, msg 4096): one rule for every screen. A phone draws it as its threads panel; a
+    // computer's threads are always in the room's sidebar, so it draws nothing more.
+    else if (intent.target.threads) layout.showThreads();
     project("stay");
   }
   // A private activity notice can reach the dataflow before its message batch.

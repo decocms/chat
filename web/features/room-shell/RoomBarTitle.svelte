@@ -122,10 +122,9 @@
   data-room-bar-title
   class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
-  {#if crumb}<!-- The room's icon and name link to the room itself, its main view without the list (Gimenes). The
-       phone's top bar uses the same link on the room's icon (RoomCrumbLink). --><RoomCrumbLink
+  {#if crumb}<!-- The room's icon and name open the room, on its threads list, as a tap on a room does (Gimenes, msg
+       4096). The phone's top bar uses the same link on the room's icon (RoomCrumbLink). --><RoomCrumbLink
       roomId={room.id}
-      list={!!list}
       data-room-home
       data-inbox-crumb-link={list ? "" : undefined}
       title={room.book.title}

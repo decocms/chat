@@ -102,8 +102,8 @@ export function recordRecent(recent: readonly string[], thread: string) {
 
 /**
  * Where you were in each room on this device, for the search's recent places.
- * A room that you open by itself opens on its main thread, not on the thread
- * you left (Gimenes, deco.chat msg 4047). Device storage only: it is a
+ * A room that you open by itself opens on its threads list, not on the thread
+ * you left (Gimenes, deco.chat msgs 4047, 4096). Device storage only: it is a
  * convenience, and it reads empty when storage is off.
  */
 export function createRoomVisits(
