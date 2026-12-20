@@ -137,6 +137,14 @@
     inboxDismissals = untrack(() => inbox?.dismissals),
     inboxDone = untrack(() => inbox?.done);
   const listShown = $derived(smartTab === "threads" ? "foryou" : "all");
+  // Threads waits for its first page (inbox.ts `loaded`) under the home's skeleton, so a load shows one skeleton and
+  // the list draws in its final order (Gimenes, df22340d msgs 4040, 4121).
+  const threadsLoading = $derived(
+    listShown === "foryou" &&
+      !!$inboxView &&
+      !$inboxView.loaded &&
+      !$inboxView.error,
+  );
   const threadRows = $derived(
     $inboxView && $account.me
       ? followedThreadRows(
@@ -379,8 +387,9 @@
 <svelte:head
   ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
 >
-{#if mobile.current && !$account.me && !$account.error}
-  <!-- A phone while your account loads: the search, rows and + where the home draws them (Gimenes msg 3437). -->
+{#if mobile.current && ((!$account.me && !$account.error) || threadsLoading)}
+  <!-- A phone while your account loads, and on Threads until the list's first page too: the search, rows and + where
+       the home draws them (Gimenes msg 3437). The one skeleton of a load: the list draws no second one (msg 4121). -->
   <HomeSkeleton label={text("loading")} {lang} chats />
 {:else if mobile.current && $account.me && roomRows($facts, "all").length}
   <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).

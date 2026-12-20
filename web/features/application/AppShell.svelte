@@ -92,6 +92,7 @@
   import { createDeferredModule } from "../deferred-view/module";
   import DeferredRouteStatus from "../deferred-view/DeferredRouteStatus.svelte";
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
+  import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import type { HomeBridge } from "../home/types";
   import { MediaQuery } from "svelte/reactivity";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
@@ -320,6 +321,15 @@
         isSmartInboxId($application.route.target.roomId)),
   );
   const framed = $derived(paged || dmRoute);
+  // A computer's Inbox before your account answers: the list's skeleton is the only loading state (ThreadInboxSkeleton,
+  // msg 4121), no spinner in the page.
+  const deskListLoading = $derived(
+    homeInbox &&
+      !phone.current &&
+      !$personal.me &&
+      !$personal.error &&
+      !$application.sessionDenied,
+  );
   // The smart Inbox's sidebar: Todas, DMs or Não lidas (Gimenes #12814), the last one you picked (this browser). A thread
   // that a list opened (`?inbox=1`) and `/?inbox` keep that list (Todas when DMs was picked).
   const SMART_SIDEBAR_KEY = "vb:smart-sidebar";
@@ -1087,6 +1097,19 @@
           /></UserCenter
         >
       </aside>{/if}
+    {#if deskListLoading}<!-- A computer before your account answers: the list's skeleton where the list will be, the one
+      loading state of the load (Gimenes, df22340d msg 4121). The rail and the page stay empty until then. -->
+      <aside
+        data-home-dms-loading
+        class="hidden md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
+      >
+        <!-- pt-29: where InboxNav's list starts, under SmartSidebar's pills and the pinned "chat" (116 px). -->
+        <div class="-mx-2 pt-29">
+          <ThreadInboxSkeleton
+            label={services.language === "en" ? "Loading…" : "Carregando…"}
+          />
+        </div>
+      </aside>{/if}
     <div
       data-application-route
       class={roomPage
@@ -1134,7 +1157,7 @@
             {services}
             room={listRoomView}
             idle={smartLandingView}
-          />{:else}<DeferredRouteStatus
+          />{:else if !deskListLoading || $homeInboxModuleView.phase === "error"}<DeferredRouteStatus
             phase={$homeInboxModuleView.phase}
             lang={services.language}
             label={services.language === "en" ? "Inbox" : "Caixa de entrada"}

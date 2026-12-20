@@ -19025,11 +19025,11 @@ async function threadsBackOrderScreens(
 ) {
   // Back to the phone's Threads tab from a thread you just read (Gimenes, df22340d msg 3922): the list draws in its
   // final order on its first frame. A room "Produto · Ordem" with five threads of Ana's: Bruno wrote in the third and
-  // the fourth (unread for Ana, at the level "activity"), then Ana in the first, so the list is 3, 4 (unread), then 1,
-  // 2, 5. Ana opens the fourth and goes back at once, while /api/me answers 2.5 s late (a phone's network): the app
+  // the fourth (unread for Ana, at the level "activity"), then Ana in the first, so the list, newest first (#1523), is
+  // 1, 3, 4, 2, 5. Ana opens the fourth and goes back at once, while /api/me answers 2.5 s late (a phone's network): the app
   // knows on its own that she read it. At 390 px, light and dark, it records the list's order on every frame for 7 s
   // after Back and saves the list 300 ms after Back and after the 7 s. The run fails if a frame's order is not
-  // 3, 1, 4, 2, 5 (the read thread is under the newer read one), that is, if the list sorts itself after it draws.
+  // 1, 3, 4, 2, 5 (a read moves no row), that is, if the list sorts itself after it draws.
   // A third run is a phone whose page never has focus (msg 3992): WebKit on iOS says document.hasFocus() only while its
   // web view is the first responder, and an installed app can start without it. The page shows, so it reads.
   const bruno = "bruno@example.test";
@@ -19167,8 +19167,8 @@ async function threadsBackOrderScreens(
         );
     assert.equal(
       numbers(await order()),
-      "3,4,1,2,5",
-      `threads-back-order (${tag}): the unread threads are not first`,
+      "1,3,4,2,5",
+      `threads-back-order (${tag}): the newest thread is not first`,
     );
     slow = true;
     await list.locator(`[data-thread-inbox-row="${key(3)}"]`).click();
@@ -19206,8 +19206,8 @@ async function threadsBackOrderScreens(
     console.log(`threads-back-order (${tag}): ${changes.join(" → ")}`);
     assert.deepEqual(
       seen,
-      ["3,1,4,2,5"],
-      `threads-back-order (${tag}): after Back the list drew ${seen.join(" → ")}, not 3,1,4,2,5 alone`,
+      ["1,3,4,2,5"],
+      `threads-back-order (${tag}): after Back the list drew ${seen.join(" → ")}, not 1,3,4,2,5 alone`,
     );
     await context.close();
   }
@@ -19515,6 +19515,8 @@ async function listSettleScreens(
   //   order only.
   // - visible: the phone's app sleeps (hidden, its socket gets nothing) while Bruno writes in the second thread, and
   //   it shows again. The list moves at most once, straight to its final order, and no step between.
+  // Each step shows one skeleton at most (msg 4121): the home's or the list's, never both, never one after the other,
+  // and none after the rows drew.
   const bruno = "bruno@example.test";
   const post = async (path: string, body: unknown, email?: string) => {
     const response = await fetch(`${base}${path}`, {
@@ -19606,9 +19608,10 @@ async function listSettleScreens(
       colorScheme: scheme,
     });
     await context.addCookies(as);
-    // The list's order on every frame, from the page's start (a reload) or from `__record()` (Back, visible).
+    // The list's order and its loading skeletons on every frame, from the page's start (a reload) or from `__record()`
+    // (Back, visible). A skeleton is the home's (`data-home-skeleton`, a phone) or the list's (`data-thread-inbox-loading`).
     await context.addInitScript(() => {
-      const frames: { at: number; order: string[] }[] = [];
+      const frames: { at: number; order: string[]; skeleton: string[] }[] = [];
       let run = 0;
       const record = () => {
         const mine = ++run;
@@ -19621,10 +19624,39 @@ async function listSettleScreens(
               "[data-home-inbox-list] [data-thread-inbox-wrap], [data-inbox-nav] [data-thread-inbox-wrap]",
             ),
           ];
-          if (rows.length)
+          const skeleton = [
+            "data-home-skeleton",
+            "data-thread-inbox-loading",
+          ].filter((name) =>
+            [...document.querySelectorAll(`[${name}]`)].some(
+              (node) => node.getClientRects().length > 0,
+            ),
+          );
+          // A spinner is a loading state too (msg 4121: a spinner, then a skeleton, reads as two).
+          // Before the shell draws (no rail yet) a spinner is the whole page's loading state. After it, a spinner in the
+          // page beside the list (the smart Inbox, a room or one of its messages opening) is that page's, not the list's.
+          const shell = !!document.querySelector("[data-app-navigation]");
+          for (const node of document.querySelectorAll(".animate-spin")) {
+            if (
+              !node.getClientRects().length ||
+              (shell && node.closest("[data-application-route]"))
+            )
+              continue;
+            const owner = node.closest(
+              "[data-deferred-view], [data-smart-landing], [data-home-inbox], [data-app-shell]",
+            );
+            const where = owner
+              ? (owner.getAttributeNames().find((n) => n.startsWith("data-")) ??
+                "")
+              : "";
+            const name = `spinner(${where.replace(/^data-/, "")}${owner?.getAttribute("aria-label") ? ` ${owner.getAttribute("aria-label")}` : ""})`;
+            if (!skeleton.includes(name)) skeleton.push(name);
+          }
+          if (rows.length || skeleton.length)
             frames.push({
               at: Math.round(performance.now() - start),
               order: rows.map((row) => row.dataset.threadInboxWrap!),
+              skeleton,
             });
           if (performance.now() - start < 8000) requestAnimationFrame(step);
         };
@@ -19640,6 +19672,7 @@ async function listSettleScreens(
     };
     await context.route(/\/api\/me(\?|$)/, late(300));
     await context.route(/\/api\/inbox\/threads(\?|$)/, late(1500));
+    await context.route(/\/assets\//, late(150));
     // A phone's app that sleeps: its socket gets nothing while `asleep`.
     let asleep = false;
     await context.routeWebSocket(/\/(ws-me|realtime)/, (socket) => {
@@ -19655,27 +19688,59 @@ async function listSettleScreens(
         () =>
           (
             window as unknown as {
-              __frames: { at: number; order: string[] }[];
+              __frames: { at: number; order: string[]; skeleton: string[] }[];
             }
           ).__frames,
       );
-    const changes = (list: { at: number; order: string[] }[]) =>
-      list
+    type Frame = { at: number; order: string[]; skeleton: string[] };
+    const changes = (all: Frame[]) => {
+      const list = all.filter((frame) => frame.order.length);
+      return list
         .filter(
           (frame, i) =>
             i === 0 || numbers(frame.order) !== numbers(list[i - 1]!.order),
         )
         .map((frame) => `${frame.at}ms ${numbers(frame.order)}`);
+    };
+    // The loading phases: each run of frames with the same skeletons and with or without rows.
+    const phases = (list: Frame[]) =>
+      list
+        .map((frame) => ({
+          at: frame.at,
+          what: [
+            ...frame.skeleton.map((name) => name.replace(/^data-/, "")),
+            ...(frame.order.length ? ["rows"] : []),
+          ].join("+"),
+        }))
+        .filter((phase, i, all) => i === 0 || phase.what !== all[i - 1]!.what)
+        .map((phase) => `${phase.at}ms ${phase.what}`);
     const settled = async (step: string, moves: 0 | 1) => {
       await page.waitForTimeout(8000);
       const list = await frames();
       const seen = changes(list);
       console.log(`list-settle (${tag}, ${step}): ${seen.join(" → ")}`);
+      const loading = phases(list);
+      console.log(
+        `list-settle (${tag}, ${step}) skeletons: ${loading.join(" → ")}`,
+      );
+      // One skeleton for the whole load (Gimenes, df22340d msg 4121): never two at once, never one then another, and
+      // none after the rows drew.
+      const kinds = new Set(list.flatMap((frame) => frame.skeleton));
+      const firstRows = list.findIndex((frame) => frame.order.length);
+      if (
+        kinds.size > 1 ||
+        list.some((frame) => frame.skeleton.length > 1) ||
+        (firstRows >= 0 &&
+          list.slice(firstRows).some((frame) => frame.skeleton.length))
+      )
+        failures.push(
+          `${tag} ${step}: more than one skeleton: ${loading.join(" → ")}`,
+        );
       await page.screenshot({
         path: join(out, `list-settle-${step}-${tag}.png`),
       });
       shots.push(`list-settle-${step}-${tag}.png`);
-      if (!list.length) failures.push(`${tag} ${step}: no frame`);
+      if (firstRows < 0) failures.push(`${tag} ${step}: no frame`);
       else if (seen.length > 1 + moves)
         failures.push(
           `${tag} ${step}: the list drew ${seen.join(" → ")} (${moves ? "more than one move" : "it moved after its first frame"})`,
