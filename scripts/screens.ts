@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--for-you-heads] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3692,6 +3692,7 @@ try {
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("unread-only")) await unreadOnlyScreens(browser, shots);
+  if (flag("stays")) await staysScreens(browser, shots);
   if (flag("sidebar-bar")) await sidebarBarScreens(browser, shots);
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
@@ -11033,7 +11034,8 @@ async function unreadOnlyScreens(
     };
     assert.equal(await toggle.getAttribute("aria-pressed"), "false");
     const off = await order(desk);
-    assert.deepEqual(off.slice(0, 4), [tid(1), tid(0), tid(3), tid(2)]);
+    // By time alone, unread or not (thread 000df478).
+    assert.deepEqual(off.slice(0, 4), [tid(3), tid(2), tid(1), tid(0)]);
     await shot(`unread-only-off-${tag}.png`);
     await toggle.click();
     await desk.waitForTimeout(400);
@@ -11052,6 +11054,131 @@ async function unreadOnlyScreens(
     await toggle.click();
     await desk.waitForTimeout(400);
     assert.deepEqual((await order(desk)).slice(0, 4), off.slice(0, 4));
+    await context.close();
+  }
+}
+/**
+ * A clicked thread stays in the room's list (--stays, Gui and Gimenes, thread 000df478): at 1440 px, light and dark,
+ * a new room each (reading is not undone). Todas is by time alone; with "Não lidas" on, a click reads the thread and it
+ * stays at its place, selected and not bold, until another thread opens; then ⌘⇧E marks the open one done.
+ */
+async function staysScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const titles = [
+    "Revisar o fluxo de cadastro",
+    "Atualizar a página de preços",
+    "Preparar a demo de sexta",
+    "Escrever o guia de onboarding",
+  ];
+  const tid = (index: number) => `e000000${index + 1}`;
+  const order = (p: Page) =>
+    p
+      .locator("[data-inbox-wrap]:visible")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("data-inbox-wrap")),
+      );
+  for (const scheme of ["light", "dark"] as const) {
+    const setup = await browser.newContext({ locale: "pt-BR" });
+    const page = await setup.newPage();
+    const id = await threadRoom(
+      `Sala que não some (${scheme})`,
+      titles.map((title, index) => ({ id: tid(index), title })),
+      page,
+      colleague,
+    );
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    // You write in the two oldest threads first; then the colleague in the two newest: unread for you, on top by time.
+    await commands(page, id, [
+      { t: "msg", thread: tid(0), text: "Eu vejo isto hoje." },
+      { t: "msg", thread: tid(1), text: "Eu vejo isto amanhã." },
+    ]);
+    const other = await browser.newContext({ locale: "pt-BR" });
+    await other.addCookies([
+      { name: "dev_as", value: encodeURIComponent(colleague), url: base },
+    ]);
+    const bia = await other.newPage();
+    await bia.goto(`${base}/`, { waitUntil: "networkidle" });
+    await commands(bia, id, [
+      { t: "msg", thread: tid(2), text: "Pode olhar isto?" },
+      { t: "msg", thread: tid(3), text: "Atualizei os valores." },
+    ]);
+    await other.close();
+    await setup.close();
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await desk.locator("[data-inbox-chip=all]:visible").click();
+    await desk.locator("[data-inbox-wrap]:visible").first().waitFor();
+    const toggle = desk.locator("[data-inbox-unread-only]:visible");
+    await toggle.waitFor();
+    if ((await toggle.getAttribute("aria-pressed")) === "true")
+      await toggle.click();
+    const shot = async (file: string) => {
+      await desk.mouse.move(1000, 450);
+      await desk.waitForTimeout(500);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const all = await order(desk);
+    assert.deepEqual(
+      all,
+      [tid(3), tid(2), tid(1), tid(0)],
+      "Todas not by time",
+    );
+    await shot(`stays-todas-${scheme}-1440.png`);
+    await toggle.click();
+    await desk.waitForTimeout(400);
+    assert.deepEqual(await order(desk), [tid(3), tid(2)]);
+    await shot(`stays-unread-${scheme}-1440.png`);
+    const selected = (index: number) =>
+      desk.locator(`[data-inbox-wrap="${tid(index)}"] [aria-current="page"]`);
+    // The second unread thread: read at once, it stays in "Não lidas" at its place, selected.
+    await desk
+      .locator(`[data-inbox-wrap="${tid(2)}"] button`)
+      .first()
+      .click();
+    await selected(2).first().waitFor();
+    await desk.waitForTimeout(1500);
+    assert.deepEqual(
+      await order(desk),
+      [tid(3), tid(2)],
+      "the clicked thread left the list",
+    );
+    await shot(`stays-clicked-${scheme}-1440.png`);
+    // ⌘⇧E marks it done (with decocms/chat#1457 the next thread opens). Out of the composer, which takes ⌘⇧E for a
+    // code block.
+    await desk.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    );
+    await desk.keyboard.press("Meta+Shift+E");
+    await desk.waitForTimeout(1500);
+    await shot(`stays-done-${scheme}-1440.png`);
+    // Another thread opens: the read one goes.
+    await desk
+      .locator(`[data-inbox-wrap="${tid(3)}"] button`)
+      .first()
+      .click();
+    await selected(3).first().waitFor();
+    await desk.waitForTimeout(1500);
+    assert.deepEqual(
+      await order(desk),
+      [tid(3)],
+      "the read thread stayed after another opened",
+    );
+    if ((await toggle.getAttribute("aria-pressed")) === "true")
+      await toggle.click();
     await context.close();
   }
 }
@@ -18199,10 +18326,10 @@ async function orgRoomsScreens(
 }
 
 // The phone's foot bar Inbox · Threads · Salas · DMs · Você (Dex, 05315d44; Gimenes, df22340d msg 3438): DMs lists
-// your DMs and groups, unread first; Salas only your rooms. /api/me is faked (test data only): four DMs and a group
+// your DMs and groups, newest first; Salas only your rooms. /api/me is faked (test data only): four DMs and a group
 // (two unread), the Inbox's row and two waits. At 390 px, light and dark: Salas and DMs, and the bar at 360 px. The
 // run fails if the bar is not those five, a label is cut at 390 or 360 px, Salas lists a DM, a group or the Inbox, DMs
-// lists a room or is not unread first, the DMs number is not 2, or Inbox does not open the smart Inbox.
+// lists a room or is not newest first, the DMs number is not 2, or Inbox does not open the smart Inbox.
 async function phoneDmsTabScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -18381,9 +18508,9 @@ async function phoneDmsTabScreens(
     await page.locator("[data-home-chats=dms]").waitFor();
     const dms = await rows("dms");
     assert.deepEqual(
-      dms.slice(0, 2).sort(),
-      [`dm${hex(1)}`, "ffffffffffff"].sort(),
-      "DMs is not unread first",
+      dms.slice(0, 2),
+      [`dm${hex(1)}`, `dm${hex(2)}`],
+      "DMs is not newest first",
     );
     assert.ok(
       dms.every((id) => id.startsWith("dm") || id === "ffffffffffff"),
@@ -18797,7 +18924,7 @@ async function threadsBackOrderScreens(
     // A new Ana each run (dev_as), so her list has only this room's threads.
     const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
     await post("/api/me", { name: "Ana Souza" }, ana);
-    // Activity in your threads is unread for you at the level "activity", and the list sorts the unread first.
+    // Activity in your threads is unread for you at the level "activity" (the list goes by time alone).
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
     const { id: room } = await post(
       "/api/books",

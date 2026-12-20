@@ -486,7 +486,7 @@ export const homeWaitText = (wait: Wait, lang: HomeLanguage) =>
     waitText(wait, createApplicationCopy(lang), lang === "en" ? "en" : "pt"),
   );
 /** A phone's foot bar splits the list (Dex, 05315d44; Gimenes, df22340d msg 3438): Salas is your rooms, DMs your DMs
- *  and groups (and the old "chat" channel), each unread first (shared/state/select.ts `roomRows`). The smart Inbox is
+ *  and groups (and the old "chat" channel), each newest first (shared/state/select.ts `roomRows`). The smart Inbox is
  *  in neither: it is the bar's Inbox. "all" is the one list of a home with no foot bar. */
 export type ChatListKind = "all" | "rooms" | "dms";
 /** A DM or a group of your lists: whom it is with (its name and faces). */

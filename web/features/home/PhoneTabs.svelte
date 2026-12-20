@@ -8,7 +8,7 @@
   // The phone's one bar at the foot of the home and of the smart Inbox (Gui, nav mobile,
   // c59b2cf1; the PhoneTabs of Inbox v2, deleted in #1185, back with three places in #1225): Inbox (the smart Inbox's
   // room: your agent's review), Threads (the threads for you in all your rooms, the old "Pra você" chip), Salas (your
-  // rooms) and DMs (your DMs and groups, unread first: Dex, 05315d44; Gimenes, df22340d msg 3438). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
+  // rooms) and DMs (your DMs and groups, newest first: Dex, 05315d44; Gimenes, df22340d msg 3438). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
   import PhoneBar from "../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
   import { badge } from "../../../shared/state/select";
