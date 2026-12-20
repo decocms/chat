@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -1874,6 +1874,112 @@ try {
           () => gap(),
           (value) => value < 2,
         );
+        // A hidden tab reads nothing (Gimenes, df22340d msg 3748): 3 lines come while it is hidden, the room's read
+        // point (/api/me read_id) stays, Ana is still online for Bruno; when the tab shows again they are under the
+        // line, and read.
+        // The read point as the room writes it (human_reads, /api/me read_id): /api/me itself is a cache.
+        const ana = (
+          (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+        ).email;
+        // Local D1 can refuse a read while the dev server writes (a session commit token): try again.
+        const d1 = async (sql: string) => {
+          for (let attempt = 0; ; attempt++) {
+            const out =
+              await $`bunx wrangler d1 execute chat --local --json --command ${sql}`
+                .quiet()
+                .nothrow();
+            if (out.exitCode === 0) {
+              const [result] = JSON.parse(out.stdout.toString()) as {
+                results: Record<string, number>[];
+              }[];
+              return result?.results[0] ?? {};
+            }
+            if (attempt >= 4) throw new Error(`d1: ${out.stdout.toString()}`);
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+        };
+        const readId = async () =>
+          (
+            await d1(
+              `SELECT last_id FROM human_reads WHERE book_id = '${waRoom}' AND email = '${ana}'`,
+            )
+          ).last_id ?? 0;
+        // The conversation unread for Ana (her Inbox's u row, written for the @mention unless she looks at it).
+        const unread = async () =>
+          (
+            await d1(
+              `SELECT count(*) AS n FROM waits WHERE book_id = '${waRoom}' AND email = '${ana}' AND ref LIKE 'u%'`,
+            )
+          ).n ?? 0;
+        const online = async () => {
+          const response = await fetch(`${base}/api/rpc`, {
+            method: "POST",
+            headers: json(bruno),
+            body: JSON.stringify([
+              {
+                jsonrpc: "2.0",
+                id: 1,
+                method: "room.here",
+                params: { room: waRoom, peek: true },
+              },
+            ]),
+          });
+          const [answer] = (await response.json()) as {
+            result?: { online: string[] };
+          }[];
+          return answer?.result?.online ?? [];
+        };
+        const hide = (hidden: boolean) =>
+          page.evaluate((hidden) => {
+            if (hidden) {
+              Object.defineProperty(document, "visibilityState", {
+                configurable: true,
+                get: () => "hidden",
+              });
+              Object.defineProperty(document, "hidden", {
+                configurable: true,
+                get: () => true,
+              });
+            } else {
+              delete (document as { visibilityState?: unknown })
+                .visibilityState;
+              delete (document as { hidden?: unknown }).hidden;
+            }
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+        const readBefore = await readId();
+        await hide(true);
+        await page.waitForTimeout(500);
+        let lastId = 0;
+        for (let i = 1; i <= 3; i++) {
+          const { id } = await say(
+            i === 2 ? `@ana escondida ${i} ${tag}.` : `Escondida ${i} ${tag}.`,
+            bruno,
+          );
+          lastId = Number(id);
+        }
+        await page.waitForTimeout(1500);
+        const readHidden = await readId();
+        assert.equal(
+          await unread(),
+          1,
+          `new-messages ${tag}: a hidden tab saw the mention`,
+        );
+        assert.ok(
+          readHidden < lastId,
+          `new-messages ${tag}: a hidden tab read up to ${readHidden} (last ${lastId}, before ${readBefore})`,
+        );
+        assert.ok(
+          (await online()).includes(ana),
+          `new-messages ${tag}: a hidden tab is still online`,
+        );
+        await hide(false);
+        await divider.waitFor();
+        assert.equal(await divider.getAttribute("data-unread-count"), "3");
+        await expect(readId, (value) => value >= lastId);
+        await expect(unread, (value) => value === 0);
+        await page.screenshot({ path: join(out, `hidden-return-${tag}.png`) });
+        shots.push(`hidden-return-${tag}.png`);
         await context.close();
       }
   }
@@ -3324,7 +3430,8 @@ try {
     // Coming back to a room, and your last threads (Viktor), at 1440 and 390 px, with a video of each. Six threads
     // (A to F) from six messages, E pinned. Thread A holds a link to "Outra sala de teste" (a phone leaves a thread
     // only to the room's main or by a link), and that room holds a link to thread B and one to that message in A.
-    // Then, in a new tab: open A, leave, come back (A opens again); open B and C, A again, then D. The sidebar keeps
+    // Then, in a new tab: open A, leave, come back (the room's main opens, not A: Gimenes, msg 4047); open B and C, A
+    // again, then D. The sidebar keeps
     // one order through all of it: the pinned E, then newest made first, F D C B A (Gimenes #5603). Follow the two
     // links (they go where they say, not to the thread you left); click the room you are in (main). Each step fails
     // the run when the app does something else.
@@ -3491,7 +3598,7 @@ try {
       }
       await shot("2-away");
       await goRoom(room);
-      await at(room, a);
+      await at(room);
       await shot("3-back");
       await openThread(b);
       await openThread(c);
@@ -3613,6 +3720,7 @@ try {
   if (flag("broadcast-tracking"))
     await broadcastTrackingScreens(browser, shots);
   if (flag("mention-me")) await mentionMeScreens(browser, shots, room);
+  if (flag("mention-read")) await mentionReadScreens(browser, shots);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
   if (flag("archive")) await archiveScreens(browser, shots);
@@ -3620,6 +3728,11 @@ try {
   if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
   if (flag("home-fab")) await homeFabScreens(browser, shots);
   if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
+  if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
+  if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
+  if (flag("list-settle")) await listSettleScreens(browser, shots);
+  if (flag("one-count")) await oneCountScreens(browser, shots);
+  if (flag("thread-room-link")) await threadRoomLinkScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -4257,15 +4370,20 @@ try {
     }
   }
   if (flag("phone-tabs")) {
-    // The phone's foot bar with numbers on Inbox and Threads (Gimenes, 2026-12-18: the red number touched the bar's top
-    // line). The page's /api/me is faked (test data): 52 mention waits (Inbox) and 11 unread in one thread (Threads).
-    // At 390 px, light and dark, it saves the bar's bottom 120 px. The run fails if a number is less than 2 px under
-    // the bar's top line, or if the two numbers differ in height or in where they sit. The desktop rail's mark
+    // The phone's foot bar with a number on every tab (Gimenes, 2026-12-18: the red number touched the bar's top line;
+    // df22340d msg 3798: one count for every tab). The page's /api/me is faked (test data): 11 threads unread for you
+    // (Threads), this run's room's main unread (Salas), two DMs unread (DMs), and 52 mentions, which no number counts
+    // (shared/state/facts.ts). The run fails if a tab's number is not its unread, Inbox is not the three summed (14), or
+    // opening the room does not take it out of Salas and Inbox. At 390 px, light and dark, it saves the bar's bottom
+    // 120 px. The run fails if a number is less than 2 px under the bar's top line, or if the numbers differ in height
+    // or in where they sit. The desktop rail's mark
     // (RailPill, Gimenes chose B in df22340d): only the open tab (Threads) has a bar, 24×3 px, 2 px above its foot;
     // Inbox (a number) and Salas have none (Gimenes, msg 2863). The run fails if it is missing, not there, or on another tab.
     // The icons (Gimenes, msg 2918): layers (Threads) and a grid (Salas), filled on the open tab and an outline on the
     // others; the cube is grey and faded when Inbox is not open. The run fails if one is not so.
     const book = "ffffffffffff";
+    const dms = [1, 2].map((n) => `dm${String(n).repeat(20)}`);
+    let roomRead = false;
     const fake = (page: Page) =>
       page.route(/\/api\/me(\?|$)/, async (route) => {
         const response = await route.fetch();
@@ -4274,7 +4392,16 @@ try {
           response,
           json: {
             ...me,
-            counts: { [book]: { t0000001: 11 } },
+            counts: {
+              [book]: Object.fromEntries(
+                Array.from({ length: 11 }, (_, i) => [
+                  `t${String(i).padStart(7, "0")}`,
+                  1,
+                ]),
+              ),
+              ...(roomRead ? {} : { [room]: { main: 1 } }),
+              ...Object.fromEntries(dms.map((id) => [id, { main: 1 }])),
+            },
             waits: Array.from({ length: 52 }, (_, i) => ({
               book_id: book,
               room: "Produto",
@@ -4289,7 +4416,25 @@ try {
           },
         });
       });
+    const numbers = (page: Page) =>
+      page
+        .locator("[data-phone-tabs]")
+        .evaluate((nav) =>
+          Object.fromEntries(
+            [...nav.querySelectorAll<HTMLElement>("[data-phone-tab]")].map(
+              (tab) => [
+                tab.dataset.phoneTab!,
+                Number(
+                  tab
+                    .querySelector("[data-phone-bar-count] [data-state-badge]")
+                    ?.textContent?.trim() || 0,
+                ),
+              ],
+            ),
+          ),
+        );
     for (const scheme of ["light", "dark"] as const) {
+      roomRead = false;
       const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
         isMobile: true,
@@ -4302,34 +4447,36 @@ try {
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
       const bar = page.locator("[data-phone-tabs]");
       await bar.waitFor();
-      await page.locator("[data-phone-bar-count]").nth(1).waitFor();
+      await page.locator("[data-phone-bar-count]").nth(3).waitFor();
+      const counts = { inbox: 14, threads: 11, rooms: 1, dms: 2, profile: 0 };
+      assert.deepEqual(
+        await numbers(page),
+        counts,
+        "a tab's number is not its unread, or Inbox is not the sum",
+      );
       const top = (await bar.boundingBox())!.y;
       const boxes = await Promise.all(
         (
           await page.locator("[data-phone-bar-count] [data-state-badge]").all()
         ).map(async (badge) => (await badge.boundingBox())!),
       );
-      assert.equal(
-        boxes.length,
-        2,
-        "Inbox and Threads do not both have a number",
-      );
-      for (const box of boxes)
+      assert.equal(boxes.length, 4, "a tab has no number");
+      for (const box of boxes) {
         assert.ok(
           box.y - top >= 2,
           `a number is ${box.y - top}px under the bar's top line`,
         );
-      const [inbox, threads] = boxes as [(typeof boxes)[0], (typeof boxes)[0]];
-      assert.equal(
-        inbox.height,
-        threads.height,
-        "the two numbers differ in height",
-      );
-      assert.equal(
-        inbox.y,
-        threads.y,
-        "the two numbers are not at the same height",
-      );
+        assert.equal(
+          box.height,
+          boxes[0]!.height,
+          "the numbers differ in height",
+        );
+        assert.equal(
+          box.y,
+          boxes[0]!.y,
+          "the numbers are not at the same height",
+        );
+      }
       for (const [tab, state, width] of [
         ["threads", "selected", 24],
       ] as const) {
@@ -4410,6 +4557,33 @@ try {
         clip: { x: 0, y: 844 - 120, width: 390, height: 120 },
       });
       shots.push(`phone-tabs-${scheme}-390.png`);
+      // Opening the room reads it: its number leaves Salas and Inbox.
+      await bar.locator('[data-phone-tab="rooms"]').click();
+      roomRead = true;
+      await page
+        .locator(`[data-home-chats=rooms] [data-home-chat="${room}"]`)
+        .click();
+      await page.waitForURL(new RegExp(`/b/${room}`));
+      await page.goBack();
+      await bar.waitFor();
+      await page.waitForFunction(
+        () =>
+          !document.querySelector(
+            '[data-phone-tab="rooms"] [data-phone-bar-count] [data-state-badge]',
+          ),
+      );
+      assert.deepEqual(
+        await numbers(page),
+        { ...counts, inbox: 13, rooms: 0 },
+        "opening the room did not take it out of Salas and Inbox",
+      );
+      await page.screenshot({
+        path: join(out, `phone-tabs-read-${scheme}-390.png`),
+        clip: { x: 0, y: 844 - 120, width: 390, height: 120 },
+      });
+      shots.push(`phone-tabs-read-${scheme}-390.png`);
+      // The room is read at once now, before /api/me says so: a read of it can still be on its way.
+      await page.unrouteAll({ behavior: "ignoreErrors" });
       await context.close();
     }
   }
@@ -5301,7 +5475,7 @@ try {
     // colleague asks you in one (an m wait, written in local D1 as the waits reader writes it), your agent asks in
     // another (an a wait), and the third is a weekly report by the colleague's agent that says something waits on
     // "você" (its own human: no wait, test data in the page's Inbox read). At 1440 px (pt light and dark, en light):
-    // the list, j's focus on the first row, Enter (the room opens at the message that asks, lit), Alt+↓ (the next
+    // the list, j's focus on the first row, Enter (the thread opens at the unread line, msg 3748), Alt+↓ (the next
     // row opens). At 390 px the phone's list.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
@@ -5335,6 +5509,19 @@ try {
       ]),
     );
     await seed.close();
+    // The closed page leaves the room: else it stays "here" for 75 s and reads Bia's lines for you (readOnPost).
+    await fetch(`${base}/api/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify([
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "room.here",
+          params: { room: product, here: false },
+        },
+      ]),
+    });
     const mine = (
       (await (await fetch(`${base}/api/me`)).json()) as { email: string }
     ).email;
@@ -5438,21 +5625,33 @@ try {
       const page = await context.newPage();
       await keyHome(page);
       const name = `inbox-waits-1440-${scheme}${locale === "en-US" ? "-en" : ""}`;
-      // What waits on you is on top, the most urgent first: your agent's question, then Bia's ask; the report under.
+      // The three threads are listed, and the two asks are marked as waiting on you. The list no longer puts the
+      // asks on top (inboxSections has had no caller since the Inbox moved to one list ordered by time): this checks
+      // what the list shows, not an order it no longer has.
       const keys = await page
         .locator("[data-thread-inbox-row]")
         .evaluateAll((rows) =>
           rows.map((r) => r.getAttribute("data-thread-inbox-row")),
         );
       assert.deepEqual(
-        keys.filter((key) =>
-          [contract!.id, deploy!.id, report!.id].some((id) =>
-            key?.endsWith(`/${id}`),
-          ),
-        ),
-        [deploy!.id, contract!.id, report!.id].map((id) => `${product}/${id}`),
-        "the asks are on top, the most urgent first",
+        keys
+          .filter((key) =>
+            [contract!.id, deploy!.id, report!.id].some((id) =>
+              key?.endsWith(`/${id}`),
+            ),
+          )
+          .sort(),
+        [deploy!.id, contract!.id, report!.id]
+          .map((id) => `${product}/${id}`)
+          .sort(),
+        "the three threads are listed",
       );
+      for (const id of [contract!.id, deploy!.id])
+        assert.notEqual(
+          await row(page, id).getAttribute("data-inbox-waiting"),
+          null,
+          `the ask in ${id} waits on you`,
+        );
       // No priority pill on a row (Pamela, 2026-12-17): the priority shows only in chat's summary.
       assert.equal(
         await page.locator("[data-inbox-priority]").count(),
@@ -5481,12 +5680,26 @@ try {
       await page.waitForTimeout(300);
       await page.screenshot({ path: join(out, "inbox-waits-focus-1440.png") });
       shots.push("inbox-waits-focus-1440.png");
-      // Enter opens it at the message that asks you, lit for a moment.
+      // Enter opens its thread by the one open rule (msg 3748): no #m, the ask is in the thread.
       await page.keyboard.press("Enter");
-      await page.waitForURL(new RegExp(`#m${askId}$`), { waitUntil: "commit" });
+      await page.waitForURL(
+        (url) => url.searchParams.get("t") === contract!.id && !url.hash,
+        { waitUntil: "commit" },
+      );
       await page
         .locator(`[data-home-workspace] [data-chat-message="${askId}"]`)
         .waitFor();
+      // It lands at the unread line over Bia's two lines, as any open (no #m, so nothing is lit).
+      await page
+        .locator("[data-home-workspace] [data-unread-divider]")
+        .waitFor();
+      assert.equal(
+        await page
+          .locator(`[data-home-workspace] [data-unread-divider]`)
+          .getAttribute("data-unread-count"),
+        "2",
+        "the ask row opens at the unread line",
+      );
       await page.waitForTimeout(700);
       await page.screenshot({ path: join(out, "inbox-waits-open-1440.png") });
       shots.push("inbox-waits-open-1440.png");
@@ -5512,6 +5725,32 @@ try {
     await phone.waitForTimeout(600);
     await phone.screenshot({ path: join(out, "inbox-waits-390.png") });
     shots.push("inbox-waits-390.png");
+    // Bia writes again in the ask's thread; a tap on its row opens the thread at the unread line, not at #m (msg 3748).
+    const again = await fetch(`${base}/api/books/${product}/post`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(colleague)}`,
+      },
+      body: JSON.stringify({
+        text: "Conseguiu olhar a cláusula 3?",
+        thread: contract!.id,
+      }),
+    });
+    assert.ok(again.ok, `colleague post: ${again.status}`);
+    await keyHome(phone);
+    await row(phone, contract!.id).click();
+    await phone.waitForURL(
+      (url) => url.searchParams.get("t") === contract!.id && !url.hash,
+      { waitUntil: "commit" },
+    );
+    const line = phone.locator("[data-unread-divider]");
+    await line.waitFor();
+    assert.ok(Number(await line.getAttribute("data-unread-count")) >= 1);
+    await phone.waitForTimeout(600);
+    await phone.screenshot({ path: join(out, "inbox-waits-open-390.png") });
+    shots.push("inbox-waits-open-390.png");
     await context.close();
   }
   if (flag("inbox-invites")) {
@@ -18037,7 +18276,7 @@ async function phoneDmsTabScreens(
         json: {
           ...me,
           books: [...me.books, ...dms, group, inbox],
-          counts: { [`dm${hex(1)}`]: { main: 3 }, ffffffffffff: { main: 1 } },
+          counts: { [`dm${hex(1)}`]: { main: 1 }, ffffffffffff: { main: 1 } },
           waits: ["m900001", "m900002"].map((ref, i) => ({
             book_id: "ffffffffffff",
             room: "Bia, Caio",
@@ -18502,4 +18741,1461 @@ async function avatarParityScreens(
           `avatar-parity: ${list} row ${id} differs on a phone (${scheme})`,
         );
       }
+}
+
+async function threadsBackOrderScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  // Back to the phone's Threads tab from a thread you just read (Gimenes, df22340d msg 3922): the list draws in its
+  // final order on its first frame. A room "Produto · Ordem" with five threads of Ana's: Bruno wrote in the third and
+  // the fourth (unread for Ana, at the level "activity"), then Ana in the first, so the list is 3, 4 (unread), then 1,
+  // 2, 5. Ana opens the fourth and goes back at once, while /api/me answers 2.5 s late (a phone's network): the app
+  // knows on its own that she read it. At 390 px, light and dark, it records the list's order on every frame for 7 s
+  // after Back and saves the list 300 ms after Back and after the 7 s. The run fails if a frame's order is not
+  // 3, 1, 4, 2, 5 (the read thread is under the newer read one), that is, if the list sorts itself after it draws.
+  // A third run is a phone whose page never has focus (msg 3992): WebKit on iOS says document.hasFocus() only while its
+  // web view is the first responder, and an installed app can start without it. The page shows, so it reads.
+  const bruno = "bruno@example.test";
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string; email?: string };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const titles = [
+    "Onboarding: revisar textos da primeira tela",
+    "Ícones do design system no Figma",
+    "Bug: badge some ao voltar do background",
+    "Dark mode nos cards de tarefa",
+    "Release 2.14: checklist da loja",
+  ];
+  for (const [scheme, focus] of [
+    ["light", true],
+    ["dark", true],
+    ["light", false],
+  ] as const) {
+    const tag = focus ? scheme : `${scheme}-unfocused`;
+    // A new Ana each run (dev_as), so her list has only this room's threads.
+    const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+    await post("/api/me", { name: "Ana Souza" }, ana);
+    // Activity in your threads is unread for you at the level "activity", and the list sorts the unread first.
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
+    const { id: room } = await post(
+      "/api/books",
+      { title: "Produto · Ordem" },
+      ana,
+    );
+    await post(`/api/books/${room}/members`, { email: bruno }, ana);
+    await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+    const ids = titles.map(() => crypto.randomUUID().slice(0, 8));
+    const as = [{ name: "dev_as", value: encodeURIComponent(ana), url: base }];
+    const seeding = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seeding.addCookies(as);
+    const seed = await seeding.newPage();
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    // Oldest first, so the first titles are the newest.
+    for (const index of [...titles.keys()].reverse())
+      await commands(seed, room, [
+        { t: "epic", title: titles[index]!, id: ids[index]! },
+        {
+          t: "msg",
+          thread: ids[index]!,
+          text: "Subi uma primeira versão, dá uma olhada quando puder.",
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+    await seeding.close();
+    for (const index of [3, 2])
+      await post(
+        `/api/books/${room}/post`,
+        {
+          text: "Mandei os SVGs novos, faltam só os de status.",
+          thread: ids[index],
+        },
+        bruno,
+      );
+    await post(
+      `/api/books/${room}/post`,
+      { text: "Vou testar com o token novo.", thread: ids[0] },
+      ana,
+    );
+    const key = (index: number) => `${room}/${ids[index]}`;
+    // The rows by their thread's number (1 to 5).
+    const numbers = (order: readonly string[]) =>
+      order
+        .map((row) => ids.indexOf(row.slice(room!.length + 1)) + 1)
+        .join(",");
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await context.addCookies(as);
+    if (!focus)
+      await context.addInitScript(() => {
+        Document.prototype.hasFocus = () => false;
+      });
+    // The list's order on every frame, from `__record()` on, for 7 s.
+    await context.addInitScript(() => {
+      const frames: { at: number; order: string[] }[] = [];
+      Object.assign(window, {
+        __frames: frames,
+        __record() {
+          frames.length = 0;
+          const start = performance.now();
+          const step = () => {
+            const rows = [
+              ...document.querySelectorAll<HTMLElement>(
+                "[data-home-inbox-list] [data-thread-inbox-wrap]",
+              ),
+            ];
+            if (rows.length)
+              frames.push({
+                at: Math.round(performance.now() - start),
+                order: rows.map((row) => row.dataset.threadInboxWrap!),
+              });
+            if (performance.now() - start < 7000) requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        },
+      });
+    });
+    const page = await context.newPage();
+    // A phone's network: once the list is drawn, /api/me answers 2.5 s late.
+    let slow = false;
+    await page.route(/\/api\/me(\?|$)/, async (route) => {
+      if (slow) await new Promise((done) => setTimeout(done, 2500));
+      await route.continue();
+    });
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    const list = page.locator("[data-home-inbox-list]");
+    await list.locator(`[data-thread-inbox-row="${key(0)}"]`).waitFor();
+    const order = () =>
+      list
+        .locator("[data-thread-inbox-wrap]")
+        .evaluateAll((rows) =>
+          rows.map((row) => (row as HTMLElement).dataset.threadInboxWrap!),
+        );
+    assert.equal(
+      numbers(await order()),
+      "3,4,1,2,5",
+      `threads-back-order (${tag}): the unread threads are not first`,
+    );
+    slow = true;
+    await list.locator(`[data-thread-inbox-row="${key(3)}"]`).click();
+    await page.waitForURL(new RegExp(`/b/${room}`));
+    await page.locator("[data-phone-thread-bar]").waitFor();
+    await page.waitForTimeout(300);
+    await page.evaluate(() =>
+      (window as unknown as { __record(): void }).__record(),
+    );
+    await page.goBack();
+    await list.locator(`[data-thread-inbox-row="${key(0)}"]`).waitFor();
+    await page.waitForTimeout(300);
+    await page.screenshot({
+      path: join(out, `threads-back-first-${tag}-390.png`),
+    });
+    shots.push(`threads-back-first-${tag}-390.png`);
+    await page.waitForTimeout(7000);
+    await page.screenshot({
+      path: join(out, `threads-back-settled-${tag}-390.png`),
+    });
+    shots.push(`threads-back-settled-${tag}-390.png`);
+    const frames = await page.evaluate(
+      () =>
+        (window as unknown as { __frames: { at: number; order: string[] }[] })
+          .__frames,
+    );
+    assert.ok(frames.length, `threads-back-order (${tag}): no frame`);
+    const seen = [...new Set(frames.map((frame) => numbers(frame.order)))];
+    const changes = frames
+      .filter(
+        (frame, i) =>
+          i === 0 || numbers(frame.order) !== numbers(frames[i - 1]!.order),
+      )
+      .map((frame) => `${frame.at}ms ${numbers(frame.order)}`);
+    console.log(`threads-back-order (${tag}): ${changes.join(" → ")}`);
+    assert.deepEqual(
+      seen,
+      ["3,1,4,2,5"],
+      `threads-back-order (${tag}): after Back the list drew ${seen.join(" → ")}, not 3,1,4,2,5 alone`,
+    );
+    await context.close();
+  }
+}
+
+/** --mention-read: a mention is read as the unread is (Gimenes, df22340d msg 4051). Needs the dev server with
+ *  `MODEL_JUDGE=fixture/waits` and `DECISION_API=http://127.0.0.1:<port>/api/alpha/decisions` in `.dev.vars`: this run
+ *  answers the waits question there (port `SCREENS_DECISIONS_PORT`, 8898 by default), so the room writes a real `m`
+ *  wait for whom a message @mentions (src/routerActions.ts "waits", Book.saveWaits). In "Produto · Menções", Ana has two
+ *  threads; Bruno @mentions her in both. Ana opens the first in a hidden tab: its @ and its D1 wait stay for
+ *  CONFIRM_MS and more. The tab shows: the first thread's @ and wait go, and do not come back; the second thread (not
+ *  on screen) keeps its @ and wait. Then Bruno @mentions her again in the thread she looks at: no wait stays. And again
+ *  in the other thread: it stays. At 1440 and 390 px. The run fails at each step that differs. */
+async function mentionReadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const CONFIRM_SECONDS = 11;
+  const port = Number(process.env.SCREENS_DECISIONS_PORT ?? 8898);
+  // The waits question answers "no" for everyone: only the people a message @tags wait on it (routerActions "waits").
+  let answered = 0;
+  const decisions = Bun.serve({
+    port,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      if (
+        request.method !== "POST" ||
+        new URL(request.url).pathname !== "/api/alpha/decisions"
+      )
+        return new Response(null, { status: 404 });
+      const body = (await request.json()) as {
+        questions?: Record<string, unknown>;
+      };
+      const answers = Object.fromEntries(
+        Object.keys(body.questions ?? {}).map((key) => [key, { noul: 0 }]),
+      );
+      answered++;
+      return Response.json({ answers, usage: { cost: 0 } });
+    },
+  });
+  const bruno = "bruno@example.test";
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string; email?: string };
+  };
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  /** Waits until `ok`, up to `ms`; false when it never was. */
+  const until = async <T>(
+    read: () => Promise<T>,
+    ok: (value: T) => boolean,
+    ms = 8000,
+  ) => {
+    const end = Date.now() + ms;
+    while (!ok(await read())) {
+      if (Date.now() > end) return false;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return true;
+  };
+  const d1 = async (sql: string) => {
+    // Local D1 can refuse a read while the dev server writes: try again.
+    for (let attempt = 0; ; attempt++) {
+      const result =
+        await $`bunx wrangler d1 execute chat --local --json --command ${sql}`
+          .quiet()
+          .nothrow();
+      if (result.exitCode === 0)
+        return (
+          (
+            JSON.parse(result.stdout.toString()) as {
+              results: Record<string, number>[];
+            }[]
+          )[0]?.results[0] ?? {}
+        );
+      if (attempt >= 4) throw new Error(`d1: ${result.stdout.toString()}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  try {
+    await post("/api/me", { name: "Bruno Lima" }, bruno);
+    for (const width of [1440, 390] as const) {
+      const tag = `${width}`;
+      // A new Ana each run (dev_as), so her lists have only this room. No dot: `@ana…` is her whole local part.
+      const local = `ana${crypto.randomUUID().slice(0, 8)}`;
+      const ana = `${local}@example.test`;
+      await post("/api/me", { name: "Ana Souza" }, ana);
+      const { id: room } = await post(
+        "/api/books",
+        { title: "Produto · Menções" },
+        ana,
+      );
+      await post(`/api/books/${room}/members`, { email: bruno }, ana);
+      await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+      const seen = crypto.randomUUID().slice(0, 8);
+      const other = crypto.randomUUID().slice(0, 8);
+      const as = [
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ];
+      const seeding = await browser.newContext();
+      await seeding.addCookies(as);
+      const seed = await seeding.newPage();
+      await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await commands(seed, room, [
+        { t: "epic", title: "Checklist da loja", id: seen },
+        {
+          t: "msg",
+          thread: seen,
+          text: "Subi a lista do que falta para a loja.",
+          client_id: crypto.randomUUID(),
+        },
+        { t: "epic", title: "Campanha de janeiro", id: other },
+        {
+          t: "msg",
+          thread: other,
+          text: "Rascunho da campanha no doc.",
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+      await seeding.close();
+      const asks = async (thread: string) =>
+        (
+          await d1(
+            `SELECT count(*) AS n FROM waits WHERE book_id = '${room}' AND email = '${ana}' AND thread = '${thread}' AND ref LIKE 'm%'`,
+          )
+        ).n ?? 0;
+      await post(
+        `/api/books/${room}/post`,
+        { text: `@${local} pode revisar a lista?`, thread: seen },
+        bruno,
+      );
+      await post(
+        `/api/books/${room}/post`,
+        { text: `@${local} e o banner da campanha?`, thread: other },
+        bruno,
+      );
+      if (
+        !(await until(
+          async () => (await asks(seen)) + (await asks(other)),
+          (n) => n === 2,
+        ))
+      )
+        throw new Error(
+          `mention-read: the room wrote no m wait. Start the dev server with MODEL_JUDGE=fixture/waits and DECISION_API=http://127.0.0.1:${port}/api/alpha/decisions in .dev.vars.`,
+        );
+      const context = await browser.newContext({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+        ...(width === 390 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+      });
+      await context.addCookies(as);
+      // The tab is hidden from its first line (a tab opened in the background), until `__show()`.
+      await context.addInitScript(() => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => "hidden",
+        });
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: () => true,
+        });
+        Object.assign(window, {
+          __show() {
+            delete (document as { visibilityState?: unknown }).visibilityState;
+            delete (document as { hidden?: unknown }).hidden;
+            document.dispatchEvent(new Event("visibilitychange"));
+          },
+        });
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}?t=${seen}`, {
+        waitUntil: "networkidle",
+      });
+      let list = page.locator("body");
+      if (width === 390) {
+        const bar = page.locator("[data-phone-thread-bar]");
+        await bar.waitFor();
+        await bar.locator('[data-phone-thread-item="threads"]').tap();
+        list = page.locator("[data-room-threads-panel]");
+      }
+      const row = (thread: string) =>
+        list.locator(`[data-inbox-row="${thread}"]`).first();
+      await row(seen).waitFor();
+      await row(other).waitFor();
+      /** The thread's badge on its row: "mention" for the @, else what it draws, or "" for none. */
+      const badge = async (thread: string) =>
+        (await row(thread)
+          .locator("[data-state-badge]")
+          .first()
+          .getAttribute("data-state-badge", { timeout: 300 })
+          .catch(() => null)) ?? "";
+      const state = async () =>
+        `seen ${(await badge(seen)) || "none"} (${await asks(seen)} wait), other ${(await badge(other)) || "none"} (${await asks(other)} wait)`;
+      await page.waitForTimeout(1500);
+      await page.screenshot({
+        path: join(out, `mention-read-hidden-${tag}.png`),
+      });
+      shots.push(`mention-read-hidden-${tag}.png`);
+      check(
+        (await badge(seen)) === "mention" && (await asks(seen)) === 1,
+        `mention-read ${tag}: a hidden tab read the mention (${await state()})`,
+      );
+      await page.waitForTimeout(CONFIRM_SECONDS * 1000);
+      check(
+        (await badge(seen)) === "mention" && (await asks(seen)) === 1,
+        `mention-read ${tag}: the hidden tab's mention changed after CONFIRM_MS (${await state()})`,
+      );
+      await page.evaluate(() =>
+        (window as unknown as { __show(): void }).__show(),
+      );
+      check(
+        await until(
+          async () => [await badge(seen), await asks(seen)] as const,
+          ([b, n]) => b !== "mention" && n === 0,
+        ),
+        `mention-read ${tag}: the seen thread kept its mention (${await state()})`,
+      );
+      await page.waitForTimeout(600);
+      await page.screenshot({
+        path: join(out, `mention-read-seen-${tag}.png`),
+      });
+      shots.push(`mention-read-seen-${tag}.png`);
+      check(
+        (await badge(other)) === "mention" && (await asks(other)) === 1,
+        `mention-read ${tag}: the thread not on screen lost its mention (${await state()})`,
+      );
+      // A new mention in the thread on screen is seen as it comes: its wait does not stay, also when the room writes it
+      // after the read (the waits question answers after the message is in). One in the other thread stays.
+      const asked = answered;
+      await post(
+        `/api/books/${room}/post`,
+        { text: `@${local} achei mais um item, olha aqui.`, thread: seen },
+        bruno,
+      );
+      await until(
+        async () => answered,
+        (n) => n > asked,
+      );
+      await page.waitForTimeout(2000);
+      await page.screenshot({ path: join(out, `mention-read-new-${tag}.png`) });
+      shots.push(`mention-read-new-${tag}.png`);
+      check(
+        (await asks(seen)) === 0 && (await badge(seen)) !== "mention",
+        `mention-read ${tag}: a mention in the thread on screen stayed (${await state()})`,
+      );
+      const before = await asks(other);
+      await post(
+        `/api/books/${room}/post`,
+        { text: `@${local} e a data da campanha?`, thread: other },
+        bruno,
+      );
+      check(
+        await until(
+          () => asks(other),
+          (n) => n === before + 1,
+        ),
+        `mention-read ${tag}: the new mention in the other thread wrote no wait (${await state()})`,
+      );
+      // More than CONFIRM_MS: the read is the room's too, so nothing comes back.
+      await page.waitForTimeout(CONFIRM_SECONDS * 1000);
+      check(
+        (await badge(seen)) !== "mention" && (await asks(seen)) === 0,
+        `mention-read ${tag}: a mention in the thread on screen stayed, or came back (${await state()})`,
+      );
+      check(
+        (await badge(other)) === "mention",
+        `mention-read ${tag}: the other thread's @ went (${await state()})`,
+      );
+      await page.screenshot({
+        path: join(out, `mention-read-after-${tag}.png`),
+      });
+      shots.push(`mention-read-after-${tag}.png`);
+      console.log(`mention-read ${tag}: ${await state()}`);
+      await context.close();
+    }
+  } finally {
+    decisions.stop(true);
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
+}
+
+async function listSettleScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  // The list draws in its final order and does not move after (Gimenes, df22340d msgs 3992, 3994, 4006, 4040, 4043):
+  // an Android phone (Pixel 7: touch, 412 px) and a computer (1440 px) with a real network, where /api/me answers
+  // in 300 ms and /api/inbox/threads in 1500 ms. A room "Produto · Ordem" with five threads of Ana's (level
+  // "activity": activity in her threads is unread for her): Bruno wrote in the third and the fourth, Ana in the first,
+  // and Bruno asks Ana something in the second (an m wait, 3 h old: an ask the list knows from /api/me before its
+  // threads). The list's order is recorded on every frame:
+  // - cold: a reload of the app (phone and computer). One order only: no row comes in or moves after the first frame.
+  // - back: the phone opens the fourth thread, Bruno writes in the fifth while Ana reads it, and she goes back. One
+  //   order only.
+  // - visible: the phone's app sleeps (hidden, its socket gets nothing) while Bruno writes in the second thread, and
+  //   it shows again. The list moves at most once, straight to its final order, and no step between.
+  const bruno = "bruno@example.test";
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string | number };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const titles = [
+    "Onboarding: revisar textos da primeira tela",
+    "Ícones do design system no Figma",
+    "Bug: badge some ao voltar do background",
+    "Dark mode nos cards de tarefa",
+    "Release 2.14: checklist da loja",
+  ];
+  const { devices } = await import("playwright");
+  const failures: string[] = [];
+  for (const [device, scheme] of [
+    ["phone", "light"],
+    ["phone", "dark"],
+    ["desk", "light"],
+  ] as const) {
+    const tag = `${device}-${scheme}`;
+    const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+    await post("/api/me", { name: "Ana Souza" }, ana);
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
+    const { id: room } = (await post(
+      "/api/books",
+      { title: "Produto · Ordem" },
+      ana,
+    )) as { id: string };
+    await post(`/api/books/${room}/members`, { email: bruno }, ana);
+    await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+    const ids = titles.map(() => crypto.randomUUID().slice(0, 8));
+    const as = [{ name: "dev_as", value: encodeURIComponent(ana), url: base }];
+    const seeding = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seeding.addCookies(as);
+    const seed = await seeding.newPage();
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    for (const index of [...titles.keys()].reverse())
+      await commands(seed, room, [
+        { t: "epic", title: titles[index]!, id: ids[index]! },
+        {
+          t: "msg",
+          thread: ids[index]!,
+          text: "Subi uma primeira versão, dá uma olhada quando puder.",
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+    await seeding.close();
+    for (const index of [3, 2])
+      await post(
+        `/api/books/${room}/post`,
+        {
+          text: "Mandei os SVGs novos, faltam só os de status.",
+          thread: ids[index],
+        },
+        bruno,
+      );
+    await post(
+      `/api/books/${room}/post`,
+      { text: "Vou testar com o token novo.", thread: ids[0] },
+      ana,
+    );
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${room}', 'm1', '${ana}', '${ids[1]}', '${titles[1]}', '${bruno}', 'Você consegue revisar os ícones hoje?', ${Date.now() - 3 * 3_600_000})`}`.quiet();
+    await post("/api/me", { name: "Ana Souza" }, ana); // /api/me reads D1 again
+    const numbers = (order: readonly string[]) =>
+      order
+        .map((row) =>
+          row.startsWith(`${room}/`)
+            ? String(ids.indexOf(row.slice(room.length + 1)) + 1)
+            : "x",
+        )
+        .join(",");
+    const context = await browser.newContext({
+      ...(device === "phone"
+        ? devices["Pixel 7"]
+        : { viewport: { width: 1440, height: 900 } }),
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await context.addCookies(as);
+    // The list's order on every frame, from the page's start (a reload) or from `__record()` (Back, visible).
+    await context.addInitScript(() => {
+      const frames: { at: number; order: string[] }[] = [];
+      let run = 0;
+      const record = () => {
+        const mine = ++run;
+        frames.length = 0;
+        const start = performance.now();
+        const step = () => {
+          if (mine !== run) return;
+          const rows = [
+            ...document.querySelectorAll<HTMLElement>(
+              "[data-home-inbox-list] [data-thread-inbox-wrap], [data-inbox-nav] [data-thread-inbox-wrap]",
+            ),
+          ];
+          if (rows.length)
+            frames.push({
+              at: Math.round(performance.now() - start),
+              order: rows.map((row) => row.dataset.threadInboxWrap!),
+            });
+          if (performance.now() - start < 8000) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      };
+      Object.assign(window, { __frames: frames, __record: record });
+      record();
+    });
+    // A real network: /api/me in 300 ms, the Inbox's threads in 1500 ms.
+    const late = (ms: number) => async (route: import("playwright").Route) => {
+      await new Promise((done) => setTimeout(done, ms));
+      await route.continue().catch(() => {});
+    };
+    await context.route(/\/api\/me(\?|$)/, late(300));
+    await context.route(/\/api\/inbox\/threads(\?|$)/, late(1500));
+    // A phone's app that sleeps: its socket gets nothing while `asleep`.
+    let asleep = false;
+    await context.routeWebSocket(/\/(ws-me|realtime)/, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (!asleep) socket.send(message);
+      });
+      socket.onMessage((message) => server.send(message));
+    });
+    const page = await context.newPage();
+    const frames = async () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __frames: { at: number; order: string[] }[];
+            }
+          ).__frames,
+      );
+    const changes = (list: { at: number; order: string[] }[]) =>
+      list
+        .filter(
+          (frame, i) =>
+            i === 0 || numbers(frame.order) !== numbers(list[i - 1]!.order),
+        )
+        .map((frame) => `${frame.at}ms ${numbers(frame.order)}`);
+    const settled = async (step: string, moves: 0 | 1) => {
+      await page.waitForTimeout(8000);
+      const list = await frames();
+      const seen = changes(list);
+      console.log(`list-settle (${tag}, ${step}): ${seen.join(" → ")}`);
+      await page.screenshot({
+        path: join(out, `list-settle-${step}-${tag}.png`),
+      });
+      shots.push(`list-settle-${step}-${tag}.png`);
+      if (!list.length) failures.push(`${tag} ${step}: no frame`);
+      else if (seen.length > 1 + moves)
+        failures.push(
+          `${tag} ${step}: the list drew ${seen.join(" → ")} (${moves ? "more than one move" : "it moved after its first frame"})`,
+        );
+    };
+    const listSelector =
+      device === "phone" ? "[data-home-inbox-list]" : "[data-inbox-nav]";
+    const row = (index: number) =>
+      page.locator(
+        `${listSelector} [data-thread-inbox-row="${room}/${ids[index]}"]`,
+      );
+    // cold: the app opens.
+    await page.goto(`${base}/`);
+    // The first frame with rows: it must be the whole list already.
+    await page
+      .locator(`${listSelector} [data-thread-inbox-wrap]`)
+      .first()
+      .waitFor();
+    await page.screenshot({
+      path: join(out, `list-settle-cold-first-${tag}.png`),
+    });
+    shots.push(`list-settle-cold-first-${tag}.png`);
+    await row(0).waitFor();
+    await settled("cold", 0);
+    if (device === "phone") {
+      // back: the fourth thread gets a new line while Ana reads it, and she goes back.
+      await row(3).click();
+      await page.waitForURL(new RegExp(`/b/${room}`));
+      await page.locator("[data-phone-thread-bar]").waitFor();
+      await page.waitForTimeout(500);
+      await post(
+        `/api/books/${room}/post`,
+        {
+          text: `@${ana.split("@")[0]} checklist da loja revisado.`,
+          thread: ids[4],
+        },
+        bruno,
+      );
+      await page.waitForTimeout(1500);
+      await page.evaluate(() =>
+        (window as unknown as { __record(): void }).__record(),
+      );
+      await page.goBack();
+      await row(0).waitFor();
+      await settled("back", 0);
+      // visible: the app sleeps while Bruno writes in the first thread, then shows again.
+      const hide = (hidden: boolean) =>
+        page.evaluate((hidden) => {
+          if (hidden) {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => "hidden",
+            });
+            Object.defineProperty(document, "hidden", {
+              configurable: true,
+              get: () => true,
+            });
+          } else {
+            delete (document as { visibilityState?: unknown }).visibilityState;
+            delete (document as { hidden?: unknown }).hidden;
+          }
+          document.dispatchEvent(new Event("visibilitychange"));
+        }, hidden);
+      asleep = true;
+      await hide(true);
+      await page.waitForTimeout(500);
+      await post(
+        `/api/books/${room}/post`,
+        {
+          text: `@${ana.split("@")[0]} os ícones novos estão no Figma.`,
+          thread: ids[1],
+        },
+        bruno,
+      );
+      await page.waitForTimeout(1500);
+      await page.evaluate(() =>
+        (window as unknown as { __record(): void }).__record(),
+      );
+      asleep = false;
+      await hide(false);
+      await settled("visible", 1);
+    }
+    await context.close();
+  }
+  assert.deepEqual(failures, [], `list-settle: ${failures.join("; ")}`);
+}
+
+async function hiddenReadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  // More than CONFIRM_MS (10 s).
+  const CONFIRM_SECONDS = 11;
+  // One read rule (docs/architecture.md, "The state module"): the app reads a thread only when the page is seen, as the
+  // room does (room.here `visible`, #1502). A room "Produto · Leitura" with Ana's thread "Checklist da loja", where
+  // Bruno wrote (unread for Ana, at the level "activity"). Ana opens the thread in a tab that is hidden: the thread
+  // stays bold with its number in the room's list for CONFIRM_MS and more, and the room reads nothing (its u wait
+  // stays in D1). When the tab shows again, the number goes and the room reads it; it does not come back. At 1440 and
+  // 390 px, light and dark. The run fails if a hidden tab draws the thread read, or if the number comes back.
+  const bruno = "bruno@example.test";
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string; email?: string };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  // Every variant runs to its end, so a failing run still saves each screen (the "before" of a pull request).
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  const expect = async <T>(
+    read: () => Promise<T>,
+    ok: (value: T) => boolean,
+    ms = 8000,
+  ) => {
+    const end = Date.now() + ms;
+    let value = await read();
+    while (!ok(value)) {
+      if (Date.now() > end)
+        throw new Error(`hidden-read: still ${String(value)}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      value = await read();
+    }
+  };
+  const d1 = async (sql: string) => {
+    // Local D1 can refuse a read while the dev server writes: try again.
+    for (let attempt = 0; ; attempt++) {
+      const result =
+        await $`bunx wrangler d1 execute chat --local --json --command ${sql}`
+          .quiet()
+          .nothrow();
+      if (result.exitCode === 0)
+        return (
+          (
+            JSON.parse(result.stdout.toString()) as {
+              results: Record<string, number>[];
+            }[]
+          )[0]?.results[0] ?? {}
+        );
+      if (attempt >= 4) throw new Error(`d1: ${result.stdout.toString()}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const tag = `${scheme}-${width}`;
+      // A new Ana each run (dev_as), so her lists have only this room.
+      const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+      await post("/api/me", { name: "Ana Souza" }, ana);
+      await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
+      const { id: room } = await post(
+        "/api/books",
+        { title: "Produto · Leitura" },
+        ana,
+      );
+      await post(`/api/books/${room}/members`, { email: bruno }, ana);
+      await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+      const thread = crypto.randomUUID().slice(0, 8);
+      const as = [
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ];
+      const seeding = await browser.newContext();
+      await seeding.addCookies(as);
+      const seed = await seeding.newPage();
+      await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await commands(seed, room, [
+        { t: "epic", title: "Release 2.14: checklist da loja", id: thread },
+        {
+          t: "msg",
+          thread,
+          text: "Subi a lista do que falta para a loja.",
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+      await seeding.close();
+      await post(
+        `/api/books/${room}/post`,
+        { text: "Faltam só as capturas do iPad.", thread },
+        bruno,
+      );
+      const unread = async () =>
+        (
+          await d1(
+            `SELECT count(*) AS n FROM waits WHERE book_id = '${room}' AND email = '${ana}' AND ref = 'u${thread}'`,
+          )
+        ).n ?? 0;
+      await expect(unread, (n) => n === 1);
+      const context = await browser.newContext({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+        ...(width === 390 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies(as);
+      // The tab is hidden from its first line (a tab opened in the background), until `__show()`.
+      await context.addInitScript(() => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => "hidden",
+        });
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: () => true,
+        });
+        Object.assign(window, {
+          __show() {
+            delete (document as { visibilityState?: unknown }).visibilityState;
+            delete (document as { hidden?: unknown }).hidden;
+            document.dispatchEvent(new Event("visibilitychange"));
+          },
+        });
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      let list = page.locator("body");
+      if (width === 390) {
+        const bar = page.locator("[data-phone-thread-bar]");
+        await bar.waitFor();
+        await bar.locator('[data-phone-thread-item="threads"]').tap();
+        list = page.locator("[data-room-threads-panel]");
+      }
+      const row = list.locator(`[data-inbox-row="${thread}"]`).first();
+      await row.waitFor();
+      const drawn = async () => ({
+        // The thread's red number (StateBadge) on its row.
+        count: await row.locator("[data-state-badge]").count(),
+        bold: await row.locator(".font-semibold").count(),
+      });
+      await page.waitForTimeout(1500);
+      const hidden = await drawn();
+      await page.screenshot({
+        path: join(out, `hidden-read-hidden-${tag}.png`),
+      });
+      shots.push(`hidden-read-hidden-${tag}.png`);
+      check(
+        hidden.count && hidden.bold,
+        `hidden-read ${tag}: a hidden tab drew the thread read (number ${hidden.count}, bold ${hidden.bold})`,
+      );
+      // More than CONFIRM_MS (10 s): what a hidden tab drew read and the room did not read would change by then.
+      await page.waitForTimeout(CONFIRM_SECONDS * 1000);
+      const later = await drawn();
+      check(
+        later.count && later.bold,
+        `hidden-read ${tag}: the hidden tab's thread changed after CONFIRM_MS (number ${later.count}, bold ${later.bold})`,
+      );
+      check(
+        (await unread()) === 1,
+        `hidden-read ${tag}: the room read the thread for a hidden tab`,
+      );
+      await page.evaluate(() =>
+        (window as unknown as { __show(): void }).__show(),
+      );
+      await expect(
+        async () => (await drawn()).count,
+        (n) => n === 0,
+      );
+      await expect(unread, (n) => n === 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `hidden-read-seen-${tag}.png`) });
+      shots.push(`hidden-read-seen-${tag}.png`);
+      // The number does not come back: the read is the room's too.
+      await page.waitForTimeout(CONFIRM_SECONDS * 1000);
+      check(
+        (await drawn()).count === 0,
+        `hidden-read ${tag}: the number came back after the tab showed`,
+      );
+      console.log(
+        `hidden-read ${tag}: hidden number ${hidden.count} bold ${hidden.bold}, after ${CONFIRM_SECONDS} s number ${later.count} bold ${later.bold}`,
+      );
+      await context.close();
+    }
+  assert.deepEqual(problems, [], problems.join("\n"));
+}
+
+/**
+ * One count for every badge (--one-count, docs/architecture.md "The state module"). One seeded account, all real data
+ * on the dev server (no faked /api/me): Ana (level "activity") and Bruno. In "Produto", three threads of Ana where
+ * Bruno replied (unread for Ana), one of them dismissed by Ana; in "Vendas", Bruno wrote in the main; Bruno wrote in
+ * his DM with Ana; the smart Inbox's main has a notice unread; "Sala só com tarefa" has only a task waiting on Ana.
+ * Every number must be its rows: the phone's Threads tab = the red rows of its list (2: the dismissed thread is on no
+ * list and in no number); DMs = the numbers of the DMs' rows (1); Salas = the rooms' mains (1: Bruno @mentioned Ana in
+ * "Vendas"), and Salas' rows (each room's number, its main and its threads) sum to Salas + Threads; the Inbox tab, the
+ * window's title and the app's icon = the three tabs summed (4: not the smart Inbox's main); the rail's cube = Threads;
+ * the favicon has its dot; "Marcar como lido" is off on the room with only a task.
+ * At 390 and 1440 px, light and dark. The account is made once and kept: with SCREENS_PERSIST (the dev server's
+ * --persist-to), the run on main and the run on the branch draw the same rows on one fresh database, so only the
+ * numbers differ. Every variant runs to its end, so a failing run still saves each screen (the "before").
+ */
+async function oneCountScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const persist = process.env.SCREENS_PERSIST;
+  const d1 = (sql: string) =>
+    persist
+      ? $`bunx wrangler d1 execute chat --local --json --persist-to ${persist} --command ${sql}`.quiet()
+      : $`bunx wrangler d1 execute chat --local --json --command ${sql}`.quiet();
+  const ana = "ana.onecount@example.test",
+    bruno = "bruno.onecount@example.test";
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  type Book = { id: string; title: string | null };
+  const meOf = async () =>
+    (await call("GET", "/api/me", undefined, ana)) as {
+      books: Book[];
+      counts: Record<string, Record<string, number>>;
+    };
+  const byTitle = (books: Book[], title: string) =>
+    books.find((book) => book.title === title)?.id;
+  let books = (await meOf()).books;
+  if (!byTitle(books, "Produto")) {
+    await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+    await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+    await d1(
+      `INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`,
+    );
+    const room = async (title: string) => {
+      const { id } = (await call("POST", "/api/books", { title }, ana)) as {
+        id: string;
+      };
+      await call("POST", `/api/books/${id}/members`, { email: bruno }, ana);
+      await call("POST", `/api/books/${id}/invite`, { yes: true }, bruno);
+      return id;
+    };
+    const product = await room("Produto");
+    const sales = await room("Vendas");
+    const quiet = await room("Sala só com tarefa");
+    const threads = [
+      ["Contrato do cliente", "Revisei a cláusula 4, pode olhar?"],
+      ["Deploy da API nova", "A migração rodou no staging."],
+      ["Progresso da semana", "Resumo da semana no doc."],
+    ].map(([title, reply]) => ({
+      id: crypto.randomUUID().slice(0, 8),
+      title: title!,
+      reply: reply!,
+    }));
+    const seeding = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seeding.addCookies([{ name: "dev_as", value: ana, url: base }]);
+    const seed = await seeding.newPage();
+    await seed.goto(`${base}/b/${product}`, { waitUntil: "networkidle" });
+    await commands(
+      seed,
+      product,
+      threads.flatMap((thread) => [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text: `Abri: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]),
+    );
+    await seed.goto(`${base}/`, { waitUntil: "networkidle" });
+    await seeding.close();
+    for (const thread of threads)
+      await call(
+        "POST",
+        `/api/books/${product}/post`,
+        { text: thread.reply, thread: thread.id },
+        bruno,
+      );
+    // In a room's main, only a mention makes it unread for you (shared/threadForYou.ts).
+    const users = JSON.parse(
+      (await d1(`SELECT uid FROM users WHERE email = '${ana}'`)).stdout
+        .toString()
+        .replace(/^[^[]*/, ""),
+    ) as { results: { uid: string | null }[] }[];
+    const uid = users[0]?.results[0]?.uid;
+    if (!uid) throw new Error("one-count: Ana has no uid");
+    await call(
+      "POST",
+      `/api/books/${sales}/post`,
+      {
+        text: `[@Ana Souza](https://chat.decocms.com/u/${uid}) fechei a proposta da Acme, pode olhar?`,
+      },
+      bruno,
+    );
+    const secret = (await Bun.file(".dev.vars").text()).match(
+      /^SESSION_SECRET=["']?([^"'\n]+)/m,
+    )?.[1];
+    if (!secret)
+      throw new Error("one-count: SESSION_SECRET is not in .dev.vars");
+    const dm = await dmId({ SESSION_SECRET: secret } as never, bruno, ana);
+    const writing = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await writing.addCookies([{ name: "dev_as", value: bruno, url: base }]);
+    const writer = await writing.newPage();
+    await writer.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+    await send(writer, "Oi Ana! Viu o contrato?");
+    await writing.close();
+    // Ana dismissed one thread ("Deixar de acompanhar"), the smart Inbox's main has a notice unread for her, and a
+    // task waits on her in a room with nothing to read (D1, as the room and the notice writer write them).
+    const { id: smart } = (await call("POST", "/api/smart-inbox", {}, ana)) as {
+      id: string;
+    };
+    const now = Date.now();
+    await d1(
+      `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision) VALUES ('${product}', '${threads[2]!.id}', '${ana}', ${now}, 1, 1);
+       INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES
+         ('${smart}', 'umain', '${ana}', 'main', NULL, 'chat', 'Seu resumo de hoje', ${now}),
+         ('${quiet}', 't1', '${ana}', 'main', NULL, '${bruno}', 'Revisar o orçamento', ${now})`,
+    );
+    // The u waits land when the rooms write them.
+    for (let i = 0; i < 40; i++) {
+      const counts = (await meOf()).counts;
+      const n = Object.values(counts).reduce(
+        (sum, threads) => sum + Object.keys(threads).length,
+        0,
+      );
+      if (n >= 6) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    books = (await meOf()).books;
+  }
+  const quiet = byTitle(books, "Sala só com tarefa")!;
+  const want = { threads: 2, rooms: 1, dms: 1, all: 4 };
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  const badgeOf = async (scope: Locator) => {
+    const badge = scope.locator("[data-state-badge]").first();
+    return (await badge.count())
+      ? Number((await badge.textContent())?.trim() || 0)
+      : 0;
+  };
+  /** The rows of a list with a red number. */
+  const redRows = (rows: Locator) =>
+    rows
+      .filter({ has: rows.page().locator('[data-state-badge="unread"]') })
+      .count();
+  const titleOf = async (page: Page) =>
+    Number(/\((\d+)\)/.exec(await page.title())?.[1] ?? 0);
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [390, 1440] as const) {
+      const phone = width === 390;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([{ name: "dev_as", value: ana, url: base }]);
+      // The app's icon (the Badging API): what the page set last.
+      await context.addInitScript(() => {
+        const record = (n: number) => {
+          (window as unknown as { appBadge: number }).appBadge = n;
+          return Promise.resolve();
+        };
+        Object.defineProperty(navigator, "setAppBadge", {
+          value: (n?: number) => record(n ?? 0),
+        });
+        Object.defineProperty(navigator, "clearAppBadge", {
+          value: () => record(0),
+        });
+      });
+      const page = await context.newPage();
+      // A computer opens the room with only a task (`/` would open the smart Inbox and read its main).
+      await page.goto(phone ? `${base}/` : `${base}/b/${quiet}`, {
+        waitUntil: "networkidle",
+      });
+      const tag = `${scheme}-${width}`;
+      await page
+        .waitForFunction(() => /\(\d+\)/.test(document.title), null, {
+          timeout: 15_000,
+        })
+        .catch(() => {});
+      await page.waitForTimeout(1000);
+      const title = await titleOf(page);
+      const icon = await page.evaluate(
+        () => (window as unknown as { appBadge?: number }).appBadge ?? -1,
+      );
+      const favicon = await page.evaluate(() => {
+        const link =
+          document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+        return (
+          !!link?.dataset.plainHref &&
+          link.getAttribute("href") !== link.dataset.plainHref
+        );
+      });
+      check(
+        title === want.all,
+        `${tag}: the title says ${title}, not ${want.all}`,
+      );
+      check(
+        icon === want.all,
+        `${tag}: the app's icon says ${icon}, not ${want.all}`,
+      );
+      check(favicon, `${tag}: the favicon has no dot`);
+      if (phone) {
+        const bar = page.locator("[data-phone-tabs]");
+        await bar.waitFor();
+        const tabs: Record<string, number> = {};
+        for (const tab of ["inbox", "threads", "rooms", "dms"])
+          tabs[tab] = await badgeOf(bar.locator(`[data-phone-tab="${tab}"]`));
+        check(
+          tabs.inbox === tabs.threads! + tabs.rooms! + tabs.dms!,
+          `${tag}: the Inbox tab (${tabs.inbox}) is not the tabs summed`,
+        );
+        check(
+          tabs.inbox === title,
+          `${tag}: the Inbox tab (${tabs.inbox}) is not the title's (${title})`,
+        );
+        for (const [tab, n] of [
+          ["inbox", want.all],
+          ["threads", want.threads],
+          ["rooms", want.rooms],
+          ["dms", want.dms],
+        ] as const)
+          check(
+            tabs[tab] === n,
+            `${tag}: the ${tab} tab says ${tabs[tab]}, not ${n}`,
+          );
+        // Each tab's number is the red rows of its list.
+        const threadRows = page.locator("[data-thread-inbox-row]");
+        await threadRows.first().waitFor();
+        await page.waitForTimeout(500);
+        const threadsRed = await redRows(threadRows);
+        check(
+          threadsRed === tabs.threads,
+          `${tag}: Threads says ${tabs.threads} but its list has ${threadsRed} red rows`,
+        );
+        await page.screenshot({
+          path: join(out, `one-count-threads-${tag}.png`),
+        });
+        shots.push(`one-count-threads-${tag}.png`);
+        for (const tab of ["rooms", "dms"] as const) {
+          await bar.locator(`[data-phone-tab="${tab}"]`).tap();
+          const rows = page.locator(
+            `[data-home-chats=${tab}] [data-home-chat]`,
+          );
+          await rows.first().waitFor();
+          await page.waitForTimeout(500);
+          // A room's row has the room's number (its main and its threads); the tab has the mains only, the threads
+          // are Threads' (Gimenes, df22340d msgs 3748 and 3798). So Salas' rows sum to Salas + Threads (every
+          // thread here is in a room), and DMs' rows to DMs.
+          let sum = 0;
+          for (const row of await rows.all()) sum += await badgeOf(row);
+          const should =
+            tab === "rooms" ? tabs.rooms! + tabs.threads! : tabs.dms!;
+          check(
+            sum === should,
+            `${tag}: ${tab}'s rows sum to ${sum}, not ${should} (the tab says ${tabs[tab]})`,
+          );
+          await page.screenshot({
+            path: join(out, `one-count-${tab}-${tag}.png`),
+          });
+          shots.push(`one-count-${tab}-${tag}.png`);
+        }
+      } else {
+        const cube = await badgeOf(page.locator('[data-tour="inbox"]'));
+        check(
+          cube === want.threads,
+          `${tag}: the rail's cube says ${cube}, not ${want.threads}`,
+        );
+        await page.screenshot({ path: join(out, `one-count-${tag}.png`) });
+        shots.push(`one-count-${tag}.png`);
+        // "Marcar como lido" on the room with only a task waiting: nothing to read, so it is off.
+        await page
+          .locator(`[data-rail-item="${quiet}"]`)
+          .first()
+          .click({ button: "right" });
+        await page.locator(`[data-room-menu="${quiet}"]`).waitFor();
+        const item = page.getByRole("menuitem", { name: "Marcar como lido" });
+        check(
+          (await item.getAttribute("aria-disabled")) === "true" ||
+            (await item.getAttribute("data-disabled")) !== null,
+          `${tag}: "Marcar como lido" is on for a room with nothing to read`,
+        );
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(out, `one-count-menu-${tag}.png`) });
+        shots.push(`one-count-menu-${tag}.png`);
+        await page.keyboard.press("Escape");
+      }
+      await context.close();
+    }
+  if (problems.length) throw new Error(`one-count:\n${problems.join("\n")}`);
+}
+
+async function threadRoomLinkScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  // The room in a thread's top bar is a link to the room's main thread, on a phone (the room's icon) and on a computer
+  // (the crumb), the same link (RoomCrumbLink; Gimenes, deco.chat msg 4039). Back stays the history's back. A room "Produto ·
+  // Leitura" of a new test person (Ana) with the thread "Checklist da loja". At 390 and 1440 px, light and dark: from
+  // the home, open the thread from its row, click the room's icon (the room's main shows), Back (the thread again), Back
+  // (the home again). Then a room opened by itself from the room list (the phone's Salas, the computer's rail) opens on
+  // its main thread, not on the thread you left (msg 4047). It saves the thread's top bar (and on a phone the link with
+  // the keyboard's focus). The run fails if a step shows another place, or if the phone's link has no name or a hit
+  // area under 44 px. `--before` saves only the thread's top bar.
+  const before = flag("before");
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string; email?: string };
+  };
+  const mainText = "Bom dia! Hoje revisamos a vitrine de verão.";
+  const threadText = "Falta só o print da tela de pagamento.";
+  for (const width of [390, 1440] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+      await post("/api/me", { name: "Ana Souza" }, ana);
+      const { id: room } = await post(
+        "/api/books",
+        { title: "Produto · Leitura" },
+        ana,
+      );
+      const thread = crypto.randomUUID().slice(0, 8);
+      const as = [
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ];
+      const seeding = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+      });
+      await seeding.addCookies(as);
+      const seed = await seeding.newPage();
+      await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await commands(seed, room!, [
+        {
+          t: "msg",
+          thread: "main",
+          text: mainText,
+          client_id: crypto.randomUUID(),
+        },
+        { t: "epic", title: "Checklist da loja", id: thread },
+        {
+          t: "msg",
+          thread,
+          text: threadText,
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+      await seeding.close();
+      const context = await browser.newContext({
+        viewport: phone
+          ? { width: 390, height: 844 }
+          : { width: 1440, height: 900 },
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies(as);
+      const page = await context.newPage();
+      /** The app shows the room's main thread, or one thread. */
+      const at = async (what: string, want: string) => {
+        try {
+          await page.waitForURL(
+            (url) =>
+              url.pathname === `/b/${room}` &&
+              (url.searchParams.get("t") ?? "main") === want,
+            { timeout: 8000 },
+          );
+          await page
+            .locator("[data-chat-message]:visible", {
+              hasText: want === "main" ? mainText : threadText,
+            })
+            .first()
+            .waitFor({ timeout: 8000 });
+        } catch {
+          throw new Error(
+            `thread-room-link (${tag}): ${what}: ${page.url()}, not ${want === "main" ? "the room's main" : "the thread"}`,
+          );
+        }
+      };
+      /** Where the run started: the home (a computer's home is the smart Inbox, `/b/si…`). */
+      let start = "";
+      const atHome = async (what: string) => {
+        await page
+          .waitForURL((url) => url.pathname === start, { timeout: 8000 })
+          .catch(() => {
+            throw new Error(
+              `thread-room-link (${tag}): ${what}: ${page.url()}, not the home (${start})`,
+            );
+          });
+      };
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      start = new URL(page.url()).pathname;
+      await page
+        .locator(`[data-thread-inbox-row="${room}/${thread}"]:visible`)
+        .first()
+        .click();
+      await at("the thread's row", thread);
+      await page.waitForTimeout(600);
+      const bar = page.locator("[data-room-bar]:visible").first();
+      await bar.screenshot({ path: join(out, `thread-room-link-${tag}.png`) });
+      shots.push(`thread-room-link-${tag}.png`);
+      // Before the change the icon opens nothing: the rest of the steps do not apply.
+      if (before) {
+        await context.close();
+        continue;
+      }
+      // The room's icon in the thread's top bar.
+      const icon = page
+        .locator(
+          phone
+            ? "[data-phone-title] [data-room-avatar]"
+            : "[data-room-bar-title] [data-room-avatar]",
+        )
+        .first();
+      await icon.click();
+      await at("after a click on the room's icon", "main");
+      await page.goBack();
+      await at("after Back from the main", thread);
+      // Back in the thread: the phone's link has a name, a 44 px hit area and a focus ring.
+      if (phone) {
+        const link = page.locator("[data-phone-room-link]");
+        const name = await link.getAttribute("aria-label");
+        assert.ok(
+          name?.includes("Produto · Leitura"),
+          `thread-room-link (${tag}): the link's name is ${name}`,
+        );
+        const area = await link.evaluate((node) => {
+          const after = getComputedStyle(node, "::after");
+          return [parseFloat(after.width), parseFloat(after.height)];
+        });
+        assert.ok(
+          area[0]! >= 44 && area[1]! >= 44,
+          `thread-room-link (${tag}): the hit area is ${area.join(" x ")} px`,
+        );
+        // The keyboard's focus: Tab from ← lands on the link, with its ring.
+        await page.locator("[data-phone-back]:visible").first().focus();
+        await page.keyboard.press("Tab");
+        assert.ok(
+          await link.evaluate((node) => node.matches(":focus-visible")),
+          `thread-room-link (${tag}): Tab after ← does not focus the link`,
+        );
+        await page.waitForTimeout(200);
+        await bar.screenshot({
+          path: join(out, `thread-room-link-focus-${tag}.png`),
+        });
+        shots.push(`thread-room-link-focus-${tag}.png`);
+        await link.blur();
+      }
+      await page.goBack();
+      await atHome("after a second Back");
+      // The room by itself from the room list: its main, not the thread you left (msg 4047).
+      if (phone) {
+        await page.locator('[data-phone-tab="rooms"]').click();
+        await page
+          .locator(`[data-home-chats] [data-home-chat="${room}"]:visible`)
+          .first()
+          .click();
+      } else
+        await page
+          .locator(`[data-app-navigation] [data-room-id="${room}"] a`)
+          .first()
+          .click();
+      await at("a room opened from the room list", "main");
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, `thread-room-link-list-${tag}.png`),
+      });
+      shots.push(`thread-room-link-list-${tag}.png`);
+      await context.close();
+    }
 }

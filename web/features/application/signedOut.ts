@@ -6,7 +6,7 @@
 export const SESSION_CHECK_GAP_MS = 30_000;
 
 /** True for a 401 of one of the app's own authenticated routes (same origin, /api/). /api/me is not one: its own 401
- *  already signs out (web/features/home/personal.ts). A call to another origin (the local runner) never counts. */
+ *  already signs out (web/features/state/account.ts). A call to another origin (the local runner) never counts. */
 export function signedOutAnswer(
   input: RequestInfo | URL,
   status: number,

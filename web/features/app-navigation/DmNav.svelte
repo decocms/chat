@@ -47,7 +47,7 @@
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
   import { openBroadcastComposer } from "../broadcasts/composer";
-  import { conversationOrder } from "../../lib/conversationOrder";
+  import { conversationOrder } from "../../../shared/state/select";
   import ConversationRow from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";
@@ -56,7 +56,8 @@
   import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
-  import { countsOf, inboxNeedsYou, NOTHING_HERE } from "../waits/model";
+  import { countsOf } from "../../../shared/state/facts";
+  import { badge } from "../../../shared/state/select";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { createFlipList } from "../../lib/components/flipList";
   import { untrack } from "svelte";
@@ -86,6 +87,7 @@
     flat?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
+    facts = $derived(controller.personal.facts),
     nav = $derived(controller.state),
     company = $derived(controller.company);
   const dms = $derived(dmEntries($personal.me));
@@ -144,6 +146,7 @@
     <ConversationRow
       conversation={{ dm: entry }}
       me={$personal.me}
+      facts={$facts}
       seen={$personal.seen}
       online={$personal.online}
       now={$personal.now}
@@ -166,6 +169,7 @@
     <ConversationRow
       conversation={{ group: entry }}
       me={$personal.me}
+      facts={$facts}
       seen={$personal.seen}
       online={$personal.online}
       now={$personal.now}
@@ -221,9 +225,7 @@
       <!-- With an Inbox row under it, the count is on the Inbox (like a room's), not on Home. -->
       <HomeRow
         selected={!current && !$nav.inbox}
-        waiting={controller.callbacks.inbox
-          ? NOTHING_HERE
-          : inboxNeedsYou($personal.me)}
+        waiting={controller.callbacks.inbox ? 0 : badge($facts, "threads")}
         {lang}
         onhome={controller.callbacks.home}
       />
@@ -231,7 +233,7 @@
     {#if controller.callbacks.inbox}<li data-home-inbox-row class="md:hidden">
         <InboxRow
           selected={!current && $nav.inbox}
-          waiting={inboxNeedsYou($personal.me)}
+          waiting={badge($facts, "threads")}
           {lang}
           oninbox={controller.callbacks.inbox}
         />

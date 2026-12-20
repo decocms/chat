@@ -3,9 +3,10 @@ import type {
   MeResult,
   SearchResult,
 } from "../../../shared/schemas";
-import { conversationOrder } from "../../lib/conversationOrder";
+import { conversationOrder } from "../../../shared/state/select";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
-import { countsOf, roomNeedsYou, waitText } from "../waits/model";
+import { waitText } from "../waits/model";
+import { countsOf, roomNeedsYou } from "../../../shared/state/facts";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
@@ -457,13 +458,10 @@ export function targetHref(target: RoomTarget) {
   if (target.inbox) query.set("inbox", "1");
   return `/b/${encodeURIComponent(target.roomId)}${query.size ? `?${query}` : ""}${target.fileId ? "#f" + encodeURIComponent(target.fileId) : target.messageId ? "#m" + target.messageId : target.document ? "#doc" : target.app ? (appRouteHash(target.app) ?? "") : ""}`;
 }
+/** A wait opens its thread by the one open rule (chat-viewport): at what you last read, else the end, never at the
+ *  message that asks (Gimenes, deco.chat df22340d msg 3748). */
 export function waitTarget(wait: Wait): RoomTarget {
-  const id = /^[mab](\d+)$/.exec(wait.ref)?.[1];
-  return {
-    roomId: wait.book_id,
-    thread: wait.thread,
-    messageId: messageIdentity(id),
-  };
+  return { roomId: wait.book_id, thread: wait.thread };
 }
 export const messageTarget = (
   message: SearchResult["messages"][number],
@@ -620,11 +618,6 @@ export function chatListOf(
       isConversationRoom(me, room.id) === (kind === "dms"),
   );
 }
-/** The DMs tab's number: how many DMs and groups have something unread (Dex, 05315d44 msg 3416). */
-export const unreadConversations = (
-  me: MeResult | null,
-  seen: Readonly<Record<string, number>> = {},
-) => chatListOf(me, seen, "dms").filter((row) => row.unread).length;
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",
  * "Claude: …" or "chat: …". A DM leaves out the other person's name (the row

@@ -2,7 +2,10 @@ import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
 import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
-import { createPersonalSession } from "../home/personal";
+import { createPersonalSession } from "../state/account";
+import { createState } from "../state";
+import { read as readIntent } from "../state/intents";
+import { optimisticWaits } from "../waits/optimistic";
 import { createRoomsSession } from "../rooms/session";
 import { createAccountApi, type AccountApi } from "../account/api";
 import { createAccountSession } from "../account/session";
@@ -142,8 +145,18 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   } | null = null;
   const pwa = options.pwa();
   let identityRevision = 0;
+  // The state module (web/features/state/): the server's copies and the intents over them. The reads go through it
+  // (`read`, `readRoom`), and every red number reads its facts (`personal.facts`); the other views still read the
+  // personal session's `me` and `seen`, which draw its `changes`.
+  const stateModule = createState({
+    clock: browser.clock,
+    reread: () => personal.invalidate(),
+    waits: optimisticWaits,
+  });
   const personal = createPersonalSession(options.homeApi ?? createHomeApi(), {
     clock: browser.clock,
+    changes: stateModule.changes,
+    facts: stateModule.drawn,
     onVersion(version) {
       if (!active) return;
       const mine = browser.shellVersion;
@@ -163,7 +176,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onUnauthorized: denySession,
     onIdentityChange: resetIdentity,
   });
-  const rooms = createRoomsSession(personal, browser.clock);
+  // It keeps /api/me as it came: an intent is confirmed by the server's copy, never by what is drawn.
+  const stopFacts = [
+    personal.server.subscribe((me) => stateModule.setMe(me)),
+    personal.state.subscribe((value) => stateModule.setOnline(value.online)),
+  ];
+  const rooms = createRoomsSession(personal, stateModule, browser.clock);
   const accountApi = options.accountApi ?? createAccountApi();
   const account = createAccountSession(personal, accountApi, browser.clock);
   const agents = createAgentsService({
@@ -271,6 +289,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 ...linkOptions,
                 hub: dataflow,
                 api: dataflowApi,
+                seen: browser.seen,
+                listenSeen: browser.listenSeen,
                 ...(rootLook ? { peek: true, reads: true } : {}),
               })
             : legacyRoom(linkOptions),
@@ -308,6 +328,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           ) => options.messagesApi!.room(roomId, { thread, resume }),
         }
       : {}),
+    // The one read (docs/architecture.md, "The state module"): only when the page is seen, as room.here `visible`.
+    seen: browser.seen,
+    listenSeen: browser.listenSeen,
+    onRead: (roomId, thread, upto) => {
+      // An alert's guess for it goes; the Inbox's look reads the thread, not the room's read point (Book peek + reads).
+      optimisticWaits.forget(roomId, thread);
+      void stateModule.act(readIntent(roomId, thread, rootLook ? 0 : upto));
+    },
     present: (room) =>
       markGroup(
         titleOwnDm(room, browser.language ?? "pt"),
@@ -344,11 +372,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           summary: room.book.summary,
         });
       if (!ownsSnapshot(snapshot)) return;
-      if (transition.event.t === "state" && room.messages.length)
-        personal.seen(room.id, room.messages.at(-1)!.id);
-      if (transition.event.t === "msg")
-        personal.seen(room.id, transition.event.m.id);
-      if (!ownsSnapshot(snapshot)) return;
       const current = currentLease();
       current?.adapter.onTransition(transition);
       if (root.read() !== snapshot || !active) return;
@@ -364,6 +387,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         prior?.adapter.onTerminal(snapshot);
     },
   });
+  const stopRoomFacts = root.state.subscribe((snapshot) =>
+    stateModule.setRoom(snapshot.room),
+  );
   const navigation = createAppNavigationSession(
     personal,
     rooms,
@@ -801,15 +827,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
       return;
     }
-    value = keepListFlag(get(state).route, resumeRoom(value));
+    value = keepListFlag(get(state).route, value);
     const to =
       typeof value === "string"
         ? applicationRoute(new URL(value, browser.href()).href)
         : ({ kind: "room", target: value } as const);
     animated(to, () => router.go(value, replace, presentationThread));
   }
-  /** Opening another room by itself (the rail, the home, search) goes back to the thread you left there. A link to
-   *  a thread, a message, a file or a pane goes where it says. */
   function keepListFlag(
     from: ApplicationRoute,
     value: string | RoomTarget,
@@ -819,21 +843,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (route.kind !== "room") return value;
     const kept = keepRoomListFlag(from, route.target);
     return kept === route.target ? value : kept;
-  }
-  function resumeRoom(value: string | RoomTarget) {
-    if (
-      typeof value === "string" ||
-      value.thread !== undefined ||
-      value.messageId !== undefined ||
-      value.fileId !== undefined ||
-      value.document ||
-      value.app ||
-      value.roomId === currentRoomId()
-    )
-      return value;
-    const me = get(personal.state).me?.email,
-      thread = me ? visits.last(me, value.roomId) : null;
-    return thread && thread !== "main" ? { ...value, thread } : value;
   }
   function resetIdentity() {
     const revision = get(personal.state).identityRevision;
@@ -931,6 +940,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     checkSession,
     state: readonly(state),
     personal,
+    /** The state module (web/features/state/). The views read its facts through `personal.facts`. */
+    stateModule,
     rooms,
     navigation,
     account,
@@ -1078,6 +1089,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       channel.dispose();
       logout.dispose();
       stopRoomPrune();
+      for (const stop of stopFacts) stop();
+      stopRoomFacts();
+      stateModule.dispose();
       stopDataflowFlag();
       if (callChannel) releaseCallChannel(callChannel);
       router.dispose();

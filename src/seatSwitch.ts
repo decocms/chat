@@ -50,8 +50,10 @@ export async function ensureSeat(
 async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, now = Date.now()): Promise<number> {
   // On: only an agent that a runner opens, or one opened by hand whose session lives (owner, msg 7481: the on switch only works for
   // managed agents). A session opened by hand that is down cannot be turned on: it is reopened in its terminal.
+  // Correlated on the seat's own agent (the agents primary key): `agent_id IN (SELECT id FROM agents WHERE …)` read every
+  // agents row on each run (~12.6k rows read in production; D1 bills rows read). scripts/seat-switch.test.ts checks it.
   const live = `(${where0}) AND ${LIVE_SEAT()}`;
-  const where = on ? `${live} AND agent_id IN (SELECT id FROM agents WHERE ${CAN_TURN_ON})` : live;
+  const where = on ? `${live} AND EXISTS (SELECT 1 FROM agents a WHERE a.id = room_agents.agent_id AND (${CAN_TURN_ON}))` : live;
   const turned = on
     ? (await db.prepare(`SELECT agent_id FROM room_agents WHERE (${where}) AND on_ = 0`).bind(1, now, ...binds).all<{ agent_id: string }>()).results.map((r) => r.agent_id)
     : [];
@@ -80,7 +82,8 @@ export async function relaunch(db: SeatDb, agents: string[]): Promise<void> {
 }
 
 /** The SQL condition on `agents` for an agent that a switch may turn on: a runner opens it (managed), or it was opened by
- *  hand and its session lives (the sandbox's agents follow their sandbox, never refused here). */
+ *  hand and its session lives (the sandbox's agents follow their sandbox, never refused here). Its columns are bare: use
+ *  it only where `agents` is the innermost table (its `kind` is the agent's, not the room row's). */
 export const CAN_TURN_ON = `coalesce(managed, 0) = 1 OR (state = 'live' AND conn_id IS NOT NULL) OR coalesce(kind, '') = 'sandbox'`;
 
 /** The delivery switches of the app and of switch_claude: each writes room_agents.on_ (and its opening stages). */

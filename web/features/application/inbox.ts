@@ -30,7 +30,11 @@ export type InboxSnapshot = {
   next: string | null;
   /** A next page is on its way. */
   more: boolean;
+  /** "loading": a page is on its way. The list keeps the order it drew until it comes (ThreadInbox `holding`). */
   phase: "idle" | "loading" | "ready" | "error";
+  /** This binding's first page came. Before it the list draws no row (ThreadInbox `loading`): /api/me's waits alone
+   *  are not the list, and a row drawn from them would move when the page comes. */
+  loaded: boolean;
   error: string | null;
   /** The server has reconciled the room projection. Its page cursor is independent. */
   scopeComplete: boolean;
@@ -38,7 +42,8 @@ export type InboxSnapshot = {
 /** The Inbox reads about this many threads at a time, and the next ones as you scroll (Gimenes: "load about 10
  *  and do infinite scroll"). */
 export const INBOX_PAGE = 10;
-/** After /api/me's waits change, the Inbox's threads read again once this quiet time passed (a burst = one read). */
+/** After a room wrote a thread for you (`followingProjected`) or a change from the Home's open thread, the Inbox's
+ *  threads read again once this quiet time passed (a burst = one read). A change of /api/me's waits reads at once. */
 export const THREADS_AGAIN_MS = 2000;
 /** The same thread keeps its object when nothing in it changed (the list keeps its rows). */
 function reuseThreads(previous: readonly InboxThread[], next: InboxThread[]) {
@@ -79,6 +84,7 @@ export function createApplicationInbox(
     more: false,
     phase: "idle",
     error: null,
+    loaded: false,
     scopeComplete: false,
   });
   const timers = clock ?? clientClock;
@@ -122,6 +128,7 @@ export function createApplicationInbox(
       more: false,
       phase: "idle",
       error: null,
+      loaded: false,
       scopeComplete: false,
     }));
   }
@@ -139,8 +146,6 @@ export function createApplicationInbox(
           wait.thread_dismissed,
         ]),
     );
-  let waitsRef = services.personal.peek()?.waits;
-  let lastWaits = signature(waitsRef ?? []);
   function refreshSoon(binding: InboxBinding) {
     timers.cancel(again);
     again = timers.schedule(() => {
@@ -149,11 +154,6 @@ export function createApplicationInbox(
     }, THREADS_AGAIN_MS);
   }
   const stopPersonal = services.personal.state.subscribe((value) => {
-    const waits = value.me?.waits;
-    const nextWaits = waits === waitsRef ? lastWaits : signature(waits ?? []);
-    waitsRef = waits;
-    const changed = nextWaits !== lastWaits;
-    lastWaits = nextWaits;
     const binding = get(state).binding;
     if (
       binding &&
@@ -161,10 +161,21 @@ export function createApplicationInbox(
         value.me?.email !== binding.account)
     )
       close(binding);
-    else if (binding && changed && owns(binding)) {
-      // What waits on you changed (a new thread may be for you now): the list reads again, once per burst.
-      refreshSoon(binding);
-    }
+  });
+  // The server's /api/me (before the intents draw over it: a read you did here moves its row at once). When what
+  // waits on you changed (a new thread may be for you now, or a thread has new activity), the list reads its page at
+  // once and keeps its order until the page comes (`phase`, ThreadInbox `holding`). Else the waits move a row by the
+  // page's old `ts`, and the page moves it again with the new one (Gimenes, df22340d msgs 3992-4043).
+  let waitsRef = get(services.personal.server)?.waits;
+  let lastWaits = signature(waitsRef ?? []);
+  const stopServer = services.personal.server.subscribe((me) => {
+    const waits = me?.waits;
+    const nextWaits = waits === waitsRef ? lastWaits : signature(waits ?? []);
+    waitsRef = waits;
+    const changed = nextWaits !== lastWaits;
+    lastWaits = nextWaits;
+    const binding = get(state).binding;
+    if (binding && changed && owns(binding)) void refresh(binding);
   });
   const stopFollowing = services.personal.followingProjected.subscribe(
     (notice) => {
@@ -227,6 +238,7 @@ export function createApplicationInbox(
         next: matchesScope ? (read.next ?? null) : null,
         phase: "ready",
         error: null,
+        loaded: true,
         scopeComplete: !!room && matchesScope && read.scope_complete === true,
       }));
       confirmFollowing(read.threads);
@@ -359,6 +371,7 @@ export function createApplicationInbox(
         more: false,
         phase: "idle",
         error: null,
+        loaded: false,
         scopeComplete: false,
       }));
       if (owns(binding)) void refresh(binding);
@@ -435,6 +448,7 @@ export function createApplicationInbox(
       active = false;
       readRevision++;
       stopPersonal();
+      stopServer();
       stopFollowing();
       stopRoute();
       stopRoom();
@@ -448,6 +462,7 @@ export function createApplicationInbox(
         more: false,
         phase: "idle",
         error: null,
+        loaded: false,
         scopeComplete: false,
       }));
     },

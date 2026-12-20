@@ -14,6 +14,8 @@ import {
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { optimisticWaits } from "../waits/optimistic";
+import type { StateModule } from "../state";
+import { readRoom } from "../state/intents";
 import {
   createAction,
   transaction,
@@ -26,6 +28,8 @@ import {
 const readClears = (wait: { ref: string }) => /^[um]/.test(wait.ref);
 export function createRoomsSession(
   personal: PersonalSession,
+  /** The state module: "Marcar como lida" is its `readRoom`. */
+  stateModule: Pick<StateModule, "hold">,
   clock: AuthClock = authClock,
 ) {
   const state = writable({
@@ -193,8 +197,8 @@ export function createRoomsSession(
         id,
       );
     },
-    /** Marks everything in the room as read: the dot and what waits on you there go at once (optimistic), the server
-     *  keeps it for your other devices; a refused read brings both back. */
+    /** Marks everything in the room as read: the dot and what waits on you there go at once (the state module's
+     *  `readRoom`), the server keeps it for your other devices; a refused read brings both back. */
     read(id: string) {
       const room = get(personal.state).me?.books.find((room) => room.id === id);
       if (!room) return;
@@ -206,23 +210,7 @@ export function createRoomsSession(
           (me.books.find((room) => room.id === id)?.read_id ?? upto) >= upto &&
           !me.waits.some((wait) => wait.book_id === id && readClears(wait)),
         id,
-        () => {
-          const before = get(personal.state).seen[id];
-          personal.seen(id, upto);
-          return [
-            {
-              settle: (outcome) =>
-                outcome === "refused" && personal.unsee(id, upto, before),
-            },
-            optimisticWaits.hide(
-              (wait) => wait.book_id === id && readClears(wait),
-            ),
-            // Every conversation of the room that counts, listed or not (the waits list has a cap).
-            ...Object.keys(get(personal.state).me?.counts?.[id] ?? {}).map(
-              (thread) => optimisticWaits.hideUnread(id, thread),
-            ),
-          ];
-        },
+        () => [stateModule.hold(readRoom(id))],
       );
     },
     /** The star on a room: it joins or leaves your Favoritos. The star and the list change at once (`starred`); a

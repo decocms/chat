@@ -6,13 +6,13 @@
   // list, unread first and newest first within each group: the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
-  // (`onmore`). A click opens it at the message that asks you (reading it, as in the room: threadInbox.ts
-  // inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
+  // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
+  // (threadInbox.ts inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
   import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
-  import { conversationOrder } from "../../lib/conversationOrder";
+  import { conversationOrder } from "../../../shared/state/select";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
@@ -34,6 +34,7 @@
     conversation,
     me,
     loading = false,
+    holding = false,
     selected = null,
     t,
     ago,
@@ -51,7 +52,12 @@
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
     me: string;
+    /** The list's page is not in yet: the skeleton, and no row (a row drawn before the page would move when it
+     *  comes). */
     loading?: boolean;
+    /** A new page is on its way: the rows keep the order drawn last until it comes, so the list moves once, when its
+     *  page and /api/me are both in (inbox.ts `phase`). A row that was not drawn goes to its place. */
+    holding?: boolean;
     /** The row open beside the list (its key). */
     selected?: string | null;
     t: BadgeCopy &
@@ -179,6 +185,8 @@
       out.splice(Math.min(index, out.length), 0, row);
     return out;
   });
+  // The keys in the order drawn last: `holding` keeps it.
+  let held = new Map<string, number>();
   const lines = $derived.by(() => {
     const threads = shown.map((row) => ({
       kind: "thread" as const,
@@ -187,13 +195,23 @@
       at: row.item.ts,
       unread: row.strong,
     }));
-    return [
+    const sorted = [
       ...threads,
       ...conversations.map((item) => ({
         kind: "conversation" as const,
         ...item,
       })),
     ].sort(conversationOrder);
+    let out = sorted;
+    if (holding) {
+      const kept = sorted
+        .filter((line) => held.has(line.key))
+        .sort((a, b) => held.get(a.key)! - held.get(b.key)!);
+      let next = 0;
+      out = sorted.map((line) => (held.has(line.key) ? kept[next++]! : line));
+    }
+    held = new Map(out.map((line, index) => [line.key, index]));
+    return out;
   });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
@@ -339,7 +357,7 @@
   };
 </script>
 
-{#if loading && !rows.length}<div
+{#if loading}<div
     data-thread-inbox-loading
     role="status"
     aria-label={t("Carregando…")}

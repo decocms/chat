@@ -1,4 +1,4 @@
-import { countsOf, threadNeedsYou } from "../waits/model";
+import { badge } from "../../../shared/state/select";
 import { rosterAgents } from "../chat/model";
 import { agentTagOf } from "../../../shared/refs";
 import { chatTime, chatDateTime } from "../chat/time";
@@ -659,13 +659,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           icon: (book) =>
             roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
             null,
-          open: ({ book, thread, msg }) => {
+          open: ({ book, thread }) => {
             const t = thread !== "main" ? thread : undefined;
             openAppLink({
               room: book,
               ...(t ? { thread: t } : {}),
-              ...(msg ? { message: msg } : {}),
-              path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}${msg ? `#m${msg}` : ""}`,
+              path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}`,
             });
           },
           done: async (rows) => {
@@ -1556,7 +1555,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             ),
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
           needsYouIn: (target: string) =>
-            threadNeedsYou(countsOf(me()), value.id, target),
+            badge(get(services.personal.facts), {
+              room: value.id,
+              thread: target,
+            }),
           notificationLevel: () => me()?.notification_level ?? "mentions",
           notice: (text: string, action?: NoticeAction) => {
             // A notice with a button stays long enough to reach it (THREAD_KILL_UNDO_MS).
@@ -2076,6 +2078,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         projectedMe = value.me;
         project("stay");
       }
+    }),
+  );
+  // The red numbers (needsYouIn) read the state module's facts: a change of them draws again too.
+  let projectedFacts: unknown;
+  track(
+    services.personal.facts.subscribe((value) => {
+      if (!current() || value === projectedFacts) return;
+      projectedFacts = value;
+      project("stay");
     }),
   );
   let lastPane = layout.read().pane;

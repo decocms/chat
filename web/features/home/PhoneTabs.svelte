@@ -11,25 +11,22 @@
   // rooms) and DMs (your DMs and groups, unread first: Dex, 05315d44; Gimenes, df22340d msg 3438). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
   import PhoneBar from "../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
+  import { badge } from "../../../shared/state/select";
+  import type { Facts } from "../../../shared/state/types";
   // The profile is the bar's last item, at the bottom right under the home's floating + (Gimenes, df22340d msg 3388:
   // only search on top). It opens your settings, as your face in the old top bar did (AccountRow).
   let {
     current,
-    inboxCount = 0,
-    threadsCount = 0,
-    dmsCount = 0,
+    facts,
     t,
     onpick,
     me,
     onprofile,
   }: {
     current: PhoneTab;
-    /** What needs you (the smart Inbox's "Precisa de você"). */
-    inboxCount?: number;
-    /** The threads unread for you (the desktop rail's number). */
-    threadsCount?: number;
-    /** How many DMs and groups have something unread (Dex, 05315d44 msg 3416). */
-    dmsCount?: number;
+    /** The state module's facts: each tab's number is its `badge` (shared/state/select.ts), what is unread for you
+     *  there; Inbox is the other three summed, "all" (Gimenes, df22340d msg 3798). None while your account loads. */
+    facts?: Facts;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: PhoneTab) => void;
     /** You: your face, as the last item; a tap calls `onprofile` (your settings). While your account loads, a
@@ -44,25 +41,25 @@
       id: "inbox" as const,
       label: t("Inbox"),
       icon: "cube" as const,
-      count: inboxCount,
+      count: facts ? badge(facts, "all") : 0,
     },
     {
       id: "threads" as const,
       label: t("Threads"),
       icon: "layers-two-01" as const,
-      count: threadsCount,
+      count: facts ? badge(facts, "threads") : 0,
     },
     {
       id: "rooms" as const,
       label: t("Salas"),
       icon: "grid-01" as const,
-      count: 0,
+      count: facts ? badge(facts, "rooms") : 0,
     },
     {
       id: "dms" as const,
       label: t("DMs"),
       icon: "message-circle-01" as const,
-      count: dmsCount,
+      count: facts ? badge(facts, "dms") : 0,
     },
   ]);
 </script>

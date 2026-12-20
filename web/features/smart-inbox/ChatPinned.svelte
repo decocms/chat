@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MeResult } from "../../../shared/schemas";
+  import type { Facts } from "../../../shared/state/types";
   import { CHANNEL_NAME } from "../../../shared/dm";
   import ConversationRow from "../app-navigation/ConversationRow.svelte";
   import { inboxChatRow, standIn, type DmEntry } from "../home/model";
@@ -13,6 +14,7 @@
    */
   let {
     me,
+    facts,
     seen,
     selected,
     lang,
@@ -20,6 +22,7 @@
     onopen,
   }: {
     me: MeResult | null | undefined;
+    facts: Facts;
     seen: Record<string, number>;
     /** The Inbox is the page now. */
     selected: boolean;
@@ -42,6 +45,7 @@
   <ConversationRow
     conversation={{ dm: entry }}
     {me}
+    {facts}
     {seen}
     online={{}}
     {now}

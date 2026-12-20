@@ -13,8 +13,10 @@ const HTTP_HERE_MS = 75_000;
 const PARTICIPATION_SQL = `deleted IS NULL AND for_who IS NULL AND quiet_line IS NULL`;
 const INBOX_PREVIEW_SQL = `${PARTICIPATION_SQL} AND private_to IS NULL
   AND (tag IS NULL OR tag NOT IN ('issue', 'call', 'presence'))`;
-/** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home. */
-type HttpHere = { thread: string; until: number; peek?: true; reads?: true };
+/** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home.
+ *  hidden: the tab is hidden or its window has no focus (room.here visible: false). The person is still online, and
+ *  nothing is read for them until the tab shows the room again (Gimenes, deco.chat df22340d msg 3748). */
+type HttpHere = { thread: string; until: number; peek?: true; reads?: true; hidden?: true };
 /** The push of a change to "unread for you" (Book.pingUnread): its title (in each recipient's language), body and
  *  message. */
 type UnreadPush = {
@@ -696,6 +698,7 @@ export class Book extends DurableObject<Env> {
       DROP TABLE IF EXISTS routed;
       CREATE INDEX IF NOT EXISTS message_edits_msg ON message_edits (msg_id, ts);
       CREATE TABLE IF NOT EXISTS thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread));
+      CREATE TABLE IF NOT EXISTS ask_waits (email TEXT, thread TEXT, id INTEGER, PRIMARY KEY (email, id));
       CREATE TABLE IF NOT EXISTS thread_dismissals (email TEXT, thread TEXT, marker INTEGER, dismissed INTEGER, synced INTEGER, revision INTEGER, PRIMARY KEY (email, thread));
       CREATE TABLE IF NOT EXISTS for_you_people (thread TEXT, email TEXT, why TEXT, PRIMARY KEY (thread, email));
       CREATE TABLE IF NOT EXISTS for_you_participation (thread TEXT, email TEXT, first_id INTEGER NOT NULL, PRIMARY KEY (thread, email));
@@ -4233,6 +4236,16 @@ export class Book extends DurableObject<Env> {
       ]),
     ].filter((email) => !isRecorder(email));
   }
+  /** Who reads what arrives in the room now: online, except an HTTP tab that is hidden (room.here visible: false)
+   *  with no room socket of the same person (iOS, Android). */
+  private readers() {
+    const viewers = this.httpHere();
+    return this.online().filter(
+      (email) =>
+        !viewers[email]?.hidden ||
+        this.sockets().some((ws) => !this.isPeekSocket(ws) && this.ctx.getTags(ws)[0] === email),
+    );
+  }
   // ---- calls (src/calls.ts): who is in the room's call, and the tracks each one publishes ----
   callPeers(): CallPeer[] {
     const parsed = z
@@ -7419,7 +7432,9 @@ export class Book extends DurableObject<Env> {
   }
   /** The people a message waits on become D1 `waits` rows (home, rail, MCP `pending`) and get a push. Whoever already
    *  wrote in the thread after it, or reacted to it, is left out: answeredHere and reactedHere already ran for them,
-   *  before this pass (an LLM call) was done, so the message would stay orange (Gimenes #4604). */
+   *  before this pass (an LLM call) was done, so the message would stay orange (Gimenes #4604). So is whoever already
+   *  saw it: their read point in the thread is past it (thread_reads, readThread), as a read after it clears it
+   *  (Gimenes, df22340d msg 4051: a mention is read as the unread is). */
   async saveWaits(id: number, emails: string[]) {
     const bookId = this.get("book_id");
     const m = this.sql
@@ -7447,30 +7462,53 @@ export class Book extends DurableObject<Env> {
     );
     for (const who of Object.values(storedReactions(m.reactions) ?? {}).flat())
       later.add(who);
+    for (const { email } of this.sql
+      .exec<{ email: string }>(
+        `SELECT email FROM thread_reads WHERE thread = ? AND last_id >= ?`,
+        m.thread,
+        id,
+      )
+      .toArray())
+      later.add(email);
     const asked = emails.filter((e) => !later.has(e));
     const topic =
       m.thread === "main"
         ? ""
         : (this.epics().find((e) => e.id === m.thread)?.title ?? "");
     if (asked.length) {
+      // The room keeps which asks it wrote, so a read clears them in D1 only when it passes one (readThread).
+      for (const e of asked)
+        this.sql.exec(
+          `INSERT OR IGNORE INTO ask_waits (email, thread, id) VALUES (?, ?, ?)`,
+          e,
+          m.thread,
+          id,
+        );
       // No push: an ask (m) is not in the red number; the push follows what is unread for you (pingUnread).
+      // On the unread queue: a read that comes after this check deletes the row after this write, never before it.
       const DB = this.env.DB;
-      await DB.batch(
-        asked.map((e) =>
-          DB.prepare(
-            `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).bind(
-            bookId,
-            `m${id}`,
-            e,
-            m.thread,
-            topic,
-            m.author,
-            flatText(m.text).slice(0, 280),
-            m.ts,
+      let failed: unknown = null;
+      await this.unreadD1(() =>
+        DB.batch(
+          asked.map((e) =>
+            DB.prepare(
+              `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            ).bind(
+              bookId,
+              `m${id}`,
+              e,
+              m.thread,
+              topic,
+              m.author,
+              flatText(m.text).slice(0, 280),
+              m.ts,
+            ),
           ),
-        ),
+        ).catch((e: unknown) => {
+          failed = e;
+        }),
       );
+      if (failed) throw failed;
       this.pokeMembers();
     }
     // findWaits skips a person's message that this pass read (the newest 200 ids).
@@ -8372,7 +8410,9 @@ export class Book extends DurableObject<Env> {
    *  for a socket. The answer is who is online, and whether this opened the room (the heartbeat repeats it).
    *  peek: a look from the Home (the Inbox's open item, as /ws/:id?peek=1 was): it gets the live events, and is not
    *  online. With `reads` it reads its thread, and a DM's main thread moves the DM's read point (lookRead). It never
-   *  replaces the room open in a tab of the same person; a room open replaces a look, and counts as an open. */
+   *  replaces the room open in a tab of the same person; a room open replaces a look, and counts as an open.
+   *  visible = false: the tab is hidden or has no focus. The person stays online, and nothing is read: the room is
+   *  read when the tab shows it again (an open). An old app sends no `visible`: true, as before. */
   roomHere(
     bookId: string,
     email: string,
@@ -8380,14 +8420,16 @@ export class Book extends DurableObject<Env> {
     here: boolean,
     peek = false,
     reads = false,
+    visible = true,
   ) {
     this.bind(bookId);
     const before = this.online().join(",");
     const all = this.httpHere();
+    const hidden = visible ? {} : { hidden: true as const };
     if (peek) {
       const open = here && this.knownThread(thread);
       // Reading from the Inbox still advances this thread when another tab owns the room's presence.
-      if (open && reads) this.readThread(email, thread);
+      if (open && reads && visible) this.readThread(email, thread);
       const was = all[email];
       if (was && !was.peek) return { online: this.online(), opened: false };
       if (open) {
@@ -8396,8 +8438,9 @@ export class Book extends DurableObject<Env> {
           until: Date.now() + HTTP_HERE_MS,
           peek: true,
           ...(reads ? { reads: true as const } : {}),
+          ...hidden,
         };
-        if (reads && thread === "main" && this.isDm) this.lookRead(email);
+        if (reads && visible && thread === "main" && this.isDm) this.lookRead(email);
       } else delete all[email];
       this.set("http_here", JSON.stringify(all));
       this.hereCache = all;
@@ -8405,15 +8448,16 @@ export class Book extends DurableObject<Env> {
     }
     // A look of the same person (peek, the Inbox's open item) does not make this a heartbeat: the room was not open, so
     // this open reads it (markRead below). Counting the look as open kept the DM's read point (human_reads) behind.
+    // A hidden tab that shows the room again is an open too; a hidden tab reads nothing.
     const was = all[email];
     const opened: boolean =
-      here && this.knownThread(thread) && (!was || !!was.peek);
+      visible && here && this.knownThread(thread) && (!was || !!was.peek || !!was.hidden);
     if (here && this.knownThread(thread))
-      all[email] = { thread, until: Date.now() + HTTP_HERE_MS };
+      all[email] = { thread, until: Date.now() + HTTP_HERE_MS, ...hidden };
     else delete all[email];
     this.set("http_here", JSON.stringify(all));
     this.hereCache = all;
-    if (here && this.knownThread(thread)) this.readThread(email, thread);
+    if (visible && here && this.knownThread(thread)) this.readThread(email, thread);
     // As a socket's open (fetch, below): the room is read up to its newest message, so the dot stays gone after a
     // refresh (human_reads, /api/me read_id). Since #799 the app opens no /ws/:id, and this is its only open.
     if (opened) {
@@ -8466,8 +8510,9 @@ export class Book extends DurableObject<Env> {
   > {
     this.bind(bookId);
     if (command.t === "thread.open") {
+      // The tab's hidden state stays until its next room.here says otherwise.
       if (this.knownThread(command.thread))
-        this.roomHere(bookId, email, command.thread, true);
+        this.roomHere(bookId, email, command.thread, true, false, false, !this.httpHere()[email]?.hidden);
       return { ok: true, events: [] };
     }
     const frames: string[] = [];
@@ -9053,7 +9098,7 @@ export class Book extends DurableObject<Env> {
    *  from the Home Inbox (a peek socket, not online) moves their read point but keeps the asks of the room's other
    *  threads: answering one item there must not clear the others (PO #5569). Their answered ask goes by answeredHere. */
   async readOnPost(author: string, byPerson: boolean, upto: number) {
-    const here = this.online();
+    const here = this.readers();
     await this.markRead(here, upto);
     if (byPerson && !here.includes(author))
       await this.markRead([author], upto, false);
@@ -9099,14 +9144,31 @@ export class Book extends DurableObject<Env> {
       0;
     const unreadThrough = clearThrough ?? id;
     if (thread !== "main") this.broadcastRead([email], thread, id);
-    if (id)
-      this.sql.exec(
-        `INSERT INTO thread_reads (email, thread, last_id) VALUES (?, ?, ?)
-         ON CONFLICT(email, thread) DO UPDATE SET last_id = excluded.last_id WHERE coalesce(last_id, 0) < excluded.last_id`,
-        email,
-        thread,
-        id,
-      );
+    const moved =
+      !!id &&
+      this.sql
+        .exec(
+          `INSERT INTO thread_reads (email, thread, last_id) VALUES (?, ?, ?)
+         ON CONFLICT(email, thread) DO UPDATE SET last_id = excluded.last_id WHERE coalesce(last_id, 0) < excluded.last_id
+         RETURNING email`,
+          email,
+          thread,
+          id,
+        )
+        .toArray().length > 0;
+    // A mention or an ask of you (m<id>) is read as the unread is (Gimenes, df22340d msg 4051): the read point passed it.
+    if (
+      moved &&
+      this.sql
+        .exec(
+          `DELETE FROM ask_waits WHERE email = ? AND thread = ? AND id <= ? RETURNING id`,
+          email,
+          thread,
+          id,
+        )
+        .toArray().length
+    )
+      this.clearReadAsks(email, thread, id);
     if (
       this.sql
         .exec(
@@ -9142,6 +9204,26 @@ export class Book extends DurableObject<Env> {
         .bind(bookId, email, unreadWaitRef(thread), upto)
         .run();
       if (r.meta.changes)
+        await poke(this.env, [email], { t: "me" }, { activity: true });
+    });
+  }
+  /** The D1 side of a read that passed an ask of the person (m<id>, saveWaits): it goes, with the mention held for the
+   *  digest there. On the unread queue, after the write of the ask. Tasks and your Claude's questions (t, a, b, e, c)
+   *  stay until they are done or answered. */
+  clearReadAsks(email: string, thread: string, upto: number) {
+    const bookId = this.get("book_id");
+    if (!bookId) return Promise.resolve();
+    const DB = this.env.DB;
+    return this.unreadD1(async () => {
+      const [asks, held] = await DB.batch([
+        DB.prepare(
+          `DELETE FROM waits WHERE book_id = ? AND email = ? AND thread = ? AND ref LIKE 'm%' AND CAST(substr(ref, 2) AS INTEGER) <= ?`,
+        ).bind(bookId, email, thread, upto),
+        DB.prepare(
+          `DELETE FROM digest_items WHERE book_id = ? AND email = ? AND thread = ? AND msg_id <= ?`,
+        ).bind(bookId, email, thread, upto),
+      ]);
+      if (asks?.meta.changes || held?.meta.changes)
         await poke(this.env, [email], { t: "me" }, { activity: true });
     });
   }
@@ -9290,25 +9372,41 @@ export class Book extends DurableObject<Env> {
       { action: true, poke: true, push },
     );
   }
-  /** The room opens for a person: their u rows of conversations the room has as read go (a D1 write that failed, or
-   *  a row an older deploy left). One D1 statement per open, none per heartbeat. */
+  /** The room opens for a person: their u rows of conversations the room has as read go, and so do their asks (m<id>)
+   *  that their read point in the thread already passed (a D1 write that failed, or a row an older deploy left). One D1
+   *  batch per open, none per heartbeat. */
   reconcileUnread(email: string) {
     const bookId = this.get("book_id");
     if (!bookId) return;
-    const keep = this.sql
-      .exec<{ thread: string }>(
-        `SELECT thread FROM thread_reads WHERE email = ? AND ping_id IS NOT NULL`,
+    const rows = this.sql
+      .exec<{ thread: string; last_id: number | null; ping_id: number | null }>(
+        `SELECT thread, last_id, ping_id FROM thread_reads WHERE email = ?`,
         email,
       )
-      .toArray()
+      .toArray();
+    const keep = rows
+      .filter((r) => r.ping_id != null)
       .map((r) => unreadWaitRef(r.thread));
+    const read = Object.fromEntries(
+      rows.filter((r) => r.last_id).map((r) => [r.thread, r.last_id]),
+    );
+    this.sql.exec(
+      `DELETE FROM ask_waits WHERE email = ? AND id <= coalesce((SELECT last_id FROM thread_reads r WHERE r.email = ask_waits.email AND r.thread = ask_waits.thread), 0)`,
+      email,
+    );
+    const DB = this.env.DB;
     this.unreadD1(async () => {
-      const r = await this.env.DB.prepare(
-        `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref LIKE 'u%' AND ref NOT IN (SELECT value FROM json_each(?))`,
-      )
-        .bind(bookId, email, JSON.stringify(keep))
-        .run();
-      if (r.meta.changes) await poke(this.env, [email], { t: "me" });
+      const [unread, asks] = await DB.batch([
+        DB.prepare(
+          `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref LIKE 'u%' AND ref NOT IN (SELECT value FROM json_each(?))`,
+        ).bind(bookId, email, JSON.stringify(keep)),
+        DB.prepare(
+          `DELETE FROM waits WHERE book_id = ?1 AND email = ?2 AND ref LIKE 'm%'
+             AND CAST(substr(ref, 2) AS INTEGER) <= coalesce((SELECT value FROM json_each(?3) WHERE key = waits.thread), 0)`,
+        ).bind(bookId, email, JSON.stringify(read)),
+      ]);
+      if (unread?.meta.changes || asks?.meta.changes)
+        await poke(this.env, [email], { t: "me" });
     });
   }
   /** A ✓ on what is unread for you (the Inbox): the room reads that conversation for this person, then its u row is
@@ -9332,6 +9430,7 @@ export class Book extends DurableObject<Env> {
       `UPDATE thread_reads SET ping_id = NULL WHERE email = ? AND ping_id IS NOT NULL`,
       email,
     );
+    this.sql.exec(`DELETE FROM ask_waits WHERE email = ?`, email);
     await this.unreadD1(() =>
       this.env.DB.prepare(
         `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref LIKE 'u%' OR ref LIKE 'm%')`,
@@ -9373,7 +9472,7 @@ export class Book extends DurableObject<Env> {
         )
         .map((ws) => this.ctx.getTags(ws)[0]!),
       ...Object.entries(this.httpHere())
-        .filter(([, v]) => v.thread === thread && (!v.peek || v.reads))
+        .filter(([, v]) => v.thread === thread && (!v.peek || v.reads) && !v.hidden)
         .map(([e]) => e),
     ];
   }
@@ -9705,26 +9804,22 @@ export class Book extends DurableObject<Env> {
       return false;
     });
   }
-  /** Reading a message clears the notifications it made (PO #5172), like opening the thread and seeing it: what it
-   *  asked of you (waits m<id>, a mention or your own agent's message) and the mention held back for the Inbox and the digest (digest_items). Work stays until
-   *  done: tasks in review (t), your Claude's questions (a/b). */
+  /** Reading the room clears the mentions held back for the Inbox and the digest (digest_items). What a message asked
+   *  of you (waits m<id>, a mention or your own agent's message) goes only when you saw it: the read of its thread
+   *  passed it (readThread, clearReadAsks), as the unread goes (Gimenes, df22340d msg 4051). Opening the room on another
+   *  thread does not see it. Work stays until done: tasks in review (t), your Claude's questions (a/b). */
   async readWaits(emails: string[], upto: number) {
     const id = this.get("book_id");
     if (!id || !emails.length) return;
     const DB = this.env.DB;
     const r = await DB.batch(
-      emails.flatMap((e) => [
-        DB.prepare(
-          `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref LIKE 'm%' AND CAST(substr(ref, 2) AS INTEGER) <= ?`,
-        ).bind(id, e, upto),
+      emails.map((e) =>
         DB.prepare(
           `DELETE FROM digest_items WHERE book_id = ? AND email = ? AND msg_id <= ?`,
         ).bind(id, e, upto),
-      ]),
+      ),
     );
-    const cleared = emails.filter(
-      (_, i) => r[2 * i]?.meta.changes || r[2 * i + 1]?.meta.changes,
-    );
+    const cleared = emails.filter((_, i) => r[i]?.meta.changes);
     if (cleared.length)
       await poke(this.env, cleared, { t: "me" }, { activity: true });
   }

@@ -2,6 +2,7 @@ import { resetChatTime } from "../chat/time";
 import type { RoomScopeBrowser } from "./types";
 import { cssHex } from "../../lib/ui/cssColor";
 import { MOBILE_QUERY } from "../../lib/breakpoints";
+import { listenPageSeen, pageSeen } from "../application/seen";
 /** Only browser bindings; visual geometry/viewport/pointer ownership belongs to
  * RoomLayout, and this adapter does not query or build application DOM. */
 export function createRoomScopeBrowser(
@@ -29,16 +30,17 @@ export function createRoomScopeBrowser(
     fetcher: win.fetch.bind(win),
     iosStandalone: standalone && ios,
     phone: () => win.matchMedia(MOBILE_QUERY).matches,
-    visible: () => doc.visibilityState === "visible",
+    // Seen, not only visible: a hidden tab or an unfocused window reads nothing, and what comes then goes under the
+    // unread line when the page is seen again (application/seen.ts).
+    visible: () => pageSeen(doc),
     listenVisibility(callback) {
-      const resumed = () => {
-        if (doc.visibilityState === "visible") resetChatTime();
+      const stop = listenPageSeen(win, doc, () => {
+        if (pageSeen(doc)) resetChatTime();
         callback();
-      };
-      doc.addEventListener("visibilitychange", resumed);
+      });
       win.addEventListener("focus", resetChatTime);
       return () => {
-        doc.removeEventListener("visibilitychange", resumed);
+        stop();
         win.removeEventListener("focus", resetChatTime);
       };
     },

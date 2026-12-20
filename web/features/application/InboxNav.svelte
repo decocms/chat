@@ -11,7 +11,7 @@
   import { homeText } from "../home/copy";
   import { personVersion, roomIconById } from "../home/model";
   import ThreadInbox from "./ThreadInbox.svelte";
-  import { countsOf } from "../waits/model";
+  import { countsOf } from "../../../shared/state/facts";
   import ConversationRow from "../app-navigation/ConversationRow.svelte";
   import {
     groupEntries,
@@ -42,6 +42,7 @@
     done = untrack(() => owner.done),
     dismissals = untrack(() => owner.dismissals),
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
@@ -49,6 +50,7 @@
     followedThreadRows(
       $inbox.threads,
       $personal.me,
+      $facts,
       $personal.activity,
       $dismissals,
       $done,
@@ -87,9 +89,8 @@
   const conversationByKey = $derived(
     new Map(conversationItems.map((item) => [item.key, item])),
   );
-  const loading = $derived(
-    !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
-  );
+  // No row before the binding's first page: /api/me's waits and DMs alone would draw rows that the page then moves.
+  const loading = $derived(!$inbox.loaded && !$inbox.error);
   // Relative time, as the DM list's: "agora", "5 min", "2h", "3d", then the date.
   let now = $state(Date.now());
   onMount(() => {
@@ -184,6 +185,7 @@
           conversations={conversationItems}
           me={$personal.me?.email ?? ""}
           {loading}
+          holding={$inbox.phase === "loading"}
           {selected}
           {t}
           {ago}
@@ -211,6 +213,7 @@
                 <ConversationRow
                   conversation={item.conversation}
                   me={$personal.me}
+                  facts={$facts}
                   seen={$personal.seen}
                   online={$personal.online}
                   now={$personal.now}
