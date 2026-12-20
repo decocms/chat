@@ -341,6 +341,34 @@ describe("intents", () => {
     expect(badge(drawn, { room: A })).toBe(0);
     expect(drawn.conversations.get(`${A}/tA1`)?.mention).toBe(false);
   });
+  test("read takes the thread's mention as its unread (msg 4051)", () => {
+    const drawn = draw(base, [intents.read(A, "tA1", 0)]);
+    const one = drawn.conversations.get(`${A}/tA1`);
+    expect(one?.mention).toBe(false);
+    expect(one?.asks).toEqual([]);
+    // Another thread's mention stays: it was not on screen.
+    expect(
+      draw(base, [intents.read(A, "tA2", 0)]).conversations.get(`${A}/tA1`)
+        ?.mention,
+    ).toBe(true);
+    const gone = {
+      ...base,
+      me: {
+        ...base.me!,
+        waits: base.me!.waits.filter((w) => w.thread !== "tA1"),
+        counts: { ...base.me!.counts, [A]: { main: 1, tA3: 1 } },
+      },
+    };
+    const onlyMention = {
+      ...gone,
+      me: {
+        ...gone.me,
+        waits: [...gone.me.waits, wait(A, "tA1", "m7", { ts: 300 })],
+      },
+    };
+    expect(intents.read(A, "tA1", 0).confirmed(gone)).toBe(true);
+    expect(intents.read(A, "tA1", 0).confirmed(onlyMention)).toBe(false);
+  });
   test("arrived draws a conversation that no copy has yet", () => {
     const drawn = draw(base, [intents.arrived(B, "tB9", 5000)]);
     expect(drawn.conversations.get(`${B}/tB9`)).toMatchObject({
@@ -484,7 +512,7 @@ describe("one read rule", () => {
       facts(base).conversations.get(`${A}/main`),
     );
   });
-  test("it is confirmed when /api/me has no u for the thread and the read point", () => {
+  test("it is confirmed when /api/me has no u and no m for the thread and the read point", () => {
     expect(readA1.confirmed(base)).toBe(false);
     const read = server({
       me: {
@@ -492,6 +520,7 @@ describe("one read rule", () => {
         books: fixture.books.map((value) =>
           value.id === A ? { ...value, read_id: 12 } : value,
         ),
+        waits: fixture.waits.filter((value) => value.ref !== "m7"),
         counts: { ...fixture.counts, [A]: { main: 1, tA3: 1 } },
       },
     });
@@ -531,7 +560,8 @@ describe("one read rule", () => {
     const drawn = last(personal.state);
     expect(drawn.me?.counts?.[A]).toEqual({ main: 1, tA3: 1 });
     expect(drawn.me?.waits.some((value) => value.ref === "utA1")).toBe(false);
-    expect(drawn.me?.waits.some((value) => value.ref === "m7")).toBe(true);
+    // The thread's mention is read with it (msg 4051).
+    expect(drawn.me?.waits.some((value) => value.ref === "m7")).toBe(false);
     expect(drawn.seen).toEqual({ [A]: 12 });
     // The server's copy is never drawn over: the module confirms with it.
     expect(last(personal.server)?.counts?.[A]?.tA1).toBe(1);

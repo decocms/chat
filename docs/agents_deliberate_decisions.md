@@ -8507,4 +8507,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Always push, also when the page before is the main: two copies of the main in the history, and the computer's crumb changes too. Make the room's name a link as well: two links to one place in a small bar. Delete the visits' `last` field: it is in the stored format, and the search's places still read the visits.
 - Risk: low.
 - Undo: Revert the pull request.
+
+### 2026-12-20 · fix/mention-read · A mention is read when its thread is
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (df22340d msg 4051): a message in thread a7a426c0 mentions him, he sees it, and the @ stays. In production his `m4023` wait was still in D1 while his `human_reads` was at 4053. The room cleared asks (`m<id>`) only in `markRead` (`readWaits`: a room open, or a post while you are online), for the whole room. The thread read that the app does (`readThread`: room.here `visible`, a post in the thread on screen) cleared only the `u` wait. The waits question (Jev) answers after the message is in, so `saveWaits` wrote the ask after the read had passed it, and nothing took it.
+- Decision:
+  - One read for both: `readThread` deletes the person's asks of that thread up to the read point (`clearReadAsks`, with the digest's held mentions there). The room keeps which asks it wrote (`ask_waits`), so a read that passes none writes nothing to D1. `saveWaits` leaves out a person whose read point in the thread is past the message, as it leaves out who answered or reacted.
+  - `markRead` (`readWaits`) no longer deletes asks room-wide: opening a room on one thread, or a post while you are online, does not read the mentions of the other threads. This changes PO #5172 ("Reading a message clears the notifications it made, like opening the thread and seeing it") from the room to the thread.
+  - The room's open (`reconcileUnread`) deletes the asks that the thread read points already passed, so the asks that older deploys left go at the next open.
+  - Every `m` wait clears on sight: a plain @mention and an ask that Jev read for you (a question with no @). The code and PO #5172 already treat them as one kind (`readWaits`). Tasks in review and your Claude's questions and choices (`t`, `a`, `b`) and the thread and broadcast waits (`e`, `c`) stay until done or answered.
+  - The read is the thread on screen while the page is seen (`--hidden-read`, #1507), not each message in the viewport: a mention in the thread on screen is read even when it is scrolled out of view, as its unread is.
+- Other options: Clear the mention in the app only (`resolve` from an IntersectionObserver): a second read path, and the server copy brings it back. Read each message by its own visibility: the unread rule would need the same change (room.here has no message id), out of scope.
+- Risk: medium. A mention in a thread you did not open now stays after you open the room on another thread, until you open that thread (as its unread does). `--mention-read` fails on `main` and passes here.
+- Undo: Put the `m` delete back in `readWaits`, and remove `clearReadAsks`, `ask_waits` and the read check in `saveWaits`.
 - Status: open

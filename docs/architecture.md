@@ -167,6 +167,7 @@ The app services (`web/features/application/services.ts`) feed the store from `/
 
 - The room session (`web/features/root-room/session.ts`) reads the thread on screen with the `read` intent (`onRead`): when the room opens, when a thread is selected, when a message comes in that thread, and when the page is seen again. Only while the page is seen (`application/seen.ts` `pageSeen`: the tab shows and its window has focus; on a touch screen, `(hover: none)`, the tab shows), the same condition as `room.here` `visible` (#1502). The reducer's `readThread` (the room sidebar's bold) follows the same condition. A hidden tab reads nothing: the thread stays bold with its number, and the room, the other devices and the next `/api/me` agree.
 - `read(room, thread, upto)` takes the thread's number and bold and moves the room's read point (`read_id`, `human_reads`) to `upto`, the room's newest message on screen, as the Book's `markRead` does. The Inbox's look (`?inbox=1`, Book peek + reads) sends `upto` 0: it reads the thread, not the room. It is confirmed when `/api/me` has no `u` for the thread and `read_id` ≥ `upto`. It also drops an alert's guess for the thread (`waits/optimistic.ts` `forget`).
+- A mention or an ask of you (`m<id>`) is read as the unread is (Gimenes, df22340d msg 4051): the read of its thread takes it. The `read` intent drops the thread's `m` asks, and the `Book` deletes them when the thread's read point (`thread_reads`, `readThread`) passes the message (`clearReadAsks`, gated by the room's own `ask_waits` table, so a read that passes no ask writes nothing to D1). An ask written after you already read past the message is not written (`saveWaits`). The room's open deletes the asks that the thread read points already passed (`reconcileUnread`). Opening the room on another thread does not take them. Tasks in review and your Claude's questions (`t`, `a`, `b`, `e`, `c`) stay until done or answered.
 - "Marcar como lido" (`rooms/session.ts` `read`) is the `readRoom` intent, held with `hold` for the room action's pending state. A refused read brings the number and the dot back.
 
 ### One send, one message
@@ -451,6 +452,6 @@ An action can also have vetoes (`vetoes`): short questions in the same call. A v
 
 A reading (`ROUTER_READINGS`) also goes into the same Jev call. It does not select one action. The room keeps its answers. The readings are:
 
-- `waits`: who the message asks for something ("esperando você"). Each other person in the room is one question (0.7). If the author @mentions people, only those people wait. The room stores the waits in D1 `waits` and sends a push.
+- `waits`: who the message asks for something ("esperando você"). Each other person in the room is one question (0.7). If the author @mentions people, only those people wait. The room stores the waits in D1 `waits` and sends a push. A person who already read past the message does not wait on it.
 
 `Book.findWaits` (on the alarm) reads the messages of agents. It also reads a message of a person that the router pass did not read (Jev not available, or the exact phrase), 2 minutes after the message.
