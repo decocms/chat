@@ -394,6 +394,12 @@ export function createRootRoomSession(options: {
     creating.set(id, done);
     return done;
   }
+  /** The Book reads the thread this tab shows (a suggestion is no thread). Its news (u<thread>, src/book.ts
+   *  readThread) goes at once, before /api/me says so. */
+  function readNow(roomId: string, thread: string) {
+    if (!thread.startsWith("pre:"))
+      optimisticWaits.hideUnread(roomId, thread).settle("ok");
+  }
   return {
     state,
     read,
@@ -493,6 +499,9 @@ export function createRootRoomSession(options: {
       };
       state.set(next);
       if (owns(ticket, connection)) options.onOpen(next);
+      // The socket's open reads the thread it shows (src/book.ts, `t`): its news goes at once, as selectThread's, so
+      // the list you go back to draws it read in its place on the first frame (Gimenes, df22340d msg 3922).
+      readNow(roomId, thread);
       // Not in memory: the room saved in IndexedDB draws first and the socket resumes from it (cache plan PR 3).
       // The read waits at most 300 ms, then the socket starts anyway. After a reload the account is not known
       // yet: it waits for it in the same 300 ms, and a saved room never draws for an account that is not known.
@@ -554,12 +563,10 @@ export function createRootRoomSession(options: {
         thread,
         room: current.room && readThread(current.room, thread),
       }));
-      // The Book reads the thread for this tab, and what arrives in it while it shows (a suggestion is no thread).
-      // Its news (u<thread>, src/book.ts readThread) goes at once, before /api/me says so.
+      // The Book reads the thread for this tab, and what arrives in it while it shows.
       if (before.thread !== thread && !thread.startsWith("pre:")) {
         before.connection?.send({ t: "thread.open", thread });
-        const roomId = before.roomId;
-        if (roomId) optimisticWaits.hideUnread(roomId, thread).settle("ok");
+        if (before.roomId) readNow(before.roomId, thread);
       }
     },
     send(command: RoomCommand): boolean {

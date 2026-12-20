@@ -8418,3 +8418,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A visible window without focus (a second monitor) no longer reads until it gets focus.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-20 · fix/thread-list-sort-before-render · Opening a room reads its thread at once
+
+- Agent: claude-opus-5-5
+- Context: Gimenes (deco.chat df22340d, msg 3922): on a phone, Back from a thread draws the Threads list in its old order, then it sorts itself. The thread you read stayed in the unread group until `/api/me` answered. Picking a thread in an open room hid its unread at once (`selectThread`), but opening a room at a thread (a tap on a row of the list) did not.
+- Decision: `open` in `web/features/root-room/session.ts` hides the unread of the thread it opens, as `selectThread` does (one helper, `readNow`), because the Book reads that thread when the room opens. The list keeps its one sort (`conversationOrder`) and draws the read thread in its place on the first frame. This also covers the main of a room or a DM (Salas and DMs tabs). `--phone-tabs` now removes its `/api/me` route before it closes the page: the room is read at once, so a read of `/api/me` can still be on its way.
+- Other options: Hide the unread when you leave the thread (Back) and not when you open it: the server reads it on the open, so the open is the true moment. Wait for a fresh `/api/me` before the list draws, or hide the list until it comes: a round trip or a spinner on each Back. A second sort for the list after Back: a second code path.
+- Risk: low. If the open does not reach the Book (offline), the number comes back with the next `/api/me` read or after `CONFIRM_MS`, as for `selectThread`.
+- Undo: Revert the pull request.
+- Status: open

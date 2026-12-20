@@ -3726,6 +3726,7 @@ try {
   if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
   if (flag("home-fab")) await homeFabScreens(browser, shots);
   if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
+  if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -4575,6 +4576,8 @@ try {
         clip: { x: 0, y: 844 - 120, width: 390, height: 120 },
       });
       shots.push(`phone-tabs-read-${scheme}-390.png`);
+      // The room is read at once now, before /api/me says so: a read of it can still be on its way.
+      await page.unrouteAll({ behavior: "ignoreErrors" });
       await context.close();
     }
   }
@@ -18732,4 +18735,187 @@ async function avatarParityScreens(
           `avatar-parity: ${list} row ${id} differs on a phone (${scheme})`,
         );
       }
+}
+
+async function threadsBackOrderScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  // Back to the phone's Threads tab from a thread you just read (Gimenes, df22340d msg 3922): the list draws in its
+  // final order on its first frame. A room "Produto · Ordem" with five threads of Ana's: Bruno wrote in the third and
+  // the fourth (unread for Ana, at the level "activity"), then Ana in the first, so the list is 3, 4 (unread), then 1,
+  // 2, 5. Ana opens the fourth and goes back at once, while /api/me answers 2.5 s late (a phone's network): the app
+  // knows on its own that she read it. At 390 px, light and dark, it records the list's order on every frame for 7 s
+  // after Back and saves the list 300 ms after Back and after the 7 s. The run fails if a frame's order is not
+  // 3, 1, 4, 2, 5 (the read thread is under the newer read one), that is, if the list sorts itself after it draws.
+  const bruno = "bruno@example.test";
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string; email?: string };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const titles = [
+    "Onboarding: revisar textos da primeira tela",
+    "Ícones do design system no Figma",
+    "Bug: badge some ao voltar do background",
+    "Dark mode nos cards de tarefa",
+    "Release 2.14: checklist da loja",
+  ];
+  for (const scheme of ["light", "dark"] as const) {
+    // A new Ana each run (dev_as), so her list has only this room's threads.
+    const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+    await post("/api/me", { name: "Ana Souza" }, ana);
+    // Activity in your threads is unread for you at the level "activity", and the list sorts the unread first.
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
+    const { id: room } = await post(
+      "/api/books",
+      { title: "Produto · Ordem" },
+      ana,
+    );
+    await post(`/api/books/${room}/members`, { email: bruno }, ana);
+    await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+    const ids = titles.map(() => crypto.randomUUID().slice(0, 8));
+    const as = [{ name: "dev_as", value: encodeURIComponent(ana), url: base }];
+    const seeding = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seeding.addCookies(as);
+    const seed = await seeding.newPage();
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    // Oldest first, so the first titles are the newest.
+    for (const index of [...titles.keys()].reverse())
+      await commands(seed, room, [
+        { t: "epic", title: titles[index]!, id: ids[index]! },
+        {
+          t: "msg",
+          thread: ids[index]!,
+          text: "Subi uma primeira versão, dá uma olhada quando puder.",
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+    await seeding.close();
+    for (const index of [3, 2])
+      await post(
+        `/api/books/${room}/post`,
+        {
+          text: "Mandei os SVGs novos, faltam só os de status.",
+          thread: ids[index],
+        },
+        bruno,
+      );
+    await post(
+      `/api/books/${room}/post`,
+      { text: "Vou testar com o token novo.", thread: ids[0] },
+      ana,
+    );
+    const key = (index: number) => `${room}/${ids[index]}`;
+    // The rows by their thread's number (1 to 5).
+    const numbers = (order: readonly string[]) =>
+      order
+        .map((row) => ids.indexOf(row.slice(room!.length + 1)) + 1)
+        .join(",");
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await context.addCookies(as);
+    // The list's order on every frame, from `__record()` on, for 7 s.
+    await context.addInitScript(() => {
+      const frames: { at: number; order: string[] }[] = [];
+      Object.assign(window, {
+        __frames: frames,
+        __record() {
+          frames.length = 0;
+          const start = performance.now();
+          const step = () => {
+            const rows = [
+              ...document.querySelectorAll<HTMLElement>(
+                "[data-home-inbox-list] [data-thread-inbox-wrap]",
+              ),
+            ];
+            if (rows.length)
+              frames.push({
+                at: Math.round(performance.now() - start),
+                order: rows.map((row) => row.dataset.threadInboxWrap!),
+              });
+            if (performance.now() - start < 7000) requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        },
+      });
+    });
+    const page = await context.newPage();
+    // A phone's network: once the list is drawn, /api/me answers 2.5 s late.
+    let slow = false;
+    await page.route(/\/api\/me(\?|$)/, async (route) => {
+      if (slow) await new Promise((done) => setTimeout(done, 2500));
+      await route.continue();
+    });
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    const list = page.locator("[data-home-inbox-list]");
+    await list.locator(`[data-thread-inbox-row="${key(0)}"]`).waitFor();
+    const order = () =>
+      list
+        .locator("[data-thread-inbox-wrap]")
+        .evaluateAll((rows) =>
+          rows.map((row) => (row as HTMLElement).dataset.threadInboxWrap!),
+        );
+    assert.equal(
+      numbers(await order()),
+      "3,4,1,2,5",
+      `threads-back-order (${scheme}): the unread threads are not first`,
+    );
+    slow = true;
+    await list.locator(`[data-thread-inbox-row="${key(3)}"]`).click();
+    await page.waitForURL(new RegExp(`/b/${room}`));
+    await page.locator("[data-phone-thread-bar]").waitFor();
+    await page.waitForTimeout(300);
+    await page.evaluate(() =>
+      (window as unknown as { __record(): void }).__record(),
+    );
+    await page.goBack();
+    await list.locator(`[data-thread-inbox-row="${key(0)}"]`).waitFor();
+    await page.waitForTimeout(300);
+    await page.screenshot({
+      path: join(out, `threads-back-first-${scheme}-390.png`),
+    });
+    shots.push(`threads-back-first-${scheme}-390.png`);
+    await page.waitForTimeout(7000);
+    await page.screenshot({
+      path: join(out, `threads-back-settled-${scheme}-390.png`),
+    });
+    shots.push(`threads-back-settled-${scheme}-390.png`);
+    const frames = await page.evaluate(
+      () =>
+        (window as unknown as { __frames: { at: number; order: string[] }[] })
+          .__frames,
+    );
+    assert.ok(frames.length, `threads-back-order (${scheme}): no frame`);
+    const seen = [...new Set(frames.map((frame) => numbers(frame.order)))];
+    const changes = frames
+      .filter(
+        (frame, i) =>
+          i === 0 || numbers(frame.order) !== numbers(frames[i - 1]!.order),
+      )
+      .map((frame) => `${frame.at}ms ${numbers(frame.order)}`);
+    console.log(`threads-back-order (${scheme}): ${changes.join(" → ")}`);
+    assert.deepEqual(
+      seen,
+      ["3,1,4,2,5"],
+      `threads-back-order (${scheme}): the list drew ${seen[0]} and sorted itself to ${seen.at(-1)} after Back`,
+    );
+    await context.close();
+  }
 }
