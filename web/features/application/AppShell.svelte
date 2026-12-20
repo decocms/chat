@@ -102,6 +102,7 @@
   import { holdMusic } from "../call/holdMusic";
   import { createAppBadge } from "../notifications/appBadge";
   import { badge } from "../../../shared/state/select";
+  import { rowAgo } from "../room-sidebar/inbox";
   let {
     services,
     roomSnippet,
@@ -530,16 +531,7 @@
       ? new URL($application.href).searchParams.get("room")
       : null,
   );
-  const ago = (ts: number) => {
-    const minutes = Math.round((Date.now() - ts) / 60000);
-    return minutes < 1
-      ? services.t("agora")
-      : minutes < 60
-        ? `${minutes} min`
-        : minutes < 1440
-          ? `${Math.round(minutes / 60)} h`
-          : `${Math.round(minutes / 1440)} d`;
-  };
+  const ago = (ts: number) => rowAgo(ts, Date.now(), services.t("agora"));
   function chooseTheme(next: ApplicationTheme) {
     if (!current() || next === theme) return;
     theme = next;

@@ -8,9 +8,12 @@
 // A room = the sum of its threads; the tray = the sum of the rooms. A conversation unread but not for you is bold.
 // The server sends the same numbers for every wait, with no cap (src/rooms.ts waitCountsFor, NEEDS_YOU_SQL).
 import { epicStatus } from "../epicStatus";
-import type { MeResult } from "../schemas";
+import { isSmartInboxId } from "../dm";
+import type { InboxThread, MeResult } from "../schemas";
 import { isUnreadWait } from "../threadForYou";
-import type { Conversation, Facts, MeBook, Server } from "./types";
+import { urgentThreadWait } from "../threadWait";
+import type { Room } from "../room";
+import type { Conversation, Facts, MeBook, MeWait, Server } from "./types";
 
 export type NeedsYouWait = {
   book_id: string;
@@ -104,8 +107,46 @@ export const blank = (room: string, thread: string): Conversation => ({
   asks: [],
   done: false,
   dismissed: false,
-  listed: false,
+  head: null,
 });
+
+/** The wait asks you something (the Inbox's "Esperam por você"): your agent is blocked (b) or asks (a), someone asks
+ *  you (m), your task is in review (t), a broadcast to mark (c), or your open thread is ready to close or stood still
+ *  (an urgent e). An unread (u) one only says that there is something new. */
+export const asksYou = (wait: Pick<MeWait, "ref" | "text" | "author">) =>
+  /^[abmtc]/.test(wait.ref) || urgentThreadWait(wait);
+
+/** The head of a thread that no Inbox page has yet, from its waits (as src/forYou.ts gapThreads): everything that
+ *  asks you something is on the list from the start. Its title is the waits' topic, its last line the ask's. */
+function waitHead(waits: readonly MeWait[]): InboxThread {
+  const first = waits[0]!;
+  const said = waits.find((wait) => /^[mu]/.test(wait.ref));
+  const id = Number(/^m(\d+)$/.exec(said?.ref ?? "")?.[1]);
+  return {
+    book_id: first.book_id,
+    room: first.room,
+    thread: first.thread,
+    title: waits.find((wait) => wait.topic)?.topic ?? "",
+    why: ["need"],
+    creator: null,
+    creator_agent: null,
+    last: said
+      ? {
+          id: Number.isSafeInteger(id) && id > 0 ? id : 0,
+          author: said.author,
+          author_name: said.author_name,
+          kind: null,
+          name: null,
+          via: null,
+          text: said.text, // raw-text: waits.text, flattened when written
+        }
+      : null,
+    ts: Math.max(...waits.map((wait) => wait.ts)),
+    done: false,
+    status: "todo",
+    tasks: { done: 0, total: 0 },
+  };
+}
 
 const built = new WeakMap<Server, Facts>();
 
@@ -135,7 +176,6 @@ export function facts(server: Server): Facts {
       ? (book.last_news_id ?? 0) > book.read_id
       : main.lastId > book.read_id;
     main.at = book.updated_at ?? 0;
-    main.listed = true;
   }
   for (const thread of server.threads.values()) {
     const one = at(thread.book_id, thread.thread);
@@ -147,18 +187,24 @@ export function facts(server: Server): Facts {
         status: thread.status as Parameters<typeof epicStatus>[0]["status"],
         done: thread.done,
       }) === "done";
-    one.listed = true;
+    one.head = thread;
   }
   for (const wait of server.me?.waits ?? []) {
     const one = at(wait.book_id, wait.thread);
     one.asks.push(wait);
     if (wait.ref.startsWith("m")) one.mention = true;
     if (wait.thread_dismissed) one.dismissed = true;
-    if (!one.listed) one.at = Math.max(one.at, wait.ts);
+    if (!one.head) one.at = Math.max(one.at, wait.ts);
   }
   // A wait that asks you something lists its thread before the Inbox's pages have it; an unread (u) one alone does not.
   for (const one of conversations.values())
-    if (one.asks.some((wait) => !isUnreadWait(wait))) one.listed = true;
+    if (
+      !one.head &&
+      one.thread !== "main" &&
+      !isSmartInboxId(one.room) &&
+      one.asks.some(asksYou)
+    )
+      one.head = waitHead(one.asks);
   for (const [room, threads] of Object.entries(countsOf(server.me)))
     for (const [thread, n] of Object.entries(threads)) {
       const one = at(room, thread);
@@ -170,19 +216,25 @@ export function facts(server: Server): Facts {
     const unread = new Set(open.unread ?? []),
       dismissed = new Set(open.dismissedThreads ?? []);
     const newest = new Map<string, { id: number; ts: number }>();
+    // Each thread's newest line, as the room sidebar's row previews it (room-sidebar/inbox.ts inboxRows).
+    const lastLine = new Map<string, Room["messages"][number]>();
     for (const message of open.messages) {
       const was = newest.get(message.thread);
       newest.set(message.thread, {
         id: Math.max(was?.id ?? 0, message.id),
         ts: Math.max(was?.ts ?? 0, message.ts),
       });
+      if (
+        !message.deleted &&
+        message.id > (lastLine.get(message.thread)?.id ?? 0)
+      )
+        lastLine.set(message.thread, message);
     }
     const own = (thread: string) => {
       const one = at(open.id, thread);
       one.bold = unread.has(thread) || one.red > 0;
       one.lastId = Math.max(one.lastId, newest.get(thread)?.id ?? 0);
       if (dismissed.has(thread)) one.dismissed = true;
-      one.listed = true;
       return one;
     };
     // As the room sidebar's rows (room-sidebar/inbox.ts): the newest of its loaded messages, `last` and `created`.
@@ -194,6 +246,29 @@ export function facts(server: Server): Facts {
         epic.created ?? 0,
       );
       one.done = epicStatus(epic) === "done";
+      // Its head: the room's title, and its newest line when the room has a newer one than the page (the page is a
+      // projection the room writes later).
+      const head = one.head;
+      if (!head) continue;
+      const line = lastLine.get(epic.id);
+      const newer = !!line && line.id > (head.last?.id ?? 0);
+      one.head = {
+        ...head,
+        title: epic.title,
+        ts: (one.at = Math.max(head.ts, one.at)),
+        last:
+          newer && line
+            ? {
+                id: line.id,
+                author: line.author,
+                author_name: open.names?.[line.author] ?? null,
+                kind: line.kind ?? null,
+                name: line.agent_name ?? null,
+                via: line.via ?? null,
+                text: line.text, // raw-text: as the room sidebar's preview
+              }
+            : head.last,
+      };
     }
     for (const thread of unread) own(thread);
   }

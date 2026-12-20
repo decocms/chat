@@ -5,14 +5,12 @@
 import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { EpicStatus } from "../../../shared/room";
 import { epicStatus } from "../../../shared/epicStatus";
-import { badge } from "../../../shared/state/select";
-import type { Facts } from "../../../shared/state/types";
-import { isSmartInboxId } from "../../../shared/dm";
+import { threadRows } from "../../../shared/state/select";
+import type { Facts, Scope } from "../../../shared/state/types";
 import { urgentThreadWait, threadWait } from "../../../shared/threadWait";
 import type { StateBadgeInput } from "../waits/badge";
 import { messageIdentity, plainWaitText } from "../home/model";
 import { broadcastWait, type BroadcastMode } from "../../../shared/broadcast";
-import type { ThreadDismissal } from "../home/personal";
 
 type MeWait = MeResult["waits"][number];
 
@@ -135,146 +133,38 @@ export function inboxDismissSeenId(
 export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
   `${item.book_id}/${item.thread}`;
 
-/** The Inbox's threads as every list of them shows them, on a computer and on a phone (Gimenes, df22340d msg 3491):
- *  the same rows (without the ones you dismissed or marked done a moment ago) for the same sort (ThreadInbox,
- *  conversationOrder). Every argument is required, so a list cannot leave one out and show other rows. */
-export function followedThreadRows(
-  threads: readonly InboxThread[],
-  me: Parameters<typeof threadInboxRows>[1],
+/** The rows of every list of threads (Gimenes, df22340d msg 3491: the same rows on a computer and on a phone): the
+ *  Inbox (Conversas, the phone's Threads tab, the Home's list and the page beside it) and a pinned room's list. They
+ *  come from the state module's one thread map (shared/state/select.ts `threadRows`), so a thread has the same head,
+ *  number, bold and asks in each list, and what you did a moment ago (an alert, a dismissal, done) is in each one.
+ *  `listed`: the threads that the list's own pages have (the Inbox's paged list), or null for every thread of the
+ *  scope that a page has. A thread that asks you something is always in. Newest first, as the pages. */
+export function inboxThreadRows(
   facts: Facts,
-  activity: Readonly<Record<string, number>>,
-  dismissals: ReadonlyMap<string, ThreadDismissal>,
-  done: ReadonlySet<string>,
+  scope: Scope,
+  listed: ReadonlySet<string> | null,
+  level: MeResult["notification_level"] | undefined,
 ): ThreadInboxRow[] {
-  return threadInboxRows(threads, me, facts, activity, dismissals).filter(
-    (row) => !done.has(row.key),
-  );
-}
-
-/** The rows, newest activity first, before the inbox groups them by unread status. A row's red number is the state
- *  module's (`facts`, `badge`).
- *  `activity`: what an alert told of a moment ago, by thread key (state/account.ts `state.activity`): that thread sorts as
- *  at least that new, with its red number, before the Inbox's next read has it. */
-export function threadInboxRows(
-  threads: readonly InboxThread[],
-  me: Pick<MeResult, "waits" | "notification_level"> | null | undefined,
-  facts: Facts,
-  activity: Readonly<Record<string, number>> = {},
-  dismissals?: ReadonlyMap<string, ThreadDismissal>,
-): ThreadInboxRow[] {
-  const seen = new Set<string>();
-  const waitsByThread = new Map<string, MeWait[]>();
-  const dismissed = new Set<string>();
-  for (const wait of me?.waits ?? []) {
-    const key = threadKey(wait);
-    if (wait.thread_dismissed) dismissed.add(key);
-    const waits = waitsByThread.get(key);
-    if (waits) waits.push(wait);
-    else waitsByThread.set(key, [wait]);
-  }
-  const level = me?.notification_level ?? "mentions";
-  const hereFor = (item: Pick<InboxThread, "book_id" | "thread">) => ({
-    count: badge(facts, { room: item.book_id, thread: item.thread }),
-    waits: waitsByThread.get(threadKey(item)) ?? [],
-  });
-  const hidden = (key: string, item: InboxThread) => {
-    const action = dismissals?.get(key);
-    if (!action) return false;
-    if (action.confirmed) return true;
-    return (
-      Math.max(item.ts, activity[key] ?? 0) <= action.at &&
-      (item.last?.id ?? 0) <= action.seenId &&
-      !(waitsByThread.get(key) ?? []).some((wait) => {
-        const id = messageIdentity(/^m(\d+)$/.exec(wait.ref)?.[1]);
-        return id !== undefined && id > action.seenId;
-      })
-    );
-  };
-  const rows: ThreadInboxRow[] = [];
-  for (const read of threads) {
-    // The smart Inbox's own threads are not "for you" elsewhere: it is where you read the others.
-    if (isSmartInboxId(read.book_id)) continue;
-    const key = threadKey(read);
-    if (dismissed.has(key)) continue;
-    // Its time too ("agora"), not only its place. Max: a read without it yet cannot move it back down.
-    const at = activity[key];
-    const item = at !== undefined && at > read.ts ? { ...read, ts: at } : read;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const status = epicStatus({
-      status: item.status as EpicStatus,
-      done: item.done,
-    }) as ThreadInboxRow["status"];
-    const done = item.done || status === "done";
-    // The Inbox lists open threads only (Gimenes: no done section).
-    if (done) continue;
-    if (hidden(key, item)) continue;
-    const here = hereFor(item);
-    rows.push({
-      key,
-      item,
-      status,
-      done,
-      strong: !done && here.count > 0,
-      // As the room's row: a done thread has no badge; an open one shows what waits on you there.
-      badge: done ? null : { waits: here.waits, count: here.count, level },
-      ask: inboxAsk(here.waits),
-    });
-  }
-  // An ask whose thread is not in the list yet (a later page, or a thread with no for_you row: Jev read a message
-  // as an ask of yours that does not mention you) is a row of its own, from the wait (as src/forYou.ts gapThreads):
-  // everything that waits on you is in the list from the start. Never main: main and DMs are the rail's.
-  const asked = new Map<string, MeWait[]>();
-  for (const wait of me?.waits ?? []) {
-    if (wait.thread === "main" || isSmartInboxId(wait.book_id)) continue;
-    const key = threadKey(wait);
-    if (seen.has(key) || dismissed.has(key) || !waitAsk(wait)) continue;
-    const known = asked.get(key);
-    if (known) known.push(wait);
-    else asked.set(key, [wait]);
-  }
-  for (const [key, waits] of asked) {
-    const here = hereFor(waits[0]!);
-    const ask = inboxAsk(here.waits)!;
-    const said = here.waits.find((wait) => /^[mu]/.test(wait.ref));
-    const item: InboxThread = {
-      book_id: waits[0]!.book_id,
-      room: waits[0]!.room,
-      thread: waits[0]!.thread,
-      title: waits.find((wait) => wait.topic)?.topic ?? "",
-      why: ["need"],
-      creator: null,
-      creator_agent: null,
-      last: said
-        ? {
-            id: messageIdentity(/^m(\d+)$/.exec(said.ref)?.[1]) ?? 0,
-            author: said.author,
-            author_name: said.author_name,
-            kind: null,
-            name: null,
-            via: null,
-            text: said.text, // raw-text: waits.text, flattened when written
-          }
-        : null,
-      ts: Math.max(...here.waits.map((wait) => wait.ts)),
+  return threadRows(facts, scope)
+    .filter(
+      (row) =>
+        !listed ||
+        listed.has(row.key) ||
+        row.asks.some((wait) => waitAsk(wait)),
+    )
+    .map((row): ThreadInboxRow => ({
+      key: row.key,
+      item: row.head,
+      status: epicStatus({
+        status: row.head.status as EpicStatus,
+        done: row.head.done,
+      }) as ThreadInboxRow["status"],
       done: false,
-      status: "todo",
-      tasks: { done: 0, total: 0 },
-    };
-    if (hidden(key, item)) continue;
-    rows.push({
-      key,
-      item,
-      status: "todo",
-      done: false,
-      strong: here.count > 0,
-      badge: { waits: here.waits, count: here.count, level },
-      ask,
-    });
-  }
-  return rows.sort(
-    (a, b) => Number(a.done) - Number(b.done) || b.item.ts - a.item.ts,
-  );
+      strong: row.unread,
+      badge: { waits: row.asks, count: row.red, level: level ?? "mentions" },
+      ask: inboxAsk(row.asks),
+    }))
+    .sort((a, b) => b.item.ts - a.item.ts);
 }
 
 /** The list in its two parts: what waits on you (the most urgent first, then the newest), then what you only follow
@@ -300,10 +190,6 @@ export const inboxTarget = (row: Pick<ThreadInboxRow, "item">) => ({
   roomId: row.item.book_id,
   thread: row.item.thread,
 });
-
-/** The Inbox's one number: the open threads unread for you (1 each), as the tray counts them. */
-export const threadInboxUnread = (rows: readonly ThreadInboxRow[]) =>
-  rows.filter((row) => row.strong).length;
 
 /** The rooms with a thread unread for you that mentions you: the phone's "Todas" shows "@" on them. */
 export const mentionedRooms = (rows: readonly ThreadInboxRow[]) =>

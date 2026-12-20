@@ -39,9 +39,11 @@ export type Conversation = {
   asks: MeWait[];
   done: boolean;
   dismissed: boolean;
-  /** A list can show it: a room's main, an Inbox thread, a thread of the open room, or a wait that asks you something.
-   *  False when only the counts or a `u` wait know it (a thread whose Inbox page is not loaded yet). */
-  listed: boolean;
+  /** A thread's head, as every list of threads draws it (its title, its last line, why it is for you, its time): an
+   *  Inbox page's (every page of every list merged by key, `Server.threads`), with the open room's newer title and
+   *  last line over it. A thread that only a wait that asks you something knows has one made from that wait. Null
+   *  for a main, and for a thread that no page and no such wait has. */
+  head: InboxThread | null;
 };
 
 export type RoomFacts = MeBook;

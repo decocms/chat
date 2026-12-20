@@ -12,7 +12,8 @@
   import Requests from "../app-navigation/Requests.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { personVersion, roomIconById } from "../home/model";
-  import { followedThreadRows, inboxTarget } from "./threadInbox";
+  import { inboxTarget, inboxThreadRows, threadKey } from "./threadInbox";
+  import { rowAgo } from "../room-sidebar/inbox";
   import { homeText } from "../home/copy";
   import { mountCube } from "../home/cube";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
@@ -40,8 +41,6 @@
     idle?: Snippet;
   } = $props();
   const inbox = untrack(() => owner.state),
-    dismissals = untrack(() => owner.dismissals),
-    done = untrack(() => owner.done),
     t = untrack(() => services.t),
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
@@ -60,30 +59,18 @@
     if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
   });
   const rows = $derived(
-    followedThreadRows(
-      $inbox.threads,
-      $personal.me,
+    inboxThreadRows(
       $facts,
-      $personal.activity,
-      $dismissals,
-      $done,
+      "threads",
+      new Set($inbox.threads.map((thread) => threadKey(thread))),
+      $personal.me?.notification_level,
     ),
   );
   const invites = $derived($personal.me?.invites ?? []),
     requests = $derived($personal.me?.requests ?? []);
   const left = $derived(rows.length + invites.length + requests.length);
   const nameOf = (email: string) => email.split("@")[0] ?? email;
-  const ago = (ts: number) => {
-    const minutes = Math.floor((Date.now() - ts) / 60_000);
-    if (minutes < 1) return t("agora");
-    if (minutes < 60) return `${minutes} min`;
-    if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
-    if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / 60 / 24)}d`;
-    return new Intl.DateTimeFormat(services.locale, {
-      day: "numeric",
-      month: "short",
-    }).format(ts);
-  };
+  const ago = (ts: number) => rowAgo(ts, Date.now(), t("agora"));
   const zero = $derived(
     !!$inbox.binding &&
       loaded === $inbox.binding &&

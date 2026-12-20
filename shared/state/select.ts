@@ -2,6 +2,7 @@
 // the facts as drawn (the server's copies with the intents over them), never /api/me or a room directly.
 import { isChatChannelId, isDmId, isSmartInboxId } from "../dm";
 import { ownDm } from "./facts";
+import type { InboxThread } from "../schemas";
 import type { Conversation, Facts, RoomFacts, Scope, Server } from "./types";
 
 /** The newest activity first, as WhatsApp: unread or not plays no part (Gui and Gimenes, thread 000df478: an unread
@@ -64,15 +65,22 @@ export function badge(facts: Facts, scope: Scope) {
   return sum;
 }
 
-export type ThreadRow = Conversation & { key: string; unread: boolean };
+export type ThreadRow = Conversation & {
+  key: string;
+  head: InboxThread;
+  /** Bold: unread for you (its red number), as every list of threads draws it. A room's own threads list draws the
+   *  room's `unread` (new messages, for you or not) instead: one of the two must go (divergence 3, #1505). */
+  unread: boolean;
+};
 
-/** The open threads that a list shows in a scope, in the one order. Not a room's main, not the smart Inbox's threads,
- *  not a done or dismissed one, and not one that only the counts know. */
+/** The open threads that a list shows in a scope, in the one order: the threads with a head (an Inbox page has them,
+ *  or a wait asks you something there). Not a room's main, not the smart Inbox's threads, not a done or dismissed
+ *  one, and not one that only the counts know. */
 export function threadRows(facts: Facts, scope: Scope): ThreadRow[] {
   const rows: ThreadRow[] = [];
   for (const [key, one] of facts.conversations)
-    if (one.listed && inboxThread(one) && inScope(facts, scope, one))
-      rows.push({ ...one, key, unread: one.bold });
+    if (one.head && inboxThread(one) && inScope(facts, scope, one))
+      rows.push({ ...one, key, head: one.head, unread: one.red > 0 });
   return rows.sort(conversationOrder);
 }
 

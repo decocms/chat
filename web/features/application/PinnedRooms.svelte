@@ -22,7 +22,7 @@
   import { roomRow } from "../../../shared/state/select";
   import type { BrowserApplicationServices } from "./browser";
   import ThreadInbox from "./ThreadInbox.svelte";
-  import { threadInboxRows } from "./threadInbox";
+  import { inboxThreadRows } from "./threadInbox";
   import { createPinnedThreads } from "./pinnedThreads";
   let {
     services,
@@ -73,11 +73,13 @@
   const selected = $derived(
     here ? `${here.roomId}/${here.thread || "main"}` : null,
   );
+  // The room's threads that the last read listed, as every list of threads draws them (one thread map).
   const rowsOf = (id: string) =>
-    threadInboxRows(
-      $list.threads.filter((thread) => thread.book_id === id && !thread.done),
-      $personal.me,
+    inboxThreadRows(
       $facts,
+      { room: id },
+      $list.keys,
+      $personal.me?.notification_level,
     );
   function show(id: string, next: boolean) {
     // A click on the tile opened the room: no list over it. The page draws the room under a still pointer, which the

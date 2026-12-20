@@ -61,7 +61,8 @@
   import {
     inboxTarget,
     mentionedRooms,
-    followedThreadRows,
+    inboxThreadRows,
+    threadKey,
   } from "../application/threadInbox";
   let {
     pwa,
@@ -136,9 +137,7 @@
   // your rooms (ThreadInbox, "Pra você"); Salas is every room, group and DM. The page holds the Inbox open for it
   // (AppShell).
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
-  const inboxView = untrack(() => inbox?.state),
-    inboxDismissals = untrack(() => inbox?.dismissals),
-    inboxDone = untrack(() => inbox?.done);
+  const inboxView = untrack(() => inbox?.state);
   const listShown = $derived(smartTab === "threads" ? "foryou" : "all");
   // Threads waits for its first page (inbox.ts `loaded`) under the home's skeleton, so a load shows one skeleton and
   // the list draws in its final order (Gimenes, df22340d msgs 4040, 4121).
@@ -156,13 +155,11 @@
   );
   const threadRows = $derived(
     $inboxView && $account.me
-      ? followedThreadRows(
-          $inboxView.threads,
-          $account.me,
+      ? inboxThreadRows(
           $facts,
-          $account.activity,
-          $inboxDismissals ?? new Map(),
-          $inboxDone ?? new Set(),
+          "threads",
+          new Set($inboxView.threads.map((thread) => threadKey(thread))),
+          $account.me.notification_level,
         )
       : [],
   );

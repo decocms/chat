@@ -1,3 +1,4 @@
+import { rowAgo } from "../room-sidebar/inbox";
 import { badge } from "../../../shared/state/select";
 import { rosterAgents } from "../chat/model";
 import { agentTagOf } from "../../../shared/refs";
@@ -250,16 +251,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     const value = room();
     return value ? roomName(value, me(), email) : email.split("@")[0]!;
   };
-  const ago = (ts: number) => {
-    const m = Math.round((Date.now() - ts) / 60000);
-    return m < 1
-      ? t("agora")
-      : m < 60
-        ? `${m} min`
-        : m < 1440
-          ? `${Math.round(m / 60)} h`
-          : `${Math.round(m / 1440)} d`;
-  };
+  const ago = (ts: number) => rowAgo(ts, Date.now(), t("agora"));
   const pins = createPinsSession(scope.roomId),
     files = createFilesSession(scope.roomId, browser.clock);
   const mutations = createRoomMutations(
