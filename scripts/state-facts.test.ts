@@ -1,0 +1,445 @@
+// The state module's facts (shared/state/) against today's helpers: one fixture of /api/me, the Inbox's threads and an
+// open room. Where the module and a helper agree, the test says so; where they differ (docs: divergences 1 and 2 of
+// the one-state-module design, #1505), the test pins both numbers, so the pull request that moves a view shows the
+// change.
+import { describe, expect, test } from "bun:test";
+import {
+  countsOf,
+  facts,
+  roomNeedsYou,
+  tabNeedsYou,
+  threadNeedsYou,
+  totalNeedsYou,
+} from "../shared/state/facts";
+import {
+  badge,
+  conversationOrder,
+  isConversation,
+  readPoint,
+  roomRows,
+  threadRows,
+} from "../shared/state/select";
+import type { MeBook, MeWait, Server } from "../shared/state/types";
+import type { Room } from "../shared/room";
+import type { InboxThread, MeResult } from "../shared/schemas";
+import { inboxNeedsYou, needsYouHere } from "../web/features/waits/model";
+import { threadInboxRows } from "../web/features/application/threadInbox";
+import { chatListOf, phoneTabCounts } from "../web/features/home/model";
+import { createState, draw } from "../web/features/state";
+import * as intents from "../web/features/state/intents";
+import type { ClientClock } from "../web/lib/client/clock";
+import { CONFIRM_MS } from "../shared/sendMetrics";
+
+const me = "ana@example.test";
+const A = "aaaaaaaaaaaa",
+  B = "bbbbbbbbbbbb",
+  C = "cccccccccccc",
+  G = "eeeeeeeeeeee",
+  DM = `dm${"1".repeat(20)}`,
+  OWN = `dm${"3".repeat(20)}`,
+  SI = `si${"2".repeat(20)}`;
+
+const book = (id: string, fields: Partial<MeBook> = {}): MeBook => ({
+  id,
+  title: id,
+  folder: null,
+  summary: null,
+  updated_at: 0,
+  created_at: 0,
+  icon: null,
+  busy_until: null,
+  position: null,
+  tint: null,
+  opened_at: null,
+  last_human_id: 0,
+  last_agent_id: 0,
+  read_id: 0,
+  sandboxes_running: 0,
+  members: me,
+  ...fields,
+});
+const wait = (
+  room: string,
+  thread: string,
+  ref: string,
+  fields: Partial<MeWait> = {},
+): MeWait => ({
+  book_id: room,
+  room,
+  ref,
+  thread,
+  topic: null,
+  author: "bia@example.test",
+  author_name: "Bia",
+  text: "oi",
+  ts: 100,
+  ...fields,
+});
+const thread = (
+  room: string,
+  id: string,
+  ts: number,
+  fields: Partial<InboxThread> = {},
+): InboxThread => ({
+  book_id: room,
+  room,
+  thread: id,
+  title: id,
+  why: ["wrote"],
+  creator: null,
+  creator_agent: null,
+  last: {
+    id: 5,
+    author: me,
+    author_name: "Ana",
+    kind: null,
+    name: null,
+    via: null,
+    text: "x",
+  },
+  ts,
+  done: false,
+  status: "todo",
+  tasks: { done: 0, total: 0 },
+  ...fields,
+});
+
+/** A: main unread for you, tA1 unread for you with an @, tA2 read, tA3 unread for you but dismissed.
+ *  B: read, in folder f1, with a done thread. C: only an agent wrote (bold), in f1, tC1 unread for you but not loaded.
+ *  A DM unread for you, a group read, your own DM, and the smart Inbox with its main and a thread unread for you. */
+const fixture: MeResult = {
+  email: me,
+  name: "Ana",
+  avatar: null,
+  dm: OWN,
+  v: "test",
+  books: [
+    book(A, { updated_at: 1000, read_id: 10, last_human_id: 12 }),
+    book(B, {
+      updated_at: 3000,
+      read_id: 4,
+      last_human_id: 4,
+      rail_folder: "f1",
+    }),
+    book(C, {
+      updated_at: 2000,
+      read_id: 4,
+      last_agent_id: 6,
+      rail_folder: "f1",
+    }),
+    book(DM, {
+      dm: 1,
+      updated_at: 2500,
+      read_id: 1,
+      last_human_id: 3,
+      members: `${me},bia@example.test`,
+    }),
+    book(G, { group: 1, updated_at: 1500, read_id: 9, last_human_id: 9 }),
+    book(SI, { updated_at: 500, read_id: 1, last_agent_id: 2 }),
+  ],
+  friends: [],
+  requests: [],
+  sent: [],
+  invites: [],
+  people: [],
+  waits: [
+    wait(A, "main", "umain"),
+    wait(A, "tA1", "utA1"),
+    wait(A, "tA1", "m7", { ts: 300 }),
+    wait(A, "tA3", "utA3", { thread_dismissed: 1 }),
+    wait(C, "tC1", "utC1"),
+    wait(DM, "main", "umain"),
+    wait(SI, "main", "umain"),
+    wait(SI, "tS1", "utS1"),
+  ],
+  counts: {
+    [A]: { main: 1, tA1: 1, tA3: 1 },
+    [C]: { tC1: 1 },
+    [DM]: { main: 1 },
+    [SI]: { main: 1, tS1: 1 },
+  },
+};
+const inbox = [
+  thread(A, "tA1", 500),
+  thread(A, "tA2", 900),
+  thread(A, "tA3", 800),
+  thread(B, "tB1", 700),
+  thread(B, "tB2", 950, { done: true, status: "done" }),
+  thread(SI, "tS1", 990),
+];
+const server = (fields: Partial<Server> = {}): Server => ({
+  account: me,
+  me: fixture,
+  threads: new Map(
+    inbox.map((item) => [`${item.book_id}/${item.thread}`, item]),
+  ),
+  room: null,
+  online: {},
+  ...fields,
+});
+const isConversationRoom = (room: string) =>
+  isConversation(facts(server()), room);
+
+describe("badge: the red numbers", () => {
+  const drawn = facts(server());
+  test("a thread and a room give today's numbers", () => {
+    const counts = countsOf(fixture);
+    for (const room of [A, B, C, DM, G, SI]) {
+      expect(badge(drawn, { room })).toBe(roomNeedsYou(counts, room));
+      for (const thread of ["main", "tA1", "tA2", "tA3", "tC1", "tS1"])
+        expect(badge(drawn, { room, thread })).toBe(
+          threadNeedsYou(counts, room, thread),
+        );
+    }
+  });
+  test("a folder gives today's number", () => {
+    expect(badge(drawn, { folder: "f1" })).toBe(
+      needsYouHere(fixture, [B, C]).count,
+    );
+    expect(badge(drawn, { folder: "f1" })).toBe(1);
+  });
+  test("the phone's tabs give today's numbers", () => {
+    const today = phoneTabCounts(fixture);
+    expect(today).toEqual(tabNeedsYou(countsOf(fixture), isConversationRoom));
+    expect({
+      threads: badge(drawn, "threads"),
+      rooms: badge(drawn, "rooms"),
+      dms: badge(drawn, "dms"),
+      inbox: badge(drawn, "all"),
+    }).toEqual(today);
+    expect(today).toEqual({ threads: 4, rooms: 1, dms: 1, inbox: 6 });
+  });
+  test("divergence 2: the total leaves out the smart Inbox's main (today's tray counts it)", () => {
+    expect(totalNeedsYou(countsOf(fixture))).toBe(7);
+    expect(badge(drawn, "all")).toBe(6);
+  });
+  test("divergence 1: the Inbox's number is its red rows (today's counts dismissed and not loaded threads)", () => {
+    expect(inboxNeedsYou(fixture).count).toBe(4);
+    const rows = threadRows(drawn, "threads");
+    expect(rows.filter((row) => row.red).map((row) => row.key)).toEqual([
+      `${A}/tA1`,
+    ]);
+  });
+  test("the @ and the asks come from the waits", () => {
+    const one = drawn.conversations.get(`${A}/tA1`)!;
+    expect(one.mention).toBe(true);
+    expect(one.asks.map((value) => value.ref)).toEqual(["utA1", "m7"]);
+  });
+});
+
+describe("the one order", () => {
+  test("threadRows has the rows and the order of today's Inbox", () => {
+    const today = threadInboxRows(inbox, fixture)
+      .map((row) => ({ key: row.key, unread: row.strong, at: row.item.ts }))
+      .sort(conversationOrder)
+      .map((row) => row.key);
+    expect(today).toEqual([`${A}/tA1`, `${A}/tA2`, `${B}/tB1`]);
+    expect(
+      threadRows(facts(server()), "threads").map((row) => row.key),
+    ).toEqual(today);
+  });
+  test("roomRows has the order of today's chat lists", () => {
+    const drawn = facts(server());
+    for (const kind of ["all", "rooms", "dms"] as const)
+      expect(roomRows(drawn, kind).map((row) => row.room.id)).toEqual(
+        chatListOf(fixture, {}, kind).map((row) => row.room.id),
+      );
+    expect(roomRows(drawn, "all").map((row) => row.room.id)).toEqual([
+      DM,
+      C,
+      A,
+      SI,
+      B,
+      G,
+    ]);
+  });
+  test("a room's row is unread for its red number or a bold main", () => {
+    const rows = new Map(
+      roomRows(facts(server()), "all").map((row) => [row.room.id, row]),
+    );
+    expect(rows.get(A)).toMatchObject({ red: 3, unread: true });
+    expect(rows.get(C)).toMatchObject({ red: 1, unread: true });
+    expect(rows.get(G)).toMatchObject({ red: 0, unread: false });
+  });
+});
+
+describe("the open room is newer for its own threads", () => {
+  const room = {
+    id: A,
+    epics: [
+      { id: "tA1", title: "tA1", tasks: [], status: "done", last: 600 },
+      { id: "tA2", title: "tA2", tasks: [], last: 2000 },
+    ],
+    messages: [{ id: 40, thread: "tA2", ts: 1900 }],
+    unread: ["tA2"],
+    dismissedThreads: [],
+  } as unknown as Room;
+  const drawn = facts(server({ room }));
+  test("bold, the last message, the time and done come from the room", () => {
+    expect(drawn.conversations.get(`${A}/tA2`)).toMatchObject({
+      bold: true,
+      lastId: 40,
+      at: 2000,
+      done: false,
+      red: 0,
+    });
+    expect(drawn.conversations.get(`${A}/tA1`)).toMatchObject({
+      done: true,
+      red: 1,
+    });
+  });
+  test("the red number stays /api/me's", () => {
+    expect(badge(drawn, { room: A })).toBe(roomNeedsYou(countsOf(fixture), A));
+  });
+  test("the rows follow the room", () => {
+    expect(threadRows(drawn, { room: A }).map((row) => row.key)).toEqual([
+      `${A}/tA2`,
+    ]);
+  });
+});
+
+describe("read points", () => {
+  test("a main's read point is /api/me's read_id", () => {
+    expect(readPoint(facts(server()), A, "main")).toBe(10);
+    expect(readPoint(facts(server()), "zzzzzzzzzzzz", "main")).toBe(0);
+  });
+});
+
+describe("intents", () => {
+  const base = server();
+  test("read takes the number and the bold, and moves the read point", () => {
+    const drawn = draw(base, [intents.read(A, "main", 12)]);
+    expect(drawn.conversations.get(`${A}/main`)).toMatchObject({
+      red: 0,
+      bold: false,
+      readId: 12,
+    });
+    expect(badge(drawn, "rooms")).toBe(0);
+    expect(intents.read(A, "main", 12).confirmed(base)).toBe(false);
+  });
+  test("readRoom reads every conversation of the room", () => {
+    const drawn = draw(base, [intents.readRoom(A)]);
+    expect(badge(drawn, { room: A })).toBe(0);
+    expect(drawn.conversations.get(`${A}/tA1`)?.mention).toBe(false);
+  });
+  test("arrived draws a conversation that no copy has yet", () => {
+    const drawn = draw(base, [intents.arrived(B, "tB9", 5000)]);
+    expect(drawn.conversations.get(`${B}/tB9`)).toMatchObject({
+      red: 1,
+      at: 5000,
+    });
+    expect(badge(drawn, { room: B })).toBe(1);
+  });
+  test("resolve, dismiss, done and star", () => {
+    let drawn = draw(base, [
+      intents.resolve("m7", (value) => value.ref === "m7"),
+      intents.dismiss(A, "tA2"),
+      intents.done(B, "tB1"),
+      intents.star(B, 77),
+    ]);
+    expect(drawn.conversations.get(`${A}/tA1`)?.mention).toBe(false);
+    expect(threadRows(drawn, "threads").map((row) => row.key)).toEqual([
+      `${A}/tA1`,
+    ]);
+    expect(drawn.rooms.get(B)?.favorite_at).toBe(77);
+    drawn = facts(base);
+    expect(drawn.rooms.get(B)?.favorite_at).toBeUndefined();
+  });
+  test("of two intents with one key, the newer draws", () => {
+    const drawn = draw(base, [
+      intents.rename(B, "Um"),
+      intents.rename(B, "Dois"),
+    ]);
+    expect(drawn.rooms.get(B)?.title).toBe("Dois");
+  });
+});
+
+/** A clock whose timers run only when the test says so. */
+function fakeClock() {
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  let now = 0,
+    next = 0;
+  const clock: ClientClock = {
+    schedule(fn, ms) {
+      timers.set(++next, { at: now + ms, fn });
+      return next;
+    },
+    cancel(handle) {
+      timers.delete(handle as number);
+    },
+  };
+  return {
+    clock,
+    advance(ms: number) {
+      now += ms;
+      for (const [id, timer] of [...timers].sort((a, b) => a[1].at - b[1].at))
+        if (timer.at <= now) {
+          timers.delete(id);
+          timer.fn();
+        }
+    },
+  };
+}
+const last = <T>(store: { subscribe(run: (value: T) => void): () => void }) => {
+  let out!: T;
+  store.subscribe((value) => (out = value))();
+  return out;
+};
+
+describe("act", () => {
+  test("a refused intent goes at once", async () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    state.setMe(fixture);
+    const result = await state.act({
+      ...intents.read(A, "main", 12),
+      send: () => ({ ok: false, error: "forbidden" }),
+    });
+    expect(result.outcome).toBe("refused");
+    expect(last(state.badge({ room: A }))).toBe(3);
+  });
+  test("an answered intent stays until /api/me shows it", async () => {
+    const { clock, advance } = fakeClock();
+    let rereads = 0;
+    const state = createState({ clock, reread: () => rereads++ });
+    state.setMe(fixture);
+    await state.act({
+      ...intents.read(A, "main", 12),
+      send: () => ({ ok: true }),
+    });
+    expect(last(state.badge({ room: A }))).toBe(2);
+    state.setMe({
+      ...fixture,
+      books: fixture.books.map((value) =>
+        value.id === A ? { ...value, read_id: 12 } : value,
+      ),
+      counts: { ...fixture.counts, [A]: { tA1: 1, tA3: 1 } },
+    });
+    expect(last(state.badge({ room: A }))).toBe(2);
+    advance(CONFIRM_MS);
+    expect(rereads).toBe(0);
+  });
+  test("an intent that nothing confirms goes after CONFIRM_MS, and /api/me is read again", async () => {
+    const { clock, advance } = fakeClock();
+    let rereads = 0;
+    const state = createState({ clock, reread: () => rereads++ });
+    state.setMe(fixture);
+    await state.act({
+      ...intents.read(A, "main", 12),
+      send: () => ({ ok: true }),
+    });
+    expect(last(state.badge({ room: A }))).toBe(2);
+    advance(CONFIRM_MS);
+    expect(last(state.badge({ room: A }))).toBe(3);
+    expect(rereads).toBe(1);
+  });
+  test("another account clears every intent", async () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    state.setMe(fixture);
+    await state.act(intents.arrived(B, "tB9", 5000));
+    expect(last(state.badge({ room: B }))).toBe(1);
+    state.setMe({ ...fixture, email: "bia@example.test" });
+    expect(last(state.badge({ room: B }))).toBe(0);
+  });
+});

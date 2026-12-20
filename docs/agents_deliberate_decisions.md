@@ -8428,3 +8428,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. If the open does not reach the Book (offline), the number comes back with the next `/api/me` read or after `CONFIRM_MS`, as for `selectThread`.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · feat/state-module-1 · The state module's first part, no view moved
+
+- Agent: claude-opus-5-5
+- Context: Gimenes (deco.chat df22340d, msg 3944) asked for one module for the state and the optimistic state. The design (#1505) splits it into 8 pull requests. This is the first: the module with no change on screen. The design did not say where each existing helper goes, or what "today's behavior" means where the design changes a number.
+- Decision:
+  - `shared/needsYou.ts` moves to `shared/state/facts.ts` (its importers changed, no re-export). `countsOf` moves there too; `waits/model.ts` re-exports it until pull request 3. `web/lib/conversationOrder.ts` moves to `shared/state/select.ts`. `web/features/home/personal.ts` moves to `web/features/state/account.ts`, and a re-export stays at the old path.
+  - `badge("all")` follows the design (the three phone tabs summed, without the smart Inbox's main), and `threadRows` lists only the conversations that a list can show (`listed`). Thus they differ from `totalNeedsYou` and `inboxNeedsYou` (divergences 1 and 2). `scripts/state-facts.test.ts` pins both numbers.
+  - `Conversation.listed` is a field the design did not have. Without it, `threadRows` would list a thread that only the counts or a `u` wait know, which today's Inbox does not show.
+  - `roomRows` does not have the DM list's rules (`switcherDms`, `unreadDms`). The design's pull request 4 chooses one DM rule with Gimenes.
+  - `services.ts` feeds the store from `/api/me`, presence and the open room. The Inbox's threads are not fed yet: their two stores move in pull request 5.
+- Other options: Keep `shared/needsYou.ts` and import it from `shared/state/` (two places for the facts). Make `badge("all")` equal today's tray (the design says the tray changes in pull request 3).
+- Risk: low. No view reads the store, and the moved code did not change.
+- Undo: Revert the pull request.
+- Status: open

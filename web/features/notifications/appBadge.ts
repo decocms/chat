@@ -1,7 +1,7 @@
 import { countsOf, totalNeedsYou } from "../waits/model";
 
 /** The installed app's icon badge (the Badging API): the red number (the conversations unread for you,
- *  shared/needsYou.ts) on the Dock or taskbar icon, the same number as the window's title and the tray. A browser
+ *  shared/state/facts.ts) on the Dock or taskbar icon, the same number as the window's title and the tray. A browser
  *  without the API, or a page that is not an installed app, does nothing. */
 export type BadgeNavigator = {
   setAppBadge?: (contents?: number) => Promise<void>;

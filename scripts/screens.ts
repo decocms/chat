@@ -4367,7 +4367,7 @@ try {
     // The phone's foot bar with a number on every tab (Gimenes, 2026-12-18: the red number touched the bar's top line;
     // df22340d msg 3798: one count for every tab). The page's /api/me is faked (test data): 11 threads unread for you
     // (Threads), this run's room's main unread (Salas), two DMs unread (DMs), and 52 mentions, which no number counts
-    // (shared/needsYou.ts). The run fails if a tab's number is not its unread, Inbox is not the three summed (14), or
+    // (shared/state/facts.ts). The run fails if a tab's number is not its unread, Inbox is not the three summed (14), or
     // opening the room does not take it out of Salas and Inbox. At 390 px, light and dark, it saves the bar's bottom
     // 120 px. The run fails if a number is less than 2 px under the bar's top line, or if the numbers differ in height
     // or in where they sit. The desktop rail's mark

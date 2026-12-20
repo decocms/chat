@@ -12,7 +12,7 @@
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
   import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
-  import { conversationOrder } from "../../lib/conversationOrder";
+  import { conversationOrder } from "../../../shared/state/select";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";

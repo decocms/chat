@@ -2,21 +2,15 @@ import type { MeResult } from "../../../shared/schemas";
 import { threadWait, type ThreadWait } from "../../../shared/threadWait";
 import { broadcastWaitLabel } from "../broadcasts/model";
 import {
-  needsYouCounts,
+  countsOf,
   roomNeedsYou,
   tabNeedsYou,
   threadNeedsYou,
   totalNeedsYou,
   type NeedsYouCounts,
-} from "../../../shared/needsYou";
+} from "../../../shared/state/facts";
 export type WaitReference = Pick<MeResult["waits"][number], "ref">;
-/** "Precisa de você" per room, per thread (shared/needsYou.ts): /api/me's counts, which the personal session already
- *  drew without what you resolved a moment ago; a copy from before them is counted from its waits. One count for the
- *  tray (totalNeedsYou), a room or a folder (roomNeedsYou) and a thread (threadNeedsYou), so they add up. */
-export const countsOf = (
-  me: Pick<MeResult, "waits" | "counts"> | null | undefined,
-): NeedsYouCounts => me?.counts ?? needsYouCounts(me?.waits ?? []);
-export { roomNeedsYou, threadNeedsYou, totalNeedsYou };
+export { countsOf, roomNeedsYou, threadNeedsYou, totalNeedsYou };
 type MeWait = MeResult["waits"][number];
 /** What waits on you in a place, for its StateBadge: the number (from the counts) and the waits behind it (for the
  *  glyph and the colour). */
