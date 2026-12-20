@@ -529,11 +529,17 @@
       layout.closeSheet();
       return;
     }
-    // The page before, when it is in the app (the Inbox, the room's list with its scroll); else the parent: the
-    // room's main chat from a thread, the Home from the main chat (navigation/back.ts, Gimenes df22340d).
+    // The page before, when it is in the app (the Inbox, the room's list with its scroll); else the parent: from a
+    // thread, the room's main chat (a phone: the room's threads list, in this entry's place, Gui a7a426c0); the Home
+    // from the main chat (navigation/back.ts, Gimenes df22340d).
     services.actions.back(() => {
-      if (expectedThread !== "main") owner.actions.setThread("main");
-      else services.actions.home();
+      if (expectedThread === "main") services.actions.home();
+      else if (state.mobile)
+        services.actions.navigate(
+          { roomId: value.header.room.id, threads: true },
+          true,
+        );
+      else owner.actions.setThread("main");
     });
   }
   /** From the line over the composer while a pane hides the chat: the chat of the thread that the composer writes to. */

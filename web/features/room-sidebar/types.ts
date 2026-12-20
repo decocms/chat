@@ -7,7 +7,8 @@ export type ThreadHeaderProps = {
   thread: string;
   owner: RoomMutations;
   vb: SidebarBridge;
-  onopenside: () => void;
+  /** Phone: the room's threads list (`open`, the default) or, `false`, back to its main chat. */
+  onopenside: (open?: boolean) => void;
   onrenameroom: () => void;
   titleId?: string;
   roomIcon?: string;

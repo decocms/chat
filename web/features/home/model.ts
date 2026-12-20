@@ -31,6 +31,9 @@ export type RoomTarget = {
   /** Opened from the Home's list (`?inbox=1`): on a computer the room is drawn beside the list, as a DM is
    *  (AppShell `listRoute`). `false`: a move that leaves the list on purpose (the title of the open thread, to its room). */
   inbox?: boolean;
+  /** Phone: the room's threads list (`?threads=1`), the room's own page on a phone (Gui, b1e9be13fb69 a7a426c0). A
+   *  computer ignores it: its threads are always in the sidebar. */
+  threads?: boolean;
 };
 export const copyRoomTarget = (target: RoomTarget): RoomTarget => ({
   ...target,
@@ -456,6 +459,7 @@ export function targetHref(target: RoomTarget) {
   const query = new URLSearchParams();
   if (target.thread && target.thread !== "main") query.set("t", target.thread);
   if (target.inbox) query.set("inbox", "1");
+  if (target.threads) query.set("threads", "1");
   return `/b/${encodeURIComponent(target.roomId)}${query.size ? `?${query}` : ""}${target.fileId ? "#f" + encodeURIComponent(target.fileId) : target.messageId ? "#m" + target.messageId : target.document ? "#doc" : target.app ? (appRouteHash(target.app) ?? "") : ""}`;
 }
 /** A wait opens its thread by the one open rule (chat-viewport): at what you last read, else the end, never at the

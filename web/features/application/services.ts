@@ -851,6 +851,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       value.fileId !== undefined ||
       value.document ||
       value.app ||
+      value.threads ||
       value.roomId === currentRoomId()
     )
       return value;

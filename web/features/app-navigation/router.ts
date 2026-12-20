@@ -82,6 +82,7 @@ export function applicationRoute(href: string): ApplicationRoute {
         document: !!document,
         ...(app ? { app } : {}),
         ...(url.searchParams.has("inbox") ? { inbox: true } : {}),
+        ...(url.searchParams.has("threads") ? { threads: true } : {}),
       },
     };
   }

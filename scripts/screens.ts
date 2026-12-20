@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3679,6 +3679,7 @@ try {
   if (flag("topbar-cls")) await topbarClsScreens(browser, shots);
   if (flag("phone-cls")) await phoneClsScreens(browser, shots);
   if (flag("back")) await backScreens(browser, shots);
+  if (flag("pwa-nav")) await pwaNavScreens(browser, shots);
   if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("pills")) await pillScreens(browser, shots);
@@ -12985,7 +12986,8 @@ async function backScreens(
         `${width}: ← from a thread of the Inbox went to ${await path(page)}`,
       );
     await shot(`back-inbox-${width}.png`);
-    // 3. A link straight to a thread: no page before in the app, so ← goes to the room's main chat.
+    // 3. A link straight to a thread: no page before in the app, so ← goes to the room's main chat (a phone: the room's
+    // threads list, Gui a7a426c0).
     const fresh = await context.newPage();
     await fresh.goto(`${base}/b/${id}?t=${thread}`, {
       waitUntil: "networkidle",
@@ -12993,13 +12995,104 @@ async function backScreens(
     await fresh.locator(control).waitFor();
     await fresh.locator(control).click();
     await fresh.waitForURL((url) => !url.search.includes(thread));
-    if ((await path(fresh)) !== `/b/${id}`)
+    if ((await path(fresh)) !== (phone ? `/b/${id}?threads=1` : `/b/${id}`))
       throw new Error(
         `${width}: ← from a deep link went to ${await path(fresh)}`,
       );
     await fresh.waitForTimeout(400);
     await fresh.screenshot({ path: join(out, `back-deeplink-${width}.png`) });
     shots.push(`back-deeplink-${width}.png`);
+    await context.close();
+  }
+}
+
+/** --pwa-nav: on a phone a room opens on its threads list (Gui, b1e9be13fb69 a7a426c0). At 390 px, light and dark: the
+ *  home's Salas → the room (its threads list, `?threads=1`) → Chat (the main chat, in the same entry) → Threads → a
+ *  thread → ← (the threads list) → the browser's Back from a thread (the threads list) → ← (Salas). The run fails if a
+ *  step lands on another address, if the list does not show, or if the history grows on Chat or Threads. */
+async function pwaNavScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 700 },
+  });
+  const thread = "c0000002";
+  const id = await threadRoom(
+    "Sala do celular",
+    Array.from({ length: 5 }, (_, i) => ({
+      id: `c00000${String(i + 1).padStart(2, "0")}`,
+      title: `Thread de teste ${i + 1}`,
+      theirs: i % 2 === 1,
+    })),
+    setup,
+    `bia@${domain}`,
+  );
+  // The test email's last place in the room is a thread: a room used to reopen it, and Back then skipped the room.
+  await setup.goto(`${base}/b/${id}?t=${thread}`, { waitUntil: "networkidle" });
+  await setup.waitForTimeout(800);
+  await setup.close();
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const page = await context.newPage();
+    const where = () =>
+      page.evaluate(() => location.pathname + location.search);
+    const entries = () => page.evaluate(() => history.length);
+    const expect = async (step: string, want: string) => {
+      await page.waitForTimeout(700);
+      const got = await where();
+      if (got !== want)
+        throw new Error(`${scheme} ${step}: ${got}, not ${want}`);
+    };
+    const shot = async (file: string) => {
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const panel = page.locator("[data-room-threads-panel]");
+    const bar = page.locator("[data-phone-thread-bar]");
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.locator("[data-phone-tab=rooms]").tap();
+    await page.locator(`[data-home-chat="${id}"]`).waitFor();
+    await shot(`pwa-nav-1-rooms-${scheme}-390.png`);
+    await page.locator(`[data-home-chat="${id}"]`).tap();
+    await expect("room", `/b/${id}?threads=1`);
+    await panel.locator(`[data-inbox-row="${thread}"]`).waitFor();
+    await shot(`pwa-nav-2-threads-${scheme}-390.png`);
+    const before = await entries();
+    await bar.locator('[data-phone-thread-item="chat"]').tap();
+    await expect("Chat", `/b/${id}`);
+    await panel.waitFor({ state: "detached" });
+    await shot(`pwa-nav-3-chat-${scheme}-390.png`);
+    await bar.locator('[data-phone-thread-item="threads"]').tap();
+    await expect("Threads", `/b/${id}?threads=1`);
+    if ((await entries()) !== before)
+      throw new Error(`${scheme}: Chat and Threads added history entries`);
+    await panel.locator(`[data-inbox-row="${thread}"]`).tap();
+    await expect("thread", `/b/${id}?t=${thread}`);
+    await shot(`pwa-nav-4-thread-${scheme}-390.png`);
+    await page.locator("[data-phone-back]:visible").tap();
+    await expect("← from the thread", `/b/${id}?threads=1`);
+    await panel.locator(`[data-inbox-row="${thread}"]`).waitFor();
+    await shot(`pwa-nav-5-back-${scheme}-390.png`);
+    // The browser's Back (the iPhone's swipe in Safari) does the same.
+    await panel.locator(`[data-inbox-row="${thread}"]`).tap();
+    await expect("thread again", `/b/${id}?t=${thread}`);
+    await page.goBack();
+    await expect("Back from the thread", `/b/${id}?threads=1`);
+    await panel.locator(`[data-inbox-row="${thread}"]`).waitFor();
+    await page.locator("[data-phone-back]:visible").tap();
+    await expect("← from the threads list", "/");
     await context.close();
   }
 }

@@ -100,6 +100,10 @@
     }),
   );
   const mobile = new MediaQuery(MOBILE_QUERY);
+  // A phone opens a room on its threads list, the room's own page there: Back from a thread comes back to it, and the
+  // foot bar's Chat is one tap to the main chat (Gui, b1e9be13fb69 a7a426c0). Not a DM or a group: they have no list.
+  const openRoom = (target: RoomTarget) =>
+    onnavigate(mobile.current ? { ...target, threads: true } : target);
   // The phone's announcements stay short (Gimenes, df22340d msg 3405): two cards at most, across your room invites,
   // message requests and the rooms open to your company (flat there, msg 3404), in that order. Invites and requests
   // past two show in place under "Ver todos (N)" (Requests `limit`); company rooms past the free cards are behind
@@ -505,7 +509,7 @@
         now={$account.now}
         {lang}
         {ago}
-        {onnavigate}
+        onnavigate={smartTab === "rooms" ? openRoom : onnavigate}
         onmenu={onroommenu}
         mentioned={mentionRooms}
       />{:else}<nav
@@ -657,7 +661,7 @@
                 now={$account.now}
                 seen={$account.seen[room.id] ?? 0}
                 waiting={needsYouHere(me, room.id)}
-                {onnavigate}
+                onnavigate={openRoom}
                 onmenu={onroommenu}
               />{/each}
             {#if gridRooms.length > GRID}<button

@@ -1636,8 +1636,17 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             owner: mutations,
             vb: sidebarBridge,
             roomIcon: icon,
-            onopenside: () => {
-              if (current()) layout.openSheet("side");
+            // Phone, in the main chat: the threads list is a page of the room (`?threads=1`), so Back from a thread comes
+            // back to it; Threads and Chat swap it in place (Gui, a7a426c0). In a thread it opens over the thread, as
+            // before, with the thread marked.
+            onopenside: (open = true) => {
+              if (!current()) return;
+              if (selected() !== "main") layout.openSheet("side");
+              else
+                services.actions.navigate(
+                  { roomId: scope.roomId, ...(open ? { threads: true } : {}) },
+                  true,
+                );
             },
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
@@ -1896,6 +1905,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     else if (intent.target.fileId) openFile(intent.target.fileId);
     else if (intent.target.document) openLinkedDoc();
     else if (intent.target.app) openAppRoute(intent.target.app);
+    // Phone only: a computer's threads are in the sidebar.
+    else if (intent.target.threads && browser.phone?.()) layout.showThreads();
     project("stay");
   }
   // A private activity notice can reach the dataflow before its message batch.
