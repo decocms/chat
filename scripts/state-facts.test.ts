@@ -809,6 +809,18 @@ describe("the open thread stays in the room's list (thread 000df478)", () => {
 describe("one thread map: every list of threads draws its rows from it", () => {
   const keys = (rows: { key: string }[]) => rows.map((row) => row.key);
   const pages = new Set(inbox.map((item) => `${item.book_id}/${item.thread}`));
+  test("a wait does not move a room's main: its time stays the room's", () => {
+    const tasked = {
+      ...fixture,
+      waits: [...fixture.waits, wait(B, "main", "t1", { ts: 9999 })],
+    };
+    expect(
+      facts(server({ me: tasked })).conversations.get(`${B}/main`)?.at,
+    ).toBe(3000);
+    expect(
+      facts(server({ me: tasked })).conversations.get(`${B}/main`)?.head,
+    ).toBeNull();
+  });
   test("a thread's head is its Inbox page's", () => {
     const one = facts(server()).conversations.get(`${A}/tA2`)!;
     expect(one.head).toBe(inbox[1]!);

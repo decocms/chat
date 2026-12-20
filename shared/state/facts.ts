@@ -194,7 +194,8 @@ export function facts(server: Server): Facts {
     one.asks.push(wait);
     if (wait.ref.startsWith("m")) one.mention = true;
     if (wait.thread_dismissed) one.dismissed = true;
-    if (!one.head) one.at = Math.max(one.at, wait.ts);
+    // A thread that no page has yet is as new as its newest wait; a main keeps its room's time.
+    if (!one.head && one.thread !== "main") one.at = Math.max(one.at, wait.ts);
   }
   // A wait that asks you something lists its thread before the Inbox's pages have it; an unread (u) one alone does not.
   for (const one of conversations.values())
