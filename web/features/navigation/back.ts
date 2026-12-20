@@ -40,7 +40,7 @@ export function goBack(
 /** A back that is a link (the desktop top bar's room crumb, whose href is the parent route): a plain click pops the
  *  history when the page before is the link's own page (the room's main chat, with its scroll); else, and for
  *  ⌘-click and the like, the link does its own job. A page before in another room is not popped: the crumb names
- *  this room, and on a computer it is the only way to its main chat (the rail reopens the thread you left). */
+ *  this room. The same link is the room's icon in a phone's thread (room-shell/RoomCrumbLink). */
 export function backLink(
   event: MouseEvent & { currentTarget: EventTarget | null },
   history: Pick<History, "back" | "state"> = window.history,

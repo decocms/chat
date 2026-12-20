@@ -101,9 +101,10 @@ export function recordRecent(recent: readonly string[], thread: string) {
 }
 
 /**
- * Where you were in each room on this device, so coming back to a room opens
- * the thread you left and the sidebar lists your last threads first. Device
- * storage only: it is a convenience, and it reads empty when storage is off.
+ * Where you were in each room on this device, for the search's recent places.
+ * A room that you open by itself opens on its main thread, not on the thread
+ * you left (Gimenes, deco.chat msg 4047). Device storage only: it is a
+ * convenience, and it reads empty when storage is off.
  */
 export function createRoomVisits(
   storage: Storage | null = browserStorage(),
@@ -197,12 +198,6 @@ export function createRoomVisits(
         },
       };
       save();
-    },
-    /** The thread to reopen when you come back to the room without a link to one. */
-    last(owner: string, roomId: string) {
-      load(owner);
-      const last = visits[roomId]?.last ?? null;
-      return last === CALL_THREAD ? null : last;
     },
     recent(owner: string, roomId: string): readonly string[] {
       load(owner);
