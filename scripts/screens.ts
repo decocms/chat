@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3727,6 +3727,7 @@ try {
   if (flag("home-fab")) await homeFabScreens(browser, shots);
   if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
   if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
+  if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -18918,4 +18919,202 @@ async function threadsBackOrderScreens(
     );
     await context.close();
   }
+}
+
+async function hiddenReadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  // More than CONFIRM_MS (10 s).
+  const CONFIRM_SECONDS = 11;
+  // One read rule (docs/architecture.md, "The state module"): the app reads a thread only when the page is seen, as the
+  // room does (room.here `visible`, #1502). A room "Produto · Leitura" with Ana's thread "Checklist da loja", where
+  // Bruno wrote (unread for Ana, at the level "activity"). Ana opens the thread in a tab that is hidden: the thread
+  // stays bold with its number in the room's list for CONFIRM_MS and more, and the room reads nothing (its u wait
+  // stays in D1). When the tab shows again, the number goes and the room reads it; it does not come back. At 1440 and
+  // 390 px, light and dark. The run fails if a hidden tab draws the thread read, or if the number comes back.
+  const bruno = "bruno@example.test";
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string; email?: string };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  // Every variant runs to its end, so a failing run still saves each screen (the "before" of a pull request).
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  const expect = async <T>(
+    read: () => Promise<T>,
+    ok: (value: T) => boolean,
+    ms = 8000,
+  ) => {
+    const end = Date.now() + ms;
+    let value = await read();
+    while (!ok(value)) {
+      if (Date.now() > end)
+        throw new Error(`hidden-read: still ${String(value)}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      value = await read();
+    }
+  };
+  const d1 = async (sql: string) => {
+    // Local D1 can refuse a read while the dev server writes: try again.
+    for (let attempt = 0; ; attempt++) {
+      const result =
+        await $`bunx wrangler d1 execute chat --local --json --command ${sql}`
+          .quiet()
+          .nothrow();
+      if (result.exitCode === 0)
+        return (
+          (
+            JSON.parse(result.stdout.toString()) as {
+              results: Record<string, number>[];
+            }[]
+          )[0]?.results[0] ?? {}
+        );
+      if (attempt >= 4) throw new Error(`d1: ${result.stdout.toString()}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const tag = `${scheme}-${width}`;
+      // A new Ana each run (dev_as), so her lists have only this room.
+      const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+      await post("/api/me", { name: "Ana Souza" }, ana);
+      await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
+      const { id: room } = await post(
+        "/api/books",
+        { title: "Produto · Leitura" },
+        ana,
+      );
+      await post(`/api/books/${room}/members`, { email: bruno }, ana);
+      await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+      const thread = crypto.randomUUID().slice(0, 8);
+      const as = [
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ];
+      const seeding = await browser.newContext();
+      await seeding.addCookies(as);
+      const seed = await seeding.newPage();
+      await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await commands(seed, room, [
+        { t: "epic", title: "Release 2.14: checklist da loja", id: thread },
+        {
+          t: "msg",
+          thread,
+          text: "Subi a lista do que falta para a loja.",
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+      await seeding.close();
+      await post(
+        `/api/books/${room}/post`,
+        { text: "Faltam só as capturas do iPad.", thread },
+        bruno,
+      );
+      const unread = async () =>
+        (
+          await d1(
+            `SELECT count(*) AS n FROM waits WHERE book_id = '${room}' AND email = '${ana}' AND ref = 'u${thread}'`,
+          )
+        ).n ?? 0;
+      await expect(unread, (n) => n === 1);
+      const context = await browser.newContext({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+        ...(width === 390 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies(as);
+      // The tab is hidden from its first line (a tab opened in the background), until `__show()`.
+      await context.addInitScript(() => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => "hidden",
+        });
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: () => true,
+        });
+        Object.assign(window, {
+          __show() {
+            delete (document as { visibilityState?: unknown }).visibilityState;
+            delete (document as { hidden?: unknown }).hidden;
+            document.dispatchEvent(new Event("visibilitychange"));
+          },
+        });
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      let list = page.locator("body");
+      if (width === 390) {
+        const bar = page.locator("[data-phone-thread-bar]");
+        await bar.waitFor();
+        await bar.locator('[data-phone-thread-item="threads"]').tap();
+        list = page.locator("[data-room-threads-panel]");
+      }
+      const row = list.locator(`[data-inbox-row="${thread}"]`).first();
+      await row.waitFor();
+      const drawn = async () => ({
+        // The thread's red number (StateBadge) on its row.
+        count: await row.locator("[data-state-badge]").count(),
+        bold: await row.locator(".font-semibold").count(),
+      });
+      await page.waitForTimeout(1500);
+      const hidden = await drawn();
+      await page.screenshot({
+        path: join(out, `hidden-read-hidden-${tag}.png`),
+      });
+      shots.push(`hidden-read-hidden-${tag}.png`);
+      check(
+        hidden.count && hidden.bold,
+        `hidden-read ${tag}: a hidden tab drew the thread read (number ${hidden.count}, bold ${hidden.bold})`,
+      );
+      // More than CONFIRM_MS (10 s): what a hidden tab drew read and the room did not read would change by then.
+      await page.waitForTimeout(CONFIRM_SECONDS * 1000);
+      const later = await drawn();
+      check(
+        later.count && later.bold,
+        `hidden-read ${tag}: the hidden tab's thread changed after CONFIRM_MS (number ${later.count}, bold ${later.bold})`,
+      );
+      check(
+        (await unread()) === 1,
+        `hidden-read ${tag}: the room read the thread for a hidden tab`,
+      );
+      await page.evaluate(() =>
+        (window as unknown as { __show(): void }).__show(),
+      );
+      await expect(
+        async () => (await drawn()).count,
+        (n) => n === 0,
+      );
+      await expect(unread, (n) => n === 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `hidden-read-seen-${tag}.png`) });
+      shots.push(`hidden-read-seen-${tag}.png`);
+      // The number does not come back: the read is the room's too.
+      await page.waitForTimeout(CONFIRM_SECONDS * 1000);
+      check(
+        (await drawn()).count === 0,
+        `hidden-read ${tag}: the number came back after the tab showed`,
+      );
+      console.log(
+        `hidden-read ${tag}: hidden number ${hidden.count} bold ${hidden.bold}, after ${CONFIRM_SECONDS} s number ${later.count} bold ${later.bold}`,
+      );
+      await context.close();
+    }
+  assert.deepEqual(problems, [], problems.join("\n"));
 }

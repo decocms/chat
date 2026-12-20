@@ -8443,3 +8443,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. No view reads the store, and the moved code did not change.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · feat/state-module-2 · One read rule (state module PR 2)
+
+- Agent: claude-opus-5-5
+- Context: The second of the 8 pull requests of the one-state-module design (#1505): only the room session marks a conversation read, and only when the page is seen. A hidden tab drew the thread read (`readNow`, the reducer's `readThread`, `personal.seen` on every message of the open room) while the room read nothing (#1502), so the number came back after `CONFIRM_MS` (divergence 7). No view reads the module yet (PRs 3 to 5 move them).
+- Decision:
+  - The module keeps `/api/me` as it came (`personal.server`). The old shapes that the views still read (`personal.state.me`'s waits and counts, `seen`) draw the module's `changes`: what the intents changed over the server's copy. Thus the views see a read at once without moving, and each intent is confirmed by the server's copy, never by the drawn one.
+  - `read(room, thread, upto)` moves the room's read point too (the main's `readId`, `read_id`), because the Book's `markRead` reads the room for every thread you see. The design said "a message in another thread of the open room does not read the room": the room session follows it (it reads only on a message in the thread on screen), but the room's read point moves with the thread on screen, as on the server.
+  - The Inbox's look reads with `upto` 0: the Book reads its thread, not the room's `human_reads` (except a DM's main, `lookRead`, which `/api/me` then brings).
+  - `hold(intent)` is new in the module: "Marcar como lido" keeps its room action (pending, error), so it draws the intent and settles it itself.
+  - `waits/optimistic.ts` keeps `forget(room, thread)`: the room session's read drops an alert's guess for the thread (`arrive`), as `hideUnread` did. `arrive` itself moves in PR 6.
+- Other options: Move every view to the module in the same pull request (the design's PRs 3 to 5, too large). Keep `seen` and `hideUnread` and only add the seen condition (the #1504 kind of fix: two copies to remember).
+- Risk: medium. Every red number of a read goes through it. A wrong `confirmed` brings a number back after `CONFIRM_MS`; `--hidden-read`, `--threads-back-order`, `--new-messages`, `--phone-tabs`, `--phone-dms-tab` and `--inbox-waits` pass.
+- Undo: Revert the pull request.
+- Status: open

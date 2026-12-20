@@ -1,11 +1,13 @@
-import { get, writable } from "svelte/store";
+import { get, readable, writable, type Readable } from "svelte/store";
 import type { AgentGrantsResult, MeResult } from "../../../shared/schemas";
 import type { HomeApi } from "../home/api";
 import { HomeFailure } from "../home/api";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import type { PresenceUpdate } from "../home/connection";
 import { optimisticWaits, type OptimisticWaits } from "../waits/optimistic";
+import type { Conversation } from "../../../shared/state/types";
 import {
+  conversationKey,
   needsYouCounts,
   threadNeedsYou,
   withoutHidden,
@@ -18,6 +20,18 @@ const ENSURE_MAX_AGE = 60_000;
 export const ACTIVITY_MS = 30_000;
 /** `${room}/${thread}`: the key of `state.activity`, as the Inbox's rows (threadInbox.ts threadKey). */
 const activityKey = (room: string, thread: string) => `${room}/${thread}`;
+/** The counts without the conversations that an intent read (red 0): their u wait may be outside the capped waits. */
+function readCounts(
+  counts: NeedsYouCounts,
+  changed: ReadonlyMap<string, Conversation>,
+): NeedsYouCounts {
+  const out: NeedsYouCounts = {};
+  for (const [room, threads] of Object.entries(counts))
+    for (const [thread, n] of Object.entries(threads))
+      if (changed.get(conversationKey(room, thread))?.red !== 0)
+        (out[room] ??= {})[thread] = n;
+  return out;
+}
 export type ThreadDismissal =
   | { confirmed: false; seenId: number; at: number }
   | { confirmed: true; revision?: number };
@@ -33,6 +47,9 @@ export function createPersonalSession(
     onVersion?: (version: string) => void;
     /** What you resolved and the server did not confirm yet (waits/optimistic.ts). */
     waits?: OptimisticWaits;
+    /** The conversations that the state module's intents changed (state/index.ts `changes`): what you read a moment
+     *  ago. `me`'s waits and counts and `seen` draw them. */
+    changes?: Readable<ReadonlyMap<string, Conversation>>;
   } = {},
 ) {
   const clock = options.clock ?? authClock;
@@ -42,16 +59,36 @@ export function createPersonalSession(
   /** /api/me's own counts (shared/state/facts.ts); a cache from before them: counted from its waits. */
   let serverCounts: NeedsYouCounts = {};
   let completeCounts = false;
-  /** The waits and the counts as drawn: without what you resolved a moment ago. */
+  const changes: Readable<ReadonlyMap<string, Conversation>> =
+    options.changes ?? readable(new Map());
+  /** The waits and the counts as drawn: without what you resolved or read a moment ago. */
   const drawn = () => {
-    const waits = overlay.apply(serverWaits);
+    const changed = get(changes);
+    const waits = overlay
+      .apply(serverWaits)
+      .filter(
+        (wait) =>
+          changed
+            .get(conversationKey(wait.book_id, wait.thread))
+            ?.asks.includes(wait) ?? true,
+      );
+    const counts = withoutHidden(serverCounts, serverWaits, waits);
     return {
       waits,
       counts: overlay.applyCounts(
-        withoutHidden(serverCounts, serverWaits, waits),
+        changed.size ? readCounts(counts, changed) : counts,
       ),
     };
   };
+  /** The rooms' read points that you moved a moment ago (a room's main `readId`): `seen`. */
+  const seenOf = (changed: ReadonlyMap<string, Conversation>) => {
+    const seen: Record<string, number> = {};
+    for (const one of changed.values())
+      if (one.thread === "main" && one.readId) seen[one.room] = one.readId;
+    return seen;
+  };
+  /** /api/me as it came, before anything is drawn over it: the state module's copy (services.ts). */
+  const server = writable<MeResult | null>(null);
   const state = writable({
     me: null as MeResult | null,
     agents: null as AgentGrantsResult | null,
@@ -60,6 +97,8 @@ export function createPersonalSession(
     updateAvailable: false,
     identityRevision: 0,
     now: Date.now(),
+    /** The rooms' read points that you moved a moment ago (the state module's `read` and `readRoom`), over /api/me's
+     *  `read_id`. */
     seen: {} as Record<string, number>,
     /** Your DM contacts who have the app open, by email (the person socket's {t:"presence"}). */
     online: {} as Record<string, boolean>,
@@ -145,9 +184,22 @@ export function createPersonalSession(
     activity.clear();
   }
   overlay.source(() => serverWaits);
-  const stopOverlay = overlay.subscribe(() => {
-    if (active && get(state).me)
-      state.update((s) => (s.me ? { ...s, me: { ...s.me, ...drawn() } } : s));
+  const redraw = () => {
+    if (!active) return;
+    const seen = seenOf(get(changes));
+    state.update((s) => ({
+      ...s,
+      seen,
+      me: s.me ? { ...s.me, ...drawn() } : s.me,
+    }));
+  };
+  const stopOverlay = overlay.subscribe(redraw);
+  // Nothing to draw before or after (a /api/me read with no intent): the read itself draws.
+  let drewChanges = false;
+  const stopChanges = changes.subscribe((changed) => {
+    if (!changed.size && !drewChanges) return;
+    drewChanges = changed.size > 0;
+    redraw();
   });
   const agentsOwner = createAuthOwner(clock);
   let agentsPromise: Promise<boolean> | undefined;
@@ -202,6 +254,7 @@ export function createPersonalSession(
       completeCounts = false;
       overlay.clear();
       clearActivity();
+      server.set(null);
       state.update((s) => ({
         ...s,
         me: null,
@@ -300,6 +353,7 @@ export function createPersonalSession(
         serverCounts = me.counts ?? needsYouCounts(me.waits);
         overlay.settleArrived(serverCounts);
         overlay.sync(mark);
+        server.set(me);
         state.update((s) => ({
           ...s,
           me: { ...me, ...drawn(), books: withActivity(me.books) },
@@ -383,6 +437,7 @@ export function createPersonalSession(
     threadDismissals.set(new Map());
     followingProjected.set(null);
     stopOverlay();
+    stopChanges();
     epoch++;
     request++;
     controller?.abort();
@@ -398,6 +453,7 @@ export function createPersonalSession(
   }
   return {
     state,
+    server: { subscribe: server.subscribe } as Readable<MeResult | null>,
     draft,
     threadDismissals,
     followingProjected,
@@ -540,25 +596,6 @@ export function createPersonalSession(
         return { ...s, online };
       });
     },
-    seen(roomId: string, upto: number) {
-      if (active && Number.isSafeInteger(upto) && upto >= 0)
-        state.update((s) => ({
-          ...s,
-          seen: { ...s.seen, [roomId]: Math.max(s.seen[roomId] ?? 0, upto) },
-        }));
-    },
-    /** Rolls back an optimistic `seen(roomId, upto)` (a refused mark-as-read): back to `before`, unless the room was
-     *  read further since. */
-    unsee(roomId: string, upto: number, before: number | undefined) {
-      if (!active) return;
-      state.update((s) => {
-        if (s.seen[roomId] !== upto) return s;
-        const seen = { ...s.seen };
-        if (before === undefined) delete seen[roomId];
-        else seen[roomId] = before;
-        return { ...s, seen };
-      });
-    },
     editCreate(create: string) {
       if (active) draft.update((s) => ({ ...s, create }));
     },
@@ -581,6 +618,7 @@ export function createPersonalSession(
       dispose();
       identity = null;
       draft.set({ create: "", unknown: null });
+      server.set(null);
       state.update((value) => ({
         ...value,
         me: null,

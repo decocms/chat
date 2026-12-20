@@ -25,7 +25,10 @@ import type { InboxThread, MeResult } from "../shared/schemas";
 import { inboxNeedsYou, needsYouHere } from "../web/features/waits/model";
 import { threadInboxRows } from "../web/features/application/threadInbox";
 import { chatListOf, phoneTabCounts } from "../web/features/home/model";
-import { createState, draw } from "../web/features/state";
+import { changes, createState, draw } from "../web/features/state";
+import { createPersonalSession } from "../web/features/state/account";
+import { createOptimisticWaits } from "../web/features/waits/optimistic";
+import type { HomeApi } from "../web/features/home/api";
 import * as intents from "../web/features/state/intents";
 import type { ClientClock } from "../web/lib/client/clock";
 import { CONFIRM_MS } from "../shared/sendMetrics";
@@ -441,5 +444,85 @@ describe("act", () => {
     expect(last(state.badge({ room: B }))).toBe(1);
     state.setMe({ ...fixture, email: "bia@example.test" });
     expect(last(state.badge({ room: B }))).toBe(0);
+  });
+});
+
+describe("one read rule", () => {
+  const base = server();
+  const readA1 = intents.read(A, "tA1", 12);
+  test("reading a thread takes its number and bold, and moves the room's read point, not its main's number", () => {
+    const drawn = draw(base, [readA1]);
+    expect(drawn.conversations.get(`${A}/tA1`)).toMatchObject({
+      red: 0,
+      bold: false,
+    });
+    expect(drawn.conversations.get(`${A}/main`)).toMatchObject({
+      red: 1,
+      readId: 12,
+    });
+    expect(badge(drawn, { room: A })).toBe(2);
+  });
+  test("a look reads the thread, not the room's read point (upto 0)", () => {
+    const drawn = draw(base, [intents.read(A, "tA1", 0)]);
+    expect(drawn.conversations.get(`${A}/main`)).toBe(
+      facts(base).conversations.get(`${A}/main`),
+    );
+  });
+  test("it is confirmed when /api/me has no u for the thread and the read point", () => {
+    expect(readA1.confirmed(base)).toBe(false);
+    const read = server({
+      me: {
+        ...fixture,
+        books: fixture.books.map((value) =>
+          value.id === A ? { ...value, read_id: 12 } : value,
+        ),
+        counts: { ...fixture.counts, [A]: { main: 1, tA3: 1 } },
+      },
+    });
+    expect(readA1.confirmed(read)).toBe(true);
+  });
+  test("changes are the conversations that the intents changed", () => {
+    expect(changes(base, draw(base, [])).size).toBe(0);
+    expect([...changes(base, draw(base, [readA1])).keys()].sort()).toEqual([
+      `${A}/main`,
+      `${A}/tA1`,
+    ]);
+  });
+  test("hold: the caller settles it; refused goes at once", () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    state.setMe(fixture);
+    const child = state.hold(readA1);
+    expect(last(state.badge({ room: A }))).toBe(2);
+    child.settle("refused");
+    expect(last(state.badge({ room: A }))).toBe(3);
+  });
+  test("the personal session's me and seen draw the reads", async () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    const personal = createPersonalSession(
+      { me: async () => fixture } as unknown as HomeApi,
+      { clock, waits: createOptimisticWaits(clock), changes: state.changes },
+    );
+    const stop = personal.server.subscribe((value) => state.setMe(value));
+    await personal.refresh();
+    expect(last(personal.state).me?.counts?.[A]).toEqual({
+      main: 1,
+      tA1: 1,
+      tA3: 1,
+    });
+    state.hold(readA1).settle("ok");
+    const drawn = last(personal.state);
+    expect(drawn.me?.counts?.[A]).toEqual({ main: 1, tA3: 1 });
+    expect(drawn.me?.waits.some((value) => value.ref === "utA1")).toBe(false);
+    expect(drawn.me?.waits.some((value) => value.ref === "m7")).toBe(true);
+    expect(drawn.seen).toEqual({ [A]: 12 });
+    // The server's copy is never drawn over: the module confirms with it.
+    expect(last(personal.server)?.counts?.[A]?.tA1).toBe(1);
+    state.hold(intents.readRoom(A)).settle("ok");
+    expect(last(personal.state).me?.counts?.[A]).toBeUndefined();
+    expect(last(personal.state).seen).toEqual({ [A]: 12 });
+    stop();
+    personal.dispose();
   });
 });

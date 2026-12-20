@@ -30,11 +30,11 @@ A room has these parts:
 
 ## Storage
 
-| Store                               | Contents                                                                                                                     |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| SQLite in the `Book` Durable Object | All data of one room: messages, epics, tasks, documents, file index, acknowledgements, decisions, reminders, pins, polls.    |
-| D1 (`DB`)                           | Data that is shared between rooms: users, rooms, members, friends, agents and their read cursors, waits, events (analytics). |
-| R2 (`FILES`)                        | Files, avatars and room icons.                                                                                               |
+| Store                               | Contents                                                                                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SQLite in the `Book` Durable Object | All data of one room: messages, epics, tasks, documents, file index, acknowledgements, decisions, reminders, pins, polls.                                      |
+| D1 (`DB`)                           | Data that is shared between rooms: users, rooms, members, friends, agents and their read cursors, waits, events (analytics).                                   |
+| R2 (`FILES`)                        | Files, avatars and room icons.                                                                                                                                 |
 | KV (`OAUTH_KV`)                     | OAuth grants and tokens, stored only as hashes. The Studio client id of each origin. The sealed Studio tokens of each native app grant (`studio-grant:<gid>`). |
 
 Rules:
@@ -155,11 +155,17 @@ The state module is the browser's one place for the account's facts: the rooms, 
 - `shared/state/types.ts`: `Server` (the server's copies as they came: `/api/me`, the Inbox's threads, the open room, presence), `Conversation`, `Facts`, `Scope` and `Intent`.
 - `shared/state/facts.ts`: the counts (`countsOf`, `roomNeedsYou`, `threadNeedsYou`, `totalNeedsYou`, `tabNeedsYou`), and `facts(server)`. The red number, the `@` and the asks come from `/api/me` for every room. The open room is newer for its own threads: their bold, last message, time and done come from `Room`.
 - `shared/state/select.ts`: the reads. `badge(scope)`, `threadRows(scope)`, `roomRows(scope)`, `readPoint`, `online`, and `conversationOrder`, the one order of every list (unread first, then the newest).
-- `web/features/state/index.ts`: `createState`, the store. It keeps the `Server` copies and draws the intents over them with the optimistic primitive (`web/features/optimistic/`). `act(intent)` draws the intent at once and sends it. A refused intent goes at once. An answered or lost one stays until a server copy confirms it, or for `CONFIRM_MS`; then the module reads `/api/me` again.
+- `web/features/state/index.ts`: `createState`, the store. It keeps the `Server` copies and draws the intents over them with the optimistic primitive (`web/features/optimistic/`). `act(intent)` draws the intent at once and sends it. A refused intent goes at once. An answered or lost one stays until a server copy confirms it, or for `CONFIRM_MS`; then the module reads `/api/me` again. `hold(intent)` draws it for a caller that sends and settles it itself (a room action with its own pending state). `changes` is the conversations that the intents changed.
 - `web/features/state/intents.ts`: one function for each action (`read`, `readRoom`, `arrived`, `sent`, `resolve`, `dismiss`, `done`, `star`, `rename`, `folder`, `rail`).
 - `web/features/state/account.ts`: the account's copy (`/api/me` and its reads, formerly `web/features/home/personal.ts`, which re-exports it).
 
-The app services (`web/features/application/services.ts`) feed the store from `/api/me`, presence and the open room. No view reads the store yet: the views still use the helpers of `waits/model.ts`, `home/model.ts` and `application/threadInbox.ts`. `scripts/state-facts.test.ts` pins the numbers and the orders of those helpers against the store's.
+The app services (`web/features/application/services.ts`) feed the store from `/api/me` as it came (`personal.server`, never the copy with the intents drawn: an intent is confirmed by the server's copy), presence and the open room. No view reads the store yet: the views still use the helpers of `waits/model.ts`, `home/model.ts` and `application/threadInbox.ts`, over the personal session's `me` and `seen`. Those two draw the store's `changes`: a read conversation's `u` wait and count go from `me`, and `seen` is the read points that the intents moved. `scripts/state-facts.test.ts` pins the numbers and the orders of those helpers against the store's.
+
+**One read rule.** The app reads in one place, and only when the room reads too:
+
+- The room session (`web/features/root-room/session.ts`) reads the thread on screen with the `read` intent (`onRead`): when the room opens, when a thread is selected, when a message comes in that thread, and when the page is seen again. Only while the page is seen (`application/seen.ts` `pageSeen`: the tab shows and its window has focus), the same condition as `room.here` `visible` (#1502). The reducer's `readThread` (the room sidebar's bold) follows the same condition. A hidden tab reads nothing: the thread stays bold with its number, and the room, the other devices and the next `/api/me` agree.
+- `read(room, thread, upto)` takes the thread's number and bold and moves the room's read point (`read_id`, `human_reads`) to `upto`, the room's newest message on screen, as the Book's `markRead` does. The Inbox's look (`?inbox=1`, Book peek + reads) sends `upto` 0: it reads the thread, not the room. It is confirmed when `/api/me` has no `u` for the thread and `read_id` ≥ `upto`. It also drops an alert's guess for the thread (`waits/optimistic.ts` `forget`).
+- "Marcar como lido" (`rooms/session.ts` `read`) is the `readRoom` intent, held with `hold` for the room action's pending state. A refused read brings the number and the dot back.
 
 ### One send, one message
 
