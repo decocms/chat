@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3761,6 +3761,7 @@ try {
   if (flag("one-count")) await oneCountScreens(browser, shots);
   if (flag("thread-room-link")) await threadRoomLinkScreens(browser, shots);
   if (flag("one-rows")) await oneRowsScreens(browser, shots);
+  if (flag("one-threads")) await oneThreadsScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -21232,4 +21233,366 @@ async function forYouHeadsScreens(browser: import("playwright").Browser) {
   }
   if (failures.length) throw new Error(failures.join("\n"));
   console.log("for-you-heads: every row has the newest line");
+}
+
+/**
+ * One thread map (--one-threads, docs/architecture.md "The state module", `threadRows`). One seeded account, all real
+ * data on the dev server: Ana and Bruno. In "Fios Produto" (starred), Ana opened three threads: Bruno replied in
+ * "Contrato do cliente" (unread for Ana), Bruno replied and Ana answered in "Deploy da API nova" (read), and only Ana
+ * wrote in "Progresso da semana". In "Fios Vendas", Bruno replied in Ana's "Proposta da Acme" (unread).
+ * The pages' clock is 2 h 40 min after the seed, so a time in hours shows. At 1440 px it reads Conversas, the room's
+ * threads list and the starred room's hover list; at 390 px the phone's Threads tab and the room's threads panel.
+ * Every surface must show the same title, preview, time and red number for the same thread, and the same bold inside
+ * each family (the thread map's lists; a room's own lists: divergence 3 is open, the run prints it). Light and dark.
+ * The account is made once and kept (SCREENS_PERSIST, as --one-count), so a run on main and a run on the branch draw
+ * the same rows. Every variant runs to its end, so a failing run still saves each screen (the "before").
+ */
+async function oneThreadsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = "ana.onethreads@example.test",
+    bruno = "bruno.onethreads@example.test";
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  type Book = { id: string; title: string | null };
+  type Wait = { book_id: string; thread: string; ref: string };
+  const meOf = async () =>
+    (await call("GET", "/api/me", undefined, ana)) as {
+      books: Book[];
+      waits: Wait[];
+    };
+  const byTitle = (books: Book[], title: string) =>
+    books.find((book) => book.title === title)?.id;
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  type Seeded = { room: string; id: string; title: string };
+  const list = async () =>
+    (
+      (await call("GET", "/api/inbox/threads?limit=50", undefined, ana)) as {
+        threads: { book_id: string; thread: string; title: string }[];
+      }
+    ).threads;
+  let books = (await meOf()).books;
+  if (!byTitle(books, "Fios Produto")) {
+    await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+    await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+    const room = async (title: string) => {
+      const { id } = (await call("POST", "/api/books", { title }, ana)) as {
+        id: string;
+      };
+      await call("POST", `/api/books/${id}/members`, { email: bruno }, ana);
+      await call("POST", `/api/books/${id}/invite`, { yes: true }, bruno);
+      return id;
+    };
+    const product = await room("Fios Produto");
+    const sales = await room("Fios Vendas");
+    await call(
+      "POST",
+      `/api/books/${product}/favorite`,
+      { favorite: true },
+      ana,
+    );
+    const made = (room: string, title: string): Seeded => ({
+      room,
+      id: crypto.randomUUID().slice(0, 8),
+      title,
+    });
+    const contract = made(product, "Contrato do cliente"),
+      deploy = made(product, "Deploy da API nova"),
+      weekly = made(product, "Progresso da semana"),
+      acme = made(sales, "Proposta da Acme");
+    const seeding = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seeding.addCookies([{ name: "dev_as", value: ana, url: base }]);
+    const seed = await seeding.newPage();
+    for (const thread of [weekly, deploy, contract, acme]) {
+      await seed.goto(`${base}/b/${thread.room}`, { waitUntil: "networkidle" });
+      await commands(seed, thread.room, [
+        { t: "epic", title: thread.title, id: thread.id },
+        {
+          t: "msg",
+          thread: thread.id,
+          text: `Abri: ${thread.title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+      await pause(800);
+    }
+    await seed.goto(`${base}/`, { waitUntil: "networkidle" });
+    await seeding.close();
+    await call(
+      "POST",
+      `/api/books/${product}/post`,
+      { text: "Rodei a migração no staging.", thread: deploy.id },
+      bruno,
+    );
+    await pause(800);
+    await call(
+      "POST",
+      `/api/books/${product}/post`,
+      { text: "Valeu, vou subir hoje.", thread: deploy.id },
+      ana,
+    );
+    await pause(800);
+    await call(
+      "POST",
+      `/api/books/${product}/post`,
+      { text: "Revisei a cláusula 4, pode olhar?", thread: contract.id },
+      bruno,
+    );
+    await pause(800);
+    await call(
+      "POST",
+      `/api/books/${sales}/post`,
+      { text: "Mandei a proposta revisada pra Acme.", thread: acme.id },
+      bruno,
+    );
+    for (let i = 0; i < 60; i++) {
+      const [me, threads] = await Promise.all([meOf(), list()]);
+      if (
+        me.waits.filter((wait) => wait.ref.startsWith("u")).length >= 2 &&
+        threads.length >= 4
+      )
+        break;
+      await pause(500);
+    }
+    books = (await meOf()).books;
+  }
+  const product = byTitle(books, "Fios Produto")!,
+    sales = byTitle(books, "Fios Vendas")!;
+  const seeded = (await list()).filter(
+    (thread) => thread.book_id === product || thread.book_id === sales,
+  );
+  const keyOf = new Map(
+    seeded.map((thread) => [
+      thread.title,
+      `${thread.book_id}/${thread.thread}`,
+    ]),
+  );
+  const titles = [
+    "Contrato do cliente",
+    "Deploy da API nova",
+    "Progresso da semana",
+    "Proposta da Acme",
+  ];
+  if (titles.some((title) => !keyOf.has(title)))
+    throw new Error(
+      `one-threads: the seed has ${[...keyOf.keys()].join(", ")}`,
+    );
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  type Row = {
+    title: string;
+    preview: string;
+    time: string;
+    bold: boolean;
+    red: number;
+  };
+  /** The rows of a list (InboxRow), by thread key: title, preview (without the room's name), time, bold, number. */
+  const rowsOf = async (rows: Locator, attr: string, room?: string) => {
+    const out = new Map<string, Row>();
+    for (const row of await rows.all()) {
+      const id = (await row.getAttribute(attr)) ?? "";
+      const read = await row.evaluate((node) => {
+        const line = node.querySelector("[data-inbox-title-line]");
+        const title = line?.querySelector(":scope > span");
+        const time = [...(line?.querySelectorAll(":scope > span") ?? [])]
+          .filter((span) => span.className.includes("text-[11px]"))
+          .at(-1);
+        const preview = node
+          .querySelector("[data-inbox-preview-line]")
+          ?.cloneNode(true) as HTMLElement | undefined;
+        preview?.querySelector("[data-inbox-place]")?.remove();
+        preview?.querySelector("[data-state-badge]")?.remove();
+        preview?.querySelector("[data-inbox-tasks]")?.remove();
+        const badge = node.querySelector("[data-state-badge]");
+        return {
+          title: title?.textContent?.trim() ?? "",
+          bold: /\bfont-semibold\b/.test(title?.className ?? ""),
+          time: time?.textContent?.trim() ?? "",
+          preview: (preview?.textContent ?? "")
+            .replace(/^\s*·\s*/, "")
+            .replace(/\s+/g, " ")
+            .trim(),
+          red: badge ? Number(badge.textContent?.trim() || 0) : 0,
+        };
+      });
+      out.set(room ? `${room}/${id}` : id, read);
+    }
+    return out;
+  };
+  // The pages' clock: 2 h 40 min after now (Math.floor and Math.round give another hour).
+  const later = Date.now() + 160 * 60_000;
+  const say = (row: Row | undefined) =>
+    row
+      ? `"${row.title}" "${row.preview}" ${row.time}${row.bold ? " bold" : ""}${row.red ? ` (${row.red})` : ""}`
+      : "missing";
+  for (const scheme of ["light", "dark"] as const) {
+    const seen: Record<string, Map<string, Row>> = {};
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([{ name: "dev_as", value: ana, url: base }]);
+      const page = await context.newPage();
+      await page.clock.install({ time: later });
+      try {
+        if (phone) {
+          await page.goto(`${base}/`, { waitUntil: "networkidle" });
+          const bar = page.locator("[data-phone-tabs]");
+          await bar.waitFor();
+          await bar.locator('[data-phone-tab="threads"]').tap();
+          const rows = page.locator("[data-thread-inbox-row]");
+          await rows.first().waitFor();
+          await page.waitForTimeout(800);
+          seen["phone Threads"] = await rowsOf(rows, "data-thread-inbox-row");
+          await page.screenshot({
+            path: join(out, `one-threads-phone-threads-${tag}.png`),
+          });
+          shots.push(`one-threads-phone-threads-${tag}.png`);
+          // The room's threads panel, from a thread with nothing new (opening it reads nothing else).
+          const open = keyOf.get("Progresso da semana")!.split("/")[1]!;
+          await page.goto(`${base}/b/${product}?t=${open}`, {
+            waitUntil: "networkidle",
+          });
+          const threadBar = page.locator("[data-phone-thread-bar]");
+          await threadBar.waitFor();
+          await threadBar.locator('[data-phone-thread-item="threads"]').tap();
+          const panel = page.locator("[data-room-threads-panel]");
+          await panel.locator("[data-inbox-row]").first().waitFor();
+          await page.waitForTimeout(800);
+          seen["phone room panel"] = await rowsOf(
+            panel.locator("[data-inbox-row]"),
+            "data-inbox-row",
+            product,
+          );
+          await page.screenshot({
+            path: join(out, `one-threads-phone-room-${tag}.png`),
+          });
+          shots.push(`one-threads-phone-room-${tag}.png`);
+        } else {
+          await page.goto(`${base}/`, { waitUntil: "networkidle" });
+          const nav = page.locator("[data-inbox-nav] [data-thread-inbox-row]");
+          await nav.first().waitFor();
+          await page.waitForTimeout(800);
+          seen.Conversas = await rowsOf(nav, "data-thread-inbox-row");
+          await page.screenshot({
+            path: join(out, `one-threads-conversas-${tag}.png`),
+          });
+          shots.push(`one-threads-conversas-${tag}.png`);
+          // The starred room's hover list.
+          await page.locator(`[data-pinned-room="${product}"] a`).hover();
+          const pinned = page.locator(
+            `[data-pinned-room-threads="${product}"] [data-thread-inbox-row]`,
+          );
+          await pinned.first().waitFor();
+          await page.waitForTimeout(800);
+          seen.pinned = await rowsOf(pinned, "data-thread-inbox-row");
+          await page.screenshot({
+            path: join(out, `one-threads-pinned-${tag}.png`),
+          });
+          shots.push(`one-threads-pinned-${tag}.png`);
+          await page.mouse.move(900, 450);
+          // Each room's threads list (it opens on main: it reads no thread).
+          const room = new Map<string, Row>();
+          for (const id of [product, sales]) {
+            await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+            const rows = page.locator("[data-inbox-row]");
+            await rows.first().waitFor();
+            await page.waitForTimeout(800);
+            for (const [key, row] of await rowsOf(rows, "data-inbox-row", id))
+              room.set(key, row);
+            if (id === product) {
+              await page.screenshot({
+                path: join(out, `one-threads-room-${tag}.png`),
+              });
+              shots.push(`one-threads-room-${tag}.png`);
+            }
+          }
+          seen["room list"] = room;
+        }
+      } finally {
+        await context.close();
+      }
+    }
+    // Bold: the lists of the thread map draw "unread for you" (its red number); a room's own threads list draws the
+    // room's "new messages, for you or not". One of the two must go (divergence 3, #1505): until then each family
+    // must agree inside, and the run says where the two differ.
+    const roomViews = new Set(["room list", "phone room panel"]);
+    const same = (a: Row | undefined, b: Row | undefined, bold: boolean) =>
+      JSON.stringify(a && { ...a, bold: bold && a.bold }) ===
+      JSON.stringify(b && { ...b, bold: bold && b.bold });
+    const open = new Set<string>();
+    for (const title of titles) {
+      const key = keyOf.get(title)!;
+      // The starred room's list and the phone's room panel are Fios Produto's only.
+      const views = Object.entries(seen).filter(
+        ([name]) =>
+          key.startsWith(`${product}/`) ||
+          (name !== "pinned" && name !== "phone room panel"),
+      );
+      console.log(
+        `one-threads ${scheme} ${title}: ${views.map(([name, rows]) => `${name} ${say(rows.get(key))}`).join(" | ")}`,
+      );
+      for (const [name, rows] of views) {
+        check(rows.has(key), `${scheme}: ${title} is not in ${name}`);
+        for (const [other, them] of views) {
+          if (other <= name) continue;
+          const family = roomViews.has(name) === roomViews.has(other);
+          check(
+            same(rows.get(key), them.get(key), family),
+            `${scheme}: ${title}: ${name} ${say(rows.get(key))} and ${other} ${say(them.get(key))} differ`,
+          );
+          if (
+            !family &&
+            rows.get(key) &&
+            them.get(key) &&
+            rows.get(key)!.bold !== them.get(key)!.bold
+          )
+            open.add(title);
+        }
+      }
+    }
+    for (const title of open)
+      console.log(
+        `one-threads ${scheme} ${title}: bold in the room's lists only (divergence 3, open)`,
+      );
+    // Bruno's replies are new for Ana but not for her (her level is "mentions"): no number anywhere; Deploy, where
+    // she wrote last, is plain everywhere.
+    const deploy = keyOf.get("Deploy da API nova")!;
+    for (const [name, rows] of Object.entries(seen)) {
+      const row = rows.get(deploy);
+      check(
+        row && !row.bold && !row.red,
+        `${scheme}: Deploy da API nova is not plain in ${name} (${say(row)})`,
+      );
+    }
+  }
+  if (problems.length) throw new Error(`one-threads:\n${problems.join("\n")}`);
 }

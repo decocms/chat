@@ -106,6 +106,9 @@ export function createPersonalSession(
   const threadDismissals = writable<ReadonlyMap<string, ThreadDismissal>>(
     new Map(),
   );
+  /** The threads that you marked done a moment ago (`${room}/${thread}`): out of every list at once, before the
+   *  server's next read has them done too (application/inbox.ts `markDone`). */
+  const threadsDone = writable<ReadonlySet<string>>(new Set());
   const followingProjected = writable<{ book: string } | null>(null);
   const draft = writable({
     create: "",
@@ -243,6 +246,7 @@ export function createPersonalSession(
       singleAlert = null;
       draft.set({ create: "", unknown: null });
       threadDismissals.set(new Map());
+      threadsDone.set(new Set());
       followingProjected.set(null);
       serverWaits = [];
       serverCounts = {};
@@ -429,6 +433,7 @@ export function createPersonalSession(
   function dispose() {
     active = false;
     threadDismissals.set(new Map());
+    threadsDone.set(new Set());
     followingProjected.set(null);
     stopOverlay();
     stopChanges();
@@ -451,6 +456,7 @@ export function createPersonalSession(
     facts: options.facts ?? NO_FACTS,
     draft,
     threadDismissals,
+    threadsDone,
     followingProjected,
     api,
     refresh,

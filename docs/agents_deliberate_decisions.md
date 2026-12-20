@@ -8645,3 +8645,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: revert the pull request; the home's field opens ⌘K again.
 - Status: open
+
+### 2026-12-20 · feat/state-one-thread-map · One thread map (state module PR 5)
+
+- Agent: claude-opus-5-5
+- Context: The fifth of the 8 pull requests of the one-state-module design (#1505): one map of threads that every list of threads reads. Before it, the Inbox, a room's "Pra você" reader and the pinned rooms kept separate copies of `/api/inbox/threads`, and four lists made their rows in three ways (`threadInboxRows`, `followedThreadRows` with all its arguments, and the pinned list without the alerts, dismissals and done). Gimenes asked for no visible change other than the removed inconsistencies, and the thread order stays as on main (#1523: the newest first, and the open thread keeps its place).
+- Decision:
+  - The store's `Server.threads` is the one map. The Inbox and the pinned rooms' read put every page there. Each conversation has a `head` (title, last line, reasons, time): the page's, with the open room's title and newer last line over it, or one made from a wait that asks you something.
+  - Each list keeps only which threads its pages had (its membership: the Inbox's pages, the pinned read). The rows come from the map through one function, `inboxThreadRows`. The global Inbox list does not show every thread of the map: a pinned read has every thread, and the Inbox would grow past its pages.
+  - The second `createApplicationInbox` in `RoomScene` stays. It is the room's pager ("Pra você"'s pages, `scope_complete`, the next page) and now writes the same map. Its removal changes `RoomScene`, which another pull request changes now.
+  - An alert's activity, a dismissal on its way and a thread marked done are drawn over the facts (`withThreads`) until PR 6 makes them intents. The done set moved from the Inbox to the personal session (`threadsDone`), so every list and every number has it. A number now drops at once when you dismiss a thread or mark it done, as its row leaves.
+  - Every thread row's time is `rowAgo` ("3 h", "2 d"), the rule of 4 of the 5 lists. Conversas and the phone's `/?inbox` page said "2h", "3d" and a date after 7 days, and rounded down.
+  - Bold stays as on main (divergence 3 is not decided): the map's lists draw "unread for you", a room's own list draws "new messages". `--one-threads` prints the threads where the two differ.
+  - `HomeDesk`'s next thread keeps its order (newest first).
+- Other options: The Inbox lists every thread of the map: it shows more than its pages. Remove the threads that a newer page does not have: a late answer of one reader removes a thread that another reader just listed. One bold rule now: a visible change that the design leaves to Gimenes.
+- Risk: medium. The rows of four lists come from new code. On screen: Conversas and `/?inbox` say "3 h" where they said "2h" (or a date); a pinned room's list no longer has other rooms' asks and now hides a thread that you dismissed or marked done a moment ago; a thread of the open room has the room's newer last line in the Inbox too. `--one-threads` fails on main and passes here.
+- Undo: Revert the pull request.
+- Status: open

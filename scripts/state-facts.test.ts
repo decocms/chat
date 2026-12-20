@@ -12,11 +12,17 @@ import {
   roomUnread,
   threadRows,
 } from "../shared/state/select";
-import type { MeBook, MeWait, Server } from "../shared/state/types";
+import type { Facts, MeBook, MeWait, Server } from "../shared/state/types";
 import type { Room } from "../shared/room";
 import type { InboxThread, MeResult } from "../shared/schemas";
-import { threadInboxRows } from "../web/features/application/threadInbox";
-import { changes, createState, draw, withRooms } from "../web/features/state";
+import { inboxThreadRows } from "../web/features/application/threadInbox";
+import {
+  changes,
+  createState,
+  draw,
+  withRooms,
+  withThreads,
+} from "../web/features/state";
 import {
   conversationEntries,
   roomsOnly,
@@ -256,16 +262,27 @@ describe("badge: the red numbers", () => {
 });
 
 describe("the one order", () => {
-  test("threadRows has the rows and the order of today's Inbox", () => {
-    const today = threadInboxRows(inbox, fixture, facts(server()))
-      .map((row) => ({ key: row.key, unread: row.strong, at: row.item.ts }))
-      .sort(conversationOrder)
-      .map((row) => row.key);
+  test("threadRows: the Inbox's rows, in the order the Inbox draws them (conversationOrder)", () => {
+    const rows = threadRows(facts(server()), "threads");
     // The newest first; unread plays no part (thread 000df478).
-    expect(today).toEqual([`${A}/tA2`, `${B}/tB1`, `${A}/tA1`]);
+    expect(rows.map((row) => row.key)).toEqual([
+      `${A}/tA2`,
+      `${B}/tB1`,
+      `${A}/tA1`,
+    ]);
+    // The Inbox's list draws the same rows (its pages' order, newest first), sorted by the same function.
+    const listed = inboxThreadRows(
+      facts(server()),
+      "threads",
+      new Set(inbox.map((item) => `${item.book_id}/${item.thread}`)),
+      "mentions",
+    );
     expect(
-      threadRows(facts(server()), "threads").map((row) => row.key),
-    ).toEqual(today);
+      listed
+        .map((row) => ({ key: row.key, unread: row.strong, at: row.item.ts }))
+        .sort(conversationOrder)
+        .map((row) => row.key),
+    ).toEqual(rows.map((row) => row.key));
   });
   test("a room's row is unread for its red number or a bold main", () => {
     const rows = new Map(
@@ -786,5 +803,213 @@ describe("the open thread stays in the room's list (thread 000df478)", () => {
     expect(draw(all, held)).toEqual(["e1", "e2", "e4"]);
     // the main conversation: nothing held
     expect(heldPlace(held, "main", before)).toBeNull();
+  });
+});
+
+describe("one thread map: every list of threads draws its rows from it", () => {
+  const keys = (rows: { key: string }[]) => rows.map((row) => row.key);
+  const pages = new Set(inbox.map((item) => `${item.book_id}/${item.thread}`));
+  test("a wait does not move a room's main: its time stays the room's", () => {
+    const tasked = {
+      ...fixture,
+      waits: [...fixture.waits, wait(B, "main", "t1", { ts: 9999 })],
+    };
+    expect(
+      facts(server({ me: tasked })).conversations.get(`${B}/main`)?.at,
+    ).toBe(3000);
+    expect(
+      facts(server({ me: tasked })).conversations.get(`${B}/main`)?.head,
+    ).toBeNull();
+  });
+  test("a thread's head is its Inbox page's", () => {
+    const one = facts(server()).conversations.get(`${A}/tA2`)!;
+    expect(one.head).toBe(inbox[1]!);
+    expect(facts(server()).conversations.get(`${A}/main`)?.head).toBeNull();
+  });
+  test("a thread that only a wait that asks you something knows has a head made from it; an unread (u) wait alone does not", () => {
+    const asked = {
+      ...fixture,
+      waits: [
+        ...fixture.waits,
+        wait(B, "tB7", "m42", {
+          topic: "Orçamento",
+          author: "bia@example.test",
+          author_name: "Bia",
+          text: "pode aprovar?",
+          ts: 4000,
+        }),
+      ],
+      counts: { ...fixture.counts, [B]: { tB7: 1 } },
+    };
+    const drawn = facts(server({ me: asked }));
+    expect(drawn.conversations.get(`${B}/tB7`)?.head).toMatchObject({
+      title: "Orçamento",
+      why: ["need"],
+      ts: 4000,
+      last: { id: 42, author_name: "Bia", text: "pode aprovar?" },
+    });
+    // tC1 has only its u wait: no head, so no row until a page has it (its number counts already).
+    expect(drawn.conversations.get(`${C}/tC1`)?.head).toBeNull();
+    // Every list has it, also one whose pages do not: it waits on you.
+    const rows = inboxThreadRows(drawn, "threads", pages, "mentions");
+    expect(keys(rows)).toEqual([
+      `${B}/tB7`,
+      `${A}/tA2`,
+      `${B}/tB1`,
+      `${A}/tA1`,
+    ]);
+    expect(rows[0]).toMatchObject({
+      strong: true,
+      ask: { kind: "ask", messageId: 42 },
+      badge: { count: 1 },
+    });
+    expect(
+      keys(inboxThreadRows(drawn, { room: B }, new Set(), "mentions")),
+    ).toEqual([`${B}/tB7`]);
+  });
+  test("a list has the threads its own pages have, and one room's list only that room's", () => {
+    const drawn = facts(server());
+    expect(
+      keys(
+        inboxThreadRows(drawn, "threads", new Set([`${B}/tB1`]), "mentions"),
+      ),
+    ).toEqual([`${B}/tB1`, `${A}/tA1`]);
+    expect(
+      keys(inboxThreadRows(drawn, { room: A }, pages, "mentions")),
+    ).toEqual([`${A}/tA2`, `${A}/tA1`]);
+    expect(
+      inboxThreadRows(drawn, { room: A }, pages, "mentions")[1],
+    ).toMatchObject({
+      key: `${A}/tA1`,
+      strong: true,
+      badge: { count: 1, level: "mentions" },
+      ask: { kind: "ask" },
+    });
+  });
+  test("the open room is newer for its threads' heads: its title, its newer last line and its time", () => {
+    const room = {
+      id: A,
+      epics: [{ id: "tA2", title: "tA2 renomeada", tasks: [], last: 2000 }],
+      messages: [
+        {
+          id: 40,
+          thread: "tA2",
+          ts: 1900,
+          author: "bia@example.test",
+          text: "subi a versão",
+          kind: null,
+        },
+        {
+          id: 41,
+          thread: "tA2",
+          ts: 1950,
+          author: me,
+          text: "apagada",
+          deleted: 1,
+        },
+      ],
+      names: { "bia@example.test": "Bia Lima" },
+      unread: [],
+      dismissedThreads: [],
+    } as unknown as Room;
+    const head = facts(server({ room })).conversations.get(`${A}/tA2`)!.head;
+    expect(head).toMatchObject({
+      title: "tA2 renomeada",
+      ts: 2000,
+      last: {
+        id: 40,
+        author: "bia@example.test",
+        author_name: "Bia Lima",
+        text: "subi a versão",
+      },
+    });
+    // An older loaded line does not replace the page's newer one.
+    const older = {
+      ...room,
+      messages: [{ id: 3, thread: "tA2", ts: 10, author: me, text: "velha" }],
+    } as unknown as Room;
+    expect(
+      facts(server({ room: older })).conversations.get(`${A}/tA2`)!.head?.last,
+    ).toBe(inbox[1]!.last);
+  });
+  test("pages of every reader merge by key: the newest page's head is every list's", () => {
+    const state = createState();
+    state.setMe(fixture);
+    state.setThreads(inbox);
+    const read = () => {
+      let value: Facts | undefined;
+      state.drawn.subscribe((facts) => (value = facts))();
+      return value!;
+    };
+    expect(read().conversations.get(`${A}/tA2`)?.head?.title).toBe("tA2");
+    // Another list (a room's page, the pinned rooms' read) has a newer head of the same thread.
+    state.setThreads([thread(A, "tA2", 1200, { title: "novo título" })]);
+    const rows = inboxThreadRows(read(), "threads", pages, "mentions");
+    expect(rows.find((row) => row.key === `${A}/tA2`)?.item).toMatchObject({
+      title: "novo título",
+      ts: 1200,
+    });
+    // The other threads stay.
+    expect(keys(rows)).toEqual([`${A}/tA2`, `${B}/tB1`, `${A}/tA1`]);
+    state.dispose();
+  });
+  test("what you did a moment ago is in every list and every number: an alert, done, a dismissal", () => {
+    const drawn = facts(server());
+    const none = {
+      activity: {},
+      dismissals: new Map(),
+      done: new Set<string>(),
+    };
+    expect(withThreads(drawn, none)).toBe(drawn);
+    expect(withThreads(drawn, null)).toBe(drawn);
+    // An alert: the thread is at least that new.
+    const alerted = withThreads(drawn, {
+      ...none,
+      activity: { [`${B}/tB1`]: 5000 },
+    });
+    expect(
+      inboxThreadRows(alerted, "threads", pages, "mentions")[0],
+    ).toMatchObject({
+      key: `${B}/tB1`,
+      item: { ts: 5000 },
+    });
+    // Done: out of every list and every number at once.
+    const done = withThreads(drawn, { ...none, done: new Set([`${A}/tA1`]) });
+    expect(keys(threadRows(done, "threads"))).toEqual([`${A}/tA2`, `${B}/tB1`]);
+    expect(badge(done, "threads")).toBe(1);
+    expect(badge(done, { room: A })).toBe(1);
+    // A dismissal on its way hides the thread while nothing newer than what you saw came; a confirmed one hides it.
+    const pending = (seenId: number, at: number) =>
+      withThreads(drawn, {
+        ...none,
+        dismissals: new Map([
+          [`${A}/tA2`, { confirmed: false as const, seenId, at }],
+        ]),
+      });
+    expect(keys(threadRows(pending(5, 900), "threads"))).not.toContain(
+      `${A}/tA2`,
+    );
+    expect(keys(threadRows(pending(4, 900), "threads"))).toContain(`${A}/tA2`);
+    expect(keys(threadRows(pending(5, 800), "threads"))).toContain(`${A}/tA2`);
+    const confirmed = withThreads(drawn, {
+      ...none,
+      dismissals: new Map([[`${A}/tA1`, { confirmed: true as const }]]),
+    });
+    expect(keys(threadRows(confirmed, "threads"))).not.toContain(`${A}/tA1`);
+    expect(badge(confirmed, "threads")).toBe(1);
+    // A mention after what you saw brings it back (tA1's m7).
+    expect(
+      keys(
+        threadRows(
+          withThreads(drawn, {
+            ...none,
+            dismissals: new Map([
+              [`${A}/tA1`, { confirmed: false as const, seenId: 5, at: 900 }],
+            ]),
+          }),
+          "threads",
+        ),
+      ),
+    ).toContain(`${A}/tA1`);
   });
 });

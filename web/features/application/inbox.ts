@@ -24,7 +24,9 @@ export type InboxBinding = {
 };
 export type InboxSnapshot = {
   binding: InboxBinding | null;
-  /** The Inbox's threads (GET /api/inbox/threads, src/forYou.ts): every thread that is for you, across your rooms. */
+  /** The Inbox's threads (GET /api/inbox/threads, src/forYou.ts) as its pages listed them: which threads the list has,
+   *  in the pages' order. Every page also goes to the state module's one thread map (`setThreads`), and every list
+   *  draws a thread from there (threadInbox.ts `inboxThreadRows`). */
   threads: InboxThread[];
   /** The next page's cursor (null: the list is whole). */
   next: string | null;
@@ -63,6 +65,7 @@ export function createApplicationInbox(
     BrowserApplicationServices,
     | "active"
     | "state"
+    | "stateModule"
     | "personal"
     | "actions"
     | "rootRoom"
@@ -72,10 +75,10 @@ export function createApplicationInbox(
   clock?: AuthClock,
   room?: string,
 ) {
-  // Threads marked done from the open thread (`markDone`): out of the list at once, before the server's next read
-  // has them done too (for_you done = 1), so a read that lands before the room wrote it does not bring them back.
-  // The sidebar's list (InboxNav) and the page beside it (HomeDesk) read the same set. A new binding clears it.
-  const done = writable<ReadonlySet<string>>(new Set());
+  // Threads marked done from the open thread (`markDone`): out of every list at once (the state module draws them
+  // done), before the server's next read has them done too (for_you done = 1), so a read that lands before the room
+  // wrote it does not bring them back. A new binding of the global Inbox clears it.
+  const done = services.personal.threadsDone;
   const dismissals = services.personal.threadDismissals;
   const state = writable<InboxSnapshot>({
     binding: null,
@@ -225,6 +228,7 @@ export function createApplicationInbox(
         AUTH_REQUEST_TIMEOUT,
       );
       if (!owns(binding) || ticket !== readRevision) return;
+      services.stateModule.setThreads(read.threads);
       const matchesScope =
         !room || read.threads.every((row) => row.book_id === room);
       state.update((value) => ({
@@ -276,6 +280,7 @@ export function createApplicationInbox(
         AUTH_REQUEST_TIMEOUT,
       );
       if (!owns(binding) || ticket !== readRevision) return;
+      services.stateModule.setThreads(read.threads);
       state.update((value) => {
         const rows = new Map(value.threads.map((row) => [threadKey(row), row]));
         const matchesScope =
@@ -362,7 +367,7 @@ export function createApplicationInbox(
         ...context,
         generation: ++generation,
       };
-      done.set(new Set());
+      if (!room) done.set(new Set());
       state.update((value) => ({
         ...value,
         binding,

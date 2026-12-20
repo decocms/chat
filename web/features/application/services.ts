@@ -1,6 +1,6 @@
 import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
-import { get, readonly, writable } from "svelte/store";
+import { derived, get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
 import { createPersonalSession } from "../state/account";
 import { createState } from "../state";
@@ -185,6 +185,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       stateModule.setOnline(value.online);
       stateModule.setRooms(value.me?.books ?? null);
     }),
+    // What you did to threads a moment ago: every list of threads and every number draws it.
+    derived(
+      [personal.state, personal.threadDismissals, personal.threadsDone],
+      ([value, dismissals, done]) => ({
+        activity: value.activity,
+        dismissals,
+        done,
+      }),
+    ).subscribe((marks) => stateModule.setMarks(marks)),
   ];
   const rooms = createRoomsSession(personal, stateModule, browser.clock);
   const accountApi = options.accountApi ?? createAccountApi();

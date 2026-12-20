@@ -180,7 +180,7 @@ export function dismiss(room: string, thread: string): Intent {
       editOne(facts, room, thread, (one) => ({ ...one, dismissed: true })),
     confirmed: (server) => {
       const one = serverOne(server, room, thread);
-      return !one?.listed || one.dismissed;
+      return !one?.head || one.dismissed;
     },
   };
 }

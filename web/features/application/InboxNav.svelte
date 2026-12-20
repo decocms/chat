@@ -19,9 +19,11 @@
   import type { ApplicationInbox, InboxBinding } from "./inbox";
   import {
     inboxTarget,
-    followedThreadRows,
+    inboxThreadRows,
+    threadKey,
     type ThreadInboxRow,
   } from "./threadInbox";
+  import { rowAgo } from "../room-sidebar/inbox";
   let {
     owner,
     services,
@@ -33,21 +35,17 @@
     drafts?: ComposerDrafts;
   } = $props();
   const inbox = untrack(() => owner.state),
-    done = untrack(() => owner.done),
-    dismissals = untrack(() => owner.dismissals),
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const followed = $derived(
-    followedThreadRows(
-      $inbox.threads,
-      $personal.me,
+    inboxThreadRows(
       $facts,
-      $personal.activity,
-      $dismissals,
-      $done,
+      "threads",
+      new Set($inbox.threads.map((thread) => threadKey(thread))),
+      $personal.me?.notification_level,
     ),
   );
   // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
@@ -82,23 +80,13 @@
   );
   // No row before the binding's first page: /api/me's waits and DMs alone would draw rows that the page then moves.
   const loading = $derived(!$inbox.loaded && !$inbox.error);
-  // Relative time, as the DM list's: "agora", "5 min", "2h", "3d", then the date.
+  // Relative time, as every list of threads: "agora", "5 min", "3 h", "2 d" (rowAgo).
   let now = $state(Date.now());
   onMount(() => {
     const timer = setInterval(() => (now = Date.now()), 60_000);
     return () => clearInterval(timer);
   });
-  const ago = (ts: number) => {
-    const minutes = Math.floor((now - ts) / 60_000);
-    if (minutes < 1) return t("agora");
-    if (minutes < 60) return `${minutes} min`;
-    if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
-    if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / 60 / 24)}d`;
-    return new Intl.DateTimeFormat(services.locale, {
-      day: "numeric",
-      month: "short",
-    }).format(ts);
-  };
+  const ago = (ts: number) => rowAgo(ts, now, t("agora"));
   const nameOf = (email: string) => email.split("@")[0] ?? email;
   const icons = $derived(roomIconById($personal.me));
   // The row open beside the list: the route's (`?inbox=1`).

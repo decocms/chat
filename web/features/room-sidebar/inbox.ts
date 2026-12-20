@@ -402,6 +402,19 @@ export function heldRow<T extends { epic: { id: string } }>(
   return out;
 }
 
+/** A thread row's "when", the same in every list of threads (the Inbox, the phone's Threads tab, a room's threads, a
+ *  pinned room's list) and a room's times: `nowWord` ("agora"), 5 min, 3 h, 4 d. */
+export function rowAgo(ts: number, now: number, nowWord: string) {
+  const minutes = Math.round((now - ts) / 60000);
+  return minutes < 1
+    ? nowWord
+    : minutes < 60
+      ? `${minutes} min`
+      : minutes < 1440
+        ? `${Math.round(minutes / 60)} h`
+        : `${Math.round(minutes / 1440)} d`;
+}
+
 /** A short "when" for a row: agora, 5 min, 3 h, ontem, 4 d. */
 export function shortAgo(ts: number, now: number, en = false) {
   const ms = ts < 1e12 ? ts * 1000 : ts;

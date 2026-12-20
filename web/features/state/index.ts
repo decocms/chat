@@ -30,6 +30,7 @@ import type {
 } from "../../../shared/state/types";
 import type { Room } from "../../../shared/room";
 import type { InboxThread, MeResult } from "../../../shared/schemas";
+import type { ThreadDismissal } from "./account";
 
 export type { Facts, Intent, Scope, Server };
 
@@ -120,6 +121,56 @@ export function withRooms(
     : drawn;
 }
 
+/** What the app did to threads a moment ago, before the server's copies have it (state/account.ts): an alert's
+ *  activity (`state.activity`), a dismissal (`threadDismissals`) and a thread marked done (`threadsDone`). */
+export type ThreadMarks = {
+  activity: Readonly<Record<string, number>>;
+  dismissals: ReadonlyMap<string, ThreadDismissal>;
+  done: ReadonlySet<string>;
+};
+
+/** The thread marks drawn over the facts, until their writers send intents (`arrived`, `dismiss`, `done`): an alert's
+ *  thread is at least that new; a thread marked done is done; a dismissed one is dismissed, until something newer than
+ *  what you saw when you dismissed it comes (a later line, or a mention after it). Same object when it draws
+ *  nothing. */
+export function withThreads(drawn: Facts, marks: ThreadMarks | null): Facts {
+  if (!marks) return drawn;
+  let next: Map<string, Conversation> | null = null;
+  const edit = (key: string, change: (one: Conversation) => Conversation) => {
+    const one = (next ?? drawn.conversations).get(key);
+    if (!one) return;
+    const changed = change(one);
+    if (changed !== one)
+      (next ??= new Map(drawn.conversations)).set(key, changed);
+  };
+  for (const [key, at] of Object.entries(marks.activity))
+    edit(key, (one) =>
+      one.head && at > one.head.ts
+        ? {
+            ...one,
+            at: Math.max(one.at, at),
+            head: { ...one.head, ts: at },
+          }
+        : one,
+    );
+  for (const key of marks.done)
+    edit(key, (one) => (one.done ? one : { ...one, done: true }));
+  for (const [key, action] of marks.dismissals)
+    edit(key, (one) => {
+      if (one.dismissed) return one;
+      const hidden =
+        action.confirmed ||
+        ((one.head?.ts ?? one.at) <= action.at &&
+          (one.head?.last?.id ?? 0) <= action.seenId &&
+          !one.asks.some((wait) => {
+            const id = Number(/^m(\d+)$/.exec(wait.ref)?.[1]);
+            return Number.isSafeInteger(id) && id > action.seenId;
+          }));
+      return hidden ? { ...one, dismissed: true } : one;
+    });
+  return next ? { ...drawn, conversations: next } : drawn;
+}
+
 /** The conversations that the intents changed, by key: what the old shapes (state/account.ts `me` and `seen`) draw over
  *  the server's copy until every view reads the module. Empty when no intent draws. */
 export function changes(
@@ -160,11 +211,16 @@ export function createState(
   );
   /** The rooms as the personal session draws them (withRooms). */
   const books = writable<readonly MeBook[] | null>(null);
+  /** The thread marks of the personal session (withThreads). */
+  const marks = writable<ThreadMarks | null>(null);
   /** The facts every view reads. */
   const drawn: Readable<Facts> = derived(
-    waits ? [own, books, waits] : [own, books],
-    ([value, rooms]) =>
-      withRooms(waits ? withWaits(value, waits) : value, rooms),
+    waits ? [own, books, marks, waits] : [own, books, marks],
+    ([value, rooms, threads]) =>
+      withThreads(
+        withRooms(waits ? withWaits(value, waits) : value, rooms),
+        threads,
+      ),
   );
 
   function change(patch: (value: Server) => Server) {
@@ -232,15 +288,23 @@ export function createState(
       change((value) => {
         const threads = new Map(value.threads);
         const keep = new Set<string>();
+        let changed = false;
         for (const thread of page) {
           const key = conversationKey(thread.book_id, thread.thread);
           keep.add(key);
+          // The same thread keeps its object when nothing in it changed (the lists keep their rows).
+          const was = threads.get(key);
+          if (was && JSON.stringify(was) === JSON.stringify(thread)) continue;
           threads.set(key, thread);
+          changed = true;
         }
         if (stale)
           for (const [key, thread] of threads)
-            if (!keep.has(key) && stale(thread)) threads.delete(key);
-        return { ...value, threads };
+            if (!keep.has(key) && stale(thread)) {
+              threads.delete(key);
+              changed = true;
+            }
+        return changed ? { ...value, threads } : value;
       });
     },
     /** The open room (root-room session). */
@@ -250,6 +314,17 @@ export function createState(
     /** The rooms as the personal session draws them (withRooms). */
     setRooms(next: readonly MeBook[] | null) {
       if (active && get(books) !== next) books.set(next);
+    },
+    /** The thread marks as the personal session draws them (withThreads). */
+    setMarks(next: ThreadMarks | null) {
+      const was = get(marks);
+      if (
+        active &&
+        (was?.activity !== next?.activity ||
+          was?.dismissals !== next?.dismissals ||
+          was?.done !== next?.done)
+      )
+        marks.set(next);
     },
     setOnline(next: Readonly<Record<string, boolean>>) {
       change((value) =>
