@@ -449,7 +449,7 @@
               </div>
             </div>
           </div>{/if}
-        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its five items. -->
+        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its four items. -->
         {#if phoneFoot}<div class={["md:hidden", PHONE_THREAD_BAR_SPACE]}></div>
           <PhoneBar aria-hidden="true" inert
             ><PhoneBarItem

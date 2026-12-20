@@ -179,7 +179,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   // It keeps /api/me as it came: an intent is confirmed by the server's copy, never by what is drawn.
   const stopFacts = [
     personal.server.subscribe((me) => stateModule.setMe(me)),
-    personal.state.subscribe((value) => stateModule.setOnline(value.online)),
+    personal.state.subscribe((value) => {
+      stateModule.setOnline(value.online);
+      stateModule.setRooms(value.me?.books ?? null);
+    }),
   ];
   const rooms = createRoomsSession(personal, stateModule, browser.clock);
   const accountApi = options.accountApi ?? createAccountApi();

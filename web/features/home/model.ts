@@ -3,19 +3,13 @@ import type {
   MeResult,
   SearchResult,
 } from "../../../shared/schemas";
-import { conversationOrder } from "../../../shared/state/select";
+import { rowKind, type RoomRow } from "../../../shared/state/select";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
 import { waitText } from "../waits/model";
-import { countsOf, roomNeedsYou } from "../../../shared/state/facts";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
-import {
-  isChatChannelId,
-  isDmId,
-  isOwnerOnlyId,
-  isSmartInboxId,
-} from "../../../shared/dm";
+import { isSmartInboxId } from "../../../shared/dm";
 import { roomIconUrl } from "../../../shared/avatar";
 import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
@@ -43,9 +37,9 @@ export const orderedRooms = (books: readonly RoomSummary[]) =>
       (a.created_at ?? 0) - (b.created_at ?? 0),
   );
 /** Your rooms without the DMs and the group conversations (those are listed with your DMs, `dmEntries`,
- *  `groupEntries`). */
+ *  `groupEntries`) and without the smart Inbox (the cube): the rows of Salas (shared/state/select.ts `rowKind`). */
 export const roomsOnly = (books: readonly RoomSummary[]) =>
-  books.filter((room) => !room.dm && !room.group);
+  books.filter((room) => rowKind(room) === "rooms");
 type Starred = Readonly<Record<string, number | null>>;
 function favoriteAt(room: RoomSummary, starred: Starred) {
   const pending = starred[room.id];
@@ -159,23 +153,12 @@ export function markGroup<R extends { id: string; book: object }>(
 }
 /** A room drawn as a conversation (a DM's layout): a DM, or one of your group conversations. */
 export const isConversationRoom = (me: MeResult | null, roomId: string) =>
-  isDmId(roomId) || isChatChannelId(roomId) || isGroupRoom(me, roomId);
+  rowKind(me?.books.find((room) => room.id === roomId) ?? { id: roomId }) ===
+  "dms";
 /** The DMs a room switcher lists: "Você" and the ones you've talked in. */
 export function switcherDms(me: MeResult | null) {
   const dms = dmEntries(me);
   return dms ? [dms.self, ...dms.talked] : [];
-}
-/** The DMs the Inbox's All lists among the threads (InboxNav): every DM you talked in, and your own ("Você") once
- *  something was written there, as the phone's chat list (chatList) has it. The never-written stand-in stays out. */
-export function inboxDms(me: MeResult | null) {
-  const dms = dmEntries(me);
-  if (!dms) return [];
-  const self = me?.books.find((room) => room.id === me.dm && room.dm);
-  // The Inbox is the pinned "chat" on top of the list (web/features/smart-inbox/ChatPinned), not a row.
-  return [
-    ...(self?.last_text ? [dms.self] : []),
-    ...dms.talked.filter((dm) => !isOwnerOnlyId(dm.room.id)),
-  ];
 }
 /** Your Inbox's row in /api/me (src/services.ts), once it has a line (chat's notices are written there,
  *  src/chatChannel.ts): the pinned "chat" reads its last line and unread from it. */
@@ -194,44 +177,6 @@ export function roomLabel(
 ) {
   const dm = dmEntry(me, roomId);
   return dm ? (dm.self ? homeText(lang, "you") : dm.name) : title;
-}
-/** The DMs someone wrote in that you haven't read (not the open one), newest first, each with about how many messages
- *  are new (message ids are per room, so the gap counts them): the rail shows them under Home. A DM the counts have as
- *  unread for you shows too: an alert draws it with the chime, before /api/me has the message. Your own DM ("Você")
- *  shows only for news from your agents (a done post, or a reply to your message: books.last_news_id), not for every
- *  routine line of theirs. */
-export function unreadDms(
-  me: MeResult | null,
-  seen: Readonly<Record<string, number>>,
-  current: string | null,
-) {
-  const dms = dmEntries(me);
-  if (!dms) return [];
-  const counts = countsOf(me);
-  const readTo = (entry: DmEntry) =>
-    Math.max(entry.room.read_id, seen[entry.room.id] ?? 0);
-  const self =
-    (dms.self.room.last_news_id ?? 0) > readTo(dms.self) ? [dms.self] : [];
-  return [
-    ...self,
-    ...dms.talked.filter(
-      (entry) =>
-        // The Inbox's news show on its pinned "chat" (ChatPinned), not as a second picture here.
-        !isOwnerOnlyId(entry.room.id) &&
-        (unread(entry.room, seen[entry.room.id] ?? 0) ||
-          roomNeedsYou(counts, entry.room.id) > 0),
-    ),
-  ]
-    .filter((entry) => entry.room.id !== current)
-    .map((entry) => ({
-      ...entry,
-      count: Math.max(
-        1,
-        Math.max(entry.room.last_human_id, entry.room.last_agent_id) -
-          readTo(entry),
-      ),
-    }))
-    .sort((a, b) => (b.room.updated_at ?? 0) - (a.room.updated_at ?? 0));
 }
 /** One group conversation in your DM list (src/rooms.ts openGroup, MeBook.group): its room, and the other people
  *  in it, for its names and its stacked faces. */
@@ -283,12 +228,11 @@ export function waitsByRoom<W extends { book_id: string }>(
  */
 export function roomStatus(
   room: RoomSummary,
-  seen: number,
+  news: RoomRow["news"],
   waiting: number,
   now: number,
   lang: HomeLanguage,
 ) {
-  const news = unread(room, seen);
   return [
     callText(room, lang),
     waiting ? homeText(lang, "waiting", { n: waiting }) : "",
@@ -323,40 +267,6 @@ export function callText(
         ? `${shown} ${homeText(lang, "more", { n: names.length - 4 })}`
         : shown,
   });
-}
-export const recentRooms = (books: readonly RoomSummary[]) =>
-  [...books].sort(
-    (a, b) =>
-      (b.opened_at ?? 0) - (a.opened_at ?? 0) ||
-      (b.updated_at ?? 0) - (a.updated_at ?? 0),
-  );
-export const unread = (room: RoomSummary, seen = 0) =>
-  room.last_human_id > Math.max(room.read_id, seen)
-    ? "human"
-    : room.last_agent_id > Math.max(room.read_id, seen)
-      ? "agent"
-      : null;
-/** How many messages came since you read the room, for a phone's chat row: room ids count up, so the newest
- *  person's message less the last one you read (agent lines in between count too). "dot": only an agent wrote. */
-export const unreadCount = (
-  room: RoomSummary,
-  seen = 0,
-): number | "dot" | null => {
-  const kind = unread(room, seen);
-  return kind === "human"
-    ? Math.max(1, room.last_human_id - Math.max(room.read_id, seen))
-    : kind === "agent"
-      ? "dot"
-      : null;
-};
-/** Whether a chat row has unread activity, including an unread thread or an agent's message. */
-export function roomHasUnread(
-  room: RoomSummary,
-  counts: ReturnType<typeof countsOf>,
-  seen: number,
-  open = false,
-) {
-  return roomNeedsYou(counts, room.id) > 0 || (!open && !!unread(room, seen));
 }
 /** An ask of you by a person (m<msg>): it @s you, or a person asked you something. */
 export const asksYou = (wait: Wait) => wait.ref.startsWith("m");
@@ -575,48 +485,52 @@ export const homeWaitText = (wait: Wait, lang: HomeLanguage) =>
   plainWaitText(
     waitText(wait, createApplicationCopy(lang), lang === "en" ? "en" : "pt"),
   );
-/**
- * The phone's list of rooms, like a chat app: every room and DM you talked in,
- * unread first, then the newest message in each group. Your own DM ("Você")
- * appears once you wrote there.
- */
-export function chatList(
-  me: MeResult | null,
-  seen: Readonly<Record<string, number>> = {},
-) {
-  if (!me) return [];
-  const counts = countsOf(me);
-  const dms = new Map(switcherDms(me).map((entry) => [entry.room.id, entry]));
-  return [...me.books]
-    .filter(
-      (room) =>
-        !room.dm ||
-        (dms.has(room.id) && (!dms.get(room.id)?.self || room.last_text)),
-    )
-    .map((room) => ({
-      room,
-      dm: dms.get(room.id),
-      at: room.updated_at ?? 0,
-      unread: roomHasUnread(room, counts, seen[room.id] ?? 0),
-    }))
-    .sort(conversationOrder);
-}
 /** A phone's foot bar splits the list (Dex, 05315d44; Gimenes, df22340d msg 3438): Salas is your rooms, DMs your DMs
- *  and groups (and the old "chat" channel), each unread first. The smart Inbox is in neither: it is the bar's Inbox.
- *  "all" is the one list of a home with no foot bar. */
+ *  and groups (and the old "chat" channel), each newest first (shared/state/select.ts `roomRows`). The smart Inbox is
+ *  in neither: it is the bar's Inbox. "all" is the one list of a home with no foot bar. */
 export type ChatListKind = "all" | "rooms" | "dms";
-export function chatListOf(
+/** A DM or a group of your lists: whom it is with (its name and faces). */
+export type ConversationEntry = { dm: DmEntry } | { group: GroupEntry };
+const conversationsBySnapshot = new WeakMap<
+  MeResult,
+  ReadonlyMap<string, ConversationEntry>
+>();
+/** Your DMs ("Você" too, a stand-in until someone writes) and groups by room id: one lookup for every list's names and
+ *  faces. */
+export function conversationEntries(
   me: MeResult | null,
-  seen: Readonly<Record<string, number>> = {},
-  kind: ChatListKind = "all",
+): ReadonlyMap<string, ConversationEntry> {
+  if (!me) return new Map();
+  let found = conversationsBySnapshot.get(me);
+  if (!found) {
+    found = new Map<string, ConversationEntry>([
+      ...switcherDms(me).map(
+        (dm) => [dm.room.id, { dm }] as [string, ConversationEntry],
+      ),
+      ...groupEntries(me).map(
+        (group) => [group.room.id, { group }] as [string, ConversationEntry],
+      ),
+    ]);
+    conversationsBySnapshot.set(me, found);
+  }
+  return found;
+}
+/** A row's name, the same in every list: a DM's person ("Você" for your own), a group's title or its people's names, a
+ *  room's title. */
+export function rowTitle(
+  room: Pick<RoomSummary, "title">,
+  conversation: ConversationEntry | null | undefined,
+  lang: HomeLanguage,
 ) {
-  const rows = chatList(me, seen);
-  if (kind === "all") return rows;
-  return rows.filter(
-    ({ room }) =>
-      !isSmartInboxId(room.id) &&
-      isConversationRoom(me, room.id) === (kind === "dms"),
-  );
+  if (conversation && "dm" in conversation)
+    return conversation.dm.self ? homeText(lang, "you") : conversation.dm.name;
+  if (conversation)
+    return (
+      room.title ||
+      conversation.group.others.map((person) => person.name).join(", ") ||
+      "deco.chat"
+    );
+  return room.title ?? "deco.chat";
 }
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",

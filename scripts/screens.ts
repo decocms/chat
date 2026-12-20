@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -79,6 +79,30 @@ async function act(message: Locator, attr: string) {
   if (await inBar.count()) return inBar.click();
   await message.locator("[data-more-actions]").first().click();
   await message.page().locator(`[data-message-menu] [${attr}]`).first().click();
+}
+/** Phone, the foot bar's room: ⋮ has Link with this copy, and a pick says "Copiado" (Gimenes, 08810332 msg 4125). */
+async function phoneMoreLink(
+  page: Page,
+  label: string,
+  where: string,
+  shot?: string,
+) {
+  assert.equal(
+    await page.locator('[data-phone-thread-item="link"]').count(),
+    0,
+    `${where}: Link is in the foot bar`,
+  );
+  await page.locator("[data-room-bar] [data-phone-more]").click();
+  const link = page.locator('[data-phone-more-item="link"]');
+  await link.waitFor();
+  assert.equal((await link.innerText()).trim(), label, `${where}: ⋮'s Link`);
+  if (shot) {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: shot });
+  }
+  await link.click();
+  await page.getByText("Copiado").first().waitFor({ timeout: 3000 });
+  await page.waitForTimeout(300);
 }
 /** Room commands over the room's own socket (JSON-RPC, shared/jsonRpc.ts), from the page: it has the session. */
 async function commands(page: Page, room: string, list: object[]) {
@@ -3668,6 +3692,7 @@ try {
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("unread-only")) await unreadOnlyScreens(browser, shots);
+  if (flag("stays")) await staysScreens(browser, shots);
   if (flag("sidebar-bar")) await sidebarBarScreens(browser, shots);
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
@@ -3731,8 +3756,10 @@ try {
   if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
   if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
   if (flag("list-settle")) await listSettleScreens(browser, shots);
+  if (flag("for-you-heads")) await forYouHeadsScreens(browser);
   if (flag("one-count")) await oneCountScreens(browser, shots);
   if (flag("thread-room-link")) await threadRoomLinkScreens(browser, shots);
+  if (flag("one-rows")) await oneRowsScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -4589,14 +4616,14 @@ try {
   }
   if (flag("phone-thread-bar")) {
     // A thread on a phone (A, Gimenes df22340d msg 2985): the foot bar is the thread's, the same bar as the tabs
-    // (PhoneBar), one order with Chat in the middle, all direct actions (msgs 3268, 3272, 3279): Doc · Apps · Chat ·
-    // Link · Chamada, in a room's thread and in the smart Inbox's. The top bar has ←, the title, Busca and ⋮; ⋮ has the
+    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Threads · Chat · Chamada, in a room's
+    // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has the
     // other panes (Equipe in a room, Arquivos, Lembretes). At 390 px, light and dark, a room's thread and an Inbox
     // thread, with Chat open, Doc open, Apps open and each ⋮ pane open. The run fails if a tap on the composer moves it
     // or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur,
     // anything is typed (msg 3238), if the open item is not filled or has no bar, another item is filled or has a bar,
     // Apps or Doc opens a menu and not its pane, ⋮ misses Equipe (room only), Arquivos or Lembretes or one does not open
-    // its pane, Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
+    // its pane, the bar has Link, ⋮'s Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
     // the title opens anything (no threads panel, msg 3135; light and dark, `phone-title-tap-*`), a ⋮ item is under
     // 44 px tall (msg 3266, `phone-more-*`), or the composer is not right on the bar.
     const seed = await browser.newPage({
@@ -4726,11 +4753,10 @@ try {
           ["search", "more"],
           `${where}: the top bar's buttons after the title (msg 3279)`,
         );
-        // The link is a utility, not a place: ⋮'s "Copiar link da thread", not the foot bar's (Gui, 08810332).
+        // The bar keeps only the items that switch screens, and Chamada (Gui, deco.chat thread 08810332 msg 4110;
+        // Gimenes msg 4125): Link is in ⋮ and copies the thread's link with a toast.
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-        await page.locator("[data-room-bar] [data-phone-more]").click();
-        await page.locator('[data-phone-more-item="link"]').click();
-        await page.getByText("Copiado").first().waitFor({ timeout: 3000 });
+        await phoneMoreLink(page, "Copiar link da thread", where);
         // The title is only where you are (Gimenes, df22340d msg 3135): a tap on it opens nothing (no threads
         // panel, no sheet, no new address).
         const title = page.locator("[data-room-bar] [data-phone-title]");
@@ -4902,7 +4928,7 @@ try {
                   ),
                 ),
               ["status", ...others, "link", "rename", "kill"],
-              `${where}: ⋮'s items and order (msgs 3325, 3651; 08810332: Status first, link + rename a section)`,
+              `${where}: ⋮'s items and order (msgs 3325, 3651)`,
             );
             assert.equal(
               await menu.locator('[data-phone-more-item="people"]').count(),
@@ -5135,7 +5161,7 @@ try {
         if (where === "room") {
           // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
           // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Threads · Chat ·
-          // Link · Chamada with Chat open, Link the room's. Threads opens the panel with the room's threads, and a
+          // Chamada with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
           // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
           const mainBar = page.locator("[data-phone-thread-bar]");
@@ -5196,22 +5222,14 @@ try {
             path: join(out, `phone-main-bar-${scheme}-390.png`),
           });
           shots.push(`phone-main-bar-${scheme}-390.png`);
-          // The room's link is ⋮'s, not the bar's (Gui, 08810332: the bar only switches screens).
-          await page.locator("[data-room-bar] [data-phone-more]").click();
-          const mainLink = page.locator('[data-phone-more-item="link"]');
-          await mainLink.waitFor();
-          await page.waitForTimeout(400);
-          assert.equal(
-            (await mainLink.textContent())?.trim(),
+          await phoneMoreLink(
+            page,
             "Copiar link da sala",
-            "main: ⋮'s link is not the room's",
+            "main",
+            join(out, `phone-main-more-${scheme}-390.png`),
           );
-          await page.screenshot({
-            path: join(out, `phone-main-more-${scheme}-390.png`),
-          });
           shots.push(`phone-main-more-${scheme}-390.png`);
           await page.keyboard.press("Escape");
-          await page.waitForTimeout(300);
           const first = mainBar.locator('[data-phone-thread-item="threads"]');
           await first.click();
           const panel = page.locator("[data-room-threads-panel]");
@@ -11016,7 +11034,8 @@ async function unreadOnlyScreens(
     };
     assert.equal(await toggle.getAttribute("aria-pressed"), "false");
     const off = await order(desk);
-    assert.deepEqual(off.slice(0, 4), [tid(1), tid(0), tid(3), tid(2)]);
+    // By time alone, unread or not (thread 000df478).
+    assert.deepEqual(off.slice(0, 4), [tid(3), tid(2), tid(1), tid(0)]);
     await shot(`unread-only-off-${tag}.png`);
     await toggle.click();
     await desk.waitForTimeout(400);
@@ -11035,6 +11054,131 @@ async function unreadOnlyScreens(
     await toggle.click();
     await desk.waitForTimeout(400);
     assert.deepEqual((await order(desk)).slice(0, 4), off.slice(0, 4));
+    await context.close();
+  }
+}
+/**
+ * A clicked thread stays in the room's list (--stays, Gui and Gimenes, thread 000df478): at 1440 px, light and dark,
+ * a new room each (reading is not undone). Todas is by time alone; with "Não lidas" on, a click reads the thread and it
+ * stays at its place, selected and not bold, until another thread opens; then ⌘⇧E marks the open one done.
+ */
+async function staysScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const titles = [
+    "Revisar o fluxo de cadastro",
+    "Atualizar a página de preços",
+    "Preparar a demo de sexta",
+    "Escrever o guia de onboarding",
+  ];
+  const tid = (index: number) => `e000000${index + 1}`;
+  const order = (p: Page) =>
+    p
+      .locator("[data-inbox-wrap]:visible")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("data-inbox-wrap")),
+      );
+  for (const scheme of ["light", "dark"] as const) {
+    const setup = await browser.newContext({ locale: "pt-BR" });
+    const page = await setup.newPage();
+    const id = await threadRoom(
+      `Sala que não some (${scheme})`,
+      titles.map((title, index) => ({ id: tid(index), title })),
+      page,
+      colleague,
+    );
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    // You write in the two oldest threads first; then the colleague in the two newest: unread for you, on top by time.
+    await commands(page, id, [
+      { t: "msg", thread: tid(0), text: "Eu vejo isto hoje." },
+      { t: "msg", thread: tid(1), text: "Eu vejo isto amanhã." },
+    ]);
+    const other = await browser.newContext({ locale: "pt-BR" });
+    await other.addCookies([
+      { name: "dev_as", value: encodeURIComponent(colleague), url: base },
+    ]);
+    const bia = await other.newPage();
+    await bia.goto(`${base}/`, { waitUntil: "networkidle" });
+    await commands(bia, id, [
+      { t: "msg", thread: tid(2), text: "Pode olhar isto?" },
+      { t: "msg", thread: tid(3), text: "Atualizei os valores." },
+    ]);
+    await other.close();
+    await setup.close();
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await desk.locator("[data-inbox-chip=all]:visible").click();
+    await desk.locator("[data-inbox-wrap]:visible").first().waitFor();
+    const toggle = desk.locator("[data-inbox-unread-only]:visible");
+    await toggle.waitFor();
+    if ((await toggle.getAttribute("aria-pressed")) === "true")
+      await toggle.click();
+    const shot = async (file: string) => {
+      await desk.mouse.move(1000, 450);
+      await desk.waitForTimeout(500);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const all = await order(desk);
+    assert.deepEqual(
+      all,
+      [tid(3), tid(2), tid(1), tid(0)],
+      "Todas not by time",
+    );
+    await shot(`stays-todas-${scheme}-1440.png`);
+    await toggle.click();
+    await desk.waitForTimeout(400);
+    assert.deepEqual(await order(desk), [tid(3), tid(2)]);
+    await shot(`stays-unread-${scheme}-1440.png`);
+    const selected = (index: number) =>
+      desk.locator(`[data-inbox-wrap="${tid(index)}"] [aria-current="page"]`);
+    // The second unread thread: read at once, it stays in "Não lidas" at its place, selected.
+    await desk
+      .locator(`[data-inbox-wrap="${tid(2)}"] button`)
+      .first()
+      .click();
+    await selected(2).first().waitFor();
+    await desk.waitForTimeout(1500);
+    assert.deepEqual(
+      await order(desk),
+      [tid(3), tid(2)],
+      "the clicked thread left the list",
+    );
+    await shot(`stays-clicked-${scheme}-1440.png`);
+    // ⌘⇧E marks it done (with decocms/chat#1457 the next thread opens). Out of the composer, which takes ⌘⇧E for a
+    // code block.
+    await desk.evaluate(() =>
+      (document.activeElement as HTMLElement | null)?.blur(),
+    );
+    await desk.keyboard.press("Meta+Shift+E");
+    await desk.waitForTimeout(1500);
+    await shot(`stays-done-${scheme}-1440.png`);
+    // Another thread opens: the read one goes.
+    await desk
+      .locator(`[data-inbox-wrap="${tid(3)}"] button`)
+      .first()
+      .click();
+    await selected(3).first().waitFor();
+    await desk.waitForTimeout(1500);
+    assert.deepEqual(
+      await order(desk),
+      [tid(3)],
+      "the read thread stayed after another opened",
+    );
+    if ((await toggle.getAttribute("aria-pressed")) === "true")
+      await toggle.click();
     await context.close();
   }
 }
@@ -18182,10 +18326,10 @@ async function orgRoomsScreens(
 }
 
 // The phone's foot bar Inbox · Threads · Salas · DMs · Você (Dex, 05315d44; Gimenes, df22340d msg 3438): DMs lists
-// your DMs and groups, unread first; Salas only your rooms. /api/me is faked (test data only): four DMs and a group
+// your DMs and groups, newest first; Salas only your rooms. /api/me is faked (test data only): four DMs and a group
 // (two unread), the Inbox's row and two waits. At 390 px, light and dark: Salas and DMs, and the bar at 360 px. The
 // run fails if the bar is not those five, a label is cut at 390 or 360 px, Salas lists a DM, a group or the Inbox, DMs
-// lists a room or is not unread first, the DMs number is not 2, or Inbox does not open the smart Inbox.
+// lists a room or is not newest first, the DMs number is not 2, or Inbox does not open the smart Inbox.
 async function phoneDmsTabScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -18364,9 +18508,9 @@ async function phoneDmsTabScreens(
     await page.locator("[data-home-chats=dms]").waitFor();
     const dms = await rows("dms");
     assert.deepEqual(
-      dms.slice(0, 2).sort(),
-      [`dm${hex(1)}`, "ffffffffffff"].sort(),
-      "DMs is not unread first",
+      dms.slice(0, 2),
+      [`dm${hex(1)}`, `dm${hex(2)}`],
+      "DMs is not newest first",
     );
     assert.ok(
       dms.every((id) => id.startsWith("dm") || id === "ffffffffffff"),
@@ -18780,7 +18924,7 @@ async function threadsBackOrderScreens(
     // A new Ana each run (dev_as), so her list has only this room's threads.
     const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
     await post("/api/me", { name: "Ana Souza" }, ana);
-    // Activity in your threads is unread for you at the level "activity", and the list sorts the unread first.
+    // Activity in your threads is unread for you at the level "activity" (the list goes by time alone).
     await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
     const { id: room } = await post(
       "/api/books",
@@ -20191,4 +20335,437 @@ async function threadRoomLinkScreens(
       shots.push(`thread-room-link-list-${tag}.png`);
       await context.close();
     }
+}
+
+/**
+ * One row list for rooms and DMs (--one-rows, docs/architecture.md "The state module", `roomRows`). One seeded account,
+ * all real data on the dev server (no faked /api/me): Ana, Bruno and Carla. Rooms of Ana with Bruno: "Linhas Produto"
+ * (Bruno wrote in the main: bold, no number), "Linhas Vendas" (Bruno @mentioned Ana: a red number), "Linhas Quieta"
+ * and "Linhas Tarefas" (nothing new; a task waits on Ana in the second). DMs: Bruno wrote to Ana (unread), Carla wrote
+ * and Ana read it, then a task of Carla's DM waits on Ana; Ana never wrote in her own DM ("Você").
+ * At 1440 px it reads the rail (its rooms with their mark and number, its DM pictures), the DM list (the sidebar's DMs
+ * tab) and the DM rows of the Inbox's Conversas; at 390 px the phone's Salas and DMs. Every list must have the same
+ * rooms (the rail keeps your order) with the same unread state, and the same DMs in the same order with the same bold;
+ * the rail's DM pictures are the DM list's bold rows, in its order. Light and dark. The account is made once and kept
+ * (SCREENS_PERSIST, as --one-count), so a run on main and a run on the branch draw the same rows. Every variant runs to
+ * its end, so a failing run still saves each screen (the "before").
+ */
+async function oneRowsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const persist = process.env.SCREENS_PERSIST;
+  const d1 = (sql: string) =>
+    persist
+      ? $`bunx wrangler d1 execute chat --local --json --persist-to ${persist} --command ${sql}`.quiet()
+      : $`bunx wrangler d1 execute chat --local --json --command ${sql}`.quiet();
+  const ana = "ana.onerows@example.test",
+    bruno = "bruno.onerows@example.test",
+    carla = "carla.onerows@example.test";
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  type Book = { id: string; title: string | null; dm?: number | null };
+  const meOf = async () =>
+    (await call("GET", "/api/me", undefined, ana)) as {
+      books: Book[];
+      waits: { book_id: string; ref: string }[];
+    };
+  const byTitle = (books: Book[], title: string) =>
+    books.find((book) => book.title === title)?.id;
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret) throw new Error("one-rows: SESSION_SECRET is not in .dev.vars");
+  const dmWith = (other: string) =>
+    dmId({ SESSION_SECRET: secret } as never, other, ana);
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  /** Opens `path` as `email` at 1440 px; with `text`, sends it there. */
+  const visit = async (email: string, path: string, text?: string) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await context.addCookies([{ name: "dev_as", value: email, url: base }]);
+    const page = await context.newPage();
+    await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+    if (text) await send(page, text);
+    else await page.waitForTimeout(2000);
+    await context.close();
+  };
+  let books = (await meOf()).books;
+  if (!byTitle(books, "Linhas Produto")) {
+    await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+    await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+    await call("POST", "/api/me", { name: "Carla Dias" }, carla);
+    await d1(
+      `INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`,
+    );
+    const room = async (title: string) => {
+      const { id } = (await call("POST", "/api/books", { title }, ana)) as {
+        id: string;
+      };
+      await call("POST", `/api/books/${id}/members`, { email: bruno }, ana);
+      await call("POST", `/api/books/${id}/invite`, { yes: true }, bruno);
+      return id;
+    };
+    await room("Linhas Quieta");
+    const tasks = await room("Linhas Tarefas");
+    const product = await room("Linhas Produto");
+    const sales = await room("Linhas Vendas");
+    // Carla writes to Ana, and Ana reads it (her page is seen: it reads the DM).
+    const carlaDm = await dmWith(carla);
+    await visit(carla, `/b/${carlaDm}`, "Bom dia, Ana! Te mandei a planilha.");
+    await pause(1000);
+    await visit(ana, `/b/${carlaDm}`);
+    await pause(1000);
+    await call(
+      "POST",
+      `/api/books/${product}/post`,
+      { text: "Subi a versão nova do app." },
+      bruno,
+    );
+    await pause(1000);
+    const users = JSON.parse(
+      (await d1(`SELECT uid FROM users WHERE email = '${ana}'`)).stdout
+        .toString()
+        .replace(/^[^[]*/, ""),
+    ) as { results: { uid: string | null }[] }[];
+    const uid = users[0]?.results[0]?.uid;
+    if (!uid) throw new Error("one-rows: Ana has no uid");
+    await call(
+      "POST",
+      `/api/books/${sales}/post`,
+      {
+        text: `[@Ana Souza](https://chat.decocms.com/u/${uid}) a proposta da Acme saiu, pode olhar?`,
+      },
+      bruno,
+    );
+    await pause(1000);
+    await visit(bruno, `/b/${await dmWith(bruno)}`, "Oi Ana! Viu a proposta?");
+    // A task waits on Ana in a room and in Carla's DM, where nothing is new (D1, as the room writes it).
+    const now = Date.now();
+    await d1(
+      `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES
+         ('${tasks}', 't1', '${ana}', 'main', NULL, '${bruno}', 'Revisar o orçamento', ${now}),
+         ('${carlaDm}', 't1', '${ana}', 'main', NULL, '${carla}', 'Conferir a planilha', ${now})`,
+    );
+    for (let i = 0; i < 40; i++) {
+      const me = await meOf();
+      if (
+        me.books.length >= 6 &&
+        me.waits.filter((wait) => wait.ref.startsWith("u")).length >= 2
+      )
+        break;
+      await pause(500);
+    }
+    books = (await meOf()).books;
+  }
+  const rooms = new Set(
+    books.filter((book) => book.title?.startsWith("Linhas ")).map((b) => b.id),
+  );
+  const brunoDm = await dmWith(bruno),
+    carlaDm = await dmWith(carla);
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  const numberOf = async (scope: Locator) => {
+    const badge = scope.locator("[data-state-badge]").first();
+    return (await badge.count())
+      ? Number((await badge.textContent())?.trim() || 0)
+      : 0;
+  };
+  type Row = { id: string; bold: boolean; red: number };
+  /** A list's rows (InboxRow): id, bold and red number, in the order drawn. */
+  const rowsOf = async (rows: Locator, attr: string): Promise<Row[]> => {
+    const out: Row[] = [];
+    for (const row of await rows.all()) {
+      const title = row.locator("[data-inbox-title-line] > span").first();
+      out.push({
+        id: (await row.getAttribute(attr)) ?? "",
+        bold: /\bfont-semibold\b/.test(
+          (await title.getAttribute("class")) ?? "",
+        ),
+        red: await numberOf(row),
+      });
+    }
+    return out;
+  };
+  const say = (rows: Row[]) =>
+    rows
+      .map(
+        (row) =>
+          `${row.id === brunoDm ? "DM Bruno" : row.id === carlaDm ? "DM Carla" : (books.find((b) => b.id === row.id)?.title ?? row.id)}${row.bold ? "*" : ""}${row.red ? `(${row.red})` : ""}`,
+      )
+      .join(", ");
+  for (const scheme of ["light", "dark"] as const) {
+    const seen: Record<string, Row[]> = {};
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([{ name: "dev_as", value: ana, url: base }]);
+      const page = await context.newPage();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await page.waitForTimeout(1500);
+      if (phone) {
+        const bar = page.locator("[data-phone-tabs]");
+        await bar.waitFor();
+        for (const tab of ["rooms", "dms"] as const) {
+          await bar.locator(`[data-phone-tab="${tab}"]`).tap();
+          const rows = page.locator(
+            `[data-home-chats=${tab}] [data-home-chat]`,
+          );
+          await rows.first().waitFor();
+          await page.waitForTimeout(500);
+          seen[`phone-${tab}`] = await rowsOf(rows, "data-home-chat");
+          await page.screenshot({
+            path: join(out, `one-rows-${tab}-${tag}.png`),
+          });
+          shots.push(`one-rows-${tab}-${tag}.png`);
+        }
+      } else {
+        // The rail: its rooms (your order) with their mark and number, and its DM pictures.
+        const rail: Row[] = [];
+        for (const item of await page
+          .locator('[data-rail-item][data-rail-kind="room"]')
+          .all()) {
+          const id = (await item.getAttribute("data-rail-item")) ?? "";
+          // An idle tile draws no mark.
+          const mark = item.locator("[data-rail-pill]").first();
+          const pill = (await mark.count())
+            ? await mark.getAttribute("data-rail-pill")
+            : "idle";
+          const red = await numberOf(item);
+          rail.push({
+            id,
+            bold: pill === "human" || pill === "agent" || red > 0,
+            red,
+          });
+        }
+        seen.rail = rail;
+        // A DM's picture draws its number with Count.
+        seen.railDms = await Promise.all(
+          (await page.locator("[data-rail-dm]").all()).map(async (item) => {
+            const count = item.locator("[data-count]").first();
+            return {
+              id: (await item.getAttribute("data-rail-dm")) ?? "",
+              bold: true,
+              red: (await count.count())
+                ? Number(await count.getAttribute("data-count"))
+                : 0,
+            };
+          }),
+        );
+        // The DM list: the sidebar's DMs tab.
+        await page.locator('[data-home-tab="dms"]').click();
+        const dms = page.locator("[data-dm-nav] li[data-dm]");
+        await dms.first().waitFor();
+        await page.waitForTimeout(500);
+        seen.dms = await rowsOf(dms, "data-dm");
+        await page.screenshot({ path: join(out, `one-rows-dms-${tag}.png`) });
+        shots.push(`one-rows-dms-${tag}.png`);
+        // Conversas: the threads and the DM rows in one list.
+        await page.locator('[data-home-tab="all"]').click();
+        const conversations = page.locator("[data-inbox-conversation]");
+        await conversations.first().waitFor();
+        await page.waitForTimeout(500);
+        seen.conversas = await rowsOf(conversations, "data-inbox-conversation");
+        await page.screenshot({
+          path: join(out, `one-rows-conversas-${tag}.png`),
+        });
+        shots.push(`one-rows-conversas-${tag}.png`);
+      }
+      await context.close();
+    }
+    const tag = scheme;
+    const mine = (rows: Row[] = []) => rows.filter((row) => rooms.has(row.id));
+    const salas = mine(seen["phone-rooms"]),
+      rail = mine(seen.rail);
+    console.log(
+      `one-rows ${tag}: salas ${say(salas)} | rail ${say(rail)} | DMs (phone) ${say(seen["phone-dms"] ?? [])} | DMs (computer) ${say(seen.dms ?? [])} | Conversas ${say(seen.conversas ?? [])} | rail DMs ${say(seen.railDms ?? [])}`,
+    );
+    // The same rooms, with the same unread state and number (the rail keeps your order).
+    const sorted = (rows: Row[]) =>
+      JSON.stringify([...rows].sort((a, b) => a.id.localeCompare(b.id)));
+    check(
+      sorted(salas) === sorted(rail),
+      `${tag}: Salas (${say(salas)}) and the rail (${say(rail)}) differ`,
+    );
+    check(
+      salas.length === 4,
+      `${tag}: Salas has ${salas.length} of the 4 rooms`,
+    );
+    for (const [title, bold] of [
+      ["Linhas Vendas", true],
+      ["Linhas Produto", true],
+      ["Linhas Quieta", false],
+      ["Linhas Tarefas", false],
+    ] as const) {
+      const row = salas.find((one) => one.id === byTitle(books, title));
+      check(row?.bold === bold, `${tag}: ${title} bold is ${row?.bold}`);
+    }
+    // The same DMs, in the same order, with the same bold and number.
+    const phoneDms = seen["phone-dms"] ?? [],
+      desk = seen.dms ?? [],
+      conversas = seen.conversas ?? [];
+    check(
+      JSON.stringify(phoneDms) === JSON.stringify(desk),
+      `${tag}: DMs on the phone (${say(phoneDms)}) and the DM list (${say(desk)}) differ`,
+    );
+    check(
+      JSON.stringify(desk) === JSON.stringify(conversas),
+      `${tag}: the DM list (${say(desk)}) and Conversas' DMs (${say(conversas)}) differ`,
+    );
+    check(
+      desk[0]?.id === brunoDm && desk[0]?.bold,
+      `${tag}: Bruno's DM is not the first, bold`,
+    );
+    check(
+      desk.some((row) => row.id === carlaDm && !row.bold),
+      `${tag}: Carla's DM (read, a task waits) is not plain`,
+    );
+    // The rail's DM pictures are the DM list's bold rows, in its order, with the row's number.
+    const boldDms = desk
+      .filter((row) => row.bold)
+      .map((row) => ({ id: row.id, red: row.red }));
+    const railDms = (seen.railDms ?? []).map((row) => ({
+      id: row.id,
+      red: row.red,
+    }));
+    check(
+      JSON.stringify(railDms) === JSON.stringify(boldDms),
+      `${tag}: the rail's DMs (${say(seen.railDms ?? [])}) are not the DM list's bold rows (${say(desk)})`,
+    );
+  }
+  if (problems.length) throw new Error(`one-rows:\n${problems.join("\n")}`);
+}
+
+async function forYouHeadsScreens(browser: import("playwright").Browser) {
+  // Every member's Inbox row of a thread has the same head (Gimenes: the list moved after it drew). Ana opens a thread
+  // and writes; Bruno, then Carla, write their first line there. After each line, the D1 rows (for_you) of all who
+  // write there must have that line's ts and text. Two rooms: one where the members came in before anyone opened it
+  // (the room did not know its id yet: its mirror of the rows stayed empty and only the author's row got the line)
+  // and one that Ana opened first. Data only: no screen.
+  const post = async (path: string, body: unknown, email: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const rows = async (room: string, thread: string) => {
+    // Local D1 can refuse a read while the dev server writes: try again.
+    for (let attempt = 0; ; attempt++) {
+      const out =
+        await $`bunx wrangler d1 execute chat --local --json --command ${`SELECT email, ts, last_text FROM for_you WHERE book_id = '${room}' AND thread = '${thread}' ORDER BY email`}`
+          .quiet()
+          .nothrow();
+      if (out.exitCode === 0)
+        return (
+          JSON.parse(out.stdout.toString()) as {
+            results: { email: string; ts: number; last_text: string }[];
+          }[]
+        )[0]!.results;
+      if (attempt >= 4) throw new Error(`d1: ${out.stdout.toString()}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  const failures: string[] = [];
+  for (const opened of [false, true]) {
+    const tag = opened ? "opened" : "unopened";
+    const id = () => crypto.randomUUID().slice(0, 8);
+    const [ana, bruno, carla] = ["ana", "bruno", "carla"].map(
+      (who) => `${who}.${id()}@example.test`,
+    ) as [string, string, string];
+    for (const [email, name] of [
+      [ana, "Ana Souza"],
+      [bruno, "Bruno Lima"],
+      [carla, "Carla Dias"],
+    ] as const)
+      await post("/api/me", { name }, email);
+    const { id: room } = (await post(
+      "/api/books",
+      { title: "Produto · Cabeças" },
+      ana,
+    )) as { id: string };
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await context.addCookies([
+      { name: "dev_as", value: encodeURIComponent(ana), url: base },
+    ]);
+    const page = await context.newPage();
+    if (opened)
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    for (const who of [bruno, carla]) {
+      await post(`/api/books/${room}/members`, { email: who }, ana);
+      await post(`/api/books/${room}/invite`, { yes: true }, who);
+    }
+    if (!opened)
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const thread = id();
+    await commands(page, room, [
+      { t: "epic", title: "Revisar o contrato do fornecedor", id: thread },
+      {
+        t: "msg",
+        thread,
+        text: "Subi a minuta, dá uma olhada.",
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    await context.close();
+    for (const [who, text] of [
+      [bruno, "Li a minuta, falta a cláusula de prazo."],
+      [carla, "Mandei a cláusula de prazo pro jurídico."],
+    ] as const) {
+      await post(`/api/books/${room}/post`, { text, thread }, who);
+      const end = Date.now() + 15_000;
+      let found = await rows(room, thread);
+      const settled = () =>
+        found.length >= 2 &&
+        found.some((r) => r.email === who) &&
+        found.every((r) => r.last_text === text && r.ts === found[0]!.ts);
+      while (!settled() && Date.now() < end) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        found = await rows(room, thread);
+      }
+      if (!settled())
+        failures.push(
+          `for-you-heads ${tag}: after ${who.split(".")[0]}'s first line, ${found
+            .map((r) => `${r.email.split(".")[0]} ${r.ts} "${r.last_text}"`)
+            .join("; ")}`,
+        );
+    }
+  }
+  if (failures.length) throw new Error(failures.join("\n"));
+  console.log("for-you-heads: every row has the newest line");
 }

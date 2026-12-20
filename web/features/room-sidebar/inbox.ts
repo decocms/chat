@@ -354,7 +354,7 @@ export function scopedForYouPreview(
 }
 
 /** The "Não lidas" toggle on (Gimenes, "Notificações na tela de Inbox"): only the threads with something unread for
- *  you. The order stays conversationOrder, which already puts the unread ones first. Off, every row. */
+ *  you, in conversationOrder (the newest first). Off, every row. */
 export function inboxUnreadOnly<T extends Pick<InboxRow, "unread">>(
   rows: T[],
   on: boolean,
@@ -372,6 +372,36 @@ export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   return { counts, rows: rows.filter(pass).sort(conversationOrder) };
 }
 
+/** The open thread's row and the place it was drawn at when it opened (`heldRow`). */
+export type HeldRow = { id: string; index: number } | null;
+
+/** The open thread keeps its place in the list (Gui, thread 000df478: a clicked thread never leaves the list): the
+ *  place it had in the list as last drawn when it opened, kept while it stays open. Nothing open (or the main): none. */
+export function heldPlace(
+  held: HeldRow,
+  open: string,
+  drawn: readonly { epic: { id: string } }[],
+): HeldRow {
+  if (!open || open === "main") return null;
+  if (held?.id === open) return held;
+  const index = drawn.findIndex((row) => row.epic.id === open);
+  return index < 0 ? null : { id: open, index };
+}
+
+/** The chip's rows with the open one at its held place, also when the chip or "Não lidas" would leave it out now
+ *  (reading it, it no longer waits on you nor is unread). `all` is every row of the room. */
+export function heldRow<T extends { epic: { id: string } }>(
+  rows: T[],
+  all: readonly T[],
+  held: HeldRow,
+): T[] {
+  const row = held && all.find((one) => one.epic.id === held.id);
+  if (!held || !row) return rows;
+  const out = rows.filter((one) => one.epic.id !== held.id);
+  out.splice(Math.min(held.index, out.length), 0, row);
+  return out;
+}
+
 /** A short "when" for a row: agora, 5 min, 3 h, ontem, 4 d. */
 export function shortAgo(ts: number, now: number, en = false) {
   const ms = ts < 1e12 ? ts * 1000 : ts;
@@ -382,7 +412,8 @@ export function shortAgo(ts: number, now: number, en = false) {
   if (min < 2880) return en ? "yesterday" : "ontem";
   return `${Math.round(min / 1440)} d`;
 }
-/** A DM's row (DmNav): who wrote last and its one badge, from the room's summary in /api/me. */
+/** A DM's row (DmNav): who wrote last and its one badge, from the room's summary in /api/me. Bold is its row's
+ *  `unread` (shared/state/select.ts `roomRows`), not any wait. */
 export function dmInbox(
   room: {
     last_by?: string | null;
@@ -392,7 +423,6 @@ export function dmInbox(
     last_agent_name?: string | null;
   },
   me: string,
-  _peerName: string,
   here: { count: number; waits: readonly BadgeWait[] },
   unread: number | "dot" | null,
   /** A group conversation: another person's line names them (a DM's other person is implied). */
@@ -419,11 +449,7 @@ export function dmInbox(
     count: here.count,
     unread,
   };
-  return {
-    preview: text ? { text, who } : null,
-    badge,
-    strong: here.count > 0 || here.waits.length > 0 || !!unread,
-  };
+  return { preview: text ? { text, who } : null, badge };
 }
 export type InboxPreviewWho =
   | { kind: "you" }

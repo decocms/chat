@@ -52,7 +52,7 @@ export function createPersonalSession(
     /** What you resolved and the server did not confirm yet (waits/optimistic.ts). */
     waits?: OptimisticWaits;
     /** The conversations that the state module's intents changed (state/index.ts `changes`): what you read a moment
-     *  ago. `me`'s waits and counts and `seen` draw them. */
+     *  ago. `me`'s waits and counts draw them. */
     changes?: Readable<ReadonlyMap<string, Conversation>>;
     /** The state module's facts as drawn (state/index.ts `drawn`): the views read every red number from them
      *  (shared/state/select.ts `badge`), through the session that they already hold. */
@@ -87,13 +87,6 @@ export function createPersonalSession(
       ),
     };
   };
-  /** The rooms' read points that you moved a moment ago (a room's main `readId`): `seen`. */
-  const seenOf = (changed: ReadonlyMap<string, Conversation>) => {
-    const seen: Record<string, number> = {};
-    for (const one of changed.values())
-      if (one.thread === "main" && one.readId) seen[one.room] = one.readId;
-    return seen;
-  };
   /** /api/me as it came, before anything is drawn over it: the state module's copy (services.ts). */
   const server = writable<MeResult | null>(null);
   const state = writable({
@@ -104,9 +97,6 @@ export function createPersonalSession(
     updateAvailable: false,
     identityRevision: 0,
     now: Date.now(),
-    /** The rooms' read points that you moved a moment ago (the state module's `read` and `readRoom`), over /api/me's
-     *  `read_id`. */
-    seen: {} as Record<string, number>,
     /** Your DM contacts who have the app open, by email (the person socket's {t:"presence"}). */
     online: {} as Record<string, boolean>,
     /** New activity an alert told of a moment ago, by `${room}/${thread}`: when it happened (ms). The DM list and the
@@ -193,10 +183,8 @@ export function createPersonalSession(
   overlay.source(() => serverWaits);
   const redraw = () => {
     if (!active) return;
-    const seen = seenOf(get(changes));
     state.update((s) => ({
       ...s,
-      seen,
       me: s.me ? { ...s.me, ...drawn() } : s.me,
     }));
   };
@@ -266,7 +254,6 @@ export function createPersonalSession(
         ...s,
         me: null,
         identityRevision: s.identityRevision + 1,
-        seen: {},
         online: {},
         activity: {},
         agents: null,
@@ -631,7 +618,6 @@ export function createPersonalSession(
         ...value,
         me: null,
         agents: null,
-        seen: {},
         online: {},
         activity: {},
         loading: false,

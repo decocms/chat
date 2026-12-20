@@ -3,7 +3,7 @@
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
-  // list, unread first and newest first within each group: the threads where you wrote, were mentioned or your agent spoke; one that
+  // list, newest first (unread or not): the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
   // (`onmore`). A click opens its thread as every open does: at what you last read, else the end

@@ -19,7 +19,7 @@
   import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import RailRoom from "../app-navigation/RailRoom.svelte";
   import { favoriteRooms, personVersion, roomIcon } from "../home/model";
-  import { badge } from "../../../shared/state/select";
+  import { roomRow } from "../../../shared/state/select";
   import type { BrowserApplicationServices } from "./browser";
   import ThreadInbox from "./ThreadInbox.svelte";
   import { threadInboxRows } from "./threadInbox";
@@ -154,8 +154,8 @@
                       tip={false}
                       now={$personal.now}
                       selected={here?.roomId === room.id}
-                      seen={$personal.seen[room.id] ?? 0}
-                      waiting={badge($facts, { room: room.id })}
+                      news={roomRow($facts, room.id)?.news ?? null}
+                      waiting={roomRow($facts, room.id)?.red ?? 0}
                       onnavigate={services.navigation.callbacks.navigate}
                       onmenu={services.navigation.openMenu}
                     />

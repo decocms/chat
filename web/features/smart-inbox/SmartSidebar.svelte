@@ -56,7 +56,7 @@
     searchTooltip?: string;
   } = $props();
   // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM and the search, always the last button
-  // (#12887; Pra você is always unread first, then by time). The buttons are the room sidebar's (SidebarBarButton, 26px),
+  // (#12887; Pra você is by time alone, thread 000df478). The buttons are the room sidebar's (SidebarBarButton, 26px),
   // in the same place (Gimenes, 2026-12-18). The tabs are the room sidebar's filter pills (FilterChip,
   // as InboxList's), with no summed unread number (Pamela, as the desktop app, chat-desktop#210): the rows keep their
   // own numbers and the rail's cube its badge. Each pill is as wide as its label, never squeezed (#12792); the + is a

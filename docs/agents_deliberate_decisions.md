@@ -52,6 +52,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 ## Entries
 
+### 2026-12-20 · fix/open-thread-stays-in-list · Recency in every list; the open thread stays in the room's list
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 000df478): a thread he clicked vanished from the room's list; he wants the list always by recency, and the clicked thread to stay, not bold, selected. Gimenes agreed in the thread: "ordem de recência sempre, não por unread/mention, igual WhatsApp". This reverses "2026-12-17 · fix/inbox-unread-recency-897" (unread first).
+- Decision:
+  - `conversationOrder` (shared/state/select.ts) is the newest first, unread or not. It is the one order of every list, so the rail's rooms, the DM lists, the Inbox's Pra você and the phone's tabs change too, not only the room's threads.
+  - The open thread keeps the place it was drawn at when it opened (`heldPlace`, `heldRow` in room-sidebar/inbox.ts), also when "Pra você" or "Não lidas" would leave it out after it is read, until another thread (or the main) opens.
+  - ⌘⇧E moving to the next thread is left to #1457 (open), not repeated here.
+- Other options: Recency only in the room's thread list (the DM lists and the rail kept unread first): two orders, which the one state module (#1505) set out to remove. Only the hold, keeping unread first (Gimenes' first rule): Gui and Gimenes chose recency.
+- Risk: low to medium. Every list on screen sorts differently: an unread conversation is no longer on top unless it is the newest. Bold and the red numbers do not change.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-17 · feat/settings-usage-1871 · Measure deliberate use in Settings
 
 - Agent: Codex
@@ -8406,6 +8419,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-11 · fix/rearm-after-sleep · A machine that slept gets its switches back
+
+- Agent: claude-opus-5-5
+- Context: Gui (thread 69562be2): Claude and Codex were on in different rooms, the Mac slept, and they were off after he woke it. While a machine is away, `settleSwitches` turns its runner's switches off (`offline`, or a stage past its limit). The first desired list after the wake did not have them, so the runner closed the terminals that slept.
+- Decision:
+  - The server keeps the rule "on means listening" and turns them off while the machine is away. When the machine comes back after more than `MACHINE_FRESH` (7 minutes), `machineBack` (`src/switchSettle.ts`) turns them on again. It runs before the settle, on the runner's check-in (`claude_rooms`) and on the hub socket's `desired?`.
+  - It turns on only the switches of the runner's agents (managed) that the server turned off while the machine was away: `off_reason` offline, runner, bind, listen or ended, and `off_at` after the machine was last seen. A switch that its person turned off (`off_reason` NULL) stays off.
+  - Each switch of that machine that is on starts its stages again (`switched_at` = now). If it does not, the settle that follows fails it on the timers from before the sleep.
+  - The launch (token and epoch) does not change. A Claude that slept in its terminal listens again as the same session. The runner opens only a terminal that is gone. There are no duplicates.
+  - The hub socket's `desired?` marks the machine seen (`machines.seen_at`). The first desired list after the wake must not fail the agents as `offline` before the runner's check-in. A compare-and-set on `seen_at` lets only one caller rearm for one return.
+  - Each return that turns switches on is an `agent_rearm` event (machine, n, `away_s`).
+- Other options: Do not turn off a runner's switch while its machine is away (the agent stays "reconnecting"). That changes the stages, the app's rows and the rule that an on switch listens. Rearm only on the check-in (the hub's first desired list closes the terminals before it). Turn them on with a new launch (the runner opens new terminals, and the sessions that slept are closed).
+- Risk: medium. A machine that was away for days also gets its switches back when it returns. A switch turned off for `ended` while the machine was away comes back, also when its Claude really exited: the runner opens it again.
+- Undo: Revert the PR.
+
 ### 2026-12-19 · one-open-rule · Every open uses the one rule, and a hidden tab reads nothing
 
 - Agent: claude-opus-5-5
@@ -8521,6 +8549,25 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Clear the mention in the app only (`resolve` from an IntersectionObserver): a second read path, and the server copy brings it back. Read each message by its own visibility: the unread rule would need the same change (room.here has no message id), out of scope.
 - Risk: medium. A mention in a thread you did not open now stays after you open the room on another thread, until you open that thread (as its unread does). `--mention-read` fails on `main` and passes here.
 - Undo: Put the `m` delete back in `readWaits`, and remove `clearReadAsks`, `ask_waits` and the read check in `saveWaits`.
+
+### 2026-12-20 · feat/state-module-4 · One row list for rooms and DMs (state module PR 4)
+
+- Agent: claude-opus-5-5
+- Context: The fourth of the 8 pull requests of the one-state-module design (#1505): every list of rooms and DMs reads the module's `roomRows`. Before it, eight helpers made the rows in different ways (`unread`, `unreadCount`, `roomHasUnread`, `unreadDms`, `chatList`, `chatListOf`, `inboxDms`, the DM list's own sort, and `dmInbox`'s bold), and the DM lists disagreed (divergence 8). The design asks Gimenes to choose one DM rule before the merge.
+- Decision:
+  - One row for a room or a DM (`shared/state/select.ts` `roomRow`, `roomRows`): its red number, bold (`unread`: the red number or new messages in its main), who wrote since you read it (`news`) and about how many (`newCount`), in the one order. Every surface takes its rows from it: the rail, the room grid, Favoritos, the switcher, the DM list, the Inbox's Conversas and pinned "chat", the phone's Salas and DMs. The rail, the grid and the switcher keep your arrangement (position and folders).
+  - The DM rule, from what most lists did today (Gimenes chose A, msg 4088):
+    - Bold is the row's `unread`, the same rule as its place in the order. A wait that asks you something (a task) is in the badge's tooltip, not bold. Today the DM list and the Inbox made such a row bold and left it among the read ones; the phone's DMs did not make it bold.
+    - "Você" is a DM row once something was written there, as on the phone's DMs and the Inbox's Conversas. Today the computer's DMs tab (smart sidebar) also listed it before (a stand-in). The DM list of a DM's room keeps "Você" as its own row on top.
+    - "Você" is new only for your agents' news (`last_news_id`), as the rail did. Today the phone's row was bold for every routine line of your agents.
+    - The rail's DM picture shows the row's red number (conversations unread for you), not a count of messages.
+  - The smart Inbox is in no list of rooms (`rowKind`): `roomsOnly` (the rail, the grid) leaves it out too, as Salas did.
+  - A group with no title is named after its people on every list (`rowTitle`); the phone named it "deco.chat".
+  - The module draws the rooms as the personal session draws them (`withRooms`: an alert's or a send's activity, a rename) until those writers send intents (PR 6), so the order and the names keep today's optimism.
+  - `seen` leaves the personal session: no view reads it. The read points are the module's (`roomRow`).
+- Other options: Bold for any wait (today's DM list): a row bold and below the read ones, and the phone and the computer disagree. "Você" always in the DMs lists (today's computer DMs tab): the phone gets an empty conversation row. The rail's DM number as messages: two numbers for one DM.
+- Risk: low to medium. On screen: a DM with only a task is no longer bold on the computer; the computer's DMs tab has no "Você" before something is written there; "Você" on the phone is bold only for your agents' news; the rail's DM number is 1 per DM. `--one-rows` fails on main and passes here.
+- Undo: Revert the pull request.
 - Status: open
 
 ### 2026-12-20 · fix/list-settle · The Inbox list waits for its page, then moves once
@@ -8533,12 +8580,22 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit. `ThreadInbox` loses `holding`, `loading` goes back to `loading && !rows.length`, and `inbox.ts` reads `/api/me`'s waits from `personal.state` with `refreshSoon`.
 - Status: open
 
-### 2026-12-20 · fix/phone-bar-no-link · The phone's foot bar is only places; the link moves to ⋮
+### 2026-12-20 · feat/phone-bar-link-to-menu · Link leaves the phone's foot bar for ⋮
 
 - Agent: Claude Opus 5.5
-- Context: Gui (deco.chat b1e9be13fb69, thread 08810332): "o bottom bar tem que ser apenas pra navegação", "link é um utilitário", "a expectativa do user é que clicar ali troque a tela". The foot bar of a room's main and threads was Doc · Threads · Chat · Link · Chamada; ⋮ there had no link item.
-- Decision: Link leaves the foot bar (and `RoomSkeleton`'s). ⋮ gets "Copiar link da sala" (main) / "Copiar link da thread" (a thread), the same `copyThreadLink` and "Copiado" toast. ⋮'s order (Gimenes, 08810332 review): Status first, the panes, then a section of its own with only Copiar link and Renomear thread, Matar thread last in its own destructive section. Chamada stays: Gui named only Link.
-- Other options: Remove Chamada too (it starts a call, it is not a place): not asked; left for Gui. Keep five items with a spacer: nothing to put there.
-- Risk: low. Chat is no longer exactly in the middle (four items, three without Doc).
+- Context: Gui did not like Link in the phone's foot bar. The rule (deco.chat thread 08810332, msg 4110; Gimenes approved it in msg 4125): the bar keeps only the items that switch screens, and Link goes to the room's ⋮. Other actions stay until a human confirms them.
+- Decision: The bar is Doc · Threads · Chat · Chamada. ⋮ gets "Copiar link da thread" ("Copiar link da sala" in a room's main chat) as the first of the thread's actions, after the line under the panes and before Status, the same place as ⋮ without the foot bar and the desktop app (link, then rename). It is one function (`copyOpenLink`, `copyThreadLink` with the open thread) for every ⋮ that copies the link. Chamada is not a screen switch but stays in the bar until a human confirms it. The computer does not change.
+- Other options: Link at the end of ⋮, after the thread's actions: the other menus put it first.
+- Risk: low. The bar has four items, so Chat is no longer exactly in the middle.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-20 · fix/phone-bar-no-link · ⋮: Status first, link and rename a section of their own
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes's review (deco.chat b1e9be13fb69, thread 08810332) of the phone ⋮ after #1521: the link between the panes and Status read oddly; "Status em cima, copiar link embaixo, melhor: uma seção só com copiar link e renomear".
+- Decision: ⋮ in a room's thread or main: Status, the panes (and "Call sem gravar"), a line, a section with only Copiar link and Renomear thread, then Matar thread after its own line (destructive last). ⋮ without the foot bar (a DM's or group's thread) has the same order: Status, a line, Copiar link and Renomear, Matar. The tablet ⋮ already had only Copiar link and Renomear.
+- Other options: Matar inside the link/rename section: the review asked for only those two there.
+- Risk: low; order only. `--phone-thread-bar` asserts it.
 - Undo: Revert the pull request.
 - Status: open

@@ -11,7 +11,7 @@ import {
   parseReport,
   reconciles,
 } from "./desiredState";
-import { settleSwitches } from "./switchSettle";
+import { machineBack, settleSwitches } from "./switchSettle";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
 import { broadcastWait, broadcastWaitLine } from "../shared/broadcast";
 import { isUnreadWait } from "../shared/threadForYou";
@@ -2453,6 +2453,13 @@ async function call(
         .first<{ email: string; seen_at: number | null }>();
       if (before && before.email !== me.email)
         return { desired: [], rooms: [], agents: [] };
+      // Back after it was away (it slept): the switches the server turned off meanwhile come back (src/switchSettle.ts).
+      if (
+        await machineBack(db, me.email, mid).catch(
+          (e) => (console.error("rearm", String(e)), 0),
+        )
+      )
+        ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
       await db
         .prepare(
           `INSERT INTO machines (id, email, name, kind, seen_at, created_at) VALUES (?1, ?2, ?3, 'herdr', ?4, ?4)
@@ -4162,6 +4169,13 @@ export async function handleAgentMcp(
     const now = Date.now();
     ctx.waitUntil(
       ownMachine(env.DB, sent, props.email)
+        // A call from a machine that was away (it slept) can come before its runner's check-in: it rearms here first,
+        // or the seen_at below would hide the return from machineBack (src/switchSettle.ts).
+        .then(async (mid) => {
+          if (await machineBack(env.DB, props.email, mid, now).catch((e) => (console.error("rearm", String(e)), 0)))
+            await poke(env, [props.email], { t: "agents", book: "*" });
+          return mid;
+        })
         .then((mid) =>
           env.DB.batch([
             env.DB.prepare(

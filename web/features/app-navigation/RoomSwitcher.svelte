@@ -15,7 +15,6 @@
     open = $bindable(false),
     rooms,
     facts,
-    seen,
     now,
     current = null,
     dms = [],
@@ -27,7 +26,6 @@
     rooms: readonly RoomSummary[];
     /** The state module's facts: the rows' red numbers are its `badge`. */
     facts: Facts;
-    seen: Record<string, number>;
     now: number;
     /** The open room's id; null on Home. */
     current?: string | null;
@@ -59,7 +57,6 @@
       {rooms}
       {dms}
       {facts}
-      {seen}
       {now}
       {current}
       {lang}

@@ -42,7 +42,6 @@
     rooms,
     open,
     lang,
-    seen,
     facts,
     selected = false,
     target = false,
@@ -58,8 +57,7 @@
     rooms: readonly RoomSummary[];
     open: boolean;
     lang: HomeLanguage;
-    seen: Readonly<Record<string, number>>;
-    /** The state module's facts: the closed folder's red number is the `badge` of its rooms. */
+    /** The state module's facts: the closed folder's red number is the `badge` of its rooms, its mark their news. */
     facts: Facts;
     /** The open room is in this folder: a closed folder shows the current bar. */
     selected?: boolean;
@@ -91,7 +89,7 @@
   const waiting = $derived(
     badge(facts, { rooms: rooms.map((room) => room.id) }),
   );
-  const signals = $derived(folderSignals(rooms, seen, waiting));
+  const signals = $derived(folderSignals(rooms, facts, waiting));
   const pill = $derived(
     open ? "idle" : selected ? "selected" : (signals.unread ?? "idle"),
   );

@@ -270,13 +270,14 @@
     !!phoneEpic && canKillThread(phoneEpic, header.room.me),
   );
   // "Copiar link da thread" in ⋮ (the phone's, and a computer's with no hover), before "Renomear thread", as the thread
-  // menu (ThreadMenu) and the desktop app's (Pamela, 2026-12-17: the same items in both apps).
-  function copyOpenThreadLink() {
-    const epic = phoneEpic;
-    if (!current() || !epic) return;
+  // menu (ThreadMenu) and the desktop app's (Pamela, 2026-12-17: the same items in both apps). With the foot bar it is
+  // in ⋮ too, the room's link in its main thread: the bar keeps only the items that switch screens (Gui, deco.chat
+  // thread 08810332 msg 4110; Gimenes msg 4125).
+  function copyOpenLink() {
+    if (!current()) return;
     void copyThreadLink(
       header.room.id,
-      epic.id,
+      header.thread,
       (text) => header.vb.notice?.(text),
       header.vb.t,
     );
@@ -422,16 +423,16 @@
   // bar has ←, the title (the room over the thread's title), Busca and ⋮ (msg 3279).
   const threadBar = $derived($geometry.mobile && roomCrumb);
   // The foot bar (Doc · Threads · Chat · Chamada) is a room's thread's and its main chat's too (Gimenes, df22340d
-  // msg 3328): Chat is the open item there. The link is ⋮'s (Gui, 08810332: the bar is only navigation). Not a DM, a group, the smart Inbox's main
-  // (its home has the tabs) or the chat channel's.
+  // msg 3328): Chat is the open item there. Not a DM, a group, the smart Inbox's main (its home has the tabs) or the
+  // chat channel's.
   const footBar = $derived(
     $geometry.mobile &&
       !conversation &&
       (header.thread !== "main" || (!solo && !isChatChannelId(header.room.id))),
   );
-  // One order in every thread, a room's and the smart Inbox's (Gimenes, df22340d msgs 3268, 3272, 3279): Doc · Apps ·
-  // Chat · Link · Chamada, five direct actions with Chat exactly in the middle and no menu (Link is ⋮'s now). Apps opens the apps pane
-  // itself; Link copies the thread's link; Chamada starts the call. The top bar's ⋮ has the thread's other actions,
+  // One order in every thread, a room's and the smart Inbox's (Gimenes, df22340d msgs 3268, 3272, 3279): Doc · Threads ·
+  // Chat · Chamada, direct actions and no menu. Chamada starts the call. Link left the bar for ⋮ (Gimenes, 08810332
+  // msg 4125: the bar keeps the items that switch screens). The top bar's ⋮ has the thread's other actions,
   // then the room's other panes, the desktop card's items but Doc and Apps (Equipe, Arquivos, Lembretes…).
   // ⋮ in a thread: the room's panes but Doc, Apps first (Gimenes, df22340d msg 3325: Apps, Files, Team, Reminders),
   // then the side file.
@@ -530,7 +531,7 @@
 {#snippet threadActions()}<DropdownMenuItem
     data-desktop-more-item="link"
     class="[@media(hover:hover)]:hidden"
-    onSelect={copyOpenThreadLink}
+    onSelect={copyOpenLink}
     ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
   ><DropdownMenuItem
     data-desktop-more-item="rename"
@@ -951,15 +952,7 @@
     >{/if}{/snippet}
 {#snippet linkItem()}<DropdownMenuItem
     data-phone-more-item="link"
-    onSelect={() => {
-      if (current())
-        void copyThreadLink(
-          header.room.id,
-          header.thread,
-          (text) => header.vb.notice?.(text),
-          header.vb.t,
-        );
-    }}
+    onSelect={copyOpenLink}
     ><Icon icon="link-01" />{t(
       header.thread === "main"
         ? "Copiar link da sala"
@@ -978,8 +971,8 @@
       ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
     >{/if}{/snippet}
 {#snippet phoneMoreItems()}{#if footBar}<!-- A thread (Gimenes, df22340d msg 3325; 08810332): Status first, then the
-     panes (Apps, Arquivos, Equipe, Lembretes…), then a section of its own with Copiar link and Renomear (the link is a
-     utility, ⋮'s, not the foot bar's: Gui, 08810332), Matar last. Threads is the foot bar's. -->{@render statusItem()}{#if phoneEpic && phoneStatus && (barOthers.length || onstartcallplain)}<DropdownMenuSeparator
+     panes (Apps, Arquivos, Equipe, Lembretes…), then a section of its own with only Copiar link and Renomear, Matar
+     last. Threads is the foot bar's. -->{@render statusItem()}{#if phoneEpic && phoneStatus && (barOthers.length || onstartcallplain)}<DropdownMenuSeparator
       />{/if}{#each barOthers as item (item.pane)}{@render paneItem(
         item,
       )}{/each}{#if onstartcallplain}<DropdownMenuItem

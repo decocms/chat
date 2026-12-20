@@ -15,7 +15,6 @@
   let {
     me,
     facts,
-    seen,
     selected,
     lang,
     now,
@@ -23,7 +22,6 @@
   }: {
     me: MeResult | null | undefined;
     facts: Facts;
-    seen: Record<string, number>;
     /** The Inbox is the page now. */
     selected: boolean;
     lang: "pt" | "en";
@@ -46,7 +44,6 @@
     conversation={{ dm: entry }}
     {me}
     {facts}
-    {seen}
     online={{}}
     {now}
     {selected}

@@ -47,6 +47,9 @@
     nextTask,
     waitKinds,
     withLeaving,
+    heldPlace,
+    heldRow,
+    type HeldRow,
     type InboxRow as InboxRowData,
     inboxRows,
     inboxTaskCount,
@@ -226,11 +229,20 @@
   // A phone's threads panel (Gimenes, df22340d msgs 3381, 3427): no Fixados and no "Não lidas" (unread threads already
   // come first, conversationOrder), and Pra você | Todas is a full-width segmented control, a finger's height.
   const phone = new MediaQuery(MOBILE_QUERY, false);
-  const view = $derived({
-    rows: inboxUnreadOnly(
+  // The open thread stays where it was drawn when it opened (heldPlace), read or not, in the chip or not, until another
+  // one opens (Gui, thread 000df478). `drawn` is the list as last drawn (the effect below).
+  let held: HeldRow = null;
+  const view = $derived.by(() => {
+    const rows = inboxUnreadOnly(
       whole.rows.filter((row) => passes(row, active)),
       unreadOnly && !phone.current,
-    ),
+    );
+    held = heldPlace(
+      held,
+      thread,
+      drawn?.room === room.id && drawn.filter === active ? drawn.rows : [],
+    );
+    return { rows: heldRow(rows, whole.rows, held) };
   });
 
   // The pinned items at the top, on or off per room (this browser).

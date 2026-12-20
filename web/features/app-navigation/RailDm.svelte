@@ -9,31 +9,40 @@
   import { cn } from "../../lib/studio/utils";
   import { RAIL_COUNT, RAIL_COUNT_AT } from "../rooms/railBadges";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
+  import { badgeLabel } from "../waits/badge";
+  import { createApplicationCopy } from "../application/copy";
+  import type { RoomRow } from "../../../shared/state/select";
   /**
-   * A DM with something new, under Home in the rail (like Discord): the
-   * person's picture with the new messages as the one number inside its
-   * bottom right corner (where every rail number goes, railBadges.ts), the same Count as a room's waits (a DM message is addressed to
-   * you). A click opens the DM. Your own DM is named "Você" ("You"), as in the DM list, not with your own name.
+   * A DM with something new, under Home in the rail (like Discord): the person's picture with its row's red number
+   * (the DM list's, shared/state/select.ts `roomRows`) inside its bottom right corner (where every rail number goes,
+   * railBadges.ts), the same Count as a room's. A click opens the DM. Your own DM is named "Você" ("You"), as in the DM
+   * list, not with your own name.
    */
   let {
     entry,
-    count,
+    row,
     lang,
     onnavigate,
     onmenu,
   }: {
     entry: DmEntry;
-    count: number;
+    /** Its row in the DM list. */
+    row: Pick<RoomRow, "red" | "newCount">;
     lang: HomeLanguage;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the DM's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
   const label = $derived(
-    homeText(lang, "dmUnread", {
-      name: entry.self ? homeText(lang, "you") : entry.name,
-      n: count,
-    }),
+    [
+      entry.self ? homeText(lang, "you") : entry.name,
+      badgeLabel(
+        { count: row.red, unread: row.newCount },
+        createApplicationCopy(lang),
+      ),
+    ]
+      .filter(Boolean)
+      .join(" · "),
   );
 </script>
 
@@ -75,13 +84,15 @@
             }}
             size="md"
           />
-          <span data-rail-dm-count class={cn(RAIL_COUNT_AT, "flex")}
-            ><Count
-              value={count}
-              {label}
-              class={cn("ring-2 ring-sidebar", RAIL_COUNT)}
-            /></span
-          >
+          {#if row.red}<span
+              data-rail-dm-count
+              class={cn(RAIL_COUNT_AT, "flex")}
+              ><Count
+                value={row.red}
+                {label}
+                class={cn("ring-2 ring-sidebar", RAIL_COUNT)}
+              /></span
+            >{/if}
         </a>
       {/snippet}
     </TooltipTrigger>
