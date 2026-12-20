@@ -50,6 +50,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { BROADCAST_SCHEMA } from "./broadcasts";
 import {
@@ -233,6 +234,8 @@ const SCHEMA = [
   // The hub's router (src/router.ts): one decision per message and person, for the A/B and its room app.
   `CREATE TABLE IF NOT EXISTS router_log (book_id TEXT, msg_id INTEGER, email TEXT, arm TEXT, decision TEXT, why TEXT, source TEXT, reply_id INTEGER, ms INTEGER, cost REAL, text TEXT, ts INTEGER, PRIMARY KEY (book_id, msg_id, email))`,
   `CREATE INDEX IF NOT EXISTS router_log_email ON router_log (email, ts)`,
+  // The AI spend's rollup and stored result (src/aiSpendStore.ts).
+  ...AI_SPEND_SCHEMA,
   // The first table of wake cases. Its rows are copied into router_feedback (below) and nothing writes to it now.
   `CREATE TABLE IF NOT EXISTS router_cases (book_id TEXT, msg_id INTEGER, email TEXT, own INTEGER, name TEXT, sender TEXT, text TEXT, topic TEXT, recent TEXT, memory TEXT, decided TEXT, expected TEXT, note TEXT, ts INTEGER, PRIMARY KEY (book_id, msg_id, email))`,
   // The router's bench (scripts/router-bench.ts, Gimenes #4481, #4483, #4485): messages the router got wrong, for every

@@ -1341,7 +1341,7 @@ export function services(
         .split(",")
         .map((x) => x.trim())
         .includes(room),
-    aiSpend: () => aiSpend(env),
+    aiSpend: () => aiSpend(env, (p) => ctx.waitUntil(p)),
     infraMonitor: (window) => infraMonitor(env, window),
     recordSends: (sends) => ctx.waitUntil(recordSends(env, email, sends)),
     allowSettingsUsage: async () =>
