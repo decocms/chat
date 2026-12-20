@@ -19413,6 +19413,15 @@ async function listSettleScreens(
       );
     // cold: the app opens.
     await page.goto(`${base}/`);
+    // The first frame with rows: it must be the whole list already.
+    await page
+      .locator(`${listSelector} [data-thread-inbox-wrap]`)
+      .first()
+      .waitFor();
+    await page.screenshot({
+      path: join(out, `list-settle-cold-first-${tag}.png`),
+    });
+    shots.push(`list-settle-cold-first-${tag}.png`);
     await row(0).waitFor();
     await settled("cold", 0);
     if (device === "phone") {
