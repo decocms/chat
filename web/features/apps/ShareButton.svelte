@@ -2,7 +2,7 @@
   // The link button on a room app's card and in its top bar (web/features/apps/share.ts): one look, one popover,
   // one state. Outline: private. Filled with a dot and "Público": anyone with the link sees the app.
   import type { AppShare } from "./share";
-  import { setShareLink, shareLinks } from "./share";
+  import { askShareLink, setShareLink, shareLinks } from "./share";
   import { copyChatText } from "../chat/clipboard";
   import Icon from "../../lib/studio/Icon.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
@@ -27,11 +27,8 @@
   let open = $state(false),
     busy = $state(false);
   const link = $derived($shareLinks[fileId]);
-  $effect(() => {
-    const id = fileId;
-    if ($shareLinks[id] !== undefined) return;
-    void share.state(id).then((found) => setShareLink(id, found));
-  });
+  // Reads only the file, not `shareLinks`: another card's answer must not run it again.
+  $effect(() => askShareLink(share, fileId));
   async function set(next: "private" | "public") {
     if (busy || (next === "public") === !!link) return;
     busy = true;
