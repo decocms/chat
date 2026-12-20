@@ -28,6 +28,11 @@ import type { HomeApi } from "../web/features/home/api";
 import * as intents from "../web/features/state/intents";
 import type { ClientClock } from "../web/lib/client/clock";
 import { CONFIRM_MS } from "../shared/sendMetrics";
+import {
+  heldPlace,
+  heldRow,
+  type HeldRow,
+} from "../web/features/room-sidebar/inbox";
 
 const me = "ana@example.test";
 const A = "aaaaaaaaaaaa",
@@ -256,7 +261,8 @@ describe("the one order", () => {
       .map((row) => ({ key: row.key, unread: row.strong, at: row.item.ts }))
       .sort(conversationOrder)
       .map((row) => row.key);
-    expect(today).toEqual([`${A}/tA1`, `${A}/tA2`, `${B}/tB1`]);
+    // The newest first; unread plays no part (thread 000df478).
+    expect(today).toEqual([`${A}/tA2`, `${B}/tB1`, `${A}/tA1`]);
     expect(
       threadRows(facts(server()), "threads").map((row) => row.key),
     ).toEqual(today);
@@ -274,13 +280,13 @@ describe("the one order", () => {
 describe("roomRows: one row list for rooms and DMs", () => {
   const ids = (rows: { room: { id: string } }[]) =>
     rows.map((row) => row.room.id);
-  test("one order (unread first, then the newest), one set per list; the smart Inbox is in none", () => {
+  test("one order (the newest first, unread or not), one set per list; the smart Inbox is in none", () => {
     const drawn = facts(server());
-    expect(ids(roomRows(drawn, "all"))).toEqual([DM, C, A, B, G]);
-    expect(ids(roomRows(drawn, "rooms"))).toEqual([C, A, B]);
+    expect(ids(roomRows(drawn, "all"))).toEqual([B, DM, C, G, A]);
+    expect(ids(roomRows(drawn, "rooms"))).toEqual([B, C, A]);
     expect(ids(roomRows(drawn, "dms"))).toEqual([DM, G]);
     expect(ids(roomRows(drawn, { rooms: [SI, A] }))).toEqual([A, SI]);
-    expect(ids(roomRows(drawn, { folder: "f1" }))).toEqual([C, B]);
+    expect(ids(roomRows(drawn, { folder: "f1" }))).toEqual([B, C]);
     // The rail and the room grid (roomsOnly) are the rooms of Salas, in your order.
     expect(roomsOnly(fixture.books).map((room) => room.id)).toEqual([A, B, C]);
   });
@@ -357,8 +363,8 @@ describe("roomRows: one row list for rooms and DMs", () => {
           },
         }),
       );
-    // Routine lines of your agents: not new, so it is not first.
-    expect(ids(roomRows(own({}), "dms"))).toEqual([DM, OWN, G]);
+    // Routine lines of your agents: not new (not bold), but by its time it is the newest.
+    expect(ids(roomRows(own({}), "dms"))).toEqual([OWN, DM, G]);
     expect(roomRow(own({}), OWN)).toMatchObject({
       self: true,
       unread: false,
@@ -383,15 +389,15 @@ describe("roomRows: one row list for rooms and DMs", () => {
       room.id === G ? { ...room, updated_at: 9000, title: "Novo nome" } : room,
     );
     const rows = roomRows(withRooms(drawn, bumped), "dms");
-    expect(ids(rows)).toEqual([DM, G]);
-    expect(rows[1]).toMatchObject({ at: 9000, unread: false });
-    expect(rows[1]!.room.title).toBe("Novo nome");
+    expect(ids(rows)).toEqual([G, DM]);
+    expect(rows[0]).toMatchObject({ at: 9000, unread: false });
+    expect(rows[0]!.room.title).toBe("Novo nome");
     expect(ids(roomRows(withRooms(drawn, bumped), "all"))).toEqual([
+      G,
+      B,
       DM,
       C,
       A,
-      G,
-      B,
     ]);
     expect(withRooms(drawn, fixture.books)).toBe(drawn);
     expect(withRooms(drawn, null)).toBe(drawn);
@@ -742,5 +748,43 @@ describe("the waits overlay is drawn in the facts (withWaits)", () => {
     waits.forget(B, "tB9");
     expect(last(state.badge("threads"))).toBe(2);
     state.dispose();
+  });
+});
+
+describe("the open thread stays in the room's list (thread 000df478)", () => {
+  type Row = { epic: { id: string }; forYou: boolean; at: number };
+  const row = (id: string, at: number, forYou = true): Row => ({
+    epic: { id },
+    forYou,
+    at,
+  });
+  // The chip "Pra você": its rows by time, the open one at its held place.
+  const draw = (all: Row[], held: HeldRow) =>
+    heldRow(
+      all.filter((one) => one.forYou).sort(conversationOrder),
+      all,
+      held,
+    ).map((one) => one.epic.id);
+  test("a clicked thread stays where it was, read and out of Pra você, until another opens", () => {
+    let all = [row("e1", 50), row("e2", 40), row("e3", 30), row("e4", 20)];
+    let held: HeldRow = null;
+    const before = heldRow(
+      all.filter((one) => one.forYou).sort(conversationOrder),
+      all,
+      held,
+    );
+    expect(before.map((one) => one.epic.id)).toEqual(["e1", "e2", "e3", "e4"]);
+    // e3 opens; reading it, it no longer waits on you, and you answer in it (the newest now)
+    held = heldPlace(held, "e3", before);
+    all = all.map((one) =>
+      one.epic.id === "e3" ? { ...one, forYou: false, at: 60 } : one,
+    );
+    expect(draw(all, held)).toEqual(["e1", "e2", "e3", "e4"]);
+    expect(heldPlace(held, "e3", [])).toBe(held);
+    // another opens: e3 leaves Pra você now
+    held = heldPlace(held, "e1", before);
+    expect(draw(all, held)).toEqual(["e1", "e2", "e4"]);
+    // the main conversation: nothing held
+    expect(heldPlace(held, "main", before)).toBeNull();
   });
 });

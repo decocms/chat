@@ -52,6 +52,19 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 ## Entries
 
+### 2026-12-20 · fix/open-thread-stays-in-list · Recency in every list; the open thread stays in the room's list
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 000df478): a thread he clicked vanished from the room's list; he wants the list always by recency, and the clicked thread to stay, not bold, selected. Gimenes agreed in the thread: "ordem de recência sempre, não por unread/mention, igual WhatsApp". This reverses "2026-12-17 · fix/inbox-unread-recency-897" (unread first).
+- Decision:
+  - `conversationOrder` (shared/state/select.ts) is the newest first, unread or not. It is the one order of every list, so the rail's rooms, the DM lists, the Inbox's Pra você and the phone's tabs change too, not only the room's threads.
+  - The open thread keeps the place it was drawn at when it opened (`heldPlace`, `heldRow` in room-sidebar/inbox.ts), also when "Pra você" or "Não lidas" would leave it out after it is read, until another thread (or the main) opens.
+  - ⌘⇧E moving to the next thread is left to #1457 (open), not repeated here.
+- Other options: Recency only in the room's thread list (the DM lists and the rail kept unread first): two orders, which the one state module (#1505) set out to remove. Only the hold, keeping unread first (Gimenes' first rule): Gui and Gimenes chose recency.
+- Risk: low to medium. Every list on screen sorts differently: an unread conversation is no longer on top unless it is the newest. Bold and the red numbers do not change.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-17 · feat/settings-usage-1871 · Measure deliberate use in Settings
 
 - Agent: Codex

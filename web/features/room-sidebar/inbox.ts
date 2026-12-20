@@ -354,7 +354,7 @@ export function scopedForYouPreview(
 }
 
 /** The "Não lidas" toggle on (Gimenes, "Notificações na tela de Inbox"): only the threads with something unread for
- *  you. The order stays conversationOrder, which already puts the unread ones first. Off, every row. */
+ *  you, in conversationOrder (the newest first). Off, every row. */
 export function inboxUnreadOnly<T extends Pick<InboxRow, "unread">>(
   rows: T[],
   on: boolean,
@@ -370,6 +370,36 @@ export function inboxView(rows: InboxRow[], filter: InboxFilter) {
   };
   const pass = (row: InboxRow) => (filter === "all" ? true : row.forYou);
   return { counts, rows: rows.filter(pass).sort(conversationOrder) };
+}
+
+/** The open thread's row and the place it was drawn at when it opened (`heldRow`). */
+export type HeldRow = { id: string; index: number } | null;
+
+/** The open thread keeps its place in the list (Gui, thread 000df478: a clicked thread never leaves the list): the
+ *  place it had in the list as last drawn when it opened, kept while it stays open. Nothing open (or the main): none. */
+export function heldPlace(
+  held: HeldRow,
+  open: string,
+  drawn: readonly { epic: { id: string } }[],
+): HeldRow {
+  if (!open || open === "main") return null;
+  if (held?.id === open) return held;
+  const index = drawn.findIndex((row) => row.epic.id === open);
+  return index < 0 ? null : { id: open, index };
+}
+
+/** The chip's rows with the open one at its held place, also when the chip or "Não lidas" would leave it out now
+ *  (reading it, it no longer waits on you nor is unread). `all` is every row of the room. */
+export function heldRow<T extends { epic: { id: string } }>(
+  rows: T[],
+  all: readonly T[],
+  held: HeldRow,
+): T[] {
+  const row = held && all.find((one) => one.epic.id === held.id);
+  if (!held || !row) return rows;
+  const out = rows.filter((one) => one.epic.id !== held.id);
+  out.splice(Math.min(held.index, out.length), 0, row);
+  return out;
 }
 
 /** A short "when" for a row: agora, 5 min, 3 h, ontem, 4 d. */

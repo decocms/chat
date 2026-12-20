@@ -4,12 +4,10 @@ import { isChatChannelId, isDmId, isSmartInboxId } from "../dm";
 import { ownDm } from "./facts";
 import type { Conversation, Facts, RoomFacts, Scope, Server } from "./types";
 
-/** Unread conversations first, then newest activity within each group. The one order of every list. */
-export function conversationOrder(
-  a: { unread: boolean | number; at: number },
-  b: { unread: boolean | number; at: number },
-) {
-  return Number(!!b.unread) - Number(!!a.unread) || b.at - a.at;
+/** The newest activity first, as WhatsApp: unread or not plays no part (Gui and Gimenes, thread 000df478: an unread
+ *  part on top made a thread you opened drop out of sight). The one order of every list. */
+export function conversationOrder(a: { at: number }, b: { at: number }) {
+  return b.at - a.at;
 }
 
 /** A room drawn as a conversation (a DM's layout): a DM, the old chat channel, or one of your groups. */
@@ -165,7 +163,7 @@ export function roomRow(
 export const roomUnread = (facts: Facts, room: string) =>
   !!roomRow(facts, room)?.unread;
 
-/** The rows that a list shows in a scope, in the one order (unread first, then the newest). "rooms" is Salas and the
+/** The rows that a list shows in a scope, in the one order (the newest first). "rooms" is Salas and the
  *  rail, "dms" every DM and group that /api/me lists (a DM once someone wrote there, "Você" too), "all" both; the smart
  *  Inbox is in none of them, only in a scope that names it. `open`: the room on screen. */
 export function roomRows(
