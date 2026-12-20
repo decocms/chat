@@ -4,6 +4,7 @@
 // act (t, a, b, e) is in "Pra fazer", and a mention (m) still goes to MCP `pending` and the e-mail, not to the number.
 // A room = the sum of its threads; the tray = the sum of the rooms. A conversation unread but not for you is bold.
 // The server sends the same numbers for every wait, with no cap (src/rooms.ts waitCountsFor, NEEDS_YOU_SQL).
+import { isSmartInboxId } from "./dm";
 import { isUnreadWait } from "./threadForYou";
 
 export type NeedsYouWait = {
@@ -58,6 +59,31 @@ export const totalNeedsYou = (
     (sum, room) => sum + roomNeedsYou(counts, room),
     0,
   );
+
+/** The numbers of the phone's bar, from the one count (Gimenes, df22340d msgs 3748 and 3798): Threads, the threads unread
+ *  for you outside a room's main (the rail's cube too); Salas, the mains of your rooms; DMs, the mains of your DMs and
+ *  groups (`conversation`); Inbox, the three summed. The smart Inbox's own main is in none: it is no row of Salas or DMs. */
+export type TabNeedsYou = {
+  inbox: number;
+  threads: number;
+  rooms: number;
+  dms: number;
+};
+export function tabNeedsYou(
+  counts: NeedsYouCounts,
+  conversation: (room: string) => boolean,
+): TabNeedsYou {
+  let threads = 0,
+    rooms = 0,
+    dms = 0;
+  for (const [room, list] of Object.entries(counts))
+    for (const [thread, n] of Object.entries(list))
+      if (thread !== "main") threads += n;
+      else if (isSmartInboxId(room)) continue;
+      else if (conversation(room)) dms += n;
+      else rooms += n;
+  return { inbox: threads + rooms + dms, threads, rooms, dms };
+}
 
 /** The counts as drawn: the server's numbers less what the app hid a moment ago (waits/optimistic.ts). `before` is the
  *  waits list the counts came with, `after` the same list without the hidden waits; each thread drops by what its
