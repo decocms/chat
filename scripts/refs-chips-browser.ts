@@ -602,13 +602,54 @@ try {
 
   // The room the Home's list opens (beside the list, `?inbox=1`) offers the room's agents in its @ list too.
   await run("m-home-composer-offers-agents", async () => {
-    await post(ana, `/api/books/${room}/post`, {
-      text: "mcase olha a home",
-      client_id: `chips-m-${Date.now()}`,
-    });
+    // A thread of the room (the Inbox lists threads, never a room's main), opened over the room's socket as the
+    // composer does.
+    const thread = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+    await ana.evaluate(
+      async ({ room, list }) => {
+        const ws = new WebSocket(
+          `${location.origin.replace(/^http/, "ws")}/ws/${room}`,
+        );
+        await new Promise((ok, fail) => {
+          ws.onopen = ok;
+          ws.onerror = fail;
+        });
+        for (const [id, command] of list.entries()) {
+          const { t, ...params } = command;
+          const answer = new Promise<void>((ok, fail) => {
+            const listen = (event: MessageEvent) => {
+              const frame = JSON.parse(String(event.data)) as {
+                id?: number;
+                error?: { message: string };
+              };
+              if (frame.id !== id) return;
+              ws.removeEventListener("message", listen);
+              if (frame.error) fail(new Error(`${t}: ${frame.error.message}`));
+              else ok();
+            };
+            ws.addEventListener("message", listen);
+          });
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id, method: t, params }));
+          await answer;
+        }
+        ws.close();
+      },
+      {
+        room,
+        list: [
+          { t: "epic", title: "mcase", id: thread },
+          {
+            t: "msg",
+            thread,
+            text: "mcase olha a home",
+            client_id: `chips-m-${Date.now()}`,
+          },
+        ] as { t: string; [key: string]: unknown }[],
+      },
+    );
     // An Inbox thread for Bia (the room writes these, src/forYou.ts; here, straight into D1).
     d1(
-      `INSERT INTO for_you (book_id, thread, email, why, topic, creator, creator_agent, last_id, last_author, last_text, ts, done, status, tasks_done, tasks_total) VALUES ('${room}', 'main', 'bia-chips@example.com', '["mentioned"]', 'mcase', '${email}', 0, 1, '${email}', 'mcase olha a home', ${Date.now()}, 0, 'todo', 0, 0)`,
+      `INSERT INTO for_you (book_id, thread, email, why, topic, creator, creator_agent, last_id, last_author, last_text, ts, done, status, tasks_done, tasks_total) VALUES ('${room}', '${thread}', 'bia-chips@example.com', '["mentioned"]', 'mcase', '${email}', 0, 1, '${email}', 'mcase olha a home', ${Date.now()}, 0, 'todo', 0, 0)`,
     );
     const bia = await person("bia-chips@example.com");
     // The Inbox's list is in the sidebar at `/?inbox` (Inbox v3; `/` shows the DM list).
