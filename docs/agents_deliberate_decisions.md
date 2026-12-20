@@ -8456,5 +8456,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - `waits/optimistic.ts` keeps `forget(room, thread)`: the room session's read drops an alert's guess for the thread (`arrive`), as `hideUnread` did. `arrive` itself moves in PR 6.
 - Other options: Move every view to the module in the same pull request (the design's PRs 3 to 5, too large). Keep `seen` and `hideUnread` and only add the seen condition (the #1504 kind of fix: two copies to remember).
 - Risk: medium. Every red number of a read goes through it. A wrong `confirmed` brings a number back after `CONFIRM_MS`; `--hidden-read`, `--threads-back-order`, `--new-messages`, `--phone-tabs`, `--phone-dms-tab` and `--inbox-waits` pass.
+
+### 2026-12-20 · perf/room-agents-seat-index · Seat lookup by agent, not by room
+
+- Agent: claude-opus-5-5
+- Context: Without statistics (D1), SQLite reads `seatJoin` (`src/delivery.ts`) with `room_agents_book`: every seat of the room, removed ones included, once per candidate row. `GET /api/books/:id/agents` read ~21k rows per run in production.
+- Decision:
+  - The `connection` lookup writes `+ra_d.book_id`, so SQLite finds the seat with `room_agents_agent_one`. All its callers get it (`agentsApi`, `offIn`, the multi-room queries in `src/agent.ts`, `src/rooms.ts` and `src/agentNames.ts`).
+  - The `seat` lookup (one room, `EXISTS`) keeps `room_agents_book`. It has no condition on `agent_id`, so with `+` it reads the whole table.
+  - `scripts/seat-join.test.ts` makes the tables from the schema constants of `src/roomAgents.ts` and `src/agentEntity.ts`, and copies the columns of `books`, `members` and `agents` that the queries read. `src/index.ts` (`SCHEMA`) does not load in `bun test` (`cloudflare:workers`, `dist-mcp`).
+- Other options: A new index (`room_agents (agent_id, book_id)`) or `INDEXED BY`: a schema change, or an error when the index name changes. Move `SCHEMA` to a module that loads in `bun test`: a larger change.
+- Risk: low. The results are the same; only the plan changes.
 - Undo: Revert the pull request.
 - Status: open
