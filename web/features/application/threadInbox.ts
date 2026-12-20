@@ -1,11 +1,12 @@
 // The Inbox's list (Gimenes, Inbox v3): every thread that is for you in your rooms, as the room sidebar's "Pra você"
 // draws it (room-sidebar/InboxList.svelte), with the room's name. Open threads only, the latest
 // first (no done section, Gimenes). The red number is the room's: /api/me's waits and counts for that thread
-// (waits/model.ts needsYouHere), so it clears here and in the room when the thread is read. Pure.
+// (the state module's `badge`, shared/state/select.ts), so it clears here and in the room when the thread is read. Pure.
 import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { EpicStatus } from "../../../shared/room";
 import { epicStatus } from "../../../shared/epicStatus";
-import { countsOf, needsYouHere, threadNeedsYou } from "../waits/model";
+import { badge } from "../../../shared/state/select";
+import type { Facts } from "../../../shared/state/types";
 import { isSmartInboxId } from "../../../shared/dm";
 import { urgentThreadWait, threadWait } from "../../../shared/threadWait";
 import type { StateBadgeInput } from "../waits/badge";
@@ -140,24 +141,24 @@ export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
 export function followedThreadRows(
   threads: readonly InboxThread[],
   me: Parameters<typeof threadInboxRows>[1],
+  facts: Facts,
   activity: Readonly<Record<string, number>>,
   dismissals: ReadonlyMap<string, ThreadDismissal>,
   done: ReadonlySet<string>,
 ): ThreadInboxRow[] {
-  return threadInboxRows(threads, me, activity, dismissals).filter(
+  return threadInboxRows(threads, me, facts, activity, dismissals).filter(
     (row) => !done.has(row.key),
   );
 }
 
-/** The rows, newest activity first, before the inbox groups them by unread status.
+/** The rows, newest activity first, before the inbox groups them by unread status. A row's red number is the state
+ *  module's (`facts`, `badge`).
  *  `activity`: what an alert told of a moment ago, by thread key (state/account.ts `state.activity`): that thread sorts as
  *  at least that new, with its red number, before the Inbox's next read has it. */
 export function threadInboxRows(
   threads: readonly InboxThread[],
-  me:
-    | Pick<MeResult, "waits" | "counts" | "notification_level">
-    | null
-    | undefined,
+  me: Pick<MeResult, "waits" | "notification_level"> | null | undefined,
+  facts: Facts,
   activity: Readonly<Record<string, number>> = {},
   dismissals?: ReadonlyMap<string, ThreadDismissal>,
 ): ThreadInboxRow[] {
@@ -171,10 +172,9 @@ export function threadInboxRows(
     if (waits) waits.push(wait);
     else waitsByThread.set(key, [wait]);
   }
-  const counts = countsOf(me);
   const level = me?.notification_level ?? "mentions";
   const hereFor = (item: Pick<InboxThread, "book_id" | "thread">) => ({
-    count: threadNeedsYou(counts, item.book_id, item.thread),
+    count: badge(facts, { room: item.book_id, thread: item.thread }),
     waits: waitsByThread.get(threadKey(item)) ?? [],
   });
   const hidden = (key: string, item: InboxThread) => {
@@ -312,58 +312,3 @@ export const mentionedRooms = (rows: readonly ThreadInboxRow[]) =>
       .filter((row) => row.strong && row.item.why.includes("mentioned"))
       .map((row) => row.item.book_id),
   );
-
-/** A room's row in the smart Inbox's Conversas (approved mock v5): a room among the threads, with
- *  its own icon only, its last line, and its red number. A click opens the room. */
-export type ConversaRoom = {
-  /** `${room id}/main`, the key its main thread would have. */
-  key: string;
-  id: string;
-  title: string;
-  icon: string | null;
-  ts: number;
-  preview: string;
-  strong: boolean;
-  badge: StateBadgeInput | null;
-  busy: boolean;
-};
-
-/** The rooms of Conversas: rooms only (no DM, no group conversation, no smart Inbox), minus a room whose main thread
- *  is already a thread row (`keys`), the latest first. `line` is the room's last line (home/model.ts lastLine). */
-export function conversaRooms(
-  me: MeResult | null | undefined,
-  keys: ReadonlySet<string>,
-  rooms: readonly {
-    id: string;
-    title: string;
-    icon: string | null;
-    ts: number;
-    line: string;
-    unread: number | "dot" | null;
-    conversation: boolean;
-    busy: boolean;
-  }[],
-): ConversaRoom[] {
-  return rooms
-    .filter((room) => !room.conversation && !keys.has(`${room.id}/main`))
-    .map((room) => {
-      const here = needsYouHere(me, room.id);
-      return {
-        key: `${room.id}/main`,
-        id: room.id,
-        title: room.title,
-        icon: room.icon,
-        ts: room.ts,
-        preview: room.line,
-        strong: here.count > 0 || !!room.unread,
-        badge: {
-          waits: here.waits,
-          count: here.count,
-          unread: room.unread,
-          level: me?.notification_level ?? "mentions",
-        },
-        busy: room.busy,
-      };
-    })
-    .sort((a, b) => b.ts - a.ts);
-}

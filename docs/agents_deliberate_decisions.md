@@ -8480,6 +8480,59 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Remove the `(hover: none)` part of `pageSeen` in `web/features/application/seen.ts`.
 - Status: open
 
+### 2026-12-20 · feat/state-module-3 · One count for every badge (state module PR 3)
+
+- Agent: claude-opus-5-5
+- Context: The third of the 8 pull requests of the one-state-module design (#1505): every red number reads the module's `badge(facts, scope)`. Before it, seven helpers counted the same waits in different ways (`countsOf`, `needsYouHere`, `inboxNeedsYou`, `totalNeedsYou`, `roomNeedsYou`, `threadNeedsYou`, `tabNeedsYou`), and three surfaces disagreed (divergences 1, 2 and 9).
+- Decision:
+  - The views reach the module's drawn facts through the session that they already hold (`personal.facts`, the store's `drawn`), not through a new context or a prop on every component. Components that took `me` only for a number take `facts`.
+  - The module draws the waits overlay (`waits/optimistic.ts`: a reply's or a reaction's resolved waits, an alert's guess) over its facts (`withWaits`), so the numbers keep today's optimism until those writers send `resolve` and `arrived` intents (PR 6).
+  - A number counts what a list shows. A done or dismissed thread is in no number, not even its room's (the room's sidebar already drew it with no number). `"threads"` also leaves out the smart Inbox's threads, as the Inbox does (divergence 1); no tab has the smart Inbox's main, and `"all"` is the tabs summed, so the app's icon, the title and the favicon say the phone's Inbox tab (divergence 2).
+  - `"threads"` does not need the thread's Inbox page (`listed`): the server's first page lists every thread with a `u` wait (`src/forYou.ts` `waitingSql`, `gapsSql`), and the Inbox's pages come only while the Inbox is open, so asking for them would drop the rail's number in every other page. The module's thread map comes in PR 5.
+  - A closed rail folder counts its rooms as drawn (`{ rooms }` scope), so a room moved into it a moment ago counts at once (`rail_folder` is the server's copy).
+  - "Marcar como lido" is on for `roomUnread`: the room's red number or new messages in its main, not any wait (divergence 9: a task alone left it on with nothing to read).
+  - `StateBadgeInput.count` is required: no badge counts its waits by itself.
+  - Deferred to PR 4: the rows' unread and order (`roomHasUnread`, `unreadDms`, `chatList` still read `countsOf` from `shared/state/facts.ts`), and the rail's DM number (`RailDm`, a message count, divergence 8, which needs Gimenes's rule).
+- Other options: A Svelte context for the store (no component in the app uses one; tests mount components without it). Keep `NeedsYouHere` `{ count, waits }` on the tiles (their waits drew nothing without a `level`).
+  - Gimenes kept this rule (option B, no change): a room's row in Salas shows the room's number (its main and its threads), while the Salas tab counts the mains only (the threads are Threads', msgs 3748 and 3798). So Salas' rows sum to Salas + Threads, not to Salas. `--one-count` checks that sum.
+- Risk: low to medium. Numbers change on screen: the Inbox's number and the phone's Threads tab leave out dismissed, done and smart-Inbox threads; a room's tile, link and row leave out its dismissed and done threads; the title, the favicon and the app's icon leave out the smart Inbox's main and the same threads. `--one-count` fails on main and passes here; `--hidden-read`, `--threads-back-order`, `--new-messages`, `--phone-tabs`, `--phone-dms-tab` and `--inbox-waits` pass.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-20 · feat/thread-room-link · The room's icon links to main; rooms open on main
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat msg 4039): Back stays the history's back, and the room in a thread's top bar opens the room's main thread, with the same component and logic on a phone and a computer. Then (msg 4047): a room that you open from the room list opens on its main thread, not on the thread you left. He did not say which part of the phone's bar is the link, or what the link does when the page before is that room's main thread.
+- Decision: One component, `RoomCrumbLink` (room-shell), for the computer's crumb and the phone's room icon. It keeps the crumb's rule (`backLink`): a new history entry, except when the page before is the room's main thread, which it pops. On a phone only the room's icon is the link (36 px, a 44 px hit area, named "Abrir a sala principal de {name}"); the title still opens nothing (msg 3135). `resumeRoom` (services.ts) and `RoomVisits.last` are removed; the visits still keep the recent places for search.
+- Other options: Always push, also when the page before is the main: two copies of the main in the history, and the computer's crumb changes too. Make the room's name a link as well: two links to one place in a small bar. Delete the visits' `last` field: it is in the stored format, and the search's places still read the visits.
+- Risk: low.
+- Undo: Revert the pull request.
+
+### 2026-12-20 · fix/mention-read · A mention is read when its thread is
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (df22340d msg 4051): a message in thread a7a426c0 mentions him, he sees it, and the @ stays. In production his `m4023` wait was still in D1 while his `human_reads` was at 4053. The room cleared asks (`m<id>`) only in `markRead` (`readWaits`: a room open, or a post while you are online), for the whole room. The thread read that the app does (`readThread`: room.here `visible`, a post in the thread on screen) cleared only the `u` wait. The waits question (Jev) answers after the message is in, so `saveWaits` wrote the ask after the read had passed it, and nothing took it.
+- Decision:
+  - One read for both: `readThread` deletes the person's asks of that thread up to the read point (`clearReadAsks`, with the digest's held mentions there). The room keeps which asks it wrote (`ask_waits`), so a read that passes none writes nothing to D1. `saveWaits` leaves out a person whose read point in the thread is past the message, as it leaves out who answered or reacted.
+  - `markRead` (`readWaits`) no longer deletes asks room-wide: opening a room on one thread, or a post while you are online, does not read the mentions of the other threads. This changes PO #5172 ("Reading a message clears the notifications it made, like opening the thread and seeing it") from the room to the thread.
+  - The room's open (`reconcileUnread`) deletes the asks that the thread read points already passed, so the asks that older deploys left go at the next open.
+  - Every `m` wait clears on sight: a plain @mention and an ask that Jev read for you (a question with no @). The code and PO #5172 already treat them as one kind (`readWaits`). Tasks in review and your Claude's questions and choices (`t`, `a`, `b`) and the thread and broadcast waits (`e`, `c`) stay until done or answered.
+  - The read is the thread on screen while the page is seen (`--hidden-read`, #1507), not each message in the viewport: a mention in the thread on screen is read even when it is scrolled out of view, as its unread is.
+- Other options: Clear the mention in the app only (`resolve` from an IntersectionObserver): a second read path, and the server copy brings it back. Read each message by its own visibility: the unread rule would need the same change (room.here has no message id), out of scope.
+- Risk: medium. A mention in a thread you did not open now stays after you open the room on another thread, until you open that thread (as its unread does). `--mention-read` fails on `main` and passes here.
+- Undo: Put the `m` delete back in `readWaits`, and remove `clearReadAsks`, `ask_waits` and the read check in `saveWaits`.
+- Status: open
+
+### 2026-12-20 · fix/list-settle · The Inbox list waits for its page, then moves once
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (df22340d msgs 3992, 3994, 4006, 4040, 4043) saw the Threads list on Android Chrome, and the "Pra você" list on a computer, re-sort right after it draws: on a reload, on Back from a thread, and when the app shows again. Two causes, reproduced by `--list-settle` (`/api/me` 300 ms late, `/api/inbox/threads` 1500 ms late). (1) `ThreadInbox` drew rows before the binding's first page: with `/api/me` in, an ask's wait is a row of its own (`threadInboxRows`, the gap rows) with the wait's old `ts`, and on a computer the DMs too. The page then put the other rows above it. (2) A change of `/api/me`'s waits moved a row at once by the page's old `ts`, and the page, read again `THREADS_AGAIN_MS` (2 s) later, moved it again with the new `ts`.
+- Decision: The list shows the skeleton until the binding's first page (`InboxSnapshot.loaded`). A change of the server's `/api/me` waits (`personal.server`, before the intents draw: a read on this screen still moves its row at once) reads the page at once, not after 2 s, and `ThreadInbox` keeps the order it drew while that page is on its way (`holding` = `phase === "loading"`). A row that was not drawn goes to its sorted place. The list moves once, when both are in.
+- Other options: Hold `/api/me` in the account copy until the page comes (one update of the state module's server copy): every badge and view would wait 1.5 s for a list that only one view shows. Keep the 2 s wait and only hold the order: the list would stay old 2 s longer. Persist the account copy (state module PR 8): it draws a reload from the device at once, but the page and `/api/me` still come at different times, so this hold stays.
+- Risk: low. While a page is on its way (1-2 s on a phone's network), an alert's row moves when the page comes, not at once. A failed read ends the hold (`phase` "error").
+- Undo: Revert the commit. `ThreadInbox` loses `holding`, `loading` goes back to `loading && !rows.length`, and `inbox.ts` reads `/api/me`'s waits from `personal.state` with `refreshSoon`.
+- Status: open
+
 ### 2026-12-20 · feat/phone-room-opens-threads · A phone opens a room on its threads list, in the address
 
 - Agent: Claude Opus 5.5

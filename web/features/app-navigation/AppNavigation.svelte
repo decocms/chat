@@ -55,7 +55,7 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
-  import { inboxNeedsYou, needsYouHere } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
@@ -92,6 +92,7 @@
     >;
   } = $props();
   const personal = $derived(controller.personal.state),
+    facts = $derived(controller.personal.facts),
     draft = $derived(controller.personal.draft),
     nav = $derived(controller.state),
     mutations = $derived(controller.rooms.state),
@@ -457,7 +458,7 @@
           else controller.callbacks.home();
         }}><RailCube {working} /></RailButton
       ><StateBadge
-        input={inboxNeedsYou($personal.me)}
+        input={{ count: badge($facts, "threads") }}
         {lang}
         size="tray"
         class={cn("pointer-events-none", RAIL_COUNT_AT)}
@@ -547,7 +548,7 @@
                 now={$personal.now}
                 selected={$nav.roomId === tile.entry.room.id}
                 seen={$personal.seen[tile.entry.room.id] ?? 0}
-                waiting={needsYouHere($personal.me, tile.entry.room.id)}
+                waiting={badge($facts, { room: tile.entry.room.id })}
                 onnavigate={controller.callbacks.navigate}
                 onmenu={controller.openMenu}
               />
@@ -558,7 +559,7 @@
               {open}
               {lang}
               seen={$personal.seen}
-              me={$personal.me}
+              facts={$facts}
               selected={tile.entry.rooms.some(
                 (room) => room.id === $nav.roomId,
               )}
@@ -589,7 +590,7 @@
                     now={$personal.now}
                     selected={$nav.roomId === room.id}
                     seen={$personal.seen[room.id] ?? 0}
-                    waiting={needsYouHere($personal.me, room.id)}
+                    waiting={badge($facts, { room: room.id })}
                     onnavigate={controller.callbacks.navigate}
                     onmenu={controller.openMenu}
                   />
@@ -712,7 +713,7 @@
       bind:open={switcher}
       rooms={roomsOnly($personal.me.books)}
       dms={talkedDms}
-      me={$personal.me}
+      facts={$facts}
       seen={$personal.seen}
       now={$personal.now}
       current={$nav.roomId ?? null}

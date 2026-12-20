@@ -1,52 +1,7 @@
 import type { MeResult } from "../../../shared/schemas";
 import { threadWait, type ThreadWait } from "../../../shared/threadWait";
 import { broadcastWaitLabel } from "../broadcasts/model";
-import {
-  countsOf,
-  roomNeedsYou,
-  tabNeedsYou,
-  threadNeedsYou,
-  totalNeedsYou,
-  type NeedsYouCounts,
-} from "../../../shared/state/facts";
 export type WaitReference = Pick<MeResult["waits"][number], "ref">;
-export { countsOf, roomNeedsYou, threadNeedsYou, totalNeedsYou };
-type MeWait = MeResult["waits"][number];
-/** What waits on you in a place, for its StateBadge: the number (from the counts) and the waits behind it (for the
- *  glyph and the colour). */
-export type NeedsYouHere = { count: number; waits: readonly MeWait[] };
-export const NOTHING_HERE: NeedsYouHere = { count: 0, waits: [] };
-/** In some rooms (every room when left out), or in one thread of one room. */
-export function needsYouHere(
-  me: Pick<MeResult, "waits" | "counts"> | null | undefined,
-  rooms?: string | readonly string[],
-  thread?: string,
-): NeedsYouHere {
-  const counts = countsOf(me);
-  const ids = typeof rooms === "string" ? [rooms] : rooms;
-  const waits = (me?.waits ?? []).filter(
-    (wait) =>
-      (!ids || ids.includes(wait.book_id)) &&
-      (thread === undefined || wait.thread === thread),
-  );
-  const count =
-    thread !== undefined && typeof rooms === "string"
-      ? threadNeedsYou(counts, rooms, thread)
-      : totalNeedsYou(counts, ids);
-  return { count, waits };
-}
-export type { NeedsYouCounts };
-/** The Inbox's number (the sidebar's Inbox row and the rail's home): the threads unread for you, the same rows the
- *  Inbox lists (threadInbox.ts), 1 each. A room's main and a DM are not in the Inbox: their number is on the room's
- *  tile and the DM's row (Gimenes: "the numbers don't match"). */
-export function inboxNeedsYou(
-  me: Pick<MeResult, "waits" | "counts"> | null | undefined,
-): NeedsYouHere {
-  return {
-    count: tabNeedsYou(countsOf(me), () => false).threads,
-    waits: (me?.waits ?? []).filter((wait) => wait.thread !== "main"),
-  };
-}
 export type WaitCopy = (
   pt: string,
   vars?: Record<string, string | number>,

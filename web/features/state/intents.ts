@@ -55,7 +55,8 @@ const book = (server: Server, room: string) =>
   server.me?.books.find((value) => value.id === room);
 
 /** You read (room, thread) on screen (the room session, only when the page is seen: docs/architecture.md, "The
- *  state module"): its red number and bold go. `upto` is the room's newest message that you saw: the room's read point
+ *  state module"): its red number and bold go, and so do its mentions and asks of you (m), as the Book's readThread
+ *  takes them (Gimenes, df22340d msg 4051: a mention is read as the unread is). `upto` is the room's newest message that you saw: the room's read point
  *  (its main's `readId`, /api/me `read_id`, human_reads) moves to it, as the Book's markRead does for every thread.
  *  0: the read point stays (a look from the Inbox reads the thread, not the room). */
 export function read(room: string, thread: string, upto: number): Intent {
@@ -66,7 +67,10 @@ export function read(room: string, thread: string, upto: number): Intent {
         ...one,
         red: 0,
         bold: false,
-        asks: one.asks.filter((wait) => !isUnreadWait(wait)),
+        mention: false,
+        asks: one.asks.filter(
+          (wait) => !isUnreadWait(wait) && !wait.ref.startsWith("m"),
+        ),
       }));
       const main = out.conversations.get(conversationKey(room, "main"));
       if (main && upto > main.readId)
@@ -79,6 +83,12 @@ export function read(room: string, thread: string, upto: number): Intent {
     },
     confirmed: (server) =>
       threadNeedsYou(countsOf(server.me), room, thread) === 0 &&
+      !server.me?.waits.some(
+        (wait) =>
+          wait.book_id === room &&
+          wait.thread === thread &&
+          wait.ref.startsWith("m"),
+      ) &&
       (book(server, room)?.read_id ?? upto) >= upto,
   };
 }

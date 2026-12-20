@@ -30,7 +30,7 @@
     type WaitKind,
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
-  import { countsOf, needsYouHere, totalNeedsYou } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
@@ -89,7 +89,8 @@
     inbox,
     smartTab,
   }: HomeBridge = $props();
-  const account = $derived(personal.state);
+  const account = $derived(personal.state),
+    facts = $derived(personal.facts);
   const pwaView = $derived(pwa.state);
   // The phone's user center: how many rows it has (the bar's avatar shows the number).
   const centerCount = $derived(
@@ -146,6 +147,7 @@
       ? followedThreadRows(
           $inboxView.threads,
           $account.me,
+          $facts,
           $account.activity,
           $inboxDismissals ?? new Map(),
           $inboxDone ?? new Set(),
@@ -159,7 +161,7 @@
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // The tab's icon carries a red dot while the title shows "(n)".
-  const waiting = $derived(totalNeedsYou(countsOf($account.me)));
+  const waiting = $derived(badge($facts, "all"));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
   // Triage filters over the cards; a filter with nothing in it hides. Picking
@@ -505,6 +507,7 @@
             ? "rooms"
             : "all"}
         me={$account.me}
+        facts={$facts}
         seen={$account.seen}
         now={$account.now}
         {lang}
@@ -520,8 +523,8 @@
         <ThreadInbox
           rows={threadRows}
           me={$account.me.email}
-          loading={$inboxView?.phase !== "ready" &&
-            $inboxView?.phase !== "error"}
+          loading={!$inboxView?.loaded && !$inboxView?.error}
+          holding={$inboxView?.phase === "loading"}
           t={appText}
           {ago}
           name={(email) => email.split("@")[0] ?? email}
@@ -660,7 +663,7 @@
                 size="xl"
                 now={$account.now}
                 seen={$account.seen[room.id] ?? 0}
-                waiting={needsYouHere(me, room.id)}
+                waiting={badge($facts, { room: room.id })}
                 onnavigate={openRoom}
                 onmenu={onroommenu}
               />{/each}

@@ -5,7 +5,7 @@ import { HomeFailure } from "../home/api";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import type { PresenceUpdate } from "../home/connection";
 import { optimisticWaits, type OptimisticWaits } from "../waits/optimistic";
-import type { Conversation } from "../../../shared/state/types";
+import type { Conversation, Facts } from "../../../shared/state/types";
 import {
   conversationKey,
   needsYouCounts,
@@ -32,6 +32,10 @@ function readCounts(
         (out[room] ??= {})[thread] = n;
   return out;
 }
+const NO_FACTS: Readable<Facts> = readable({
+  rooms: new Map(),
+  conversations: new Map(),
+});
 export type ThreadDismissal =
   | { confirmed: false; seenId: number; at: number }
   | { confirmed: true; revision?: number };
@@ -50,6 +54,9 @@ export function createPersonalSession(
     /** The conversations that the state module's intents changed (state/index.ts `changes`): what you read a moment
      *  ago. `me`'s waits and counts and `seen` draw them. */
     changes?: Readable<ReadonlyMap<string, Conversation>>;
+    /** The state module's facts as drawn (state/index.ts `drawn`): the views read every red number from them
+     *  (shared/state/select.ts `badge`), through the session that they already hold. */
+    facts?: Readable<Facts>;
   } = {},
 ) {
   const clock = options.clock ?? authClock;
@@ -454,6 +461,7 @@ export function createPersonalSession(
   return {
     state,
     server: { subscribe: server.subscribe } as Readable<MeResult | null>,
+    facts: options.facts ?? NO_FACTS,
     draft,
     threadDismissals,
     followingProjected,

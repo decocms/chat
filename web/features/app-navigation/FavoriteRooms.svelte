@@ -3,7 +3,7 @@
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
   import { favoriteRooms } from "../home/model";
-  import { needsYouHere } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   import type { AppNavigationSession } from "./controller";
   import FavoriteStar from "./FavoriteStar.svelte";
   import RoomLink from "./RoomLink.svelte";
@@ -23,6 +23,7 @@
     lang: HomeLanguage;
   } = $props();
   const personal = $derived(controller.personal.state),
+    facts = $derived(controller.personal.facts),
     starred = $derived(controller.rooms.starred);
   const uid = $props.id();
   const t = $derived(createApplicationCopy(lang));
@@ -45,7 +46,7 @@
           <RoomLink
             {room}
             seen={$personal.seen[room.id] ?? 0}
-            waiting={needsYouHere($personal.me, room.id)}
+            waiting={badge($facts, { room: room.id })}
             now={$personal.now}
             {lang}
             selected={false}

@@ -5,8 +5,8 @@ import type {
 } from "../../../shared/schemas";
 import { conversationOrder } from "../../../shared/state/select";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
-import { countsOf, roomNeedsYou, waitText } from "../waits/model";
-import { tabNeedsYou } from "../../../shared/state/facts";
+import { waitText } from "../waits/model";
+import { countsOf, roomNeedsYou } from "../../../shared/state/facts";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
@@ -622,10 +622,6 @@ export function chatListOf(
       isConversationRoom(me, room.id) === (kind === "dms"),
   );
 }
-/** The phone bar's numbers (shared/state/facts.ts tabNeedsYou): a DM, a group or the old chat channel is a DMs one, as
- *  the DMs tab lists it (chatListOf). */
-export const phoneTabCounts = (me: MeResult | null) =>
-  tabNeedsYou(countsOf(me), (room) => isConversationRoom(me, room));
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",
  * "Claude: …" or "chat: …". A DM leaves out the other person's name (the row

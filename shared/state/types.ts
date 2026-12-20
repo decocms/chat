@@ -52,13 +52,16 @@ export type Facts = {
   conversations: ReadonlyMap<string, Conversation>;
 };
 
-/** Where a selector looks. "all" is the three tabs of the phone's bar summed: the smart Inbox's main is in none. */
+/** Where a selector looks. "all" is the three tabs of the phone's bar summed: the smart Inbox's main is in none, nor a
+ *  thread that the Inbox does not list (done, dismissed, the smart Inbox's own). `rooms` is a closed rail folder as
+ *  drawn (its rooms, moved a moment ago or not). */
 export type Scope =
   | "all"
   | "threads"
   | "rooms"
   | "dms"
   | { room: string; thread?: string }
+  | { rooms: readonly string[] }
   | { folder: string };
 
 /** One change that you made, drawn over the server's copies until a copy shows it (web/features/state/index.ts act). */

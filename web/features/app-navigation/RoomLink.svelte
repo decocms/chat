@@ -1,6 +1,5 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
-  import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import type { Snippet } from "svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { NavRowVariant } from "../../lib/components/navRow";
@@ -50,8 +49,8 @@
     group?: GroupEntry;
     selfLabel?: string;
     seen: number;
-    /** What waits on you here (waits/model.ts needsYouHere). */
-    waiting: NeedsYouHere;
+    /** The red number here (the state module's `badge`, shared/state/select.ts). */
+    waiting: number;
     now: number;
     lang: HomeLanguage;
     selected?: boolean;
@@ -91,7 +90,7 @@
   const meta = $derived(
     line ??
       (status
-        ? (roomStatus(room, seen, waiting.count, now, lang)[0] ?? note)
+        ? (roomStatus(room, seen, waiting, now, lang)[0] ?? note)
         : // A DM shows the other person's email: names and photos can be anyone's (Gui #7256).
           dm && !dm.self && dm.name !== dm.email
           ? dm.email
@@ -103,7 +102,7 @@
   href={targetHref({ roomId: room.id })}
   label={title}
   {meta}
-  urgent={status && waiting.count > 0}
+  urgent={status && waiting > 0}
   {selected}
   {faded}
   {variant}

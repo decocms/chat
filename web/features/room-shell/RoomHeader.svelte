@@ -29,6 +29,7 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import RoomCrumbLink from "./RoomCrumbLink.svelte";
   import {
     epicStatus,
     epicStatusLook,
@@ -83,7 +84,7 @@
   import { NO_SEARCH, roomSearch, searchPlaceholder } from "../chat/roomSearch";
   import Count from "../../lib/components/Count.svelte";
   import { userCenterCount } from "../user-center/count";
-  import { countsOf, totalNeedsYou } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   let {
     presentation,
     header,
@@ -149,12 +150,13 @@
     agents?: Snippet;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
+    facts = untrack(() => presentation.services.personal.facts),
     geometry = untrack(() => layout.state);
   const live = (event: Event) =>
     current() &&
     event.currentTarget instanceof HTMLElement &&
     event.currentTarget.isConnected;
-  const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
+  const waiting = $derived(badge($facts, "all"));
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // Phone: the user center's rows wait on the Chats list, not over the chat; ← shows how many (Gimenes, step 4).
@@ -595,7 +597,8 @@
         >{/snippet}</Snapshot
     >{/key}
   <!-- Only the place you are in: a tap on the title opens nothing (Gimenes, df22340d msg 3135). The room's threads are
-       the Threads button on the right (the room's main) and ← (a thread). -->
+       the Threads button on the right (the room's main) and ← (a thread). In a thread the room's icon opens the room's
+       main thread (msg 4039). -->
   <div
     data-phone-title
     class="flex min-w-0 flex-1 basis-0 items-center justify-start gap-2 px-1.5 py-1 text-left font-sans text-foreground md:hidden"
@@ -623,7 +626,23 @@
         }}
         lang={en ? "en" : "pt"}
         surface="background"
-      />{:else}<!-- A room: its icon beside the name, in a thread too (Gimenes #6052). --><RoomAvatar
+      />{:else if roomCrumb && !sheetTitle}<!-- A room's thread: the room's icon is the link to its main thread, the same
+        link as the computer's crumb (RoomCrumbLink; Gimenes, deco.chat msg 4039). ← stays the history's back. A 44 px
+        hit area around the 36 px icon. --><RoomCrumbLink
+        roomId={header.room.id}
+        list={!!list}
+        data-phone-room-link
+        aria-label={t("Abrir a sala principal de {name}", {
+          name: header.room.book.title ?? "",
+        })}
+        class="relative flex shrink-0 rounded-xl after:absolute after:-inset-1 after:content-[''] focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        ><RoomAvatar
+          title={header.room.book.title}
+          icon={header.roomIcon}
+          lang={en ? "en" : "pt"}
+          surface="background"
+        /></RoomCrumbLink
+      >{:else}<!-- A room: its icon beside the name, in a thread too (Gimenes #6052). --><RoomAvatar
         title={header.room.book.title}
         icon={header.roomIcon}
         lang={en ? "en" : "pt"}
