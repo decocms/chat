@@ -8522,3 +8522,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A mention in a thread you did not open now stays after you open the room on another thread, until you open that thread (as its unread does). `--mention-read` fails on `main` and passes here.
 - Undo: Put the `m` delete back in `readWaits`, and remove `clearReadAsks`, `ask_waits` and the read check in `saveWaits`.
 - Status: open
+
+### 2026-12-20 · fix/list-settle · The Inbox list waits for its page, then moves once
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (df22340d msgs 3992, 3994, 4006, 4040, 4043) saw the Threads list on Android Chrome, and the "Pra você" list on a computer, re-sort right after it draws: on a reload, on Back from a thread, and when the app shows again. Two causes, reproduced by `--list-settle` (`/api/me` 300 ms late, `/api/inbox/threads` 1500 ms late). (1) `ThreadInbox` drew rows before the binding's first page: with `/api/me` in, an ask's wait is a row of its own (`threadInboxRows`, the gap rows) with the wait's old `ts`, and on a computer the DMs too. The page then put the other rows above it. (2) A change of `/api/me`'s waits moved a row at once by the page's old `ts`, and the page, read again `THREADS_AGAIN_MS` (2 s) later, moved it again with the new `ts`.
+- Decision: The list shows the skeleton until the binding's first page (`InboxSnapshot.loaded`). A change of the server's `/api/me` waits (`personal.server`, before the intents draw: a read on this screen still moves its row at once) reads the page at once, not after 2 s, and `ThreadInbox` keeps the order it drew while that page is on its way (`holding` = `phase === "loading"`). A row that was not drawn goes to its sorted place. The list moves once, when both are in.
+- Other options: Hold `/api/me` in the account copy until the page comes (one update of the state module's server copy): every badge and view would wait 1.5 s for a list that only one view shows. Keep the 2 s wait and only hold the order: the list would stay old 2 s longer. Persist the account copy (state module PR 8): it draws a reload from the device at once, but the page and `/api/me` still come at different times, so this hold stays.
+- Risk: low. While a page is on its way (1-2 s on a phone's network), an alert's row moves when the page comes, not at once. A failed read ends the hold (`phase` "error").
+- Undo: Revert the commit. `ThreadInbox` loses `holding`, `loading` goes back to `loading && !rows.length`, and `inbox.ts` reads `/api/me`'s waits from `personal.state` with `refreshSoon`.
+- Status: open
