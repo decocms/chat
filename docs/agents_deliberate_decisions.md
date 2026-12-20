@@ -8420,6 +8420,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Do not turn off a runner's switch while its machine is away (the agent stays "reconnecting"). That changes the stages, the app's rows and the rule that an on switch listens. Rearm only on the check-in (the hub's first desired list closes the terminals before it). Turn them on with a new launch (the runner opens new terminals, and the sessions that slept are closed).
 - Risk: medium. A machine that was away for days also gets its switches back when it returns. A switch turned off for `ended` while the machine was away comes back, also when its Claude really exited: the runner opens it again.
 - Undo: Revert the PR.
+
 ### 2026-12-19 · one-open-rule · Every open uses the one rule, and a hidden tab reads nothing
 
 - Agent: claude-opus-5-5
@@ -8564,4 +8565,14 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Hold `/api/me` in the account copy until the page comes (one update of the state module's server copy): every badge and view would wait 1.5 s for a list that only one view shows. Keep the 2 s wait and only hold the order: the list would stay old 2 s longer. Persist the account copy (state module PR 8): it draws a reload from the device at once, but the page and `/api/me` still come at different times, so this hold stays.
 - Risk: low. While a page is on its way (1-2 s on a phone's network), an alert's row moves when the page comes, not at once. A failed read ends the hold (`phase` "error").
 - Undo: Revert the commit. `ThreadInbox` loses `holding`, `loading` goes back to `loading && !rows.length`, and `inbox.ts` reads `/api/me`'s waits from `personal.state` with `refreshSoon`.
+- Status: open
+
+### 2026-12-20 · feat/phone-bar-link-to-menu · Link leaves the phone's foot bar for ⋮
+
+- Agent: Claude Opus 5.5
+- Context: Gui did not like Link in the phone's foot bar. The rule (deco.chat thread 08810332, msg 4110; Gimenes approved it in msg 4125): the bar keeps only the items that switch screens, and Link goes to the room's ⋮. Other actions stay until a human confirms them.
+- Decision: The bar is Doc · Threads · Chat · Chamada. ⋮ gets "Copiar link da thread" ("Copiar link da sala" in a room's main chat) as the first of the thread's actions, after the line under the panes and before Status, the same place as ⋮ without the foot bar and the desktop app (link, then rename). It is one function (`copyOpenLink`, `copyThreadLink` with the open thread) for every ⋮ that copies the link. Chamada is not a screen switch but stays in the bar until a human confirms it. The computer does not change.
+- Other options: Link at the end of ⋮, after the thread's actions: the other menus put it first.
+- Risk: low. The bar has four items, so Chat is no longer exactly in the middle.
+- Undo: Revert the pull request.
 - Status: open

@@ -80,6 +80,30 @@ async function act(message: Locator, attr: string) {
   await message.locator("[data-more-actions]").first().click();
   await message.page().locator(`[data-message-menu] [${attr}]`).first().click();
 }
+/** Phone, the foot bar's room: ⋮ has Link with this copy, and a pick says "Copiado" (Gimenes, 08810332 msg 4125). */
+async function phoneMoreLink(
+  page: Page,
+  label: string,
+  where: string,
+  shot?: string,
+) {
+  assert.equal(
+    await page.locator('[data-phone-thread-item="link"]').count(),
+    0,
+    `${where}: Link is in the foot bar`,
+  );
+  await page.locator("[data-room-bar] [data-phone-more]").click();
+  const link = page.locator('[data-phone-more-item="link"]');
+  await link.waitFor();
+  assert.equal((await link.innerText()).trim(), label, `${where}: ⋮'s Link`);
+  if (shot) {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: shot });
+  }
+  await link.click();
+  await page.getByText("Copiado").first().waitFor({ timeout: 3000 });
+  await page.waitForTimeout(300);
+}
 /** Room commands over the room's own socket (JSON-RPC, shared/jsonRpc.ts), from the page: it has the session. */
 async function commands(page: Page, room: string, list: object[]) {
   await page.evaluate(
@@ -4591,14 +4615,14 @@ try {
   }
   if (flag("phone-thread-bar")) {
     // A thread on a phone (A, Gimenes df22340d msg 2985): the foot bar is the thread's, the same bar as the tabs
-    // (PhoneBar), one order with Chat in the middle, all direct actions (msgs 3268, 3272, 3279): Doc · Apps · Chat ·
-    // Link · Chamada, in a room's thread and in the smart Inbox's. The top bar has ←, the title, Busca and ⋮; ⋮ has the
+    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Threads · Chat · Chamada, in a room's
+    // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has the
     // other panes (Equipe in a room, Arquivos, Lembretes). At 390 px, light and dark, a room's thread and an Inbox
     // thread, with Chat open, Doc open, Apps open and each ⋮ pane open. The run fails if a tap on the composer moves it
     // or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur,
     // anything is typed (msg 3238), if the open item is not filled or has no bar, another item is filled or has a bar,
     // Apps or Doc opens a menu and not its pane, ⋮ misses Equipe (room only), Arquivos or Lembretes or one does not open
-    // its pane, Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
+    // its pane, the bar has Link, ⋮'s Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
     // the title opens anything (no threads panel, msg 3135; light and dark, `phone-title-tap-*`), a ⋮ item is under
     // 44 px tall (msg 3266, `phone-more-*`), or the composer is not right on the bar.
     const seed = await browser.newPage({
@@ -4636,18 +4660,8 @@ try {
     await seed.close();
     for (const scheme of ["light", "dark"] as const)
       for (const [where, room, id, left] of [
-        [
-          "room",
-          product,
-          thread.room,
-          ["doc", "threads", "chat", "link", "call"],
-        ],
-        [
-          "inbox",
-          inbox,
-          thread.inbox,
-          ["doc", "threads", "chat", "link", "call"],
-        ],
+        ["room", product, thread.room, ["doc", "threads", "chat", "call"]],
+        ["inbox", inbox, thread.inbox, ["doc", "threads", "chat", "call"]],
       ] as const) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
@@ -4738,17 +4752,10 @@ try {
           ["search", "more"],
           `${where}: the top bar's buttons after the title (msg 3279)`,
         );
-        // Link copies the thread's link with a toast, and is never the open item (msg 3279).
+        // The bar keeps only the items that switch screens, and Chamada (Gui, deco.chat thread 08810332 msg 4110;
+        // Gimenes msg 4125): Link is in ⋮ and copies the thread's link with a toast.
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-        await bar.locator('[data-phone-thread-item="link"]').click();
-        await page.getByText("Copiado").first().waitFor({ timeout: 3000 });
-        assert.equal(
-          await bar
-            .locator('[data-phone-thread-item="link"]')
-            .getAttribute("aria-current"),
-          null,
-          `${where}: Link is an open item`,
-        );
+        await phoneMoreLink(page, "Copiar link da thread", where);
         // The title is only where you are (Gimenes, df22340d msg 3135): a tap on it opens nothing (no threads
         // panel, no sheet, no new address).
         const title = page.locator("[data-room-bar] [data-phone-title]");
@@ -4919,7 +4926,7 @@ try {
                     item.getAttribute("data-phone-more-item"),
                   ),
                 ),
-              [...others, "status", "rename", "kill"],
+              [...others, "link", "status", "rename", "kill"],
               `${where}: ⋮'s items and order (msgs 3325, 3651)`,
             );
             assert.equal(
@@ -5153,7 +5160,7 @@ try {
         if (where === "room") {
           // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
           // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Threads · Chat ·
-          // Link · Chamada with Chat open, Link the room's. Threads opens the panel with the room's threads, and a
+          // Chamada with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
           // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
           const mainBar = page.locator("[data-phone-thread-bar]");
@@ -5166,7 +5173,7 @@ try {
                   item.getAttribute("data-phone-thread-item"),
                 ),
               ),
-            ["doc", "threads", "chat", "link", "call"],
+            ["doc", "threads", "chat", "call"],
             "main: the foot bar's items",
           );
           assert.equal(
@@ -5175,13 +5182,6 @@ try {
               .getAttribute("aria-current"),
             "page",
             "main: Chat is not the open item",
-          );
-          assert.equal(
-            await mainBar
-              .locator('[data-phone-thread-item="link"]')
-              .getAttribute("aria-label"),
-            "Copiar link da sala",
-            "main: Link is not the room's",
           );
           assert.deepEqual(
             await page.locator("[data-room-bar]").evaluate((header) => {
@@ -5221,6 +5221,14 @@ try {
             path: join(out, `phone-main-bar-${scheme}-390.png`),
           });
           shots.push(`phone-main-bar-${scheme}-390.png`);
+          await phoneMoreLink(
+            page,
+            "Copiar link da sala",
+            "main",
+            join(out, `phone-main-more-${scheme}-390.png`),
+          );
+          shots.push(`phone-main-more-${scheme}-390.png`);
+          await page.keyboard.press("Escape");
           const first = mainBar.locator('[data-phone-thread-item="threads"]');
           await first.click();
           const panel = page.locator("[data-room-threads-panel]");
