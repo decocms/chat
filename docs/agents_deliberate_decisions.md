@@ -8469,3 +8469,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The results are the same; only the plan changes.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · fix/phone-seen-without-focus · A touch screen page that shows is seen
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (df22340d msg 3992) still saw the phone's Threads list sort itself. Since #1502 and #1507, a read needs `pageSeen`: the tab shows and `document.hasFocus()`. WebKit on iOS says `hasFocus()` only while its web view is the first responder (`PageClientImplIOS isViewFocused`), and a web view can start without it (WebKit bug 226025). A phone page that showed a thread then read nothing, local or on the server, and Back drew it unread.
+- Decision: `pageSeen` is true for a visible page when `(hover: none)` matches (a touch screen), with or without focus. A desktop still needs focus. A hidden tab still reads nothing (`--hidden-read`).
+- Other options: Only an iOS standalone app (`navigator.standalone`): it leaves iOS Safari and other web views with the same gap. Drop the focus rule everywhere: a desktop window behind another would read again (#1502). Read locally without the server (as `readNow` did): two read rules again, and the number comes back after `CONFIRM_MS`.
+- Risk: low. A tablet in split view reads what it shows, as a phone does.
+- Undo: Remove the `(hover: none)` part of `pageSeen` in `web/features/application/seen.ts`.
+- Status: open

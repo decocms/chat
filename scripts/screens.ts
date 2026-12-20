@@ -18749,6 +18749,8 @@ async function threadsBackOrderScreens(
   // knows on its own that she read it. At 390 px, light and dark, it records the list's order on every frame for 7 s
   // after Back and saves the list 300 ms after Back and after the 7 s. The run fails if a frame's order is not
   // 3, 1, 4, 2, 5 (the read thread is under the newer read one), that is, if the list sorts itself after it draws.
+  // A third run is a phone whose page never has focus (msg 3992): WebKit on iOS says document.hasFocus() only while its
+  // web view is the first responder, and an installed app can start without it. The page shows, so it reads.
   const bruno = "bruno@example.test";
   const post = async (path: string, body: unknown, email?: string) => {
     const response = await fetch(`${base}${path}`, {
@@ -18771,7 +18773,12 @@ async function threadsBackOrderScreens(
     "Dark mode nos cards de tarefa",
     "Release 2.14: checklist da loja",
   ];
-  for (const scheme of ["light", "dark"] as const) {
+  for (const [scheme, focus] of [
+    ["light", true],
+    ["dark", true],
+    ["light", false],
+  ] as const) {
+    const tag = focus ? scheme : `${scheme}-unfocused`;
     // A new Ana each run (dev_as), so her list has only this room's threads.
     const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
     await post("/api/me", { name: "Ana Souza" }, ana);
@@ -18832,6 +18839,10 @@ async function threadsBackOrderScreens(
       colorScheme: scheme,
     });
     await context.addCookies(as);
+    if (!focus)
+      await context.addInitScript(() => {
+        Document.prototype.hasFocus = () => false;
+      });
     // The list's order on every frame, from `__record()` on, for 7 s.
     await context.addInitScript(() => {
       const frames: { at: number; order: string[] }[] = [];
@@ -18876,7 +18887,7 @@ async function threadsBackOrderScreens(
     assert.equal(
       numbers(await order()),
       "3,4,1,2,5",
-      `threads-back-order (${scheme}): the unread threads are not first`,
+      `threads-back-order (${tag}): the unread threads are not first`,
     );
     slow = true;
     await list.locator(`[data-thread-inbox-row="${key(3)}"]`).click();
@@ -18890,20 +18901,20 @@ async function threadsBackOrderScreens(
     await list.locator(`[data-thread-inbox-row="${key(0)}"]`).waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({
-      path: join(out, `threads-back-first-${scheme}-390.png`),
+      path: join(out, `threads-back-first-${tag}-390.png`),
     });
-    shots.push(`threads-back-first-${scheme}-390.png`);
+    shots.push(`threads-back-first-${tag}-390.png`);
     await page.waitForTimeout(7000);
     await page.screenshot({
-      path: join(out, `threads-back-settled-${scheme}-390.png`),
+      path: join(out, `threads-back-settled-${tag}-390.png`),
     });
-    shots.push(`threads-back-settled-${scheme}-390.png`);
+    shots.push(`threads-back-settled-${tag}-390.png`);
     const frames = await page.evaluate(
       () =>
         (window as unknown as { __frames: { at: number; order: string[] }[] })
           .__frames,
     );
-    assert.ok(frames.length, `threads-back-order (${scheme}): no frame`);
+    assert.ok(frames.length, `threads-back-order (${tag}): no frame`);
     const seen = [...new Set(frames.map((frame) => numbers(frame.order)))];
     const changes = frames
       .filter(
@@ -18911,11 +18922,11 @@ async function threadsBackOrderScreens(
           i === 0 || numbers(frame.order) !== numbers(frames[i - 1]!.order),
       )
       .map((frame) => `${frame.at}ms ${numbers(frame.order)}`);
-    console.log(`threads-back-order (${scheme}): ${changes.join(" → ")}`);
+    console.log(`threads-back-order (${tag}): ${changes.join(" → ")}`);
     assert.deepEqual(
       seen,
       ["3,1,4,2,5"],
-      `threads-back-order (${scheme}): the list drew ${seen[0]} and sorted itself to ${seen.at(-1)} after Back`,
+      `threads-back-order (${tag}): after Back the list drew ${seen.join(" → ")}, not 3,1,4,2,5 alone`,
     );
     await context.close();
   }
