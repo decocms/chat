@@ -41,8 +41,8 @@
   import CompanyRooms from "./CompanyRooms.svelte";
   import { ORGS_PREVIEW } from "../orgs/flag";
   import {
+    conversationEntries,
     switcherDms,
-    unreadDms,
     dmIds,
     isGroupRoom,
     roomsOnly,
@@ -55,7 +55,7 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
-  import { badge } from "../../../shared/state/select";
+  import { badge, roomRows } from "../../../shared/state/select";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
@@ -408,10 +408,22 @@
       isGroupRoom($personal.me, $nav.roomId),
   );
   const talkedDms = $derived(switcherDms($personal.me));
-  // Desktop: DMs with something new sit under Home, a picture with a count each (like Discord).
-  const freshDms = $derived(
-    unreadDms($personal.me, $personal.seen, $nav.roomId ?? null),
+  // The rail's rooms: their red number and news (the state module's `roomRows`, the rows of Salas); the rail keeps your
+  // order (railFolders.ts).
+  const roomRowById = $derived(
+    new Map(roomRows($facts, "rooms").map((row) => [row.room.id, row])),
   );
+  // Desktop: DMs with something new sit under Home, a picture with its red number each (like Discord): the unread rows
+  // of the DM list, in its order, but the open one.
+  const freshDms = $derived.by(() => {
+    const entries = conversationEntries($personal.me);
+    return roomRows($facts, "dms").flatMap((row) => {
+      const entry = entries.get(row.room.id);
+      return row.unread && row.room.id !== $nav.roomId && entry && "dm" in entry
+        ? [{ row, entry: entry.dm }]
+        : [];
+    });
+  });
   // The home cube turns while an agent works in any of your rooms: the rooms' busy_until, the same
   // signal as each room tile's turning ✻ (personal's clock ticks `now` when the earliest one ends).
   const working = $derived(
@@ -480,9 +492,9 @@
         aria-label={text("dms")}
         class="flex flex-col items-center gap-2.5"
       >
-        {#each freshDms as entry (entry.room.id)}<RailDm
+        {#each freshDms as { row, entry } (row.room.id)}<RailDm
             {entry}
-            count={entry.count}
+            {row}
             {lang}
             onnavigate={controller.callbacks.navigate}
             onmenu={controller.openMenu}
@@ -547,8 +559,8 @@
                 {lang}
                 now={$personal.now}
                 selected={$nav.roomId === tile.entry.room.id}
-                seen={$personal.seen[tile.entry.room.id] ?? 0}
-                waiting={badge($facts, { room: tile.entry.room.id })}
+                news={roomRowById.get(tile.entry.room.id)?.news ?? null}
+                waiting={roomRowById.get(tile.entry.room.id)?.red ?? 0}
                 onnavigate={controller.callbacks.navigate}
                 onmenu={controller.openMenu}
               />
@@ -558,7 +570,6 @@
               rooms={tile.entry.rooms}
               {open}
               {lang}
-              seen={$personal.seen}
               facts={$facts}
               selected={tile.entry.rooms.some(
                 (room) => room.id === $nav.roomId,
@@ -589,8 +600,8 @@
                     {lang}
                     now={$personal.now}
                     selected={$nav.roomId === room.id}
-                    seen={$personal.seen[room.id] ?? 0}
-                    waiting={badge($facts, { room: room.id })}
+                    news={roomRowById.get(room.id)?.news ?? null}
+                    waiting={roomRowById.get(room.id)?.red ?? 0}
                     onnavigate={controller.callbacks.navigate}
                     onmenu={controller.openMenu}
                   />
@@ -714,7 +725,6 @@
       rooms={roomsOnly($personal.me.books)}
       dms={talkedDms}
       facts={$facts}
-      seen={$personal.seen}
       now={$personal.now}
       current={$nav.roomId ?? null}
       {lang}

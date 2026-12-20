@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--one-rows] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3732,6 +3732,7 @@ try {
   if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
   if (flag("one-count")) await oneCountScreens(browser, shots);
   if (flag("thread-room-link")) await threadRoomLinkScreens(browser, shots);
+  if (flag("one-rows")) await oneRowsScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -19934,4 +19935,330 @@ async function threadRoomLinkScreens(
       shots.push(`thread-room-link-list-${tag}.png`);
       await context.close();
     }
+}
+
+/**
+ * One row list for rooms and DMs (--one-rows, docs/architecture.md "The state module", `roomRows`). One seeded account,
+ * all real data on the dev server (no faked /api/me): Ana, Bruno and Carla. Rooms of Ana with Bruno: "Linhas Produto"
+ * (Bruno wrote in the main: bold, no number), "Linhas Vendas" (Bruno @mentioned Ana: a red number), "Linhas Quieta"
+ * and "Linhas Tarefas" (nothing new; a task waits on Ana in the second). DMs: Bruno wrote to Ana (unread), Carla wrote
+ * and Ana read it, then a task of Carla's DM waits on Ana; Ana never wrote in her own DM ("Você").
+ * At 1440 px it reads the rail (its rooms with their mark and number, its DM pictures), the DM list (the sidebar's DMs
+ * tab) and the DM rows of the Inbox's Conversas; at 390 px the phone's Salas and DMs. Every list must have the same
+ * rooms (the rail keeps your order) with the same unread state, and the same DMs in the same order with the same bold;
+ * the rail's DM pictures are the DM list's bold rows, in its order. Light and dark. The account is made once and kept
+ * (SCREENS_PERSIST, as --one-count), so a run on main and a run on the branch draw the same rows. Every variant runs to
+ * its end, so a failing run still saves each screen (the "before").
+ */
+async function oneRowsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const persist = process.env.SCREENS_PERSIST;
+  const d1 = (sql: string) =>
+    persist
+      ? $`bunx wrangler d1 execute chat --local --json --persist-to ${persist} --command ${sql}`.quiet()
+      : $`bunx wrangler d1 execute chat --local --json --command ${sql}`.quiet();
+  const ana = "ana.onerows@example.test",
+    bruno = "bruno.onerows@example.test",
+    carla = "carla.onerows@example.test";
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  type Book = { id: string; title: string | null; dm?: number | null };
+  const meOf = async () =>
+    (await call("GET", "/api/me", undefined, ana)) as {
+      books: Book[];
+      waits: { book_id: string; ref: string }[];
+    };
+  const byTitle = (books: Book[], title: string) =>
+    books.find((book) => book.title === title)?.id;
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret) throw new Error("one-rows: SESSION_SECRET is not in .dev.vars");
+  const dmWith = (other: string) =>
+    dmId({ SESSION_SECRET: secret } as never, other, ana);
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  /** Opens `path` as `email` at 1440 px; with `text`, sends it there. */
+  const visit = async (email: string, path: string, text?: string) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await context.addCookies([{ name: "dev_as", value: email, url: base }]);
+    const page = await context.newPage();
+    await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+    if (text) await send(page, text);
+    else await page.waitForTimeout(2000);
+    await context.close();
+  };
+  let books = (await meOf()).books;
+  if (!byTitle(books, "Linhas Produto")) {
+    await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+    await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+    await call("POST", "/api/me", { name: "Carla Dias" }, carla);
+    await d1(
+      `INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`,
+    );
+    const room = async (title: string) => {
+      const { id } = (await call("POST", "/api/books", { title }, ana)) as {
+        id: string;
+      };
+      await call("POST", `/api/books/${id}/members`, { email: bruno }, ana);
+      await call("POST", `/api/books/${id}/invite`, { yes: true }, bruno);
+      return id;
+    };
+    await room("Linhas Quieta");
+    const tasks = await room("Linhas Tarefas");
+    const product = await room("Linhas Produto");
+    const sales = await room("Linhas Vendas");
+    // Carla writes to Ana, and Ana reads it (her page is seen: it reads the DM).
+    const carlaDm = await dmWith(carla);
+    await visit(carla, `/b/${carlaDm}`, "Bom dia, Ana! Te mandei a planilha.");
+    await pause(1000);
+    await visit(ana, `/b/${carlaDm}`);
+    await pause(1000);
+    await call(
+      "POST",
+      `/api/books/${product}/post`,
+      { text: "Subi a versão nova do app." },
+      bruno,
+    );
+    await pause(1000);
+    const users = JSON.parse(
+      (await d1(`SELECT uid FROM users WHERE email = '${ana}'`)).stdout
+        .toString()
+        .replace(/^[^[]*/, ""),
+    ) as { results: { uid: string | null }[] }[];
+    const uid = users[0]?.results[0]?.uid;
+    if (!uid) throw new Error("one-rows: Ana has no uid");
+    await call(
+      "POST",
+      `/api/books/${sales}/post`,
+      {
+        text: `[@Ana Souza](https://chat.decocms.com/u/${uid}) a proposta da Acme saiu, pode olhar?`,
+      },
+      bruno,
+    );
+    await pause(1000);
+    await visit(bruno, `/b/${await dmWith(bruno)}`, "Oi Ana! Viu a proposta?");
+    // A task waits on Ana in a room and in Carla's DM, where nothing is new (D1, as the room writes it).
+    const now = Date.now();
+    await d1(
+      `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES
+         ('${tasks}', 't1', '${ana}', 'main', NULL, '${bruno}', 'Revisar o orçamento', ${now}),
+         ('${carlaDm}', 't1', '${ana}', 'main', NULL, '${carla}', 'Conferir a planilha', ${now})`,
+    );
+    for (let i = 0; i < 40; i++) {
+      const me = await meOf();
+      if (
+        me.books.length >= 6 &&
+        me.waits.filter((wait) => wait.ref.startsWith("u")).length >= 2
+      )
+        break;
+      await pause(500);
+    }
+    books = (await meOf()).books;
+  }
+  const rooms = new Set(
+    books.filter((book) => book.title?.startsWith("Linhas ")).map((b) => b.id),
+  );
+  const brunoDm = await dmWith(bruno),
+    carlaDm = await dmWith(carla);
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  const numberOf = async (scope: Locator) => {
+    const badge = scope.locator("[data-state-badge]").first();
+    return (await badge.count())
+      ? Number((await badge.textContent())?.trim() || 0)
+      : 0;
+  };
+  type Row = { id: string; bold: boolean; red: number };
+  /** A list's rows (InboxRow): id, bold and red number, in the order drawn. */
+  const rowsOf = async (rows: Locator, attr: string): Promise<Row[]> => {
+    const out: Row[] = [];
+    for (const row of await rows.all()) {
+      const title = row.locator("[data-inbox-title-line] > span").first();
+      out.push({
+        id: (await row.getAttribute(attr)) ?? "",
+        bold: /\bfont-semibold\b/.test(
+          (await title.getAttribute("class")) ?? "",
+        ),
+        red: await numberOf(row),
+      });
+    }
+    return out;
+  };
+  const say = (rows: Row[]) =>
+    rows
+      .map(
+        (row) =>
+          `${row.id === brunoDm ? "DM Bruno" : row.id === carlaDm ? "DM Carla" : (books.find((b) => b.id === row.id)?.title ?? row.id)}${row.bold ? "*" : ""}${row.red ? `(${row.red})` : ""}`,
+      )
+      .join(", ");
+  for (const scheme of ["light", "dark"] as const) {
+    const seen: Record<string, Row[]> = {};
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([{ name: "dev_as", value: ana, url: base }]);
+      const page = await context.newPage();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await page.waitForTimeout(1500);
+      if (phone) {
+        const bar = page.locator("[data-phone-tabs]");
+        await bar.waitFor();
+        for (const tab of ["rooms", "dms"] as const) {
+          await bar.locator(`[data-phone-tab="${tab}"]`).tap();
+          const rows = page.locator(
+            `[data-home-chats=${tab}] [data-home-chat]`,
+          );
+          await rows.first().waitFor();
+          await page.waitForTimeout(500);
+          seen[`phone-${tab}`] = await rowsOf(rows, "data-home-chat");
+          await page.screenshot({
+            path: join(out, `one-rows-${tab}-${tag}.png`),
+          });
+          shots.push(`one-rows-${tab}-${tag}.png`);
+        }
+      } else {
+        // The rail: its rooms (your order) with their mark and number, and its DM pictures.
+        const rail: Row[] = [];
+        for (const item of await page
+          .locator('[data-rail-item][data-rail-kind="room"]')
+          .all()) {
+          const id = (await item.getAttribute("data-rail-item")) ?? "";
+          // An idle tile draws no mark.
+          const mark = item.locator("[data-rail-pill]").first();
+          const pill = (await mark.count())
+            ? await mark.getAttribute("data-rail-pill")
+            : "idle";
+          const red = await numberOf(item);
+          rail.push({
+            id,
+            bold: pill === "human" || pill === "agent" || red > 0,
+            red,
+          });
+        }
+        seen.rail = rail;
+        // A DM's picture draws its number with Count.
+        seen.railDms = await Promise.all(
+          (await page.locator("[data-rail-dm]").all()).map(async (item) => {
+            const count = item.locator("[data-count]").first();
+            return {
+              id: (await item.getAttribute("data-rail-dm")) ?? "",
+              bold: true,
+              red: (await count.count())
+                ? Number(await count.getAttribute("data-count"))
+                : 0,
+            };
+          }),
+        );
+        // The DM list: the sidebar's DMs tab.
+        await page.locator('[data-home-tab="dms"]').click();
+        const dms = page.locator("[data-dm-nav] li[data-dm]");
+        await dms.first().waitFor();
+        await page.waitForTimeout(500);
+        seen.dms = await rowsOf(dms, "data-dm");
+        await page.screenshot({ path: join(out, `one-rows-dms-${tag}.png`) });
+        shots.push(`one-rows-dms-${tag}.png`);
+        // Conversas: the threads and the DM rows in one list.
+        await page.locator('[data-home-tab="all"]').click();
+        const conversations = page.locator("[data-inbox-conversation]");
+        await conversations.first().waitFor();
+        await page.waitForTimeout(500);
+        seen.conversas = await rowsOf(conversations, "data-inbox-conversation");
+        await page.screenshot({
+          path: join(out, `one-rows-conversas-${tag}.png`),
+        });
+        shots.push(`one-rows-conversas-${tag}.png`);
+      }
+      await context.close();
+    }
+    const tag = scheme;
+    const mine = (rows: Row[] = []) => rows.filter((row) => rooms.has(row.id));
+    const salas = mine(seen["phone-rooms"]),
+      rail = mine(seen.rail);
+    console.log(
+      `one-rows ${tag}: salas ${say(salas)} | rail ${say(rail)} | DMs (phone) ${say(seen["phone-dms"] ?? [])} | DMs (computer) ${say(seen.dms ?? [])} | Conversas ${say(seen.conversas ?? [])} | rail DMs ${say(seen.railDms ?? [])}`,
+    );
+    // The same rooms, with the same unread state and number (the rail keeps your order).
+    const sorted = (rows: Row[]) =>
+      JSON.stringify([...rows].sort((a, b) => a.id.localeCompare(b.id)));
+    check(
+      sorted(salas) === sorted(rail),
+      `${tag}: Salas (${say(salas)}) and the rail (${say(rail)}) differ`,
+    );
+    check(
+      salas.length === 4,
+      `${tag}: Salas has ${salas.length} of the 4 rooms`,
+    );
+    for (const [title, bold] of [
+      ["Linhas Vendas", true],
+      ["Linhas Produto", true],
+      ["Linhas Quieta", false],
+      ["Linhas Tarefas", false],
+    ] as const) {
+      const row = salas.find((one) => one.id === byTitle(books, title));
+      check(row?.bold === bold, `${tag}: ${title} bold is ${row?.bold}`);
+    }
+    // The same DMs, in the same order, with the same bold and number.
+    const phoneDms = seen["phone-dms"] ?? [],
+      desk = seen.dms ?? [],
+      conversas = seen.conversas ?? [];
+    check(
+      JSON.stringify(phoneDms) === JSON.stringify(desk),
+      `${tag}: DMs on the phone (${say(phoneDms)}) and the DM list (${say(desk)}) differ`,
+    );
+    check(
+      JSON.stringify(desk) === JSON.stringify(conversas),
+      `${tag}: the DM list (${say(desk)}) and Conversas' DMs (${say(conversas)}) differ`,
+    );
+    check(
+      desk[0]?.id === brunoDm && desk[0]?.bold,
+      `${tag}: Bruno's DM is not the first, bold`,
+    );
+    check(
+      desk.some((row) => row.id === carlaDm && !row.bold),
+      `${tag}: Carla's DM (read, a task waits) is not plain`,
+    );
+    // The rail's DM pictures are the DM list's bold rows, in its order, with the row's number.
+    const boldDms = desk
+      .filter((row) => row.bold)
+      .map((row) => ({ id: row.id, red: row.red }));
+    const railDms = (seen.railDms ?? []).map((row) => ({
+      id: row.id,
+      red: row.red,
+    }));
+    check(
+      JSON.stringify(railDms) === JSON.stringify(boldDms),
+      `${tag}: the rail's DMs (${say(seen.railDms ?? [])}) are not the DM list's bold rows (${say(desk)})`,
+    );
+  }
+  if (problems.length) throw new Error(`one-rows:\n${problems.join("\n")}`);
 }

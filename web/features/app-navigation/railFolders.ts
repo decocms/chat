@@ -2,11 +2,12 @@
 // its rooms) and the changes a drop or a menu item makes. Pure: the rail draws a layout, a change gives the next
 // one, and POST /api/rail saves it (src/railFolders.ts).
 import { TINTS, type MeFolder, type RailItem } from "../../../shared/schemas";
+import { roomRow } from "../../../shared/state/select";
+import type { Facts } from "../../../shared/state/types";
 import {
   callNames,
   orderedRooms,
   roomsOnly,
-  unread,
   type RoomSummary,
 } from "../home/model";
 
@@ -290,12 +291,12 @@ export const sameShape = (a: RailShape, b: RailShape) =>
  *  new messages in any (a person wrote: strong; only agents: muted). */
 export function folderSignals(
   rooms: readonly RoomSummary[],
-  seen: Readonly<Record<string, number>>,
+  facts: Facts,
   count: number,
 ) {
   let news: "human" | "agent" | null = null;
   for (const room of rooms) {
-    const kind = unread(room, seen[room.id] ?? 0);
+    const kind = roomRow(facts, room.id)?.news ?? null;
     if (kind === "human") {
       news = "human";
       break;

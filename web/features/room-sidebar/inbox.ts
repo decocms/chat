@@ -382,7 +382,8 @@ export function shortAgo(ts: number, now: number, en = false) {
   if (min < 2880) return en ? "yesterday" : "ontem";
   return `${Math.round(min / 1440)} d`;
 }
-/** A DM's row (DmNav): who wrote last and its one badge, from the room's summary in /api/me. */
+/** A DM's row (DmNav): who wrote last and its one badge, from the room's summary in /api/me. Bold is its row's
+ *  `unread` (shared/state/select.ts `roomRows`), not any wait. */
 export function dmInbox(
   room: {
     last_by?: string | null;
@@ -392,7 +393,6 @@ export function dmInbox(
     last_agent_name?: string | null;
   },
   me: string,
-  _peerName: string,
   here: { count: number; waits: readonly BadgeWait[] },
   unread: number | "dot" | null,
   /** A group conversation: another person's line names them (a DM's other person is implied). */
@@ -419,11 +419,7 @@ export function dmInbox(
     count: here.count,
     unread,
   };
-  return {
-    preview: text ? { text, who } : null,
-    badge,
-    strong: here.count > 0 || here.waits.length > 0 || !!unread,
-  };
+  return { preview: text ? { text, who } : null, badge };
 }
 export type InboxPreviewWho =
   | { kind: "you" }

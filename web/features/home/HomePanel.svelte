@@ -25,12 +25,11 @@
     waitKind,
     orderedRooms,
     roomsOnly,
-    chatList,
     type RoomTarget,
     type WaitKind,
   } from "./model";
   import RoomTile from "./RoomTile.svelte";
-  import { badge } from "../../../shared/state/select";
+  import { badge, roomRow, roomRows } from "../../../shared/state/select";
   import ChatList from "./ChatList.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
@@ -383,7 +382,7 @@
 {#if mobile.current && !$account.me && !$account.error}
   <!-- A phone while your account loads: the search, rows and + where the home draws them (Gimenes msg 3437). -->
   <HomeSkeleton label={text("loading")} {lang} chats />
-{:else if mobile.current && $account.me && chatList($account.me).length}
+{:else if mobile.current && $account.me && roomRows($facts, "all").length}
   <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).
        Someone with no conversation yet gets the desk below, with its way in.
        Like WhatsApp's chats screen: its own bar ("Conversas" / "Chats" and you; no inbox, Gimenes #4144),
@@ -504,7 +503,6 @@
             : "all"}
         me={$account.me}
         facts={$facts}
-        seen={$account.seen}
         now={$account.now}
         {lang}
         {ago}
@@ -658,8 +656,8 @@
                 {lang}
                 size="xl"
                 now={$account.now}
-                seen={$account.seen[room.id] ?? 0}
-                waiting={badge($facts, { room: room.id })}
+                news={roomRow($facts, room.id)?.news ?? null}
+                waiting={roomRow($facts, room.id)?.red ?? 0}
                 {onnavigate}
                 onmenu={onroommenu}
               />{/each}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Facts } from "../../../shared/state/types";
-  import { badge } from "../../../shared/state/select";
+  import { badge, roomRow } from "../../../shared/state/select";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import {
     orderedRooms,
@@ -20,7 +20,6 @@
     rooms,
     dms = [],
     facts,
-    seen,
     now,
     current = null,
     lang,
@@ -29,10 +28,8 @@
   }: {
     rooms: readonly RoomSummary[];
     dms?: readonly DmEntry[];
-    /** Your waits and their counts (/api/me): each room's StateBadge. */
-    /** The state module's facts: the rows' red numbers are its `badge`. */
+    /** The state module's facts: each row's red number and news (`roomRow`). */
     facts: Facts;
-    seen: Record<string, number>;
     now: number;
     /** The open room's id; null on Home. */
     current?: string | null;
@@ -42,13 +39,17 @@
   } = $props();
 </script>
 
-{#snippet link(room: RoomSummary, dm?: DmEntry)}<li>
+{#snippet link(room: RoomSummary, dm?: DmEntry)}{@const row = roomRow(
+    facts,
+    room.id,
+  )}
+  <li>
     <RoomLink
       {room}
       {dm}
       selfLabel={homeText(lang, "you")}
-      seen={seen[room.id] ?? 0}
-      waiting={badge(facts, { room: room.id })}
+      news={row?.news ?? null}
+      waiting={row?.red ?? 0}
       {now}
       {lang}
       variant="list"

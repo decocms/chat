@@ -8521,4 +8521,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Clear the mention in the app only (`resolve` from an IntersectionObserver): a second read path, and the server copy brings it back. Read each message by its own visibility: the unread rule would need the same change (room.here has no message id), out of scope.
 - Risk: medium. A mention in a thread you did not open now stays after you open the room on another thread, until you open that thread (as its unread does). `--mention-read` fails on `main` and passes here.
 - Undo: Put the `m` delete back in `readWaits`, and remove `clearReadAsks`, `ask_waits` and the read check in `saveWaits`.
+
+### 2026-12-20 · feat/state-module-4 · One row list for rooms and DMs (state module PR 4)
+
+- Agent: claude-opus-5-5
+- Context: The fourth of the 8 pull requests of the one-state-module design (#1505): every list of rooms and DMs reads the module's `roomRows`. Before it, eight helpers made the rows in different ways (`unread`, `unreadCount`, `roomHasUnread`, `unreadDms`, `chatList`, `chatListOf`, `inboxDms`, the DM list's own sort, and `dmInbox`'s bold), and the DM lists disagreed (divergence 8). The design asks Gimenes to choose one DM rule before the merge.
+- Decision:
+  - One row for a room or a DM (`shared/state/select.ts` `roomRow`, `roomRows`): its red number, bold (`unread`: the red number or new messages in its main), who wrote since you read it (`news`) and about how many (`newCount`), in the one order. Every surface takes its rows from it: the rail, the room grid, Favoritos, the switcher, the DM list, the Inbox's Conversas and pinned "chat", the phone's Salas and DMs. The rail, the grid and the switcher keep your arrangement (position and folders).
+  - The DM rule, from what most lists did today (needs Gimenes before the merge):
+    - Bold is the row's `unread`, the same rule as its place in the order. A wait that asks you something (a task) is in the badge's tooltip, not bold. Today the DM list and the Inbox made such a row bold and left it among the read ones; the phone's DMs did not make it bold.
+    - "Você" is a DM row once something was written there, as on the phone's DMs and the Inbox's Conversas. Today the computer's DMs tab (smart sidebar) also listed it before (a stand-in). The DM list of a DM's room keeps "Você" as its own row on top.
+    - "Você" is new only for your agents' news (`last_news_id`), as the rail did. Today the phone's row was bold for every routine line of your agents.
+    - The rail's DM picture shows the row's red number (conversations unread for you), not a count of messages.
+  - The smart Inbox is in no list of rooms (`rowKind`): `roomsOnly` (the rail, the grid) leaves it out too, as Salas did.
+  - A group with no title is named after its people on every list (`rowTitle`); the phone named it "deco.chat".
+  - The module draws the rooms as the personal session draws them (`withRooms`: an alert's or a send's activity, a rename) until those writers send intents (PR 6), so the order and the names keep today's optimism.
+  - `seen` leaves the personal session: no view reads it. The read points are the module's (`roomRow`).
+- Other options: Bold for any wait (today's DM list): a row bold and below the read ones, and the phone and the computer disagree. "Você" always in the DMs lists (today's computer DMs tab): the phone gets an empty conversation row. The rail's DM number as messages: two numbers for one DM.
+- Risk: low to medium. On screen: a DM with only a task is no longer bold on the computer; the computer's DMs tab has no "Você" before something is written there; "Você" on the phone is bold only for your agents' news; the rail's DM number is 1 per DM. `--one-rows` fails on main and passes here.
+- Undo: Revert the pull request.
 - Status: open

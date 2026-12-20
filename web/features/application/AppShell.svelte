@@ -1005,7 +1005,6 @@
             >{#snippet pinned()}<ChatPinned
                 me={$personal.me}
                 facts={$facts}
-                seen={$personal.seen}
                 selected={smartRoomDesk}
                 lang={services.language === "en" ? "en" : "pt"}
                 now={$personal.now}

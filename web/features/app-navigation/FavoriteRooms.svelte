@@ -3,7 +3,7 @@
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
   import { favoriteRooms } from "../home/model";
-  import { badge } from "../../../shared/state/select";
+  import { roomRow } from "../../../shared/state/select";
   import type { AppNavigationSession } from "./controller";
   import FavoriteStar from "./FavoriteStar.svelte";
   import RoomLink from "./RoomLink.svelte";
@@ -37,7 +37,8 @@
   >
     <SectionHeader title={t("Favoritos")} id="{uid}-favorites" />
     <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-      {#each rooms as room (room.id)}<li
+      {#each rooms as room (room.id)}{@const row = roomRow($facts, room.id)}
+        <li
           data-favorite-room={room.id}
           class="group/favorite relative"
           use:roomMenuTrigger={(trigger, point) =>
@@ -45,8 +46,8 @@
         >
           <RoomLink
             {room}
-            seen={$personal.seen[room.id] ?? 0}
-            waiting={badge($facts, { room: room.id })}
+            news={row?.news ?? null}
+            waiting={row?.red ?? 0}
             now={$personal.now}
             {lang}
             selected={false}

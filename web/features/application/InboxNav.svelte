@@ -11,15 +11,9 @@
   import { homeText } from "../home/copy";
   import { personVersion, roomIconById } from "../home/model";
   import ThreadInbox from "./ThreadInbox.svelte";
-  import { countsOf } from "../../../shared/state/facts";
+  import { roomRows } from "../../../shared/state/select";
   import ConversationRow from "../app-navigation/ConversationRow.svelte";
-  import {
-    groupEntries,
-    inboxDms,
-    roomHasUnread,
-    type DmEntry,
-    type GroupEntry,
-  } from "../home/model";
+  import { conversationEntries } from "../home/model";
   import type { BrowserApplicationServices } from "./browser";
   import type { ComposerDrafts } from "../composer/drafts";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
@@ -64,26 +58,23 @@
   );
   // Todas: the threads you follow, DMs and groups in one list.
   const rows = $derived(followed);
-  // Your DMs and group conversations (the DM list's, home/model.ts), each with its row (ConversationRow).
+  // Your DMs and group conversations, the DM list's rows (the state module's `roomRows`: "Você" too, like any other,
+  // once something was written there), each drawn by ConversationRow.
   const conversationItems = $derived.by(() => {
-    const me = $personal.me ?? null;
-    const counts = countsOf(me);
-    // Your own DM ("Você") too, like any other (Gimenes), once something was written there.
-    const all: ({ dm: DmEntry } | { group: GroupEntry })[] = [
-      ...inboxDms(me).map((dm) => ({ dm })),
-      ...groupEntries(me).map((group) => ({ group })),
-    ];
-    return all.map((conversation) => {
-      const room =
-        "dm" in conversation ? conversation.dm.room : conversation.group.room;
-      const open = openRoom === room.id;
-      return {
-        key: `dm:${room.id}`,
-        at: room.updated_at ?? 0,
-        conversation,
-        open,
-        unread: roomHasUnread(room, counts, $personal.seen[room.id] ?? 0, open),
-      };
+    const entries = conversationEntries($personal.me ?? null);
+    return roomRows($facts, "dms", openRoom).flatMap((row) => {
+      const conversation = entries.get(row.room.id);
+      return conversation
+        ? [
+            {
+              key: `dm:${row.room.id}`,
+              at: row.at,
+              conversation,
+              open: openRoom === row.room.id,
+              unread: row.unread,
+            },
+          ]
+        : [];
     });
   });
   const conversationByKey = $derived(
@@ -214,7 +205,6 @@
                   conversation={item.conversation}
                   me={$personal.me}
                   facts={$facts}
-                  seen={$personal.seen}
                   online={$personal.online}
                   now={$personal.now}
                   selected={item.open}
