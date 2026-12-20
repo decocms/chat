@@ -80,9 +80,8 @@
   const conversationByKey = $derived(
     new Map(conversationItems.map((item) => [item.key, item])),
   );
-  const loading = $derived(
-    !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
-  );
+  // No row before the binding's first page: /api/me's waits and DMs alone would draw rows that the page then moves.
+  const loading = $derived(!$inbox.loaded && !$inbox.error);
   // Relative time, as the DM list's: "agora", "5 min", "2h", "3d", then the date.
   let now = $state(Date.now());
   onMount(() => {
@@ -177,6 +176,7 @@
           conversations={conversationItems}
           me={$personal.me?.email ?? ""}
           {loading}
+          holding={$inbox.phase === "loading"}
           {selected}
           {t}
           {ago}

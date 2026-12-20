@@ -180,7 +180,8 @@
         />{:else}<ThreadInbox
           {rows}
           me={$personal.me?.email ?? ""}
-          loading={$inbox.phase !== "ready"}
+          loading={!$inbox.loaded}
+          holding={$inbox.phase === "loading"}
           {t}
           {ago}
           name={nameOf}

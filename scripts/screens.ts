@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--one-rows] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3730,6 +3730,7 @@ try {
   if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
   if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
   if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
+  if (flag("list-settle")) await listSettleScreens(browser, shots);
   if (flag("one-count")) await oneCountScreens(browser, shots);
   if (flag("thread-room-link")) await threadRoomLinkScreens(browser, shots);
   if (flag("one-rows")) await oneRowsScreens(browser, shots);
@@ -19222,6 +19223,269 @@ async function mentionReadScreens(
     decisions.stop(true);
   }
   assert.deepEqual(problems, [], problems.join("\n"));
+}
+
+async function listSettleScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  // The list draws in its final order and does not move after (Gimenes, df22340d msgs 3992, 3994, 4006, 4040, 4043):
+  // an Android phone (Pixel 7: touch, 412 px) and a computer (1440 px) with a real network, where /api/me answers
+  // in 300 ms and /api/inbox/threads in 1500 ms. A room "Produto · Ordem" with five threads of Ana's (level
+  // "activity": activity in her threads is unread for her): Bruno wrote in the third and the fourth, Ana in the first,
+  // and Bruno asks Ana something in the second (an m wait, 3 h old: an ask the list knows from /api/me before its
+  // threads). The list's order is recorded on every frame:
+  // - cold: a reload of the app (phone and computer). One order only: no row comes in or moves after the first frame.
+  // - back: the phone opens the fourth thread, Bruno writes in the fifth while Ana reads it, and she goes back. One
+  //   order only.
+  // - visible: the phone's app sleeps (hidden, its socket gets nothing) while Bruno writes in the second thread, and
+  //   it shows again. The list moves at most once, straight to its final order, and no step between.
+  const bruno = "bruno@example.test";
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string | number };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const titles = [
+    "Onboarding: revisar textos da primeira tela",
+    "Ícones do design system no Figma",
+    "Bug: badge some ao voltar do background",
+    "Dark mode nos cards de tarefa",
+    "Release 2.14: checklist da loja",
+  ];
+  const { devices } = await import("playwright");
+  const failures: string[] = [];
+  for (const [device, scheme] of [
+    ["phone", "light"],
+    ["phone", "dark"],
+    ["desk", "light"],
+  ] as const) {
+    const tag = `${device}-${scheme}`;
+    const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+    await post("/api/me", { name: "Ana Souza" }, ana);
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
+    const { id: room } = (await post(
+      "/api/books",
+      { title: "Produto · Ordem" },
+      ana,
+    )) as { id: string };
+    await post(`/api/books/${room}/members`, { email: bruno }, ana);
+    await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+    const ids = titles.map(() => crypto.randomUUID().slice(0, 8));
+    const as = [{ name: "dev_as", value: encodeURIComponent(ana), url: base }];
+    const seeding = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seeding.addCookies(as);
+    const seed = await seeding.newPage();
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    for (const index of [...titles.keys()].reverse())
+      await commands(seed, room, [
+        { t: "epic", title: titles[index]!, id: ids[index]! },
+        {
+          t: "msg",
+          thread: ids[index]!,
+          text: "Subi uma primeira versão, dá uma olhada quando puder.",
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+    await seeding.close();
+    for (const index of [3, 2])
+      await post(
+        `/api/books/${room}/post`,
+        {
+          text: "Mandei os SVGs novos, faltam só os de status.",
+          thread: ids[index],
+        },
+        bruno,
+      );
+    await post(
+      `/api/books/${room}/post`,
+      { text: "Vou testar com o token novo.", thread: ids[0] },
+      ana,
+    );
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${room}', 'm1', '${ana}', '${ids[1]}', '${titles[1]}', '${bruno}', 'Você consegue revisar os ícones hoje?', ${Date.now() - 3 * 3_600_000})`}`.quiet();
+    await post("/api/me", { name: "Ana Souza" }, ana); // /api/me reads D1 again
+    const numbers = (order: readonly string[]) =>
+      order
+        .map((row) =>
+          row.startsWith(`${room}/`)
+            ? String(ids.indexOf(row.slice(room.length + 1)) + 1)
+            : "x",
+        )
+        .join(",");
+    const context = await browser.newContext({
+      ...(device === "phone"
+        ? devices["Pixel 7"]
+        : { viewport: { width: 1440, height: 900 } }),
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await context.addCookies(as);
+    // The list's order on every frame, from the page's start (a reload) or from `__record()` (Back, visible).
+    await context.addInitScript(() => {
+      const frames: { at: number; order: string[] }[] = [];
+      let run = 0;
+      const record = () => {
+        const mine = ++run;
+        frames.length = 0;
+        const start = performance.now();
+        const step = () => {
+          if (mine !== run) return;
+          const rows = [
+            ...document.querySelectorAll<HTMLElement>(
+              "[data-home-inbox-list] [data-thread-inbox-wrap], [data-inbox-nav] [data-thread-inbox-wrap]",
+            ),
+          ];
+          if (rows.length)
+            frames.push({
+              at: Math.round(performance.now() - start),
+              order: rows.map((row) => row.dataset.threadInboxWrap!),
+            });
+          if (performance.now() - start < 8000) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      };
+      Object.assign(window, { __frames: frames, __record: record });
+      record();
+    });
+    // A real network: /api/me in 300 ms, the Inbox's threads in 1500 ms.
+    const late = (ms: number) => async (route: import("playwright").Route) => {
+      await new Promise((done) => setTimeout(done, ms));
+      await route.continue().catch(() => {});
+    };
+    await context.route(/\/api\/me(\?|$)/, late(300));
+    await context.route(/\/api\/inbox\/threads(\?|$)/, late(1500));
+    // A phone's app that sleeps: its socket gets nothing while `asleep`.
+    let asleep = false;
+    await context.routeWebSocket(/\/(ws-me|realtime)/, (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((message) => {
+        if (!asleep) socket.send(message);
+      });
+      socket.onMessage((message) => server.send(message));
+    });
+    const page = await context.newPage();
+    const frames = async () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __frames: { at: number; order: string[] }[];
+            }
+          ).__frames,
+      );
+    const changes = (list: { at: number; order: string[] }[]) =>
+      list
+        .filter(
+          (frame, i) =>
+            i === 0 || numbers(frame.order) !== numbers(list[i - 1]!.order),
+        )
+        .map((frame) => `${frame.at}ms ${numbers(frame.order)}`);
+    const settled = async (step: string, moves: 0 | 1) => {
+      await page.waitForTimeout(8000);
+      const list = await frames();
+      const seen = changes(list);
+      console.log(`list-settle (${tag}, ${step}): ${seen.join(" → ")}`);
+      await page.screenshot({
+        path: join(out, `list-settle-${step}-${tag}.png`),
+      });
+      shots.push(`list-settle-${step}-${tag}.png`);
+      if (!list.length) failures.push(`${tag} ${step}: no frame`);
+      else if (seen.length > 1 + moves)
+        failures.push(
+          `${tag} ${step}: the list drew ${seen.join(" → ")} (${moves ? "more than one move" : "it moved after its first frame"})`,
+        );
+    };
+    const listSelector =
+      device === "phone" ? "[data-home-inbox-list]" : "[data-inbox-nav]";
+    const row = (index: number) =>
+      page.locator(
+        `${listSelector} [data-thread-inbox-row="${room}/${ids[index]}"]`,
+      );
+    // cold: the app opens.
+    await page.goto(`${base}/`);
+    // The first frame with rows: it must be the whole list already.
+    await page
+      .locator(`${listSelector} [data-thread-inbox-wrap]`)
+      .first()
+      .waitFor();
+    await page.screenshot({
+      path: join(out, `list-settle-cold-first-${tag}.png`),
+    });
+    shots.push(`list-settle-cold-first-${tag}.png`);
+    await row(0).waitFor();
+    await settled("cold", 0);
+    if (device === "phone") {
+      // back: the fourth thread gets a new line while Ana reads it, and she goes back.
+      await row(3).click();
+      await page.waitForURL(new RegExp(`/b/${room}`));
+      await page.locator("[data-phone-thread-bar]").waitFor();
+      await page.waitForTimeout(500);
+      await post(
+        `/api/books/${room}/post`,
+        {
+          text: `@${ana.split("@")[0]} checklist da loja revisado.`,
+          thread: ids[4],
+        },
+        bruno,
+      );
+      await page.waitForTimeout(1500);
+      await page.evaluate(() =>
+        (window as unknown as { __record(): void }).__record(),
+      );
+      await page.goBack();
+      await row(0).waitFor();
+      await settled("back", 0);
+      // visible: the app sleeps while Bruno writes in the first thread, then shows again.
+      const hide = (hidden: boolean) =>
+        page.evaluate((hidden) => {
+          if (hidden) {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => "hidden",
+            });
+            Object.defineProperty(document, "hidden", {
+              configurable: true,
+              get: () => true,
+            });
+          } else {
+            delete (document as { visibilityState?: unknown }).visibilityState;
+            delete (document as { hidden?: unknown }).hidden;
+          }
+          document.dispatchEvent(new Event("visibilitychange"));
+        }, hidden);
+      asleep = true;
+      await hide(true);
+      await page.waitForTimeout(500);
+      await post(
+        `/api/books/${room}/post`,
+        {
+          text: `@${ana.split("@")[0]} os ícones novos estão no Figma.`,
+          thread: ids[1],
+        },
+        bruno,
+      );
+      await page.waitForTimeout(1500);
+      await page.evaluate(() =>
+        (window as unknown as { __record(): void }).__record(),
+      );
+      asleep = false;
+      await hide(false);
+      await settled("visible", 1);
+    }
+    await context.close();
+  }
+  assert.deepEqual(failures, [], `list-settle: ${failures.join("; ")}`);
 }
 
 async function hiddenReadScreens(
