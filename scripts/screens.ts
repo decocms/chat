@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--for-you-heads] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3731,6 +3731,7 @@ try {
   if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
   if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
   if (flag("list-settle")) await listSettleScreens(browser, shots);
+  if (flag("for-you-heads")) await forYouHeadsScreens(browser);
   if (flag("one-count")) await oneCountScreens(browser, shots);
   if (flag("thread-room-link")) await threadRoomLinkScreens(browser, shots);
   if (flag("one-rows")) await oneRowsScreens(browser, shots);
@@ -20525,4 +20526,111 @@ async function oneRowsScreens(
     );
   }
   if (problems.length) throw new Error(`one-rows:\n${problems.join("\n")}`);
+}
+
+async function forYouHeadsScreens(browser: import("playwright").Browser) {
+  // Every member's Inbox row of a thread has the same head (Gimenes: the list moved after it drew). Ana opens a thread
+  // and writes; Bruno, then Carla, write their first line there. After each line, the D1 rows (for_you) of all who
+  // write there must have that line's ts and text. Two rooms: one where the members came in before anyone opened it
+  // (the room did not know its id yet: its mirror of the rows stayed empty and only the author's row got the line)
+  // and one that Ana opened first. Data only: no screen.
+  const post = async (path: string, body: unknown, email: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const rows = async (room: string, thread: string) => {
+    // Local D1 can refuse a read while the dev server writes: try again.
+    for (let attempt = 0; ; attempt++) {
+      const out =
+        await $`bunx wrangler d1 execute chat --local --json --command ${`SELECT email, ts, last_text FROM for_you WHERE book_id = '${room}' AND thread = '${thread}' ORDER BY email`}`
+          .quiet()
+          .nothrow();
+      if (out.exitCode === 0)
+        return (
+          JSON.parse(out.stdout.toString()) as {
+            results: { email: string; ts: number; last_text: string }[];
+          }[]
+        )[0]!.results;
+      if (attempt >= 4) throw new Error(`d1: ${out.stdout.toString()}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  const failures: string[] = [];
+  for (const opened of [false, true]) {
+    const tag = opened ? "opened" : "unopened";
+    const id = () => crypto.randomUUID().slice(0, 8);
+    const [ana, bruno, carla] = ["ana", "bruno", "carla"].map(
+      (who) => `${who}.${id()}@example.test`,
+    ) as [string, string, string];
+    for (const [email, name] of [
+      [ana, "Ana Souza"],
+      [bruno, "Bruno Lima"],
+      [carla, "Carla Dias"],
+    ] as const)
+      await post("/api/me", { name }, email);
+    const { id: room } = (await post(
+      "/api/books",
+      { title: "Produto · Cabeças" },
+      ana,
+    )) as { id: string };
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await context.addCookies([
+      { name: "dev_as", value: encodeURIComponent(ana), url: base },
+    ]);
+    const page = await context.newPage();
+    if (opened)
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    for (const who of [bruno, carla]) {
+      await post(`/api/books/${room}/members`, { email: who }, ana);
+      await post(`/api/books/${room}/invite`, { yes: true }, who);
+    }
+    if (!opened)
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const thread = id();
+    await commands(page, room, [
+      { t: "epic", title: "Revisar o contrato do fornecedor", id: thread },
+      {
+        t: "msg",
+        thread,
+        text: "Subi a minuta, dá uma olhada.",
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    await context.close();
+    for (const [who, text] of [
+      [bruno, "Li a minuta, falta a cláusula de prazo."],
+      [carla, "Mandei a cláusula de prazo pro jurídico."],
+    ] as const) {
+      await post(`/api/books/${room}/post`, { text, thread }, who);
+      const end = Date.now() + 15_000;
+      let found = await rows(room, thread);
+      const settled = () =>
+        found.length >= 2 &&
+        found.some((r) => r.email === who) &&
+        found.every((r) => r.last_text === text && r.ts === found[0]!.ts);
+      while (!settled() && Date.now() < end) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        found = await rows(room, thread);
+      }
+      if (!settled())
+        failures.push(
+          `for-you-heads ${tag}: after ${who.split(".")[0]}'s first line, ${found
+            .map((r) => `${r.email.split(".")[0]} ${r.ts} "${r.last_text}"`)
+            .join("; ")}`,
+        );
+    }
+  }
+  if (failures.length) throw new Error(failures.join("\n"));
+  console.log("for-you-heads: every row has the newest line");
 }
