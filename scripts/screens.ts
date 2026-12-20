@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3454,11 +3454,10 @@ try {
     // Coming back to a room, and your last threads (Viktor), at 1440 and 390 px, with a video of each. Six threads
     // (A to F) from six messages, E pinned. Thread A holds a link to "Outra sala de teste" (a phone leaves a thread
     // only to the room's main or by a link), and that room holds a link to thread B and one to that message in A.
-    // Then, in a new tab: open A, leave, come back (the room's main opens, not A: Gimenes, msg 4047); open B and C, A
-    // again, then D. The sidebar keeps
-    // one order through all of it: the pinned E, then newest made first, F D C B A (Gimenes #5603). Follow the two
-    // links (they go where they say, not to the thread you left); click the room you are in (main). Each step fails
-    // the run when the app does something else.
+    // Then, in a new tab: open A, leave, come back (the room's main opens with its threads list, not A: Gimenes,
+    // msgs 4047, 4096); open B and C, A again, then D. The sidebar keeps one order through all of it: the pinned E,
+    // then newest made first, F D C B A (Gimenes #5603). Follow the two links (they go where they say, not to the
+    // thread you left); click the room you are in (main). Each step fails the run when the app does something else.
     const other = await fetch(`${base}/api/books`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: base },
@@ -3705,6 +3704,7 @@ try {
   if (flag("topbar-cls")) await topbarClsScreens(browser, shots);
   if (flag("phone-cls")) await phoneClsScreens(browser, shots);
   if (flag("back")) await backScreens(browser, shots);
+  if (flag("pwa-nav")) await pwaNavScreens(browser, shots);
   if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
   if (flag("pills")) await pillScreens(browser, shots);
@@ -13028,10 +13028,16 @@ async function backScreens(
     }, href);
   const path = (page: Page) =>
     page.evaluate(() => location.pathname + location.search);
-  // The top bar's back: ← on a phone, the room's crumb on a computer.
-  const control =
-    "[data-phone-back]:visible, [data-room-bar-title] [data-room-home]:visible";
+  // The back: ← on a phone, the browser's Back on a computer. The computer's room crumb is a link that opens the room
+  // (a new entry, RoomCrumbLink; Gimenes, deco.chat msg 4096), not a back.
+  const control = "[data-phone-back]:visible";
+  const crumb = "[data-room-bar-title] [data-room-home]:visible";
   const back = async (page: Page) => {
+    if (!(await page.locator(control).count())) {
+      await page.goBack();
+      await page.waitForTimeout(600);
+      return;
+    }
     const before = await page.evaluate(() => history.length);
     await page.locator(control).click();
     await page.waitForTimeout(600);
@@ -13127,15 +13133,17 @@ async function backScreens(
         `${width}: ← from a thread of the Inbox went to ${await path(page)}`,
       );
     await shot(`back-inbox-${width}.png`);
-    // 3. A link straight to a thread: no page before in the app, so ← goes to the room's main chat.
+    // 3. A link straight to a thread: no page before in the app, so ← goes to the room's threads list (Gui #1512). A
+    // computer's crumb opens the same list (Gimenes, msg 4096).
     const fresh = await context.newPage();
     await fresh.goto(`${base}/b/${id}?t=${thread}`, {
       waitUntil: "networkidle",
     });
-    await fresh.locator(control).waitFor();
-    await fresh.locator(control).click();
+    const up = fresh.locator(phone ? control : crumb);
+    await up.waitFor();
+    await up.click();
     await fresh.waitForURL((url) => !url.search.includes(thread));
-    if ((await path(fresh)) !== `/b/${id}`)
+    if ((await path(fresh)) !== `/b/${id}?threads=1`)
       throw new Error(
         `${width}: ← from a deep link went to ${await path(fresh)}`,
       );
@@ -13144,6 +13152,137 @@ async function backScreens(
     shots.push(`back-deeplink-${width}.png`);
     await context.close();
   }
+}
+
+/** --pwa-nav: a room opens on its threads list, on a phone and on a computer, with one rule (Gui #1512, b1e9be13fb69
+ *  a7a426c0; Gimenes, deco.chat msg 4096). Back is the history's back. At 390 px, light and dark: the home's Salas → the
+ *  room (its threads list, `?threads=1`) → Chat (the main chat, in the same entry) → Threads → a thread → ← (the
+ *  threads list) → the browser's Back from a thread (the threads list) → ← (Salas). At 1440 px, light and dark: the
+ *  rail → the room (`?threads=1`, its thread list in the sidebar) → a thread → Back (the threads list) → Back (the
+ *  home). The run fails if a step lands on another address, if the list does not show, or if the history grows on Chat
+ *  or Threads. */
+async function pwaNavScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 700 },
+  });
+  const thread = "c0000002";
+  const id = await threadRoom(
+    "Sala do celular",
+    Array.from({ length: 5 }, (_, i) => ({
+      id: `c00000${String(i + 1).padStart(2, "0")}`,
+      title: `Thread de teste ${i + 1}`,
+      theirs: i % 2 === 1,
+    })),
+    setup,
+    `bia@${domain}`,
+  );
+  // The test email's last place in the room is a thread: a room used to reopen it, and Back then skipped the room.
+  await setup.goto(`${base}/b/${id}?t=${thread}`, { waitUntil: "networkidle" });
+  await setup.waitForTimeout(800);
+  await setup.close();
+  for (const width of [390, 1440] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      const context = await browser.newContext({
+        viewport: phone
+          ? { width: 390, height: 844 }
+          : { width: 1440, height: 900 },
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      const where = () =>
+        page.evaluate(() => location.pathname + location.search);
+      const entries = () => page.evaluate(() => history.length);
+      const expect = async (step: string, want: string) => {
+        await page
+          .waitForFunction(
+            (want) => location.pathname + location.search === want,
+            want,
+            { timeout: 8000 },
+          )
+          .catch(async () => {
+            throw new Error(
+              `pwa-nav ${tag} ${step}: ${await where()}, not ${want}`,
+            );
+          });
+        await page.waitForTimeout(500);
+      };
+      const shot = async (file: string) => {
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      // The room's thread list: the phone's threads panel, the computer's sidebar.
+      const list = page.locator(
+        phone ? "[data-room-threads-panel]" : "[data-room-sidebar]:visible",
+      );
+      const row = list.locator(`[data-inbox-row="${thread}"]`);
+      const tap = (locator: import("playwright").Locator) =>
+        phone ? locator.tap() : locator.click();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      const home = await where();
+      if (phone) {
+        const bar = page.locator("[data-phone-thread-bar]");
+        await page.locator("[data-phone-tab=rooms]").tap();
+        await page.locator(`[data-home-chat="${id}"]`).waitFor();
+        await shot(`pwa-nav-1-rooms-${tag}.png`);
+        await page.locator(`[data-home-chat="${id}"]`).tap();
+        await expect("room", `/b/${id}?threads=1`);
+        await row.waitFor();
+        await shot(`pwa-nav-2-threads-${tag}.png`);
+        const before = await entries();
+        await bar.locator('[data-phone-thread-item="chat"]').tap();
+        await expect("Chat", `/b/${id}`);
+        await list.waitFor({ state: "detached" });
+        await shot(`pwa-nav-3-chat-${tag}.png`);
+        await bar.locator('[data-phone-thread-item="threads"]').tap();
+        await expect("Threads", `/b/${id}?threads=1`);
+        if ((await entries()) !== before)
+          throw new Error(
+            `pwa-nav ${tag}: Chat and Threads added history entries`,
+          );
+        await row.tap();
+        await expect("thread", `/b/${id}?t=${thread}`);
+        await shot(`pwa-nav-4-thread-${tag}.png`);
+        await page.locator("[data-phone-back]:visible").tap();
+        await expect("← from the thread", `/b/${id}?threads=1`);
+        await row.waitFor();
+        await shot(`pwa-nav-5-back-${tag}.png`);
+      } else {
+        const rail = page
+          .locator(`[data-app-navigation] [data-room-id="${id}"] a`)
+          .first();
+        await rail.waitFor();
+        await shot(`pwa-nav-1-rooms-${tag}.png`);
+        await rail.click();
+        await expect("room", `/b/${id}?threads=1`);
+        await row.waitFor();
+        await shot(`pwa-nav-2-threads-${tag}.png`);
+      }
+      // The browser's Back (the iPhone's swipe in Safari, a computer's Back) from a thread opened from the list.
+      await tap(row);
+      await expect("thread from the list", `/b/${id}?t=${thread}`);
+      if (!phone) await shot(`pwa-nav-4-thread-${tag}.png`);
+      await page.goBack();
+      await expect("Back from the thread", `/b/${id}?threads=1`);
+      await row.waitFor();
+      if (!phone) await shot(`pwa-nav-5-back-${tag}.png`);
+      // The list's own Back: where you came from.
+      if (phone) await page.locator("[data-phone-back]:visible").tap();
+      else await page.goBack();
+      await expect("Back from the threads list", home);
+      await context.close();
+    }
 }
 
 /** --choices: an agent asks the room with choices (not with the opener of claude-plugin/hooks/question.sh: those
@@ -20152,12 +20291,13 @@ async function threadRoomLinkScreens(
   browser: import("playwright").Browser,
   shots: string[],
 ) {
-  // The room in a thread's top bar is a link to the room's main thread, on a phone (the room's icon) and on a computer
-  // (the crumb), the same link (RoomCrumbLink; Gimenes, deco.chat msg 4039). Back stays the history's back. A room "Produto ·
-  // Leitura" of a new test person (Ana) with the thread "Checklist da loja". At 390 and 1440 px, light and dark: from
-  // the home, open the thread from its row, click the room's icon (the room's main shows), Back (the thread again), Back
-  // (the home again). Then a room opened by itself from the room list (the phone's Salas, the computer's rail) opens on
-  // its main thread, not on the thread you left (msg 4047). It saves the thread's top bar (and on a phone the link with
+  // The room in a thread's top bar opens the room as a tap on a room in your list does, on its threads list
+  // (`?threads=1`), on a phone (the room's icon) and on a computer (the crumb), the same link (RoomCrumbLink; Gimenes,
+  // deco.chat msgs 4039, 4096). It is a new history entry; Back stays the history's back. A room "Produto · Leitura" of
+  // a new test person (Ana) with the thread "Checklist da loja". At 390 and 1440 px, light and dark: from the home, open
+  // the thread from its row, click the room's icon (the room's threads list shows), Back (the thread again), Back (the
+  // home again). Then a room opened by itself from the room list (the phone's Salas, the computer's rail) opens on its
+  // threads list, not on the thread you left (msg 4047). It saves the thread's top bar (and on a phone the link with
   // the keyboard's focus). The run fails if a step shows another place, or if the phone's link has no name or a hit
   // area under 44 px. `--before` saves only the thread's top bar.
   const before = flag("before");
@@ -20223,24 +20363,36 @@ async function threadRoomLinkScreens(
       });
       await context.addCookies(as);
       const page = await context.newPage();
-      /** The app shows the room's main thread, or one thread. */
-      const at = async (what: string, want: string) => {
+      /** The app shows the room's threads list (`threads`: the phone's threads panel, the computer's sidebar beside
+       *  the main chat), or the thread. */
+      const at = async (what: string, want: "threads" | string) => {
+        const list = want === "threads";
         try {
           await page.waitForURL(
             (url) =>
               url.pathname === `/b/${room}` &&
-              (url.searchParams.get("t") ?? "main") === want,
+              (list
+                ? url.searchParams.has("threads") && !url.searchParams.has("t")
+                : url.searchParams.get("t") === want),
             { timeout: 8000 },
           );
-          await page
-            .locator("[data-chat-message]:visible", {
-              hasText: want === "main" ? mainText : threadText,
-            })
-            .first()
-            .waitFor({ timeout: 8000 });
+          if (list)
+            await page
+              .locator(
+                `${phone ? "[data-room-threads-panel]" : "[data-room-sidebar]:visible"} [data-inbox-row="${thread}"]`,
+              )
+              .first()
+              .waitFor({ timeout: 8000 });
+          if (!list || !phone)
+            await page
+              .locator("[data-chat-message]:visible", {
+                hasText: list ? mainText : threadText,
+              })
+              .first()
+              .waitFor({ timeout: 8000 });
         } catch {
           throw new Error(
-            `thread-room-link (${tag}): ${what}: ${page.url()}, not ${want === "main" ? "the room's main" : "the thread"}`,
+            `thread-room-link (${tag}): ${what}: ${page.url()}, not ${list ? "the room's threads list" : "the thread"}`,
           );
         }
       };
@@ -20280,9 +20432,9 @@ async function threadRoomLinkScreens(
         )
         .first();
       await icon.click();
-      await at("after a click on the room's icon", "main");
+      await at("after a click on the room's icon", "threads");
       await page.goBack();
-      await at("after Back from the main", thread);
+      await at("after Back from the threads list", thread);
       // Back in the thread: the phone's link has a name, a 44 px hit area and a focus ring.
       if (phone) {
         const link = page.locator("[data-phone-room-link]");
@@ -20315,7 +20467,7 @@ async function threadRoomLinkScreens(
       }
       await page.goBack();
       await atHome("after a second Back");
-      // The room by itself from the room list: its main, not the thread you left (msg 4047).
+      // The room by itself from the room list: its threads list, not the thread you left (msgs 4047, 4096).
       if (phone) {
         await page.locator('[data-phone-tab="rooms"]').click();
         await page
@@ -20327,7 +20479,7 @@ async function threadRoomLinkScreens(
           .locator(`[data-app-navigation] [data-room-id="${room}"] a`)
           .first()
           .click();
-      await at("a room opened from the room list", "main");
+      await at("a room opened from the room list", "threads");
       await page.waitForTimeout(400);
       await page.screenshot({
         path: join(out, `thread-room-link-list-${tag}.png`),

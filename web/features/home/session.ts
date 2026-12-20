@@ -123,7 +123,9 @@ export function createNewRoomSession(
             busy: false,
             error: "",
           });
-          navigate({ roomId: id });
+          // A new room has no threads yet: it opens on its main chat, where you write first (not on its threads
+          // list, as a room opened by itself does; services.ts roomHome).
+          navigate({ roomId: id, thread: "main" });
         },
         (error) => {
           if (owns(binding))

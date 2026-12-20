@@ -8587,5 +8587,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision: The bar is Doc · Threads · Chat · Chamada. ⋮ gets "Copiar link da thread" ("Copiar link da sala" in a room's main chat) as the first of the thread's actions, after the line under the panes and before Status, the same place as ⋮ without the foot bar and the desktop app (link, then rename). It is one function (`copyOpenLink`, `copyThreadLink` with the open thread) for every ⋮ that copies the link. Chamada is not a screen switch but stays in the bar until a human confirms it. The computer does not change.
 - Other options: Link at the end of ⋮, after the thread's actions: the other menus put it first.
 - Risk: low. The bar has four items, so Chat is no longer exactly in the middle.
+
+### 2026-12-20 · feat/room-opens-threads · A room opens on its threads list, one rule
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat msg 4096): use Gui's #1512 (a room opens on its threads list, Back from a thread comes back to it), with the simpler algorithm of #1514 on a phone and a computer: one path, no media query. This supersedes "The room's icon links to main; rooms open on main" (feat/thread-room-link, #1514): a room and the room's icon in a thread now open the threads list, not the main thread.
+- Decision:
+  - One rule, `roomHome` in `services.ts` `navigate` (where `resumeRoom` was): a target with only a room (Salas, the rail, the room grid, the switcher, search, an org's room) gets `threads: true` (`/b/:id?threads=1`). A DM, a group, a chat channel and the smart Inbox are left as they are (they have no threads list). The surfaces do not change: Gui's `openRoom` in `HomePanel` with its `MediaQuery` is not ported.
+  - The room scope shows the list for `threads` on every screen (`layout.showThreads`, no `browser.phone` check). A computer draws nothing more (its sidebar always lists the threads), and its Escape no longer closes a sheet that it does not draw.
+  - Back from a thread with no page before in the app goes to the threads list on both (a computer went to the main chat).
+  - `RoomCrumbLink` links to `?threads=1` and is always a new history entry. `backLink` (the crumb's pop when the page before was the main) and the `vbFrom` field that only it read are removed. Its `list` prop goes with them.
+  - A new room opens on its main chat (`thread: "main"`): its threads list is empty, and you write first.
+  - Over a thread, the phone's Threads still opens the panel over the thread with the thread marked (as in #1512).
+- Other options: Set the flag at each surface (Gui's `openRoom` in `HomePanel`): about ten row components to change (rail, Salas, grid, switcher, search, archived), most of them in #1517 too, and one more place for each new surface. Keep the crumb's pop: Gimenes asked for the same path as a room tap, and a push. Expand a collapsed computer sidebar for `?threads=1`: a new layout rule that nobody asked for.
+- Risk: low to medium. The address of a room opened from a list now ends with `?threads=1`. The rows' `href` did not change, so ⌘-click or a new tab on a room still opens `/b/:id` (its main chat). A collapsed computer sidebar stays collapsed.
 - Undo: Revert the pull request.
 - Status: open

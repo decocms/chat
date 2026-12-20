@@ -55,10 +55,12 @@ import type { RoomConnectionOptions } from "../../app/roomConnection";
 import type { createPersonalConnection } from "../home/connection";
 import {
   copyRoomTarget,
+  isConversationRoom,
   markGroup,
   titleOwnDm,
   type RoomTarget,
 } from "../home/model";
+import { isSmartInboxId } from "../../../shared/dm";
 import { settingsHref, type SettingsSection } from "../account/settings";
 import type { DocumentPane } from "../documents/types";
 import type {
@@ -830,12 +832,31 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
       return;
     }
-    value = keepListFlag(get(state).route, value);
+    value = keepListFlag(get(state).route, roomHome(value));
     const to =
       typeof value === "string"
         ? applicationRoute(new URL(value, browser.href()).href)
         : ({ kind: "room", target: value } as const);
     animated(to, () => router.go(value, replace, presentationThread));
+  }
+  /** A room opened by itself (Salas, the rail, the room grid, the switcher, search) opens on its threads list
+   *  (`?threads=1`), on a phone and on a computer alike (Gimenes, deco.chat msg 4096; Gui #1512). A target that names a
+   *  place (a thread, `thread: "main"` too, a message, a file, a pane) goes there. A DM, a group, a chat channel and
+   *  the smart Inbox have no threads list. */
+  function roomHome(value: string | RoomTarget): string | RoomTarget {
+    if (
+      typeof value === "string" ||
+      value.thread !== undefined ||
+      value.messageId !== undefined ||
+      value.fileId !== undefined ||
+      value.document ||
+      value.app ||
+      value.threads ||
+      isSmartInboxId(value.roomId) ||
+      isConversationRoom(get(personal.state).me ?? null, value.roomId)
+    )
+      return value;
+    return { ...value, threads: true };
   }
   function keepListFlag(
     from: ApplicationRoute,

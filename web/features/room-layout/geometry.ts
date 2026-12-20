@@ -329,6 +329,8 @@ export function createRoomGeometry(options: {
       event.key !== "Escape" ||
       event.defaultPrevented ||
       !current() ||
+      // Only a phone draws a sheet: a computer's Escape is not a sheet's (the threads list of `?threads=1`).
+      !options.read().mobile ||
       !options.read().sheet ||
       cells.root.ownerDocument.querySelector(
         // An open context menu (e.g. a pinned row's) owns Escape: it closes the menu, not the sheet.

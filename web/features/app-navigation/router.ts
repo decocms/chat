@@ -82,6 +82,7 @@ export function applicationRoute(href: string): ApplicationRoute {
         document: !!document,
         ...(app ? { app } : {}),
         ...(url.searchParams.has("inbox") ? { inbox: true } : {}),
+        ...(url.searchParams.has("threads") ? { threads: true } : {}),
       },
     };
   }
@@ -141,15 +142,7 @@ export function createApplicationRouter(options: {
         "",
         selected,
       );
-    else {
-      // Where it came from: the room crumb pops only back to its own page (navigation/back.ts backLink).
-      const from = new URL(options.current());
-      options.history.pushState(
-        inAppEntry(from.pathname + from.search),
-        "",
-        selected,
-      );
-    }
+    else options.history.pushState(inAppEntry(), "", selected);
     if (route.kind === "room" && options.sameRoom(route.target)) return;
     options.activate(route);
   }

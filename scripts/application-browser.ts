@@ -1212,8 +1212,8 @@ try {
           .click();
         await expect.poll(() => new URL(a.url()).pathname).toBe("/b/" + id);
         await expect(a.locator("[data-room-layout]")).toBeVisible();
-        // A room opened from the rail opens on its main thread (Gimenes, msg 4047). An older build reopened the thread
-        // you left (#473): the room's name goes to main.
+        // A room opened from the rail opens on its threads list (`?threads=1`, Gimenes msg 4096): on a computer the main
+        // chat with the list beside it. An older build reopened the thread you left (#473): the room's name goes to main.
         if (!thread && new URL(a.url()).searchParams.has("t")) {
           // Phones: ← in a thread goes to the room's main (no room sidebar there, msg 3135).
           if ((a.viewportSize()?.width ?? 1440) <= 900)
