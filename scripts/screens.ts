@@ -19470,7 +19470,7 @@ async function threadRoomLinkScreens(
   // (the home again). Then a room opened by itself from the room list (the phone's Salas, the computer's rail) opens on
   // its main thread, not on the thread you left (msg 4047). It saves the thread's top bar (and on a phone the link with
   // the keyboard's focus). The run fails if a step shows another place, or if the phone's link has no name or a hit
-  // area under 44 px. `--before` takes the screens without the checks.
+  // area under 44 px. `--before` saves only the thread's top bar.
   const before = flag("before");
   const post = async (path: string, body: unknown, email?: string) => {
     const response = await fetch(`${base}${path}`, {
@@ -19536,7 +19536,6 @@ async function threadRoomLinkScreens(
       const page = await context.newPage();
       /** The app shows the room's main thread, or one thread. */
       const at = async (what: string, want: string) => {
-        if (before) return page.waitForTimeout(800);
         try {
           await page.waitForURL(
             (url) =>
@@ -19559,7 +19558,6 @@ async function threadRoomLinkScreens(
       /** Where the run started: the home (a computer's home is the smart Inbox, `/b/si…`). */
       let start = "";
       const atHome = async (what: string) => {
-        if (before) return page.waitForTimeout(800);
         await page
           .waitForURL((url) => url.pathname === start, { timeout: 8000 })
           .catch(() => {
@@ -19579,6 +19577,11 @@ async function threadRoomLinkScreens(
       const bar = page.locator("[data-room-bar]:visible").first();
       await bar.screenshot({ path: join(out, `thread-room-link-${tag}.png`) });
       shots.push(`thread-room-link-${tag}.png`);
+      // Before the change the icon opens nothing: the rest of the steps do not apply.
+      if (before) {
+        await context.close();
+        continue;
+      }
       // The room's icon in the thread's top bar.
       const icon = page
         .locator(
@@ -19587,7 +19590,12 @@ async function threadRoomLinkScreens(
             : "[data-room-bar-title] [data-room-avatar]",
         )
         .first();
-      if (phone && !before) {
+      await icon.click();
+      await at("after a click on the room's icon", "main");
+      await page.goBack();
+      await at("after Back from the main", thread);
+      // Back in the thread: the phone's link has a name, a 44 px hit area and a focus ring.
+      if (phone) {
         const link = page.locator("[data-phone-room-link]");
         const name = await link.getAttribute("aria-label");
         assert.ok(
@@ -19616,10 +19624,6 @@ async function threadRoomLinkScreens(
         shots.push(`thread-room-link-focus-${tag}.png`);
         await link.blur();
       }
-      await icon.click();
-      await at("after a click on the room's icon", "main");
-      await page.goBack();
-      await at("after Back from the main", thread);
       await page.goBack();
       await atHome("after a second Back");
       // The room by itself from the room list: its main, not the thread you left (msg 4047).
