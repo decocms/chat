@@ -51,6 +51,9 @@ export type RoomLayoutController = {
   concealDocument(): void;
   toggleSidebar(): void;
   openSheet(which: RoomSheet): void;
+  /** Phone: the room's threads list as the page's own view (its address says `?threads=1`), with no history entry of
+   *  its own, so Back leaves the room. */
+  showThreads(): void;
   closeSheet(pick?: boolean): void;
   /** Close without Back; true requires the caller's route write to replace. */
   takeSheetEntry(): boolean;

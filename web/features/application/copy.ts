@@ -510,6 +510,7 @@ const EN: Readonly<Record<string, string>> = {
   "um agent está trabalhando aqui": "an agent is working here",
   "1 coisa esperando você": "1 thing waiting on you",
   "{n} coisas esperando você": "{n} things waiting on you",
+  "Voltar para os threads da sala": "Back to the room's threads",
   "Voltar pra sala principal": "Back to the main thread",
   "Abrir a sala principal de {name}": "Open the main thread of {name}",
   "Voltar para o chat": "Back to the chat",

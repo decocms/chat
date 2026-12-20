@@ -242,6 +242,11 @@ export function createRoomLayout(
         }
       });
     },
+    showThreads() {
+      if (!current()) return;
+      publish({ sheet: "side" });
+      geometry?.sync(value);
+    },
     closeSheet(pick = false) {
       intent(() => {
         if (pick) history.take();

@@ -455,6 +455,11 @@
   // The foot bar's Threads (msgs 3325, 3364): a room's threads panel; in the smart Inbox, whose thread list is the Inbox
   // itself, back to the Inbox's list.
   const threadsOpen = $derived($geometry.sheet === "side");
+  // The main chat's threads list is the room's page on a phone (`?threads=1`, Gui a7a426c0): Chat swaps it for the
+  // main chat in place, and ← leaves the room. Over a thread it is a panel, closed as the others.
+  const threadsPage = $derived(threadsOpen && header.thread === "main");
+  const closeThreads = () =>
+    threadsPage ? header.onopenside(false) : layout.closeSheet();
   // Phone, the threads panel or a pane open (Gimenes, df22340d msg 3364): the bar names it, with the room under it, and
   // ← goes back to the chat.
   const sheetTitle = $derived(
@@ -565,11 +570,11 @@
   {#key header.thread}<Snapshot value={header.thread}
       >{#snippet children(expectedThread)}<IconButton
           label={t(
-            sheetTitle
+            sheetTitle && !threadsPage
               ? "Voltar para o chat"
               : expectedThread === "main"
                 ? "Suas salas"
-                : "Voltar pra sala principal",
+                : "Voltar para os threads da sala",
           ) + centerLabel}
           tooltipSide="bottom"
           data-phone-back
@@ -577,7 +582,8 @@
           class={[HEADER_PHONE_ICON, "md:hidden"].join(" ")}
           onclick={(event) => {
             if (!live(event)) return;
-            if (sheetTitle) layout.closeSheet();
+            // The threads list is the room's page on a phone: ← leaves the room, as Back does (Gui, a7a426c0).
+            if (sheetTitle && !threadsPage) layout.closeSheet();
             else back(expectedThread);
           }}
           ><Icon
@@ -1031,7 +1037,7 @@
       onclick={(event) => {
         if (!live(event) || !current()) return;
         // A second tap goes back to the chat, as Doc's (msg 3364: a panel like the others).
-        if (threadsOpen) layout.closeSheet();
+        if (threadsOpen) closeThreads();
         else if (roomThreads) header.onopenside();
         else onthreads?.();
       }}
@@ -1042,8 +1048,9 @@
       active={!sheetPane && !threadsOpen}
       {t}
       onclick={(event) => {
-        if (live(event) && current() && (sheetPane || threadsOpen))
-          layout.closeSheet();
+        if (!live(event) || !current()) return;
+        if (threadsOpen) closeThreads();
+        else if (sheetPane) layout.closeSheet();
       }}
     /><PhoneBarItem
       data-phone-thread-item="link"

@@ -8532,3 +8532,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. While a page is on its way (1-2 s on a phone's network), an alert's row moves when the page comes, not at once. A failed read ends the hold (`phase` "error").
 - Undo: Revert the commit. `ThreadInbox` loses `holding`, `loading` goes back to `loading && !rows.length`, and `inbox.ts` reads `/api/me`'s waits from `personal.state` with `refreshSoon`.
 - Status: open
+
+### 2026-12-20 · feat/phone-room-opens-threads · A phone opens a room on its threads list, in the address
+
+- Agent: Claude Opus 5.5
+- Context: Gui (b1e9be13fb69, a7a426c0): in the PWA a tap on a room in Salas landed in a thread, and Back went to the rooms list, so the main chat was out of reach. Cause: opening a room by itself reopens the thread you left (`resumeRoom`), with one history entry for room and thread. Rooms where you last were in the main chat behaved, rooms like "hypercouple" where you last were in a thread did not.
+- Decision: on a phone, Salas opens `/b/:id?threads=1` (a `threads` flag on `RoomTarget`), which shows the existing threads panel. It is a route, not a sheet entry, so Back from a thread lands on it and a reload keeps it. The foot bar's Threads and Chat swap it with the main chat by replace. A thread opened with no page before goes back to it.
+- Other options: a sheet marker in the history state (the sheet history removes it before each navigation, and restoring it on pop needed new rules in `history.ts`); a new segmented control (Gui asked to reuse Threads and Chat).
+- Risk: low. Desktop ignores the flag. Notifications and links still open their thread; Back there goes to the page before, as on a computer.
+- Undo: Revert the pull request.
+- Status: open
