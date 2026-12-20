@@ -19025,11 +19025,11 @@ async function threadsBackOrderScreens(
 ) {
   // Back to the phone's Threads tab from a thread you just read (Gimenes, df22340d msg 3922): the list draws in its
   // final order on its first frame. A room "Produto · Ordem" with five threads of Ana's: Bruno wrote in the third and
-  // the fourth (unread for Ana, at the level "activity"), then Ana in the first, so the list is 3, 4 (unread), then 1,
-  // 2, 5. Ana opens the fourth and goes back at once, while /api/me answers 2.5 s late (a phone's network): the app
+  // the fourth (unread for Ana, at the level "activity"), then Ana in the first, so the list, newest first (#1523), is
+  // 1, 3, 4, 2, 5. Ana opens the fourth and goes back at once, while /api/me answers 2.5 s late (a phone's network): the app
   // knows on its own that she read it. At 390 px, light and dark, it records the list's order on every frame for 7 s
   // after Back and saves the list 300 ms after Back and after the 7 s. The run fails if a frame's order is not
-  // 3, 1, 4, 2, 5 (the read thread is under the newer read one), that is, if the list sorts itself after it draws.
+  // 1, 3, 4, 2, 5 (a read moves no row), that is, if the list sorts itself after it draws.
   // A third run is a phone whose page never has focus (msg 3992): WebKit on iOS says document.hasFocus() only while its
   // web view is the first responder, and an installed app can start without it. The page shows, so it reads.
   const bruno = "bruno@example.test";
@@ -19167,8 +19167,8 @@ async function threadsBackOrderScreens(
         );
     assert.equal(
       numbers(await order()),
-      "3,4,1,2,5",
-      `threads-back-order (${tag}): the unread threads are not first`,
+      "1,3,4,2,5",
+      `threads-back-order (${tag}): the newest thread is not first`,
     );
     slow = true;
     await list.locator(`[data-thread-inbox-row="${key(3)}"]`).click();
@@ -19206,8 +19206,8 @@ async function threadsBackOrderScreens(
     console.log(`threads-back-order (${tag}): ${changes.join(" → ")}`);
     assert.deepEqual(
       seen,
-      ["3,1,4,2,5"],
-      `threads-back-order (${tag}): after Back the list drew ${seen.join(" → ")}, not 3,1,4,2,5 alone`,
+      ["1,3,4,2,5"],
+      `threads-back-order (${tag}): after Back the list drew ${seen.join(" → ")}, not 1,3,4,2,5 alone`,
     );
     await context.close();
   }
