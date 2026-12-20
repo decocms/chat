@@ -8456,7 +8456,28 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - `waits/optimistic.ts` keeps `forget(room, thread)`: the room session's read drops an alert's guess for the thread (`arrive`), as `hideUnread` did. `arrive` itself moves in PR 6.
 - Other options: Move every view to the module in the same pull request (the design's PRs 3 to 5, too large). Keep `seen` and `hideUnread` and only add the seen condition (the #1504 kind of fix: two copies to remember).
 - Risk: medium. Every red number of a read goes through it. A wrong `confirmed` brings a number back after `CONFIRM_MS`; `--hidden-read`, `--threads-back-order`, `--new-messages`, `--phone-tabs`, `--phone-dms-tab` and `--inbox-waits` pass.
+
+### 2026-12-20 · perf/room-agents-seat-index · Seat lookup by agent, not by room
+
+- Agent: claude-opus-5-5
+- Context: Without statistics (D1), SQLite reads `seatJoin` (`src/delivery.ts`) with `room_agents_book`: every seat of the room, removed ones included, once per candidate row. `GET /api/books/:id/agents` read ~21k rows per run in production.
+- Decision:
+  - The `connection` lookup writes `+ra_d.book_id`, so SQLite finds the seat with `room_agents_agent_one`. All its callers get it (`agentsApi`, `offIn`, the multi-room queries in `src/agent.ts`, `src/rooms.ts` and `src/agentNames.ts`).
+  - The `seat` lookup (one room, `EXISTS`) keeps `room_agents_book`. It has no condition on `agent_id`, so with `+` it reads the whole table.
+  - `scripts/seat-join.test.ts` makes the tables from the schema constants of `src/roomAgents.ts` and `src/agentEntity.ts`, and copies the columns of `books`, `members` and `agents` that the queries read. `src/index.ts` (`SCHEMA`) does not load in `bun test` (`cloudflare:workers`, `dist-mcp`).
+- Other options: A new index (`room_agents (agent_id, book_id)`) or `INDEXED BY`: a schema change, or an error when the index name changes. Move `SCHEMA` to a module that loads in `bun test`: a larger change.
+- Risk: low. The results are the same; only the plan changes.
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-20 · fix/phone-seen-without-focus · A touch screen page that shows is seen
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (df22340d msg 3992) still saw the phone's Threads list sort itself. Since #1502 and #1507, a read needs `pageSeen`: the tab shows and `document.hasFocus()`. WebKit on iOS says `hasFocus()` only while its web view is the first responder (`PageClientImplIOS isViewFocused`), and a web view can start without it (WebKit bug 226025). A phone page that showed a thread then read nothing, local or on the server, and Back drew it unread.
+- Decision: `pageSeen` is true for a visible page when `(hover: none)` matches (a touch screen), with or without focus. A desktop still needs focus. A hidden tab still reads nothing (`--hidden-read`).
+- Other options: Only an iOS standalone app (`navigator.standalone`): it leaves iOS Safari and other web views with the same gap. Drop the focus rule everywhere: a desktop window behind another would read again (#1502). Read locally without the server (as `readNow` did): two read rules again, and the number comes back after `CONFIRM_MS`.
+- Risk: low. A tablet in split view reads what it shows, as a phone does.
+- Undo: Remove the `(hover: none)` part of `pageSeen` in `web/features/application/seen.ts`.
 - Status: open
 
 ### 2026-12-20 · feat/state-module-3 · One count for every badge (state module PR 3)
@@ -8473,7 +8494,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - `StateBadgeInput.count` is required: no badge counts its waits by itself.
   - Deferred to PR 4: the rows' unread and order (`roomHasUnread`, `unreadDms`, `chatList` still read `countsOf` from `shared/state/facts.ts`), and the rail's DM number (`RailDm`, a message count, divergence 8, which needs Gimenes's rule).
 - Other options: A Svelte context for the store (no component in the app uses one; tests mount components without it). Keep `NeedsYouHere` `{ count, waits }` on the tiles (their waits drew nothing without a `level`).
-  - Open for Gimenes: a room's row in Salas shows the room's number (its main and its threads), while the Salas tab counts the mains only (the threads are Threads', msgs 3748 and 3798). So Salas' rows sum to Salas + Threads, not to Salas. `--one-count` checks that sum.
+  - Gimenes kept this rule (option B, no change): a room's row in Salas shows the room's number (its main and its threads), while the Salas tab counts the mains only (the threads are Threads', msgs 3748 and 3798). So Salas' rows sum to Salas + Threads, not to Salas. `--one-count` checks that sum.
 - Risk: low to medium. Numbers change on screen: the Inbox's number and the phone's Threads tab leave out dismissed, done and smart-Inbox threads; a room's tile, link and row leave out its dismissed and done threads; the title, the favicon and the app's icon leave out the smart Inbox's main and the same threads. `--one-count` fails on main and passes here; `--hidden-read`, `--threads-back-order`, `--new-messages`, `--phone-tabs`, `--phone-dms-tab` and `--inbox-waits` pass.
 - Undo: Revert the pull request.
 - Status: open
