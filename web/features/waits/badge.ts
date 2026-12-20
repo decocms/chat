@@ -1,9 +1,8 @@
 // The one state badge (StateBadge.svelte) of a thread, a room, a DM or the tray (Gimenes, 04/12: notification =
-// unread). Pure. Three states: a red number (the conversations unread for you, shared/state/facts.ts), bold (unread but
+// unread). Pure. Three states: a red number (the conversations unread for you, the state module's `badge`), bold (unread but
 // not for you: the row's own `strong`, not a badge), or nothing. Every number is red (Gimenes #8854).
 // A thread's row with your notification level (`level`, Gimenes 2026-12-18): the same red badge holds an @ when someone
 // mentioned you there (an m wait), else the number; at "Só menções" only the @.
-import { needsYou } from "../../../shared/state/facts";
 import type { NotificationLevel } from "../../../shared/schemas";
 import type { IconName } from "../../lib/studio/icons";
 
@@ -13,8 +12,8 @@ export type BadgeWait = { ref: string; text: string; author: string };
 export type StateBadgeInput = {
   /** The waits on you here (MeWait, with the optimistic overlay). */
   waits?: readonly BadgeWait[];
-  /** The number to show (shared/state/facts.ts: /api/me's counts, which have no cap); left out: counted from `waits`. */
-  count?: number;
+  /** The red number: the state module's `badge` (shared/state/select.ts). */
+  count: number;
   /** Unread messages here, or "dot" when only agents wrote: only the tooltip's line (the row is bold). */
   unread?: number | "dot" | null;
   /** New messages in a thread that is not for you: only the tooltip's line (the row is bold). */
@@ -43,8 +42,7 @@ export function stateBadge(input: StateBadgeInput): StateBadgeModel | null {
   if (input.level && input.waits?.some((wait) => wait.ref.startsWith("m")))
     return { kind: "mention" };
   if (input.level === "mentions") return null;
-  const count = input.count ?? needsYou(input.waits ?? []);
-  return count > 0 ? { kind: "wait", count } : null;
+  return input.count > 0 ? { kind: "wait", count: input.count } : null;
 }
 
 /** The badge's tooltip: why the number is there, in the app's language; a bold row says it has new messages. */

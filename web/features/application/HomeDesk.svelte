@@ -42,6 +42,7 @@
     done = untrack(() => owner.done),
     dismissals = untrack(() => owner.dismissals),
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   // The Inbox's rows, in the sidebar's order (one list, newest first): Done opens the next one.
@@ -49,6 +50,7 @@
     threadInboxRows(
       $inbox.threads,
       $personal.me,
+      $facts,
       $personal.activity,
       $dismissals,
     ).filter((row) => !$done.has(row.key)),

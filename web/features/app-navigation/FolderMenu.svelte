@@ -14,7 +14,8 @@
   import { TINTS } from "../../../shared/schemas";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
-  import { orderedRooms, unread } from "../home/model";
+  import { orderedRooms } from "../home/model";
+  import { roomUnread } from "../../../shared/state/select";
   import type { AppNavigationSession } from "./controller";
   import { folderLabel } from "./railFolders";
   import { knownTint, tintDot, tintName } from "./tints";
@@ -34,6 +35,7 @@
     lang: HomeLanguage;
   } = $props();
   const personal = $derived(controller.personal.state),
+    facts = $derived(controller.personal.facts),
     nav = $derived(controller.state),
     mutations = $derived(controller.rooms.state),
     openFolders = $derived(controller.openFolders);
@@ -57,13 +59,7 @@
     folder ? (folderLabel(folder, rooms) ?? t("Pasta")) : "",
   );
   const gone = $derived($nav.folderGone);
-  const news = $derived(
-    rooms.some(
-      (room) =>
-        unread(room, $personal.seen[room.id] ?? 0) ||
-        $personal.me?.waits.some((wait) => wait.book_id === room.id),
-    ),
-  );
+  const news = $derived(rooms.some((room) => roomUnread($facts, room.id)));
   const point = $derived(
     anchor
       ? {

@@ -11,7 +11,8 @@
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
   import { homeText, type HomeLanguage } from "./copy";
-  import { needsYouHere } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
+  import type { Facts } from "../../../shared/state/types";
   import {
     chatListOf,
     callText,
@@ -40,6 +41,7 @@
    */
   let {
     me,
+    facts,
     seen,
     now,
     lang,
@@ -50,6 +52,8 @@
     kind = "all",
   }: {
     me: MeResult;
+    /** The state module's facts: a row's red number is its room's `badge`. */
+    facts: Facts;
     seen: Record<string, number>;
     now: number;
     lang: HomeLanguage;
@@ -104,10 +108,10 @@
   class="w-full px-2"
 >
   <ul bind:this={list} class="m-0 list-none p-0">
-    {#each rows as { room, dm } (room.id)}{@const here = needsYouHere(
-        me,
-        room.id,
-      )}{@const news = unreadCount(room, seen[room.id] ?? 0)}{@const group =
+    {#each rows as { room, dm } (room.id)}{@const here = {
+        count: badge(facts, { room: room.id }),
+        waits: byRoom.get(room.id) ?? [],
+      }}{@const news = unreadCount(room, seen[room.id] ?? 0)}{@const group =
         groups.get(room.id)}
       <li
         use:roomMenuTrigger={onmenu

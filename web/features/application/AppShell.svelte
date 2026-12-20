@@ -37,7 +37,6 @@
   } from "../smart-inbox/SmartSidebar.svelte";
   import {
     inboxChatRow,
-    phoneTabCounts,
     isConversationRoom,
     personName,
     personVersion,
@@ -100,7 +99,8 @@
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
   import { holdMusic } from "../call/holdMusic";
-  import { appBadgeCount, createAppBadge } from "../notifications/appBadge";
+  import { createAppBadge } from "../notifications/appBadge";
+  import { badge } from "../../../shared/state/select";
   let {
     services,
     roomSnippet,
@@ -115,6 +115,7 @@
   } = $props();
   const application = untrack(() => services.state),
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     room = untrack(() => services.rootRoom.state),
     appInstalled = untrack(() => services.navigation.appInstalled);
   // The call I am in is the app's (callHub): off a room (Home, the archive, the settings), the DM list's foot shows
@@ -131,8 +132,7 @@
     typeof navigator === "undefined" ? undefined : navigator,
   );
   $effect(() => {
-    const me = $personal.me;
-    if (me) appBadge(appBadgeCount(me));
+    if ($personal.me) appBadge(badge($facts, "all"));
   });
   // The panel takes me to the call's room with the stage open (the room's view takes the ask: hub.openStage).
   function openLiveCall(camera: boolean) {
@@ -1004,6 +1004,7 @@
             }}
             >{#snippet pinned()}<ChatPinned
                 me={$personal.me}
+                facts={$facts}
                 seen={$personal.seen}
                 selected={smartRoomDesk}
                 lang={services.language === "en" ? "en" : "pt"}
@@ -1211,7 +1212,7 @@
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
       current={smartPhoneRoom ? "inbox" : smartTab}
-      counts={phoneTabCounts($personal.me ?? null)}
+      facts={$personal.me ? $facts : undefined}
       t={services.t}
       onpick={pickPhone}
       me={$personal.me ?? undefined}

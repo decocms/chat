@@ -1,13 +1,15 @@
 <script lang="ts" module>
   import type { MeResult } from "../../../shared/schemas";
   import type { DmEntry, GroupEntry } from "../home/model";
-  import { needsYouHere } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
+  import type { Facts } from "../../../shared/state/types";
   import { unreadCount } from "../home/model";
   import { dmInbox } from "../room-sidebar/inbox";
   /** A DM or a group conversation, as one list row: what its row shows (dmInbox), from one place for the DM list
    *  (DmNav) and the Inbox's All / Unread (InboxNav, Gimenes #12814). `open`: the conversation on screen (no number). */
   export function conversationRow(
     me: MeResult | null | undefined,
+    facts: Facts,
     seen: Record<string, number>,
     conversation: { dm: DmEntry } | { group: GroupEntry },
     open: boolean,
@@ -22,7 +24,10 @@
         : room,
       me?.email ?? "",
       "dm" in conversation ? conversation.dm.name : title,
-      needsYouHere(me, room.id),
+      {
+        count: badge(facts, { room: room.id }),
+        waits: (me?.waits ?? []).filter((wait) => wait.book_id === room.id),
+      },
       open ? null : unreadCount(room, seen[room.id] ?? 0),
       ...("group" in conversation ? [true] : []),
     );
@@ -50,6 +55,7 @@
     pinned = null,
     fallback = null,
     me,
+    facts,
     seen,
     online: onlineMap,
     now,
@@ -59,6 +65,8 @@
   }: {
     conversation: { dm: DmEntry } | { group: GroupEntry };
     me: MeResult | null | undefined;
+    /** The state module's facts: the row's red number is its `badge`. */
+    facts: Facts;
     seen: Record<string, number>;
     online: Record<string, boolean>;
     now: number;
@@ -96,7 +104,7 @@
       (conversation.dm.self || onlineMap[conversation.dm.email] === true),
   );
   const row = $derived(
-    conversationRow(me, seen, conversation, selected, title),
+    conversationRow(me, facts, seen, conversation, selected, title),
   );
 </script>
 

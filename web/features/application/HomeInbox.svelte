@@ -18,7 +18,7 @@
   import { mountCube } from "../home/cube";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
-  import { countsOf, totalNeedsYou } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   /**
    * The home's page (`/` and `/?inbox` on a desktop, `/?inbox` on a phone): your Inbox for all rooms, the threads
    * that are for you (ThreadInbox: the room sidebar's rows, with the room's name). It has no room, so it has no
@@ -45,12 +45,13 @@
     done = untrack(() => owner.done),
     t = untrack(() => services.t),
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const mobile = new MediaQuery(MOBILE_QUERY);
   // The window's name and the tab's dot carry what waits for you, as on a room (RoomHeader) and the phone's Home.
   const installed = new MediaQuery(INSTALLED_QUERY, false);
-  const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
+  const waiting = $derived(badge($facts, "all"));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
   // Zero: no thread for you and no invite or message request, once this
@@ -63,6 +64,7 @@
     followedThreadRows(
       $inbox.threads,
       $personal.me,
+      $facts,
       $personal.activity,
       $dismissals,
       $done,

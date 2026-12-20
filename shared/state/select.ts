@@ -15,10 +15,23 @@ export function conversationOrder(
 export const isConversation = (facts: Facts, room: string) =>
   isDmId(room) || isChatChannelId(room) || facts.rooms.get(room)?.group === 1;
 
-/** The phone bar's tabs: Threads, the threads outside a room's main; Salas, the mains of your rooms; DMs, the mains of
- *  your DMs and groups. The smart Inbox's own main is in none: it is no row of Salas or DMs. */
-function tabOf(facts: Facts, one: Pick<Conversation, "room" | "thread">) {
-  if (one.thread !== "main") return "threads";
+/** A thread that the Inbox lists: not a room's main, not the smart Inbox's own, not done, not dismissed. */
+const inboxThread = (
+  one: Pick<Conversation, "room" | "thread" | "done" | "dismissed">,
+) =>
+  one.thread !== "main" &&
+  !isSmartInboxId(one.room) &&
+  !one.done &&
+  !one.dismissed;
+
+/** The phone bar's tabs: Threads, the threads that the Inbox lists (its number is its red rows: a done or dismissed
+ *  thread, or one of the smart Inbox, is in no tab); Salas, the mains of your rooms; DMs, the mains of your DMs and
+ *  groups. The smart Inbox's own main is in none: it is no row of Salas or DMs. */
+function tabOf(
+  facts: Facts,
+  one: Pick<Conversation, "room" | "thread" | "done" | "dismissed">,
+) {
+  if (one.thread !== "main") return inboxThread(one) ? "threads" : null;
   if (isSmartInboxId(one.room)) return null;
   return isConversation(facts, one.room) ? "dms" : "rooms";
 }
@@ -26,10 +39,11 @@ function tabOf(facts: Facts, one: Pick<Conversation, "room" | "thread">) {
 function inScope(
   facts: Facts,
   scope: Scope,
-  one: Pick<Conversation, "room" | "thread">,
+  one: Pick<Conversation, "room" | "thread" | "done" | "dismissed">,
 ) {
   if (scope === "all") return tabOf(facts, one) !== null;
   if (typeof scope === "string") return tabOf(facts, one) === scope;
+  if ("rooms" in scope) return scope.rooms.includes(one.room);
   if ("folder" in scope)
     return facts.rooms.get(one.room)?.rail_folder === scope.folder;
   return (
@@ -38,11 +52,17 @@ function inScope(
   );
 }
 
-/** The red number of a scope: the conversations unread for you there, 1 each. */
+/** A conversation's red number counts while a list shows it: a done or dismissed thread is on no list (not the Inbox,
+ *  not its room's sidebar), so it is in no number, not even its room's. */
+const counted = (one: Conversation) =>
+  one.red > 0 && (one.thread === "main" || (!one.done && !one.dismissed));
+
+/** The red number of a scope: the conversations unread for you there, 1 each. Every red number on screen is this one
+ *  (the tabs, the rail, the tiles, the folders, the rows, the title, the favicon, the app's icon). */
 export function badge(facts: Facts, scope: Scope) {
   let sum = 0;
   for (const one of facts.conversations.values())
-    if (one.red && inScope(facts, scope, one)) sum += one.red;
+    if (counted(one) && inScope(facts, scope, one)) sum += one.red;
   return sum;
 }
 
@@ -53,14 +73,7 @@ export type ThreadRow = Conversation & { key: string; unread: boolean };
 export function threadRows(facts: Facts, scope: Scope): ThreadRow[] {
   const rows: ThreadRow[] = [];
   for (const [key, one] of facts.conversations)
-    if (
-      one.thread !== "main" &&
-      one.listed &&
-      !one.done &&
-      !one.dismissed &&
-      !isSmartInboxId(one.room) &&
-      inScope(facts, scope, one)
-    )
+    if (one.listed && inboxThread(one) && inScope(facts, scope, one))
       rows.push({ ...one, key, unread: one.bold });
   return rows.sort(conversationOrder);
 }
@@ -74,14 +87,23 @@ export type RoomRow = {
   unread: boolean;
 };
 
+/** The room has something to read: its red number, or new messages in its main. "Marcar como lido" is on for it. */
+export const roomUnread = (facts: Facts, room: string) =>
+  badge(facts, { room }) > 0 || !!facts.conversations.get(`${room}/main`)?.bold;
+
 /** The rooms that a list shows in a scope ("all", "rooms", "dms", a folder), in the one order. */
 export function roomRows(facts: Facts, scope: Scope): RoomRow[] {
   const reds = new Map<string, number>();
   for (const one of facts.conversations.values())
-    if (one.red) reds.set(one.room, (reds.get(one.room) ?? 0) + one.red);
+    if (counted(one)) reds.set(one.room, (reds.get(one.room) ?? 0) + one.red);
   const rows: RoomRow[] = [];
   for (const room of facts.rooms.values()) {
-    const main = { room: room.id, thread: "main" };
+    const main = {
+      room: room.id,
+      thread: "main",
+      done: false,
+      dismissed: false,
+    };
     if (scope !== "all" && !inScope(facts, scope, main)) continue;
     const red = reds.get(room.id) ?? 0;
     rows.push({

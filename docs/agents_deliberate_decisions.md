@@ -8479,3 +8479,22 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A tablet in split view reads what it shows, as a phone does.
 - Undo: Remove the `(hover: none)` part of `pageSeen` in `web/features/application/seen.ts`.
 - Status: open
+
+### 2026-12-20 · feat/state-module-3 · One count for every badge (state module PR 3)
+
+- Agent: claude-opus-5-5
+- Context: The third of the 8 pull requests of the one-state-module design (#1505): every red number reads the module's `badge(facts, scope)`. Before it, seven helpers counted the same waits in different ways (`countsOf`, `needsYouHere`, `inboxNeedsYou`, `totalNeedsYou`, `roomNeedsYou`, `threadNeedsYou`, `tabNeedsYou`), and three surfaces disagreed (divergences 1, 2 and 9).
+- Decision:
+  - The views reach the module's drawn facts through the session that they already hold (`personal.facts`, the store's `drawn`), not through a new context or a prop on every component. Components that took `me` only for a number take `facts`.
+  - The module draws the waits overlay (`waits/optimistic.ts`: a reply's or a reaction's resolved waits, an alert's guess) over its facts (`withWaits`), so the numbers keep today's optimism until those writers send `resolve` and `arrived` intents (PR 6).
+  - A number counts what a list shows. A done or dismissed thread is in no number, not even its room's (the room's sidebar already drew it with no number). `"threads"` also leaves out the smart Inbox's threads, as the Inbox does (divergence 1); no tab has the smart Inbox's main, and `"all"` is the tabs summed, so the app's icon, the title and the favicon say the phone's Inbox tab (divergence 2).
+  - `"threads"` does not need the thread's Inbox page (`listed`): the server's first page lists every thread with a `u` wait (`src/forYou.ts` `waitingSql`, `gapsSql`), and the Inbox's pages come only while the Inbox is open, so asking for them would drop the rail's number in every other page. The module's thread map comes in PR 5.
+  - A closed rail folder counts its rooms as drawn (`{ rooms }` scope), so a room moved into it a moment ago counts at once (`rail_folder` is the server's copy).
+  - "Marcar como lido" is on for `roomUnread`: the room's red number or new messages in its main, not any wait (divergence 9: a task alone left it on with nothing to read).
+  - `StateBadgeInput.count` is required: no badge counts its waits by itself.
+  - Deferred to PR 4: the rows' unread and order (`roomHasUnread`, `unreadDms`, `chatList` still read `countsOf` from `shared/state/facts.ts`), and the rail's DM number (`RailDm`, a message count, divergence 8, which needs Gimenes's rule).
+- Other options: A Svelte context for the store (no component in the app uses one; tests mount components without it). Keep `NeedsYouHere` `{ count, waits }` on the tiles (their waits drew nothing without a `level`).
+  - Gimenes kept this rule (option B, no change): a room's row in Salas shows the room's number (its main and its threads), while the Salas tab counts the mains only (the threads are Threads', msgs 3748 and 3798). So Salas' rows sum to Salas + Threads, not to Salas. `--one-count` checks that sum.
+- Risk: low to medium. Numbers change on screen: the Inbox's number and the phone's Threads tab leave out dismissed, done and smart-Inbox threads; a room's tile, link and row leave out its dismissed and done threads; the title, the favicon and the app's icon leave out the smart Inbox's main and the same threads. `--one-count` fails on main and passes here; `--hidden-read`, `--threads-back-order`, `--new-messages`, `--phone-tabs`, `--phone-dms-tab` and `--inbox-waits` pass.
+- Undo: Revert the pull request.
+- Status: open

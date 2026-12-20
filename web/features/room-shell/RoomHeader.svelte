@@ -83,7 +83,7 @@
   import { NO_SEARCH, roomSearch, searchPlaceholder } from "../chat/roomSearch";
   import Count from "../../lib/components/Count.svelte";
   import { userCenterCount } from "../user-center/count";
-  import { countsOf, totalNeedsYou } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   let {
     presentation,
     header,
@@ -149,12 +149,13 @@
     agents?: Snippet;
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
+    facts = untrack(() => presentation.services.personal.facts),
     geometry = untrack(() => layout.state);
   const live = (event: Event) =>
     current() &&
     event.currentTarget instanceof HTMLElement &&
     event.currentTarget.isConnected;
-  const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
+  const waiting = $derived(badge($facts, "all"));
   // An installed app's window shows the title only when it starts with the app name (tabTitle).
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // Phone: the user center's rows wait on the Chats list, not over the chat; ← shows how many (Gimenes, step 4).

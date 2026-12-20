@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
@@ -24,7 +23,7 @@
     lang,
     now,
     seen = 0,
-    waiting = NOTHING_HERE,
+    waiting = 0,
     size = "md",
     onnavigate,
     onmenu,
@@ -33,8 +32,8 @@
     lang: HomeLanguage;
     now: number;
     seen?: number;
-    /** What waits on you here (waits/model.ts needsYouHere). */
-    waiting?: NeedsYouHere;
+    /** The red number here (the state module's `badge`, shared/state/select.ts). */
+    waiting?: number;
     size?: AvatarSize;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the room's menu (a right-click, a long press, Shift+F10). */
@@ -45,7 +44,7 @@
   const busy = $derived((room.busy_until ?? 0) > now);
   // The same words, in the same order, as the rail's tooltip.
   const description = $derived(
-    [title, ...roomStatus(room, seen, waiting.count, now, lang)].join(" · "),
+    [title, ...roomStatus(room, seen, waiting, now, lang)].join(" · "),
   );
 </script>
 

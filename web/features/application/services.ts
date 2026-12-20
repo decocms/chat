@@ -146,14 +146,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   const pwa = options.pwa();
   let identityRevision = 0;
   // The state module (web/features/state/): the server's copies and the intents over them. The reads go through it
-  // (`read`, `readRoom`); the views still read the personal session's `me` and `seen`, which draw its `changes`.
+  // (`read`, `readRoom`), and every red number reads its facts (`personal.facts`); the other views still read the
+  // personal session's `me` and `seen`, which draw its `changes`.
   const stateModule = createState({
     clock: browser.clock,
     reread: () => personal.invalidate(),
+    waits: optimisticWaits,
   });
   const personal = createPersonalSession(options.homeApi ?? createHomeApi(), {
     clock: browser.clock,
     changes: stateModule.changes,
+    facts: stateModule.drawn,
     onVersion(version) {
       if (!active) return;
       const mine = browser.shellVersion;
@@ -954,7 +957,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     checkSession,
     state: readonly(state),
     personal,
-    /** The state module (web/features/state/). No view reads it yet. */
+    /** The state module (web/features/state/). The views read its facts through `personal.facts`. */
     stateModule,
     rooms,
     navigation,

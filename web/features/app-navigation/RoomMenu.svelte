@@ -18,7 +18,8 @@
   import { openBroadcastComposer } from "../broadcasts/composer";
   import { closedRoom } from "../../../shared/dm";
   import { homeIssue, type HomeLanguage } from "../home/copy";
-  import { dmEntry, isFavorite, unread } from "../home/model";
+  import { dmEntry, isFavorite } from "../home/model";
+  import { roomUnread } from "../../../shared/state/select";
   import { knownTint, tintText } from "./tints";
   import { folderLabel, railEntries } from "./railFolders";
   import { shortAgo } from "../room-sidebar/inbox";
@@ -42,6 +43,7 @@
     lang: HomeLanguage;
   } = $props();
   const personal = $derived(controller.personal.state),
+    facts = $derived(controller.personal.facts),
     nav = $derived(controller.state),
     mutations = $derived(controller.rooms.state),
     starred = $derived(controller.rooms.starred);
@@ -165,8 +167,7 @@
       >
         <DropdownMenuItem
           class={itemClass}
-          disabled={!unread(room, $personal.seen[id] ?? 0) &&
-            !$personal.me?.waits.some((wait) => wait.book_id === id)}
+          disabled={!roomUnread($facts, id)}
           onSelect={() => {
             watching = `read:${id}`;
             controller.markRead(id);
