@@ -4,6 +4,8 @@ import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
 import { createPersonalSession } from "../state/account";
 import { createState } from "../state";
+import { read as readIntent } from "../state/intents";
+import { optimisticWaits } from "../waits/optimistic";
 import { createRoomsSession } from "../rooms/session";
 import { createAccountApi, type AccountApi } from "../account/api";
 import { createAccountSession } from "../account/session";
@@ -143,8 +145,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   } | null = null;
   const pwa = options.pwa();
   let identityRevision = 0;
+  // The state module (web/features/state/): the server's copies and the intents over them. The reads go through it
+  // (`read`, `readRoom`); the views still read the personal session's `me` and `seen`, which draw its `changes`.
+  const stateModule = createState({
+    clock: browser.clock,
+    reread: () => personal.invalidate(),
+  });
   const personal = createPersonalSession(options.homeApi ?? createHomeApi(), {
     clock: browser.clock,
+    changes: stateModule.changes,
     onVersion(version) {
       if (!active) return;
       const mine = browser.shellVersion;
@@ -164,16 +173,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onUnauthorized: denySession,
     onIdentityChange: resetIdentity,
   });
-  // The state module (web/features/state/) follows the account's copy and the open room. No view reads it yet.
-  const stateModule = createState({
-    clock: browser.clock,
-    reread: () => personal.invalidate(),
-  });
-  const stopFacts = personal.state.subscribe((value) => {
-    stateModule.setMe(value.me);
-    stateModule.setOnline(value.online);
-  });
-  const rooms = createRoomsSession(personal, browser.clock);
+  // It keeps /api/me as it came: an intent is confirmed by the server's copy, never by what is drawn.
+  const stopFacts = [
+    personal.server.subscribe((me) => stateModule.setMe(me)),
+    personal.state.subscribe((value) => stateModule.setOnline(value.online)),
+  ];
+  const rooms = createRoomsSession(personal, stateModule, browser.clock);
   const accountApi = options.accountApi ?? createAccountApi();
   const account = createAccountSession(personal, accountApi, browser.clock);
   const agents = createAgentsService({
@@ -320,6 +325,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           ) => options.messagesApi!.room(roomId, { thread, resume }),
         }
       : {}),
+    // The one read (docs/architecture.md, "The state module"): only when the page is seen, as room.here `visible`.
+    seen: browser.seen,
+    listenSeen: browser.listenSeen,
+    onRead: (roomId, thread, upto) => {
+      // An alert's guess for it goes; the Inbox's look reads the thread, not the room's read point (Book peek + reads).
+      optimisticWaits.forget(roomId, thread);
+      void stateModule.act(readIntent(roomId, thread, rootLook ? 0 : upto));
+    },
     present: (room) =>
       markGroup(
         titleOwnDm(room, browser.language ?? "pt"),
@@ -355,11 +368,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           folder: room.book.folder,
           summary: room.book.summary,
         });
-      if (!ownsSnapshot(snapshot)) return;
-      if (transition.event.t === "state" && room.messages.length)
-        personal.seen(room.id, room.messages.at(-1)!.id);
-      if (transition.event.t === "msg")
-        personal.seen(room.id, transition.event.m.id);
       if (!ownsSnapshot(snapshot)) return;
       const current = currentLease();
       current?.adapter.onTransition(transition);
@@ -1095,7 +1103,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       channel.dispose();
       logout.dispose();
       stopRoomPrune();
-      stopFacts();
+      for (const stop of stopFacts) stop();
       stopRoomFacts();
       stateModule.dispose();
       stopDataflowFlag();
