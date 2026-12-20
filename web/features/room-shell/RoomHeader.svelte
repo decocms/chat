@@ -421,8 +421,8 @@
   // thread's bar instead of the tabs, Chat in the middle and always the main item (back to the conversation). The top
   // bar has ←, the title (the room over the thread's title), Busca and ⋮ (msg 3279).
   const threadBar = $derived($geometry.mobile && roomCrumb);
-  // The foot bar (Doc · Threads · Chat · Link · Chamada) is a room's thread's and its main chat's too (Gimenes, df22340d
-  // msg 3328): Link copies the room's link there and Chat is the open item. Not a DM, a group, the smart Inbox's main
+  // The foot bar (Doc · Threads · Chat · Chamada) is a room's thread's and its main chat's too (Gimenes, df22340d
+  // msg 3328): Chat is the open item there. The link is ⋮'s (Gui, 08810332: the bar is only navigation). Not a DM, a group, the smart Inbox's main
   // (its home has the tabs) or the chat channel's.
   const footBar = $derived(
     $geometry.mobile &&
@@ -430,7 +430,7 @@
       (header.thread !== "main" || (!solo && !isChatChannelId(header.room.id))),
   );
   // One order in every thread, a room's and the smart Inbox's (Gimenes, df22340d msgs 3268, 3272, 3279): Doc · Apps ·
-  // Chat · Link · Chamada, five direct actions with Chat exactly in the middle and no menu. Apps opens the apps pane
+  // Chat · Link · Chamada, five direct actions with Chat exactly in the middle and no menu (Link is ⋮'s now). Apps opens the apps pane
   // itself; Link copies the thread's link; Chamada starts the call. The top bar's ⋮ has the thread's other actions,
   // then the room's other panes, the desktop card's items but Doc and Apps (Equipe, Arquivos, Lembretes…).
   // ⋮ in a thread: the room's panes but Doc, Apps first (Gimenes, df22340d msg 3325: Apps, Files, Team, Reminders),
@@ -952,8 +952,24 @@
 {#snippet phoneMoreItems()}{#if footBar}<!-- A thread (Gimenes, df22340d msg 3325): the panes first (Apps, Arquivos,
      Equipe, Lembretes…), then the thread's actions. Threads is the foot bar's. -->{#each barOthers as item (item.pane)}{@render paneItem(
         item,
-      )}{/each}{#if barOthers.length && (phoneEpic || onstartcallplain)}<DropdownMenuSeparator
-      />{/if}{@render statusItem()}{#if phoneRenamable}<DropdownMenuItem
+      )}{/each}{#if barOthers.length}<DropdownMenuSeparator
+      />{/if}<!-- The link is a utility, not a place: ⋮, not the foot bar (Gui, 08810332: the bar only switches screens). --><DropdownMenuItem
+      data-phone-more-item="link"
+      onSelect={() => {
+        if (current())
+          void copyThreadLink(
+            header.room.id,
+            header.thread,
+            (text) => header.vb.notice?.(text),
+            header.vb.t,
+          );
+      }}
+      ><Icon icon="link-01" />{t(
+        header.thread === "main"
+          ? "Copiar link da sala"
+          : "Copiar link da thread",
+      )}</DropdownMenuItem
+    >{@render statusItem()}{#if phoneRenamable}<DropdownMenuItem
         data-phone-more-item="rename"
         onSelect={openRename}
         ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
@@ -1044,25 +1060,6 @@
       onclick={(event) => {
         if (live(event) && current() && (sheetPane || threadsOpen))
           layout.closeSheet();
-      }}
-    /><PhoneBarItem
-      data-phone-thread-item="link"
-      label={t("Link")}
-      aria-label={t(
-        header.thread === "main"
-          ? "Copiar link da sala"
-          : "Copiar link da thread",
-      )}
-      icon="link-01"
-      {t}
-      onclick={(event) => {
-        if (live(event) && current())
-          void copyThreadLink(
-            header.room.id,
-            header.thread,
-            (text) => header.vb.notice?.(text),
-            header.vb.t,
-          );
       }}
     /><PhoneBarItem
       data-phone-thread-item="call"

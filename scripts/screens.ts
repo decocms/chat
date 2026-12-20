@@ -4634,18 +4634,8 @@ try {
     await seed.close();
     for (const scheme of ["light", "dark"] as const)
       for (const [where, room, id, left] of [
-        [
-          "room",
-          product,
-          thread.room,
-          ["doc", "threads", "chat", "link", "call"],
-        ],
-        [
-          "inbox",
-          inbox,
-          thread.inbox,
-          ["doc", "threads", "chat", "link", "call"],
-        ],
+        ["room", product, thread.room, ["doc", "threads", "chat", "call"]],
+        ["inbox", inbox, thread.inbox, ["doc", "threads", "chat", "call"]],
       ] as const) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
@@ -4736,17 +4726,11 @@ try {
           ["search", "more"],
           `${where}: the top bar's buttons after the title (msg 3279)`,
         );
-        // Link copies the thread's link with a toast, and is never the open item (msg 3279).
+        // The link is a utility, not a place: ⋮'s "Copiar link da thread", not the foot bar's (Gui, 08810332).
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-        await bar.locator('[data-phone-thread-item="link"]').click();
+        await page.locator("[data-room-bar] [data-phone-more]").click();
+        await page.locator('[data-phone-more-item="link"]').click();
         await page.getByText("Copiado").first().waitFor({ timeout: 3000 });
-        assert.equal(
-          await bar
-            .locator('[data-phone-thread-item="link"]')
-            .getAttribute("aria-current"),
-          null,
-          `${where}: Link is an open item`,
-        );
         // The title is only where you are (Gimenes, df22340d msg 3135): a tap on it opens nothing (no threads
         // panel, no sheet, no new address).
         const title = page.locator("[data-room-bar] [data-phone-title]");
@@ -4917,7 +4901,7 @@ try {
                     item.getAttribute("data-phone-more-item"),
                   ),
                 ),
-              [...others, "status", "rename", "kill"],
+              [...others, "link", "status", "rename", "kill"],
               `${where}: ⋮'s items and order (msgs 3325, 3651)`,
             );
             assert.equal(
@@ -5164,7 +5148,7 @@ try {
                   item.getAttribute("data-phone-thread-item"),
                 ),
               ),
-            ["doc", "threads", "chat", "link", "call"],
+            ["doc", "threads", "chat", "call"],
             "main: the foot bar's items",
           );
           assert.equal(
@@ -5173,13 +5157,6 @@ try {
               .getAttribute("aria-current"),
             "page",
             "main: Chat is not the open item",
-          );
-          assert.equal(
-            await mainBar
-              .locator('[data-phone-thread-item="link"]')
-              .getAttribute("aria-label"),
-            "Copiar link da sala",
-            "main: Link is not the room's",
           );
           assert.deepEqual(
             await page.locator("[data-room-bar]").evaluate((header) => {
@@ -5219,6 +5196,22 @@ try {
             path: join(out, `phone-main-bar-${scheme}-390.png`),
           });
           shots.push(`phone-main-bar-${scheme}-390.png`);
+          // The room's link is ⋮'s, not the bar's (Gui, 08810332: the bar only switches screens).
+          await page.locator("[data-room-bar] [data-phone-more]").click();
+          const mainLink = page.locator('[data-phone-more-item="link"]');
+          await mainLink.waitFor();
+          await page.waitForTimeout(400);
+          assert.equal(
+            (await mainLink.textContent())?.trim(),
+            "Copiar link da sala",
+            "main: ⋮'s link is not the room's",
+          );
+          await page.screenshot({
+            path: join(out, `phone-main-more-${scheme}-390.png`),
+          });
+          shots.push(`phone-main-more-${scheme}-390.png`);
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(300);
           const first = mainBar.locator('[data-phone-thread-item="threads"]');
           await first.click();
           const panel = page.locator("[data-room-threads-panel]");

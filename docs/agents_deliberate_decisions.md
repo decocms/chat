@@ -8532,3 +8532,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. While a page is on its way (1-2 s on a phone's network), an alert's row moves when the page comes, not at once. A failed read ends the hold (`phase` "error").
 - Undo: Revert the commit. `ThreadInbox` loses `holding`, `loading` goes back to `loading && !rows.length`, and `inbox.ts` reads `/api/me`'s waits from `personal.state` with `refreshSoon`.
 - Status: open
+
+### 2026-12-20 · fix/phone-bar-no-link · The phone's foot bar is only places; the link moves to ⋮
+
+- Agent: Claude Opus 5.5
+- Context: Gui (deco.chat b1e9be13fb69, thread 08810332): "o bottom bar tem que ser apenas pra navegação", "link é um utilitário", "a expectativa do user é que clicar ali troque a tela". The foot bar of a room's main and threads was Doc · Threads · Chat · Link · Chamada; ⋮ there had no link item.
+- Decision: Link leaves the foot bar (and `RoomSkeleton`'s). ⋮ gets "Copiar link da sala" (main) / "Copiar link da thread" (a thread), after the panes and before Status, the same `copyThreadLink` and "Copiado" toast. Chamada stays: Gui named only Link.
+- Other options: Remove Chamada too (it starts a call, it is not a place): not asked; left for Gui. Keep five items with a spacer: nothing to put there.
+- Risk: low. Chat is no longer exactly in the middle (four items, three without Doc).
+- Undo: Revert the pull request.
+- Status: open
