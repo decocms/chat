@@ -519,8 +519,8 @@
         <ThreadInbox
           rows={threadRows}
           me={$account.me.email}
-          loading={$inboxView?.phase !== "ready" &&
-            $inboxView?.phase !== "error"}
+          loading={!$inboxView?.loaded && !$inboxView?.error}
+          holding={$inboxView?.phase === "loading"}
           t={appText}
           {ago}
           name={(email) => email.split("@")[0] ?? email}
