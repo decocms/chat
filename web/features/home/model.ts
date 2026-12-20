@@ -3,10 +3,10 @@ import type {
   MeResult,
   SearchResult,
 } from "../../../shared/schemas";
-import { conversationOrder } from "../../lib/conversationOrder";
+import { conversationOrder } from "../../../shared/state/select";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
 import { countsOf, roomNeedsYou, waitText } from "../waits/model";
-import { tabNeedsYou } from "../../../shared/needsYou";
+import { tabNeedsYou } from "../../../shared/state/facts";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
@@ -618,7 +618,7 @@ export function chatListOf(
       isConversationRoom(me, room.id) === (kind === "dms"),
   );
 }
-/** The phone bar's numbers (shared/needsYou.ts tabNeedsYou): a DM, a group or the old chat channel is a DMs one, as
+/** The phone bar's numbers (shared/state/facts.ts tabNeedsYou): a DM, a group or the old chat channel is a DMs one, as
  *  the DMs tab lists it (chatListOf). */
 export const phoneTabCounts = (me: MeResult | null) =>
   tabNeedsYou(countsOf(me), (room) => isConversationRoom(me, room));

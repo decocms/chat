@@ -647,7 +647,7 @@ export const waitsFor = async (
       }>()
   ).results;
 
-/** "Precisa de você" per room, per conversation (shared/needsYou.ts): the conversations unread for you (u rows, 1
+/** "Precisa de você" per room, per conversation (shared/state/facts.ts): the conversations unread for you (u rows, 1
  *  each, Gimenes 04/12: notification = unread), with no cap, in the rooms you have not archived. O(U) on waits_email;
  *  no GROUP BY (one u row per conversation and person). */
 export const NEEDS_YOU_SQL = `SELECT w.book_id, coalesce(w.thread, 'main') AS thread, 1 AS n

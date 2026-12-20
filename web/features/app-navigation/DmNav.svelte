@@ -47,7 +47,7 @@
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
   import { openBroadcastComposer } from "../broadcasts/composer";
-  import { conversationOrder } from "../../lib/conversationOrder";
+  import { conversationOrder } from "../../../shared/state/select";
   import ConversationRow from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";

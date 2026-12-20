@@ -2,7 +2,8 @@ import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
 import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
-import { createPersonalSession } from "../home/personal";
+import { createPersonalSession } from "../state/account";
+import { createState } from "../state";
 import { createRoomsSession } from "../rooms/session";
 import { createAccountApi, type AccountApi } from "../account/api";
 import { createAccountSession } from "../account/session";
@@ -162,6 +163,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     onUnauthorized: denySession,
     onIdentityChange: resetIdentity,
+  });
+  // The state module (web/features/state/) follows the account's copy and the open room. No view reads it yet.
+  const stateModule = createState({
+    clock: browser.clock,
+    reread: () => personal.invalidate(),
+  });
+  const stopFacts = personal.state.subscribe((value) => {
+    stateModule.setMe(value.me);
+    stateModule.setOnline(value.online);
   });
   const rooms = createRoomsSession(personal, browser.clock);
   const accountApi = options.accountApi ?? createAccountApi();
@@ -366,6 +376,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         prior?.adapter.onTerminal(snapshot);
     },
   });
+  const stopRoomFacts = root.state.subscribe((snapshot) =>
+    stateModule.setRoom(snapshot.room),
+  );
   const navigation = createAppNavigationSession(
     personal,
     rooms,
@@ -933,6 +946,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     checkSession,
     state: readonly(state),
     personal,
+    /** The state module (web/features/state/). No view reads it yet. */
+    stateModule,
     rooms,
     navigation,
     account,
@@ -1080,6 +1095,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       channel.dispose();
       logout.dispose();
       stopRoomPrune();
+      stopFacts();
+      stopRoomFacts();
+      stateModule.dispose();
       stopDataflowFlag();
       if (callChannel) releaseCallChannel(callChannel);
       router.dispose();

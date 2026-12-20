@@ -1,6 +1,6 @@
-// The phone bar's numbers come from one count (shared/needsYou.ts tabNeedsYou; Gimenes, df22340d msgs 3748 and 3798).
+// The phone bar's numbers come from one count (shared/state/facts.ts tabNeedsYou; Gimenes, df22340d msgs 3748 and 3798).
 import { describe, expect, test } from "bun:test";
-import { tabNeedsYou, type NeedsYouCounts } from "../shared/needsYou";
+import { tabNeedsYou, type NeedsYouCounts } from "../shared/state/facts";
 
 const dm = `dm${"1".repeat(20)}`;
 const inbox = `si${"2".repeat(20)}`;

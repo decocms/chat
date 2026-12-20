@@ -150,7 +150,7 @@ export function followedThreadRows(
 }
 
 /** The rows, newest activity first, before the inbox groups them by unread status.
- *  `activity`: what an alert told of a moment ago, by thread key (personal.ts `state.activity`): that thread sorts as
+ *  `activity`: what an alert told of a moment ago, by thread key (state/account.ts `state.activity`): that thread sorts as
  *  at least that new, with its red number, before the Inbox's next read has it. */
 export function threadInboxRows(
   threads: readonly InboxThread[],

@@ -4,7 +4,7 @@
 import type { Epic, EpicStatus, Message, Room } from "../../../shared/room";
 import { agentVia } from "../../lib/components/agent";
 import type { AvatarSubject } from "../../lib/components/avatar";
-import { conversationOrder } from "../../lib/conversationOrder";
+import { conversationOrder } from "../../../shared/state/select";
 import { epicStatus } from "./model";
 import {
   forYou,

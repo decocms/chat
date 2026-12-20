@@ -11,7 +11,7 @@
   // rooms) and DMs (your DMs and groups, unread first: Dex, 05315d44; Gimenes, df22340d msg 3438). The shell draws it (AppShell). Every notification number is red (Gimenes), in the one StateBadge.
   import PhoneBar from "../app-navigation/PhoneBar.svelte";
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
-  import type { TabNeedsYou } from "../../../shared/needsYou";
+  import type { TabNeedsYou } from "../../../shared/state/facts";
   // The profile is the bar's last item, at the bottom right under the home's floating + (Gimenes, df22340d msg 3388:
   // only search on top). It opens your settings, as your face in the old top bar did (AccountRow).
   let {
@@ -23,7 +23,7 @@
     onprofile,
   }: {
     current: PhoneTab;
-    /** Each tab's number, from the one count (shared/needsYou.ts tabNeedsYou): what is unread for you there; Inbox
+    /** Each tab's number, from the one count (shared/state/facts.ts tabNeedsYou): what is unread for you there; Inbox
      *  is the other three summed (Gimenes, df22340d msg 3798). */
     counts?: TabNeedsYou;
     t: (pt: string, vars?: Record<string, string | number>) => string;

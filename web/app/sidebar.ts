@@ -16,7 +16,7 @@ export type SidebarBridge = {
   waitsIn: (
     thread: string,
   ) => readonly import("../features/waits/badge").BadgeWait[];
-  /** What waits on you in a thread of this room, as one number (shared/needsYou.ts threadNeedsYou). */
+  /** What waits on you in a thread of this room, as one number (shared/state/facts.ts threadNeedsYou). */
   needsYouIn: (thread: string) => number;
   /** Your notification level (/api/me, absent = "mentions"): a thread's slot shows an @ for a mention, else the
    *  number, and at "mentions" only the @ (waits/badge.ts stateBadge). */

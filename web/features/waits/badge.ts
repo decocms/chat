@@ -1,9 +1,9 @@
 // The one state badge (StateBadge.svelte) of a thread, a room, a DM or the tray (Gimenes, 04/12: notification =
-// unread). Pure. Three states: a red number (the conversations unread for you, shared/needsYou.ts), bold (unread but
+// unread). Pure. Three states: a red number (the conversations unread for you, shared/state/facts.ts), bold (unread but
 // not for you: the row's own `strong`, not a badge), or nothing. Every number is red (Gimenes #8854).
 // A thread's row with your notification level (`level`, Gimenes 2026-12-18): the same red badge holds an @ when someone
 // mentioned you there (an m wait), else the number; at "Só menções" only the @.
-import { needsYou } from "../../../shared/needsYou";
+import { needsYou } from "../../../shared/state/facts";
 import type { NotificationLevel } from "../../../shared/schemas";
 import type { IconName } from "../../lib/studio/icons";
 
@@ -13,7 +13,7 @@ export type BadgeWait = { ref: string; text: string; author: string };
 export type StateBadgeInput = {
   /** The waits on you here (MeWait, with the optimistic overlay). */
   waits?: readonly BadgeWait[];
-  /** The number to show (shared/needsYou.ts: /api/me's counts, which have no cap); left out: counted from `waits`. */
+  /** The number to show (shared/state/facts.ts: /api/me's counts, which have no cap); left out: counted from `waits`. */
   count?: number;
   /** Unread messages here, or "dot" when only agents wrote: only the tooltip's line (the row is bold). */
   unread?: number | "dot" | null;
@@ -35,7 +35,7 @@ export const BADGE_ICON: Record<BadgeKind, IconName> = {
 };
 
 /** The badge in three states (Gimenes, 04/12: notification = unread): a red number of the conversations unread for
- *  you (shared/needsYou.ts: 1 per conversation), else nothing. A conversation that is unread but not for you is bold
+ *  you (shared/state/facts.ts: 1 per conversation), else nothing. A conversation that is unread but not for you is bold
  *  on its row (the caller's `strong`), never a badge. No glyph, ring or pulse. */
 export function stateBadge(input: StateBadgeInput): StateBadgeModel | null {
   // A mention: an m<message> wait (src/book.ts saveWaits: who a message @tags, or who Jev reads it as asking);
