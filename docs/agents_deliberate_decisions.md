@@ -8576,3 +8576,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The bar has four items, so Chat is no longer exactly in the middle.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · perf/for-you-waiting · The Inbox's waiting rows read waits once
+
+- Agent: Claude Opus 5.5
+- Context: The first page of `GET /api/inbox/threads` reads the open threads where something waits on the person (`FOR_YOU_WAITING_SQL`, `src/forYou.ts`). It joined `waits` on `for_you` and removed the duplicates with `DISTINCT`. The join has no index on `(book_id, thread, email)`, so SQLite read all the person's waits (`waits_email`) once for each open `for_you` row. In production one call read 161k rows (a person with ~550 open rows and ~840 waits). The query read 1.3M rows in the last 24 h.
+- Decision: `(f.book_id, f.thread) IN (SELECT w.book_id, w.thread FROM waits w WHERE w.email = ?1 AND <the same ref filter>)` in place of the join, and no `DISTINCT`. SQLite reads the waits once (a list subquery) and the open rows in `ts` order on `for_you_email`, and stops at 100. The same call reads 1.3k rows. The rows are the same: the select reads no column of `waits`, so the join only repeated rows. Measured on production with EXCEPT both ways (0 rows), and in `scripts/for-you-waiting.test.ts`.
+- Other options: A new index on `waits (email, book_id, thread)` with `EXISTS`: one more index to write on every wait, for the same result. Keep the join and add only the index: `DISTINCT` and its temporary B-tree stay.
+- Risk: low. No schema change.
+- Undo: Revert the pull request.
+- Status: open
