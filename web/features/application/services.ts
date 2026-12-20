@@ -827,15 +827,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
       return;
     }
-    value = keepListFlag(get(state).route, resumeRoom(value));
+    value = keepListFlag(get(state).route, value);
     const to =
       typeof value === "string"
         ? applicationRoute(new URL(value, browser.href()).href)
         : ({ kind: "room", target: value } as const);
     animated(to, () => router.go(value, replace, presentationThread));
   }
-  /** Opening another room by itself (the rail, the home, search) goes back to the thread you left there. A link to
-   *  a thread, a message, a file or a pane goes where it says. */
   function keepListFlag(
     from: ApplicationRoute,
     value: string | RoomTarget,
@@ -845,21 +843,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (route.kind !== "room") return value;
     const kept = keepRoomListFlag(from, route.target);
     return kept === route.target ? value : kept;
-  }
-  function resumeRoom(value: string | RoomTarget) {
-    if (
-      typeof value === "string" ||
-      value.thread !== undefined ||
-      value.messageId !== undefined ||
-      value.fileId !== undefined ||
-      value.document ||
-      value.app ||
-      value.roomId === currentRoomId()
-    )
-      return value;
-    const me = get(personal.state).me?.email,
-      thread = me ? visits.last(me, value.roomId) : null;
-    return thread && thread !== "main" ? { ...value, thread } : value;
   }
   function resetIdentity() {
     const revision = get(personal.state).identityRevision;

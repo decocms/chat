@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { backLink } from "../navigation/back";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { tick, untrack } from "svelte";
   import { isGroupBook } from "../room-scope/groupBook";
@@ -13,6 +12,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { localTimes } from "../chat/time";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import RoomCrumbLink from "./RoomCrumbLink.svelte";
   import StateBadge from "../waits/StateBadge.svelte";
   import type { ApplicationRoomList } from "../application/shellTypes";
   import { targetHref } from "../home/model";
@@ -122,18 +122,14 @@
   data-room-bar-title
   class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
-  {#if crumb}<!-- The room's icon and name link to the room itself, its main view without the list (Gimenes). --><a
-      data-nav
+  {#if crumb}<!-- The room's icon and name link to the room itself, its main view without the list (Gimenes). The
+       phone's top bar uses the same link on the room's icon (RoomCrumbLink). --><RoomCrumbLink
+      roomId={room.id}
+      list={!!list}
       data-room-home
       data-inbox-crumb-link={list ? "" : undefined}
       title={room.book.title}
-      href={targetHref({ roomId: room.id })}
-      onclick={(event) => {
-        // The top bar's back on a computer (Gimenes df22340d): the page before when it is in the app. Beside the
-        // Home's list it stays the link to the room without the list.
-        if (!list) backLink(event);
-      }}
-      class="flex min-w-0 max-w-56 shrink cursor-pointer items-center rounded-md text-muted-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
       ><RoomAvatar
         title={room.book.title}
         icon={roomIcon}
@@ -152,7 +148,7 @@
           class="flex shrink-0 text-warning"
           ><Icon icon="pencil-01" size={14} /></span
         >{/if}<!-- No red badge on the room's crumb, in the room or the Inbox (Gimenes, 2026-12-18): the thread rows
-        and the rail carry it. --></a
+        and the rail carry it. --></RoomCrumbLink
     ><Icon
       icon="chevron-right"
       size={14}

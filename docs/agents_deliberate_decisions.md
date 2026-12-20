@@ -8498,3 +8498,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low to medium. Numbers change on screen: the Inbox's number and the phone's Threads tab leave out dismissed, done and smart-Inbox threads; a room's tile, link and row leave out its dismissed and done threads; the title, the favicon and the app's icon leave out the smart Inbox's main and the same threads. `--one-count` fails on main and passes here; `--hidden-read`, `--threads-back-order`, `--new-messages`, `--phone-tabs`, `--phone-dms-tab` and `--inbox-waits` pass.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · feat/thread-room-link · The room's icon links to main; rooms open on main
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes (deco.chat msg 4039): Back stays the history's back, and the room in a thread's top bar opens the room's main thread, with the same component and logic on a phone and a computer. Then (msg 4047): a room that you open from the room list opens on its main thread, not on the thread you left. He did not say which part of the phone's bar is the link, or what the link does when the page before is that room's main thread.
+- Decision: One component, `RoomCrumbLink` (room-shell), for the computer's crumb and the phone's room icon. It keeps the crumb's rule (`backLink`): a new history entry, except when the page before is the room's main thread, which it pops. On a phone only the room's icon is the link (36 px, a 44 px hit area, named "Abrir a sala principal de {name}"); the title still opens nothing (msg 3135). `resumeRoom` (services.ts) and `RoomVisits.last` are removed; the visits still keep the recent places for search.
+- Other options: Always push, also when the page before is the main: two copies of the main in the history, and the computer's crumb changes too. Make the room's name a link as well: two links to one place in a small bar. Delete the visits' `last` field: it is in the stored format, and the search's places still read the visits.
+- Risk: low.
+- Undo: Revert the pull request.
+- Status: open
