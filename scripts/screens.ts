@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3754,6 +3754,7 @@ try {
   if (flag("home-fab")) await homeFabScreens(browser, shots);
   if (flag("phone-dms-tab")) await phoneDmsTabScreens(browser, shots);
   if (flag("threads-back-order")) await threadsBackOrderScreens(browser, shots);
+  if (flag("home-search-inline")) await homeSearchInlineScreens(browser, shots);
   if (flag("hidden-read")) await hiddenReadScreens(browser, shots);
   if (flag("list-settle")) await listSettleScreens(browser, shots);
   if (flag("for-you-heads")) await forYouHeadsScreens(browser);
@@ -19209,6 +19210,252 @@ async function threadsBackOrderScreens(
       ["1,3,4,2,5"],
       `threads-back-order (${tag}): after Back the list drew ${seen.join(" → ")}, not 1,3,4,2,5 alone`,
     );
+    await context.close();
+  }
+}
+
+/** --home-search-inline: the phone home searches in place (Gimenes, deco.chat msg 4159): no dialog. A new Ana has
+ *  "Projeto Aurora" (with Bruno: three threads, one about the deploy, and messages that say "deploy"), "Deploy
+ *  semanal" and twelve more rooms. At 390 px, light and dark: the home (Threads), the field focused, "deploy" typed
+ *  (the results where the list was: the room's list row, the thread and the messages, in the list's rows), a tap on
+ *  the thread opens it, Back shows the results again, Back again shows the list in its order; × and Esc also bring
+ *  the list back. On Salas, scrolled down, a search and Back return the list at the same scroll. The run fails if a
+ *  dialog opens, if the results are not in the home's rows, or if the list comes back in another order or place. */
+async function homeSearchInlineScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const bruno = "bruno@example.test";
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  for (const scheme of ["light", "dark"] as const) {
+    const where = `home-search-inline (${scheme})`;
+    // A new Ana each run (dev_as): her lists have only these rooms.
+    const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+    await post("/api/me", { name: "Ana Souza" }, ana);
+    for (let i = 12; i >= 1; i--)
+      await post(
+        "/api/books",
+        { title: `Sala ${String(i).padStart(2, "0")}` },
+        ana,
+      );
+    await post("/api/books", { title: "Deploy semanal" }, ana);
+    const { id: room } = await post(
+      "/api/books",
+      { title: "Projeto Aurora" },
+      ana,
+    );
+    await post(`/api/books/${room}/members`, { email: bruno }, ana);
+    await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+    const threads = [
+      ["Checklist do deploy de sexta", "Revisei o checklist do deploy."],
+      ["Textos da página inicial", "Mandei a versão nova dos textos."],
+      ["Fotos da página de contato", "Subi as fotos novas."],
+    ] as const;
+    const ids = threads.map(() => crypto.randomUUID().slice(0, 8));
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await context.addCookies([
+      { name: "dev_as", value: encodeURIComponent(ana), url: base },
+    ]);
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    for (const [index, [title, text]] of [...threads.entries()].reverse())
+      await commands(page, room!, [
+        { t: "epic", title, id: ids[index]! },
+        {
+          t: "msg",
+          thread: ids[index]!,
+          text,
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+    for (const [text, email] of [
+      ["O deploy fica pra depois do almoço.", bruno],
+      ["O deploy terminou, já está no ar.", bruno],
+    ] as const)
+      await post(`/api/books/${room}/post`, { text, thread: "main" }, email);
+    for (const index of [2, 1, 0])
+      await post(
+        `/api/books/${room}/post`,
+        { text: "Dá uma olhada quando puder.", thread: ids[index] },
+        bruno,
+      );
+    await page.evaluate(() => localStorage.setItem("vb:smart-tab", "threads"));
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    const list = page.locator("[data-home-inbox-list]");
+    await list.locator(`[data-thread-inbox-row="${room}/${ids[0]}"]`).waitFor();
+    await page.waitForTimeout(600);
+    const order = () =>
+      list
+        .locator("[data-thread-inbox-row]")
+        .evaluateAll((rows) =>
+          rows.map((row) => (row as HTMLElement).dataset.threadInboxRow!),
+        );
+    const before = await order();
+    assert.equal(before.length, 3, `${where}: the Threads list has 3 rows`);
+    const shot = async (file: string) => {
+      // No row under the pointer: a tapped row's tooltip stays away from the shot.
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const noDialog = async (step: string) =>
+      assert.equal(
+        await page.locator("[role=dialog], [data-search]").count(),
+        0,
+        `${where}: ${step}: a dialog opened`,
+      );
+    /** The list as it was: shown, in its order, with no results and an empty field. */
+    const listBack = async (step: string) => {
+      await list.waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(
+        await page.locator("[data-home-search-results]").count(),
+        0,
+        `${where}: ${step}: the results stayed`,
+      );
+      assert.deepEqual(
+        await order(),
+        before,
+        `${where}: ${step}: the list came back in another order`,
+      );
+      assert.equal(
+        await field.inputValue(),
+        "",
+        `${where}: ${step}: the field kept its words`,
+      );
+      assert.equal(
+        new URL(page.url()).pathname,
+        "/",
+        `${where}: ${step}: left the home`,
+      );
+    };
+    await shot(`home-search-inline-empty-${scheme}-390.png`);
+    await page.locator("[data-home-search]").click();
+    await page.waitForTimeout(400);
+    await noDialog("tap on the field");
+    const field = page.locator("[data-home-search] input");
+    assert.ok(
+      await field.evaluate((input) => input === document.activeElement),
+      `${where}: the field has no focus after a tap`,
+    );
+    await shot(`home-search-inline-focused-${scheme}-390.png`);
+    /** Types `words` and waits for the results in the home: the list's rows, no dialog. */
+    const typed = async (words: string) => {
+      await field.pressSequentially(words, { delay: 40 });
+      const results = page.locator("[data-home-search-results]");
+      await results
+        .locator("[data-home-search-hit=messages]")
+        .first()
+        .waitFor({ timeout: 8000 });
+      await page.waitForTimeout(500);
+      await noDialog(`typed "${words}"`);
+      assert.ok(
+        !(await list.isVisible()),
+        `${where}: the list shows under the results`,
+      );
+      return results;
+    };
+    const results = await typed("deploy");
+    // The room is its row of the home's list (ChatList's InboxRow), the thread and the messages the list's InboxRow.
+    await results.locator(`[data-home-chat]`).first().waitFor();
+    const roomRows = await results
+      .locator("[data-home-chat]")
+      .evaluateAll((rows) => rows.map((row) => row.textContent ?? ""));
+    assert.ok(
+      roomRows.some((row) => row.includes("Deploy semanal")),
+      `${where}: "Deploy semanal" is not a list row in the results`,
+    );
+    const thread = results.locator("[data-home-search-hit=epics]", {
+      hasText: "Checklist do deploy",
+    });
+    await thread.waitFor();
+    assert.ok(
+      (await results.locator("[data-home-search-hit=messages]").count()) >= 2,
+      `${where}: the messages that say "deploy" are not in the results`,
+    );
+    await shot(`home-search-inline-results-${scheme}-390.png`);
+    // A tap opens the thread; Back comes back to the results, Back again to the list.
+    await thread.click();
+    await page.waitForURL(new RegExp(`/b/${room}\\?t=${ids[0]}`));
+    await page.locator("[data-chat-message]").first().waitFor();
+    await page.waitForTimeout(400);
+    await page.goBack();
+    await page
+      .locator("[data-home-search-results] [data-home-search-hit=epics]")
+      .first()
+      .waitFor({ timeout: 8000 });
+    assert.equal(
+      await field.inputValue(),
+      "deploy",
+      `${where}: Back from the thread lost the words`,
+    );
+    await noDialog("Back from the thread");
+    await shot(`home-search-inline-back-results-${scheme}-390.png`);
+    await page.goBack();
+    await listBack("Back from the results");
+    await shot(`home-search-inline-back-${scheme}-390.png`);
+    // × clears the field: the list as it was.
+    await field.click();
+    await typed("deploy");
+    await page.locator("[data-home-search-clear]").click();
+    await listBack("×");
+    // Esc too.
+    await field.click();
+    await typed("deploy");
+    await page.keyboard.press("Escape");
+    await listBack("Esc");
+    // Salas, scrolled down: Back from a search returns the list at the same scroll.
+    await page.locator('[data-phone-tab="rooms"]').click();
+    const rooms = page.locator('[data-home-chats="rooms"]');
+    await rooms.waitFor();
+    await page.waitForTimeout(400);
+    const roomOrder = () =>
+      rooms
+        .locator("[data-home-chat]")
+        .evaluateAll((rows) =>
+          rows.map((row) => (row as HTMLElement).dataset.homeChat!),
+        );
+    const roomsBefore = await roomOrder();
+    await page.evaluate(() => scrollTo({ top: 300 }));
+    await page.waitForTimeout(300);
+    const top = await page.evaluate(() => scrollY);
+    assert.ok(top > 100, `${where}: Salas does not scroll (${top})`);
+    await field.click();
+    await typed("deploy");
+    await page.goBack();
+    await rooms.waitFor();
+    await page.waitForTimeout(400);
+    assert.deepEqual(
+      await roomOrder(),
+      roomsBefore,
+      `${where}: Salas came back in another order`,
+    );
+    const after = await page.evaluate(() => scrollY);
+    assert.ok(
+      Math.abs(after - top) < 2,
+      `${where}: Salas came back at ${after}, not ${top}`,
+    );
+    console.log(`${where}: ok`);
     await context.close();
   }
 }

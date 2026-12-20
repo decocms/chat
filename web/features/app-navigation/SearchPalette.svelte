@@ -14,15 +14,8 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
   import type { MeResult } from "../../../shared/schemas";
-  import {
-    dmEntry,
-    epicTarget,
-    messageTarget,
-    roomIcon,
-    searchRooms,
-    targetHref,
-    type RoomTarget,
-  } from "../home/model";
+  import { roomIcon, targetHref } from "../home/model";
+  import { searchGroups, searchRows } from "./searchRows";
   import type { SearchSession } from "./search";
   import type { AppNavigationSession } from "./controller";
   import FavoriteStar from "./FavoriteStar.svelte";
@@ -50,127 +43,19 @@
   } = $props();
   const view = $derived(search.state);
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
-  type Row = {
-    key: string;
-    group: "link" | "recent" | "rooms" | "dms" | "epics" | "messages";
-    target: RoomTarget;
-    title: string;
-    detail: string;
-    room?: MeResult["books"][number];
-    person?: { email: string; version?: number | null };
-  };
-  /** A pasted link to a room of this app: its one row, named by what this device knows about the place. */
-  function linkRow(target: RoomTarget): Row {
-    const room = me?.books.find((book) => book.id === target.roomId),
-      dm = room?.dm ? dmEntry(me, room.id) : undefined,
-      topic =
-        target.thread && target.thread !== "main"
-          ? me?.waits.find(
-              (wait) =>
-                wait.book_id === target.roomId && wait.thread === target.thread,
-            )?.topic
-          : undefined;
-    return {
-      key: "link:" + targetHref(target),
-      group: "link",
-      target,
-      title: dm
-        ? dm.self
-          ? text("you")
-          : dm.name
-        : (room?.title ?? text("searchOpenLink")),
-      detail: topic || (room ? text("searchOpenLink") : targetHref(target)),
-      room,
-      person: dm ? { email: dm.email, version: dm.version } : undefined,
-    };
-  }
-  /** A place you had on screen: the room's name as you know it now, and the thread's as it was when you were there. */
-  function recentRow(place: (typeof $view.recent)[number]): Row {
-    const dm = dmEntry(me, place.roomId),
-      room = me?.books.find((book) => book.id === place.roomId) ?? dm?.room,
-      target = { roomId: place.roomId, thread: place.thread };
-    return {
-      key: "recent:" + targetHref(target),
-      group: "recent",
-      target,
-      title: dm
-        ? dm.self
-          ? text("you")
-          : dm.name
-        : room?.title || place.room || "deco.chat",
-      detail:
-        place.thread === "main"
-          ? dm
-            ? ""
-            : text("main")
-          : place.title || text("searchThread"),
-      room,
-      person: dm ? { email: dm.email, version: dm.version } : undefined,
-    };
-  }
   const link = $derived(search.link($view.query));
-  const found = $derived<Row[]>([
-    ...searchRooms(me?.books ?? [], $view.query).map((room): Row => {
-      const dm = room.dm ? dmEntry(me, room.id) : undefined;
-      return {
-        key: "room:" + room.id,
-        group: room.dm ? "dms" : "rooms",
-        target: { roomId: room.id },
-        title: dm
-          ? dm.self
-            ? homeText(lang, "you")
-            : dm.name
-          : (room.title ?? "deco.chat"),
-        detail: dm ? "" : (room.folder ?? ""),
-        room,
-        person: dm ? { email: dm.email, version: dm.version } : undefined,
-      };
-    }),
-    ...($view.result?.epics ?? []).map((epic): Row => ({
-      key: "epic:" + epic.room_id + ":" + epic.id,
-      group: "epics",
-      target: epicTarget(epic),
-      title: epic.title,
-      detail: epic.room + (epic.done ? " · " + text("doneThread") : ""),
-    })),
-    ...($view.result?.messages ?? []).map((message): Row => ({
-      key: "msg:" + message.room_id + ":" + message.id,
-      group: "messages",
-      target: messageTarget(message),
-      title:
-        message.snippet || message.files.map((file) => file.name).join(", "),
-      detail: message.room + (message.topic ? " › " + message.topic : ""),
-    })),
-  ]);
-  // The same rows, in the same order, as the session's targets.
+  // The same rows, in the same order, as the session's targets (searchRows.ts, shared with the phone home's search).
   const rows = $derived(
-    link
-      ? [linkRow(link)]
-      : [...($view.query.trim() ? [] : $view.recent.map(recentRow)), ...found],
+    searchRows({
+      me,
+      lang,
+      query: $view.query,
+      recent: $view.recent,
+      result: $view.result,
+      link,
+    }),
   );
-  const groups = $derived(
-    (["link", "recent", "rooms", "dms", "epics", "messages"] as const)
-      .map((group) => ({
-        group,
-        label: text(
-          group === "link"
-            ? "searchLink"
-            : group === "recent"
-              ? "searchRecent"
-              : group === "rooms"
-                ? "searchRooms"
-                : group === "dms"
-                  ? "searchDms"
-                  : group === "epics"
-                    ? "epics"
-                    : "conversations",
-        ),
-        rows: rows
-          .map((row, index) => ({ row, index }))
-          .filter(({ row }) => row.group === group),
-      }))
-      .filter(({ rows }) => rows.length),
-  );
+  const groups = $derived(searchGroups(rows, lang));
   let input = $state<HTMLInputElement | null>(null),
     list = $state<HTMLElement | null>(null);
   $effect(() => {

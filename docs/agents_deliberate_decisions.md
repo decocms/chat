@@ -8632,4 +8632,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: The 14-day `seen_at` filter. `agents.seen_at` is written on each MCP call (at most once a minute per isolate) and by the hub's room heartbeat, so a live session is not hidden. But the filter still reads ~2.9k sessions per call in the largest rooms, and its correctness depends on that write. The other option was a covering index on `agents (email, …)`, which keeps the per-member read.
 - Risk: low. There are three more indexes to write: `agents.listening_at` changes on each listen call, and `agent_reads.seen_at` at most once a minute per session and room.
 - Undo: Revert the pull request. The indexes stay until a human drops them.
+
+### 2026-12-20 · home-search-inline · The phone home searches in place, in the list's rows
+
+- Agent: claude-opus-5-5
+- Context: Gimenes (deco.chat msg 4159) asked that the phone home's search work in place on the list, with the list's components, not in a dialog. He gave no design for the rows, the history or the keys.
+- Decision:
+  - The field drives ⌘K's own session (`search.ts`, opened `inline`, so no dialog), and the rows come from one function that ⌘K uses too (`searchRows.ts`, moved out of `SearchPalette`). The desktop dialog does not change.
+  - A room or DM result is its row of the list (`ChatList only`, in the list's order, newest first; ⌘K orders rooms as the rail). A thread, a message or a link is the list's `InboxRow` with its room's avatar: a message has the room (and thread) as its title and the words under it, as a list row, where ⌘K has the words in bold over the room. The rows do not mark the words found (`InboxRow` has no marks).
+  - Two new components hold the field (`HomeSearch`) and the results (`HomeSearchResults`); they are not new rows. The field's first letter pushes one history entry with the words; Back from a result comes back to the results. Enter only hides the keyboard.
+- Other options: a shared results list with ⌘K's rows (a different look from the home list); the results only for the open tab (⌘K searches everything); Back from a result to the list (the words lost).
+- Risk: low
+- Undo: revert the pull request; the home's field opens ⌘K again.
 - Status: open
