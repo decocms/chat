@@ -138,6 +138,9 @@ describe("ROOM_SESSIONS_SQL", () => {
       "SEARCH rr USING INDEX agent_reads_book_seen (book_id=? AND seen_at>?)",
     );
     expect(text).not.toContain("agents_email");
+    // UNION would let D1's planner merge sorted parts and read every session in id order (SCAN la, production).
+    expect(ROOM_SESSION_CANDIDATES).not.toMatch(/\bUNION\b(?! ALL)/);
+    expect(text).not.toContain("MERGE");
     expect(text).not.toMatch(/\bSCAN (ag|al|la|rr|m|r)\b/);
   });
 
