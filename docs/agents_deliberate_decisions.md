@@ -8662,3 +8662,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. The rows of four lists come from new code. On screen: Conversas and `/?inbox` say "3 h" where they said "2h" (or a date); a pinned room's list no longer has other rooms' asks and now hides a thread that you dismissed or marked done a moment ago; a thread of the open room has the room's newer last line in the Inbox too. `--one-threads` fails on main and passes here.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · perf/ai-spend-single-flight · AI spend: daily rollup and one recompute
+
+- Agent: Claude Opus 5.5
+- Context: The AI spend report (`aiSpend`, `src/reports.ts`; callers: `GET /api/metrics/ai-spend` for the report rooms' app and the MCP tool `ai_spend`) read every cost event with `json_extract` and all of `router_log` on each cache miss: ~300k rows and ~1.6 s of D1 time per run. Its cache (Cache API, 10 min) is per colo and does not stop isolates that miss at the same time. D1 query insights showed "72 runs in one minute" at 22:24 UTC. That count is the sample interval of one sampled run (`count` = `avg.sampleInterval` = 72), so the real runs were few, but each run is heavy.
+- Decision: A rollup per UTC day in D1 (`spend_days`) and one stored result (`report_state`), in a new file `src/aiSpendStore.ts` (no existing module stores a report in D1). A report reads the rollup (~350 rows) and the rows since its end on the indexes `events_name_ts` and the new `router_log_ts` (~2-3k rows). The result is stored for 10 minutes; one isolate at a time recomputes it (a lease row, 60 s), the others get the stale result, and the first result is awaited by all. A day is rolled up one hour after it ends, in one D1 transaction that checks the rollup's end, so two isolates never add a day twice. In front: one read per isolate at a time, and the Cache API. `scripts/ai-spend-store.test.ts` checks one recompute for 30 concurrent callers and the same totals as the old query, also after the cron prunes.
+- Other options: A Durable Object that serializes the recompute (a new class is a `wrangler.jsonc` migration). A lock in KV (not consistent enough for a lock). An index on `json_extract(dims, '$.cost')` (D1 still reads every index entry). Change the retention cron to keep the rollup (two writers of the same totals).
+- Risk: low. The chart's 30 days are now UTC days (today so far is the last bar); before, they were 24 h windows that ended now, with UTC date labels. The totals are the same. The first run after the deploy reads all history once (~250k rows).
+- Undo: Revert the pull request. The tables `spend_days` and `report_state` and the index `router_log_ts` stay (unused) until a human drops them.
+- Status: open

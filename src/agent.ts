@@ -3226,7 +3226,7 @@ async function call(
           .includes(id)
       )
         throw new Error("ai_spend only works in deco.chat's own report rooms");
-      return await aiSpend(env);
+      return await aiSpend(env, (p) => ctx.waitUntil(p));
     }
     case "list_reminders": {
       const id = await room();
