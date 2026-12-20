@@ -2050,10 +2050,12 @@ export class Book extends DurableObject<Env> {
         ]);
         if (why !== local.get(email)) people.push({ email, why });
       }
-      if (!people.length && !local.size) continue;
+      if (!people.length && !local.size && !known) continue;
       const head = this.forYouHead(epic);
       const sig = JSON.stringify(head);
-      const headChanged = !!local.size && known?.sig !== sig;
+      // One head for every row of the thread: when it differs from the last one written, every member's row gets it,
+      // whoever the mirror knows (a row the mirror missed kept an older ts and line, and the list moved later).
+      const headChanged = known?.sig !== sig;
       if (!people.length && !headChanged) continue;
       statements.push(
         ...forYouStatements(DB, bookId, thread, head, { headChanged, people }),
@@ -2216,6 +2218,9 @@ export class Book extends DurableObject<Env> {
   /** Who is no longer a member leaves the mirror (src/rooms.ts removeMember deletes their D1 rows): a rejoin is
    *  written again. */
   forYouMembers(members: readonly string[], joined: readonly string[] = []) {
+    // A room that does not know its id yet (a member change before its first open) read no members: an empty set
+    // would keep every person out of the mirror for the life of this object.
+    if (!this.get("book_id")) return;
     const current = (this.forYouMemberSet = new Set(members));
     for (const entry of this.forYouPending.values())
       for (const email of entry.add.keys())
