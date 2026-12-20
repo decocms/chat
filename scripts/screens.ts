@@ -4901,8 +4901,8 @@ try {
                     item.getAttribute("data-phone-more-item"),
                   ),
                 ),
-              [...others, "link", "status", "rename", "kill"],
-              `${where}: ⋮'s items and order (msgs 3325, 3651)`,
+              ["status", ...others, "link", "rename", "kill"],
+              `${where}: ⋮'s items and order (msgs 3325, 3651; 08810332: Status first, link + rename a section)`,
             );
             assert.equal(
               await menu.locator('[data-phone-more-item="people"]').count(),

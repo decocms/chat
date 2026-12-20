@@ -8537,7 +8537,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 
 - Agent: Claude Opus 5.5
 - Context: Gui (deco.chat b1e9be13fb69, thread 08810332): "o bottom bar tem que ser apenas pra navegação", "link é um utilitário", "a expectativa do user é que clicar ali troque a tela". The foot bar of a room's main and threads was Doc · Threads · Chat · Link · Chamada; ⋮ there had no link item.
-- Decision: Link leaves the foot bar (and `RoomSkeleton`'s). ⋮ gets "Copiar link da sala" (main) / "Copiar link da thread" (a thread), after the panes and before Status, the same `copyThreadLink` and "Copiado" toast. Chamada stays: Gui named only Link.
+- Decision: Link leaves the foot bar (and `RoomSkeleton`'s). ⋮ gets "Copiar link da sala" (main) / "Copiar link da thread" (a thread), the same `copyThreadLink` and "Copiado" toast. ⋮'s order (Gimenes, 08810332 review): Status first, the panes, then a section of its own with only Copiar link and Renomear thread, Matar thread last in its own destructive section. Chamada stays: Gui named only Link.
 - Other options: Remove Chamada too (it starts a call, it is not a place): not asked; left for Gui. Keep five items with a spacer: nothing to put there.
 - Risk: low. Chat is no longer exactly in the middle (four items, three without Doc).
 - Undo: Revert the pull request.

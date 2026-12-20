@@ -949,36 +949,40 @@
         class="text-muted-foreground"
       /></DropdownMenuItem
     >{/if}{/snippet}
-{#snippet phoneMoreItems()}{#if footBar}<!-- A thread (Gimenes, df22340d msg 3325): the panes first (Apps, Arquivos,
-     Equipe, Lembretes…), then the thread's actions. Threads is the foot bar's. -->{#each barOthers as item (item.pane)}{@render paneItem(
+{#snippet linkItem()}<DropdownMenuItem
+    data-phone-more-item="link"
+    onSelect={() => {
+      if (current())
+        void copyThreadLink(
+          header.room.id,
+          header.thread,
+          (text) => header.vb.notice?.(text),
+          header.vb.t,
+        );
+    }}
+    ><Icon icon="link-01" />{t(
+      header.thread === "main"
+        ? "Copiar link da sala"
+        : "Copiar link da thread",
+    )}</DropdownMenuItem
+  >{#if phoneRenamable}<DropdownMenuItem
+      data-phone-more-item="rename"
+      onSelect={openRename}
+      ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
+    >{/if}{/snippet}
+{#snippet killItem()}{#if phoneRenamable && phoneKillable}<DropdownMenuSeparator
+    /><DropdownMenuItem
+      data-phone-more-item="kill"
+      variant="destructive"
+      onSelect={killOpenThread}
+      ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+    >{/if}{/snippet}
+{#snippet phoneMoreItems()}{#if footBar}<!-- A thread (Gimenes, df22340d msg 3325; 08810332): Status first, then the
+     panes (Apps, Arquivos, Equipe, Lembretes…), then a section of its own with Copiar link and Renomear (the link is a
+     utility, ⋮'s, not the foot bar's: Gui, 08810332), Matar last. Threads is the foot bar's. -->{@render statusItem()}{#if phoneEpic && phoneStatus && (barOthers.length || onstartcallplain)}<DropdownMenuSeparator
+      />{/if}{#each barOthers as item (item.pane)}{@render paneItem(
         item,
-      )}{/each}{#if barOthers.length}<DropdownMenuSeparator
-      />{/if}<!-- The link is a utility, not a place: ⋮, not the foot bar (Gui, 08810332: the bar only switches screens). --><DropdownMenuItem
-      data-phone-more-item="link"
-      onSelect={() => {
-        if (current())
-          void copyThreadLink(
-            header.room.id,
-            header.thread,
-            (text) => header.vb.notice?.(text),
-            header.vb.t,
-          );
-      }}
-      ><Icon icon="link-01" />{t(
-        header.thread === "main"
-          ? "Copiar link da sala"
-          : "Copiar link da thread",
-      )}</DropdownMenuItem
-    >{@render statusItem()}{#if phoneRenamable}<DropdownMenuItem
-        data-phone-more-item="rename"
-        onSelect={openRename}
-        ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
-      >{#if phoneKillable}<DropdownMenuItem
-          data-phone-more-item="kill"
-          variant="destructive"
-          onSelect={killOpenThread}
-          ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
-        >{/if}{/if}{#if onstartcallplain}<DropdownMenuItem
+      )}{/each}{#if onstartcallplain}<DropdownMenuItem
         data-phone-more-item="call-plain"
         onSelect={() => {
           if (current()) onstartcallplain();
@@ -986,20 +990,9 @@
         ><Icon icon="video-recorder-off" />{t(
           "Call sem gravar",
         )}</DropdownMenuItem
-      >{/if}{:else}{#if phoneEpic}<DropdownMenuItem
-        data-phone-more-item="link"
-        onSelect={copyOpenThreadLink}
-        ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
-      >{@render statusItem()}{#if phoneRenamable}<DropdownMenuItem
-          data-phone-more-item="rename"
-          onSelect={openRename}
-          ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
-        >{#if phoneKillable}<DropdownMenuItem
-            data-phone-more-item="kill"
-            variant="destructive"
-            onSelect={killOpenThread}
-            ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
-          >{/if}{/if}<DropdownMenuSeparator
+      >{/if}{#if (phoneEpic && phoneStatus) || barOthers.length || onstartcallplain}<DropdownMenuSeparator
+      />{/if}{@render linkItem()}{@render killItem()}{:else}{#if phoneEpic}{@render statusItem()}<DropdownMenuSeparator
+      />{@render linkItem()}{@render killItem()}<DropdownMenuSeparator
       />{/if}{#if onstartcall}<DropdownMenuItem
         data-phone-more-item="call"
         onSelect={() => {
