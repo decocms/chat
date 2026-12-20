@@ -54,21 +54,32 @@ const serverOne = (server: Server, room: string, thread: string) =>
 const book = (server: Server, room: string) =>
   server.me?.books.find((value) => value.id === room);
 
-/** You read (room, thread) up to the message `upto`: its red number and bold go, the read point moves. */
+/** You read (room, thread) on screen (the room session, only when the page is seen: docs/architecture.md, "The
+ *  state module"): its red number and bold go. `upto` is the room's newest message that you saw: the room's read point
+ *  (its main's `readId`, /api/me `read_id`, human_reads) moves to it, as the Book's markRead does for every thread.
+ *  0: the read point stays (a look from the Inbox reads the thread, not the room). */
 export function read(room: string, thread: string, upto: number): Intent {
   return {
     key: `read:${room}/${thread}`,
-    apply: (facts) =>
-      editOne(facts, room, thread, (one) => ({
+    apply: (facts) => {
+      let out = editOne(facts, room, thread, (one) => ({
         ...one,
         red: 0,
         bold: false,
-        readId: Math.max(one.readId, upto),
         asks: one.asks.filter((wait) => !isUnreadWait(wait)),
-      })),
+      }));
+      const main = out.conversations.get(conversationKey(room, "main"));
+      if (main && upto > main.readId)
+        out = editOne(out, room, "main", (one) => ({
+          ...one,
+          readId: upto,
+          bold: one.red > 0 || one.lastId > upto,
+        }));
+      return out;
+    },
     confirmed: (server) =>
       threadNeedsYou(countsOf(server.me), room, thread) === 0 &&
-      (thread !== "main" || (book(server, room)?.read_id ?? 0) >= upto),
+      (book(server, room)?.read_id ?? upto) >= upto,
   };
 }
 

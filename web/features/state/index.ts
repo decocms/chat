@@ -1,6 +1,7 @@
 // The state module: the one place that keeps the server's copies (the account's /api/me, the Inbox's threads, the open
 // room, presence) and the intents drawn over them. Every view will read its facts here (shared/state/select.ts) and
-// send its changes here (intents.ts). Today it only follows the copies: no view reads it yet.
+// send its changes here (intents.ts). The reads (`read`, `readRoom`) go through it already; the views still read the
+// old shapes (the personal session's `me` and `seen`), which draw what the intents changed (`changes`).
 import { derived, get, writable, type Readable } from "svelte/store";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { attempt, CONFIRM_MS, createOverlay, type Child } from "../optimistic";
@@ -12,7 +13,13 @@ import {
   roomRows,
   threadRows,
 } from "../../../shared/state/select";
-import type { Facts, Intent, Scope, Server } from "../../../shared/state/types";
+import type {
+  Conversation,
+  Facts,
+  Intent,
+  Scope,
+  Server,
+} from "../../../shared/state/types";
 import type { Room } from "../../../shared/room";
 import type { InboxThread, MeResult } from "../../../shared/schemas";
 
@@ -35,6 +42,19 @@ export function draw(server: Server, intents: readonly Intent[]): Facts {
   }
   let out = facts(server);
   for (const intent of newest.values()) out = intent.apply(out);
+  return out;
+}
+
+/** The conversations that the intents changed, by key: what the old shapes (state/account.ts `me` and `seen`) draw over
+ *  the server's copy until every view reads the module. Empty when no intent draws. */
+export function changes(
+  server: Server,
+  drawn: Facts,
+): ReadonlyMap<string, Conversation> {
+  const base = facts(server).conversations;
+  const out = new Map<string, Conversation>();
+  for (const [key, one] of drawn.conversations)
+    if (base.get(key) !== one) out.set(key, one);
   return out;
 }
 
@@ -69,25 +89,38 @@ export function createState(
     overlay.sync();
   }
 
-  /** Draws the intent at once, sends it, and settles it with the answer (optimistic/index.ts): a refused one goes at
-   *  once; an answered or lost one stays until a server copy confirms it, or CONFIRM_MS. */
-  async function act(intent: Intent) {
-    if (!active) return { outcome: "refused" as const };
+  /** Draws the intent at once. The caller sends and settles it (optimistic/index.ts): a refused one goes at once; an
+   *  answered or lost one stays until a server copy confirms it, or CONFIRM_MS, and then /api/me is read again. A
+   *  newer intent with the same key replaces it. */
+  function hold(intent: Intent): Child {
+    if (!active) return { settle() {} };
     pending.get(intent.key)?.settle("refused");
     const child = overlay.add(intent);
     pending.set(intent.key, child);
+    return {
+      settle(outcome) {
+        // A newer intent with the same key replaced it: it is gone already.
+        if (pending.get(intent.key) !== child) return;
+        pending.delete(intent.key);
+        child.settle(outcome);
+        if (!active || outcome === "refused") return;
+        const timer = clock.schedule(() => {
+          timers.delete(timer);
+          if (active && !intent.confirmed(get(server))) options.reread?.();
+        }, CONFIRM_MS);
+        timers.add(timer);
+      },
+    };
+  }
+
+  /** Draws the intent at once, sends it, and settles it with the answer (`hold`). */
+  async function act(intent: Intent) {
+    if (!active) return { outcome: "refused" as const };
+    const child = hold(intent);
     const result = intent.send
       ? await attempt(() => intent.send!())
       : { outcome: "ok" as const };
-    if (pending.get(intent.key) === child) pending.delete(intent.key);
     child.settle(result.outcome);
-    if (active && result.outcome !== "refused") {
-      const timer = clock.schedule(() => {
-        timers.delete(timer);
-        if (active && !intent.confirmed(get(server))) options.reread?.();
-      }, CONFIRM_MS);
-      timers.add(timer);
-    }
     return result;
   }
 
@@ -132,7 +165,11 @@ export function createState(
         value.online === next ? value : { ...value, online: next },
       );
     },
+    hold,
     act,
+    changes: derived([server, drawn], ([value, facts]) =>
+      changes(value, facts),
+    ) as Readable<ReadonlyMap<string, Conversation>>,
     badge: (scope: Scope) => derived(drawn, (value) => badge(value, scope)),
     threadRows: (scope: Scope) =>
       derived(drawn, (value) => threadRows(value, scope)),
