@@ -11,6 +11,8 @@
     type DownloadLang,
   } from "./copy";
   import {
+    PLAY_STORE,
+    browserAppOffer,
     browserPlatform,
     downloadsFor,
     type Download,
@@ -59,6 +61,8 @@
       live = false;
     };
   });
+  /** Android has the app on Google Play; iPhone and iPad keep the "on your computer" line (no App Store app yet). */
+  const android = browserAppOffer() === "android";
   const command = $derived(`curl -fsSL ${origin}/setup.sh | sh`);
   const files = $derived(downloadsFor(platform ?? { os: "other", arch: null }));
   const steps = $derived(
@@ -122,6 +126,15 @@
               href={assets[file]}
               data-download={file}>{text(file)}</Button
             >{/if}{/each}
+      {:else if android}<Button
+          size="lg"
+          class="w-full"
+          href={PLAY_STORE}
+          target="_blank"
+          rel="noopener"
+          data-download="play"><Icon icon="download-01" />{text("play")}</Button
+        >
+        <p class="m-0 text-xs text-muted-foreground">{text("android")}</p>
       {:else}<p class="m-0">{text("phone")}</p>{/if}
       <p class="m-0 text-xs text-muted-foreground">
         <a

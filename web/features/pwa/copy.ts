@@ -1,17 +1,13 @@
 const en = {
   close: "Close",
   ios: "On iPhone or iPad, open this site in Safari, share it, choose Add to Home Screen, then open the installed app to enable notifications.",
-  install: "Install deco.chat on your phone",
-  installRow: "Install on your phone",
-  installRowHint: "Alerts and an icon on your home screen",
+  install: "Get the deco.chat app for Android",
+  installRow: "deco.chat app for Android",
+  installRowHint: "Your rooms and alerts on your phone",
   how: "How to install",
-  installNow: "Install app",
-  android:
-    "Open the browser menu and choose Install app or Add to Home Screen. Open its icon and enable notifications.",
+  playStore: "Get it on Google Play",
   benefits:
-    "Receive alerts when someone mentions you or your agent asks for permission; open the app from your home screen.",
-  failed:
-    "Notification setup failed. Check browser permission and your connection, then retry.",
+    "Receive alerts when someone mentions you or your agent asks for permission; open your rooms from the app.",
   unavailable: "Push notifications are not configured on this server.",
   storage:
     "This browser could not save the preference. It applies only to this tab.",
@@ -38,17 +34,13 @@ const en = {
 const pt: Record<keyof typeof en, string> = {
   close: "Fechar",
   ios: "No iPhone ou iPad, abra este site no Safari, toque em Compartilhar, escolha Adicionar à Tela de Início e abra o app instalado para ativar notificações.",
-  install: "Instale o deco.chat no celular",
-  installRow: "Instalar no celular",
-  installRowHint: "Avisos e um ícone na tela de início",
+  install: "Baixe o app do deco.chat para Android",
+  installRow: "App do deco.chat para Android",
+  installRowHint: "Suas salas e avisos no celular",
   how: "Como instalar",
-  installNow: "Instalar o app",
-  android:
-    "Abra o menu do navegador e escolha Instalar app ou Adicionar à tela inicial. Abra pelo ícone e ative as notificações.",
+  playStore: "Baixar no Google Play",
   benefits:
-    "Receba avisos quando alguém te marcar ou seu agent pedir permissão; abra o app pela tela inicial.",
-  failed:
-    "Não consegui configurar notificações. Confira a permissão e a conexão e tente de novo.",
+    "Receba avisos quando alguém te marcar ou seu agent pedir permissão; abra suas salas pelo app.",
   unavailable: "As notificações push não estão configuradas neste servidor.",
   storage: "O navegador não salvou a preferência. Ela vale só nesta aba.",
   notifications: "Notificações",
