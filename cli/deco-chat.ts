@@ -140,10 +140,11 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
-import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
+import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
+import { attach, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.183" */
-const VERSION = "1.10.183";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.184" */
+const VERSION = "1.10.184";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1657,6 +1658,24 @@ function herdrServer() {
       return send(404, {
         error: "Nenhum agent aberto pra essa sala nesta máquina.",
       });
+    // Native terminals: a new window of Terminal runs `deco-chat attach <room>` (macOS); elsewhere the answer says it.
+    if (terms.kind === "native") {
+      const line = [process.execPath, ...SELF, "attach", room].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
+      if (process.platform !== "darwin") return send(404, { error: `deco-chat attach ${room}` });
+      try {
+        execFileSync("osascript", [
+          "-e",
+          `tell application "Terminal" to do script ${JSON.stringify(line)}`,
+          "-e",
+          'tell application "Terminal" to activate',
+        ]);
+        log("info", "focus", `${roomName(room)}: opened Terminal with deco-chat attach (↗ in the app)`, { room, terminal });
+        return send(200, { ok: true });
+      } catch (e) {
+        log("warn", "focus", `could not open Terminal: ${String((e as Error).message ?? e).slice(0, 120)}`);
+        return send(404, { error: `deco-chat attach ${room}` });
+      }
+    }
     // herdr-core has no window: the Herdr app shows its terminals, when it is installed. Else the answer says how to
     // look at it from a terminal.
     try {
@@ -1904,6 +1923,8 @@ const loggedInAs = (s: Session | null) =>
 // touched. With the Herdr app open, each terminal also shows there, in its room's space (cli/appSpace.ts: only a label,
 // herdr-core still owns it). Each decision is a line in ~/.deco-chat/runner.log.
 const HERDR_CORE = join(HOME, "herdr-core.json");
+/** The runner's socket for `deco-chat attach` (cli/attach.ts), with native terminals. */
+const ATTACH_SOCKET = join(HOME, "terminals", "attach.sock");
 /** room id → its folder (the one the runner opened its agents in before; else the folder linked to the room). */
 const FOLDERS = join(HOME, "room-folders.json");
 /** room id → the folder a person chose for it in the app (POST /folder). It counts only while FOLDERS has the same
@@ -3720,6 +3741,8 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  --terminals native (or DECO_CHAT_TERMINALS=native; test, macOS and Linux, needs
                                  Bun) the runner hosts the agents' terminals itself instead of herdr-core: they end
                                  with the runner and open again with their conversation
+  deco-chat attach [room]        with native terminals (watch --terminals native): this terminal shows the room's
+                                 agent and types into it; Ctrl-] leaves it running
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input;
                                  the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
@@ -5512,6 +5535,8 @@ async function main() {
         });
         process.on("exit", () => native.closeAll());
         terms = native;
+        if (!flags.once)
+          serveAttach(native, ATTACH_SOCKET, { cols: COLS, rows: ROWS }, (msg) => log("info", "attach", msg));
       }
       log(
         "info",
@@ -5675,6 +5700,22 @@ async function main() {
         }
         await waitDesired(15_000);
       }
+    }
+    case "attach": {
+      // The terminal of a room's agent that the runner hosts (watch --terminals native): Ctrl-] leaves it running.
+      const arg = pos[1] ?? roomHere(root);
+      const room = arg?.match(/(?:\/b\/)?([a-z0-9]{6,40})\/?$/)?.[1];
+      if (!arg || (!room && !/^pty-[0-9a-f]+$/.test(arg)))
+        return die("usage: deco-chat attach <room id or link> (in a room's folder, its room)");
+      if (!process.stdin.isTTY) return die("deco-chat attach needs a terminal");
+      process.stderr.write(`deco-chat attach ${arg}: Ctrl-] sai e deixa o agent rodando / Ctrl-] leaves, the agent goes on\n`);
+      const r = await attach(
+        ATTACH_SOCKET,
+        /^pty-/.test(arg) ? { address: arg } : { room },
+        { stdin: process.stdin, stdout: process.stdout },
+      );
+      process.stderr.write(`\r\n${r.why}\n`);
+      process.exit(r.ok ? 0 : 1);
     }
     case "upload": {
       const file = pos[1];

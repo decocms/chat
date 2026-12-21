@@ -136,8 +136,9 @@ export type NativeTerminals = Terminals & {
   closeAll(): void;
 };
 
-const COLS = 120;
-const ROWS = 40;
+/** The size of a terminal while nobody is attached. */
+export const COLS = 120;
+export const ROWS = 40;
 
 /** Native terminals, with the registry in `dir`. Throws when this runtime has no PTY (see nativeUnsupported). */
 export async function nativeTerminals(o: {
