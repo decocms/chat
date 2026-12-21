@@ -39,7 +39,7 @@
         aria-expanded={open}
         aria-label={open ? t("Recolher salas sem atividade") : label}
         class={cn(
-          "flex h-7 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border p-0 text-xs font-semibold outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+          "flex h-7 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[0.6875rem] border p-0 text-xs font-semibold outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
           open
             ? "border-solid border-sidebar-border bg-sidebar-accent text-sidebar-foreground"
             : "border-dashed border-muted-foreground/50 bg-transparent text-muted-foreground hover:border-sidebar-foreground hover:text-sidebar-foreground",
