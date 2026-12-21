@@ -4,6 +4,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { AGENT_ENTITY_ALTERS, AGENTS_CONN_INDEX, AGENTS_NONCE_INDEX, REMOVED_IN_SQL } from "../src/agentEntity";
+import { AGENTS_KILLING_INDEX, KILL_SQL, SET_AGENTS_MACHINE_SQL } from "../src/desiredState";
 import { USER_DOMAIN, USERS_DOMAIN_INDEX } from "../src/orgDomains";
 import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
 
@@ -14,6 +15,7 @@ const AGENTS = [
   ...AGENT_ENTITY_ALTERS,
   AGENTS_CONN_INDEX,
   AGENTS_NONCE_INDEX,
+  AGENTS_KILLING_INDEX,
   ...ROOM_AGENTS_SCHEMA,
 ];
 
@@ -124,5 +126,41 @@ describe("USER_DOMAIN (a company's people by email domain)", () => {
       expect(rows).toEqual(db.query(byLike).all("p0@x.com", domains));
     }
     expect(db.query(byDomain).all("p0@x.com", '["x.com","y.com"]')).toHaveLength(60);
+  });
+});
+
+describe("a runner's check-in (kill list and its agents' machine)", () => {
+  /** agents() plus, on machine M: "k1" removed (in the kill window), "k2" removed but not managed, "k3" live; and "m1"
+   *  already on M. */
+  function machine() {
+    const db = agents();
+    const add = db.prepare(
+      `INSERT INTO agents (id, email, machine_id, managed, state, end_reason, ended_at, launch_epoch) VALUES (?, 'a@x.com', ?, ?, ?, ?, ?, ?)`,
+    );
+    add.run("k1", "M", 1, "removed", "removed", 100, 3);
+    add.run("k2", "M", null, "removed", "removed", 100, null);
+    add.run("k3", "M", 1, "live", null, null, 1);
+    add.run("m1", "M", 1, "live", null, null, null);
+    return db;
+  }
+
+  test("KILL_SQL reads the machine's removed agents by agents_killing, not every session of the person", () => {
+    const p = plan(machine(), KILL_SQL, "a@x.com", "M", "50", "50");
+    expect(p).toContain("USING INDEX agents_killing (email=? AND machine_id=?)");
+    expect(p).not.toContain("agents_email");
+    expect(machine().query(KILL_SQL).all("a@x.com", "M", 50, 50)).toEqual([{ agent_id: "k1", epoch: 3 }]);
+  });
+
+  test("SET_AGENTS_MACHINE_SQL reads the agents by id and writes only those not on the machine yet", () => {
+    const db = machine();
+    const sql = SET_AGENTS_MACHINE_SQL(3);
+    const p = plan(db, sql, "M", "a@x.com", "e1", "m1", "zz");
+    expect(p).toContain("USING INDEX sqlite_autoindex_agents_1 (id=?)");
+    expect(p).not.toContain("agents_email");
+    expect(db.query(sql).run("M", "a@x.com", "e1", "m1", "zz").changes).toBe(1);
+    expect(db.query(`SELECT machine_id FROM agents WHERE id = 'e1'`).get()).toEqual({ machine_id: "M" });
+    // Again: nothing changes. Another person's agent is not touched.
+    expect(db.query(sql).run("M", "a@x.com", "e1", "m1", "zz").changes).toBe(0);
+    expect(db.query(sql).run("N", "b@x.com", "e1", "m1", "zz").changes).toBe(0);
   });
 });

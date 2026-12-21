@@ -131,9 +131,20 @@ export type KillAgent = { agent_id: string; epoch: number };
 export const killing = (alias: string, n: number) =>
   `${alias}managed = 1 AND ${alias}state = 'removed' AND ((${alias}end_reason = 'removed' AND ${alias}ended_at > ?${n}) OR (${alias}end_reason = 'kill_failed' AND ${alias}ended_at > ?${n + 1}))`;
 
-/** The kill list of a machine (binds: email, machine, removed since, failed since). */
+/** The kill list of a machine (binds: email, machine, removed since, failed since). Read by AGENTS_KILLING_INDEX: by
+ *  agents_email it read every session of the person (production, Dec 21 2026: ~2.8k rows per call, one per runner check-in). */
 export const KILL_SQL = `SELECT id AS agent_id, coalesce(launch_epoch, 0) AS epoch FROM agents
   WHERE email = ?1 AND machine_id = ?2 AND ${killing("", 3)} ORDER BY id LIMIT 50`;
+
+/** KILL_SQL's candidates: a person's removed managed agents per machine, a handful of rows (src/index.ts POST_ALTERS).
+ *  Partial on KILL_SQL's own terms (`managed = 1 AND state = 'removed'`), so the planner picks it. */
+export const AGENTS_KILLING_INDEX = `CREATE INDEX IF NOT EXISTS agents_killing ON agents (email, machine_id) WHERE managed = 1 AND state = 'removed'`;
+
+/** A runner's check-in records the machine of the agents it reports (binds: machine, email, then the n agent ids).
+ *  `+email` keeps the planner on the ids' primary key: by agents_email it read every session of the person (production,
+ *  Dec 21 2026: ~4.4k rows per check-in). Rows already on this machine are not written again. */
+export const SET_AGENTS_MACHINE_SQL = (n: number) =>
+  `UPDATE agents SET machine_id = ?1 WHERE id IN (${Array.from({ length: n }, (_, i) => `?${i + 3}`).join(",")}) AND +email = ?2 AND machine_id IS NOT ?1`;
 
 /** The kill list of a machine. */
 export async function killFor(db: DesiredDb, email: string, machine: string, now = Date.now()): Promise<KillAgent[]> {

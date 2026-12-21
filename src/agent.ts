@@ -10,6 +10,7 @@ import {
   killFor,
   parseReport,
   reconciles,
+  SET_AGENTS_MACHINE_SQL,
 } from "./desiredState";
 import { machineBack, settleSwitches } from "./switchSettle";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
@@ -2505,9 +2506,7 @@ async function call(
         .slice(0, 50);
       if (ids.length)
         await db
-          .prepare(
-            `UPDATE agents SET machine_id = ?1 WHERE email = ?2 AND id IN (${ids.map((_, i) => `?${i + 3}`).join(",")})`,
-          )
+          .prepare(SET_AGENTS_MACHINE_SQL(ids.length))
           .bind(mid, me.email, ...ids)
           .run();
       // What runs (the HTTP fallback of the hub's {t:"runner"}).
