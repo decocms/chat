@@ -37,6 +37,7 @@ import {
   RUNNER_UPDATED,
   runnerRestart,
 } from "./runnerExit";
+import { afterRefresh, refreshAllowed, refreshBackoffLeft, refreshOutcome, type RefreshGate } from "./refreshGate";
 import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import {
@@ -143,8 +144,8 @@ import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 import { attach, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.184" */
-const VERSION = "1.10.184";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.185" */
+const VERSION = "1.10.185";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -172,6 +173,8 @@ const SESSION = join(HOME, "session.json");
 /** Written by `watch` when its runner stops on a refused login (NEEDS_LOGIN), deleted by a login: the deco.chat app reads
  *  it to ask its person to log in again (docs/machine-hub.md). Never a token. */
 const NEEDS_LOGIN_FILE = join(HOME, "needs-login.json");
+/** May a process spend the refresh token now (cli/refreshGate.ts): refused for good, or backing off. */
+const REFRESH_GATE = join(HOME, "refresh-gate.json");
 const AGENTS = join(HOME, "agents.json");
 const DEFAULT_ORIGIN = "https://chat.decocms.com";
 
@@ -508,10 +511,28 @@ async function exchange(
     expires_at: Date.now() + (t.expires_in ?? 3600) * 1000,
   } satisfies Session);
   rmSync(NEEDS_LOGIN_FILE, { force: true });
+  rmSync(REFRESH_GATE, { force: true });
 }
 // Several deco-chat processes share one session (listen, herdr, every call): only one may spend the refresh token,
 // or the others' copies die with it. A lock dir serializes the refresh; whoever waited re-reads the fresh tokens.
 const fresh = (s: Session | null) => !!s && Date.now() < s.expires_at - 60_000;
+/** Stops here, without asking deco.chat, when the refresh gate says so (cli/refreshGate.ts): a refresh token that was
+ *  refused already (NEEDS_LOGIN, "run deco-chat login"), or one in its backoff after a transient failure (75). */
+function gateStop(s: Session, stop: (m: string, code?: number) => never = die) {
+  if (!s.refresh_token) return;
+  const gate = refreshAllowed(readJson<RefreshGate | null>(REFRESH_GATE, null), s.refresh_token, Date.now());
+  if (gate.go) return;
+  if (gate.why === "refused")
+    stop(
+      "deco.chat refused this session's refresh. Ask your human to run, in their own terminal: deco-chat login",
+      NEEDS_LOGIN,
+    );
+  else
+    stop(
+      `deco.chat could not refresh the session a moment ago; trying again in ${Math.ceil((gate.until - Date.now()) / 1000)} s`,
+      75,
+    );
+}
 async function session(source?: "socket"): Promise<Session> {
   let s = source === "socket"
     ? readHubSession<Session>(() => readFileSync(SESSION, "utf8"))
@@ -522,6 +543,7 @@ async function session(source?: "socket"): Promise<Session> {
       NEEDS_LOGIN,
     );
   if (fresh(s)) return s;
+  gateStop(s);
   const lock = `${SESSION}.lock`;
   for (let i = 0; ; i++) {
     try {
@@ -554,6 +576,16 @@ async function session(source?: "socket"): Promise<Session> {
         "Session expired. Ask your human to run, in their own terminal: deco-chat login",
         NEEDS_LOGIN,
       );
+    gateStop(s, quit);
+    const spent = s.refresh_token;
+    const settle = (outcome: "ok" | "refused" | "transient") => {
+      const next = afterRefresh(readJson<RefreshGate | null>(REFRESH_GATE, null), spent, outcome, Date.now());
+      if (next) writePrivate(REFRESH_GATE, next);
+      else rmSync(REFRESH_GATE, { force: true });
+      // The app and `deco-chat status` read it to ask the person to log in (docs/machine-hub.md).
+      if (outcome === "refused")
+        writePrivate(NEEDS_LOGIN_FILE, { at: Date.now(), reason: "deco.chat refused the session's refresh token" });
+    };
     // No network (a laptop in a dark wake, Wi-Fi coming back): for a moment, like a 5xx (exit 75; the hub answers it
     // as transient, cli/hubProxy.ts), not the raw fetch error that the hub took for a login problem.
     const r = await fetch(`${s.origin}/oauth/token`, {
@@ -564,15 +596,18 @@ async function session(source?: "socket"): Promise<Session> {
         refresh_token: s.refresh_token,
         client_id: s.client_id,
       }),
-    }).catch((e: Error) =>
-      quit(`deco.chat unreachable: ${e.message}; try again in a moment`, 75),
-    );
-    if (r.status === 400 || r.status === 401)
+    }).catch((e: Error) => {
+      settle("transient");
+      return quit(`deco.chat unreachable: ${e.message}; try again in a moment`, 75);
+    });
+    const outcome = refreshOutcome(r.status);
+    if (outcome !== "ok") settle(outcome);
+    if (outcome === "refused")
       return quit(
         "Could not refresh the session. Ask your human to run, in their own terminal: deco-chat login",
         NEEDS_LOGIN,
       );
-    if (!r.ok)
+    if (outcome === "transient")
       return quit(
         `deco.chat unreachable (${r.status}); try again in a moment`,
         75,
@@ -589,6 +624,7 @@ async function session(source?: "socket"): Promise<Session> {
       expires_at: Date.now() + (t.expires_in ?? 3600) * 1000,
     };
     writePrivate(SESSION, next);
+    settle("ok");
     return next;
   } finally {
     rmSync(lock, { recursive: true, force: true });
@@ -5412,7 +5448,10 @@ async function main() {
               runner = start();
               again();
             },
-            updated ? 1_000 : 15_000,
+            // An exit 75 can also be a refresh that backs off (cli/refreshGate.ts): not again before its time.
+            updated
+              ? Math.max(1_000, refreshBackoffLeft(readJson<RefreshGate | null>(REFRESH_GATE, null), Date.now()))
+              : 15_000,
           );
         });
       again();
