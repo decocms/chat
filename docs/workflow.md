@@ -91,6 +91,7 @@ The rule: quick CI on pull requests, long CI on `main`.
 | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ----------------------------------------------------- |
 | `verify`: the release gate (pull requests only, see "The version"), then types, lint, unit and DOM tests (`bun scripts/check-ci.ts`), about 2 minutes | pull requests and `main`    | Yes                                                   |
 | `browser-app`, `browser-ui`: real-browser tests                                                                                                       | `main` and manual runs only | No                                                    |
+| `gate`: skips `verify` when the commit already has the `ci-ok` status (see "Local signoff")                                                           | pull requests and `main`    | No                                                    |
 | `ci`: the result of the three jobs above                                                                                                              | pull requests and `main`    | Yes (on a pull request, the browser jobs are skipped) |
 
 - Do not make a browser test run on pull requests. Do not make it block the merge.
@@ -101,6 +102,22 @@ The rule: quick CI on pull requests, long CI on `main`.
 - `router-bench` (`.github/workflows/router-bench.yml`) runs only on a pull request that touches the router (AGENTS.md, rule 14), and by hand. It needs the `OPENROUTER_API_KEY` and `CLOUDFLARE_API_TOKEN` (D1 read only) repository secrets. It comments the scores on the pull request and fails when a case fails or a score goes down. It does not print the text of a D1 case, because the logs are public. If it fails, do not merge: fix the change or ask a human.
 - `release-on-main` (`.github/workflows/release-on-main.yml`) runs on each push to `main`. When the version has no tag yet, it tags it and starts `publish-cli` (see "The version"). The deco.chat app is not built here: decocms/chat-desktop releases it (see "Publish the menu bar app").
 - If CI on `main` fails, `.github/workflows/main-red.yml` opens an issue with the label `main-red` and mentions the commit author. When CI on `main` passes, it closes the issue.
+
+### Local signoff (`ci-ok`)
+
+The `ci-ok` commit status is green when GitHub Actions or a person ran the checks of `verify`. The tool is `gh ci-ok` ([decocms/gh-ci-ok](https://github.com/decocms/gh-ci-ok)). `ci-ok` will be the required check. Until a human changes the branch protection, `verify` and `ci` stay required.
+
+1. Install it once: `gh extension install decocms/gh-ci-ok`.
+2. Commit and push. Then run `gh ci-ok`. It runs `.github/ci-ok.yml`: `bun install --frozen-lockfile`, the release gate (`bun run check:release`) and `bun scripts/check-ci.ts`. These are the checks of `verify`.
+3. `gh ci-ok` refuses uncommitted changes and a commit that is not on GitHub.
+4. At the start, it sets `ci-ok` to pending and cancels the `CI` runs of the commit. It does not cancel a run on `main`.
+5. At the end, it sets `ci-ok` to success or failure. After a failure, `gh ci-ok rerun` starts the `CI` run again.
+
+In `ci.yml`, the `gate` job skips `verify` when `ci-ok` is success, or when a local run is in progress. The `ci` job sets `ci-ok` to success when the jobs passed. It never sets failure. On `main` and on a manual run, the gate never skips.
+
+The browser jobs are not in the local signoff. They are heavy (Playwright with Chromium against a local Worker), and `scripts/application-ci.ts` runs only on a disposable Linux CI runner. They run on `main`, as before.
+
+Trust: each person with write access can set a commit status. The description of `ci-ok` names the person ("local signoff by <login>") or the Actions run.
 
 ## Build output
 
