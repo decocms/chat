@@ -1,19 +1,26 @@
-// "Nova thread" (web/features/app-navigation/newThreadLauncher.ts, approved mock v2): the picker's groups and its
-// first room, ⌘↑ / ⌘↓ and ⌘1…⌘9, the key that opens it, and the draft that Esc keeps.
+// "Nova thread" (web/features/app-navigation/newThreadLauncher.ts, newThreadRoom.ts; approved mock v2): the picker's
+// groups and its first room, ⌘↑ / ⌘↓ and ⌘1…⌘9, the key that opens it, the room the room composer binds to (its @
+// list's people and agents, per picked room), and the composer's send that makes the thread first (its files too).
 import { describe, expect, test } from "bun:test";
 import type { MeResult } from "../shared/schemas";
 import { threadRooms } from "../web/features/app-navigation/newThread";
 import {
   cycleRoom,
   defaultRoom,
-  draftKey,
-  dropDraft,
   isLauncherShortcut,
-  keepDraft,
+  LAUNCHER_THREAD,
   launcherKey,
   pickerGroups,
-  readDraft,
+  rememberedRoom,
+  rememberRoom,
+  threadRequest,
 } from "../web/features/app-navigation/newThreadLauncher";
+import { overRpc } from "../web/features/app-navigation/newThread";
+import { loadLauncherRoom } from "../web/features/app-navigation/newThreadRoom";
+import { mentionPicks } from "../web/features/composer/model";
+import type { CommandOutcome, RoomCommand } from "../shared/commands";
+import type { RoomStateEvent } from "../shared/events";
+import type { AgentsResult } from "../shared/schemas";
 
 const book = (id: string, title: string, opened_at: number) =>
   ({
@@ -173,27 +180,242 @@ describe("isLauncherShortcut", () => {
   });
 });
 
-describe("drafts", () => {
-  test("Esc keeps the text (and the Inbox's room); an empty text keeps nothing; a made thread drops it", () => {
-    const inbox = draftKey({ mode: "inbox" });
-    const room = draftKey({
-      mode: "room",
-      room: "aaaaaaaaaaaa",
-      title: "Produto",
-      run: async () => ({ ok: true }),
-      onopen: () => {},
+describe("rememberRoom", () => {
+  test("the Inbox's launcher keeps the room Esc left with a draft, until a thread is made", () => {
+    rememberRoom("bbbbbbbbbbbb");
+    expect(rememberedRoom()).toBe("bbbbbbbbbbbb");
+    rememberRoom(null);
+    expect(rememberedRoom()).toBeNull();
+  });
+});
+
+const ME = "ana@example.test";
+/** A room's snapshot as GET /api/books/:id/room answers it (only what the composer reads). */
+const snapshot = (members: string[], names: Record<string, string>) =>
+  ({
+    t: "state",
+    me: ME,
+    book: { title: "Sala", owner: ME },
+    messages: [],
+    epics: [],
+    members,
+    online: [],
+    names,
+    handles: {},
+    suggestions: [],
+  }) as unknown as RoomStateEvent;
+/** A room's agents read: Bia's Claude in the roster. */
+const agentsRead = (email: string, name: string) =>
+  ({
+    claude_on: false,
+    sandboxes: [],
+    agents: [],
+    roster: [
+      {
+        email,
+        name,
+        agent_id: `a_${name}`,
+        kind: "claude",
+        handle: name,
+      },
+    ],
+  }) as unknown as AgentsResult;
+
+describe("loadLauncherRoom (the room composer's room)", () => {
+  const read = {
+    room: async (id: string) =>
+      id === "produto00001"
+        ? snapshot([ME, "bia@example.test"], { "bia@example.test": "Bia Lima" })
+        : id === "marketing001"
+          ? snapshot([ME, "caio@example.test"], {
+              "caio@example.test": "Caio Reis",
+            })
+          : null,
+    agents: async (id: string) =>
+      id === "produto00001"
+        ? agentsRead("bia@example.test", "claude-bia")
+        : agentsRead("caio@example.test", "codex-caio"),
+  };
+  test("@ suggests the picked room's people and agents, as the room composer's own list", async () => {
+    const bound = await loadLauncherRoom("produto00001", ME, read);
+    expect(bound?.room.id).toBe("produto00001");
+    const picks = mentionPicks("@", 1, bound!.room, {}, bound!.agents, []);
+    const labels = JSON.stringify(picks);
+    expect(labels).toContain("Bia Lima");
+    expect(labels).toContain("claude-bia");
+  });
+  test("another room rebinds: its people and agents, not the first room's", async () => {
+    const first = await loadLauncherRoom("produto00001", ME, read);
+    const second = await loadLauncherRoom("marketing001", ME, read);
+    expect(second?.room.members).toContain("caio@example.test");
+    expect(second?.room.members).not.toContain("bia@example.test");
+    const picks = JSON.stringify(
+      mentionPicks("@", 1, second!.room, {}, second!.agents, []),
+    );
+    expect(picks).toContain("Caio Reis");
+    expect(picks).toContain("codex-caio");
+    expect(picks).not.toContain("claude-bia");
+    expect(first?.room.id).not.toBe(second?.room.id);
+  });
+  test("a room's +: the open room, with no snapshot read", async () => {
+    let reads = 0;
+    const open = await loadLauncherRoom("produto00001", ME, read);
+    const bound = await loadLauncherRoom(
+      "produto00001",
+      ME,
+      {
+        room: async (id) => {
+          reads++;
+          return read.room(id);
+        },
+        agents: read.agents,
+      },
+      open!.room,
+    );
+    expect(reads).toBe(0);
+    expect(bound?.room).toBe(open!.room);
+  });
+  test("no snapshot (not a member, offline): no room; no agents read: people only", async () => {
+    expect(await loadLauncherRoom("unknown00000", ME, read)).toBeNull();
+    const bound = await loadLauncherRoom("produto00001", ME, {
+      room: read.room,
+      agents: async () => {
+        throw new Error("offline");
+      },
     });
-    expect(inbox).not.toBe(room);
-    keepDraft(inbox, { text: "Revisar o roteiro", room: "bbbbbbbbbbbb" });
-    expect(readDraft(inbox)).toEqual({
-      text: "Revisar o roteiro",
-      room: "bbbbbbbbbbbb",
+    expect(bound?.agents).toEqual([]);
+  });
+});
+
+describe("threadRequest (the composer's send makes the thread first)", () => {
+  const rpc = (refuse?: RoomCommand["t"]) => {
+    const sent: { room: string; command: RoomCommand }[] = [];
+    const call = (async (
+      _method: "room.command",
+      params: { room: string; command: RoomCommand },
+    ) => {
+      sent.push(params);
+      return params.command.t === refuse
+        ? { ok: false, error: { code: -32000, message: "no" } }
+        : { ok: true, result: { events: [] } };
+    }) as never;
+    return { sent, rpc: { call } };
+  };
+  const message = (extra: Partial<Extract<RoomCommand, { t: "msg" }>> = {}) =>
+    ({
+      t: "msg",
+      thread: LAUNCHER_THREAD,
+      text: "  Revisar o fluxo de Pix\ncom o time ",
+      files: ["file-1", "file-2"],
+      client_id: "0b4f3c52-1d6e-4c6e-9f43-1f5d2c4b8a10",
+      invite: ["caio@example.test"],
+      sent_via: "web",
+      ...extra,
+    }) as RoomCommand;
+
+  test("the thread (titled by the text, via inbox), then the composer's message in it, files and invites too", async () => {
+    const { sent, rpc: client } = rpc();
+    const made: string[] = [];
+    const request = threadRequest(overRpc(client, "produto00001"), {
+      fallbackTitle: "Thread",
+      via: "inbox",
+      made: (thread) => made.push(thread),
     });
-    expect(readDraft(room)).toBeUndefined();
-    keepDraft(inbox, { text: "   ", room: "bbbbbbbbbbbb" });
-    expect(readDraft(inbox)).toBeUndefined();
-    keepDraft(room, { text: "Oi", room: "aaaaaaaaaaaa" });
-    dropDraft(room);
-    expect(readDraft(room)).toBeUndefined();
+    const answer = await request(message());
+    expect(answer.ok).toBe(true);
+    expect(sent.map((one) => one.room)).toEqual([
+      "produto00001",
+      "produto00001",
+    ]);
+    const epic = sent[0]!.command as Extract<RoomCommand, { t: "epic" }>;
+    expect(epic).toMatchObject({
+      t: "epic",
+      title: "Revisar o fluxo de Pix",
+      via: "inbox",
+    });
+    expect(epic.id).toMatch(/^[0-9a-f]{8}$/);
+    expect(sent[1]!.command).toEqual({
+      ...(message() as object),
+      thread: epic.id,
+    } as RoomCommand);
+    expect(made).toEqual([epic.id!]);
+  });
+
+  test("switching rooms rebinds: each room's request makes its thread in that room", async () => {
+    const { sent, rpc: client } = rpc();
+    for (const room of ["produto00001", "marketing001"])
+      await threadRequest(overRpc(client, room), {
+        fallbackTitle: "Thread",
+        made: () => {},
+      })(message({ client_id: crypto.randomUUID() }));
+    expect(sent.map((one) => `${one.room}:${one.command.t}`)).toEqual([
+      "produto00001:epic",
+      "produto00001:msg",
+      "marketing001:epic",
+      "marketing001:msg",
+    ]);
+  });
+
+  test("a retry of the same message reuses its thread id (the room takes it as the same create)", async () => {
+    const epics: string[] = [];
+    let fail = true;
+    const request = threadRequest(
+      async (command): Promise<CommandOutcome> => {
+        if (command.t === "epic") epics.push(command.id!);
+        if (command.t === "msg" && fail) {
+          fail = false;
+          return { ok: false, error: "timeout" };
+        }
+        return { ok: true };
+      },
+      { fallbackTitle: "Thread", made: () => {} },
+    );
+    expect((await request(message())).ok).toBe(false);
+    expect((await request(message())).ok).toBe(true);
+    expect(epics).toHaveLength(2);
+    expect(epics[0]).toBe(epics[1]);
+  });
+
+  test("a refused thread sends no message and tells the launcher", async () => {
+    const { sent, rpc: client } = rpc("epic");
+    const failed: (string | undefined)[] = [];
+    const answer = await threadRequest(overRpc(client, "produto00001"), {
+      fallbackTitle: "Thread",
+      made: () => {},
+      failed: (id) => failed.push(id),
+    })(message());
+    expect(answer.ok).toBe(false);
+    expect(sent).toHaveLength(1);
+    expect(failed).toEqual(["0b4f3c52-1d6e-4c6e-9f43-1f5d2c4b8a10"]);
+  });
+
+  test("a poll makes the thread by its question; other commands and other threads pass through", async () => {
+    const seen: RoomCommand[] = [];
+    const request = threadRequest(
+      async (command) => {
+        seen.push(command);
+        return { ok: true };
+      },
+      { fallbackTitle: "Thread", made: () => {} },
+    );
+    await request({
+      t: "poll.create",
+      thread: LAUNCHER_THREAD,
+      question: "Qual data do offsite?",
+      options: ["março", "abril"],
+      multi: false,
+    });
+    expect(seen[0]).toMatchObject({
+      t: "epic",
+      title: "Qual data do offsite?",
+    });
+    expect(seen[1]).toMatchObject({
+      t: "poll.create",
+      thread: (seen[0] as { id: string }).id,
+    });
+    seen.length = 0;
+    await request({ t: "react", id: 7, emoji: "👍" });
+    await request(message({ thread: "a1b2c3d4" }));
+    expect(seen.map((one) => one.t)).toEqual(["react", "msg"]);
   });
 });

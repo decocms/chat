@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { get } from "svelte/store";
   import Avatar from "../../lib/components/Avatar.svelte";
-  import Button from "../../lib/studio/Button.svelte";
+  import Snackbar from "../../lib/components/Snackbar.svelte";
   import Command from "../../lib/studio/Command.svelte";
   import CommandEmpty from "../../lib/studio/CommandEmpty.svelte";
   import CommandGroup from "../../lib/studio/CommandGroup.svelte";
@@ -15,38 +16,52 @@
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import IconButton from "../../lib/studio/IconButton.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
+  import Spinner from "../../lib/studio/Spinner.svelte";
   import { cn } from "../../lib/studio/utils";
-  import ChatField from "../composer/ChatField.svelte";
+  import ComposerForm from "../composer/ComposerForm.svelte";
+  import type { ComposerUpload } from "../composer/types";
+  import type { ChatBridge } from "../../app/chatTypes";
   import { roomIcon, type RoomSummary } from "../home/model";
-  import type { MeResult } from "../../../shared/schemas";
-  import { startThread, threadRooms } from "./newThread";
+  import {
+    mentionColleagues,
+    mentionRooms,
+    roomAvatarVersion,
+    roomName,
+  } from "../room-scope/model";
+  import { CONFIRM_MS } from "../optimistic";
+  import type { AgentsResult, MeResult } from "../../../shared/schemas";
+  import type { RoomStateEvent } from "../../../shared/events";
+  import { threadRooms, type RunRoomCommand } from "./newThread";
   import {
     cycleRoom,
     defaultRoom,
-    draftKey,
-    dropDraft,
-    keepDraft,
+    LAUNCHER_THREAD,
+    launcherDrafts,
     launcherKey,
     newThreadTarget,
     pickerGroups,
-    readDraft,
     RECENT_SLOTS,
+    rememberedRoom,
+    rememberRoom,
+    threadRequest,
   } from "./newThreadLauncher";
+  import { loadLauncherRoom, type LauncherRoom } from "./newThreadRoom";
   import { KBD_CLASS } from "./shortcut";
 
   /**
    * "Nova thread" (approved mock v2, Viktor, deco.chat b1e9be13fb69): a dialog in the upper middle of a computer's
-   * screen, a bottom drawer on a phone (MOBILE_QUERY). Its composer is the room's own field (ChatField), so it types,
-   * dictates and takes emoji as a room does. From the Inbox (its + menu, ⌥⌘N) the room is a picker at the header's
-   * right: the room on screen or the one you opened last, then search, Recentes (⌘1…⌘9) and Outras salas; ⌘↑ / ⌘↓
-   * step through the rooms without leaving the text. From a room's + the room is fixed and the header names it.
-   * Enter makes the thread with the text as its first message (newThread.ts startThread) and opens it; ⌘Enter makes
-   * it, closes, and keeps you where you are, with "Thread criada em X · Abrir". Esc closes and keeps the draft.
+   * screen, a bottom drawer on a phone (MOBILE_QUERY). Its composer is the room's own (ComposerForm), bound to the
+   * picked room: the @ list (people, agents, #rooms), files, the + menu, emoji and dictation work as in the room. From
+   * the Inbox (its + menu, ⌥⌘N) the room is a picker at the header's right: the room on screen or the one you opened
+   * last, then search, Recentes (⌘1…⌘9) and Outras salas; ⌘↑ / ⌘↓ step through the rooms without leaving the text,
+   * and the composer binds to each room (one draft per room). From a room's + the room is fixed. The composer writes
+   * to the room's main; its send first makes the thread, then goes into it (newThreadLauncher.ts threadRequest).
+   * Enter opens the thread; ⌘Enter keeps you where you are, with "Thread criada em X · Abrir". Esc closes; the
+   * drafts stay while the tab lives.
    */
   let {
     me,
@@ -56,7 +71,10 @@
     mac,
     shortcut,
     onScreen,
-    start,
+    run,
+    readRoom,
+    readAgents,
+    upload,
     openThread,
   }: {
     me: MeResult;
@@ -70,9 +88,14 @@
     shortcut: string;
     /** The room on screen, if any: the picker starts on it. */
     onScreen: string | null;
-    /** From the Inbox: makes the thread in `room` over the content API; `open` opens it beside the Inbox's list. */
-    start: (room: string, text: string, open: boolean) => Promise<string>;
-    /** The toast's Abrir for a thread made from the Inbox. */
+    /** A room's commands over the content API (the room is not open). */
+    run: (room: string) => RunRoomCommand;
+    /** A room's snapshot and agents over HTTP (newThreadRoom.ts). */
+    readRoom: (room: string) => Promise<RoomStateEvent | null>;
+    readAgents: (room: string) => Promise<AgentsResult>;
+    /** A room's file upload (the composer's files). */
+    upload: (room: string) => ComposerUpload;
+    /** A thread made from the Inbox, beside the Inbox's list. */
     openThread: (room: string, thread: string) => void;
   } = $props();
 
@@ -83,61 +106,209 @@
   const order = $derived([...groups.recent, ...groups.others].map((r) => r.id));
   const mod = $derived(mac ? "⌘" : "Ctrl+");
 
-  let text = $state(""),
-    room = $state<string | null>(null),
+  let room = $state<string | null>(null),
     /** The room the launcher opened on: the picker marks it "atual". */
     initial = $state<string | null>(null),
-    busy = $state(false),
+    bound = $state<LauncherRoom | null>(null),
+    loading = $state(false),
+    unreadable = $state(false),
     failed = $state(false),
     picking = $state(false),
     switched = $state<{ room: string; key: string } | null>(null),
     made = $state<{ title: string; open: () => void } | null>(null),
-    textarea = $state<HTMLTextAreaElement | null>(null);
-  let key = "inbox";
+    host = $state<HTMLElement | null>(null);
+  /** ⌘Enter sent this one: make the thread and stay. A plain Enter or the send button: open it. */
+  let stay = false,
+    reads = 0;
 
   const open = $derived(!!target);
+  const where = $derived(fixed ? fixed.room : room);
   const picked = $derived(
     fixed ? null : (rooms.find((one) => one.id === room) ?? null),
   );
   const roomTitle = $derived(fixed ? fixed.title : (picked?.title ?? ""));
 
-  // Opening: the draft of this launcher (Esc kept it), else an empty one on the room on screen.
+  // Opening: the Inbox's launcher comes back on the room that Esc kept (its draft has text), else on the room on screen.
   $effect(() => {
     const now = target;
     if (!now) return;
     untrack(() => {
-      key = draftKey(now);
-      const kept = readDraft(key);
-      text = kept?.text ?? "";
       initial = now.mode === "room" ? now.room : defaultRoom(rooms, onScreen);
+      const kept = rememberedRoom();
       room =
         now.mode === "room"
           ? now.room
-          : kept?.room && rooms.some((one) => one.id === kept.room)
-            ? kept.room
+          : kept && rooms.some((one) => one.id === kept)
+            ? kept
             : initial;
-      failed = busy = picking = false;
+      failed = picking = false;
       switched = null;
     });
   });
 
+  // The composer's room: read once per pick (a room's + passes its open room), never a socket of its own.
+  $effect(() => {
+    const id = where,
+      now = target;
+    if (!id || !now) return;
+    untrack(() => {
+      const read = ++reads;
+      // A room's +: the open room at once (typing starts right away); its agents fill the @ list when they come.
+      const known =
+        now.mode === "room" && now.known?.id === id ? now.known : null;
+      bound =
+        bound?.room.id === id
+          ? bound
+          : known
+            ? { room: known, agents: [], agentsByFull: {} }
+            : null;
+      if (known) void focusField();
+      loading = !bound;
+      unreadable = false;
+      void loadLauncherRoom(
+        id,
+        me.email,
+        { room: readRoom, agents: readAgents },
+        now.mode === "room" ? now.known : null,
+      ).then((value) => {
+        if (read !== reads) return;
+        loading = false;
+        const typing = bound?.room.id === id;
+        bound = value ?? (typing ? bound : null);
+        unreadable = !bound;
+        if (value && !typing) void focusField();
+      });
+    });
+  });
+
+  const bridge = $derived<ChatBridge | null>(
+    bound
+      ? {
+          t,
+          locale,
+          name: (email) => roomName(bound!.room, me, email),
+          knownNames: Object.fromEntries(
+            me.friends
+              .filter((friend) => friend.name)
+              .map((friend) => [friend.email, friend.name!]),
+          ),
+          avatarVersion: (email) => roomAvatarVersion(bound!.room, me, email),
+          ago: () => "",
+          hhmm: () => "",
+          waiting: () => false,
+        }
+      : null,
+  );
+
+  // The room's commands, through threadRequest: the message (or poll) first makes the thread, then goes into it.
+  const request = $derived.by(() => {
+    const now = target,
+      id = where;
+    if (!now || !id) return null;
+    const scope = { account: me.email, roomId: id, thread: LAUNCHER_THREAD };
+    return threadRequest(now.mode === "room" ? now.run : run(id), {
+      fallbackTitle: t("Thread"),
+      ...(now.mode === "inbox" ? { via: "inbox" as const } : {}),
+      made: (thread, clientId) => done(now, id, thread, clientId, scope),
+      failed: (clientId) => refused(clientId, scope),
+    });
+  });
+
+  function done(
+    now: NonNullable<typeof target>,
+    id: string,
+    thread: string,
+    clientId: string | undefined,
+    scope: { account: string; roomId: string; thread: string },
+  ) {
+    const title = roomTitle,
+      staying = stay;
+    stay = false;
+    rememberRoom(null);
+    // The message is in the new thread; its row in this composer's outbox (the room's main) never gets the room's
+    // copy: it goes once it has failed as unconfirmed. Nothing shows it meanwhile.
+    if (clientId)
+      setTimeout(
+        () => launcherDrafts.entry(scope).discard(clientId),
+        CONFIRM_MS + 1000,
+      );
+    if (get(newThreadTarget) === now) newThreadTarget.set(null);
+    const openIt =
+      now.mode === "room"
+        ? () => now.onopen(thread)
+        : () => openThread(id, thread);
+    if (!staying) return openIt();
+    made = { title, open: openIt };
+  }
+
+  // A refused thread or message: the text comes back to the box, as nothing was made (the room keeps no copy).
+  function refused(
+    clientId: string | undefined,
+    scope: { account: string; roomId: string; thread: string },
+  ) {
+    stay = false;
+    failed = true;
+    void tick().then(() => {
+      const entry = launcherDrafts.entry(scope);
+      const item = clientId
+        ? get(entry.outbox).find((one) => one.clientId === clientId)
+        : undefined;
+      if (!item) return;
+      if (!get(entry.state).text) entry.edit(item.text);
+      entry.discard(item.clientId);
+    });
+  }
+
   function close() {
-    keepDraft(key, { text, room });
+    const id = where;
+    if (!fixed) {
+      const text = id
+        ? get(
+            launcherDrafts.entry({
+              account: me.email,
+              roomId: id,
+              thread: LAUNCHER_THREAD,
+            }).state,
+          ).text
+        : "";
+      rememberRoom(text.trim() ? id : null);
+    }
     picking = false;
     newThreadTarget.set(null);
   }
 
   async function focusField() {
     await tick();
-    const field = textarea;
+    const field = host?.querySelector<HTMLTextAreaElement>(
+      "[data-composer] textarea",
+    );
     if (!field) return;
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
   }
 
+  // The text goes with you to the room you pick (a draft of its own there stays); files stay in their room, as they
+  // were uploaded to it.
+  function carry(from: string | null, to: string) {
+    if (!from || from === to) return;
+    const scope = (roomId: string) => ({
+      account: me.email,
+      roomId,
+      thread: LAUNCHER_THREAD,
+    });
+    const before = launcherDrafts.entry(scope(from)),
+      after = launcherDrafts.entry(scope(to));
+    const text = get(before.state).text;
+    if (!text || get(after.state).text) return;
+    after.edit(text);
+    before.edit("");
+  }
+
   function pick(id: string, how: string) {
+    carry(room, id);
     room = id;
     picking = false;
+    failed = false;
     switched = { room: id, key: how };
     const shown = switched;
     setTimeout(() => {
@@ -146,64 +317,38 @@
     void focusField();
   }
 
-  async function create(stay: boolean) {
-    const body = text.trim();
-    const now = target;
-    if (!now || busy || !body) return;
-    const where = now.mode === "room" ? now.room : room;
-    if (!where) return;
-    busy = true;
-    failed = false;
-    try {
-      let thread: string;
-      if (now.mode === "room") {
-        thread = await startThread(now.run, body, t("Thread"));
-        if (!stay) now.onopen(thread);
-      } else thread = await start(where, body, !stay);
-      dropDraft(key);
-      text = "";
-      const title = roomTitle;
-      newThreadTarget.set(null);
-      // TODO(#1549): use its Snackbar (web/lib/components/Snackbar.svelte) once it is on main.
-      if (stay) {
-        const onopen =
-          now.mode === "room"
-            ? () => now.onopen(thread)
-            : () => openThread(where, thread);
-        made = { title, open: onopen };
-        const shown = made;
-        setTimeout(() => {
-          if (made === shown) made = null;
-        }, 8000);
-      }
-    } catch {
-      failed = true;
-    } finally {
-      busy = false;
-    }
-  }
+  // The toast after ⌘Enter goes by itself after 8 s (the snackbar's time for a done action with a button).
+  $effect(() => {
+    const shown = made;
+    if (!shown) return;
+    const timer = setTimeout(() => {
+      if (made === shown) made = null;
+    }, 8000);
+    return () => clearTimeout(timer);
+  });
 
+  // Before the composer: ⌘Enter marks the send as "stay"; ⌘↑ / ⌘↓ and ⌘1…⌘9 change the room (the Inbox's).
   function keys(event: KeyboardEvent) {
-    const action = launcherKey(event, mac);
-    if (!action) return false;
-    if (action.kind === "stay") {
-      event.preventDefault();
-      void create(true);
-      return true;
+    if (event.key === "Enter" && !event.shiftKey) {
+      const action = launcherKey(event, mac);
+      stay = action?.kind === "stay";
+      return;
     }
-    if (fixed) return false;
+    const action = launcherKey(event, mac);
+    if (!action || action.kind === "stay" || fixed) return;
     if (action.kind === "cycle") {
       const next = cycleRoom(order, room, action.step);
-      if (!next) return false;
+      if (!next) return;
       event.preventDefault();
+      event.stopPropagation();
       pick(next, action.step === 1 ? `${mod}↓` : `${mod}↑`);
-      return true;
+      return;
     }
     const slot = groups.recent[action.index];
-    if (!slot) return false;
+    if (!slot) return;
     event.preventDefault();
+    event.stopPropagation();
     pick(slot.id, `${mod}${action.index + 1}`);
-    return true;
   }
 </script>
 
@@ -291,7 +436,7 @@
 
 {#snippet body()}
   <div
-    class="flex min-h-9 min-w-0 items-center gap-2 px-2 pb-2 font-sans text-sm text-muted-foreground"
+    class="flex min-h-9 min-w-0 items-center gap-2 px-2 pb-1 font-sans text-sm text-muted-foreground"
   >
     {#if fixed}<span
         class="flex min-w-0 items-center gap-2 font-medium text-foreground"
@@ -315,30 +460,44 @@
             >{/if}</span
         >{/if}<span class="shrink-0">{t("em")}</span>{@render picker()}{/if}
   </div>
-  <ChatField
-    bind:textarea
-    value={text}
-    onedit={(value) => {
-      text = value;
-      failed = false;
-    }}
-    onsubmit={() => void create(false)}
-    onkeydown={keys}
-    {t}
-    {locale}
-    account={me.email}
-    placeholder={t("Escreva a primeira mensagem…")}
-    label={t("Primeira mensagem da thread")}
-    disabled={busy}
-    pending={busy}
-    dock={phone}
-  />
-  {#if failed}<p role="alert" class="m-0 px-2 pt-2 text-xs text-destructive">
+  <!-- The room's composer, bound to the picked room: a new room mounts it again (its draft is that room's). -->
+  <div
+    bind:this={host}
+    data-new-thread-composer={bound?.room.id}
+    class="min-h-14"
+    onkeydowncapture={keys}
+    onpointerdowncapture={() => (stay = false)}
+  >
+    {#if bound && bridge && request}{#key bound.room.id}<ComposerForm
+          room={bound.room}
+          thread={LAUNCHER_THREAD}
+          vb={bridge}
+          drafts={launcherDrafts}
+          {request}
+          upload={upload(bound.room.id)}
+          navigate={() => {}}
+          agents={bound.agents}
+          agentsByFull={bound.agentsByFull}
+          rooms={mentionRooms(me.books)}
+          colleagues={mentionColleagues(me)}
+          placeholder={t("Escreva a primeira mensagem…")}
+        />{/key}{:else if loading}<div
+        class="flex h-14 items-center justify-center text-muted-foreground"
+      >
+        <Spinner size="xs" />
+      </div>{:else if unreadable}<p
+        role="alert"
+        class="m-0 flex h-14 items-center px-3 text-sm text-destructive"
+      >
+        {t("Não deu pra abrir esta sala agora.")}
+      </p>{/if}
+  </div>
+  {#if failed}<p role="alert" class="m-0 px-3 pb-1 text-xs text-destructive">
       {t("Não deu pra criar a thread.")}
     </p>{/if}
   {#if !phone}<div
       data-new-thread-hints
-      class="flex min-w-0 items-center gap-4 overflow-hidden px-2 pt-2.5 pb-0.5 font-sans text-xs text-muted-foreground"
+      class="flex min-w-0 items-center gap-4 overflow-hidden px-2 pt-0.5 pb-0.5 font-sans text-xs text-muted-foreground"
     >
       {@render hint("↵", t("criar e abrir"))}
       {@render hint(`${mod}↵`, t("criar e ficar aqui"))}
@@ -360,7 +519,7 @@
       side="bottom"
       closeLabel={t("Fechar")}
       data-new-thread-launcher="drawer"
-      class="gap-0 px-2 pt-1 font-sans"
+      class="gap-0 px-1 pt-1 font-sans"
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         void focusField();
@@ -393,27 +552,16 @@
   </Dialog>
 {/if}
 
-{#if made}<div
-    role="status"
+{#if made}<Snackbar
     data-new-thread-made
-    class="fixed bottom-24 left-1/2 z-50 flex h-10 max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-xl bg-foreground py-1.5 pr-1.5 pl-3.5 font-sans text-sm text-background shadow-lg"
-  >
-    <Icon icon="check" size={16} class="shrink-0" /><span
-      class="flex min-w-0 items-center gap-1.5 truncate"
-      >{t("Thread criada em {room}", { room: made.title })}</span
-    ><Button
-      size="sm"
-      variant="secondary"
-      class="h-7"
-      data-new-thread-made-open
-      onclick={() => {
-        made?.open();
-        made = null;
-      }}>{t("Abrir")}</Button
-    ><IconButton
-      label={t("Fechar")}
-      size="icon-xs"
-      class="text-background hover:bg-background/15 hover:text-background"
-      onclick={() => (made = null)}><Icon icon="x" size={14} /></IconButton
-    >
-  </div>{/if}
+    icon="check"
+    text={t("Thread criada em {room}", { room: made.title })}
+    actionLabel={t("Abrir")}
+    onaction={() => {
+      made?.open();
+      made = null;
+    }}
+    closeLabel={t("Fechar")}
+    onclose={() => (made = null)}
+    class="fixed bottom-24 left-1/2 z-50 -translate-x-1/2"
+  />{/if}

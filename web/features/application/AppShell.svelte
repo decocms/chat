@@ -1312,7 +1312,10 @@
       onScreen={$application.route.kind === "room"
         ? $application.route.target.roomId
         : null}
-      start={services.actions.startThread}
+      run={services.actions.newThreadRoom.run}
+      readRoom={services.actions.newThreadRoom.read}
+      readAgents={services.actions.newThreadRoom.agents}
+      upload={services.actions.newThreadRoom.upload}
       openThread={services.actions.openInboxThread}
     />{/if}
   {#if $personal.me}<BroadcastComposer

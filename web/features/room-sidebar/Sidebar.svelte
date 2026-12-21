@@ -320,6 +320,7 @@
     {#snippet newThread()}<RoomNewThread
         room={room.id}
         title={room.book.title}
+        known={room}
         {request}
         onopen={open}
         t={vb.t}

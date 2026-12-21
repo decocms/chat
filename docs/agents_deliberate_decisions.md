@@ -9002,5 +9002,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The `post` step is in the `ci` job, not in a new job.
 - Other options: Skip on `main` too (a signed-off merge commit is rare, and a cancelled run on `main` opens a `main-red` issue). A local script in this repository only (Viktor asked for one tool for all repositories).
 - Risk: low. Until the branch protection changes, `verify` and `ci` stay required. A local run cancels the `CI` run of the pull request, so these checks show as cancelled until a re-run (the gate then skips `verify`, and `ci` is green).
+||||||| parent of daf398d75 (fix(new-thread): the launcher uses the room's composer, bound to the picked room)
+
+### 2026-12-21 · fix/new-thread-room-composer · Nova thread uses the room composer, bound by HTTP reads
+
+- Agent: claude-opus-5-5
+- Context: Viktor: the launcher must use the same composer as the room (the first version used only `ChatField`, so @ had no list and the + had no menu). From the Inbox the picked room is not open: the app's room session (`root-room/session.ts`) holds one room, the one on screen.
+- Decision:
+  - The launcher renders `ComposerForm` bound to the picked room. Its room comes from `GET /api/books/:id/room` (the light socket's snapshot, reduced with `reduceRoom`) and its agents from `GET /api/books/:id/agents` (`newThreadRoom.ts`), once per pick, with no socket and nothing to release. A room's + passes its open room. The @ list's agents come from `composerAgents` (room-scope/model.ts), now also used by the room view, so both lists are the same.
+  - The composer writes to the room's main (every room has it; the composer sends only to a thread the room has). `threadRequest` turns its `msg` or `poll.create` to main into an `epic` (a client id, titled by the text) and then the same command into the new thread: files, invites and the client_id go as the room composer sends them. A retry of the same client_id reuses the thread id.
+  - The launcher has its own `createComposerDrafts()` in memory (one draft per room), not the app's: a draft for a thread that does not exist stays out of the room's lists, and the sent row, which never gets the room's copy in main, is discarded after `CONFIRM_MS`. A refused send puts the text back in the box.
+  - Picking another room carries the text to it (files stay: they were uploaded to the first room).
+  - The toast after ⌘Enter is #1549's `Snackbar`, now on main.
+- Other options: open a second room session for the picked room (the session holds one room, and the room on screen would change); keep `ChatField` (no @ list, no files).
+- Risk: low to medium. From the Inbox the @ list knows the room as it was when picked (no live updates while the launcher is open).
 - Undo: Revert the pull request.
 - Status: open
