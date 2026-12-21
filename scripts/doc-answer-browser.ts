@@ -104,11 +104,12 @@ function cardDocument(version: number) {
     },
   };
   return (
-    "# Controlled live answer\n\n```card\n" +
-    JSON.stringify(spec) +
-    '\n```\n\n```card\n{invalid:"<img src=x onerror=evil()>"}\n```\n'
+    "# Controlled live answer\n\n```card\n" + JSON.stringify(spec) + "\n```\n"
   );
 }
+/** A ```card fence that a document cannot draw: update_doc refuses it (shared/cardFence.ts). */
+const INVALID_CARD_FENCE =
+  '```card\n{invalid:"<img src=x onerror=evil()>"}\n```\n';
 
 export async function auditDocumentAnswers(
   fixture: Pick<
@@ -314,6 +315,21 @@ export async function auditDocumentAnswers(
       result.phase = "return-from-room-doc-to-same-epic";
       opened.parse(await agent("open_doc", { room_id: roomId, epic_id: epic }));
       await expect(preview(page)).toContainText(epicText);
+      result.phase = "invalid-card-fence-refusal";
+      await agent(
+        "update_doc",
+        {
+          room_id: roomId,
+          epic_id: epic,
+          markdown: `${cardDocument(1)}\n${INVALID_CARD_FENCE}`,
+        },
+        "refusal",
+      );
+      await quietWindow(page);
+      await expect(preview(page)).toContainText(epicText);
+      await expect(preview(page).locator("[data-card-readonly]")).toHaveCount(
+        0,
+      );
       for (const version of [1, 2]) {
         result.phase = `live-readonly-card-${version}`;
         OkResult.parse(
@@ -329,9 +345,6 @@ export async function auditDocumentAnswers(
         await expect(card).toContainText(`Controlled document card ${version}`);
         await expect(card).toContainText(String(41 + version));
         await expect(card).toContainText("Literal <img src=x onerror=evil()>");
-        await expect(preview(page).locator("pre code")).toContainText(
-          '{invalid:"<img src=x onerror=evil()>"}',
-        );
         await expect(
           preview(page).locator("img,script,[data-card-answer],[data-cardbtn]"),
         ).toHaveCount(0);
