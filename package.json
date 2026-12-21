@@ -35,6 +35,10 @@
     "@modelcontextprotocol/ext-apps": "1.7.4",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "@sapphi-red/web-noise-suppressor": "0.4.2",
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/addon-serialize": "0.13.0",
+    "@xterm/headless": "5.5.0",
+    "@xterm/xterm": "5.5.0",
     "ai": "^7.0.153",
     "bits-ui": "2.21.0",
     "clsx": "2.1.1",
@@ -47,9 +51,7 @@
     "tailwind-variants": "4.0.2",
     "y-durableobjects": "1.0.5",
     "yjs": "13.6.33",
-    "zod": "^4.6.7",
-    "@xterm/xterm": "5.5.0",
-    "@xterm/addon-fit": "0.10.0"
+    "zod": "^4.6.7"
   },
   "scripts": {
     "verify:app-navigation": "bun scripts/app-navigation-browser.ts",

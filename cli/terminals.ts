@@ -34,6 +34,8 @@ export type RunSpec = {
   cwd: string;
   labels: Record<string, string>;
   argv: string[];
+  /** The agent program it runs (`claude-code` or `codex`): a native host reports it in `ls`; hc finds it itself. */
+  agent?: string;
 };
 
 /** The runner's terminal host. Every call is synchronous and throws when the host fails. */
