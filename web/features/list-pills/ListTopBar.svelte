@@ -25,7 +25,7 @@
     members: readonly string[];
     me: string;
     vb: ComponentProps<typeof RoomSearchField>["vb"];
-    action?: Snippet;
+    action?: Snippet<[boolean?]>;
     class?: string;
   } = $props();
   let field = $state<HTMLInputElement | null>(null);

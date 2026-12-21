@@ -1,5 +1,6 @@
 <script lang="ts">
   import ListTopBar from "../list-pills/ListTopBar.svelte";
+  import HomeSearch from "../home/HomeSearch.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
   import { ROOM_PILLS, ROOM_TOP_BAR, roomPillRow } from "./listHead";
   import {
@@ -80,8 +81,8 @@
     menuThread,
     action,
   }: {
-    /** The bar's + (Sidebar: Nova thread in this room), after the search. */
-    action?: Snippet;
+    /** The bar's + (Sidebar: Nova thread in this room), after the search; on a phone (`true`), the home's floating +. */
+    action?: Snippet<[boolean?]>;
     room: Room;
     scopedForYou?: ScopedForYou;
     thread: string;
@@ -608,16 +609,28 @@
       class="size-[18px] ring-2 ring-sidebar-accent"
     />{/if}{/snippet}
 <div data-sidebar-inbox class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col">
-  <!-- The top bar and the pills, the same on a computer and a phone (version B, msg 4745). -->
-  <ListTopBar
-    bind:value={searchValue}
-    label={vb.t("Buscar na sala")}
-    members={room.members}
-    me={room.me}
-    {vb}
-    {action}
-    class={ROOM_TOP_BAR}
-  />
+  <!-- The top bar and the pills (version B, msg 4745). A phone draws the phone home's search field and floating +
+       (Gimenes, df22340d msg 5184): the same components, the field filtering this room's threads. -->
+  {#if phone.current}<div data-room-phone-search class="px-1 pt-2 pb-1">
+      <HomeSearch
+        room={{
+          value: searchValue.text,
+          onedit: (text) => (searchValue = { ...searchValue, text }),
+          label: vb.t("Buscar na sala"),
+          placeholder: vb.t("Buscar na sala"),
+          clear: vb.t("Limpar busca"),
+        }}
+      />
+    </div>
+    {@render action?.(true)}{:else}<ListTopBar
+      bind:value={searchValue}
+      label={vb.t("Buscar na sala")}
+      members={room.members}
+      me={room.me}
+      {vb}
+      {action}
+      class={ROOM_TOP_BAR}
+    />{/if}
   {#if !searching}<ListPills
       pills={pillRow}
       {active}
@@ -631,7 +644,7 @@
   <div
     data-inbox-scroll
     bind:this={scroller}
-    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 [overflow-anchor:none] [--sidebar-sticky-top:0px]"
+    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 max-md:pb-24 [overflow-anchor:none] [--sidebar-sticky-top:0px]"
   >
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
     {#key searching}<div
