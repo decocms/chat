@@ -1300,7 +1300,7 @@ export class Book extends DurableObject<Env> {
                 "activity",
               ).catch((err) => console.error("review unread", String(err)));
           });
-          this.pokeMembers();
+          this.pokeMembers(false, { activity: true });
         })
         .catch((e) => console.error("waits sync", String(e))),
     );
@@ -1470,8 +1470,8 @@ export class Book extends DurableObject<Env> {
     await this.writeThreadWaits(id, (statements) =>
       this.env.DB.batch(statements),
     );
-    if (owners) this.ctx.waitUntil(poke(this.env, owners, { t: "me" }));
-    else this.pokeMembers();
+    if (owners) this.ctx.waitUntil(poke(this.env, owners, { t: "me" }, { activity: true }));
+    else this.pokeMembers(false, { activity: true });
   }
   messageRows(rows: readonly unknown[]): Msg[] {
     let files: Map<string, FileMeta> | undefined;
@@ -3526,6 +3526,7 @@ export class Book extends DurableObject<Env> {
         this.env,
         rows.map(({ email }) => email),
         { t: "me" },
+        { activity: true },
       );
       if (rows.length === 25) await this.wakeAt(Date.now() + 1_000);
     });
@@ -3543,15 +3544,22 @@ export class Book extends DurableObject<Env> {
   }
   /** The members' open apps refetch what they see outside this room (rail, waits): src/person.ts. */
   // msg: only a new message or rename (touch): a tab with this room open already has it and skips the /api/me refetch.
-  pokeMembers(msg = false) {
+  // activity: only the room's activity changed (a ✻, a call, waits), never who is in it or their profiles: /api/me
+  // keeps its people and member lists (src/meKeep.ts). Without it the poke is a structure change.
+  pokeMembers(msg = false, { activity = false }: { activity?: boolean } = {}) {
     this.ctx.waitUntil(
       this.members()
         .then((m) =>
-          poke(this.env, m, {
-            t: "me",
-            book: this.get("book_id") ?? undefined,
-            ...(msg ? { msg: 1 as const } : {}),
-          }),
+          poke(
+            this.env,
+            m,
+            {
+              t: "me",
+              book: this.get("book_id") ?? undefined,
+              ...(msg ? { msg: 1 as const } : {}),
+            },
+            { activity },
+          ),
         )
         .catch(() => {}),
     );
@@ -4436,7 +4444,7 @@ export class Book extends DurableObject<Env> {
       this.env.DB.prepare(`UPDATE books SET in_call = ? WHERE id = ?`)
         .bind(stored || null, id)
         .run()
-        .then(() => this.pokeMembers())
+        .then(() => this.pokeMembers(false, { activity: true }))
         .catch((e) => console.error("call roster", String(e))),
     );
   }
@@ -7240,7 +7248,7 @@ export class Book extends DurableObject<Env> {
             .bind(bookId, id)
             .run(),
         )
-          .then(() => this.pokeMembers())
+          .then(() => this.pokeMembers(false, { activity: true }))
           .catch((e) => console.error("killed thread waits", String(e))),
       );
     this.epicsChanged();
@@ -7705,7 +7713,7 @@ export class Book extends DurableObject<Env> {
         }),
       );
       if (failed) throw failed;
-      this.pokeMembers();
+      this.pokeMembers(false, { activity: true });
     }
     // findWaits skips a person's message that this pass read (the newest 200 ids).
     const live: number[] = JSON.parse(this.get("waits_live") ?? "[]");
@@ -12459,7 +12467,7 @@ export class Book extends DurableObject<Env> {
     const busy = until > Date.now() ? "1" : "0";
     if (this.get("busy") !== busy) {
       this.set("busy", busy);
-      this.pokeMembers();
+      this.pokeMembers(false, { activity: true });
     }
   }
 
@@ -15543,7 +15551,7 @@ export class Book extends DurableObject<Env> {
               ).bind(bookId, x.ref, m.author),
             ),
           );
-          this.pokeMembers();
+          this.pokeMembers(false, { activity: true });
         }
       }
       this.set("waits_at_id", String(m.id));

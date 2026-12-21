@@ -8915,5 +8915,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The phone's Threads tab keeps its search and its floating + (over the foot bar, which stays as it is), and gets the pills under the search without DMs (the foot bar's DMs is that list). A phone's room threads panel gets the same bar and pills as a computer, in place of its segmented control.
 - Other options: Keep pins only on the phone (a computer would lose them). Keep the ⇅ menu for the sorts (two systems, against KISS, msg 3748). A DMs pill on the phone (a second way to the foot bar's DMs).
 - Risk: low to medium. A person who picked a ⇅ choice gets the default list; the room's pinned items are one click further (the Fixados pill).
+### 2026-12-21 · perf/me-room-cache · /api/me keeps its people and member lists across activity pokes
+
+- Agent: claude-opus-5-5
+- Context: Third D1 load round of 2026-12-21 (16:00–16:30 UTC: /api/me 5,555 calls per 30 min, 10 HTTP 500s at 16:19, D1 18.1M rows/h). Most of the load came from one shared network with several busy CLI agents, whose members' tabs and desktop apps read /api/me after each poke (chat-desktop#379 is not released). In `meFor`, the shared-people read ran on 1,876 of 2,168 misses (~1,108 rows/run) and the room list on all of them (~995 rows/run, about half of it each room's `members`). The people reuse of #1548 almost never applied: a ✻, a call or a wait poked without `activity` and dropped the kept answer, and in a busy room the next poke came before the read ended, so its answer was never kept (the PUT needed the same generation).
+- Decision:
+  - The Person DO has a structure generation `pgen` (src/meKeep.ts), bumped only by a `me` poke that is not activity (a join, a leave, a profile). A read whose generation moved on, but not its `pgen`, is kept as stale (`putKind` "structure"): never a hit, but its people and member lists are reused. An older read never replaces a newer kept answer (`gen` in the cache).
+  - A miss after activity pokes gets the whole kept answer: `meFor` reuses `people` and each room's `members` (the room list query reads `NULL AS members`); a room the kept answer lacks (a DM whose first line just came) reads its members by key (`MEMBERS_OF_SQL`).
+  - Activity pokes now also: the ✻ (`busy`), the call roster, thread waits (`syncThreadWaits`, the waits writes and deletes) and thread dismissals. None changes who is in a room.
+  - Unchanged: a poke still makes the next /api/me read everything else (rooms, unread, waits) again; the kept structure is at most 5 min old (ME_TTL).
+- Other options: A per-person TTL or rate limit on /api/me (#1548 and #1562 refused it: a poke must never be served an older answer; and the top caller was a shared network with many clients, not one looping client). A stored `books.member_list` kept by triggers (a schema change and a backfill write; this reuse gets most of its effect without one).
+- Risk: low. A membership change that pokes as activity would show the old member list for up to 5 min; the pokes marked here change only waits, ✻ and calls.
 - Undo: Revert the pull request.
 - Status: open
