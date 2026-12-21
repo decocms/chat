@@ -71,6 +71,7 @@
     mediaFactory,
     voice: voicePort,
     onsend,
+    suggestions = "field",
   }: ComposerProps = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
@@ -461,7 +462,9 @@
   class={hidden
     ? "hidden"
     : [
-        "relative flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
+        // "panel": not positioned, so the suggestions hang from the host's box (Nova thread's dialog), not this one.
+        suggestions !== "panel" && "relative",
+        "flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
         COMPOSER_FRAME,
       ]}
 >
@@ -480,7 +483,12 @@
         : places
           ? vb.t("Mencionar sala")
           : vb.t("Mencionar")}
-      class="absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+      data-composer-suggestions={suggestions}
+      class={suggestions === "below"
+        ? "order-last max-h-48 w-full overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+        : suggestions === "panel"
+          ? "absolute bottom-full left-3 z-20 mb-2 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+          : "absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"}
     >
       {#if emojis}{#each emojis.items as item, index}<button
             id={`${uid}-mention-${index}`}

@@ -53,7 +53,7 @@
   import { KBD_CLASS } from "./shortcut";
 
   /**
-   * "Nova thread" (approved mock v2, Viktor, deco.chat b1e9be13fb69): a dialog in the upper middle of a computer's
+   * "Nova thread" (approved mock v2, Viktor, deco.chat b1e9be13fb69): a dialog in the middle of a computer's
    * screen, a bottom drawer on a phone (MOBILE_QUERY). Its composer is the room's own (ComposerForm), bound to the
    * picked room: the @ list (people, agents, #rooms), files, the + menu, emoji and dictation work as in the room. From
    * the Inbox (its + menu, ⌥⌘N) the room is a picker at the header's right: the room on screen or the one you opened
@@ -117,6 +117,17 @@
     switched = $state<{ room: string; key: string } | null>(null),
     made = $state<{ title: string; open: () => void } | null>(null),
     host = $state<HTMLElement | null>(null);
+  /** A computer's dialog sits in the middle of the screen; the @ list opens above it (over the scrim, never over its
+   *  header) when the screen has room there for the list's 256 px, else under the field. */
+  let viewportHeight = $state(
+    typeof window === "undefined" ? 900 : window.innerHeight,
+  );
+  const roomAbove = $derived(viewportHeight >= 720);
+  $effect(() => {
+    const resize = () => (viewportHeight = window.innerHeight);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  });
   /** ⌘Enter sent this one: make the thread and stay. A plain Enter or the send button: open it. */
   let stay = false,
     reads = 0;
@@ -481,6 +492,7 @@
           rooms={mentionRooms(me.books)}
           colleagues={mentionColleagues(me)}
           placeholder={t("Escreva a primeira mensagem…")}
+          suggestions={phone || !roomAbove ? "below" : "panel"}
         />{/key}{:else if loading}<div
         class="flex h-14 items-center justify-center text-muted-foreground"
       >
@@ -540,7 +552,7 @@
       data-new-thread-launcher="dialog"
       closeLabel={t("Fechar")}
       closeButtonClassName="hidden"
-      class="top-[18%] translate-y-0 gap-0 p-2 md:max-w-[720px]"
+      class="gap-0 p-2 md:max-w-[720px]"
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         void focusField();
