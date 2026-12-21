@@ -162,6 +162,31 @@ describe("ROOM_SESSIONS_SQL", () => {
     expect(every).toEqual(all(plain(ROOM_SESSIONS_SQL)));
   });
 
+  test("a legacy listener of another room is no candidate", () => {
+    const db = seeded();
+    const candidates = (sql: string) =>
+      db
+        .query<{ id: string }, (string | number)[]>(
+          `SELECT ag.id FROM agents ag WHERE ${sql} ORDER BY ag.id`,
+        )
+        .all(...ARGS)
+        .map((r) => r.id);
+    const now = candidates(ROOM_SESSION_CANDIDATES);
+    const before = candidates(
+      ROOM_SESSION_CANDIDATES.replace(
+        " AND (la.listen_room IS NULL OR la.listen_room = ?1)",
+        "",
+      ),
+    );
+    expect(now.length).toBeLessThan(before.length);
+    // What it leaves out listens (legacy) to another room only: the WHERE drops it anyway.
+    const out = before.filter((id) => !now.includes(id));
+    for (const id of out)
+      expect(
+        db.query(`SELECT listen_room FROM agents WHERE id = ?`).get(id),
+      ).toEqual({ listen_room: "S" });
+  });
+
   test("the same rows for each person and room", () => {
     const db = seeded();
     for (const room of ["R", "S"])

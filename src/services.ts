@@ -67,7 +67,7 @@ import {
   isSmartInboxId,
   MUTUAL,
 } from "../shared/dm";
-import { orgDomain, orgDomainsOf } from "./orgDomains";
+import { orgDomain, orgDomainsOf, USER_DOMAIN } from "./orgDomains";
 import {
   answerInvite,
   befriend,
@@ -365,7 +365,7 @@ export async function meFor(
     domain
       ? db
           .prepare(
-            `SELECT u.email, u.name, u.avatar, u.handle FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1 ORDER BY coalesce(u.name, u.email) LIMIT 200`,
+            `SELECT u.email, u.name, u.avatar, u.handle FROM users u, json_each(?2) d WHERE ${USER_DOMAIN("u.email")} = d.value AND u.email != ?1 ORDER BY coalesce(u.name, u.email) LIMIT 200`,
           )
           .bind(email, domains)
           .all<{

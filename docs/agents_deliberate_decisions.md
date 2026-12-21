@@ -8810,3 +8810,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A miss can wait up to 3 s when the read in flight fails.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · perf/d1-agent-colleague-reads · Index-driven reads for removedIn, room sessions and colleagues by domain
+
+- Agent: claude-opus-5-5
+- Context: Follow-up to the D1 overload of 2026-12-21 (#1548). D1 still read ~8.4M rows/h. Plans on production (read-only `EXPLAIN QUERY PLAN`, `rows_read` from `wrangler d1 execute`) showed three reads whose index matched far more rows than they return: `removedIn` (`SEARCH e USING INDEX agents_email`, every session the person ever had: ~165–340 rows/run, up to ~470 for the heaviest person, ~48k runs/day), `/api/me`'s colleagues (`users × json_each` with `LIKE '%@' || domain`: every user once per domain, ~525 rows/run) and `ROOM_SESSIONS_SQL` (all 64 fresh legacy listeners of every room were candidates, ~375 rows/run; no regression of #1529/#1531).
+- Decision:
+  - `REMOVED_IN_SQL`: candidates by id from `agents_conn` and the new partial `agents_nonce` (`WHERE nonce IS NOT NULL`), with `+e.email` so SQLite does not pick `agents_email`; the nonce part is skipped with no token, so a missing index cannot make it scan. The live-seat check (also `evictedIn`) goes from the connection's agents to their seat (`CROSS JOIN`), not through the room's seats.
+  - `USER_DOMAIN` and the expression index `users_domain` on `lower(substr(email, instr(email, '@') + 1))`: colleagues (`meFor`), the DM peers (`openDmById`) and broadcast domain rules read a company's people only. `lower()` keeps LIKE's case-insensitivity.
+  - `ROOM_SESSION_CANDIDATES`: a legacy listener is a candidate only when it listens to this room or to all rooms; one of another room passes the WHERE only through the other two parts. Same rows (scripts/room-sessions.test.ts).
+  - The room list of `/api/me` (`SELECT b.id, b.title, b.folder…`, ~965 rows/run) is left as is: its plan is all index searches; the cost is what it returns (about 17 rows per room, of which ~55% is each room's `members` list that the app reads). Cutting it needs fewer runs (the app refetches `/api/me` on each message poke) or a stored member list, not an index.
+- Other options: An index on `agent_reads (book_id, email, seen_at)` for the readers part of ROOM_SESSION_CANDIDATES (saves ≤ ~140 rows/run in the busiest room, but adds an index write to every agent read). A stored `books.member_list` kept by triggers (bigger change, a backfill write).
+- Risk: low. Two new indexes (`agents_nonce`: ~900 rows; `users_domain`: ~160 rows). Until `agents_nonce` exists, a removedIn call with a token scans `agents` once.
+- Undo: Revert the pull request (the indexes can stay).
+- Status: open

@@ -7,6 +7,13 @@ import { corporateDomain } from "../shared/dm";
 
 export const ORG_DOMAINS_SCHEMA = `CREATE TABLE IF NOT EXISTS org_domains (alias TEXT PRIMARY KEY, canonical TEXT NOT NULL, token TEXT NOT NULL, added_by TEXT, added_at INTEGER, verified_at INTEGER)`;
 
+/** An email's domain, as users_domain indexes it. `u.email LIKE '%@' || d.value` read every user once per domain
+ *  (~525 rows a call for /api/me's colleagues); `USER_DOMAIN("u.email") = d.value` reads the company's people only.
+ *  lower(): LIKE ignored case, and the domains (corporateDomain, org_domains) are lowercase. */
+export const USER_DOMAIN = (email: string) => `lower(substr(${email}, instr(${email}, '@') + 1))`;
+/** Made at startup (src/index.ts POST_ALTERS). The expression must be USER_DOMAIN's, or SQLite does not use it. */
+export const USERS_DOMAIN_INDEX = `CREATE INDEX IF NOT EXISTS users_domain ON users (${USER_DOMAIN("email")})`;
+
 export const TXT_PREFIX = "deco-chat-verify=";
 
 /** The company of an email: its domain, or the canonical one when that domain is a verified alias. Null for a free

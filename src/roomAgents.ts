@@ -64,12 +64,14 @@ export const ROOM_SESSIONS_INDEXES = [
  *  label. */
 const LISTEN_ROOM = `CASE WHEN ag.listen_room IS NULL AND coalesce(ag.listening_at, 0) > ?2 THEN NULL
     WHEN ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END`;
-/** The sessions that can pass ROOM_SESSIONS_SQL's WHERE: a fresh listener of the room, a fresh legacy listener (of any
- *  room: the WHERE checks which), a reader here in the last 14 days. UNION ALL, not UNION: IN does not need the
- *  three parts without repeats, and for UNION D1's planner merges sorted parts, so it read `agents` in id order
- *  (SCAN la, ~12.5k rows per call) and not agents_listening. */
+/** The sessions that can pass ROOM_SESSIONS_SQL's WHERE: a fresh listener of the room, a fresh legacy listener of
+ *  this room or of all rooms (listen_room NULL), a reader here in the last 14 days. UNION ALL, not UNION: IN does not
+ *  need the three parts without repeats, and for UNION D1's planner merges sorted parts, so it read `agents` in id
+ *  order (SCAN la, ~12.5k rows per call) and not agents_listening. A legacy listener of another room passes the WHERE
+ *  only by the other two parts (roomListenAt is 0 for it), so it is left out here: about 63 of the 64 fresh ones,
+ *  each a session lookup and a members check that failed (~375 → ~220 rows a call, Dec 2026). */
 export const ROOM_SESSION_CANDIDATES = `ag.id IN (SELECT al.agent FROM agent_listeners al WHERE al.book_id = ?1 AND al.listening_at > ?2
-      UNION ALL SELECT la.id FROM agents la WHERE la.listening_at > ?2
+      UNION ALL SELECT la.id FROM agents la WHERE la.listening_at > ?2 AND (la.listen_room IS NULL OR la.listen_room = ?1)
       UNION ALL SELECT rr.agent FROM agent_reads rr WHERE rr.book_id = ?1 AND rr.seen_at > ?5 AND (rr.seen_at > ?3 OR rr.email = ?4))`;
 /** The sessions connected to room ?1 (GET /api/books/:id/agents): listening to it (or to all their rooms) since ?2, or
  *  that read/posted here since ?3. Person ?4's also when they were here since ?5 (14 days): a Claude of yours that
