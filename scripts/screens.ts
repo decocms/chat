@@ -10506,7 +10506,10 @@ async function inboxBriefScreens(
  *  1440 px (the Inbox with a thread open beside it; a room with a thread open, then its + with Nova thread) and 390 px
  *  (the phone's Threads; a room's threads panel), light and dark. `--before` saves the same places with main's bar
  *  (no + in the room, no pill checks). The run fails if a list does not show its rows, or (not `--before`) if a bar
- *  has no search field, a room's + does not open Nova thread with the focus in its field, or a pill does not filter. */
+ *  has no search field, a room's + does not open Nova thread with the focus in its field, or a pill does not filter.
+ *  The first room has 18 older threads more, so each list scrolls: every place is saved again scrolled to its end
+ *  (`-scrolled`), and (not `--before`) the run fails if the pills move or leave the screen (Gimenes, df22340d msg
+ *  4928: the bar and the pills stay on top), or if a phone's pill is under 44px of hit area (msg 4924). */
 async function topBarPillsScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -10576,7 +10579,15 @@ async function topBarPillsScreens(
       }
     return { id: id!, ids };
   };
+  // Older threads first, so the ones below stay at the top of each list and every list scrolls.
+  const filler: Seed[] = Array.from({ length: 18 }, (_, i) => ({
+    title: `Tarefa ${i + 1}: revisar o item`,
+    mine: `Revisa o item ${i + 1}?`,
+    reply: [i % 2 ? bia : caio, "Revisado."],
+  }));
+  const F = filler.length;
   const web = await makeRoom("Produto · Web", [
+    ...filler,
     {
       title: "Release 1.10 — checklist",
       mine: "Abri a checklist da release.",
@@ -10615,14 +10626,69 @@ async function topBarPillsScreens(
     { email: ana, text: "Oi Ana! Viu a proposta?" },
     bia,
   );
-  const thread = web.ids[4]!,
-    roomThread = web.ids[3]!;
+  const thread = web.ids[F + 4]!,
+    roomThread = web.ids[F + 3]!;
   for (const scheme of ["light", "dark"] as const) {
     const shot = async (page: Page, file: string) => {
       await page.mouse.move(1, 1);
       await page.waitForTimeout(500);
       await page.screenshot({ path: join(out, file) });
       shots.push(file);
+    };
+    /** Scrolls the list under `pills` (the scroller around its last row, or the page) to its end, saves `file`, and
+     *  (not `--before`) fails if the pills moved or left the screen, or a phone's pill has under 44px to tap. */
+    const scrolled = async (
+      page: Page,
+      list: string,
+      pills: string,
+      file: string,
+    ) => {
+      const pill = page.locator(`${pills} [data-list-pill]:visible`).first();
+      const at = before ? null : await pill.boundingBox();
+      const moved = await page
+        .locator(list)
+        .last()
+        .evaluate((row) => {
+          let box: Element | null = row.parentElement;
+          while (box && box !== document.documentElement) {
+            const { overflowY } = getComputedStyle(box);
+            if (
+              /auto|scroll/.test(overflowY) &&
+              box.scrollHeight > box.clientHeight + 1
+            )
+              break;
+            box = box.parentElement;
+          }
+          const scroller =
+            box && box !== document.documentElement
+              ? box
+              : document.scrollingElement!;
+          const from = scroller.scrollTop;
+          scroller.scrollTop = scroller.scrollHeight;
+          return scroller.scrollTop - from;
+        });
+      await page.waitForTimeout(300);
+      await shot(page, file);
+      if (before) return;
+      assert.ok(moved > 0, `${file}: the list did not scroll`);
+      const now = await pill.boundingBox();
+      assert.ok(
+        at && now && now.y >= 0 && Math.abs(now.y - at.y) < 1,
+        `${file}: the pills scrolled with the list`,
+      );
+      if (page.viewportSize()!.width <= 900) {
+        const hit = await pill.evaluate((el) => {
+          const after = getComputedStyle(el, "::after");
+          return Math.max(
+            el.getBoundingClientRect().height,
+            parseFloat(after.height) || 0,
+          );
+        });
+        assert.ok(
+          hit >= 44,
+          `${file}: a pill's hit area is ${hit}px high, under 44`,
+        );
+      }
     };
     // A computer: the Inbox with a thread open beside its list, then a room with a thread open.
     const desk = await browser.newContext({
@@ -10653,13 +10719,21 @@ async function topBarPillsScreens(
       );
     }
     await shot(page, `top-bar-pills-inbox-1440-${scheme}.png`);
+    await scrolled(
+      page,
+      "[data-home-sidebar] [data-thread-inbox-row]:visible",
+      "[data-home-sidebar]",
+      `top-bar-pills-inbox-1440-scrolled-${scheme}.png`,
+    );
     if (!before) {
       // Não lidas: only the rows with something new for Ana (her three answered threads and Bia's DM).
       await page.locator("[data-home-sidebar] [data-list-pill=unread]").click();
       await page.waitForTimeout(400);
       assert.equal(
         await page
-          .locator(`[data-thread-inbox-row="${web.id}/${web.ids[2]}"]:visible`)
+          .locator(
+            `[data-thread-inbox-row="${web.id}/${web.ids[F + 2]}"]:visible`,
+          )
           .count(),
         0,
         "Não lidas shows a thread with nothing new",
@@ -10679,6 +10753,12 @@ async function topBarPillsScreens(
       .first()
       .waitFor();
     await shot(page, `top-bar-pills-room-1440-${scheme}.png`);
+    await scrolled(
+      page,
+      "[data-sidebar-inbox] [data-inbox-row]:visible",
+      "[data-sidebar-inbox]",
+      `top-bar-pills-room-1440-scrolled-${scheme}.png`,
+    );
     if (!before) {
       await page.locator("[data-sidebar-inbox] [data-list-new]").click();
       const form = page.locator("[data-room-new-thread]");
@@ -10717,6 +10797,12 @@ async function topBarPillsScreens(
       .first()
       .waitFor({ timeout: 15000 });
     await shot(mobile, `top-bar-pills-inbox-390-${scheme}.png`);
+    await scrolled(
+      mobile,
+      "[data-thread-inbox-row]:visible",
+      "[data-view=home]",
+      `top-bar-pills-inbox-390-scrolled-${scheme}.png`,
+    );
     await mobile.goto(`${base}/b/${web.id}?threads=1`, {
       waitUntil: "networkidle",
     });
@@ -10725,6 +10811,12 @@ async function topBarPillsScreens(
       .first()
       .waitFor({ timeout: 15000 });
     await shot(mobile, `top-bar-pills-room-390-${scheme}.png`);
+    await scrolled(
+      mobile,
+      "[data-room-threads-panel] [data-inbox-row]:visible",
+      "[data-room-threads-panel]",
+      `top-bar-pills-room-390-scrolled-${scheme}.png`,
+    );
     await phone.close();
   }
   void design;
