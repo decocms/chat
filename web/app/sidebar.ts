@@ -23,7 +23,7 @@ export type SidebarBridge = {
   /** A thread of this room is bold: new since you read it (the state module's `threadBold`, as every list). */
   boldIn: (thread: string) => boolean;
   /** Your notification level (/api/me, absent = "mentions"): a thread's slot shows an @ for a mention, else the
-   *  number, and at "mentions" only the @ (waits/badge.ts stateBadge). */
+   *  number (waits/badge.ts stateBadge). */
   notificationLevel?: () => import("../../shared/schemas").NotificationLevel;
   /** Everything waiting on you in this room (the Inbox's "this room" count). */
   waitsInRoom?: () => readonly import("../features/waits/model").WaitReference[];

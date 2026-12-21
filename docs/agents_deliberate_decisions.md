@@ -8783,3 +8783,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. An unknown name now fails instead of a "não deu para pegar" line. Each unlinked answer reads the person's seats in the room once more.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · fix/badge-for-you · A mention is an @mention or a reply; it is marked and first in its list
+
+- Agent: claude-opus-5-5
+- Context: A user had red numbers on the rail (the Inbox cube and two rooms) and could not find the threads behind them. Each one was a `u` wait with no `m` wait: a reply by the user's own agent to the user's message, an @mention by an agent, and two tasks in review (`actionUnread`). #1401 (2026-12-18) made a thread's row show nothing at "Só menções" (the default) without an `m` wait, and #1523 (2026-12-20) made every list newest first, so the threads (some 3 days old) were unmarked and under newer threads. Viktor's rule (#1325, 2026-12-16, and again on this pull request): a notification at "Só menções" is a mention, and "a mention to me" is exactly an @mention of me or a reply to my message, by a person or an agent.
+- Decision:
+  - Server: a task that arrives in review makes its thread unread for its owner only at "Atividade" or "Detalhado" (`actionUnread` with `level`, one indexed D1 read in place of the u row's write). It stays in "Pra fazer", on the thread's composer pill and in the Doc's task list at every level.
+  - Server: an @mention or a reply to your message also writes that message's `m` wait (`mentionTargets`, in the same D1 batch as the u row), so the row shows the `@`. A read that passes both clears both in one D1 batch (`clearReadAsks` with `unreadUpto`).
+  - Kept as #1325 decided: @room, a DM line, a reminder and your Claude's question are unread for you (the number), not a mention (no `@`).
+  - Client: `stateBadge` shows the number for a `u` wait with no `m` wait at every level (the @room, DM, reminder and question cases), so a row never hides what its tile counts. `notifiedFirst`: in Pra você and a room's thread list, the rows with a red number come first, each part newest first; bold does not move a row. The row that you open keeps its place until you open another (`openPlace`/`keepOpen`, the room's `heldRow`).
+- Other options: A mention flag on the `u` wait (a schema change, and `/api/me`'s `waits` list is capped, so the client would not always see it). The `@` for every `u` wait at "Só menções" (a DM line or @room is not a mention). A "Notificações" group with a header (more copy, the same order). Keep the agent's questions out of the number too (#1325 kept them).
+- Risk: medium. More `m` rows: one per mentioned or replied-to person per message, written with the u row; they also show in MCP `pending` and as the Inbox row's ask ("{name} pede algo a você"). Existing `u` rows of tasks in review stay until read (a cleanup is proposed in the pull request). Reverts the "only the @ at Só menções" part of the 2026-12-18 entry "Thread slot shows @ or number".
+- Undo: Revert the pull request.
+- Status: open

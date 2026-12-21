@@ -130,7 +130,7 @@ export async function auditDesignSystemInbox(
       result.profileReads++;
       await route.fulfill({
         response,
-        // "activity": a u wait is the red number; at the default "mentions" only an @ shows (#1401, waits/badge.ts).
+        // "activity": a u wait is the red number (at every level since the badge fix; an m wait is the @, waits/badge.ts).
         json: MeResult.parse({
           ...me,
           waits,
