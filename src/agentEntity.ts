@@ -69,6 +69,8 @@ export const AGENT_ENTITY_ALTERS = [
 ];
 /** Made after the ALTERs above add conn_id (src/index.ts POST_ALTERS). */
 export const AGENTS_CONN_INDEX = `CREATE INDEX IF NOT EXISTS agents_conn ON agents (conn_id)`;
+/** removedIn finds a removed agent by its launch token's nonce (src/index.ts POST_ALTERS). Partial: most rows have none. */
+export const AGENTS_NONCE_INDEX = `CREATE INDEX IF NOT EXISTS agents_nonce ON agents (nonce) WHERE nonce IS NOT NULL`;
 
 export type AgentState = "idle" | "live" | "down" | "ended";
 
@@ -376,15 +378,22 @@ export const staleTokenWords = (name: string) =>
 /** The words for a session whose agent its human removed in the app. */
 export const removedWords = (name: string) => `${agentLabel(name)} was removed by your human in the app; this session stops here. Do not act in this room.`;
 
+/** Connection ?3 runs no live seat in room ?2. From the connection's agents (agents_conn, a few rows) to their seat
+ *  (room_agents_agent_one): CROSS JOIN keeps that order. From the room's seats (room_agents_book) it read every seat
+ *  of the room, removed ones included. */
+const CONN_SEATLESS = `NOT EXISTS (SELECT 1 FROM agents y CROSS JOIN room_agents x ON x.agent_id = y.id WHERE y.conn_id = ?3 AND x.book_id = ?2 AND ${LIVE_SEAT("x")})`;
+/** removedIn's read (?1 email, ?2 room, ?3 connection, ?4 token nonce or null). The candidates are the connection's
+ *  agents (agents_conn) and the token's (agents_nonce), by id. `+e.email` stops SQLite from reading them by
+ *  agents_email instead: every session the person ever had (up to ~4.4k rows, ~340 a call on average, the largest
+ *  D1 read by count in Dec 2026). The nonce part is skipped when there is no token. */
+export const REMOVED_IN_SQL = `SELECT coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name FROM agents e
+   WHERE e.id IN (SELECT c.id FROM agents c WHERE c.conn_id = ?3 UNION ALL SELECT n.id FROM agents n WHERE ?4 IS NOT NULL AND n.nonce = ?4)
+     AND +e.email = ?1 AND e.book_id = ?2 AND e.state = 'removed' AND ${CONN_SEATLESS} LIMIT 1`;
+
 /** The name of this connection's agent in the room when its human removed it (src/agentAdmin.ts removeAgent), and the
  *  connection runs no other agent there. `nonce`: of the token its runner gave it (either form of it). */
 export async function removedIn(db: AgentDb, me: { agent: string; email: string; nonce?: string | null }, book: string): Promise<string | null> {
-  const r = await db
-    .prepare(
-      `SELECT coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name FROM agents e WHERE e.email = ?1 AND e.book_id = ?2 AND e.state = 'removed' AND (e.conn_id = ?3 OR e.nonce = ?4)
-         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3 AND ${LIVE_SEAT("x")}) LIMIT 1`,
-    )
-    .bind(me.email, book, me.agent, me.nonce ?? null)
+  const r = await db.prepare(REMOVED_IN_SQL).bind(me.email, book, me.agent, me.nonce ?? null)
     .first<{ name: string | null }>();
   return r ? (r.name ?? "agent") : null;
 }
@@ -395,7 +404,7 @@ export async function evictedIn(db: AgentDb, me: { agent: string; email: string 
     .prepare(
       `SELECT ra.name FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.email = ?1 AND ra.book_id = ?2 AND e.prev_conn_id = ?3 AND ${LIVE_SEAT("ra")}
          AND e.state = 'live' AND e.conn_id IS NOT ?3
-         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3 AND ${LIVE_SEAT("x")}) LIMIT 1`,
+         AND ${CONN_SEATLESS} LIMIT 1`,
     )
     .bind(me.email, book, me.agent)
     .first<{ name: string }>();
