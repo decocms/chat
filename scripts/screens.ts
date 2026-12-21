@@ -3680,6 +3680,7 @@ try {
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
+  if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
@@ -9004,6 +9005,149 @@ async function killThreadScreens(
   await desk.close();
 
   // Phones have no threads drawer (Gimenes, df22340d msg 3135): no row to long-press at 390 px.
+}
+
+/**
+ * Click the doc to edit it, and copy it (--doc-click, Pamela, deco.chat thread 831557c7). At 1440 px in light and
+ * dark: the doc with the pointer on its text (the copy button next to the pencil, the text's outline), after a click on
+ * copy ("Copiado", the doc's Markdown on the clipboard), and the editor after a click on a word (the caret at that word).
+ * A click on a link opens it and does not edit. The run fails if one of these is not so.
+ */
+async function docClickScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`doc-click: ${text}`);
+    console.log(`doc-click: ok: ${text}`);
+  };
+  const doc = [
+    "# Lançamento 1.11",
+    "",
+    "**Agora:** a beta está com 12 pessoas. Falta o ícone novo e revisar a [nota da versão](https://example.test/notas).",
+    "",
+    "## Objetivo",
+    "",
+    "Pôr a 1.11 nas lojas até sexta, com o doc da sala fácil de ler, copiar e editar.",
+    "",
+    "## Escopo",
+    "",
+    "- Clicar no texto do doc abre a edição no ponto clicado",
+    "- O botão de copiar copia o doc em `Markdown`",
+    "",
+  ].join("\n");
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const desk = await context.newPage();
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: `Doc clicável (${scheme})` }),
+    });
+    if (!made.ok) throw new Error(`doc-click: create room: ${made.status}`);
+    const { id: room_id } = (await made.json()) as { id: string };
+    await desk.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    await commands(desk, room_id, [{ t: "doc", text: doc }]);
+    const pane = desk.locator("[data-room-document]"),
+      button = desk.locator('[data-room-pane-button="doc"]:visible'),
+      preview = desk.locator("[data-document] [data-document-preview]:visible");
+    if (!(await pane.isVisible())) await button.click();
+    await pane.waitFor();
+    if (
+      (await desk.locator("[data-room-layout]").getAttribute("data-pane")) !==
+      "doc"
+    )
+      await button.click();
+    await preview.getByText("Pôr a 1.11 nas lojas").waitFor();
+    const copy = desk.locator("[data-document-copy]");
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(300);
+    check(
+      (await copy.evaluate((node) => getComputedStyle(node).opacity)) === "0",
+      `${scheme}: copy is hidden while the pointer is off the doc`,
+    );
+    const word = preview.getByText("Pôr a 1.11 nas lojas");
+    await word.hover();
+    await desk.waitForTimeout(400);
+    check(
+      (await copy.evaluate((node) => getComputedStyle(node).opacity)) === "1",
+      `${scheme}: copy shows with the pointer on the doc`,
+    );
+    await desk.waitForTimeout(300);
+    await desk.screenshot({
+      path: join(out, `doc-click-hover-${scheme}-1440.png`),
+    });
+    shots.push(`doc-click-hover-${scheme}-1440.png`);
+    await copy.click();
+    await desk.getByText("Copiado").first().waitFor({ timeout: 3000 });
+    check(
+      (await desk.evaluate(() => navigator.clipboard.readText())) === doc,
+      `${scheme}: copy puts the doc's Markdown on the clipboard`,
+    );
+    await desk.screenshot({
+      path: join(out, `doc-click-copied-${scheme}-1440.png`),
+    });
+    shots.push(`doc-click-copied-${scheme}-1440.png`);
+    const link = preview.getByRole("link", { name: "nota da versão" });
+    const [popup] = await Promise.all([
+      context.waitForEvent("page", { timeout: 3000 }).catch(() => null),
+      link.click(),
+    ]);
+    await popup?.close();
+    await desk.waitForTimeout(300);
+    check(
+      (await desk
+        .locator("[data-document-edit]")
+        .getAttribute("aria-pressed")) === "false",
+      `${scheme}: a click on a link does not edit`,
+    );
+    // Click inside "lojas": the caret goes there in the editor.
+    const point = await word.evaluate((node) => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      let text = walker.nextNode();
+      while (text && !text.textContent!.includes("lojas"))
+        text = walker.nextNode();
+      if (!text) throw new Error("no text with lojas");
+      const range = document.createRange();
+      const offset = text.textContent!.indexOf("lojas") + 2;
+      range.setStart(text, offset);
+      range.setEnd(text, offset + 1);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left + 1, y: rect.top + rect.height / 2 };
+    });
+    await desk.mouse.click(point.x, point.y);
+    const editor = desk.locator("[data-document-editor] .cm-content");
+    await editor.waitFor();
+    await desk.waitForFunction(() =>
+      (
+        document.querySelector("[data-document-editor] .cm-content")
+          ?.textContent ?? ""
+      ).includes("Pôr a 1.11"),
+    );
+    await desk.waitForTimeout(500);
+    const caret = await desk.evaluate(() => {
+      const selection = getSelection();
+      if (!selection?.rangeCount) return "";
+      const range = selection.getRangeAt(0);
+      const text = range.startContainer.textContent ?? "";
+      return text.slice(range.startOffset - 4, range.startOffset + 3);
+    });
+    await desk.screenshot({
+      path: join(out, `doc-click-edit-${scheme}-1440.png`),
+    });
+    shots.push(`doc-click-edit-${scheme}-1440.png`);
+    check(
+      caret === "s lojas",
+      `${scheme}: the caret is in the clicked word (${JSON.stringify(caret)})`,
+    );
+
+    await context.close();
+  }
 }
 
 /**
