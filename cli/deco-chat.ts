@@ -140,8 +140,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.180" */
-const VERSION = "1.10.180";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.181" */
+const VERSION = "1.10.181";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -4856,19 +4856,22 @@ async function main() {
           agent,
           tools,
         );
-        // No agent with that name in the room: nothing to link to (the server never makes one). Say how to make it.
+        // No agent with that name in the room: nothing to link to (the server never makes one). The server's words list
+        // the person's agents there (`@claude (@ana-claude)`) and the command, else say how to make one.
         if (res.isError)
           die(
-            `deco.chat: ${(res.content[0]?.text ?? `no agent @${take} in this room`).replace(/[\p{Cc}`]/gu, " ").slice(0, 300)} / não há agent @${take} nesta sala: adicione ele na lista de agents da sala no app primeiro.`, // raw-text: a tool or terminal result, not a message
+            `deco.chat: ${(res.content[0]?.text ?? `no agent @${take} in this room`).replace(/[\p{Cc}`]/gu, " ").slice(0, 600)} / não há agent @${take} nesta sala: use um dos seus agents listados acima (pelo nome curto ou completo), ou adicione um na lista de agents da sala no app.`, // raw-text: a tool or terminal result, not a message
           );
         const out = JSON.parse(res.content[0]?.text ?? "{}") as { // raw-text: a tool or terminal result, not a message
           took?: boolean;
-          you_are?: { name?: string };
+          you_are?: { name?: string; full_name?: string };
         };
+        // The name the server gave back (`--take @ana-claude` takes `@claude`), not the one typed.
+        const you = `${out.you_are?.name ?? "?"}${out.you_are?.full_name ? ` (${out.you_are.full_name})` : ""}`;
         process.stdout.write(
           out.took
-            ? `deco.chat: você agora é @${take} nesta sala.\n`
-            : `deco.chat: não deu para pegar @${take}; você é ${out.you_are?.name ?? "?"} nesta sala.\n`,
+            ? `deco.chat: você agora é ${you} nesta sala.\n`
+            : `deco.chat: não deu para pegar @${take}; você é ${you} nesta sala.\n`,
         );
       }
       // The CLI's own update and the one-time token backfill run in a detached child (`deco-chat maintain`): a scan of GBs
