@@ -10698,6 +10698,33 @@ async function newThreadLauncherScreens(
     headers: as(bia),
     body: JSON.stringify({ yes: true }),
   });
+  // Seven more people in Produto: a long @ list, which scrolls inside itself.
+  for (const name of [
+    "Caio Reis",
+    "Duda Alves",
+    "Enzo Lima",
+    "Fabi Rocha",
+    "Gabi Souza",
+    "Hugo Melo",
+    "Iara Costa",
+  ]) {
+    const email = `${name.split(" ")[0]!.toLowerCase()}${crypto.randomUUID().slice(0, 6)}@example.test`;
+    await fetch(`${base}/api/me`, {
+      method: "POST",
+      headers: as(email),
+      body: JSON.stringify({ name }),
+    });
+    await fetch(`${base}/api/books/${rooms.Produto}/members`, {
+      method: "POST",
+      headers: as(),
+      body: JSON.stringify({ email }),
+    });
+    await fetch(`${base}/api/books/${rooms.Produto}/invite`, {
+      method: "POST",
+      headers: as(email),
+      body: JSON.stringify({ yes: true }),
+    });
+  }
   const shot = async (page: Page, file: string) => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(out, file) });
@@ -10730,6 +10757,32 @@ async function newThreadLauncherScreens(
         listBox.y >= fieldBox.y + fieldBox.height - 1 &&
         listBox.y > headBox.y + headBox.height,
       `the @ list is not under the field, or covers the header (${file})`,
+    );
+    // Whole on screen (no panel clips it), and a long list scrolls inside itself.
+    const scroll = await list.evaluate((node) => ({
+      overflows: node.scrollHeight > node.clientHeight + 1,
+      bottom: node.getBoundingClientRect().bottom,
+      clipped: (() => {
+        const box = node.getBoundingClientRect();
+        for (let up = node.parentElement; up; up = up.parentElement) {
+          const style = getComputedStyle(up);
+          if (style.overflowY === "visible" && style.overflowX === "visible")
+            continue;
+          const outer = up.getBoundingClientRect();
+          if (box.top < outer.top - 1 || box.bottom > outer.bottom + 1)
+            return true;
+        }
+        return false;
+      })(),
+    }));
+    const viewport = page.viewportSize()!;
+    assert.ok(
+      scroll.overflows,
+      `a long @ list does not scroll inside itself (${file})`,
+    );
+    assert.ok(
+      !scroll.clipped && scroll.bottom <= viewport.height + 1,
+      `the @ list is clipped (${file})`,
     );
     await shot(page, file);
     await page.keyboard.press("Escape");
