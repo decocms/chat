@@ -32,7 +32,6 @@
   import RoomCrumbLink from "./RoomCrumbLink.svelte";
   import {
     epicStatus,
-    epicStatusLook,
     isThreadDoneKey,
     threadTitle,
   } from "../room-sidebar/model";
@@ -79,9 +78,6 @@
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
   import DropdownMenuGroup from "../../lib/studio/DropdownMenuGroup.svelte";
   import DropdownMenuLabel from "../../lib/studio/DropdownMenuLabel.svelte";
-  import Drawer from "../../lib/studio/Drawer.svelte";
-  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
-  import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import { studioType } from "../../lib/components/type";
   import { NO_SEARCH, roomSearch, searchPlaceholder } from "../chat/roomSearch";
   import Count from "../../lib/components/Count.svelte";
@@ -248,25 +244,6 @@
   const phoneRenamable = $derived(
     !!phoneEpic && canRenameThread(header.room, header.thread),
   );
-  // ⋮ → Status (Gimenes, df22340d msg 3651): the phone has no pill (#4065), its thread's ⋮ shows the status now.
-  const phoneStatus = $derived.by(() => {
-    void $edits;
-    return phoneEpic
-      ? epicStatusLook(epicStatus(header.owner.drawn(phoneEpic)))
-      : undefined;
-  });
-  // ⋮ → Status opens a sheet from the bottom (Gimenes, df22340d msg 3677). After the menu has closed and given the
-  // focus back, so the sheet keeps it.
-  let statusOpen = $state(false);
-  let statusThreadId = "";
-  function openStatus() {
-    if (!current() || !phoneEpic) return;
-    statusThreadId = phoneEpic.id;
-    setTimeout(() => (statusOpen = true));
-  }
-  $effect(() => {
-    if (!phoneEpic || header.thread !== statusThreadId) statusOpen = false;
-  });
   // Phone: "Matar thread" in ⋮ for the open thread, only for the people who can (shared/threadKill.ts).
   const phoneKillable = $derived(
     !!phoneEpic && canKillThread(phoneEpic, header.room.me),
@@ -952,22 +929,22 @@
         >{item.count}</span
       >{/if}</DropdownMenuItem
   >{/snippet}
-{#snippet statusItem()}{#if phoneEpic && phoneStatus}<DropdownMenuItem
-      data-phone-more-item="status"
-      onSelect={openStatus}
-      ><Icon icon={phoneStatus.icon} class={phoneStatus.text} /><span
-        class="min-w-0 flex-1 truncate">{t("Status")}</span
-      ><span class="text-xs text-muted-foreground">{t(phoneStatus.label)}</span
-      ><Icon
-        icon="chevron-right"
-        class="text-muted-foreground"
-      /></DropdownMenuItem
-    >{/if}{/snippet}
 {#snippet sectionLabel(text: string)}<DropdownMenuLabel
     class="text-xs text-muted-foreground">{t(text)}</DropdownMenuLabel
   >{/snippet}
-{#snippet phoneMoreItems()}<!-- Sections (Gimenes, df22340d msg 5130): the thread's (the room's in its main), then the call's, then the
-     panes that are not in the foot bar (a DM, a group and the smart Inbox's main: all their panes). -->{#if footBar || phoneEpic}<DropdownMenuGroup
+{#snippet phoneMoreItems()}<!-- Sections (Gimenes, df22340d msgs 5130, 5173): a thread's status on top, the four states with the
+     current one checked (the desktop pill's EpicStatusChoices; the phone has no pill, #4065); then the thread's (the room's
+     in its main), the call's, and the panes that are not in the foot bar (a DM, a group and the smart Inbox's main: all
+     their panes). -->{#if phoneEpic}<DropdownMenuGroup
+      data-phone-more-section="status"
+      >{@render sectionLabel("Status")}<EpicStatusChoices
+        epic={phoneEpic}
+        owner={header.owner}
+        t={header.vb.t}
+        ondone={list ? () => list.ondone(phoneEpic.id) : undefined}
+        via="header"
+      /></DropdownMenuGroup
+    ><DropdownMenuSeparator />{/if}{#if footBar || phoneEpic}<DropdownMenuGroup
       data-phone-more-section="thread"
       >{@render sectionLabel(
         header.thread === "main" ? "Sala" : "Thread",
@@ -977,7 +954,7 @@
             ? "Copiar link da sala"
             : "Copiar link da thread",
         )}</DropdownMenuItem
-      >{@render statusItem()}{#if phoneRenamable}<DropdownMenuItem
+      >{#if phoneRenamable}<DropdownMenuItem
           data-phone-more-item="rename"
           onSelect={openRename}
           ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
@@ -1068,31 +1045,6 @@
         }}
       />{/each}</PhoneBar
   >{/if}
-{#if phoneEpic}<Drawer bind:open={statusOpen}>
-    <DrawerContent
-      side="bottom"
-      closeLabel={t("Fechar")}
-      data-phone-status-sheet
-      class="gap-1 px-3 font-sans text-sm"
-    >
-      <SheetTitle class="px-3 pb-2 text-base">{t("Status")}</SheetTitle>
-      <div
-        role="radiogroup"
-        aria-label={t("Status")}
-        class="flex flex-col gap-1"
-      >
-        <EpicStatusChoices
-          epic={phoneEpic}
-          owner={header.owner}
-          t={header.vb.t}
-          ondone={list ? () => list.ondone(phoneEpic.id) : undefined}
-          onpicked={() => (statusOpen = false)}
-          via="header"
-          look="sheet"
-        />
-      </div>
-    </DrawerContent>
-  </Drawer>{/if}
 {#if phoneRenamable}<TitledDialog
     bind:open={renameOpen}
     title={t("Renomear thread")}
