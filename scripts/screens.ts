@@ -4611,14 +4611,14 @@ try {
   }
   if (flag("phone-thread-bar")) {
     // A thread on a phone (A, Gimenes df22340d msg 2985): the foot bar is the thread's, the same bar as the tabs
-    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Chat · Threads · Chamada, in a room's
-    // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has the
-    // other panes (Equipe in a room, Arquivos, Lembretes). At 390 px, light and dark, a room's thread and an Inbox
-    // thread, with Chat open, Doc open, Apps open and each ⋮ pane open. The run fails if a tap on the composer moves it
+    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Chat · Threads · Apps · Arquivos · Equipe (msg 5130), in a room's
+    // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has
+    // sections: the thread's, the call's, then the panes not in the bar (Lembretes). At 390 px, light and dark, a room's
+    // thread and an Inbox thread, with Chat open, Doc, Apps, Arquivos and Equipe (a room) open and each ⋮ pane open. The run fails if a tap on the composer moves it
     // or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur,
     // anything is typed (msg 3238), if the open item is not filled or has no bar, another item is filled or has a bar,
-    // Apps or Doc opens a menu and not its pane, ⋮ misses Equipe (room only), Arquivos or Lembretes or one does not open
-    // its pane, the bar has Link, ⋮'s Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
+    // a bar pane opens a menu and not its pane, ⋮ has a bar pane, misses Lembretes, its items or sections are out of
+    // order, or one does not open its pane, the bar has Link, ⋮'s Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
     // the title opens anything (no threads panel, msg 3135; light and dark, `phone-title-tap-*`), a ⋮ item is under
     // 44 px tall (msg 3266, `phone-more-*`), or the composer is not right on the bar.
     const seed = await browser.newPage({
@@ -4656,8 +4656,18 @@ try {
     await seed.close();
     for (const scheme of ["light", "dark"] as const)
       for (const [where, room, id, left] of [
-        ["room", product, thread.room, ["doc", "chat", "threads", "call"]],
-        ["inbox", inbox, thread.inbox, ["doc", "chat", "threads", "call"]],
+        [
+          "room",
+          product,
+          thread.room,
+          ["doc", "chat", "threads", "apps", "files", "people"],
+        ],
+        [
+          "inbox",
+          inbox,
+          thread.inbox,
+          ["doc", "chat", "threads", "apps", "files"],
+        ],
       ] as const) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
@@ -4883,17 +4893,15 @@ try {
           Math.abs(composer.y + composer.height - box.y) <= 2,
           `${where}: the composer is ${box.y - composer.y - composer.height}px over the bar`,
         );
-        // Apps opens the apps pane itself (Gimenes, df22340d msg 3268); the top bar's ⋮ holds the room's other panes
-        // (msgs 3272, 3279): Equipe in a room (not in the Inbox), Arquivos, Lembretes, each opening its pane.
-        // ⋮ in a thread (Gimenes, df22340d msg 3325): Apps, Arquivos, Equipe (a room), Lembretes, then the thread's
-        // actions; Threads is in the foot bar.
-        const others =
-          where === "room"
-            ? ["apps", "files", "people", "reminders"]
-            : ["apps", "files", "reminders"];
-        for (const open of ["chat", "doc", ...others] as const) {
+        // The foot bar's Apps, Arquivos and Equipe (a room, not the Inbox) open their panes (Gimenes, df22340d msgs
+        // 3268, 5130). ⋮ has sections (msg 5130): the thread's (Link, Status, Renomear, Matar), the call's (the call and
+        // "Call sem gravar", where the room can start one), then the panes not in the bar (Lembretes).
+        const barPanes =
+          where === "room" ? ["apps", "files", "people"] : ["apps", "files"];
+        const others = ["reminders"];
+        for (const open of ["chat", "doc", ...barPanes, ...others] as const) {
           const lit = others.includes(open) ? "" : open;
-          if (open === "doc") {
+          if (open === "doc" || barPanes.includes(open)) {
             await bar.locator(`[data-phone-thread-item="${open}"]`).click();
             await page.waitForTimeout(700);
             assert.equal(
@@ -4914,6 +4922,12 @@ try {
             const menu = page.locator("[data-phone-more-menu]");
             await menu.waitFor();
             await page.waitForTimeout(400);
+            const call = await menu
+              .locator('[data-phone-more-item="call"]')
+              .count();
+            const plain = await menu
+              .locator('[data-phone-more-item="call-plain"]')
+              .count();
             assert.deepEqual(
               await menu
                 .locator("[data-phone-more-item]")
@@ -4922,19 +4936,33 @@ try {
                     item.getAttribute("data-phone-more-item"),
                   ),
                 ),
-              [...others, "link", "status", "rename", "kill"],
-              `${where}: ⋮'s items and order (msgs 3325, 3651)`,
+              [
+                "link",
+                "status",
+                "rename",
+                "kill",
+                ...(call ? ["call"] : []),
+                ...(plain ? ["call-plain"] : []),
+                ...others,
+              ],
+              `${where}: ⋮'s items and order (msgs 3651, 5130)`,
             );
-            assert.equal(
-              await menu.locator('[data-phone-more-item="people"]').count(),
-              where === "room" ? 1 : 0,
-              `${where}: Equipe under ⋮`,
+            assert.deepEqual(
+              await menu
+                .locator("[data-phone-more-section]")
+                .evaluateAll((items) =>
+                  items.map((item) =>
+                    item.getAttribute("data-phone-more-section"),
+                  ),
+                ),
+              ["thread", ...(call ? ["call"] : []), "panes"],
+              `${where}: ⋮'s sections (msg 5130)`,
             );
-            for (const pane of ["files", "reminders"])
+            for (const pane of barPanes)
               assert.equal(
                 await menu.locator(`[data-phone-more-item="${pane}"]`).count(),
-                1,
-                `${where}: ${pane} not under ⋮`,
+                0,
+                `${where}: ${pane} is under ⋮, not in the foot bar`,
               );
             if (open === others[0]) {
               await page.screenshot({
@@ -5156,7 +5184,7 @@ try {
         if (where === "room") {
           // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
           // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Chat · Threads ·
-          // Chamada with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
+          // Apps · Arquivos · Equipe with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
           // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
           const mainBar = page.locator("[data-phone-thread-bar]");
@@ -5169,7 +5197,7 @@ try {
                   item.getAttribute("data-phone-thread-item"),
                 ),
               ),
-            ["doc", "chat", "threads", "call"],
+            ["doc", "chat", "threads", "apps", "files", "people"],
             "main: the foot bar's items",
           );
           assert.equal(
@@ -12832,15 +12860,14 @@ async function topbarScreens(
   });
   const phone = await phoneContext.newPage();
   await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  // The phone's bar has no Equipe button any more: Equipe is under ⋮ (Gimenes, df22340d msgs 3325, 3328).
+  // The phone's top bar has no Equipe button: Equipe is in the foot bar (Gimenes, df22340d msgs 3328, 5130).
   const phoneMore = phone.locator("[data-room-bar] [data-phone-more]");
   await phoneMore.waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-390.png") });
   shots.push("topbar-phone-390.png");
-  await phoneMore.click();
   await phone
-    .locator('[data-phone-more-menu] [data-phone-more-item="people"]')
+    .locator('[data-phone-thread-bar] [data-phone-thread-item="people"]')
     .click();
   await phone.locator("[data-pane-people]").waitFor();
   await phone.waitForTimeout(400);
@@ -13132,7 +13159,7 @@ async function topbarClsScreens(
 
 /**
  * --phone-cls (Gimenes, deco.chat df22340d msg 3296): on a phone (390 px, touch) nothing moves from the loading state
- * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Chat · Threads · Chamada, in its main too), a DM,
+ * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Chat · Threads · Apps · Arquivos · Equipe, in its main too), a DM,
  * the Inbox (`/?inbox`) and the home (`/`: its search, floating + and foot bar, msg 3437), light and dark. It holds
  * the room's data (as --topbar-cls; the home's account too), records each frame's top bar controls, the composer's
  * box, the home's search and +, and the foot bar, and the page's `layout-shift` entries (the whole viewport, not only
@@ -13503,10 +13530,7 @@ async function phoneClsScreens(
         await page.locator('[data-phone-thread-item="doc"]').tap();
       else if (pane === "search")
         await page.locator("[data-phone-search]:visible").tap();
-      else {
-        await page.locator("[data-phone-more]:visible").tap();
-        await page.locator('[data-phone-more-item="apps"]').tap();
-      }
+      else await page.locator('[data-phone-thread-item="apps"]').tap();
       await page.waitForTimeout(1200);
       release();
       await page.waitForLoadState("networkidle");
