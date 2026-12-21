@@ -4007,11 +4007,11 @@ try {
     }
   }
   if (flag("mention-badge")) {
-    // A thread's slot (Gimenes, 2026-12-18): an @ when someone mentioned you there (an m wait), else the number; at
-    // "Só menções" only the @. A room "Produto" with three threads of yours; the page's /api/me is faked (test data):
-    // a mention in the first (m and u waits), only activity in the second (a u wait), nothing in the third. At 1440 px,
-    // light and dark, with the level "activity" (an @ and a number) and "mentions" (an @ and nothing), it saves the
-    // home's Pra você list and the room's sidebar on Pra você.
+    // A thread's slot (Gimenes, 2026-12-18): an @ when someone mentioned you there (an m wait), else the number, at
+    // every level (a row never hides what its room's tile counts). A room "Produto" with three threads of yours; the
+    // page's /api/me is faked (test data): a mention in the first (m and u waits), a u wait alone in the second (a
+    // reply to you, a task in review), nothing in the third. At 1440 px, light and dark, with the level "activity" and
+    // "mentions" (an @ and a number at both), it saves the home's Pra você list and the room's sidebar on Pra você.
     const seed = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -4105,10 +4105,11 @@ try {
         ["mention"],
         `${name}: a mention is not an @`,
       );
+      // A u wait is the number at every level: the tile and the Inbox count it, so its row shows it.
       assert.deepEqual(
         await slot(row(active)),
-        level === "activity" ? ["unread"] : [],
-        `${name}: activity is not the number above mentions, or not nothing at mentions only`,
+        ["unread"],
+        `${name}: a thread unread for you does not show its number`,
       );
       assert.deepEqual(
         await slot(row(quiet)),

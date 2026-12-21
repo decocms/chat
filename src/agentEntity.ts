@@ -20,7 +20,7 @@
 //   its folder or an explicit --take, it is not linked: no @name, no "ouvindo", no delivery.
 
 import { freeName } from "../shared/agentNames";
-import { agentClashes, agentLabel } from "../shared/refs";
+import { agentClashes, agentFullName, agentLabel, ownerHandle } from "../shared/refs";
 import { namesRoom, type NamesDb } from "./refsNames";
 import { LIVE_SEAT } from "./liveSeat";
 
@@ -331,9 +331,43 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
   return null;
 }
 
-/** The words for a session that no agent of the room runs (bindAgent returned null). */
-export const unlinkedWords = (cli = "deco-chat") =>
-  `this session is not linked to an agent in this room (não vinculada): it has no @name and does not listen here. To link it, add the agent in the room's agents list in the app (the deco.chat app opens it), or run \`${cli} listen --take @name\` here to run an agent that the room already lists.`;
+/** One of a person's agents in a room: its @name there and its full form (`<handle>-<name>`, how people mention it). */
+export type PersonAgent = { name: string; full: string };
+
+/** The person's live agents in room `book` (no sandbox), by name, with their full form: what `--take` can take. */
+export async function personAgents(db: AgentDb, email: string, book: string): Promise<PersonAgent[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ra.name, u.handle FROM room_agents ra JOIN agents e ON e.id = ra.agent_id LEFT JOIN users u ON u.email = ra.email
+       WHERE ra.email = ?1 AND ra.book_id = ?2 AND coalesce(e.kind, ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
+    )
+    .bind(email, book)
+    .all<{ name: string; handle: string | null }>();
+  return results.map((r) => ({ name: r.name, full: agentFullName(r.name, ownerHandle(email, r.handle)) }));
+}
+
+/** The @name of the agent that `want` names (with no @): its name, else its full form (`ana-claude` is `claude`). */
+export const takeName = (want: string, agents: readonly PersonAgent[]) =>
+  (agents.find((a) => a.name === want) ?? agents.find((a) => a.full === want))?.name ?? null;
+
+/** `@claude (@ana-claude), @reviewer (@ana-reviewer)`. */
+const agentList = (agents: readonly PersonAgent[]) => agents.map((a) => `${agentLabel(a.name)} (${agentLabel(a.full)})`).join(", ");
+
+/** take_seat's error when `want` names none of the person's agents in the room: which ones they have and the command,
+ *  else how to make one. */
+export const noAgentWords = (want: string, agents: readonly PersonAgent[], cli = "deco-chat") =>
+  agents.length
+    ? `no agent @${want} in this room. Your agents here: ${agentList(agents)}. Run: ${cli} listen --take ${agentLabel(agents[0]!.name)}`
+    : `no agent @${want} in this room: add it in the room's agents list in the app first`;
+
+/** The words for a session that no agent of the room runs (bindAgent returned null). `agents`: the person's agents in
+ *  the room (personAgents), so the words name the one to take. */
+export const unlinkedWords = (agents: readonly PersonAgent[] = [], cli = "deco-chat") =>
+  `this session is not linked to an agent in this room (não vinculada): it has no @name and does not listen here. ${
+    agents.length
+      ? `To link it, run ${agents.map((a) => `\`${cli} listen --take ${agentLabel(a.name)}\``).join(" or ")} here (your agents in this room: ${agentList(agents)}), or add another agent in the room's agents list in the app (the deco.chat app opens it).`
+      : `To link it, add an agent in the room's agents list in the app (the deco.chat app opens it), then run \`${cli} listen --take @name\` here, or let the app open it.`
+  }`;
 
 /** The words for a Claude opened with the token of an older launch of its agent. */
 export const staleTokenWords = (name: string) =>

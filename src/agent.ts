@@ -45,8 +45,11 @@ import {
 import {
   AgentRefused,
   evictedIn,
+  noAgentWords,
+  personAgents,
   removedIn,
   removedWords,
+  takeName,
   unlinkedWords,
 } from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
@@ -373,14 +376,14 @@ export const TOOLS = [
   {
     name: "take_seat",
     description:
-      "Take your human's agent name (@claude, @reviewer…) in a room for this session, even while another session of theirs holds it (deco-chat listen --take @name). The other session is told it was evicted and its listen ends. Only when your human asked for it.",
+      "Take your human's agent name (@claude, @reviewer…, or its full form @<handle>-claude) in a room for this session, even while another session of theirs holds it (deco-chat listen --take @name). The other session is told it was evicted and its listen ends. Only when your human asked for it.",
     inputSchema: {
       type: "object",
       properties: {
         room_id: { type: "string" },
         name: {
           type: "string",
-          description: "the name to take, with or without @",
+          description: "the name to take (its name or its full form), with or without @",
         },
       },
       required: ["room_id", "name"],
@@ -1901,7 +1904,7 @@ async function call(
                 new: [],
                 unlinked: true,
                 room_id: only,
-                error: unlinkedWords(),
+                error: unlinkedWords(await personAgents(db, me.email, only)),
                 next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do.",
               };
             selfId = self.agent;
@@ -2419,18 +2422,23 @@ async function call(
       const room = str(a.room_id);
       const want = str(a.name).replace(/^@/, "").trim().toLowerCase();
       if (me.sandbox) throw new Error("a sandbox has its own name");
-      if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(want))
+      // Its name (`claude`) or its full form (`ana-claude`, how people mention it): up to a handle, `-` and a name.
+      if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(want))
         throw new Error("a name is lowercase letters, digits and -");
       if (!(await isMember(db, room, me.email)))
         throw new Error(`not a member of ${room}`);
-      const self = await selfIn(db, me, room, Date.now(), { take: want });
-      if (!self)
-        throw new Error(
-          `no agent @${want} in this room: add it in the room's agents list in the app first`,
-        );
+      const mine = await personAgents(db, me.email, room);
+      const name = takeName(want, mine);
+      if (!name) throw new Error(noAgentWords(want, mine));
+      const self = await selfIn(db, me, room, Date.now(), { take: name });
+      if (!self) throw new Error(noAgentWords(want, mine));
+      const full = mine.find((m) => m.name === self.name)?.full;
       return {
-        you_are: { name: agentLabel(self.name) },
-        took: self.name === want,
+        you_are: {
+          name: agentLabel(self.name),
+          ...(full ? { full_name: agentLabel(full) } : {}),
+        },
+        took: self.name === name,
       };
     }
     case "claude_rooms": {
@@ -2997,7 +3005,7 @@ async function call(
             ? {
                 you_are: {
                   unlinked: true,
-                  note: `${unlinkedWords()} Read only: do not ack or act on messages here.`,
+                  note: `${unlinkedWords(await personAgents(db, me.email, id))} Read only: do not ack or act on messages here.`,
                 },
               }
             : {}),
@@ -3459,7 +3467,8 @@ async function call(
       // An ack is the room's "working" line under a message, with the agent's @name: a session that is not linked in the
       // room has no agent there, so it cannot claim work (the room would show an agent its list does not have).
       const self = await selfOf(db, me, id);
-      if (!self.name) throw new Error(unlinkedWords());
+      if (!self.name)
+        throw new Error(unlinkedWords(await personAgents(db, me.email, id)));
       const who =
         str(a.model) ||
         (

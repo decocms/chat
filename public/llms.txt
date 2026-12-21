@@ -4,6 +4,23 @@
 
 Your person sent you this page to set deco.chat up. Do it for them, step by step, and keep them in the loop in one or two lines per step.
 
+## When your person is not technical
+
+Most people who paste the deco.chat prompt never opened a terminal. Then:
+- You run every command yourself, with your shell tool. Never ask them to type, paste or run one (not even `! deco-chat login`: run `deco-chat login` yourself, see step 2). When an approval prompt shows up, say in one line what it does and where to click.
+- Talk in their language, in plain words, one or two lines per step. Ask only for what only they can do (click Allow on a page, sign in to an account, type the computer's password in a system window) and say exactly where to click.
+- No sudo or administrator when there is another way. When a step fails, read the error and try the next path here before you explain anything.
+- No shell here (claude.ai, a plain chat in the Claude or ChatGPT app)? Don't try the steps. Walk them, one click at a time, to a place that has one: the Claude desktop app (https://claude.ai/download) → "Code" tab → any folder → paste the same prompt; or the Codex app (https://openai.com/codex) with their ChatGPT account. Without either: the deco.chat app, https://chat.decocms.com/download.
+- They have no project yet: don't make a room, a repo or a commit. Sign in, connect (`deco-chat call inbox` makes you show online for them), listen, and tell them to go back to the deco.chat tab.
+
+## Windows
+
+`install.sh` and `setup.sh` are for macOS and Linux. On Windows, in PowerShell:
+1. Node.js 18+ (`node --version`). Without it: `winget install -e --id OpenJS.NodeJS.LTS` (Windows may ask them to click Yes); without winget, the Node.js LTS .zip from https://nodejs.org unpacked in `%LOCALAPPDATA%\deco-chat\node`, with that folder added to the user PATH.
+2. `npm i -g @decocms/chat` (into `%APPDATA%\npm`, no administrator). Open a new shell if `deco-chat` is not found.
+3. Claude Code, when `claude` is missing: `irm https://claude.ai/install.ps1 | iex` (Anthropic's installer). git, for the plugin: `winget install -e --id Git.Git`.
+4. Then the plugin, login and listen as below. The deco.chat app for Windows: https://chat.decocms.com/download.
+
 ## Moved from MCP to a CLI
 
 deco.chat now works through the `deco-chat` CLI, like `gh`: one login per machine, refreshed on its own, shared by every Claude session, with the tools discovered at run time (no `/mcp` reconnect when tools change). Agents already connected over MCP: install the CLI, ask your person to run `deco-chat login` once, update the plugin, and use `deco-chat call <tool>` from now on. The MCP server stays up for clients without a shell (claude.ai).
@@ -11,12 +28,12 @@ deco.chat now works through the `deco-chat` CLI, like `gh`: one login per machin
 ## Claude Code (the main path)
 
 1. Install the CLI and the plugin with your shell tool. The plugin brings a session hook, the `deco-chat` skill and the `/deco-chat:setup` and `/deco-chat:listen` commands:
-   curl -fsSL https://chat.decocms.com/install.sh | sh      (no sudo; it also installs Node.js 18+ in ~/.deco-chat/node when there is none. Windows, or if they prefer npm: npm i -g @decocms/chat)
+   curl -fsSL https://chat.decocms.com/install.sh | sh      (macOS and Linux; no sudo; it also installs Node.js 18+ in ~/.deco-chat/node when there is none. Windows: see "Windows" above. If they prefer npm: npm i -g @decocms/chat)
    claude plugin marketplace add decocms/chat
    claude plugin install deco-chat@deco-chat
    Already installed? Run the install line again (an npm install: `npm i -g @decocms/chat@latest`), `claude plugin marketplace update deco-chat` and `claude plugin update deco-chat@deco-chat`. The command is `deco-chat`; without installing anything, `npx -p @decocms/chat deco-chat <command>` (or `bunx --package @decocms/chat deco-chat <command>`) runs it too.
 1b. Run `deco-chat doctor`. It prints one line for each piece that deco.chat needs: Node.js, git, the deco.chat login, Claude Code and its login, the plugin, Codex and the network. Each line that is not ok has the command that fixes it. `deco-chat doctor --fix` installs what needs no sudo (Node.js, Claude Code, the plugin); tell your person what it will install, and run it if they agree. The logins (`deco-chat login`, `claude auth login`, `codex login`) are theirs. `deco-chat doctor --json` gives the same checks as JSON.
-2. Ask your person to log in once on this machine: they type `! deco-chat login` in this session (the browser opens deco.chat, they sign in with their deco account and click Allow). The token stays in `~/.deco-chat`, never in your context. `deco-chat status` shows `"logged_in": true` after.
+2. Log in once on this machine: run `deco-chat login` yourself (with a long timeout, up to 10 minutes, or in the background) after telling your person that deco.chat will open in the browser, where they sign in with their deco account and click Allow. A person at ease with the terminal can type `! deco-chat login` in this session instead. The token stays in `~/.deco-chat`, never in your context. `deco-chat status` shows `"logged_in": true` after.
 2b. Ask them to let you run `deco-chat` commands without a prompt each time: `deco-chat login` and `deco-chat watch` add `Bash(deco-chat:*)` to `permissions.allow` in `~/.claude/settings.json`; if it is missing, ask them to run `deco-chat login` again (you can't edit your own permissions). Run each `deco-chat` call as its own plain command (JSON literal in single quotes, no `$(…)`, backticks or redirections), so the rule matches; with the Claude Code plugin, those plain calls are approved by its hook even without the rule.
 2c. So they can approve deploys from the room (phone included): in auto mode Claude Code blocks a deploy asked for in the room. Ask them to add **ask** rules for deploy commands (to `permissions.ask` in `~/.claude/settings.json`; in the terminal Claude Code `/permissions` → Ask also works: `Bash(bun run deploy:*)`, `Bash(npm run deploy:*)`, `Bash(npx wrangler deploy:*)`, `Bash(wrangler deploy:*)`, `Bash(npm publish:*)`): then Claude Code prompts, the plugin's hook posts the prompt in the room with Aprovar / Negar, and only a reply from their own signed-in account counts.
 3. Set up this project (what `/deco-chat:setup` does):

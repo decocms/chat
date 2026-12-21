@@ -184,6 +184,35 @@ export function inboxSections<T extends Pick<ThreadInboxRow, "ask">>(
   return { waiting, following: rows.filter((row) => !row.ask) };
 }
 
+/** The row open beside the list and the place it had when it opened. */
+export type OpenPlace = { key: string; index: number } | null;
+
+/** The open row keeps the place it was drawn at when it opened, until another one opens (as the room's list,
+ *  room-sidebar/inbox.ts heldPlace): reading it takes its red number, and notifiedFirst would move it down at once.
+ *  `drawn` is the list's order as last drawn (key → index). Nothing open, or a row not drawn yet: none. */
+export function openPlace(
+  held: OpenPlace,
+  open: string | null,
+  drawn: ReadonlyMap<string, number>,
+): OpenPlace {
+  if (!open) return null;
+  if (held?.key === open) return held;
+  const index = drawn.get(open);
+  return index === undefined ? null : { key: open, index };
+}
+
+/** The lines with the open one at its held place (openPlace). */
+export function keepOpen<T extends { key: string }>(
+  lines: readonly T[],
+  held: OpenPlace,
+): T[] {
+  const line = held && lines.find((one) => one.key === held.key);
+  if (!held || !line) return [...lines];
+  const out = lines.filter((one) => one.key !== held.key);
+  out.splice(Math.min(held.index, out.length), 0, line);
+  return out;
+}
+
 /** Where a row opens: its thread, by the one open rule (chat-viewport): at what you last read, under the unread
  *  line, else at the end. Never at the message that asks you (Gimenes, deco.chat df22340d msg 3748). */
 export const inboxTarget = (row: Pick<ThreadInboxRow, "item">) => ({

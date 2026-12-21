@@ -11,6 +11,7 @@ import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredSt
 import { machineBack, settleSwitches } from "./switchSettle";
 import { startLine } from "../shared/presenceLine";
 import type { Lang } from "./lang";
+import { MeFlights } from "./meFlights";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
@@ -27,6 +28,8 @@ export const ME_CACHE_LANGUAGE = "x-me-language";
 export const ME_PEOPLE_AT = "x-me-people-at";
 /** The longest a reused `people` list lives, the same as a whole cached answer. */
 const ME_TTL = 5 * 60e3;
+/** The longest a /api/me miss waits for the read already in flight for its generation (src/meFlights.ts). */
+const ME_FLIGHT_MS = 3_000;
 /** stale: an activity poke came after it. Then it is no hit, but its `people` (read at peopleAt) stays usable. */
 type MeCache = { body: string; at: number; lang?: Lang; stale?: true; peopleAt?: number };
 /** The app's own socket: /realtime, and /ws-me, its old name (older tabs). */
@@ -51,6 +54,7 @@ const PresenceNotice = z.object({ email: z.string(), online: z.boolean(), at: z.
  * (`p:<email>`) and sends them to your app as {t:"presence"}: the full list when a socket opens, then each change. */
 export class Person extends DurableObject<Env> {
   private mcpWindow: Window | undefined;
+  private meFlights = new MeFlights(ME_FLIGHT_MS);
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // The CLI hub's keepalive (every 45s): answered without waking the object, so an idle socket stays free.
@@ -95,8 +99,10 @@ export class Person extends DurableObject<Env> {
       if (req.method === "PUT") {
         const body = await req.text();
         const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
+        const lang = req.headers.get(ME_CACHE_LANGUAGE);
+        // The misses that waited for this read get it, even if a poke came since: they asked before that poke too.
+        this.meFlights.land(Number(req.headers.get("x-gen")), { body, lang: lang === "pt" || lang === "en" ? lang : null });
         if (Number(req.headers.get("x-gen")) === gen) {
-          const lang = req.headers.get(ME_CACHE_LANGUAGE);
           const now = Date.now();
           const peopleAt = Number(req.headers.get(ME_PEOPLE_AT));
           await this.ctx.storage.put<MeCache>("me", {
@@ -109,12 +115,21 @@ export class Person extends DurableObject<Env> {
         return new Response(null, { status: 204 });
       }
       const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
-      const me = await this.ctx.storage.get<MeCache>("me");
+      let me = await this.ctx.storage.get<MeCache>("me");
       // The generation rides on hits too: a hit the Worker can't use (written by an older deploy, off today's schema) is
       // recomputed and replaced under the same race guard, instead of costing D1 reads until it expires.
-      const now = Date.now();
-      if (me && !me.stale && now - me.at < ME_TTL)
-        return new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(me.lang ? { [ME_CACHE_LANGUAGE]: me.lang } : {}) } });
+      const hit = (body: string, lang: string | null | undefined) =>
+        new Response(body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}) } });
+      let now = Date.now();
+      if (me && !me.stale && now - me.at < ME_TTL) return hit(me.body, me.lang);
+      // A miss while another request already reads D1 for this generation: wait for its answer (src/meFlights.ts).
+      const flight = this.meFlights.join(gen, now);
+      if (flight) {
+        const answer = await flight;
+        if (answer) return hit(answer.body, answer.lang);
+        me = await this.ctx.storage.get<MeCache>("me");
+        now = Date.now();
+      }
       // A miss after activity pokes only: the people you share rooms with did not change, so the 404 carries them.
       const peopleAt = me?.stale ? (me.peopleAt ?? me.at) : 0;
       if (me && now - peopleAt < ME_TTL) {

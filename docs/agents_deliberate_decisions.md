@@ -7890,6 +7890,33 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A and C (not chosen by Gimenes). A second bar component for the phone (a copy of RailPill). The 8×3 px news bar (removed by Gimenes).
 - Risk: low
 - Undo: Revert the pull request.
+||||||| parent of be57c4b4 (fix(runner): a missing Claude Code turns the switch off with how to install it)
+### 2026-12-18 · fix/agent-missing-claude · A missing client turns the switch off
+
+- Agent: Claude Opus 5.5
+- Context: On a Windows computer without Claude Code, the runner ran `hc run … -- claude …`, `hc` failed with `spawn_failed … claude: not found on PATH`, and the runner reported `failed`. The server kept the stage `opening` for 60 s, then turned the switch off with the reason `runner` ("o runner não respondeu"), which was wrong. The desktop app showed "Abrindo o Claude Code…" all that time. Viktor asked for the fix. The choices below are not his.
+- Decision:
+  - Before `hc run`, the runner looks for the client on each open (`resolveAgent` in `cli/deco-chat.ts`), not in the one-hour memo of the check-in's `kinds`. When it is not there, the runner opens nothing and reports `gave_up` with `reason: "missing"` and the computer's platform (`win32`, `darwin`, `linux`) as `error`.
+  - The server turns the switch off at once with a new reason, `missing` (`shared/agentStage.ts`). `off_detail` is the platform, not a sentence: the app writes the install command in the person's language from it (`agentInstallHint` in `shared/agentStageText.ts`).
+  - On macOS and Linux the runner looks in the login shell too (`command -v`): a client that only nvm, asdf or a profile line puts on PATH still opens. Only an exit code of 1 means missing. A shell that fails or is slow is no proof, and the runner opens the agent as before.
+  - On Windows the runner passes the absolute path to `hc run`, and it looks in `%APPDATA%\npm` and `%LOCALAPPDATA%\Microsoft\WinGet\Links` too. Claude Code's installer often leaves `%USERPROFILE%\.local\bin` out of PATH, and herdr-core's PATH can be older than the install. An `.exe` comes before a `.cmd`.
+  - When an open finds a client that the memo of `kinds` does not have (or the reverse), the memo is cleared, so the next check-in sends the new `kinds`.
+- Other options: Keep `gave_up` with the reason `runner` and a sentence in `off_detail` (the app would show "o runner não respondeu" with an English sentence under it). Put the install text in English in `off_detail` (one language only). Look for the client only in `agentDirs` on macOS and Linux (a client from nvm would be reported missing).
+- Risk: low. An older server drops the `reason` field and turns the switch off with `runner` and the platform as its detail. Only a runner of 1.10.180 or newer sends it.
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-18 · fix/agent-missing-claude · First-run screen of Claude Code gives up
+
+- Agent: Claude Opus 5.5
+- Context: On Windows, a Claude Code that was just installed and never run by hand opened in the runner's hidden terminal, never took a turn, and the runner ended it after about 2 minutes and opened it again. The runner already trusts the room's folder (`hasTrustDialogAccepted`) and accepts the bypass warning (`skipDangerousModePermissionPrompt`). The other first-run screens (the theme picker, the login, the security notes, the terminal setup) still wait for a person. The coordinator of the fix asked for this; the choices below are not a human's.
+- Decision:
+  - In its first 5 minutes, while its agent does not listen and it is not working, the runner reads a Claude terminal's screen on each pass. When it shows one of those screens (`FIRST_RUN`), the runner ends it and marks the launch as failed `START_TRIES` times, with the screen's last lines. The next pass reports `gave_up`, and the server turns the switch off with `bind` and the screen in `off_detail`. The `bind` fix already says to open Claude Code on that computer and check for a login or a confirmation.
+  - The runner does not write `hasCompletedOnboarding` in `~/.claude.json`. It would skip only the theme picker, and a Claude with no login would then fail with "Please run /login" anyway.
+  - No new reason: `bind` and its fix fit.
+- Other options: A new reason `first_run` with its own text (one more reason in the core and the clients for the same fix). Answer the screens with keys (the login needs a browser and a person). Write `hasCompletedOnboarding` (hides the theme picker only).
+- Risk: low. A Claude that prints one of these phrases in its first 5 minutes, before it listens, is ended. The phrases are Claude Code's own screens.
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-18 · perf/me-cache-activity-stale · /api/me reuses people after activity pokes
@@ -8742,4 +8769,44 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Wait for `/api/me` to know the account, as the rooms do (the list would still wait for the network). The email in the HTML (an HTTP-cached page answered with 304 would carry the previous account's). A copy per account (more rows to clear; the device keeps one account).
 - Risk: medium. A reload draws what the device saved: a room you were removed from on another device shows until `/api/me` answers (seconds), as a saved room already does. A browser tab of the old version holds the database at version 1: a new tab then keeps its rooms and account in memory only until that tab closes.
 - Undo: Revert the pull request. The cookie `vb_acct` and the store `account` stay unused.
+- Status: open
+
+### 2026-12-21 · fix/take-full-agent-name · `--take` takes an agent by its full form
+
+- Agent: claude-opus-5-5
+- Context: People mention an agent by its full form (`@ana-claude`), but `deco-chat listen --take @ana-claude` said "no agent" and only `--take @claude` worked. The "não vinculada" note did not say which name to use.
+- Decision:
+  - `take_seat` reads the person's live agents in the room (`personAgents`: `LIVE_SEAT`, no sandbox) and maps the full form to the name (`takeName`). A name that is neither fails at once with the list (`@claude (@ana-claude)`) and the command, before `selfIn`. Before, `selfIn` then bound the session's usual agent and the CLI said "não deu para pegar".
+  - The command in the error and in the unlinked note uses the short name (`--take @claude`): it works with each server version.
+  - `take_seat` also returns `you_are.full_name`, and the CLI prints the name that the server returns, not the typed one.
+- Other options: Match the full form in SQL in `bindAgent` (the handle comes from `users`, and the fold is in TypeScript). Keep the old fallthrough for an unknown name.
+- Risk: low. An unknown name now fails instead of a "não deu para pegar" line. Each unlinked answer reads the person's seats in the room once more.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · fix/badge-for-you · A mention is an @mention or a reply; it is marked and first in its list
+
+- Agent: claude-opus-5-5
+- Context: A user had red numbers on the rail (the Inbox cube and two rooms) and could not find the threads behind them. Each one was a `u` wait with no `m` wait: a reply by the user's own agent to the user's message, an @mention by an agent, and two tasks in review (`actionUnread`). #1401 (2026-12-18) made a thread's row show nothing at "Só menções" (the default) without an `m` wait, and #1523 (2026-12-20) made every list newest first, so the threads (some 3 days old) were unmarked and under newer threads. Viktor's rule (#1325, 2026-12-16, and again on this pull request): a notification at "Só menções" is a mention, and "a mention to me" is exactly an @mention of me or a reply to my message, by a person or an agent.
+- Decision:
+  - Server: a task that arrives in review makes its thread unread for its owner only at "Atividade" or "Detalhado" (`actionUnread` with `level`, one indexed D1 read in place of the u row's write). It stays in "Pra fazer", on the thread's composer pill and in the Doc's task list at every level.
+  - Server: an @mention or a reply to your message also writes that message's `m` wait (`mentionTargets`, in the same D1 batch as the u row), so the row shows the `@`. A read that passes both clears both in one D1 batch (`clearReadAsks` with `unreadUpto`).
+  - Kept as #1325 decided: @room, a DM line, a reminder and your Claude's question are unread for you (the number), not a mention (no `@`).
+  - Client: `stateBadge` shows the number for a `u` wait with no `m` wait at every level (the @room, DM, reminder and question cases), so a row never hides what its tile counts. `notifiedFirst`: in Pra você and a room's thread list, the rows with a red number come first, each part newest first; bold does not move a row. The row that you open keeps its place until you open another (`openPlace`/`keepOpen`, the room's `heldRow`).
+- Other options: A mention flag on the `u` wait (a schema change, and `/api/me`'s `waits` list is capped, so the client would not always see it). The `@` for every `u` wait at "Só menções" (a DM line or @room is not a mention). A "Notificações" group with a header (more copy, the same order). Keep the agent's questions out of the number too (#1325 kept them).
+- Risk: medium. More `m` rows: one per mentioned or replied-to person per message, written with the u row; they also show in MCP `pending` and as the Inbox row's ask ("{name} pede algo a você"). Existing `u` rows of tasks in review stay until read (a cleanup is proposed in the pull request). Reverts the "only the @ at Só menções" part of the 2026-12-18 entry "Thread slot shows @ or number".
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · perf/me-d1-load · /api/me misses share one D1 read; DM lookup by index
+
+- Agent: claude-opus-5-5
+- Context: Production incident: D1 overloaded ("Requests queued for too long") with HTTP 500s on `/api/me`. The uncached `/api/me` ran ~1,100 times per 30 minutes; its DM lookup (`dmIds`) scanned every room (~680 rows a run, no index on `books.dm`).
+- Decision:
+  - `books_dm`, a partial index on `books (dm) WHERE dm IS NOT NULL`: the lookup reads one index row per pair (~3 rows). Partial so the `dm IS NULL` filters keep their plans.
+  - `src/meFlights.ts` (new file, so `bun test` can run it without `cloudflare:workers`): in the Person DO, a miss that comes while another request already reads D1 for the same cache generation waits (at most 3 s) for that answer instead of reading D1 too. A poke reaches every tab and device of a person at once. A new generation (a poke) is never served an older answer.
+  - Opening a room (`/ws/:id`, the content API's `here`) pokes as activity: only `opened_at` changed, so `/api/me` keeps the people list.
+- Other options: A 5 to 15 s per-person TTL that serves after a poke (a client refetches on the poke and would keep an answer without the change until the next poke). A Worker isolate cache (a person's requests land on many isolates; the Person DO already sees them all).
+- Risk: low. A miss can wait up to 3 s when the read in flight fails.
+- Undo: Revert the pull request.
 - Status: open
