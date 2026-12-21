@@ -15,11 +15,6 @@ import {
 } from "../../../shared/state/facts";
 import { CONFIRM_MS } from "../../../shared/sendMetrics";
 const ENSURE_MAX_AGE = 60_000;
-/** How long an alert's "new activity" stays drawn over the server's order (alerted). By then /api/me and the Inbox's
- *  threads have read it (a poke + 600 ms, the Inbox's THREADS_AGAIN_MS, or the CONFIRM_MS backstop). */
-export const ACTIVITY_MS = 30_000;
-/** `${room}/${thread}`: the key of `state.activity`, as the Inbox's rows (threadInbox.ts threadKey). */
-const activityKey = (room: string, thread: string) => `${room}/${thread}`;
 /** The counts without the conversations that an intent read (red 0): their u wait may be outside the capped waits. */
 function readCounts(
   counts: NeedsYouCounts,
@@ -34,11 +29,9 @@ function readCounts(
 }
 const NO_FACTS: Readable<Facts> = readable({
   rooms: new Map(),
+  folders: [],
   conversations: new Map(),
 });
-export type ThreadDismissal =
-  | { confirmed: false; seenId: number; at: number }
-  | { confirmed: true; revision?: number };
 export type PersonalInvalidation =
   { kind: "account" } | { kind: "agents"; book?: string };
 /** Account cache survives page changes. Page activation owns drafts' async effects, never the canonical cache. */
@@ -57,6 +50,9 @@ export function createPersonalSession(
     /** The state module's facts as drawn (state/index.ts `drawn`): the views read every red number from them
      *  (shared/state/select.ts `badge`), through the session that they already hold. */
     facts?: Readable<Facts>;
+    /** New activity in (room, thread) a moment ago: you sent a message there, or an alert said so. The state module
+     *  draws it (intents.ts `sent`, `arrived`): the row goes to the top of every list at once. */
+    activity?: (kind: "sent" | "arrived", room: string, thread: string) => void;
   } = {},
 ) {
   const clock = options.clock ?? authClock;
@@ -68,6 +64,25 @@ export function createPersonalSession(
   let completeCounts = false;
   const changes: Readable<ReadonlyMap<string, Conversation>> =
     options.changes ?? readable(new Map());
+  const facts = options.facts ?? NO_FACTS;
+  /** The rooms and the rail's folders as drawn (the state module's facts: a star, a rename, a drop on the rail a moment
+   *  ago, the open room's newer title). The same arrays when nothing is drawn over them. */
+  const drawnRooms = (me: MeResult) => {
+    if (!options.facts) return { books: me.books, folders: me.folders };
+    const value = get(facts);
+    let changed = false;
+    const books = me.books.map((book) => {
+      const now = value.rooms.get(book.id);
+      if (!now || now === book) return book;
+      changed = true;
+      return now;
+    });
+    const folders =
+      value.rooms.size && value.folders !== (me.folders ?? [])
+        ? value.folders
+        : me.folders;
+    return { books: changed ? books : me.books, folders };
+  };
   /** The waits and the counts as drawn: without what you resolved or read a moment ago. */
   const drawn = () => {
     const changed = get(changes);
@@ -99,16 +114,7 @@ export function createPersonalSession(
     now: Date.now(),
     /** Your DM contacts who have the app open, by email (the person socket's {t:"presence"}). */
     online: {} as Record<string, boolean>,
-    /** New activity an alert told of a moment ago, by `${room}/${thread}`: when it happened (ms). The DM list and the
-     *  Inbox sort by it at once, with the red number, before /api/me and the Inbox's threads read it (alerted). */
-    activity: {} as Record<string, number>,
   });
-  const threadDismissals = writable<ReadonlyMap<string, ThreadDismissal>>(
-    new Map(),
-  );
-  /** The threads that you marked done a moment ago (`${room}/${thread}`): out of every list at once, before the
-   *  server's next read has them done too (application/inbox.ts `markDone`). */
-  const threadsDone = writable<ReadonlySet<string>>(new Set());
   const followingProjected = writable<{ book: string } | null>(null);
   const draft = writable({
     create: "",
@@ -129,60 +135,6 @@ export function createPersonalSession(
     // When the last /api/me answer came. A socket can look open after sleep or a network change and deliver
     // nothing until it closes, so ensure() still fetches when the answer is older than ENSURE_MAX_AGE.
     loadedAt = 0;
-  /** Each alert's activity, until ACTIVITY_MS later: when it happened, and its timer. */
-  const activity = new Map<string, { at: number; timer: unknown }>();
-  /** The rooms as drawn: a room an alert told of a moment ago is at least as new as that alert. Max, never min: a
-   *  /api/me read that does not have it yet cannot move the room back down. */
-  const withActivity = (books: MeResult["books"]) => {
-    if (!activity.size) return books;
-    const newest = new Map<string, number>();
-    for (const [key, { at }] of activity) {
-      const room = key.slice(0, key.indexOf("/"));
-      newest.set(room, Math.max(newest.get(room) ?? 0, at));
-    }
-    let changed = false;
-    const next = books.map((room) => {
-      const at = newest.get(room.id);
-      if (at === undefined || (room.updated_at ?? 0) >= at) return room;
-      changed = true;
-      return { ...room, updated_at: at };
-    });
-    return changed ? next : books;
-  };
-  const activityState = () =>
-    Object.fromEntries([...activity].map(([key, { at }]) => [key, at]));
-  /** An alert: (room, thread) has new activity now. Newer than every room drawn, so it goes to the top even when
-   *  this device's clock is behind the server's; /api/me's own time for it, read later, keeps it there. */
-  function bump(room: string, thread: string) {
-    const key = activityKey(room, thread);
-    const books = get(state).me?.books ?? [];
-    const at = Math.max(
-      Date.now(),
-      ...books.map((value) => (value.updated_at ?? 0) + 1),
-      ...[...activity.values()].map((value) => value.at + 1),
-    );
-    const old = activity.get(key);
-    if (old) clear(old.timer);
-    const timer = clock.schedule(() => {
-      if (activity.get(key)?.timer !== timer) return;
-      activity.delete(key);
-      publishActivity();
-    }, ACTIVITY_MS);
-    activity.set(key, { at, timer });
-    publishActivity();
-  }
-  function publishActivity() {
-    if (!active) return;
-    state.update((s) => ({
-      ...s,
-      activity: activityState(),
-      me: s.me ? { ...s.me, books: withActivity(s.me.books) } : s.me,
-    }));
-  }
-  function clearActivity() {
-    for (const { timer } of activity.values()) clear(timer);
-    activity.clear();
-  }
   overlay.source(() => serverWaits);
   const redraw = () => {
     if (!active) return;
@@ -192,6 +144,16 @@ export function createPersonalSession(
     }));
   };
   const stopOverlay = overlay.subscribe(redraw);
+  // The rooms as drawn (a star, a rename, a drop on the rail): redrawn when the facts' rooms change.
+  const stopRooms = facts.subscribe(() => {
+    const me = get(state).me;
+    if (!active || !me) return;
+    const { books, folders } = drawnRooms(me);
+    if (books !== me.books || folders !== me.folders)
+      state.update((s) =>
+        s.me ? { ...s, me: { ...s.me, books, folders } } : s,
+      );
+  });
   // Nothing to draw before or after (a /api/me read with no intent): the read itself draws.
   let drewChanges = false;
   const stopChanges = changes.subscribe((changed) => {
@@ -245,21 +207,17 @@ export function createPersonalSession(
     if (changed) {
       singleAlert = null;
       draft.set({ create: "", unknown: null });
-      threadDismissals.set(new Map());
-      threadsDone.set(new Set());
       followingProjected.set(null);
       serverWaits = [];
       serverCounts = {};
       completeCounts = false;
       overlay.clear();
-      clearActivity();
       server.set(null);
       state.update((s) => ({
         ...s,
         me: null,
         identityRevision: s.identityRevision + 1,
         online: {},
-        activity: {},
         agents: null,
         loading: false,
         error: "",
@@ -354,7 +312,7 @@ export function createPersonalSession(
         server.set(me);
         state.update((s) => ({
           ...s,
-          me: { ...me, ...drawn(), books: withActivity(me.books) },
+          me: { ...me, ...drawn(), ...drawnRooms(me) },
           loading: false,
           error: "",
         }));
@@ -432,10 +390,9 @@ export function createPersonalSession(
   }
   function dispose() {
     active = false;
-    threadDismissals.set(new Map());
-    threadsDone.set(new Set());
     followingProjected.set(null);
     stopOverlay();
+    stopRooms();
     stopChanges();
     epoch++;
     request++;
@@ -445,7 +402,6 @@ export function createPersonalSession(
     clear(clockTimer);
     clear(agentsTimer);
     clear(arrivedTimer);
-    clearActivity();
     agentsRequest++;
     agentsPromise = undefined;
     agentsOwner.dispose();
@@ -453,10 +409,8 @@ export function createPersonalSession(
   return {
     state,
     server: { subscribe: server.subscribe } as Readable<MeResult | null>,
-    facts: options.facts ?? NO_FACTS,
+    facts,
     draft,
-    threadDismissals,
-    threadsDone,
     followingProjected,
     api,
     refresh,
@@ -494,9 +448,9 @@ export function createPersonalSession(
     },
     /** You sent a message in (room, thread) (composer/drafts.ts `onsent`, when it shows in the thread, before the room
      *  answers): it goes to the top of the DM list and the Inbox at once, as an alert's does. No red number: it is
-     *  yours. A send that fails keeps the place until ACTIVITY_MS, as the server's next read has it. */
+     *  yours. A send that fails keeps the place until the server's copies have newer activity, or CONFIRM_MS. */
     sent(room: string, thread: string) {
-      if (active) bump(room, thread);
+      if (active) options.activity?.("sent", room, thread);
     },
     /** An alert said the conversation (room, thread) is unread for you now (src/book.ts pingUnread): its red number
      *  shows at once, with the chime, not after the "me" poke, the debounce and /api/me. The next /api/me after a
@@ -505,7 +459,7 @@ export function createPersonalSession(
       if (!active) return;
       // The same tick moves the conversation to the top: the DM list (rooms by updated_at) and the Inbox (threads by
       // ts) sort it as the newest now, not when /api/me and the Inbox's threads read it seconds later.
-      bump(room, thread);
+      options.activity?.("arrived", room, thread);
       singleAlert = null;
       if (threadNeedsYou(serverCounts, room, thread)) return;
       const readRevision = overlay.readRevision();
@@ -543,49 +497,6 @@ export function createPersonalSession(
     },
     refreshAgents,
     loadAgents: readAgents,
-    roomMeta(
-      roomId: string,
-      patch: Partial<
-        Pick<MeResult["books"][number], "title" | "folder" | "summary">
-      >,
-    ) {
-      if (!active) return;
-      const me = get(state).me,
-        room = me?.books.find((value) => value.id === roomId);
-      if (
-        !me ||
-        !room ||
-        ((patch.title === undefined || patch.title === room.title) &&
-          (patch.folder === undefined || patch.folder === room.folder) &&
-          (patch.summary === undefined || patch.summary === room.summary))
-      )
-        return;
-      epoch++;
-      state.update((s) => ({
-        ...s,
-        me: s.me
-          ? {
-              ...s.me,
-              books: s.me.books.map((value) =>
-                value.id === roomId
-                  ? {
-                      ...value,
-                      ...(patch.title !== undefined
-                        ? { title: patch.title }
-                        : {}),
-                      ...(patch.folder !== undefined
-                        ? { folder: patch.folder }
-                        : {}),
-                      ...(patch.summary !== undefined
-                        ? { summary: patch.summary }
-                        : {}),
-                    }
-                  : value,
-              ),
-            }
-          : null,
-      }));
-    },
     /** The person socket's presence: a full list replaces what was known, a change patches it. */
     presence(update: PresenceUpdate) {
       if (!active) return;
@@ -625,7 +536,6 @@ export function createPersonalSession(
         me: null,
         agents: null,
         online: {},
-        activity: {},
         loading: false,
         error: "unauthorized",
         identityRevision: value.identityRevision + 1,

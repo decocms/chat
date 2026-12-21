@@ -1,9 +1,10 @@
 // The state module's shapes (web/features/state/): the server's copies as they came, and the facts every view reads
 // from them. Pure, no Svelte: the native apps can port it with facts.ts and select.ts.
 import type { Room } from "../room";
-import type { InboxThread, MeResult } from "../schemas";
+import type { InboxThread, MeFolder, MeResult } from "../schemas";
 
 export type MeBook = MeResult["books"][number];
+export type { MeFolder };
 export type MeWait = MeResult["waits"][number];
 
 /** The server's copies on this device. The module never edits them: what you did a moment ago is an intent over them. */
@@ -18,6 +19,9 @@ export type Server = {
   room: Room | null;
   /** Your DM contacts who have the app open, by email (the person socket's presence). */
   online: Readonly<Record<string, boolean>>;
+  /** The threads that the server said it dismissed for you (a `thread.dismiss` answer), by `${room}/${thread}`: its
+   *  `dismiss_revision`. A thread is dismissed until a page has it followed again (`follow_revision` newer). */
+  dismissed: ReadonlyMap<string, number>;
 };
 
 /** One conversation: a room's main ("main", also a DM's) or one of its threads. */
@@ -50,6 +54,8 @@ export type RoomFacts = MeBook;
 
 export type Facts = {
   rooms: ReadonlyMap<string, RoomFacts>;
+  /** Your rail's folders (/api/me `folders`). */
+  folders: MeFolder[];
   /** By `${room}/${thread}`. */
   conversations: ReadonlyMap<string, Conversation>;
 };

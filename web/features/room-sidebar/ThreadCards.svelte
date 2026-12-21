@@ -8,8 +8,6 @@
   import ThreadMenu from "./ThreadMenu.svelte";
   import { canKillThread } from "../../../shared/threadKill";
   import { broadcastCardState, doneLabel, dueLabel } from "../broadcasts/model";
-  import { attempt, createOverlay } from "../optimistic";
-  import { untrack } from "svelte";
   import { cn } from "../../lib/studio/utils";
   import {
     roomMenuTrigger,
@@ -53,36 +51,17 @@
       .join(" · ");
   };
   // "Marcar como feito" (or "Ciente") on the card, for its recipient: the same command as the button in the thread
-  // (BroadcastCard.svelte), drawn done at once (optimistic/index.ts). A refused one rolls back with an error.
-  const doneDraws = createOverlay<string>({
-    confirmed: (id) => {
-      const epic = room.epics.find((item) => item.id === id);
-      return !epic || !!broadcastCardState(epic, room.me)?.done;
-    },
-  });
-  $effect(() => {
-    void room.epics;
-    untrack(() => doneDraws.sync());
-  });
-  const drawnDone = $derived.by(() => {
-    void $doneDraws;
-    return new Set(doneDraws.values());
-  });
+  // (BroadcastCard.svelte), drawn done at once in every list (the room's thread edit and the state module's `done`). A
+  // refused one rolls back with an error.
+  const doneStore = $derived(actions.threadDone?.done);
+  const drawnDone = $derived(
+    ($doneStore ?? new Set<string>()) as ReadonlySet<string>,
+  );
   let failed = $state<string | null>(null);
   async function markDone(id: string) {
-    if (drawnDone.has(id)) return;
+    if (drawnDone.has(id) || !actions.threadDone) return;
     failed = null;
-    const child = doneDraws.add(id);
-    const { outcome } = await attempt(() =>
-      actions.request({
-        t: "epic.status",
-        id,
-        status: "done",
-        via: "broadcast",
-      }),
-    );
-    child.settle(outcome);
-    if (outcome === "refused") failed = id;
+    if (!(await actions.threadDone.mark(id))) failed = id;
   }
   const epics = $derived(room.epics),
     messages = $derived(room.messages),

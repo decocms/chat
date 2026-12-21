@@ -173,26 +173,21 @@
   });
   const focusBack = () => controller.returnFocus(homeButton);
   // Neighbours of one colour stand as a group on a tinted backdrop; everything else stands alone.
-  // Your rail: rooms and your folders (railFolders.ts). A change shows at
-  // once; the saved rail takes over when it arrives (or after the save gives
-  // up, 10 s). While a tile is dragged, the rail shows where it would go in
-  // its own list (dragShape); a drop on a room, into a folder or out of one
-  // shows when it lands.
+  // Your rail: rooms and your folders (railFolders.ts), as drawn: a drop shows
+  // at once everywhere (the state module's `rail` intent, until /api/me has
+  // it). While a tile is dragged, the rail shows where it would go in its own
+  // list (dragShape); a drop on a room, into a folder or out of one shows when
+  // it lands.
   const books = $derived($personal.me?.books ?? []);
   const folders = $derived($personal.me?.folders ?? []);
   const serverShape = $derived(shapeOf(railEntries(books, folders)));
-  let localShape = $state<RailShape | null>(null),
-    dragShape = $state<RailShape | null>(null),
+  let dragShape = $state<RailShape | null>(null),
     intent = $state<RailIntent | null>(null),
     dragging = $state<string | null>(null),
     pointer = $state<{ x: number; y: number } | null>(null),
-    localTimer: ReturnType<typeof setTimeout> | undefined,
     railList = $state<HTMLElement | null>(null),
     base: RailShape | null = null;
-  const shape = $derived(dragShape ?? localShape ?? serverShape);
-  $effect(() => {
-    if (localShape && sameShape(serverShape, localShape)) localShape = null;
-  });
+  const shape = $derived(dragShape ?? serverShape);
   const roomById = $derived(new Map(books.map((room) => [room.id, room])));
   const folderById = $derived(
     new Map(folders.map((folder) => [folder.id, folder])),
@@ -319,9 +314,6 @@
       if (canceled || !from || !last) return;
       const next = applyIntent(from, id, last, newFolderId());
       if (sameShape(next, from)) return;
-      localShape = next;
-      clearTimeout(localTimer);
-      localTimer = setTimeout(() => (localShape = null), 10_000);
       controller.rail(next);
     },
   };
@@ -396,7 +388,6 @@
       };
     return null;
   });
-  onDestroy(() => clearTimeout(localTimer));
   // A DM belongs to your home: there the home logo is the current one.
   // The smart Inbox (everyone, 2026-12-15): the cube opens it, and it is the cube's place.
   const smart = $derived(!!controller.callbacks.smartInbox);

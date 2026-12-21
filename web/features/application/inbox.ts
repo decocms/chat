@@ -7,9 +7,8 @@ import { HomeFailure } from "../home/api";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
 import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
-import type { ThreadDismissal } from "../home/personal";
+import { dismissThread, threadDone } from "../state/threads";
 import { threadKey } from "./threadInbox";
-import { dismissThreadNotification } from "../room-sidebar/threadActions";
 export type InboxBinding = {
   account: string;
   revision: number;
@@ -75,11 +74,6 @@ export function createApplicationInbox(
   clock?: AuthClock,
   room?: string,
 ) {
-  // Threads marked done from the open thread (`markDone`): out of every list at once (the state module draws them
-  // done), before the server's next read has them done too (for_you done = 1), so a read that lands before the room
-  // wrote it does not bring them back. A new binding of the global Inbox clears it.
-  const done = services.personal.threadsDone;
-  const dismissals = services.personal.threadDismissals;
   const state = writable<InboxSnapshot>({
     binding: null,
     threads: [],
@@ -245,7 +239,6 @@ export function createApplicationInbox(
         loaded: true,
         scopeComplete: !!room && matchesScope && read.scope_complete === true,
       }));
-      confirmFollowing(read.threads);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -299,30 +292,12 @@ export function createApplicationInbox(
           scopeComplete: !!room && matchesScope && read.scope_complete === true,
         };
       });
-      confirmFollowing(read.threads);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
         services.actions.sessionLost();
       else state.update((value) => ({ ...value, more: false }));
     }
-  }
-  function confirmFollowing(rows: readonly InboxThread[]) {
-    const current = get(dismissals);
-    let next: Map<string, ThreadDismissal> | undefined;
-    for (const row of rows) {
-      const key = threadKey(row),
-        action = current.get(key);
-      if (
-        action?.confirmed &&
-        action.revision !== undefined &&
-        (row.follow_revision ?? 0) > action.revision
-      ) {
-        next ??= new Map(current);
-        next.delete(key);
-      }
-    }
-    if (next) dismissals.set(next);
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
   function changed(binding: InboxBinding) {
@@ -332,8 +307,6 @@ export function createApplicationInbox(
   }
   return {
     state,
-    done,
-    dismissals,
     owns,
     refresh,
     refreshSoon,
@@ -367,7 +340,6 @@ export function createApplicationInbox(
         ...context,
         generation: ++generation,
       };
-      if (!room) done.set(new Set());
       state.update((value) => ({
         ...value,
         binding,
@@ -393,13 +365,15 @@ export function createApplicationInbox(
       )
         trigger.focus();
     },
-    /** The open thread was marked done (`${book_id}/${thread}`): its row leaves the list now, then the list reads
-     *  again. */
+    /** The open thread was marked done (`${book_id}/${thread}`, `threadDone` sent it): its row leaves every list now
+     *  (the state module's `done`), then the list reads again. */
     markDone(binding: InboxBinding, key: string) {
       if (!owns(binding)) return;
-      done.set(new Set([...get(done), key]));
+      const cut = key.indexOf("/");
+      threadDone(services.stateModule, key.slice(0, cut), key.slice(cut + 1));
       changed(binding);
     },
+    /** "Dispensar notificações": out of every list at once (the state module's `dismiss`), the server keeps it. */
     async dismiss(
       binding: InboxBinding,
       row: Pick<InboxThread, "book_id" | "thread" | "ts">,
@@ -408,44 +382,18 @@ export function createApplicationInbox(
       t: (text: string) => string,
     ) {
       if (!owns(binding)) return;
-      const key = threadKey(row);
-      if (get(dismissals).has(key)) return;
-      const pending: ThreadDismissal = { confirmed: false, seenId, at: row.ts };
-      const sameAccount = () =>
-        services.active() &&
-        get(services.personal.state).identityRevision === binding.revision &&
-        services.personal.peek()?.email === binding.account;
-      dismissals.set(new Map(get(dismissals)).set(key, pending));
-      try {
-        const result = await dismissThreadNotification(
-          (command) => services.actions.dismissThread(row.book_id, command),
-          row.thread,
-          seenId,
-          (text) => {
-            if (owns(binding)) say(text);
-          },
-          t,
-        );
-        if (!sameAccount() || get(dismissals).get(key) !== pending) return;
-        if (result.ok)
-          dismissals.set(
-            new Map(get(dismissals)).set(key, {
-              confirmed: true,
-              revision: result.dismiss_revision,
-            }),
-          );
-        if (result.ok && owns(binding)) confirmFollowing(get(state).threads);
-        if (result.ok || result.error === "thread changed") changed(binding);
-      } catch {
-        if (owns(binding))
-          say(t("Não deu pra dispensar as notificações. Tente de novo."));
-      } finally {
-        if (sameAccount() && get(dismissals).get(key) === pending) {
-          const rest = new Map(get(dismissals));
-          rest.delete(key);
-          dismissals.set(rest);
-        }
-      }
+      const result = await dismissThread(
+        services.stateModule,
+        (command) => services.actions.dismissThread(row.book_id, command),
+        row,
+        seenId,
+        (text) => {
+          if (owns(binding)) say(text);
+        },
+        t,
+      );
+      if (result && (result.ok || result.error === "thread changed"))
+        changed(binding);
     },
     changed,
     dispose() {

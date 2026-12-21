@@ -38,6 +38,7 @@ const tabs = (counts: NeedsYouCounts, waits: MeResult["waits"] = []) => {
     threads: new Map(),
     room: null,
     online: {},
+    dismissed: new Map(),
   });
   const of = (scope: Scope) => badge(drawn, scope);
   return {

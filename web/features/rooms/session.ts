@@ -13,9 +13,8 @@ import {
   type RailShape,
 } from "../app-navigation/railFolders";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
-import { optimisticWaits } from "../waits/optimistic";
 import type { StateModule } from "../state";
-import { readRoom } from "../state/intents";
+import * as intents from "../state/intents";
 import {
   createAction,
   transaction,
@@ -26,9 +25,15 @@ import {
 /** What "Marcar como lida" clears on the server (Book.markRoomRead): what is unread (u) and the mentions (m); what
  *  waits on you to act (t, a, b, e) stays. */
 const readClears = (wait: { ref: string }) => /^[um]/.test(wait.ref);
+/** One wait of yours resolved: one intent per wait, so the composer's hold and the send are one key. */
+const resolveWait = (bookId: string, ref: string) =>
+  intents.resolve(
+    `${bookId}/${ref}`,
+    (wait) => wait.book_id === bookId && wait.ref === ref,
+  );
 export function createRoomsSession(
   personal: PersonalSession,
-  /** The state module: "Marcar como lida" is its `readRoom`. */
+  /** The state module: each change here is drawn as its intent (a read, a star, a rename, the rail, a resolved wait). */
   stateModule: Pick<StateModule, "hold">,
   clock: AuthClock = authClock,
 ) {
@@ -36,19 +41,8 @@ export function createRoomsSession(
     pending: {} as Record<string, boolean>,
     issues: {} as Record<string, string>,
   });
-  /** Changes that wait for /api/me: a time to add a star, or null to remove it. */
-  const starred = writable<Record<string, number | null>>({});
-  const unconfirmedStars = new Set<string>();
   let lastStar = 0;
-  let lastMe: MeResult | null = null;
   let active = true;
-  function clearStar(id: string) {
-    starred.update((map) => {
-      const next = { ...map };
-      delete next[id];
-      return next;
-    });
-  }
   type Operation = {
     action: ReturnType<typeof createAction>;
     owner: ReturnType<typeof createAuthOwner>;
@@ -65,13 +59,9 @@ export function createRoomsSession(
     op?.owner.dispose();
     op?.drop?.();
   }
-  const stop = personal.state.subscribe(({ me }) => {
+  // An operation is confirmed by /api/me as the server sent it, never by what is drawn over it.
+  const stop = personal.server.subscribe((me) => {
     if (!active || !me) return;
-    if (lastMe !== me) {
-      lastMe = me;
-      for (const id of unconfirmedStars) clearStar(id);
-      unconfirmedStars.clear();
-    }
     for (const [key, op] of operations)
       if (op.roomId && !me.books.some((room) => room.id === op.roomId))
         finish(key);
@@ -135,7 +125,7 @@ export function createRoomsSession(
           );
         }),
       () => {
-        const current = get(personal.state).me;
+        const current = get(personal.server);
         return !!current && !!op.matches?.(current);
       },
     );
@@ -146,9 +136,29 @@ export function createRoomsSession(
     }
     return own && outcome === "ok";
   }
+  /** The shape as POST /api/rail takes it, and whether a /api/me copy shows it. */
+  function railOf(shape: RailShape) {
+    const submitted = shape.map((item) =>
+      "room" in item ? item : { folder: item.folder, rooms: [...item.rooms] },
+    );
+    const visible = (items: RailShape) =>
+      items.filter((item) => "room" in item || item.rooms.length > 0);
+    const shows = (me: MeResult) =>
+      sameShape(
+        visible(shapeOf(railEntries(me.books, me.folders ?? []))),
+        visible(submitted),
+      );
+    return { submitted, shows };
+  }
+  function drawRail(shape: RailShape): Child {
+    const { submitted, shows } = railOf(shape);
+    return stateModule.hold(
+      intents.rail(submitted, (server) => !!server.me && shows(server.me)),
+    );
+  }
   return {
     state,
-    starred: { subscribe: starred.subscribe },
+    /** A new name: every list shows it at once (the state module's `rename`); a refused one brings the old one back. */
     rename(id: string, title: string, request: () => Promise<CommandOutcome>) {
       return run(
         `rename:${id}`,
@@ -159,6 +169,7 @@ export function createRoomsSession(
         },
         (me) => me.books.find((room) => room.id === id)?.title === title,
         id,
+        () => [stateModule.hold(intents.rename(id, title))],
       );
     },
     archive(id: string) {
@@ -210,11 +221,11 @@ export function createRoomsSession(
           (me.books.find((room) => room.id === id)?.read_id ?? upto) >= upto &&
           !me.waits.some((wait) => wait.book_id === id && readClears(wait)),
         id,
-        () => [stateModule.hold(readRoom(id))],
+        () => [stateModule.hold(intents.readRoom(id))],
       );
     },
-    /** The star on a room: it joins or leaves your Favoritos. The star and the list change at once (`starred`); a
-     *  refused change puts them back. */
+    /** The star on a room: it joins or leaves your Favoritos. The star and every list change at once (the state
+     *  module's `star`); a refused change puts them back. */
     favorite(id: string, on: boolean) {
       return run(
         `favorite:${id}`,
@@ -222,8 +233,8 @@ export function createRoomsSession(
         (me) => !!me.books.find((room) => room.id === id)?.favorite_at === on,
         id,
         () => {
-          unconfirmedStars.delete(id);
-          if (on) {
+          // A new star goes last in Favoritos: after every star there is, also one drawn a moment ago.
+          if (on)
             lastStar = Math.max(
               Date.now(),
               lastStar + 1,
@@ -231,15 +242,7 @@ export function createRoomsSession(
                 (room) => (room.favorite_at ?? 0) + 1,
               ) ?? []),
             );
-          }
-          starred.update((map) => ({ ...map, [id]: on ? lastStar : null }));
-        },
-        (phase) => {
-          if (phase === "unconfirmed") {
-            unconfirmedStars.add(id);
-            personal.invalidate();
-            void personal.refresh();
-          } else clearStar(id);
+          return [stateModule.hold(intents.star(id, on ? lastStar : null))];
         },
       );
     },
@@ -282,25 +285,22 @@ export function createRoomsSession(
             .join("\0") === submitted.join("\0"),
       );
     },
-    /** Your rail with its folders in a new shape (a drop, a new folder, a room out of one): saved whole. */
+    /** Your rail with its folders in a new shape (a drop, a new folder, a room out of one): saved whole, and drawn at
+     *  once (the state module's `rail`) until /api/me has it. */
     rail(shape: RailShape) {
-      const me = get(personal.state).me;
-      if (!me) return;
-      const submitted = shape.map((item) =>
-        "room" in item ? item : { folder: item.folder, rooms: [...item.rooms] },
-      );
+      if (!get(personal.state).me) return;
+      const { submitted, shows } = railOf(shape);
       return run(
         "rail",
         (signal) => personal.api.rail(railItems(submitted), signal),
-        (me) =>
-          sameShape(
-            shapeOf(railEntries(me.books, me.folders ?? [])).filter(
-              (item) => "room" in item || item.rooms.length > 0,
-            ),
-            submitted.filter((item) => "room" in item || item.rooms.length > 0),
-          ),
+        shows,
+        undefined,
+        () => [drawRail(shape)],
       );
     },
+    /** The rail drawn in a new shape before its turn to be saved comes (a change queued after another): `rail`
+     *  takes its place. */
+    drawRail,
     /** "Configurações da pasta": a folder's name and color. */
     folder(id: string, patch: { name: string | null; tint: RoomTint }) {
       return run(
@@ -317,11 +317,12 @@ export function createRoomsSession(
       );
     },
     /** ✓ on a wait of yours (m a message, r an answer, b your agent stuck, u a thread's news): /api/waits/resolve,
-     *  hidden at once. */
+     *  hidden at once in every list (the state module's `resolve`). `held`: the composer already hides it (`hide`,
+     *  its Desfazer time); this send takes its place. */
     resolve(bookId: string, ref: string) {
       if (
         !/^[mrbu]/.test(ref) ||
-        !get(personal.state).me?.waits.some(
+        !get(personal.server)?.waits.some(
           (wait) => wait.book_id === bookId && wait.ref === ref,
         )
       )
@@ -332,18 +333,16 @@ export function createRoomsSession(
         (me) =>
           !me.waits.some((wait) => wait.book_id === bookId && wait.ref === ref),
         undefined,
-        () => [
-          optimisticWaits.hide(
-            (wait) => wait.book_id === bookId && wait.ref === ref,
-          ),
-        ],
+        () => [stateModule.hold(resolveWait(bookId, ref))],
       );
+    },
+    /** A wait of yours hidden in every list before it is sent (the composer's ✓ Feito, while Desfazer can still take
+     *  it back): `settle("refused")` brings it back; `resolve` sends it and takes its place. */
+    hide(bookId: string, ref: string): Child {
+      return stateModule.hold(resolveWait(bookId, ref));
     },
     reset() {
       for (const key of [...operations.keys()]) finish(key);
-      unconfirmedStars.clear();
-      starred.set({});
-      lastMe = null;
       lastStar = 0;
       state.set({ pending: {}, issues: {} });
     },
@@ -351,9 +350,6 @@ export function createRoomsSession(
       active = false;
       stop();
       for (const key of [...operations.keys()]) finish(key);
-      unconfirmedStars.clear();
-      starred.set({});
-      lastMe = null;
     },
   };
 }

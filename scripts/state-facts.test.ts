@@ -16,13 +16,7 @@ import type { Facts, MeBook, MeWait, Server } from "../shared/state/types";
 import type { Room } from "../shared/room";
 import type { InboxThread, MeResult } from "../shared/schemas";
 import { inboxThreadRows } from "../web/features/application/threadInbox";
-import {
-  changes,
-  createState,
-  draw,
-  withRooms,
-  withThreads,
-} from "../web/features/state";
+import { changes, createState, draw } from "../web/features/state";
 import {
   conversationEntries,
   roomsOnly,
@@ -185,6 +179,7 @@ const server = (fields: Partial<Server> = {}): Server => ({
   ),
   room: null,
   online: {},
+  dismissed: new Map(),
   ...fields,
 });
 
@@ -400,24 +395,18 @@ describe("roomRows: one row list for rooms and DMs", () => {
       G,
     ]);
   });
-  test("the rooms as the personal session draws them: an alert's activity moves the row up, a rename shows", () => {
-    const drawn = facts(server());
-    const bumped = fixture.books.map((room) =>
-      room.id === G ? { ...room, updated_at: 9000, title: "Novo nome" } : room,
-    );
-    const rows = roomRows(withRooms(drawn, bumped), "dms");
+  test("the rooms as drawn: a send moves the row up, a rename shows", () => {
+    const base = server();
+    const drawn = draw(base, [
+      intents.sent(G, "main", 9000, intents.since(base, G, "main")),
+      intents.rename(G, "Novo nome"),
+    ]);
+    const rows = roomRows(drawn, "dms");
     expect(ids(rows)).toEqual([G, DM]);
     expect(rows[0]).toMatchObject({ at: 9000, unread: false });
     expect(rows[0]!.room.title).toBe("Novo nome");
-    expect(ids(roomRows(withRooms(drawn, bumped), "all"))).toEqual([
-      G,
-      B,
-      DM,
-      C,
-      A,
-    ]);
-    expect(withRooms(drawn, fixture.books)).toBe(drawn);
-    expect(withRooms(drawn, null)).toBe(drawn);
+    expect(ids(roomRows(drawn, "all"))).toEqual([G, B, DM, C, A]);
+    expect(draw(base, [])).toBe(facts(base));
   });
   test("one name in every list: a group without a title is named after its people", () => {
     const named = {
@@ -530,18 +519,20 @@ describe("intents", () => {
     expect(intents.read(A, "tA1", 0).confirmed(gone)).toBe(true);
     expect(intents.read(A, "tA1", 0).confirmed(onlyMention)).toBe(false);
   });
-  test("arrived draws a conversation that no copy has yet", () => {
-    const drawn = draw(base, [intents.arrived(B, "tB9", 5000)]);
+  test("arrived draws the activity of a conversation that no copy has yet; its number is the waits' guess", () => {
+    const drawn = draw(base, [
+      intents.arrived(B, "tB9", 5000, intents.since(base, B, "tB9")),
+    ]);
     expect(drawn.conversations.get(`${B}/tB9`)).toMatchObject({
-      red: 1,
+      red: 0,
       at: 5000,
     });
-    expect(badge(drawn, { room: B })).toBe(1);
+    expect(drawn.rooms.get(B)?.updated_at).toBe(5000);
   });
   test("resolve, dismiss, done and star", () => {
     let drawn = draw(base, [
       intents.resolve("m7", (value) => value.ref === "m7"),
-      intents.dismiss(A, "tA2"),
+      intents.dismiss(A, "tA2", 1e9, 1e9),
       intents.done(B, "tB1"),
       intents.star(B, 77),
     ]);
@@ -645,10 +636,10 @@ describe("act", () => {
     const { clock } = fakeClock();
     const state = createState({ clock });
     state.setMe(fixture);
-    await state.act(intents.arrived(B, "tB9", 5000));
-    expect(last(state.badge({ room: B }))).toBe(1);
+    await state.act(intents.done(A, "tA1"));
+    expect(last(state.badge({ room: A }))).toBe(1);
     state.setMe({ ...fixture, email: "bia@example.test" });
-    expect(last(state.badge({ room: B }))).toBe(0);
+    expect(last(state.badge({ room: A }))).toBe(2);
   });
 });
 
@@ -954,19 +945,13 @@ describe("one thread map: every list of threads draws its rows from it", () => {
     state.dispose();
   });
   test("what you did a moment ago is in every list and every number: an alert, done, a dismissal", () => {
-    const drawn = facts(server());
-    const none = {
-      activity: {},
-      dismissals: new Map(),
-      done: new Set<string>(),
-    };
-    expect(withThreads(drawn, none)).toBe(drawn);
-    expect(withThreads(drawn, null)).toBe(drawn);
+    const base = server();
+    const drawn = facts(base);
+    expect(draw(base, [])).toBe(drawn);
     // An alert: the thread is at least that new.
-    const alerted = withThreads(drawn, {
-      ...none,
-      activity: { [`${B}/tB1`]: 5000 },
-    });
+    const alerted = draw(base, [
+      intents.arrived(B, "tB1", 5000, intents.since(base, B, "tB1")),
+    ]);
     expect(
       inboxThreadRows(alerted, "threads", pages, "mentions")[0],
     ).toMatchObject({
@@ -974,42 +959,221 @@ describe("one thread map: every list of threads draws its rows from it", () => {
       item: { ts: 5000 },
     });
     // Done: out of every list and every number at once.
-    const done = withThreads(drawn, { ...none, done: new Set([`${A}/tA1`]) });
+    const done = draw(base, [intents.done(A, "tA1")]);
     expect(keys(threadRows(done, "threads"))).toEqual([`${A}/tA2`, `${B}/tB1`]);
     expect(badge(done, "threads")).toBe(1);
     expect(badge(done, { room: A })).toBe(1);
-    // A dismissal on its way hides the thread while nothing newer than what you saw came; a confirmed one hides it.
+    // A dismissal hides the thread while nothing newer than what you saw came.
     const pending = (seenId: number, at: number) =>
-      withThreads(drawn, {
-        ...none,
-        dismissals: new Map([
-          [`${A}/tA2`, { confirmed: false as const, seenId, at }],
-        ]),
-      });
+      draw(base, [intents.dismiss(A, "tA2", seenId, at)]);
     expect(keys(threadRows(pending(5, 900), "threads"))).not.toContain(
       `${A}/tA2`,
     );
     expect(keys(threadRows(pending(4, 900), "threads"))).toContain(`${A}/tA2`);
     expect(keys(threadRows(pending(5, 800), "threads"))).toContain(`${A}/tA2`);
-    const confirmed = withThreads(drawn, {
-      ...none,
-      dismissals: new Map([[`${A}/tA1`, { confirmed: true as const }]]),
+    // The server's answer keeps it dismissed (Server.dismissed) until a page has it followed again.
+    const answered = server({ dismissed: new Map([[`${A}/tA1`, 3]]) });
+    expect(keys(threadRows(facts(answered), "threads"))).not.toContain(
+      `${A}/tA1`,
+    );
+    expect(badge(facts(answered), "threads")).toBe(1);
+    const refollowed = server({
+      dismissed: new Map([[`${A}/tA1`, 3]]),
+      threads: new Map(
+        inbox.map((item) => [
+          `${item.book_id}/${item.thread}`,
+          item.thread === "tA1" ? { ...item, follow_revision: 4 } : item,
+        ]),
+      ),
     });
-    expect(keys(threadRows(confirmed, "threads"))).not.toContain(`${A}/tA1`);
-    expect(badge(confirmed, "threads")).toBe(1);
+    expect(keys(threadRows(facts(refollowed), "threads"))).toContain(
+      `${A}/tA1`,
+    );
     // A mention after what you saw brings it back (tA1's m7).
     expect(
       keys(
-        threadRows(
-          withThreads(drawn, {
-            ...none,
-            dismissals: new Map([
-              [`${A}/tA1`, { confirmed: false as const, seenId: 5, at: 900 }],
-            ]),
-          }),
-          "threads",
-        ),
+        threadRows(draw(base, [intents.dismiss(A, "tA1", 5, 900)]), "threads"),
       ),
     ).toContain(`${A}/tA1`);
+  });
+});
+
+describe("the other intents: each one refused, answered and lost (fake clock)", () => {
+  /** /api/me with one room changed. */
+  const withBook = (id: string, fields: Partial<MeBook>): MeResult => ({
+    ...fixture,
+    books: fixture.books.map((value) =>
+      value.id === id ? { ...value, ...fields } : value,
+    ),
+  });
+  type Case = {
+    name: string;
+    intent: () => ReturnType<typeof intents.star>;
+    /** The fact as drawn: true when the intent shows. */
+    shows: (drawn: Facts) => boolean;
+    /** /api/me (or the threads) as the server has it once it did it. */
+    confirm: (state: ReturnType<typeof createState>) => void;
+  };
+  const cases: Case[] = [
+    {
+      name: "star",
+      intent: () => intents.star(B, 77),
+      shows: (drawn) => drawn.rooms.get(B)?.favorite_at === 77,
+      confirm: (state) => state.setMe(withBook(B, { favorite_at: 50 })),
+    },
+    {
+      name: "rename",
+      intent: () => intents.rename(B, "Novo"),
+      shows: (drawn) => drawn.rooms.get(B)?.title === "Novo",
+      confirm: (state) => state.setMe(withBook(B, { title: "Novo" })),
+    },
+    {
+      name: "rail",
+      intent: () =>
+        intents.rail(
+          [{ room: C }, { folder: "f2", rooms: [B] }],
+          (server) =>
+            server.me?.books.find((value) => value.id === B)?.rail_folder ===
+            "f2",
+        ),
+      shows: (drawn) =>
+        drawn.rooms.get(B)?.rail_folder === "f2" &&
+        drawn.rooms.get(C)?.rail_folder === null &&
+        drawn.folders.map((value) => value.id).join() === "f2",
+      confirm: (state) => state.setMe(withBook(B, { rail_folder: "f2" })),
+    },
+    {
+      name: "done",
+      intent: () => intents.done(A, "tA1"),
+      shows: (drawn) => !!drawn.conversations.get(`${A}/tA1`)?.done,
+      confirm: (state) =>
+        state.setThreads([thread(A, "tA1", 500, { done: true })]),
+    },
+    {
+      name: "dismiss",
+      intent: () => intents.dismiss(A, "tA2", 5, 900),
+      shows: (drawn) => !!drawn.conversations.get(`${A}/tA2`)?.dismissed,
+      confirm: (state) => state.setDismissed(A, "tA2", 2),
+    },
+    {
+      name: "resolve",
+      intent: () => intents.resolve(`${A}/m7`, (value) => value.ref === "m7"),
+      shows: (drawn) => !drawn.conversations.get(`${A}/tA1`)?.mention,
+      confirm: (state) =>
+        state.setMe({
+          ...fixture,
+          waits: fixture.waits.filter((value) => value.ref !== "m7"),
+        }),
+    },
+    {
+      name: "sent",
+      intent: () => intents.sent(G, "main", 9000, { thread: 1500, room: 1500 }),
+      shows: (drawn) => drawn.rooms.get(G)?.updated_at === 9000,
+      confirm: (state) => state.setMe(withBook(G, { updated_at: 8000 })),
+    },
+  ];
+  const setup = () => {
+    const { clock, advance } = fakeClock();
+    let rereads = 0;
+    const state = createState({ clock, reread: () => rereads++ });
+    state.setMe(fixture);
+    return { state, advance, rereads: () => rereads };
+  };
+  for (const one of cases) {
+    test(`${one.name}: refused goes at once`, async () => {
+      const { state } = setup();
+      const result = await state.act({
+        ...one.intent(),
+        send: () => ({ ok: false, error: "forbidden" }),
+      });
+      expect(result.outcome).toBe("refused");
+      expect(one.shows(last(state.drawn))).toBe(false);
+    });
+    test(`${one.name}: answered stays until the server's copy has it`, async () => {
+      const { state, advance, rereads } = setup();
+      let answer!: (value: unknown) => void;
+      const acting = state.act({
+        ...one.intent(),
+        send: () => new Promise((resolve) => (answer = resolve)),
+      });
+      expect(one.shows(last(state.drawn))).toBe(true);
+      answer({ ok: true });
+      await acting;
+      expect(one.shows(last(state.drawn))).toBe(true);
+      one.confirm(state);
+      advance(CONFIRM_MS);
+      expect(rereads()).toBe(0);
+    });
+    test(`${one.name}: lost stays until CONFIRM_MS, then goes and /api/me is read again`, async () => {
+      const { state, advance, rereads } = setup();
+      await state.act({
+        ...one.intent(),
+        send: () => ({ ok: false, error: "timeout" }),
+      });
+      expect(one.shows(last(state.drawn))).toBe(true);
+      advance(CONFIRM_MS - 1);
+      expect(one.shows(last(state.drawn))).toBe(true);
+      advance(1);
+      expect(one.shows(last(state.drawn))).toBe(false);
+      expect(rereads()).toBe(1);
+    });
+  }
+  test("hold: a newer intent of the same key draws before the older one goes (the composer's ✓ Feito, then its send)", () => {
+    const { state } = setup();
+    const seen: boolean[] = [];
+    const stop = state.drawn.subscribe((drawn) =>
+      seen.push(!drawn.conversations.get(`${A}/tA1`)?.mention),
+    );
+    const resolveM7 = () =>
+      intents.resolve(`${A}/m7`, (value) => value.ref === "m7");
+    const held = state.hold(resolveM7());
+    state.hold(resolveM7()).settle("ok");
+    held.settle("refused");
+    stop();
+    // Hidden from the first hold on, never shown again in between.
+    expect(seen.slice(1)).not.toContain(false);
+    expect(seen.at(-1)).toBe(true);
+  });
+  test("the open room's done thread is done in the thread map, also once you leave the room", () => {
+    const { state } = setup();
+    state.setThreads(inbox);
+    state.setRoom({
+      id: A,
+      epics: [{ id: "tA1", title: "tA1", status: "done", tasks: [] }],
+      messages: [],
+      unread: [],
+      book: { title: "A", owner: me },
+    } as unknown as Room);
+    state.setRoom(null);
+    expect(last(state.drawn).conversations.get(`${A}/tA1`)?.done).toBe(true);
+  });
+  test("the open room is newer for its title: every list of rooms shows it", () => {
+    const { state } = setup();
+    state.setRoom({
+      id: B,
+      epics: [],
+      messages: [],
+      book: { title: "Renomeada", owner: me },
+    } as unknown as Room);
+    expect(last(state.drawn).rooms.get(B)?.title).toBe("Renomeada");
+  });
+  test("the personal session's rooms are the facts' rooms: a star shows in me.books at once", async () => {
+    const state = createState();
+    const api = {
+      me: async () => fixture,
+    } as unknown as HomeApi;
+    const personal = createPersonalSession(api, {
+      changes: state.changes,
+      facts: state.drawn,
+    });
+    personal.server.subscribe((value) => state.setMe(value));
+    await personal.refresh();
+    state.hold(intents.star(B, 77));
+    expect(
+      last(personal.state).me?.books.find((value) => value.id === B)
+        ?.favorite_at,
+    ).toBe(77);
+    personal.dispose();
+    state.dispose();
   });
 });

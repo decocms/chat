@@ -66,10 +66,11 @@ import {
   requestPinnedFiles,
 } from "../pins/session";
 import { createRoomMutations } from "../room-sidebar/session";
+import { done as doneIntent } from "../state/intents";
+import { dismissThread } from "../state/threads";
 import {
   THREAD_KILL_UNDO_MS,
   copyThreadLink,
-  dismissThreadNotification,
   killThread,
   type NoticeAction,
 } from "../room-sidebar/threadActions";
@@ -258,7 +259,22 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     scope.account,
     scope.roomId,
     browser.clock,
+    // A thread marked done here leaves every list of threads at once (the state module's `done`).
+    (command) =>
+      command.t === "epic.status" && command.status === "done"
+        ? services.stateModule.hold(doneIntent(scope.roomId, command.id))
+        : undefined,
   );
+  /** The threads of this room done as drawn (a thread marked done a moment ago too). */
+  let doneNow: ReadonlySet<string> = new Set();
+  const roomDone = derived(services.personal.facts, (facts) => {
+    const out = new Set<string>();
+    for (const one of facts.conversations.values())
+      if (one.room === scope.roomId && one.done) out.add(one.thread);
+    if (out.size !== doneNow.size || [...out].some((id) => !doneNow.has(id)))
+      doneNow = out;
+    return doneNow;
+  });
   const fileIndex = createFileChipIndex(
     scope.roomId,
     scope.account,
@@ -1338,6 +1354,20 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         };
         const actions: ChatActions = {
           ...rich,
+          // A broadcast's card: "Marcar como feito" is the room's optimistic thread edit, and the thread is done in
+          // every list at once (the state module's `done`).
+          threadDone: {
+            done: roomDone,
+            mark: (id) =>
+              owned()
+                ? mutations.edit({
+                    t: "epic.status",
+                    id,
+                    status: "done",
+                    via: "broadcast",
+                  })
+                : Promise.resolve(false),
+          },
           openSideFile: (file) => {
             if (owned()) openSideFile(file);
           },
@@ -1361,14 +1391,22 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 );
             },
             dismiss: (id, seenId) => {
-              if (owned())
-                void dismissThreadNotification(
-                  threadRequest,
-                  id,
-                  seenId,
-                  (text) => showNotice(text, 2500),
-                  t,
-                );
+              if (!owned()) return;
+              const one = get(services.personal.facts).conversations.get(
+                `${value.id}/${id}`,
+              );
+              void dismissThread(
+                services.stateModule,
+                threadRequest,
+                {
+                  book_id: value.id,
+                  thread: id,
+                  ts: one?.head?.ts ?? one?.at ?? 0,
+                },
+                seenId,
+                (text) => showNotice(text, 2500),
+                t,
+              );
             },
             kill: (id) => {
               if (!owned()) return;
@@ -1761,6 +1799,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   owned()
                     ? services.rooms.resolve(scope.roomId, ref)
                     : undefined,
+                hideWait: (ref) => services.rooms.hide(scope.roomId, ref),
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, writesTo);
                 },

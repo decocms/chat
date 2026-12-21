@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--one-intents] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3762,6 +3762,7 @@ try {
   if (flag("thread-room-link")) await threadRoomLinkScreens(browser, shots);
   if (flag("one-rows")) await oneRowsScreens(browser, shots);
   if (flag("one-threads")) await oneThreadsScreens(browser, shots);
+  if (flag("one-intents")) await oneIntentsScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -7247,7 +7248,9 @@ async function webhookScreens(
   };
   await page.goto(`${base}/b/${id}?t=${thread}`, { waitUntil: "networkidle" });
   await page.locator("[data-inbox-chip=all]").click();
-  const row = page.locator(`[data-room-sidebar] [data-inbox-row="${thread}"]`);
+  const row = page.locator(
+    `[data-room-sidebar-panel] [data-inbox-row="${thread}"]`,
+  );
   await row.waitFor();
   await row.click({ button: "right" });
   await shot("webhooks-menu-1440.png");
@@ -7487,7 +7490,7 @@ async function mainActionsScreens(
       throw new Error("main-actions: the room's name still opens a menu");
     await page.locator("[data-inbox-chip=all]").click();
     const row = page.locator(
-      `[data-room-sidebar] [data-inbox-row="${thread}"]`,
+      `[data-room-sidebar-panel] [data-inbox-row="${thread}"]`,
     );
     await row.click({ button: "right" });
     await page.locator(`[data-thread-menu="${thread}"]`).waitFor();
@@ -8594,7 +8597,7 @@ async function webhookIdentityScreens(
       }
       if (!phone) {
         const inboxRow = page.locator(
-          `[data-room-sidebar] [data-inbox-row="${thread}"]`,
+          `[data-room-sidebar-panel] [data-inbox-row="${thread}"]`,
         );
         await named("inbox row", inboxRow);
         await inboxRow.screenshot({
@@ -8714,7 +8717,7 @@ async function threadParityScreens(
     if (!before && !ok) throw new Error(`thread-parity: ${why}`);
   };
   const row = (page: Page, epic: string) =>
-    page.locator(`[data-room-sidebar] [data-inbox-row="${epic}"]`);
+    page.locator(`[data-room-sidebar-panel] [data-inbox-row="${epic}"]`);
   const count = async (page: Page, epic: string) => {
     const tasks = row(page, epic).locator("[data-inbox-tasks]");
     return (await tasks.count())
@@ -8872,7 +8875,7 @@ async function threadMenuScreens(
     shots.push(file);
   };
   const row = (page: Page, epic: string) =>
-    page.locator(`[data-room-sidebar] [data-inbox-row="${epic}"]`);
+    page.locator(`[data-room-sidebar-panel] [data-inbox-row="${epic}"]`);
   const menu = (page: Page) => page.locator(`[data-thread-menu="${thread}"]`);
   await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
   await desk.locator("[data-inbox-chip=all]").click();
@@ -8951,7 +8954,7 @@ async function killThreadScreens(
     shots.push(file);
   };
   const row = (page: Page, epic: string) =>
-    page.locator(`[data-room-sidebar] [data-inbox-row="${epic}"]`);
+    page.locator(`[data-room-sidebar-panel] [data-inbox-row="${epic}"]`);
   const menu = (page: Page, epic: string) =>
     page.locator(`[data-thread-menu="${epic}"]`);
   const desk = await browser.newPage({
@@ -11302,7 +11305,7 @@ async function digitScreens(
     if (chip === "all") {
       // The pointer on the third row: only that row shows its hint, and no row moves.
       await desk
-        .locator(`[data-room-sidebar] [data-inbox-row="${rows[2]!.id}"]`)
+        .locator(`[data-room-sidebar-panel] [data-inbox-row="${rows[2]!.id}"]`)
         .hover();
       const hovered = await drawn(desk);
       if (hovered.filter((row) => row.shown).length !== 1 || !hovered[2]!.shown)
@@ -11333,7 +11336,7 @@ async function digitScreens(
   await opened(desk, all[4]!.id);
   // The row's tooltip names the keys.
   await desk
-    .locator(`[data-room-sidebar] [data-inbox-row="${all[0]!.id}"]`)
+    .locator(`[data-room-sidebar-panel] [data-inbox-row="${all[0]!.id}"]`)
     .hover();
   await desk.getByText(/Atalho: /).waitFor();
   await shot(desk, "digits-tip-1440.png");
@@ -12250,7 +12253,7 @@ async function topbarScreens(
     // The sidebar is the room's inbox since #863: the thread's row under Todas.
     await desk.locator("[data-inbox-chip=all]").click();
     await desk
-      .locator(`[data-room-sidebar] [data-inbox-row="${thread}"]`)
+      .locator(`[data-room-sidebar-panel] [data-inbox-row="${thread}"]`)
       .click();
     await desk.waitForURL((url) => url.href.includes(thread));
     // On a computer the way back is the room's crumb in the top bar (#1385); ← is only on a phone.
@@ -21595,4 +21598,366 @@ async function oneThreadsScreens(
     }
   }
   if (problems.length) throw new Error(`one-threads:\n${problems.join("\n")}`);
+}
+
+/**
+ * One intent for each change (--one-intents, docs/architecture.md "The state module", state/intents.ts). One seeded
+ * account on the dev server: Ana, with Bruno in "Intenções Produto". Ana's agent is stuck in her thread "Revisar os
+ * ícones" (its b wait, written straight into D1 as the agent's would be). Ana opens the thread; the bar over the
+ * composer asks her ("Seu agent espera você no terminal") and she presses ✓ Feito. For the 5 s of Desfazer, the wait
+ * is gone from every list at once, not only from the composer (Gimenes: one logic): at 1440 px the Inbox's Conversas
+ * row and the room's own threads list; at 390 px the room's threads panel. Desfazer brings it back in every list; ✓
+ * Feito again, left to its end, sends it and it stays gone after /api/me. Light and dark. Every variant runs to its end,
+ * so a failing run still saves each screen (the "before").
+ */
+async function oneIntentsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const persist = process.env.SCREENS_PERSIST;
+  const d1 = (sql: string) =>
+    persist
+      ? $`bunx wrangler d1 execute chat --local --json --persist-to ${persist} --command ${sql}`.quiet()
+      : $`bunx wrangler d1 execute chat --local --json --command ${sql}`.quiet();
+  const ana = "ana.oneintents@example.test",
+    bruno = "bruno.oneintents@example.test";
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  type Book = { id: string; title: string | null };
+  const meOf = async () =>
+    (await call("GET", "/api/me", undefined, ana)) as {
+      books: Book[];
+      waits: { book_id: string; thread: string; ref: string }[];
+    };
+  const title = "Intenções Produto",
+    topic = "Revisar os ícones";
+  let room = (await meOf()).books.find((book) => book.title === title)?.id;
+  let thread = "";
+  if (!room) {
+    await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+    await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+    room = (
+      (await call("POST", "/api/books", { title }, ana)) as { id: string }
+    ).id;
+    await call("POST", `/api/books/${room}/members`, { email: bruno }, ana);
+    await call("POST", `/api/books/${room}/invite`, { yes: true }, bruno);
+    thread = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+    const seeding = await browser.newContext();
+    await seeding.addCookies([{ name: "dev_as", value: ana, url: base }]);
+    const seed = await seeding.newPage();
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await commands(seed, room, [
+      { t: "epic", title: topic, id: thread },
+      {
+        t: "msg",
+        thread,
+        text: "Os ícones novos estão na pasta do Figma.",
+        client_id: crypto.randomUUID(),
+      },
+    ]);
+    await seeding.close();
+    await call(
+      "POST",
+      `/api/books/${room}/post`,
+      { text: "Vi os ícones, faltam dois tamanhos.", thread },
+      bruno,
+    );
+  }
+  if (!thread) {
+    const { threads } = (await call(
+      "GET",
+      "/api/inbox/threads?limit=50",
+      undefined,
+      ana,
+    )) as { threads: { book_id: string; thread: string; title: string }[] };
+    thread =
+      threads.find((row) => row.book_id === room && row.title === topic)
+        ?.thread ?? "";
+    if (!thread) throw new Error("one-intents: the seeded thread is gone");
+  }
+  const key = `${room}/${thread}`;
+  /** Ana's agent is stuck in the thread: its b wait (src/agentWaits.ts writes these; here, straight into D1). */
+  const stuck = async () => {
+    await d1(
+      `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES ('${room}', 'b1', '${ana}', '${thread}', '${topic}', '${ana}', 'Preciso que você aprove o comando no terminal.', ${Date.now()})`,
+    );
+    await call("POST", "/api/me", { name: "Ana Souza" }, ana); // /api/me reads D1 again
+    for (let i = 0; i < 40; i++) {
+      if ((await meOf()).waits.some((wait) => wait.ref === "b1")) return;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error("one-intents: the b wait did not reach /api/me");
+  };
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      await stuck();
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([{ name: "dev_as", value: ana, url: base }]);
+      const page = await context.newPage();
+      const press = (locator: Locator) =>
+        phone ? locator.tap() : locator.click();
+      /** Whether each list of threads on the page shows the thread as waiting on you ("Esperam por você"). */
+      const lists = async () => {
+        const out: Record<string, boolean> = {};
+        const rows = page.locator(`[data-thread-inbox-row="${key}"]`);
+        const n = await rows.count();
+        for (let i = 0; i < n; i++) {
+          const row = rows.nth(i);
+          const name =
+            (await row.evaluate((node) =>
+              node.closest("[data-inbox-nav]")
+                ? "Conversas"
+                : node.closest("[data-home-workspace], [data-home-inbox]")
+                  ? "Inbox"
+                  : "list",
+            )) + (n > 1 ? ` ${i + 1}` : "");
+          out[name] = !!(await row.getAttribute("data-inbox-waiting"));
+        }
+        // A phone shows no list beside the thread: the dismissal below is its check.
+        return out;
+      };
+      const say = (shown: Record<string, boolean>) =>
+        Object.entries(shown)
+          .map(([name, on]) => `${name} ${on ? "waiting" : "clear"}`)
+          .join(", ");
+      try {
+        await page.goto(`${base}/b/${room}?t=${thread}&inbox=1`, {
+          waitUntil: "networkidle",
+        });
+        const pill = page.locator("[data-ask-pill]");
+        await pill.waitFor();
+        await page.waitForTimeout(800);
+        const before = await lists();
+        console.log(`one-intents ${tag} before: ${say(before)}`);
+        for (const [name, on] of Object.entries(before))
+          check(on, `${tag}: before ✓ Feito, ${name} does not show the wait`);
+        await page.screenshot({
+          path: join(out, `one-intents-before-${tag}.png`),
+        });
+        shots.push(`one-intents-before-${tag}.png`);
+        await press(pill);
+        const done = page.getByRole("button", { name: /Feito/ }).last();
+        await done.waitFor();
+        await press(done);
+        const undo = page.locator("[data-done-undo]");
+        await undo.waitFor();
+        await page.waitForTimeout(400);
+        const held = await lists();
+        console.log(`one-intents ${tag} during Desfazer: ${say(held)}`);
+        check(
+          !(await pill.count()),
+          `${tag}: during ✓ Feito's Desfazer, the composer still asks`,
+        );
+        for (const [name, on] of Object.entries(held))
+          check(
+            !on,
+            `${tag}: during ✓ Feito's Desfazer, ${name} still shows the wait (the composer does not)`,
+          );
+        await page.screenshot({
+          path: join(out, `one-intents-held-${tag}.png`),
+        });
+        shots.push(`one-intents-held-${tag}.png`);
+        await press(undo.getByRole("button", { name: "Desfazer" }));
+        await pill.waitFor();
+        await page.waitForTimeout(400);
+        const back = await lists();
+        console.log(`one-intents ${tag} after Desfazer: ${say(back)}`);
+        for (const [name, on] of Object.entries(back))
+          check(on, `${tag}: after Desfazer, ${name} does not show the wait`);
+        // ✓ Feito again, left to its end: sent, and gone after /api/me too.
+        await press(pill);
+        await done.waitFor();
+        await press(done);
+        await undo.waitFor();
+        await page.waitForTimeout(5000 + 2500);
+        const sent = await lists();
+        console.log(`one-intents ${tag} sent: ${say(sent)}`);
+        for (const [name, on] of Object.entries(sent))
+          check(!on, `${tag}: after ✓ Feito was sent, ${name} shows the wait`);
+        check(
+          !(await meOf()).waits.some((wait) => wait.ref === "b1"),
+          `${tag}: /api/me still has the wait after ✓ Feito was sent`,
+        );
+        await page.screenshot({
+          path: join(out, `one-intents-sent-${tag}.png`),
+        });
+        shots.push(`one-intents-sent-${tag}.png`);
+      } catch (error) {
+        problems.push(`${tag}: ${(error as Error).message.split("\n")[0]}`);
+        await page
+          .screenshot({ path: join(out, `one-intents-error-${tag}.png`) })
+          .catch(() => {});
+      } finally {
+        await context.close();
+      }
+    }
+  // A thread dismissed from its card under its message (ThreadCards' menu, "Dispensar notificações"): it leaves the
+  // room's list at once, as a dismissal from the list does. The room's answer is held 3 s (the socket), so a list that
+  // waits for the server still shows it.
+  const brunoContext = await browser.newContext();
+  await brunoContext.addCookies([{ name: "dev_as", value: bruno, url: base }]);
+  const brunoPage = await brunoContext.newPage();
+  await brunoPage.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      // A new thread each time: Bruno opens it from his line in main, Ana writes there, Bruno answers her.
+      const asked = (await call(
+        "POST",
+        `/api/books/${room}/post`,
+        { text: `Preços do plano ${tag}: alguém revisa?` },
+        bruno,
+      )) as { id: number };
+      const id = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+      await commands(brunoPage, room, [
+        { t: "epic", title: `Preços ${tag}`, from: asked.id, id },
+      ]);
+      await call(
+        "POST",
+        `/api/books/${room}/post`,
+        { text: "Eu reviso hoje.", thread: id },
+        ana,
+      );
+      await call(
+        "POST",
+        `/api/books/${room}/post`,
+        { text: "Valeu, a tabela está no doc.", thread: id },
+        bruno,
+      );
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([{ name: "dev_as", value: ana, url: base }]);
+      const page = await context.newPage();
+      let holdUntil = 0;
+      const flushes: (() => void)[] = [];
+      // The command goes over /api/rpc: its answer waits 3 s, and so does what the sockets bring meanwhile.
+      await page.route("**/api/rpc", async (route) => {
+        if (!(route.request().postData() ?? "").includes("thread.dismiss"))
+          return route.continue();
+        holdUntil = Date.now() + 3000;
+        const response = await route.fetch();
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.max(0, holdUntil - Date.now())),
+        );
+        await route.fulfill({ response });
+        for (const flush of flushes) flush();
+      });
+      await page.routeWebSocket(/.*/, (socket) => {
+        const server = socket.connectToServer();
+        const queue: (string | Buffer)[] = [];
+        const flush = () => {
+          while (queue.length) socket.send(queue.shift()!);
+        };
+        socket.onMessage((message) => server.send(message));
+        flushes.push(flush);
+        server.onMessage((message) => {
+          if (Date.now() < holdUntil || queue.length) queue.push(message);
+          else socket.send(message);
+        });
+      });
+      const listed = async () => {
+        if (phone) {
+          const panel = page.locator("[data-room-threads-panel]");
+          const chip = panel.locator('[data-inbox-chip="you"]');
+          for (let i = 0; i < 10 && !(await chip.isVisible()); i++) {
+            await page
+              .locator("[data-phone-thread-bar]")
+              .locator('[data-phone-thread-item="threads"]')
+              .tap();
+            await page.waitForTimeout(500);
+          }
+          await chip.tap();
+        }
+        await page.waitForTimeout(600);
+        return page
+          .locator(
+            phone
+              ? `[data-room-threads-panel] [data-inbox-row="${id}"]`
+              : `[data-room-sidebar-panel] [data-inbox-row="${id}"]`,
+          )
+          .count();
+      };
+      try {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        const card = page.locator(`[data-thread-card="${id}"]`);
+        await card.waitFor();
+        if (!phone)
+          await page
+            .locator('[data-room-sidebar-panel] [data-inbox-chip="you"]')
+            .click();
+        const before = await listed();
+        if (phone) await page.keyboard.press("Escape");
+        check(
+          before,
+          `${tag}: before the dismissal, the room's list lacks the thread`,
+        );
+        await card.scrollIntoViewIfNeeded();
+        await card.dispatchEvent("contextmenu");
+        await page.locator("[data-thread-menu-dismiss]").click();
+        const held = await listed();
+        console.log(
+          `one-intents ${tag} card dismissal, answer held: room list ${held ? "shows it" : "clear"}`,
+        );
+        check(
+          !held,
+          `${tag}: dismissed from its card, the thread is still in the room's list (it waits for the server)`,
+        );
+        await page.screenshot({
+          path: join(out, `one-intents-dismiss-${tag}.png`),
+        });
+        shots.push(`one-intents-dismiss-${tag}.png`);
+        await page.waitForTimeout(3500);
+        check(
+          !(await listed()),
+          `${tag}: after the room's answer, the dismissed thread is in the room's list`,
+        );
+      } catch (error) {
+        problems.push(
+          `${tag} dismiss: ${(error as Error).message.split("\n")[0]}`,
+        );
+        await page
+          .screenshot({
+            path: join(out, `one-intents-error-dismiss-${tag}.png`),
+          })
+          .catch(() => {});
+      } finally {
+        await context.close();
+      }
+    }
+  await brunoContext.close();
+  if (problems.length) throw new Error(`one-intents:\n${problems.join("\n")}`);
 }

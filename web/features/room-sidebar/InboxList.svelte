@@ -164,7 +164,7 @@
     if (scope && !scope.replicaChanged) return;
     const missing = scope
       ? [...preview]
-          .filter((id) => !scope.ids.has(id) && !scope.dismissals?.has(id))
+          .filter((id) => !scope.ids.has(id) && !scope.dismissed?.has(id))
           .sort()
           .join(",")
       : "";

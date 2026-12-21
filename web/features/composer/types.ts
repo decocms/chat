@@ -71,6 +71,11 @@ export type ComposerProps = {
   waits?: readonly (DoneWait & { ts?: number })[];
   /** ✓ Feito / ✓ Ciente on one of them: resolves the wait on the server (/api/waits/resolve); false = refused. */
   resolveWait?: (ref: string) => Promise<boolean | undefined> | undefined;
+  /** Hides one of them in every list at once, before it is sent (✓ Feito's Desfazer time): `settle("refused")` brings
+   *  it back, `resolveWait` takes its place. */
+  hideWait?: (ref: string) => {
+    settle(outcome: "ok" | "refused" | "lost"): void;
+  };
 };
 /** A passage that an app put next to the draft (the content-os reader, for example). It shows as a chip above
  *  the field, and its `text` goes before the typed text when the message is sent. */

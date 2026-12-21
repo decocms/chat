@@ -160,11 +160,16 @@ export function createAppNavigationSession(
     chain = next.catch(() => {});
     return next;
   };
-  const railLater = (next: RailShape) =>
-    later(async () => {
+  /** A rail change in turn, drawn at once (the state module's `rail`): the send takes its place when its turn comes. */
+  const railLater = (next: RailShape) => {
+    const drawn = rooms.drawRail(next);
+    return later(async () => {
       await idle("rail");
-      return rooms.rail(next);
+      const ok = await rooms.rail(next);
+      drawn.settle(ok ? "ok" : "refused");
+      return ok;
     });
+  };
   const folderLater = (
     id: string,
     patch: { name: string | null; tint: RoomTint },
@@ -209,9 +214,12 @@ export function createAppNavigationSession(
       folderName: Object.freeze({ id: made.folder, made: true }),
     }));
     const name = cleanFolderName(first?.title ?? "");
+    const drawn = rooms.drawRail(next);
     void later(async () => {
       await idle("rail");
-      if (!(await rooms.rail(next))) return;
+      const ok = await rooms.rail(next);
+      drawn.settle(ok ? "ok" : "refused");
+      if (!ok) return;
       await idle(`folder:${made.folder}`);
       return rooms.folder(made.folder, { name, tint });
     });

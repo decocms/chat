@@ -15,7 +15,6 @@ import {
   threadReasons,
 } from "../../../shared/threadForYou";
 import type { BadgeWait, StateBadgeInput } from "../waits/badge";
-import type { ThreadDismissal } from "../home/personal";
 import { plainWaitText } from "../home/model";
 
 /** The room sidebar's chips. There is no "Done" chip (Gimenes, 2026-12-18): a done thread stays in "Todas", muted. */
@@ -310,7 +309,8 @@ export type ScopedForYou = {
   loading: boolean;
   more?: () => void;
   paging: boolean;
-  dismissals?: ReadonlyMap<string, ThreadDismissal>;
+  /** The threads of the room dismissed as drawn (the state module's facts: a dismissal a moment ago too). */
+  dismissed?: ReadonlySet<string>;
   dismiss?: (
     thread: string,
     seenId: number,
@@ -324,13 +324,7 @@ export function scopedForYou(
   preview: ReadonlySet<string>,
 ): boolean {
   const id = row.epic.id;
-  const action = scope.dismissals?.get(id);
-  if (
-    action &&
-    (action.confirmed ||
-      (row.at <= action.at && (row.lastId ?? 0) <= action.seenId))
-  )
-    return false;
+  if (scope.dismissed?.has(id)) return false;
   return (
     !row.done &&
     !row.dismissed &&

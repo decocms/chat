@@ -23,11 +23,10 @@
     lang: HomeLanguage;
   } = $props();
   const personal = $derived(controller.personal.state),
-    facts = $derived(controller.personal.facts),
-    starred = $derived(controller.rooms.starred);
+    facts = $derived(controller.personal.facts);
   const uid = $props.id();
   const t = $derived(createApplicationCopy(lang));
-  const rooms = $derived(favoriteRooms($personal.me?.books ?? [], $starred));
+  const rooms = $derived(favoriteRooms($personal.me?.books ?? []));
 </script>
 
 {#if rooms.length}<section

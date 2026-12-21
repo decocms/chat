@@ -45,8 +45,7 @@
   const personal = $derived(controller.personal.state),
     facts = $derived(controller.personal.facts),
     nav = $derived(controller.state),
-    mutations = $derived(controller.rooms.state),
-    starred = $derived(controller.rooms.starred);
+    mutations = $derived(controller.rooms.state);
   const t = $derived(createApplicationCopy(lang));
   // Phones show no star (docs/design.md, Favoritos).
   const phone = new MediaQuery(MOBILE_QUERY);
@@ -276,10 +275,10 @@
             </DropdownMenuSubContent>
           </DropdownMenuSub>{/if}
         <DropdownMenuSeparator />
-        {#if !room.dm && !phone.current}{@const on = isFavorite(
-            room,
-            $starred,
-          )}<!-- The star of the main thread's top bar, from any thread (FavoriteStar). --><DropdownMenuItem
+        {#if !room.dm && !phone.current}{@const on =
+            isFavorite(
+              room,
+            )}<!-- The star of the main thread's top bar, from any thread (FavoriteStar). --><DropdownMenuItem
             class={itemClass}
             data-room-menu-favorite={on ? "off" : "on"}
             onSelect={() => controller.favorite(id, !on)}

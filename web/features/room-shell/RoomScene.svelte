@@ -228,7 +228,14 @@
     createApplicationInbox(services, undefined, captured.roomId),
   );
   const roomInboxView = roomInbox.state;
-  const roomDismissals = roomInbox.dismissals;
+  /** The threads of this room dismissed as drawn: a dismissal a moment ago, from any list, too. */
+  const roomFacts = untrack(() => services.personal.facts);
+  const roomDismissed = $derived.by(() => {
+    const out = new Set<string>();
+    for (const one of $roomFacts.conversations.values())
+      if (one.room === captured.roomId && one.dismissed) out.add(one.thread);
+    return out;
+  });
   const canShowRoomInbox = $derived(
     !conversation &&
       !smartRoom &&
@@ -272,14 +279,7 @@
             ($roomInboxView.phase === "loading" &&
               !$roomInboxView.threads.length),
           paging: $roomInboxView.more,
-          dismissals: new Map(
-            [...$roomDismissals]
-              .filter(([key]) => key.startsWith(`${captured.roomId}/`))
-              .map(([key, action]) => [
-                key.slice(captured.roomId.length + 1),
-                action,
-              ]),
-          ),
+          dismissed: roomDismissed,
           dismiss: (
             thread: string,
             seenId: number,
