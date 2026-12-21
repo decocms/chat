@@ -861,13 +861,15 @@ try {
     // start to listen, the CLI is too old, the machine is offline), each with its switch on (the switch is intent,
     // Pamela, thread 7320b629), one that fell and did not come back in 3 tries ("Tentar de novo"), and a session opened
     // by hand that fell and that its person turned off (no switch, only remove). The room's agents answer is faked here (test data only).
-    for (const [width, height, tag] of [
-      [1440, 900, "1440"],
+    for (const [width, height, tag, scheme] of [
+      [1440, 900, "1440", "light"],
+      [1440, 900, "1440-dark", "dark"],
       // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
         viewport: { width, height },
+        colorScheme: scheme,
         ...(phone ? { isMobile: true, hasTouch: true } : {}),
       });
       const page = await context.newPage();
