@@ -8928,3 +8928,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A membership change that pokes as activity would show the old member list for up to 5 min; the pokes marked here change only waits, ✻ and calls.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · feat/new-thread-launcher · Nova thread is one launcher with the room's field
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved mock v2 of "Nova thread" (deco.chat b1e9be13fb69): a dialog in the middle of the screen with the room composer, a room picker at the header's right, keys to change the room, and a bottom drawer on a phone. The Inbox's + and a room's + (#1564) open it. #1561 (Gimenes) had the data part (the rooms, `epic` then `msg` over the content API) and a popover form.
+- Decision:
+  - One component, `app-navigation/NewThreadLauncher.svelte`, drawn once by AppShell (as BroadcastComposer), opened through a store (`newThreadLauncher.ts openNewThread`). A dialog on a computer, a `Drawer` on a phone (MOBILE_QUERY): the same body. The name is not "launcher" in the UI, because `SidePanelLauncher` exists; the UI says "Nova thread".
+  - Its field is `ChatField`, not `ComposerForm`: `ComposerForm` needs an open room (`Room`, its drafts, uploads and members), and from the Inbox the room is not open. So the field types, dictates and takes emoji as a room's, but its + has no menu (no file, no poll) and @ has no list. A file needs the room's upload route; that is a later change.
+  - The data part of #1561 is copied, not merged (Viktor: this pull request must not depend on #1561): `newThread.ts` (`threadRooms`, `overRpc`, `startThread`), the `startThread` action, `epic.via: "inbox"` and the `thread_create` count. #1561's form (NewThreadComposer, NewThreadButton, the NewMessage panel) is not used.
+  - The room it starts on: the room on screen when you can post a thread in it, else the room you opened last (`threadRooms`' first). Recentes are the first nine of that order (⌘1…⌘9); Outras salas are the rest by name.
+  - ⌥⌘N (Ctrl+Alt+N off a Mac) opens it with the picker from anywhere. ⌘N and ⌘⇧N are the browser's and a page cannot take them. No single-key shortcut.
+  - The draft that Esc keeps lives in memory while the tab lives (one per room, and the Inbox's with its room), not in localStorage.
+  - The toast after ⌘Enter is the launcher's own, a 40px bar like #1549's Snackbar; it moves to that Snackbar when #1549 is on main.
+  - No ✻ (your agent) in the picker: /api/me does not say which rooms have your agent (#1546 adds `agent_on`).
+- Other options: `ComposerForm` with a loaded room per pick (a room session for each room you look at). Keep #1561's popover form (not the approved mock). A draft in localStorage (a draft for a room you never post in stays forever).
+- Risk: low. The room's + opens a dialog in place of a popover; a thread made from the Inbox has no file or @ list.
+- Undo: Revert the pull request.
+- Status: open
