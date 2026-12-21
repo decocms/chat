@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mergeProps } from "bits-ui";
   import type { Snippet } from "svelte";
   import type { HTMLButtonAttributes } from "svelte/elements";
   import Tooltip from "../studio/Tooltip.svelte";
@@ -10,7 +11,8 @@
    * search (InboxList) and the Inbox's + and search (SmartSidebar). One size in both, 26px high like the pills,
    * square when it has only an icon, ghost and muted, filled when `pressed` (Gimenes: the room's and the Inbox's
    * buttons have the same size and place, search always last). `tooltip` opens under it; `label` is its name for a
-   * screen reader when the button shows no text, and the tooltip when no `tooltip` is given.
+   * screen reader when the button shows no text, and the tooltip when no `tooltip` is given. A menu's trigger
+   * (DropdownMenuTrigger's `child` props, the ⇅ of list-order) is spread on it: its handlers chain with the tooltip's.
    */
   let {
     label,
@@ -35,8 +37,7 @@
     {#snippet child({ props })}<button
         bind:this={ref}
         type="button"
-        {...props}
-        {...rest}
+        {...mergeProps(props, rest)}
         aria-label={label}
         aria-pressed={pressed}
         class={cn(

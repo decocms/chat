@@ -3,8 +3,8 @@
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
-  // list: the rows with a red number first (your notifications: a mention, a reply to you, a task in review), then
-  // the rest, each part newest first (shared/state/select.ts notifiedFirst; bold plays no part): the threads where you wrote, were mentioned or your agent spoke; one that
+  // list, in the ⇅ menu's order (`prefs`, list-order): newest first, or the rows with a red number first (your
+  // notifications: a mention, a reply to you, a task in review; bold plays no part): the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
   // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
@@ -15,9 +15,11 @@
   import { untrack, type Snippet } from "svelte";
   import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
   import {
-    conversationOrder,
-    notifiedFirst,
-  } from "../../../shared/state/select";
+    NO_MENU_PREFS,
+    arrangeList,
+    type ListPrefs,
+    type ListRowFacts,
+  } from "../list-order/model";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
@@ -56,6 +58,7 @@
     lang,
     menuOwner,
     onstatus,
+    prefs = NO_MENU_PREFS,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -99,7 +102,12 @@
       unread: boolean;
       /** Its red number: a DM with one is on top with the threads that have one. */
       red?: number;
+      /** The ⇅ menu's facts of the conversation (list-order/model.ts conversationFacts). */
+      facts?: ListRowFacts;
     }[];
+    /** The ⇅ menu's choice for the Inbox (list-order): Mostrar and Ordenar. Left out (a list with no ⇅: the phone's),
+     *  the rows with a red number first (NO_MENU_PREFS, as before the menu). */
+    prefs?: ListPrefs;
     conversation?: Snippet<[string]>;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
@@ -207,19 +215,40 @@
       at: row.item.ts,
       unread: row.strong,
       red: row.badge?.count ?? 0,
+      facts: {
+        at: row.item.ts,
+        notified: (row.badge?.count ?? 0) > 0,
+        done: row.done,
+        waitsOnYou: !!row.ask,
+        youWroteLast:
+          !!me &&
+          row.item.last?.author.toLowerCase() === me.toLowerCase() &&
+          row.item.last.kind !== "agent",
+      },
     }));
     opened = openPlace(opened, selected, held);
+    // The ⇅ menu's choice (list-order/model.ts arrangeList): newest first by default; "Notificações primeiro" puts
+    // the rows with a red number first (notifiedFirst's parts). The open row is never left out, and keeps its place.
     const sorted = keepOpen(
-      notifiedFirst(
+      arrangeList(
         [
           ...threads,
           ...conversations.map((item) => ({
             kind: "conversation" as const,
             ...item,
             red: item.red ?? 0,
+            facts: item.facts ?? {
+              at: item.at,
+              notified: (item.red ?? 0) > 0,
+              done: false,
+              waitsOnYou: (item.red ?? 0) > 0,
+              youWroteLast: false,
+            },
           })),
-        ].sort(conversationOrder),
-        (line) => line.red,
+        ],
+        prefs,
+        (line) => line.facts,
+        (line) => line.key === selected,
       ),
       opened,
     );

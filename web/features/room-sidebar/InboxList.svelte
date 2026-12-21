@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { notifiedFirst } from "../../../shared/state/select";
+  import ListOrderMenu from "../list-order/ListOrderMenu.svelte";
+  import ListOrderChips from "../list-order/ListOrderChips.svelte";
+  import { NO_MENU_PREFS, arrangeList, roomList } from "../list-order/model";
+  import { listOrder, setListOrder } from "../list-order/store";
+  import { showEmpty } from "../list-order/copy";
   import Avatar from "../../lib/components/Avatar.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
   import InboxSearchField from "./InboxSearchField.svelte";
@@ -236,15 +240,33 @@
   // A phone's threads panel (Gimenes, df22340d msgs 3381, 3427): no Fixados and no "Não lidas" (the threads with a red
   // number already come first, notifiedFirst), and Pra você | Todas is a full-width segmented control, a finger's height.
   const phone = new MediaQuery(MOBILE_QUERY, false);
-  // The threads with a red number (your notifications) first, then the rest, each part newest first (notifiedFirst).
-  // The open thread stays where it was drawn when it opened (heldPlace), read or not, in the chip or not, until another
-  // one opens (Gui, thread 000df478). `drawn` is the list as last drawn (the effect below).
+  // The ⇅ menu's choice for this room, yours (list-order): Mostrar and Ordenar. The default is every row of the chip,
+  // newest first (#1523); "Notificações primeiro" puts the threads with a red number first (notifiedFirst's parts),
+  // "Abertas primeiro" the done ones at the end (#1090). The open thread stays where it was drawn when it opened
+  // (heldPlace), read or not, in the chip or not, until another one opens (Gui, thread 000df478). `drawn` is the list
+  // as last drawn (the effect below).
+  const orderList = $derived(roomList(room.id));
+  const menuOrder = $derived(listOrder(room.me, orderList));
+  // A phone has no ⇅ yet: its list keeps the red rows first (NO_MENU_PREFS, as before the menu).
+  const arranged = $derived(phone.current ? NO_MENU_PREFS : $menuOrder);
   let held: HeldRow = null;
   const view = $derived.by(() => {
     const rows = inboxUnreadOnly(
-      notifiedFirst(
+      arrangeList(
         whole.rows.filter((row) => passes(row, active)),
-        (row) => (row.done || row.dismissed ? 0 : vb.needsYouIn(row.epic.id)),
+        arranged,
+        (row) => ({
+          at: row.at,
+          notified:
+            !row.done && !row.dismissed && vb.needsYouIn(row.epic.id) > 0,
+          done: row.done,
+          waitsOnYou: row.need && !row.done && !row.dismissed,
+          youWroteLast:
+            !!row.last &&
+            row.last.author === room.me &&
+            row.last.kind !== "agent",
+        }),
+        (row) => row.epic.id === thread,
       ),
       unreadOnly && !phone.current,
     );
@@ -721,7 +743,11 @@
             tooltip={vb.t("Fixados")}
             onclick={togglePins}
             ><Icon icon="pin-02" size={15} /></SidebarBarButton
-          >{/if}<SidebarBarButton
+          >{/if}<ListOrderMenu
+          list={orderList}
+          me={room.me}
+          t={vb.t}
+        /><SidebarBarButton
           bind:ref={searchTrigger}
           data-inbox-search-open
           aria-expanded={searching}
@@ -743,6 +769,12 @@
         onclose={closeSearch}
       />
     </SidebarHeader>{/if}
+  {#if !searching && !phone.current}<ListOrderChips
+      list={orderList}
+      me={room.me}
+      t={vb.t}
+      class="px-3 pb-2"
+    />{/if}
   {@render beforeRows?.()}
   <!-- Its own scroller (#869): "Fixados" sticks at its top, 0px. The sidebar's --sidebar-sticky-top (2.75rem, for a
        sidebar that scrolls under the room's name) would hold it 44px down here, and the rows scrolled up showed in
@@ -826,6 +858,22 @@
                     face={openFace}
                   />{/if}<span>{openLabel}</span></button
               >{/if}
+          </div>{:else if !shown.length && arranged.show !== "all"}<div
+            data-inbox-empty="list-order"
+            class="flex flex-col items-center gap-2 px-3 py-6"
+          >
+            <p class="m-0 text-center text-[13px] text-muted-foreground">
+              {showEmpty(arranged.show, vb.t)}
+            </p>
+            <Button
+              variant="ghost"
+              size="sm"
+              onclick={() =>
+                setListOrder(room.me, orderList, {
+                  ...$menuOrder,
+                  show: "all",
+                })}>{vb.t("Mostrar todas")}</Button
+            >
           </div>{:else if !shown.length}<p
             data-inbox-empty
             class="px-3 py-6 text-center text-[13px] text-muted-foreground"

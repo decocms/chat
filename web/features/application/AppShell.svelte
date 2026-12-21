@@ -988,6 +988,7 @@
           />{:else if !phone.current}<SmartSidebar
             mode={smartMode}
             t={services.t}
+            me={$personal.me?.email}
             onpick={pickSmart}
             top={welcome && $welcomeView ? welcomeTop : undefined}
             search={inboxSearch}
