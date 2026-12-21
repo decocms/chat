@@ -42,8 +42,8 @@ export function stateBadge(input: StateBadgeInput): StateBadgeModel | null {
   // reading past it or replying clears it.
   if (input.level && input.waits?.some((wait) => wait.ref.startsWith("m")))
     return { kind: "mention" };
-  // No "mentions → nothing" (it hid a reply, your agent's @, a task in review: the tile counted a row that showed
-  // nothing). At "mentions" the room makes a u wait only for what is addressed to you, so the number is that.
+  // No "mentions → nothing": the tile counts every u wait, so its row shows it. At "mentions" a u wait is an @mention
+  // or a reply to you (with its m wait: the @ above), or a DM, @room, a reminder or your Claude's question (the number).
   return input.count > 0 ? { kind: "wait", count: input.count } : null;
 }
 
