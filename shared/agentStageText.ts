@@ -13,7 +13,8 @@ export type AgentStageVars = {
   kind: AgentKind;
   /** Its machine's runner opens it; false for a session opened by hand. */
   managed: boolean;
-  /** What its terminal showed when its runner gave up opening it (off_detail), when it did. */
+  /** What its terminal showed when its runner gave up opening it (off_detail), when it did. With the reason `missing`:
+   *  its machine's platform (`win32`, `darwin`, `linux`), for the install command. */
   detail?: string;
 };
 export type AgentStageText = { message: string; fix: string };
@@ -27,6 +28,7 @@ const MESSAGE: Record<AgentStageLang, Record<AgentStageReason, string>> = {
     listen: "o {agent} não começou a ouvir",
     ended: "caiu: o {agent} parou de ouvir",
     session: "sem sessão do {agent}",
+    missing: "o {agent} não está instalado em {machine}",
   },
   en: {
     offline: "machine offline",
@@ -36,6 +38,7 @@ const MESSAGE: Record<AgentStageLang, Record<AgentStageReason, string>> = {
     listen: "{agent} did not start listening",
     ended: "dropped: {agent} stopped listening",
     session: "no {agent} session",
+    missing: "{agent} is not installed on {machine}",
   },
 };
 
@@ -52,6 +55,7 @@ const FIX: Record<AgentStageLang, Record<AgentStageReason, string>> = {
       "Ligue de novo. Se falhar, abra o {agent} na pasta da sala e {listen}.",
     ended: "Ligue de novo: o app abre o {agent} outra vez.",
     session: "Abra o {agent} na pasta da sala e {listen}.",
+    missing: "Instale o {agent} em {machine} e ligue de novo.",
   },
   en: {
     offline:
@@ -64,8 +68,54 @@ const FIX: Record<AgentStageLang, Record<AgentStageReason, string>> = {
       "Turn it on again. If it fails, open {agent} in the room's folder and {listen}.",
     ended: "Turn it on again: the app opens {agent} again.",
     session: "Open {agent} in the room's folder and {listen}.",
+    missing: "Install {agent} on {machine} and turn it on again.",
   },
 };
+
+/** How to install a client, for the reason `missing`: the command for its machine's platform (off_detail), or for each
+ *  platform when it is not known. Windows: Claude Code's installer needs Git for Windows, and it often leaves
+ *  %USERPROFILE%\.local\bin out of PATH (the runner finds it there anyway from CLI 1.10.180). */
+const CLAUDE_INSTALL = {
+  unix: "curl -fsSL https://claude.ai/install.sh | bash",
+  win32: "irm https://claude.ai/install.ps1 | iex",
+};
+const INSTALL: Record<
+  AgentStageLang,
+  { unix: string; win32: string; any: string; npm: string }
+> = {
+  pt: {
+    unix: `No terminal: ${CLAUDE_INSTALL.unix}`,
+    win32: `No PowerShell: ${CLAUDE_INSTALL.win32} (precisa do Git for Windows). Se o instalador disser que a pasta .local\\bin não está no PATH, adicione %USERPROFILE%\\.local\\bin ao PATH.`,
+    any: `No macOS ou Linux: ${CLAUDE_INSTALL.unix}. No Windows (PowerShell): ${CLAUDE_INSTALL.win32} (precisa do Git for Windows).`,
+    npm: "No terminal: {npm}",
+  },
+  en: {
+    unix: `In a terminal: ${CLAUDE_INSTALL.unix}`,
+    win32: `In PowerShell: ${CLAUDE_INSTALL.win32} (it needs Git for Windows). If the installer says .local\\bin is not in your PATH, add %USERPROFILE%\\.local\\bin to PATH.`,
+    any: `On macOS or Linux: ${CLAUDE_INSTALL.unix}. On Windows (PowerShell): ${CLAUDE_INSTALL.win32} (it needs Git for Windows).`,
+    npm: "In a terminal: {npm}",
+  },
+};
+/** The npm package of each client that installs with npm. */
+const NPM: Partial<Record<AgentKind, string>> = {
+  codex: "npm i -g @openai/codex",
+};
+
+/** How to install the client of this kind on a machine of this platform (process.platform, or undefined). */
+export function agentInstallHint(
+  lang: AgentStageLang,
+  kind: AgentKind,
+  platform?: string,
+): string {
+  const t = INSTALL[lang];
+  if (kind !== "claude") {
+    const npm = NPM[kind];
+    return npm ? t.npm.replace("{npm}", npm) : "";
+  }
+  if (platform === "win32") return t.win32;
+  if (platform === "darwin" || platform === "linux") return t.unix;
+  return t.any;
+}
 
 /** After the fix, when the runner gave up opening it: what its client waited at (its screen's last lines). */
 const SHOWED: Record<AgentStageLang, string> = {
@@ -110,6 +160,16 @@ export function agentStageText(
   reason: AgentStageReason,
   vars: AgentStageVars,
 ): AgentStageText {
+  if (reason === "missing")
+    return {
+      message: fill(lang, MESSAGE[lang].missing, vars),
+      fix: [
+        fill(lang, FIX[lang].missing, vars),
+        agentInstallHint(lang, vars.kind, vars.detail),
+      ]
+        .filter(Boolean)
+        .join(" "),
+    };
   return {
     message: fill(lang, MESSAGE[lang][reason], vars),
     fix: vars.managed
