@@ -4190,6 +4190,35 @@ export class Book extends DurableObject<Env> {
     await this.wakeAt(now + CLASSIFY_DELAY_MS);
     return due;
   }
+  /** An open of a smart Inbox by its owner (a room socket, or room.here over HTTP) runs smartReview in the background,
+   *  as POST /api/smart-inbox does. Since #1432 the app keeps the Inbox's id and opens the room without that request,
+   *  so the summary of the day came at most once per browser. smartReview's own guards keep it to one summary a day
+   *  (BRIEF_KEY) and one run at a time (inboxBrief). Another person's open, or another room's, does nothing. */
+  private reviewOnOpen(bookId: string, email: string) {
+    if (!this.isSmartInbox) return;
+    this.ctx.waitUntil(
+      this.ownerReview(bookId, email).catch((e) =>
+        console.error("smart review on open", String(e)),
+      ),
+    );
+  }
+  /** smartReview for `email` when it is the owner of this smart Inbox (books.owner), in their language. */
+  async ownerReview(
+    bookId: string,
+    email: string,
+    now = Date.now(),
+  ): Promise<Awaited<ReturnType<Book["smartReview"]>>> {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return "skip";
+    const row = await this.env.DB.prepare(
+      `SELECT b.owner, u.lang FROM books b LEFT JOIN users u ON u.email = b.owner WHERE b.id = ?`,
+    )
+      .bind(bookId)
+      .first<{ owner: string | null; lang: string | null }>();
+    const owner = row?.owner?.toLowerCase();
+    if (!owner || owner !== email.toLowerCase()) return "skip";
+    return this.smartReview(bookId, owner, !!row?.lang?.startsWith("en"), now);
+  }
   private briefing: Promise<unknown> | null = null;
   /** chat's summary of the day in a smart Inbox (shared/inboxBrief.ts), on each open by its owner: posted once a day
    *  (São Paulo's day), then, on a later open the same day, its card is replaced in place when its rows changed (a new
@@ -8612,6 +8641,9 @@ export class Book extends DurableObject<Env> {
       } else delete all[email];
       this.set("http_here", JSON.stringify(all));
       this.hereCache = all;
+      // A new look (not its heartbeat) is an open of the room for chat's summary of the day.
+      if (open && visible && (!was || was.hidden))
+        this.reviewOnOpen(bookId, email);
       return { online: this.online(), opened: false };
     }
     // A look of the same person (peek, the Inbox's open item) does not make this a heartbeat: the room was not open, so
@@ -8641,6 +8673,7 @@ export class Book extends DurableObject<Env> {
         ),
       );
       this.reconcileUnread(email);
+      this.reviewOnOpen(bookId, email);
     }
     const online = this.online();
     if (online.join(",") !== before) this.broadcast({ t: "online", online });
@@ -14219,6 +14252,7 @@ export class Book extends DurableObject<Env> {
       );
     }
     if (this.autoReview()) this.epicsChanged();
+    if (!peek) this.reviewOnOpen(bookId, email);
     if (!peek) {
       this.ctx.waitUntil(
         this.markRead(
