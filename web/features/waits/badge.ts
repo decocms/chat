@@ -2,7 +2,8 @@
 // unread). Pure. Three states: a red number (the conversations unread for you, the state module's `badge`), bold (unread but
 // not for you: the row's own `strong`, not a badge), or nothing. Every number is red (Gimenes #8854).
 // A thread's row with your notification level (`level`, Gimenes 2026-12-18): the same red badge holds an @ when someone
-// mentioned you there (an m wait), else the number; at "Só menções" only the @.
+// mentioned you there (an m wait), else the number, at every level: the level decides which messages make a u wait
+// (src/book.ts unreadWaits), and a row never hides a number that its room's tile and the Inbox count.
 import type { NotificationLevel } from "../../../shared/schemas";
 import type { IconName } from "../../lib/studio/icons";
 
@@ -19,7 +20,7 @@ export type StateBadgeInput = {
   /** New messages in a thread that is not for you: only the tooltip's line (the row is bold). */
   news?: boolean;
   /** Your notification level (/api/me, absent = "mentions"), on a thread's row only: an @ for a mention, else the
-   *  number; at "mentions", only the @. Left out (a room's tile, a folder, the tray): the number. */
+   *  number. Left out (a room's tile, a folder, the tray): the number. */
   level?: NotificationLevel;
 };
 export type StateBadgeModel =
@@ -41,7 +42,8 @@ export function stateBadge(input: StateBadgeInput): StateBadgeModel | null {
   // reading past it or replying clears it.
   if (input.level && input.waits?.some((wait) => wait.ref.startsWith("m")))
     return { kind: "mention" };
-  if (input.level === "mentions") return null;
+  // No "mentions → nothing" (it hid a reply, your agent's @, a task in review: the tile counted a row that showed
+  // nothing). At "mentions" the room makes a u wait only for what is addressed to you, so the number is that.
   return input.count > 0 ? { kind: "wait", count: input.count } : null;
 }
 

@@ -70,6 +70,7 @@
               conversation,
               open: openRoom === row.room.id,
               unread: row.unread,
+              red: row.red,
             },
           ]
         : [];

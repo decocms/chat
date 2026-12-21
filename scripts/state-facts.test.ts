@@ -6,6 +6,7 @@ import { facts } from "../shared/state/facts";
 import {
   badge,
   conversationOrder,
+  notifiedFirst,
   readPoint,
   roomRow,
   roomRows,
@@ -18,8 +19,12 @@ import type { Room } from "../shared/room";
 import type { InboxThread, MeResult } from "../shared/schemas";
 import {
   inboxThreadRows,
+  keepOpen,
   mentionedRooms,
+  openPlace,
+  type OpenPlace,
 } from "../web/features/application/threadInbox";
+import { stateBadge } from "../web/features/waits/badge";
 import { changes, createState, draw } from "../web/features/state";
 import {
   conversationEntries,
@@ -832,6 +837,104 @@ describe("the open thread stays in the room's list (thread 000df478)", () => {
     expect(draw(all, held)).toEqual(["e1", "e2", "e4"]);
     // the main conversation: nothing held
     expect(heldPlace(held, "main", before)).toBeNull();
+  });
+});
+
+describe("a red number is on its row and first in its list (a badge you can find)", () => {
+  // The bug: the rail counted a reply to you (a u wait, no m wait) while its row in Pra você showed nothing at
+  // "Só menções" and sat by time under newer threads.
+  test("a u wait is the row's number at every level; an m wait is the @", () => {
+    const reply = [wait(A, "tA1", "utA1")];
+    for (const level of ["mentions", "activity", "verbose"] as const) {
+      expect(stateBadge({ waits: reply, count: 1, level })).toEqual({
+        kind: "wait",
+        count: 1,
+      });
+      expect(
+        stateBadge({
+          waits: [...reply, wait(A, "tA1", "m7")],
+          count: 1,
+          level,
+        }),
+      ).toEqual({ kind: "mention" });
+      expect(stateBadge({ waits: [], count: 0, level })).toBeNull();
+    }
+  });
+
+  type Line = { key: string; at: number; red: number };
+  const line = (key: string, at: number, red = 0): Line => ({ key, at, red });
+  const order = (lines: Line[]) =>
+    notifiedFirst([...lines].sort(conversationOrder), (one) => one.red).map(
+      (one) => one.key,
+    );
+
+  test("the rows with a red number first, each part newest first; bold alone moves nothing", () => {
+    expect(
+      order([
+        line("new", 90),
+        line("reply", 10, 1),
+        line("agent", 80),
+        line("mention", 30, 1),
+      ]),
+    ).toEqual(["mention", "reply", "new", "agent"]);
+  });
+
+  test("the Inbox's rows: a thread unread for you is on top of newer threads, with its number", () => {
+    // A reply to you in an old thread (a u wait, no m wait), at "Só menções", under newer threads with agent posts.
+    const tOld = thread(B, "tOld", 100);
+    const tNew = thread(B, "tNew", 990);
+    const drawn = facts(
+      server({
+        me: {
+          ...fixture,
+          waits: [wait(B, "tOld", "utOld")],
+          counts: { [B]: { tOld: 1 } },
+        },
+        threads: new Map(
+          [tOld, tNew].map((item) => [`${item.book_id}/${item.thread}`, item]),
+        ),
+      }),
+    );
+    const rows = inboxThreadRows(drawn, "threads", null, "mentions");
+    expect(rows.map((row) => row.key)).toEqual([`${B}/tNew`, `${B}/tOld`]);
+    const lines = notifiedFirst(
+      rows.map((row) => ({ key: row.key, red: row.badge?.count ?? 0 })),
+      (one) => one.red,
+    );
+    expect(lines.map((one) => one.key)).toEqual([`${B}/tOld`, `${B}/tNew`]);
+    expect(badge(drawn, "threads")).toBe(1);
+    expect(
+      stateBadge(rows.find((row) => row.key === `${B}/tOld`)!.badge!),
+    ).toEqual({ kind: "wait", count: 1 });
+  });
+
+  test("the open row keeps its place while you read it, until another opens", () => {
+    let lines = [line("b", 50, 1), line("a", 90), line("c", 40)];
+    const drawnAt = (keys: string[]) =>
+      new Map(keys.map((key, index) => [key, index]));
+    const first = order(lines);
+    expect(first).toEqual(["b", "a", "c"]);
+    let held: OpenPlace = openPlace(null, "b", drawnAt(first));
+    // reading b takes its number: by the rule it would go under a
+    lines = lines.map((one) => (one.key === "b" ? { ...one, red: 0 } : one));
+    const sorted = notifiedFirst(
+      [...lines].sort(conversationOrder),
+      (one) => one.red,
+    );
+    expect(keepOpen(sorted, held).map((one) => one.key)).toEqual([
+      "b",
+      "a",
+      "c",
+    ]);
+    expect(openPlace(held, "b", new Map())).toBe(held);
+    // another opens: b goes to its place
+    held = openPlace(held, "c", drawnAt(["b", "a", "c"]));
+    expect(keepOpen(sorted, held).map((one) => one.key)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(openPlace(held, null, drawnAt(["a"]))).toBeNull();
   });
 });
 

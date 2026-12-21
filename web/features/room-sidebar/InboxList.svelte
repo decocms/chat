@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { notifiedFirst } from "../../../shared/state/select";
   import Avatar from "../../lib/components/Avatar.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
   import InboxSearchField from "./InboxSearchField.svelte";
@@ -232,15 +233,19 @@
       /* Disabled storage: the toggle lasts this page. */
     }
   }
-  // A phone's threads panel (Gimenes, df22340d msgs 3381, 3427): no Fixados and no "Não lidas" (unread threads already
-  // come first, conversationOrder), and Pra você | Todas is a full-width segmented control, a finger's height.
+  // A phone's threads panel (Gimenes, df22340d msgs 3381, 3427): no Fixados and no "Não lidas" (the threads with a red
+  // number already come first, notifiedFirst), and Pra você | Todas is a full-width segmented control, a finger's height.
   const phone = new MediaQuery(MOBILE_QUERY, false);
+  // The threads with a red number (your notifications) first, then the rest, each part newest first (notifiedFirst).
   // The open thread stays where it was drawn when it opened (heldPlace), read or not, in the chip or not, until another
   // one opens (Gui, thread 000df478). `drawn` is the list as last drawn (the effect below).
   let held: HeldRow = null;
   const view = $derived.by(() => {
     const rows = inboxUnreadOnly(
-      whole.rows.filter((row) => passes(row, active)),
+      notifiedFirst(
+        whole.rows.filter((row) => passes(row, active)),
+        (row) => (row.done || row.dismissed ? 0 : vb.needsYouIn(row.epic.id)),
+      ),
       unreadOnly && !phone.current,
     );
     held = heldPlace(

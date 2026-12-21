@@ -8783,3 +8783,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. An unknown name now fails instead of a "não deu para pegar" line. Each unlinked answer reads the person's seats in the room once more.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · fix/badge-for-you · A thread with a red number is marked and first in its list
+
+- Agent: claude-opus-5-5
+- Context: A user had red numbers on the rail (the Inbox cube and two rooms) and could not find the threads behind them. Each one was a `u` wait with no `m` wait: a reply to the user's message by the user's own agent, an @mention by an agent, a task in review. Two changes together hid them. #1401 (2026-12-18) made a thread's row show nothing at "Só menções" (the default) unless there is an `m` wait, so these rows had no mark in Pra você or in the room's list. #1523 (2026-12-20) made every list newest first, so the threads (some 3 days old) were under many newer threads with agent posts. Opening the room's main did not clear them: each thread has its own `u` wait, by design.
+- Decision:
+  - `stateBadge` shows the number for a `u` wait at every level; the `@` still wins when there is an `m` wait. At "Só menções" the room makes a `u` wait only for what is addressed to you (`unreadWaitTargets`, `actionUnread`), so this number is what the tile and the Inbox count.
+  - `notifiedFirst` (shared/state/select.ts): in the Inbox's Pra você (and the phone's lists that draw `ThreadInbox`) and in a room's Pra você and Todas, the rows with a red number come first, then the others, each part newest first. Bold (new messages that are not for you) does not move a row, so #1523's case (a list of bold rows on top) does not come back.
+  - The row that you open keeps its place until you open another one (`openPlace`/`keepOpen` in the Inbox, the existing `heldRow` in a room), so reading it does not drop it out of sight (thread 000df478).
+  - A DM row with a red number goes on top in Pra você too.
+- Other options: A separate "Notificações" group with a header (more copy, the same order). The `@` for every `u` wait at "Só menções" (a task in review is not a mention). Keep newest first and only show the number (a 3-day-old thread stays pages down). A mention flag on the `u` wait (a server and native change).
+- Risk: low. This reverts one part of the 2026-12-18 entry "Thread slot shows @ or number" (at "Só menções" a row showed nothing without an `m` wait), and adds an order rule on top of #1523's.
+- Undo: Revert the pull request.
+- Status: open

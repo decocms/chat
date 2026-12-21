@@ -3,7 +3,8 @@
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
-  // list, newest first (unread or not): the threads where you wrote, were mentioned or your agent spoke; one that
+  // list: the rows with a red number first (your notifications: a mention, a reply to you, a task in review), then
+  // the rest, each part newest first (shared/state/select.ts notifiedFirst; bold plays no part): the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
   // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
@@ -13,7 +14,10 @@
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
   import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
-  import { conversationOrder } from "../../../shared/state/select";
+  import {
+    conversationOrder,
+    notifiedFirst,
+  } from "../../../shared/state/select";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
@@ -22,7 +26,10 @@
   import type { BadgeCopy } from "../waits/badge";
   import {
     inboxDismissSeenId,
+    keepOpen,
+    openPlace,
     type InboxAsk,
+    type OpenPlace,
     type ThreadInboxRow,
   } from "./threadInbox";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
@@ -90,6 +97,8 @@
       key: string;
       at: number;
       unread: boolean;
+      /** Its red number: a DM with one is on top with the threads that have one. */
+      red?: number;
     }[];
     conversation?: Snippet<[string]>;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
@@ -188,6 +197,8 @@
   });
   // The keys in the order drawn last: `holding` keeps it.
   let held = new Map<string, number>();
+  // The row open beside the list keeps its place until another opens (openPlace): its red number goes as you read it.
+  let opened: OpenPlace = null;
   const lines = $derived.by(() => {
     const threads = shown.map((row) => ({
       kind: "thread" as const,
@@ -195,14 +206,23 @@
       row,
       at: row.item.ts,
       unread: row.strong,
+      red: row.badge?.count ?? 0,
     }));
-    const sorted = [
-      ...threads,
-      ...conversations.map((item) => ({
-        kind: "conversation" as const,
-        ...item,
-      })),
-    ].sort(conversationOrder);
+    opened = openPlace(opened, selected, held);
+    const sorted = keepOpen(
+      notifiedFirst(
+        [
+          ...threads,
+          ...conversations.map((item) => ({
+            kind: "conversation" as const,
+            ...item,
+            red: item.red ?? 0,
+          })),
+        ].sort(conversationOrder),
+        (line) => line.red,
+      ),
+      opened,
+    );
     let out = sorted;
     if (holding) {
       const kept = sorted
