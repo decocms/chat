@@ -11,18 +11,6 @@ export function conversationOrder(a: { at: number }, b: { at: number }) {
   return b.at - a.at;
 }
 
-/** A list of threads with your notifications on top: the rows with a red number (`red`, a u wait: a mention, a reply
- *  to you, a task in review) first, then the others, each part in the order it came (conversationOrder). Only the red
- *  number moves a row, not bold (thread 000df478: an unread part on top buried a thread you opened).
- *  Every list is newest first by default (conversationOrder; Gimenes, deco.chat df22340d msg 4594); this order is the
- *  ⇅ menu's "Notificações primeiro" (web/features/list-order/model.ts arrangeList). */
-export function notifiedFirst<T>(rows: readonly T[], red: (row: T) => number) {
-  const top: T[] = [],
-    rest: T[] = [];
-  for (const row of rows) (red(row) > 0 ? top : rest).push(row);
-  return [...top, ...rest];
-}
-
 /** A room drawn as a conversation (a DM's layout): a DM, the old chat channel, or one of your groups. */
 export const isConversation = (facts: Facts, room: string) =>
   rowKind(facts.rooms.get(room) ?? { id: room }) === "dms";

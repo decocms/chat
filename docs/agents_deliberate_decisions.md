@@ -8900,3 +8900,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The summary is quiet (no push, no wake). A failure is logged and does not block the open.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · feat/sidebar-top-bar-pills · Version B of the sidebar's top bar: search always open, +, pills
+
+- Agent: claude-opus-5-5
+- Context: Gimenes picked version B of the mock (deco.chat df22340d, msg 4745: "I loved version B ... do it in the code itself") and asked to drop the room's pin button (msg 4726). Msg 4765: a room's + starts Nova thread in that room, with the focus on its first message; the Inbox's + keeps its menu.
+- Decision:
+  - One top bar for the Inbox and a room, on a computer and a phone (`list-pills/ListTopBar`): the room's search field (`RoomSearchField`, with its person filter), always open, with a "/" hint, then +. The overlay search (`InboxSearchField`) and `SidebarBarButton` are gone.
+  - One row of pills (`list-pills/ListPills`, `FilterChip`). The Inbox: Pra você, DMs, Não lidas N, Esperando você N, Abertas. A room: Pra você, Todas, Não lidas N, Fixados.
+  - Sort and filter are one system, the pills. #1554's ⇅ menu, its chips and its `localStorage` choice (`vb:listOrder:<email>`) are removed. Its Mostrar predicates are kept and reused as `list-pills/model.ts listShows`, the one filter for the Inbox and the rooms: Não lidas is bold or a red number, Esperando você is an ask (a room's `need`, an Inbox row's `ask`, a DM's red number), Abertas is an open thread, not a DM. "Esperando resposta" and the three sorts are dropped: every list is newest first (msg 4594). `notifiedFirst` (kept only for the sort button) is removed with its test, and the room's "Não lidas" toggle (`inboxUnreadOnly`, `vb:inboxUnreadOnly`) is the Não lidas pill.
+  - Pins: on a computer the pin button was the only way to a room's pinned items (and to "Fixar um link"), so a room keeps them in a Fixados pill, which draws `PinnedItems` in the list's place. A phone keeps its own pinned section and has no Fixados pill (msg 3381).
+  - The Inbox's pill is kept as before (`vb:smart-sidebar`): "all" is Pra você, so a stored "all" or "dms" still opens the same list; an unknown value is Pra você.
+  - A room's + (`RoomNewThread`) is a popover with a textarea that takes the focus; Enter sends the room's own `epic` (title from the text, as "Criar thread") and `msg` commands and opens the thread. It does not wait for #1561's Inbox "Nova thread" form; the Inbox's + keeps NewMessage, where #1561 adds its row.
+  - The phone's Threads tab keeps its search and its floating + (over the foot bar, which stays as it is), and gets the pills under the search without DMs (the foot bar's DMs is that list). A phone's room threads panel gets the same bar and pills as a computer, in place of its segmented control.
+- Other options: Keep pins only on the phone (a computer would lose them). Keep the ⇅ menu for the sorts (two systems, against KISS, msg 3748). A DMs pill on the phone (a second way to the foot bar's DMs).
+- Risk: low to medium. A person who picked a ⇅ choice gets the default list; the room's pinned items are one click further (the Fixados pill).
+- Undo: Revert the pull request.
+- Status: open
