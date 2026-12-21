@@ -153,7 +153,16 @@
     if (!id || !now) return;
     untrack(() => {
       const read = ++reads;
-      bound = bound?.room.id === id ? bound : null;
+      // A room's +: the open room at once (typing starts right away); its agents fill the @ list when they come.
+      const known =
+        now.mode === "room" && now.known?.id === id ? now.known : null;
+      bound =
+        bound?.room.id === id
+          ? bound
+          : known
+            ? { room: known, agents: [], agentsByFull: {} }
+            : null;
+      if (known) void focusField();
       loading = !bound;
       unreadable = false;
       void loadLauncherRoom(
@@ -164,9 +173,10 @@
       ).then((value) => {
         if (read !== reads) return;
         loading = false;
-        bound = value;
-        unreadable = !value;
-        if (value) void focusField();
+        const typing = bound?.room.id === id;
+        bound = value ?? (typing ? bound : null);
+        unreadable = !bound;
+        if (value && !typing) void focusField();
       });
     });
   });

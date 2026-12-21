@@ -10694,6 +10694,8 @@ async function newThreadLauncherScreens(
       `a room's launcher has a room picker (${scheme})`,
     );
     await launcher(page).locator("[data-new-thread-fixed]").waitFor();
+    await field(page).waitFor();
+    await page.waitForTimeout(300);
     const inRoom = `Revisar o roteiro da pesquisa e cortar as perguntas que se repetem (${scheme})`;
     await page.keyboard.type(inRoom);
     await shot(page, `new-thread-room-1440-${scheme}.png`);
