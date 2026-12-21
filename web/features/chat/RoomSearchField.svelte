@@ -27,6 +27,9 @@
     vb,
     focus = false,
     onclose,
+    hint,
+    field = $bindable(null),
+    label,
     class: className = "",
   }: {
     value: SearchFilter;
@@ -43,10 +46,15 @@
     focus?: boolean;
     /** The inline sidebar closes on Esc and returns focus to its opener. */
     onclose?: () => void;
+    /** A key that focuses the field (the sidebar's always-open search, "/"), shown at its end while it is empty. */
+    hint?: string;
+    /** The input, for the bar that focuses it on its key. */
+    field?: HTMLInputElement | null;
+    /** Its name for a screen reader when the placeholder is shorter ("Buscar" in the sidebar's bar). */
+    label?: string;
     class?: string;
   } = $props();
-  let open = $state(false),
-    field = $state<HTMLInputElement | null>(null);
+  let open = $state(false);
   const people = $derived(
     [...members]
       .map((email) => ({ email, name: vb.name(email) || email }))
@@ -97,13 +105,13 @@
       ></span
     >{/if}<input
     bind:this={field}
-    data-inbox-search-input={onclose ? "" : undefined}
+    data-inbox-search-input={onclose || hint ? "" : undefined}
     autocomplete="off"
     type="text"
     inputmode="search"
     value={value.text}
     placeholder={value.person ? vb.t("Buscar palavras") : placeholder}
-    aria-label={placeholder}
+    aria-label={label ?? placeholder}
     class="h-full min-w-0 flex-1 border-0 bg-transparent font-sans text-sm text-foreground outline-none placeholder:text-muted-foreground"
     oninput={(event) => onchange({ ...value, text: event.currentTarget.value })}
     onkeydown={(event) => {
@@ -125,7 +133,12 @@
         onchange({ ...value, person: "" });
       }
     }}
-  />{#if !onclose && (value.text || value.person)}<IconButton
+  />{#if hint && !value.text && !value.person}<kbd
+      data-search-hint
+      aria-hidden="true"
+      class="shrink-0 rounded border border-border px-1.5 font-sans text-[11px] leading-4 text-muted-foreground"
+      >{hint}</kbd
+    >{/if}{#if !onclose && (value.text || value.person)}<IconButton
       label={vb.t("Limpar busca")}
       tooltipSide="bottom"
       size="icon-xs"

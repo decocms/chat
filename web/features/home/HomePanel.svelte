@@ -4,6 +4,8 @@
   import { onMount, onDestroy, untrack, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Button from "../../lib/studio/Button.svelte";
+  import ListPills from "../list-pills/ListPills.svelte";
+  import { inboxFilter, type InboxPill } from "../list-pills/model";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
   import InstallCard from "../pwa/InstallCard.svelte";
@@ -61,6 +63,7 @@
   import {
     inboxTarget,
     mentionedRooms,
+    inboxCounts,
     inboxThreadRows,
     threadKey,
   } from "../application/threadInbox";
@@ -163,6 +166,34 @@
         )
       : [],
   );
+  // The Threads tab's pills (version B, msg 4745): Pra você and its filters, as the computer's Inbox. No DMs pill: the
+  // foot bar's DMs is that list on a phone (PhoneTabs, kept as is).
+  let threadsPill = $state<Exclude<InboxPill, "dms">>("all");
+  const threadsCounts = $derived(inboxCounts(threadRows, []));
+  const threadsPills = $derived([
+    {
+      id: "all" as const,
+      label: appText("Pra você"),
+      tooltip: appText("Threads e conversas para você, de todas as salas"),
+    },
+    {
+      id: "unread" as const,
+      label: appText("Não lidas"),
+      tooltip: appText("Só o que tem novidade para você"),
+      count: threadsCounts.unread,
+    },
+    {
+      id: "waiting" as const,
+      label: appText("Esperando você"),
+      tooltip: appText("Pedem algo a você"),
+      count: threadsCounts.waiting,
+    },
+    {
+      id: "open" as const,
+      label: appText("Abertas"),
+      tooltip: appText("Threads abertas, sem as DMs"),
+    },
+  ]);
   // The rooms where a thread unread for you mentions you: their rows get the "@" badge in Todas.
   const mentionRooms = $derived(mentionedRooms(threadRows));
   // The desk home: what waits on you as a hand of cards, most important in the middle.
@@ -443,6 +474,13 @@
           ></button
         >{/if}
     </header>
+    {#if listShown === "foryou"}<ListPills
+        pills={threadsPills}
+        active={threadsPill}
+        onpick={(pill) => (threadsPill = pill)}
+        label={appText("Lista da barra lateral")}
+        class={found ? "hidden" : "-mx-2 mb-2 px-4"}
+      />{/if}
     <!-- The announcements (the phone's user center, Gimenes step 4): the desktop sidebar's rows, in its order, under
       the search, then "Salas da empresa" (rooms open to your company: the old 2×2 button of the top bar). Room invites
       and message requests are cards with their two answers. Each notice goes when it is done; inside a room only
@@ -560,7 +598,14 @@
             if (inbox && binding && inbox.owns(binding))
               void inbox.loadMore(binding);
           }}
-          empty={appText("Nada pra você agora.")}
+          empty={threadsPill === "unread"
+            ? appText("Nada novo agora.")
+            : threadsPill === "waiting"
+              ? appText("Nada esperando você agora.")
+              : threadsPill === "open"
+                ? appText("Nenhuma thread aberta.")
+                : appText("Nada pra você agora.")}
+          filter={inboxFilter(threadsPill)}
           menuOwner={inbox}
         />
       </nav>{/if}

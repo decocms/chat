@@ -6,10 +6,10 @@
   import TooltipTrigger from "../studio/TooltipTrigger.svelte";
   import { cn } from "../studio/utils";
   /**
-   * A list's filter pill, one tab of a `role="tablist"` row: a room sidebar's "Pra você | Todas" (InboxList)
-   * and the home Inbox's "Pra você | DMs" (SmartSidebar; Pamela, as the desktop app's `filter_chip`). Separate
-   * round pills, the chosen one filled, as tall as the icon buttons beside them (26px, SidebarBarButton): one
-   * compact row. `tooltip` says what the pill lists (Gimenes: every button of the sidebar's bar has one).
+   * A list's filter pill, one tab of a `role="tablist"` row (list-pills/ListPills): the Inbox's Pra você, DMs, Não
+   * lidas, Esperando você and Abertas, a room's Pra você, Todas, Não lidas and Fixados (version B; Gimenes, deco.chat
+   * df22340d msg 4745). Separate round pills, the chosen one filled, 26px high: one compact row. `tooltip` says what
+   * the pill lists (Gimenes: every button of the sidebar's bar has one).
    */
   let {
     active,

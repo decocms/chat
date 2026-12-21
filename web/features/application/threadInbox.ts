@@ -6,6 +6,7 @@ import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { EpicStatus } from "../../../shared/room";
 import { epicStatus } from "../../../shared/epicStatus";
 import { threadRows } from "../../../shared/state/select";
+import { listCounts, type ListRowFacts } from "../list-pills/model";
 import type { Facts, Scope } from "../../../shared/state/types";
 import { urgentThreadWait, threadWait } from "../../../shared/threadWait";
 import type { StateBadgeInput } from "../waits/badge";
@@ -166,6 +167,26 @@ export function inboxThreadRows(
     }))
     .sort((a, b) => b.item.ts - a.item.ts);
 }
+
+/** A thread row's facts for the list's pills (list-pills/model.ts): unread when bold (new since you read it, or a red
+ *  number), waiting on you when it asks you something, open when not done. */
+export const threadFacts = (row: ThreadInboxRow): ListRowFacts => ({
+  at: row.item.ts,
+  unread: row.strong || (row.badge?.count ?? 0) > 0,
+  waitsOnYou: !!row.ask,
+  open: !row.done && !row.item.done,
+});
+
+/** The numbers of the Inbox's pills (Não lidas, Esperando você): its thread rows and its DM rows, as Pra você lists
+ *  them (open threads only). */
+export const inboxCounts = (
+  threads: readonly ThreadInboxRow[],
+  conversations: readonly ListRowFacts[],
+) =>
+  listCounts(
+    [...threads.filter((row) => !row.done).map(threadFacts), ...conversations],
+    (one) => one,
+  );
 
 /** The list in its two parts: what waits on you (the most urgent first, then the newest), then what you only follow
  *  (you wrote, opened or were mentioned there, or your agent spoke: newest first, as before). */

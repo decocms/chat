@@ -102,7 +102,13 @@
   import { callHub } from "../call/hub";
   import { holdMusic } from "../call/holdMusic";
   import { createAppBadge } from "../notifications/appBadge";
-  import { badge } from "../../../shared/state/select";
+  import { badge, roomRows } from "../../../shared/state/select";
+  import {
+    conversationFacts,
+    inboxFilter,
+    inboxPill,
+  } from "../list-pills/model";
+  import { inboxCounts, inboxThreadRows, threadKey } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
   let {
     services,
@@ -332,14 +338,14 @@
       !$personal.error &&
       !$application.sessionDenied,
   );
-  // The smart Inbox's sidebar: Todas, DMs or Não lidas (Gimenes #12814), the last one you picked (this browser). A thread
-  // that a list opened (`?inbox=1`) and `/?inbox` keep that list (Todas when DMs was picked).
+  // The smart Inbox's sidebar pill (version B: Pra você, DMs, Não lidas, Esperando você, Abertas), the last one you
+  // picked (this browser). A thread that a list opened (`?inbox=1`) and `/?inbox` keep that list (Pra você when DMs
+  // was picked).
   const SMART_SIDEBAR_KEY = "vb:smart-sidebar";
   let smartPick = $state<SmartSidebarTab>(
     untrack(() => {
       try {
-        const kept = localStorage.getItem(SMART_SIDEBAR_KEY);
-        return kept === "dms" ? "dms" : "all";
+        return inboxPill(localStorage.getItem(SMART_SIDEBAR_KEY));
       } catch {
         return "all";
       }
@@ -351,6 +357,21 @@
       smartPick === "dms"
       ? "all"
       : smartPick,
+  );
+  // The numbers of the pills Não lidas and Esperando você: Pra você's rows (the threads you follow and your DMs), as
+  // InboxNav lists them, counted by list-pills/model.ts listCounts. A phone has no SmartSidebar.
+  const smartCounts = $derived(
+    phone.current || !$personal.me
+      ? undefined
+      : inboxCounts(
+          inboxThreadRows(
+            $facts,
+            "threads",
+            new Set($inboxView.threads.map((thread) => threadKey(thread))),
+            $personal.me.notification_level,
+          ),
+          roomRows($facts, "dms", null).map(conversationFacts),
+        ),
   );
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
@@ -988,16 +1009,13 @@
           />{:else if !phone.current}<SmartSidebar
             mode={smartMode}
             t={services.t}
-            me={$personal.me?.email}
             onpick={pickSmart}
+            counts={smartCounts}
             top={welcome && $welcomeView ? welcomeTop : undefined}
             search={inboxSearch}
             searchLabel={searchInbox
               ? services.t("Buscar no Inbox")
               : services.t("Buscar na conversa")}
-            searchTooltip={searchInbox
-              ? services.t("Buscar no Inbox (/)")
-              : services.t("Buscar na conversa (/)")}
             searchPeople={{
               me: smartSearchRoom?.me ?? $personal.me?.email ?? "",
               members: smartSearchRoom?.members ?? [],
@@ -1031,6 +1049,7 @@
                   onbroadcast={openBroadcastComposer}
                 />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
+                filter={inboxFilter(smartMode)}
                 {services}
                 {drafts}
               />{/snippet}{#snippet dms()}<DmNav
