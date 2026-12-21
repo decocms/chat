@@ -338,9 +338,13 @@ let schemaRetry:
 // marked as done). Each is read first, and added only when the read fails.
 const ARCHIVED_AT_ALTER = `ALTER TABLE books ADD COLUMN archived_at INTEGER`;
 const ARCHIVED_BY_ALTER = `ALTER TABLE books ADD COLUMN archived_by TEXT`;
-const ARCHIVE_COLUMNS = [
+// The Inbox's read point (src/forYou.ts, for_you.read_id): every for_you write of a room names it, so a swallowed ALTER
+// would stop the Inbox's projection. Checked the same way.
+const FOR_YOU_READ_ALTER = `ALTER TABLE for_you ADD COLUMN read_id INTEGER`;
+const CHECKED_COLUMNS = [
   { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
   { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
+  { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
 ];
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
@@ -455,9 +459,11 @@ const ALTERS = [
   // person (src/forYou.ts FOR_YOU_VERSION). Null = not filled yet.
   `ALTER TABLE users ADD COLUMN for_you_v INTEGER`,
   // "Arquivar sala" for everyone (src/rooms.ts archiveRoom): when and by whom (an email). Null = not archived. Every
-  // list of rooms reads archived_at, so finishSchema checks both columns before it marks the schema (ARCHIVE_COLUMNS).
+  // list of rooms reads archived_at, so finishSchema checks both columns before it marks the schema (CHECKED_COLUMNS).
   ARCHIVED_AT_ALTER,
   ARCHIVED_BY_ALTER,
+  // The person's read point in the thread (src/forYou.ts): the Inbox's bold, new since you read it (CHECKED_COLUMNS).
+  FOR_YOU_READ_ALTER,
   // The deco organization (Studio) a room belongs to (src/orgRooms.ts, src/orgMain.ts): Studio's org id, never its
   // slug. Null = no organization (every room made before 2026-12-18). org_open = 1: a member of that organization
   // joins with one click ("Aberta para membros da organização"); who turned it on and when, for the list's "new".
@@ -527,7 +533,7 @@ async function finishSchema(db: D1Database, indexesReady: boolean) {
       return;
     }
   }
-  for (const { probe, alter } of ARCHIVE_COLUMNS)
+  for (const { probe, alter } of CHECKED_COLUMNS)
     try {
       await db.prepare(probe).first();
     } catch {
@@ -538,7 +544,7 @@ async function finishSchema(db: D1Database, indexesReady: boolean) {
         try {
           await db.prepare(probe).first();
         } catch {
-          console.error("ARCHIVE_COLUMNS", String(error));
+          console.error("CHECKED_COLUMNS", String(error));
           schemaRetry = {
             at: Date.now() + SCHEMA_RETRY_MS,
             run: (db) => finishSchema(db, indexesReady),

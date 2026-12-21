@@ -5,7 +5,8 @@
 // MeWait). Browser-safe. Notification = unread (Gimenes, 04/12): it counts the conversations unread for you (u, one
 // per conversation: shared/threadForYou.ts, written by the room, src/book.ts pingUnread), 1 each. What waits on you to
 // act (t, a, b, e) is in "Pra fazer", and a mention (m) still goes to MCP `pending` and the e-mail, not to the number.
-// A room = the sum of its threads; the tray = the sum of the rooms. A conversation unread but not for you is bold.
+// A room = the sum of its threads; the tray = the sum of the rooms. A conversation unread but not for you is bold
+// (a thread: select.ts threadBold, from its `lastId` and `readId` below).
 // The server sends the same numbers for every wait, with no cap (src/rooms.ts waitCountsFor, NEEDS_YOU_SQL).
 import { epicStatus } from "../epicStatus";
 import { isSmartInboxId } from "../dm";
@@ -194,6 +195,12 @@ export function facts(server: Server): Facts {
   for (const thread of server.threads.values()) {
     const one = at(thread.book_id, thread.thread);
     one.lastId = thread.last?.id ?? 0;
+    // Your read point (the page's read_id). A page without one (a row from before it) and your own last line are read.
+    one.readId =
+      thread.read_id === undefined ||
+      (thread.last?.author === server.account && !thread.last?.kind)
+        ? one.lastId
+        : thread.read_id;
     one.at = thread.ts;
     one.done =
       thread.done ||
@@ -260,6 +267,12 @@ export function facts(server: Server): Facts {
       const one = at(open.id, thread);
       one.bold = unread.has(thread) || one.red > 0;
       one.lastId = Math.max(one.lastId, newest.get(thread)?.id ?? 0);
+      // A thread's read point: the room is newer than the page, and its unread says whether you saw its newest line
+      // (it knows your own lines, a quiet one, a private one). A main keeps the room's read_id.
+      if (thread !== "main")
+        one.readId = unread.has(thread)
+          ? Math.min(one.readId, one.lastId - 1)
+          : Math.max(one.readId, one.lastId);
       if (dismissed.has(thread)) one.dismissed = true;
       return one;
     };

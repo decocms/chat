@@ -32,10 +32,12 @@ export type Conversation = {
   red: number;
   /** An `m` wait there (the @ badge). */
   mention: boolean;
-  /** New messages, for you or not. */
+  /** A main's new messages, for you or not (a room's row). A thread's bold is select.ts `threadBold`. */
   bold: boolean;
-  /** Your read point (a main's `read_id`). 0 when no copy has it. */
+  /** Your read point: a main's `read_id`; a thread's from the Inbox's page (`read_id`) or the open room's unread. 0 when
+   *  no copy has it. */
   readId: number;
+  /** The newest message (a thread: the page's last line, or the open room's newest). */
   lastId: number;
   /** The newest activity (ms), for the order. */
   at: number;

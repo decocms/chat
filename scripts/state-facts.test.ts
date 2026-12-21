@@ -10,12 +10,16 @@ import {
   roomRow,
   roomRows,
   roomUnread,
+  threadBold,
   threadRows,
 } from "../shared/state/select";
 import type { Facts, MeBook, MeWait, Server } from "../shared/state/types";
 import type { Room } from "../shared/room";
 import type { InboxThread, MeResult } from "../shared/schemas";
-import { inboxThreadRows } from "../web/features/application/threadInbox";
+import {
+  inboxThreadRows,
+  mentionedRooms,
+} from "../web/features/application/threadInbox";
 import { changes, createState, draw } from "../web/features/state";
 import {
   conversationEntries,
@@ -1175,5 +1179,108 @@ describe("the other intents: each one refused, answered and lost (fake clock)", 
     ).toBe(77);
     personal.dispose();
     state.dispose();
+  });
+});
+
+describe("thread bold: new since you read it, everywhere (decision B, #1505)", () => {
+  // Bruno replied in tB1 after Ana's read point: new for Ana, not for her (no red number, level "mentions").
+  const bruno = {
+    id: 9,
+    author: "bruno@example.test",
+    author_name: "Bruno",
+    kind: null,
+    name: null,
+    via: null,
+    text: "revisei",
+  };
+  const withPage = (fields: Partial<InboxThread>) =>
+    server({
+      threads: new Map([
+        ...server().threads,
+        [`${B}/tB1`, thread(B, "tB1", 700, fields)],
+      ]),
+    });
+  const row = (drawn: Facts, key = `${B}/tB1`) =>
+    inboxThreadRows(drawn, "threads", null, "mentions").find(
+      (one) => one.key === key,
+    );
+  test("a newer line than the page's read point is bold with no red number", () => {
+    const drawn = facts(
+      withPage({ last: bruno, read_id: 5, why: ["mentioned"] }),
+    );
+    expect(row(drawn)).toMatchObject({ strong: true, badge: { count: 0 } });
+    expect(threadBold(drawn.conversations.get(`${B}/tB1`)!)).toBe(true);
+    // The red numbers and the phone's @ on a room (a mention unread for you) do not move.
+    expect(badge(drawn, { room: B })).toBe(0);
+    expect(
+      mentionedRooms(inboxThreadRows(drawn, "threads", null, "mentions")).has(
+        B,
+      ),
+    ).toBe(false);
+  });
+  test("read up to the last line, no read point (a row from before it), or your own last line: plain", () => {
+    expect(row(facts(withPage({ last: bruno, read_id: 9 })))?.strong).toBe(
+      false,
+    );
+    expect(row(facts(withPage({ last: bruno })))?.strong).toBe(false);
+    expect(
+      row(facts(withPage({ last: { ...bruno, author: me }, read_id: 2 })))
+        ?.strong,
+    ).toBe(false);
+    // Your agent's line is news, as in the room (unreadLine).
+    expect(
+      row(
+        facts(
+          withPage({
+            last: { ...bruno, author: me, kind: "agent" },
+            read_id: 2,
+          }),
+        ),
+      )?.strong,
+    ).toBe(true);
+  });
+  test("a red number is bold whatever the read point; a dismissed thread is plain", () => {
+    const drawn = facts(server());
+    expect(row(drawn, `${A}/tA1`)?.strong).toBe(true);
+    expect(
+      threadBold({ ...drawn.conversations.get(`${A}/tA1`)!, dismissed: true }),
+    ).toBe(false);
+  });
+  test("the open room is newer: its unread decides, over the page's read point", () => {
+    const room = (unread: string[]) =>
+      ({
+        id: B,
+        epics: [{ id: "tB1", title: "tB1", tasks: [], last: 700 }],
+        messages: [{ id: 9, thread: "tB1", ts: 700 }],
+        unread,
+        dismissedThreads: [],
+      }) as unknown as Room;
+    const read = facts({
+      ...withPage({ last: bruno, read_id: 5 }),
+      room: room([]),
+    });
+    expect(threadBold(read.conversations.get(`${B}/tB1`)!)).toBe(false);
+    expect(row(read)?.strong).toBe(false);
+    const unread = facts({
+      ...withPage({ last: bruno, read_id: 9 }),
+      room: room(["tB1"]),
+    });
+    expect(threadBold(unread.conversations.get(`${B}/tB1`)!)).toBe(true);
+    expect(row(unread)?.strong).toBe(true);
+  });
+  test("reading the thread makes it plain in every list at once, until the page has the read point", () => {
+    const before = withPage({ last: bruno, read_id: 5 });
+    const read = intents.read(B, "tB1", 0);
+    const drawn = draw(before, [read]);
+    expect(row(drawn)?.strong).toBe(false);
+    expect(threadRows(drawn, { room: B })[0]?.unread).toBe(false);
+    expect(read.confirmed(before)).toBe(false);
+    expect(read.confirmed(withPage({ last: bruno, read_id: 9 }))).toBe(true);
+    // A main's read keeps its own rule.
+    expect(
+      draw(server(), [intents.read(A, "main", 12)]).conversations.get(
+        `${A}/main`,
+      )?.readId,
+    ).toBe(12);
   });
 });

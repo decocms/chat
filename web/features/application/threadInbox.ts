@@ -113,7 +113,7 @@ export type ThreadInboxRow = {
   item: InboxThread;
   status: Exclude<EpicStatus, "dismissed">;
   done: boolean;
-  /** Unread for you (a u wait): bold, and the red number. */
+  /** Bold: new since you read it, or a red number (shared/state/select.ts threadBold, as every list). */
   strong: boolean;
   badge: StateBadgeInput | null;
   /** What waits on you there (the "Esperam por você" part of the list), or null: you only follow it. */
@@ -195,6 +195,9 @@ export const inboxTarget = (row: Pick<ThreadInboxRow, "item">) => ({
 export const mentionedRooms = (rows: readonly ThreadInboxRow[]) =>
   new Set(
     rows
-      .filter((row) => row.strong && row.item.why.includes("mentioned"))
+      .filter(
+        (row) =>
+          (row.badge?.count ?? 0) > 0 && row.item.why.includes("mentioned"),
+      )
       .map((row) => row.item.book_id),
   );

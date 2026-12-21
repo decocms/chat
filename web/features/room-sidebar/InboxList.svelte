@@ -864,7 +864,7 @@
                     selected={thread === row.epic.id}
                     title={row.epic.title}
                     time={row.at ? vb.ago(row.at) : null}
-                    strong={!!row.unread}
+                    strong={vb.boldIn(row.epic.id)}
                     muted={row.done}
                     done={row.done}
                     draft={draft
