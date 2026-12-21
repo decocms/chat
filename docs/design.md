@@ -26,12 +26,13 @@ A thread row has no progress bar (Pamela, 2026-12-17, as the desktop app). Its t
 
 ### A room opens on its threads list
 
-One rule on a phone and on a computer, with no viewport rule (Gui #1512; Gimenes, deco.chat msg 4096):
+The rule on a phone (Gui #1512; Gimenes, deco.chat msg 4096). A computer reopens the thread you left (item 5):
 
 1. A room opened by itself opens `/b/:id?threads=1`, its threads list with the main chat: from Salas, the rail, the room grid, the switcher, search, and the room's icon or name in a thread's top bar (`RoomCrumbLink`). The rule is `roomHome` in `web/features/application/services.ts`.
 2. A computer's sidebar always lists the threads, so the room shows its main chat beside the list. A phone draws the list as its threads panel over the main chat.
 3. A link to a thread, a message, a file or a pane goes where it says. A new room opens on its main chat. A DM, a group, a chat channel and the smart Inbox have no threads list.
 4. Back is the history's back. From a thread opened from the list, Back goes to the list. From the list, Back goes to the page before. The room's icon or name in a thread is a link, so it adds a history entry. A link straight to a thread has no page before in the app: ← there goes to the room's threads list.
+5. Computer only (`MOBILE_QUERY` does not match; Viktor, 2026-12-21): a room opened by itself reopens the thread you had open when you left it (`resumeRoomThread`, the visits' `last` on this device). When you left it on main, or the thread is gone or done, it opens as in item 1, with no notice. The room that is already open, and a room's icon or name in its own thread, open the threads list. The rail's cube, out of your DMs, reopens the DM or group you had open last, on its thread (`resumeConversation`); in a DM, in the smart Inbox, or when the smart Inbox was the last one, it opens the smart Inbox. A phone does not change.
 
 ## Obvious before clean
 

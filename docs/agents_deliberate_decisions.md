@@ -8946,3 +8946,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The room's + opens a dialog in place of a popover; a thread made from the Inbox has no file or @ list.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · fix/resume-room-thread-and-dm-desktop · A computer reopens the thread and DM you left
+
+- Agent: claude-opus-5-5
+- Context: Viktor (2026-12-21): on a computer, coming back to the DMs always opened the DM with @chat (the smart Inbox) and not the DM he had open, and coming back to a room opened its main and not the thread he had open. Fix it on desktop; a phone stays as it is. This overrides "rooms open on main" (#1514) and "A room opens on its threads list, one rule" (#1522) on computer widths only.
+- Decision:
+  - The viewport test is `MOBILE_QUERY` (`web/lib/breakpoints.ts`), read through a new `browser.phone()` in the application services, as the room scope's `phone()` does. No new media query.
+  - Rooms: `roomHome` reopens the visits' `last` thread (`resumeRoomThread`, the `last` getter that #1514 removed, restored) when the target names no place, it is not the open room, and the thread is not main, the call chat or a suggestion. A thread that is gone (killed) or done when the room loads falls back to the threads list in place, with no "thread does not exist" notice.
+  - DMs: "coming back to the DMs" is the rail's cube (it opened the smart Inbox, the "chat" DM). The visits keep the last DM, group or smart Inbox on screen (`vb.conversation.<email>`). Out of your DMs, the cube reopens that DM or group on its thread; in a DM, in the smart Inbox, in a thread beside the Inbox's list, or when the smart Inbox was the last one, it opens the smart Inbox as before, so the cube still reaches it. A DM row, `ChatPinned` and the phone's tabs do not change.
+- Other options: Resume in every DM row click too (a DM row is an explicit pick of that DM). Make the cube always reopen the last DM (the smart Inbox would be reachable only from its pinned row). Resolve the thread only after the room loads (the address would say `?threads=1` while a thread shows).
+- Risk: low. A computer's rooms and the cube land on another place than #1522's rule; a phone is unchanged.
+- Undo: Revert the pull request.
+- Status: open
