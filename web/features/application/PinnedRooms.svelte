@@ -105,7 +105,7 @@
     data-pinned-folder
     data-open={folderOpen || undefined}
     class={cn(
-      "flex w-12 shrink-0 flex-col items-center rounded-2xl transition-colors duration-200 ease-out max-md:hidden motion-reduce:transition-none",
+      "flex w-12 shrink-0 flex-col items-center rounded-[1.0625rem] transition-colors duration-200 ease-out max-md:hidden motion-reduce:transition-none",
       folderOpen ? "bg-sidebar-accent py-1.5" : "bg-transparent",
     )}
   >
@@ -125,7 +125,7 @@
         data-pinned-rooms
         role="list"
         aria-label={t("Salas fixadas")}
-        class="mt-2.5 flex flex-col items-center gap-2.5"
+        class="mt-1.5 flex flex-col items-center gap-1.5"
       >
         {#each rooms as room (room.id)}<div
             role="listitem"

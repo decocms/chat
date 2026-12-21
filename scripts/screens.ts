@@ -3680,6 +3680,7 @@ try {
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
+  if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
@@ -9007,6 +9008,149 @@ async function killThreadScreens(
 }
 
 /**
+ * Click the doc to edit it, and copy it (--doc-click, Pamela, deco.chat thread 831557c7). At 1440 px in light and
+ * dark: the doc with the pointer on its text (the copy button next to the pencil, the text's outline), after a click on
+ * copy ("Copiado", the doc's Markdown on the clipboard), and the editor after a click on a word (the caret at that word).
+ * A click on a link opens it and does not edit. The run fails if one of these is not so.
+ */
+async function docClickScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`doc-click: ${text}`);
+    console.log(`doc-click: ok: ${text}`);
+  };
+  const doc = [
+    "# Lançamento 1.11",
+    "",
+    "**Agora:** a beta está com 12 pessoas. Falta o ícone novo e revisar a [nota da versão](https://example.test/notas).",
+    "",
+    "## Objetivo",
+    "",
+    "Pôr a 1.11 nas lojas até sexta, com o doc da sala fácil de ler, copiar e editar.",
+    "",
+    "## Escopo",
+    "",
+    "- Clicar no texto do doc abre a edição no ponto clicado",
+    "- O botão de copiar copia o doc em `Markdown`",
+    "",
+  ].join("\n");
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const desk = await context.newPage();
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: `Doc clicável (${scheme})` }),
+    });
+    if (!made.ok) throw new Error(`doc-click: create room: ${made.status}`);
+    const { id: room_id } = (await made.json()) as { id: string };
+    await desk.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    await commands(desk, room_id, [{ t: "doc", text: doc }]);
+    const pane = desk.locator("[data-room-document]"),
+      button = desk.locator('[data-room-pane-button="doc"]:visible'),
+      preview = desk.locator("[data-document] [data-document-preview]:visible");
+    if (!(await pane.isVisible())) await button.click();
+    await pane.waitFor();
+    if (
+      (await desk.locator("[data-room-layout]").getAttribute("data-pane")) !==
+      "doc"
+    )
+      await button.click();
+    await preview.getByText("Pôr a 1.11 nas lojas").waitFor();
+    const copy = desk.locator("[data-document-copy]");
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(300);
+    check(
+      (await copy.evaluate((node) => getComputedStyle(node).opacity)) === "0",
+      `${scheme}: copy is hidden while the pointer is off the doc`,
+    );
+    const word = preview.getByText("Pôr a 1.11 nas lojas");
+    await word.hover();
+    await desk.waitForTimeout(400);
+    check(
+      (await copy.evaluate((node) => getComputedStyle(node).opacity)) === "1",
+      `${scheme}: copy shows with the pointer on the doc`,
+    );
+    await desk.waitForTimeout(300);
+    await desk.screenshot({
+      path: join(out, `doc-click-hover-${scheme}-1440.png`),
+    });
+    shots.push(`doc-click-hover-${scheme}-1440.png`);
+    await copy.click();
+    await desk.getByText("Copiado").first().waitFor({ timeout: 3000 });
+    check(
+      (await desk.evaluate(() => navigator.clipboard.readText())) === doc,
+      `${scheme}: copy puts the doc's Markdown on the clipboard`,
+    );
+    await desk.screenshot({
+      path: join(out, `doc-click-copied-${scheme}-1440.png`),
+    });
+    shots.push(`doc-click-copied-${scheme}-1440.png`);
+    const link = preview.getByRole("link", { name: "nota da versão" });
+    const [popup] = await Promise.all([
+      context.waitForEvent("page", { timeout: 3000 }).catch(() => null),
+      link.click(),
+    ]);
+    await popup?.close();
+    await desk.waitForTimeout(300);
+    check(
+      (await desk
+        .locator("[data-document-edit]")
+        .getAttribute("aria-pressed")) === "false",
+      `${scheme}: a click on a link does not edit`,
+    );
+    // Click inside "lojas": the caret goes there in the editor.
+    const point = await word.evaluate((node) => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      let text = walker.nextNode();
+      while (text && !text.textContent!.includes("lojas"))
+        text = walker.nextNode();
+      if (!text) throw new Error("no text with lojas");
+      const range = document.createRange();
+      const offset = text.textContent!.indexOf("lojas") + 2;
+      range.setStart(text, offset);
+      range.setEnd(text, offset + 1);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left + 1, y: rect.top + rect.height / 2 };
+    });
+    await desk.mouse.click(point.x, point.y);
+    const editor = desk.locator("[data-document-editor] .cm-content");
+    await editor.waitFor();
+    await desk.waitForFunction(() =>
+      (
+        document.querySelector("[data-document-editor] .cm-content")
+          ?.textContent ?? ""
+      ).includes("Pôr a 1.11"),
+    );
+    await desk.waitForTimeout(500);
+    const caret = await desk.evaluate(() => {
+      const selection = getSelection();
+      if (!selection?.rangeCount) return "";
+      const range = selection.getRangeAt(0);
+      const text = range.startContainer.textContent ?? "";
+      return text.slice(range.startOffset - 4, range.startOffset + 3);
+    });
+    await desk.screenshot({
+      path: join(out, `doc-click-edit-${scheme}-1440.png`),
+    });
+    shots.push(`doc-click-edit-${scheme}-1440.png`);
+    check(
+      caret === "s lojas",
+      `${scheme}: the caret is in the clicked word (${JSON.stringify(caret)})`,
+    );
+
+    await context.close();
+  }
+}
+
+/**
  * The message box under a doc (--doc-message, Gui #11950), in a thread with a long doc, two tasks and a long chat.
  * At 390 px: the top bar's Doc button opens the doc and closes it, back to the same place in the chat; so does Back. The
  * message box stays under the doc while it scrolls, its draft is the chat's, and a message goes to the doc's own
@@ -10532,12 +10676,125 @@ async function newThreadLauncherScreens(
     await setup.waitForTimeout(1200);
   }
   await setup.close();
+  // Bia in Produto: the launcher's @ list has someone to offer (the room composer's own list).
+  const bia = `bia${crypto.randomUUID().slice(0, 8)}@example.test`;
+  const as = (email?: string) => ({
+    "content-type": "application/json",
+    origin: base,
+    ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+  });
+  await fetch(`${base}/api/me`, {
+    method: "POST",
+    headers: as(bia),
+    body: JSON.stringify({ name: "Bia Lima" }),
+  });
+  await fetch(`${base}/api/books/${rooms.Produto}/members`, {
+    method: "POST",
+    headers: as(),
+    body: JSON.stringify({ email: bia }),
+  });
+  await fetch(`${base}/api/books/${rooms.Produto}/invite`, {
+    method: "POST",
+    headers: as(bia),
+    body: JSON.stringify({ yes: true }),
+  });
+  // Seven more people in Produto: a long @ list, which scrolls inside itself.
+  for (const name of [
+    "Caio Reis",
+    "Duda Alves",
+    "Enzo Lima",
+    "Fabi Rocha",
+    "Gabi Souza",
+    "Hugo Melo",
+    "Iara Costa",
+  ]) {
+    const email = `${name.split(" ")[0]!.toLowerCase()}${crypto.randomUUID().slice(0, 6)}@example.test`;
+    await fetch(`${base}/api/me`, {
+      method: "POST",
+      headers: as(email),
+      body: JSON.stringify({ name }),
+    });
+    await fetch(`${base}/api/books/${rooms.Produto}/members`, {
+      method: "POST",
+      headers: as(),
+      body: JSON.stringify({ email }),
+    });
+    await fetch(`${base}/api/books/${rooms.Produto}/invite`, {
+      method: "POST",
+      headers: as(email),
+      body: JSON.stringify({ yes: true }),
+    });
+  }
   const shot = async (page: Page, file: string) => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(out, file) });
     shots.push(file);
   };
   const launcher = (page: Page) => page.locator("[data-new-thread-launcher]");
+  // The room composer's @ list, inside the launcher: it offers Bia; Esc closes the list only.
+  const mention = async (page: Page, file: string) => {
+    await page.keyboard.type(" @");
+    const list = launcher(page).locator('[role="listbox"]');
+    await list.waitFor();
+    assert.match(
+      (await list.textContent()) ?? "",
+      /Bia Lima/,
+      `the launcher's @ list does not offer the room's people (${file})`,
+    );
+    const [listBox, headBox] = await Promise.all([
+      list.boundingBox(),
+      launcher(page)
+        .locator("[data-new-thread-fixed], [data-new-thread-room]")
+        .first()
+        .boundingBox(),
+    ]);
+    const fieldBox = await field(page).boundingBox();
+    // Above the dialog on a computer (it sits in the middle of the screen), under the field in a phone's drawer:
+    // never over the header (Viktor: the list covered "Nova thread").
+    assert.ok(
+      listBox &&
+        fieldBox &&
+        headBox &&
+        (listBox.y + listBox.height <= headBox.y + 1 ||
+          listBox.y >= fieldBox.y + fieldBox.height - 1),
+      `the @ list covers the launcher's header (${file})`,
+    );
+    // Whole on screen (no panel clips it), and a long list scrolls inside itself.
+    const scroll = await list.evaluate((node) => ({
+      overflows: node.scrollHeight > node.clientHeight + 1,
+      bottom: node.getBoundingClientRect().bottom,
+      clipped: (() => {
+        const box = node.getBoundingClientRect();
+        for (let up = node.parentElement; up; up = up.parentElement) {
+          const style = getComputedStyle(up);
+          if (style.overflowY === "visible" && style.overflowX === "visible")
+            continue;
+          const outer = up.getBoundingClientRect();
+          if (box.top < outer.top - 1 || box.bottom > outer.bottom + 1)
+            return true;
+        }
+        return false;
+      })(),
+    }));
+    const viewport = page.viewportSize()!;
+    assert.ok(
+      scroll.overflows,
+      `a long @ list does not scroll inside itself (${file})`,
+    );
+    assert.ok(
+      !scroll.clipped && scroll.bottom <= viewport.height + 1,
+      `the @ list is clipped (${file})`,
+    );
+    await shot(page, file);
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    assert.ok(
+      await launcher(page).isVisible(),
+      `Esc in the @ list closed the launcher (${file})`,
+    );
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+  };
   const field = (page: Page) => launcher(page).locator("textarea");
   const roomOf = (page: Page) =>
     launcher(page)
@@ -10582,7 +10839,11 @@ async function newThreadLauncherScreens(
     );
     const prompt = `Fechar o relatório de custos de novembro e listar o que passou do orçamento (${scheme})`;
     await page.keyboard.type(prompt);
+    await launcher(page)
+      .locator(`[data-new-thread-composer="${rooms.Produto}"] textarea`)
+      .waitFor();
     await shot(page, `new-thread-open-1440-${scheme}.png`);
+    await mention(page, `new-thread-mention-1440-${scheme}.png`);
     // The room picker, then Esc closes only the picker.
     await launcher(page).locator("[data-new-thread-room]").click();
     await page.locator("[data-new-thread-rooms]").waitFor();
@@ -10625,7 +10886,7 @@ async function newThreadLauncherScreens(
     await launcher(page).waitFor({ state: "detached" });
     assert.equal(page.url(), before, `Ctrl+Enter navigated (${scheme})`);
     await shot(page, `new-thread-made-1440-${scheme}.png`);
-    await made.locator("[data-new-thread-made-open]").click();
+    await made.locator("[data-snackbar-action]").click();
     await page.waitForURL(
       (url) =>
         url.pathname === `/b/${rooms.Marketing}` &&
@@ -10648,6 +10909,8 @@ async function newThreadLauncherScreens(
       `a room's launcher has a room picker (${scheme})`,
     );
     await launcher(page).locator("[data-new-thread-fixed]").waitFor();
+    await field(page).waitFor();
+    await page.waitForTimeout(300);
     const inRoom = `Revisar o roteiro da pesquisa e cortar as perguntas que se repetem (${scheme})`;
     await page.keyboard.type(inRoom);
     await shot(page, `new-thread-room-1440-${scheme}.png`);
@@ -10679,6 +10942,8 @@ async function newThreadLauncherScreens(
     await mobile.waitForTimeout(500);
     await field(mobile).fill("Revisar o funil de novembro por canal");
     await shot(mobile, `new-thread-inbox-390-${scheme}.png`);
+    await field(mobile).focus();
+    await mention(mobile, `new-thread-mention-390-${scheme}.png`);
     await phone.close();
     const phoneRoom = await browser.newContext({
       viewport: { width: 390, height: 844 },

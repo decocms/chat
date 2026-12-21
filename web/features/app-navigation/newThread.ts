@@ -1,7 +1,6 @@
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { ContentRpcClient } from "../../../shared/contentRpc";
 import { isOwnerOnlyId } from "../../../shared/dm";
-import { newThreadId, threadTitle } from "../chat/model";
 import { roomsOnly, type RoomSummary } from "../home/model";
 
 /**
@@ -30,33 +29,3 @@ export const overRpc =
     const out = await rpc.call("room.command", { room, command });
     return out.ok ? { ok: true } : { ok: false, error: out.error.message };
   };
-
-/** Makes a thread and posts `text` as its first message, the room commands that the room's own "Criar thread" and
- *  composer send (shared/commands.ts `epic`, `msg`). Its title is the start of the text (messageThreadTitle), as
- *  "Criar thread" on a message. `via` names where it came from for the server's count. Resolves with the thread's
- *  id; rejects with the room's reason when it refused either one. */
-export async function startThread(
-  run: RunRoomCommand,
-  text: string,
-  fallbackTitle: string,
-  via?: "inbox",
-): Promise<string> {
-  const body = text.trim();
-  if (!body) throw new Error("empty");
-  const id = newThreadId();
-  const made = await run({
-    t: "epic",
-    title: threadTitle(body) || fallbackTitle,
-    id,
-    ...(via ? { via } : {}),
-  });
-  if (!made.ok) throw new Error(made.error);
-  const said = await run({
-    t: "msg",
-    thread: id,
-    text: body,
-    client_id: crypto.randomUUID(),
-  });
-  if (!said.ok) throw new Error(said.error);
-  return id;
-}

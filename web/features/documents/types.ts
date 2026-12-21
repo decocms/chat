@@ -24,6 +24,8 @@ export type Editor = {
   setScroll(value: number): void;
   selection(): { anchor: number; head: number };
   setSelection(value: { anchor: number; head: number }): void;
+  /** Caret at `at`, its line `top` px under the editor's top (where the click was). */
+  reveal(at: number, top: number): void;
 };
 export type EditorOptions = {
   target: DocumentTarget;
