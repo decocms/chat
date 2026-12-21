@@ -6,9 +6,10 @@
   import { cn } from "../../lib/studio/utils";
   import type { ApplicationLanguage } from "../application/copy";
   import { welcomeText, type WelcomeCopyKey } from "./copy";
-  import { AGENT_NAME, WELCOME_AGENTS, type WelcomeAgent } from "./model";
+  import { AI_NAME, WELCOME_AGENTS, type WelcomeAgent } from "./model";
   /**
-   * The guide's first ask (Rafael, msg 265): one button per agent, filled with that agent's color (the avatar tokens:
+   * The guide's first ask (Rafael, msg 265; Pamela, Dec 2026: "Qual IA você usa?"): one button per AI (Claude,
+   * ChatGPT) with the tool it opens under its name, filled with that agent's color (the avatar tokens:
    * Claude's orange, Codex black or white by theme) and its tile, then "Pular por agora". Once you picked or skipped, the
    * card stays in the conversation with your answer marked.
    */
@@ -61,8 +62,10 @@
           )}
         />
         <span class="flex min-w-0 flex-1 flex-col">
-          <span class="text-base leading-5 font-semibold"
-            >{AGENT_NAME[agent]}</span
+          <span class="text-base leading-5 font-semibold">{AI_NAME[agent]}</span
+          >
+          <span class="truncate text-xs opacity-80"
+            >{say(agent === "claude" ? "viaClaude" : "viaCodex")}</span
           >
         </span>
         <Icon

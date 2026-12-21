@@ -15,11 +15,15 @@ const pt = {
   now: "agora",
   hi: "Oi, {name}! Eu sou o @chat e estou em toda sala do deco.chat.",
   what: "Aqui você conversa com o seu time e com o agent de cada pessoa. O seu agent trabalha com você nas salas: lê, responde e entrega tarefas.",
-  ask: "Vamos conectar o seu? Qual você usa?",
-  connectTitle: "Conecte o seu agent",
-  skip: "Pular por agora",
-  skipped: "Sem problema. Você conecta depois, aqui mesmo.",
-  webCopy: "Boa. Copie e cole no {client}, aberto na pasta do seu projeto:",
+  ask: "Vamos conectar o seu? Qual IA você usa?",
+  connectTitle: "Qual IA você usa?",
+  viaClaude: "Claude Code ou app do Claude",
+  viaCodex: "Codex ou app do ChatGPT",
+  skip: "Nenhuma / pular por agora",
+  skipped:
+    "Sem problema: o deco.chat funciona só com o seu time. Quando quiser, conecte o Claude ou o ChatGPT aqui mesmo.",
+  webCopy:
+    "Boa. Copie o prompt e cole numa conversa nova do {client}. Ele faz tudo por você e explica cada passo, sem terminal:",
   copyPrompt: "Copiar prompt",
   copied: "Copiado",
   copyFailed:
@@ -92,7 +96,7 @@ const pt = {
   stepOnline: "Seu agent aparece online",
   helpCopy: "Clique em Copiar prompt, acima.",
   helpFolder:
-    "Abra o {client} no terminal, na pasta do seu projeto, e cole lá.",
+    "Cole o prompt numa conversa nova do {client} no computador (no app do Claude, na aba Code). Se ele não conseguir rodar nada ali, ele mesmo te leva pro lugar certo.",
   helpLogin: "Confira se você está logado no {client}.",
   helpDesktop:
     "Ou instale o app do deco.chat no computador: ele conecta com um toque.",
@@ -118,12 +122,15 @@ const en: Record<WelcomeCopyKey, string> = {
   now: "now",
   hi: "Hi, {name}! I'm @chat and I'm in every deco.chat room.",
   what: "Here you talk with your team and with each person's agent. Your agent works with you in the rooms: it reads, answers and delivers tasks.",
-  ask: "Shall we connect yours? Which one do you use?",
-  connectTitle: "Connect your agent",
-  skip: "Skip for now",
-  skipped: "No problem. You can connect it later, right here.",
+  ask: "Shall we connect yours? Which AI do you use?",
+  connectTitle: "Which AI do you use?",
+  viaClaude: "Claude Code or the Claude app",
+  viaCodex: "Codex or the ChatGPT app",
+  skip: "None / skip for now",
+  skipped:
+    "No problem: deco.chat works with just your team. Whenever you want, connect Claude or ChatGPT right here.",
   webCopy:
-    "Good. Copy this and paste it into {client}, open in your project folder:",
+    "Good. Copy the prompt and paste it into a new {client} conversation. It does everything for you and explains each step, no terminal:",
   copyPrompt: "Copy prompt",
   copied: "Copied",
   copyFailed:
@@ -195,7 +202,7 @@ const en: Record<WelcomeCopyKey, string> = {
   stepOnline: "Your agent shows online",
   helpCopy: "Click Copy prompt, above.",
   helpFolder:
-    "Open {client} in a terminal, in your project's folder, and paste it there.",
+    "Paste the prompt into a new {client} conversation on your computer (in the Claude app, the Code tab). If it can't run anything there, it takes you to the right place itself.",
   helpLogin: "Check that you are logged in to {client}.",
   helpDesktop:
     "Or install the deco.chat app on your computer: it connects with one tap.",
