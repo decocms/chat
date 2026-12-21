@@ -39,6 +39,19 @@ export async function openToMe(
   return !!room.org && (await orgDomain(db, email)) === room.org;
 }
 
+/** Who may load a room's picture (GET /api/books/<id>/icon): its members, and anyone the room is open to. The list of
+ *  rooms open to you (orgRooms) gives each room's icon version, so a client that draws it must not be refused: the
+ *  desktop's "Da sua empresa" asked for ~50 such icons once a minute each and got 403s (2026-12-21). */
+export async function seesRoomIcon(
+  db: D1Database,
+  roomId: string,
+  email: string,
+  isMember: (db: D1Database, roomId: string, email: string) => Promise<boolean>,
+  myOrgs?: MyOrgs,
+) {
+  return (await isMember(db, roomId, email)) || openToMe(db, roomId, email, myOrgs);
+}
+
 /** Your company domain (null for a free provider) and the domain the room is open to (null = private), and the
  *  room's deco organization: its name only when you are in it (so you can switch it). */
 export async function roomOrg(

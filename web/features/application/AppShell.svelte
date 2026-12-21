@@ -29,6 +29,14 @@
     openBroadcastComposer,
   } from "../broadcasts/composer";
   import BroadcastComposer from "../broadcasts/BroadcastComposer.svelte";
+  import NewThreadLauncher from "../app-navigation/NewThreadLauncher.svelte";
+  import {
+    isLauncherShortcut,
+    newThreadTarget,
+    openNewThread,
+  } from "../app-navigation/newThreadLauncher";
+  import { macKeys, newThreadShortcut } from "../app-navigation/shortcut";
+  import { applicationLocale } from "./copy";
   import { createBroadcastApi } from "../broadcasts/api";
   import PinnedRooms from "./PinnedRooms.svelte";
   import ChatPinned from "../smart-inbox/ChatPinned.svelte";
@@ -820,10 +828,24 @@
       event.preventDefault();
       services.actions.navigate(anchor.href);
     });
+    // ⌥⌘N (Ctrl+Alt+N): "Nova thread" from anywhere, with the room picker (the room on screen first).
+    const newThreadKey = (event: KeyboardEvent) => {
+      if (
+        !current() ||
+        !get(personal).me ||
+        event.defaultPrevented ||
+        !isLauncherShortcut(event, macKeys)
+      )
+        return;
+      event.preventDefault();
+      if (!get(newThreadTarget)) openNewThread({ mode: "inbox" });
+    };
+    document.addEventListener("keydown", newThreadKey);
     services.start();
     return () => {
       stopTheme();
       stopNavigation();
+      document.removeEventListener("keydown", newThreadKey);
     };
   });
   onDestroy(() => {
@@ -1047,6 +1069,8 @@
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
                   onbroadcast={openBroadcastComposer}
+                  onthread={() => openNewThread({ mode: "inbox" })}
+                  shortcut={newThreadShortcut}
                 />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
                 filter={inboxFilter(smartMode)}
@@ -1277,6 +1301,23 @@
       lang={services.language === "en" ? "en" : "pt"}
     />{/if}
   <!-- "Novo comunicado" (the + of a new DM): one dialog over any page, its draft kept until it is sent. -->
+  <!-- "Nova thread" (the Inbox's + menu, a room's +, ⌥⌘N): one dialog over any page, a drawer on a phone. -->
+  {#if $personal.me}<NewThreadLauncher
+      me={$personal.me}
+      t={services.t}
+      locale={applicationLocale(services.language === "en" ? "en" : "pt")}
+      phone={phone.current}
+      mac={macKeys}
+      shortcut={newThreadShortcut}
+      onScreen={$application.route.kind === "room"
+        ? $application.route.target.roomId
+        : null}
+      run={services.actions.newThreadRoom.run}
+      readRoom={services.actions.newThreadRoom.read}
+      readAgents={services.actions.newThreadRoom.agents}
+      upload={services.actions.newThreadRoom.upload}
+      openThread={services.actions.openInboxThread}
+    />{/if}
   {#if $personal.me}<BroadcastComposer
       bind:open={$broadcastComposerOpen}
       me={$personal.me}

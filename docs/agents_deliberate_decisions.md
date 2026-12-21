@@ -8808,6 +8808,37 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Opening a room (`/ws/:id`, the content API's `here`) pokes as activity: only `opened_at` changed, so `/api/me` keeps the people list.
 - Other options: A 5 to 15 s per-person TTL that serves after a poke (a client refetches on the poke and would keep an answer without the change until the next poke). A Worker isolate cache (a person's requests land on many isolates; the Person DO already sees them all).
 - Risk: low. A miss can wait up to 3 s when the read in flight fails.
+
+### 2026-12-21 · feat/doc-click-edit-copy · Where a click in the doc puts the caret
+
+- Agent: claude-opus-5-5
+- Context: The approved mock (Pamela, deco.chat thread 831557c7): a click on the doc's text opens the editor with the caret at the clicked place, and a copy button next to the pencil. The preview draws the Markdown through the rich-text renderer, which keeps no map from a drawn character to its source offset.
+- Decision:
+  - A new module, `web/features/documents/caret.ts`, because no existing function maps a drawn point to the source. It takes the text node under the click (`caretPositionFromPoint`, or `caretRangeFromPoint`), finds that node's text in the Markdown nearest to the click's share of the drawn text, and adds the offset in the node. When the drawn text differs from its source (an entity, an escape), it looks for the 16 characters before the caret, then the 16 after it. Between blocks, the caret goes to the end of the last text above the click.
+  - The session keeps the caret (`editAt`) until the live editor has the doc's text (its first sync), then places it with the clicked line at the same height (`Editor.reveal`).
+  - A click does not edit while the doc's Claude writes the answer (the preview's existing "writing" state) and for a person who is not a member of the room (the pencil's existing rule). A click on a link, a button, a task, a card, a diagram or an app keeps its own action. A drag that selects text does not edit.
+  - The copy button shows while the pointer is on the doc, and always on a touch screen (`pointer-coarse`): a phone has no hover.
+  - No `track()` event: the web app has no client `track()` helper, and the copy button is a control of an existing surface.
+- Other options: Source offsets on each node of the rich-text renderer (a change to every renderer of the app for one click). The caret at the start of the clicked block's line (less precise; the same lookup is needed to find the line).
+- Risk: low. A text that is in the doc two times can take the caret to the other copy when the share of the drawn text is far from its source (a large table or a hidden part before it). The caret is then on the same text, in the editor.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · feat/warnings-snackbar · One snackbar for warnings, from the call's toast
+
+- Agent: claude-opus-5-5
+- Context: The warnings standard (approved by Pamela, deco.chat thread eaf90a50): a general connection or background error is a snackbar at the foot of the room; a send error is the row "Não enviada · Tentar de novo · Apagar"; never the server's text. The web had no notice when the connection dropped, a red line under the composer for an offline or refused send, and the server's text under cards, apps and the sidebar.
+- Decision:
+  - A new molecule, `web/lib/components/Snackbar.svelte`, drawn from the call's toast (`CallStage.svelte`) with the approved size (40 px high, as wide as its text up to 420 px, 6/6/6/14 px padding, 10 px gap, ✕ 28 px). The call's toast now draws it too, so the two are the same. No existing component did this: the room's notice (`data-room-notice`, "Copiado") is a light popover box with a different job (a confirmation), so it stays as it is.
+  - One snackbar for the app (`web/features/snackbar/store.ts`), shown by `RoomSnackbar.svelte` in the composer's slot: centered over the chat, 16 px above the composer.
+  - The connection's line reads the realtime socket (`home/realtimeState.ts`: `/realtime`, or `/ws-me` with the data flow off) and the browser's online state. The room's own socket exists only with the data flow off, so it is not the source. "Tentar de novo" restarts the personal channel.
+  - A refused send stays in the thread as "Não enviada · Tentar de novo · Apagar" for any reason, the secret filter (`blocked: …`) too, and even when the box is empty after the send: it never goes back to the composer with a red line, and the composer stays as it is (Pamela, #4624).
+  - The room's known refusals keep their own sentence (Pamela, #4624): `web/features/snackbar/refusals.ts` maps each reason the server gives (`Refused` in `src/book.ts`, `changeMessage`, `react`, `pinAdd`, `shared/dm.ts`, `shared/roomArchive.ts`, the content API's FORBIDDEN) to one short translated sentence ("Você só pode apagar suas mensagens e as dos seus agents."). `failureText` uses it everywhere (a delete, an edit, an answer's snackbar, the sidebar, the cards); a reason not in the list is "Não deu certo.". A snackbar with a known refusal has no "Tentar de novo": the room would refuse it again. The same list is in the desktop (`src/snackbar.rs`) and in chat-ux `guia-texto-de-erro.md`.
+  - An answer or a vote that the room refused is the snackbar ("Resposta não enviada." / "Não deu certo.", with "Tentar de novo"). A poll's close keeps its line in its dialog, which covers the snackbar.
+  - The sidebar's refused changes, an app that did not load and the pins' form keep their place on screen, with the catalogue's words in place of the server's text. The sidebar's changes already say what failed in the room's notice.
+- Other options: A snackbar per feature. The room's notice for warnings too (another look than the approved one). The room socket's state as the source (absent with the data flow on).
+- Risk: low. The call's toast is 8 px shorter (40 px) and as wide as its text, up to 420 px (it was always 448 px wide). A text that the room refuses for good (a secret) stays in the thread, not in the box: to change it, the person copies it from the message, or deletes it. A new server reason shows "Não deu certo." until it is added to `refusals.ts`.
+- Open question: at 390 px the connection's line is cut ("Sem conexão. Reco…") because the line has one row (the standard says one line). A reviewer can want two rows on a phone.
 - Undo: Revert the pull request.
 - Status: open
 
@@ -8939,5 +8970,64 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The divider above the account row at the rail's foot keeps its 24 px. The mock covers only the top of the rail and the DMs.
 - Other options: The `Separator` component with a breakpoint for its orientation (two elements). A new avatar size of 13 px (a size that only the folder uses). The foot divider at 36 px too.
 - Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · feat/new-thread-launcher · Nova thread is one launcher with the room's field
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved mock v2 of "Nova thread" (deco.chat b1e9be13fb69): a dialog in the middle of the screen with the room composer, a room picker at the header's right, keys to change the room, and a bottom drawer on a phone. The Inbox's + and a room's + (#1564) open it. #1561 (Gimenes) had the data part (the rooms, `epic` then `msg` over the content API) and a popover form.
+- Decision:
+  - One component, `app-navigation/NewThreadLauncher.svelte`, drawn once by AppShell (as BroadcastComposer), opened through a store (`newThreadLauncher.ts openNewThread`). A dialog on a computer, a `Drawer` on a phone (MOBILE_QUERY): the same body. The name is not "launcher" in the UI, because `SidePanelLauncher` exists; the UI says "Nova thread".
+  - Its field is `ChatField`, not `ComposerForm`: `ComposerForm` needs an open room (`Room`, its drafts, uploads and members), and from the Inbox the room is not open. So the field types, dictates and takes emoji as a room's, but its + has no menu (no file, no poll) and @ has no list. A file needs the room's upload route; that is a later change.
+  - The data part of #1561 is copied, not merged (Viktor: this pull request must not depend on #1561): `newThread.ts` (`threadRooms`, `overRpc`, `startThread`), the `startThread` action, `epic.via: "inbox"` and the `thread_create` count. #1561's form (NewThreadComposer, NewThreadButton, the NewMessage panel) is not used.
+  - The room it starts on: the room on screen when you can post a thread in it, else the room you opened last (`threadRooms`' first). Recentes are the first nine of that order (⌘1…⌘9); Outras salas are the rest by name.
+  - ⌥⌘N (Ctrl+Alt+N off a Mac) opens it with the picker from anywhere. ⌘N and ⌘⇧N are the browser's and a page cannot take them. No single-key shortcut.
+  - The draft that Esc keeps lives in memory while the tab lives (one per room, and the Inbox's with its room), not in localStorage.
+  - The toast after ⌘Enter is the launcher's own, a 40px bar like #1549's Snackbar; it moves to that Snackbar when #1549 is on main.
+  - No ✻ (your agent) in the picker: /api/me does not say which rooms have your agent (#1546 adds `agent_on`).
+- Other options: `ComposerForm` with a loaded room per pick (a room session for each room you look at). Keep #1561's popover form (not the approved mock). A draft in localStorage (a draft for a room you never post in stays forever).
+- Risk: low. The room's + opens a dialog in place of a popover; a thread made from the Inbox has no file or @ list.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · fix/resume-room-thread-and-dm-desktop · A computer reopens the thread and DM you left
+
+- Agent: claude-opus-5-5
+- Context: Viktor (2026-12-21): on a computer, coming back to the DMs always opened the DM with @chat (the smart Inbox) and not the DM he had open, and coming back to a room opened its main and not the thread he had open. Fix it on desktop; a phone stays as it is. This overrides "rooms open on main" (#1514) and "A room opens on its threads list, one rule" (#1522) on computer widths only.
+- Decision:
+  - The viewport test is `MOBILE_QUERY` (`web/lib/breakpoints.ts`), read through a new `browser.phone()` in the application services, as the room scope's `phone()` does. No new media query.
+  - Rooms: `roomHome` reopens the visits' `last` thread (`resumeRoomThread`, the `last` getter that #1514 removed, restored) when the target names no place, it is not the open room, and the thread is not main, the call chat or a suggestion. A thread that is gone (killed) or done when the room loads falls back to the threads list in place, with no "thread does not exist" notice.
+  - DMs: "coming back to the DMs" is the rail's cube (it opened the smart Inbox, the "chat" DM). The visits keep the last DM, group or smart Inbox on screen (`vb.conversation.<email>`). Out of your DMs, the cube reopens that DM or group on its thread; in a DM, in the smart Inbox, in a thread beside the Inbox's list, or when the smart Inbox was the last one, it opens the smart Inbox as before, so the cube still reaches it. A DM row, `ChatPinned` and the phone's tabs do not change.
+- Other options: Resume in every DM row click too (a DM row is an explicit pick of that DM). Make the cube always reopen the last DM (the smart Inbox would be reachable only from its pinned row). Resolve the thread only after the room loads (the address would say `?threads=1` while a thread shows).
+- Risk: low. A computer's rooms and the cube land on another place than #1522's rule; a phone is unchanged.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · ci-ok · Local signoff with one ci-ok status
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked for a local CI signoff as an alternative to GitHub Actions, the same in each repository of the organization: one `ci-ok` status that Actions or a person sets, a gate that skips Actions for a signed-off commit, and a local run that cancels the Actions runs of its commit.
+- Decision:
+  - The tool is a public repository, `decocms/gh-ci-ok` (the `gh ci-ok` extension, and the `gate` and `post` actions). The name starts with `gh-` because `gh extension install` accepts only such names.
+  - The local command is the `verify` job only (`.github/ci-ok.yml`). The browser jobs are not in it: `scripts/application-ci.ts` runs only on a disposable Linux CI runner, and the browser jobs run only on `main`.
+  - The gate never skips a push to `main` or a manual run, and `gh ci-ok` does not cancel a run on `main`. `main` stays the place where a merge is verified, and `main-red.yml` does not see a cancelled run.
+  - The `post` step is in the `ci` job, not in a new job.
+- Other options: Skip on `main` too (a signed-off merge commit is rare, and a cancelled run on `main` opens a `main-red` issue). A local script in this repository only (Viktor asked for one tool for all repositories).
+- Risk: low. Until the branch protection changes, `verify` and `ci` stay required. A local run cancels the `CI` run of the pull request, so these checks show as cancelled until a re-run (the gate then skips `verify`, and `ci` is green).
+||||||| parent of daf398d75 (fix(new-thread): the launcher uses the room's composer, bound to the picked room)
+
+### 2026-12-21 · fix/new-thread-room-composer · Nova thread uses the room composer, bound by HTTP reads
+
+- Agent: claude-opus-5-5
+- Context: Viktor: the launcher must use the same composer as the room (the first version used only `ChatField`, so @ had no list and the + had no menu). From the Inbox the picked room is not open: the app's room session (`root-room/session.ts`) holds one room, the one on screen.
+- Decision:
+  - The launcher renders `ComposerForm` bound to the picked room. Its room comes from `GET /api/books/:id/room` (the light socket's snapshot, reduced with `reduceRoom`) and its agents from `GET /api/books/:id/agents` (`newThreadRoom.ts`), once per pick, with no socket and nothing to release. A room's + passes its open room. The @ list's agents come from `composerAgents` (room-scope/model.ts), now also used by the room view, so both lists are the same.
+  - The composer writes to the room's main (every room has it; the composer sends only to a thread the room has). `threadRequest` turns its `msg` or `poll.create` to main into an `epic` (a client id, titled by the text) and then the same command into the new thread: files, invites and the client_id go as the room composer sends them. A retry of the same client_id reuses the thread id.
+  - The launcher has its own `createComposerDrafts()` in memory (one draft per room), not the app's: a draft for a thread that does not exist stays out of the room's lists, and the sent row, which never gets the room's copy in main, is discarded after `CONFIRM_MS`. A refused send puts the text back in the box.
+  - Picking another room carries the text to it (files stay: they were uploaded to the first room).
+  - The toast after ⌘Enter is #1549's `Snackbar`, now on main.
+- Other options: open a second room session for the picked room (the session holds one room, and the room on screen would change); keep `ChatField` (no @ list, no files).
+- Risk: low to medium. From the Inbox the @ list knows the room as it was when picked (no live updates while the launcher is open).
 - Undo: Revert the pull request.
 - Status: open

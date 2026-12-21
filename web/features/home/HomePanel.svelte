@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openNewThread } from "../app-navigation/newThreadLauncher";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack, tick } from "svelte";
@@ -473,14 +474,16 @@
             class="min-w-0 truncate">{text("searchPlaceholder")}</span
           ></button
         >{/if}
+      <!-- The pills are in the sticky bar: they stay on top with the search while the list scrolls (Gimenes,
+        df22340d msg 4928). -->
+      {#if listShown === "foryou"}<ListPills
+          pills={threadsPills}
+          active={threadsPill}
+          onpick={(pill) => (threadsPill = pill)}
+          label={appText("Lista da barra lateral")}
+          class={found ? "hidden" : "-mx-4 mt-1 px-4"}
+        />{/if}
     </header>
-    {#if listShown === "foryou"}<ListPills
-        pills={threadsPills}
-        active={threadsPill}
-        onpick={(pill) => (threadsPill = pill)}
-        label={appText("Lista da barra lateral")}
-        class={found ? "hidden" : "-mx-2 mb-2 px-4"}
-      />{/if}
     <!-- The announcements (the phone's user center, Gimenes step 4): the desktop sidebar's rows, in its order, under
       the search, then "Salas da empresa" (rooms open to your company: the old 2×2 button of the top bar). Room invites
       and message requests are cards with their two answers. Each notice goes when it is done; inside a room only
@@ -536,6 +539,7 @@
         {ondismiss}
         {ongroup}
         onbroadcast={openBroadcastComposer}
+        onthread={() => openNewThread({ mode: "inbox" })}
         onroom={(trigger) => {
           if (trigger?.isConnected) onnew(trigger);
           else onnew();

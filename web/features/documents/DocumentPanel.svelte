@@ -23,6 +23,7 @@
   import { docDecisionsOpen } from "./decisionsInDoc";
   import { paneIcons } from "./paneIcons";
   import { paneFocus } from "../room-layout/focus";
+  import { copyChatText } from "../chat/clipboard";
   let {
     owner,
     props,
@@ -89,6 +90,26 @@
           : "Área de transferência indisponível. Selecione o texto guardado para copiar.";
     }
   }
+  // Copy doc, next to the pencil (Pamela, deco.chat thread 831557c7): the whole doc as Markdown. The button says it
+  // was copied, its icon a check and its tooltip "Copiado", for a moment.
+  let copied = $state<"done" | "failed" | null>(null),
+    copySequence = 0,
+    copyReset: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(copyReset));
+  async function copyDoc() {
+    const token = ++copySequence;
+    clearTimeout(copyReset);
+    copied = null;
+    try {
+      await copyChatText($view.text);
+      if (active && token === copySequence) copied = "done";
+    } catch {
+      if (active && token === copySequence) copied = "failed";
+    }
+    copyReset = setTimeout(() => {
+      if (active && token === copySequence) copied = null;
+    }, 1500);
+  }
   const en = $derived(props.lang === "en");
   const epic = $derived(
     props.room.epics.find((epic) => epic.id === props.thread),
@@ -134,7 +155,7 @@
 <section
   data-document
   hidden={props.pane !== "doc"}
-  class="min-h-0 min-w-0 flex-1 flex-col bg-background font-sans text-foreground [&:not([hidden])]:flex"
+  class="group/document min-h-0 min-w-0 flex-1 flex-col bg-background font-sans text-foreground [&:not([hidden])]:flex"
 >
   <header
     data-document-bar
@@ -165,6 +186,31 @@
         epic={$view.target?.epicId ?? null}
         part="picker"
       />{/if}
+    <!-- Copy shows while the pointer is on the doc (always on a touch screen); not in ⋯. -->
+    {#if !decisionsShown && !$view.denied && $view.text.trim()}<IconButton
+        label={copied === "done"
+          ? t("Copiado")
+          : copied === "failed"
+            ? t("Não deu para copiar")
+            : t("Copiar doc")}
+        tooltipSide="bottom"
+        size="icon"
+        class={copied
+          ? "text-foreground"
+          : "text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/document:opacity-100 pointer-coarse:opacity-100"}
+        data-document-copy
+        onclick={(event) => {
+          if (connected(event)) void copyDoc();
+        }}
+        ><Icon
+          icon={copied === "done"
+            ? "check"
+            : copied === "failed"
+              ? "alert-circle"
+              : "copy-01"}
+          size={18}
+        /></IconButton
+      >{/if}
     {#if !decisionsShown && !$view.denied}<IconButton
         label={$view.mode === "edit" ? t("Pronto") : t("Editar")}
         tooltipSide="bottom"

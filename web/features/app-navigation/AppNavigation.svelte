@@ -453,11 +453,12 @@
         current={atHome}
         onclick={(event) => {
           if (!event.currentTarget.isConnected) return;
-          // The smart Inbox's first open makes the room: if it fails, the Home opens.
+          // The smart Inbox's first open makes the room: if it fails, the Home opens. On a computer, out of your DMs,
+          // the cube reopens the DM you had open last (services.ts `cube`).
           if (smart && controller.callbacks.smartInbox)
-            void controller.callbacks
-              .smartInbox()
-              .catch(() => controller.callbacks.home());
+            void (
+              controller.callbacks.cube ?? controller.callbacks.smartInbox
+            )().catch(() => controller.callbacks.home());
           else controller.callbacks.home();
         }}><RailCube {working} /></RailButton
       ><StateBadge

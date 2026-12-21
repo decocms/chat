@@ -86,8 +86,42 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu para carregar as threads.": "Couldn’t load threads.",
   "enviando…": "sending…",
   "Não enviada": "Not sent",
-  "A sala recusou esta mensagem. Seu rascunho foi mantido.":
-    "The room refused this message. Your draft was kept.",
+  // The warnings standard (features/snackbar/model.ts): the same words on web, desktop, iOS and Android.
+  "Sem conexão. Reconectando…": "No connection. Reconnecting…",
+  "Conectado.": "Connected.",
+  "Resposta não enviada.": "Answer not sent.",
+  "Muitas tentativas. Aguarde um pouco.": "Too many tries. Wait a moment.",
+  "Não deu certo.": "That didn't work.",
+  // The room's known refusals (features/snackbar/refusals.ts), the same on desktop.
+  "Esta sala está arquivada.": "This room is archived.",
+  "Esta conversa só recebe mensagens.":
+    "This conversation only receives messages.",
+  "Esta thread não existe mais.": "This thread no longer exists.",
+  "Para tirar o texto, apague a mensagem.":
+    "To remove the text, delete the message.",
+  "Segredos não entram na sala.": "Secrets can't go in the room.",
+  "Você só pode apagar suas mensagens e as dos seus agents.":
+    "You can only delete your messages and your agents' messages.",
+  "Você só pode editar suas próprias mensagens.":
+    "You can only edit your own messages.",
+  "Essa mensagem não existe mais.": "This message no longer exists.",
+  "Apague antes a thread desta mensagem.":
+    "Delete this message's thread first.",
+  "Esta mensagem já tem uma thread.": "This message already has a thread.",
+  "Só dá para apagar uma thread só com mensagens suas.":
+    "You can only delete a thread with only your messages.",
+  "Só quem abriu a thread pode matá-la.":
+    "Only the person who started the thread can kill it.",
+  "Só quem abriu a thread pode trazê-la de volta.":
+    "Only the person who started the thread can bring it back.",
+  "Uma DM não muda de nome.": "A DM keeps its name.",
+  "Uma DM não tem threads.": "A DM has no threads.",
+  "Esta mensagem já tem reações demais.":
+    "This message has too many reactions.",
+  "Já são 20 fixados, o máximo.": "There are already 20 pins, the maximum.",
+  "Essa pergunta já foi fechada.": "This question is already closed.",
+  "Só o dono da sala vê o histórico.": "Only the room owner sees the history.",
+  "A sugestão mudou.": "The suggestion changed.",
   "A mensagem está vazia.": "The message is empty.",
   sandbox: "sandbox",
   Apagar: "Delete",
@@ -154,8 +188,6 @@ const EN: Readonly<Record<string, string>> = {
     "The message is no longer available. Cancel the reply to continue.",
   "Envie ou descarte um dos seus 64 rascunhos antes de abrir outro.":
     "Send or discard one of your 64 drafts before opening another.",
-  "O tópico não está mais disponível. Seu rascunho foi mantido.":
-    "The thread is no longer available. Your draft was kept.",
   "Arquivo maior que o limite: 10MB, ou 50MB para áudio.":
     "File exceeds the limit: 10MB, or 50MB for audio.",
   "Arquivo vazio.": "Empty file.",
@@ -176,8 +208,6 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra enviar agora. Tente de novo.":
     "Couldn't send it now. Try again.",
   "Use um link http ou https válido.": "Enter a valid http or https link.",
-  "Sem conexão. Seu rascunho foi mantido.":
-    "Offline. Your draft has been kept.",
   "Ainda não recebi confirmação. Confira os fixados antes de tentar de novo.":
     "Still unconfirmed. Check the pinned items before trying again.",
   "Não deu pra atualizar os fixados. Tente de novo.":
@@ -303,8 +333,20 @@ const EN: Readonly<Record<string, string>> = {
   "Nada novo agora.": "Nothing new now.",
   "Nenhuma thread aberta.": "No open threads.",
   "Nova thread": "New thread",
-  "Primeira mensagem da thread": "The thread's first message",
   "Escreva a primeira mensagem…": "Write the first message…",
+  "Nova thread em": "New thread in",
+  "Não deu pra abrir esta sala agora.": "Couldn't open this room now.",
+  "Trocar a sala da thread": "Change the thread's room",
+  "Buscar sala…": "Search rooms…",
+  "Nenhuma sala com esse nome.": "No room with that name.",
+  "Outras salas": "Other rooms",
+  atual: "current",
+  "Agora em {room}": "Now in {room}",
+  "criar e abrir": "create and open",
+  "criar e ficar aqui": "create and stay here",
+  "trocar sala": "change room",
+  "fecha e guarda": "close and keep",
+  "Thread criada em {room}": "Thread created in {room}",
   "Nada esperando você": "Nothing waiting on you",
   "1 thread aberta": "1 open thread",
   "{n} threads abertas": "{n} open threads",
@@ -1045,6 +1087,8 @@ const EN: Readonly<Record<string, string>> = {
   "Arquivo ao lado do chat": "File beside the chat",
   "Doc da sala": "Room doc",
   "Doc da thread": "Thread doc",
+  "Copiar doc": "Copy doc",
+  "Não deu para copiar": "Could not copy",
   Concluir: "Complete",
   "Tarefa concluída": "Task completed",
   "Thread concluída": "Thread completed",

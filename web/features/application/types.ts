@@ -69,4 +69,6 @@ export type ApplicationBrowser = {
   language?: "pt" | "en";
   storage?: Pick<Storage, "getItem" | "setItem"> | null;
   clock?: AgentClock;
+  /** The phone layout (MOBILE_QUERY), read when a room or the rail's cube opens. Absent: a phone. */
+  phone?(): boolean;
 };

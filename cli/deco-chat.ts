@@ -37,6 +37,7 @@ import {
   RUNNER_UPDATED,
   runnerRestart,
 } from "./runnerExit";
+import { afterRefresh, refreshAllowed, refreshBackoffLeft, refreshOutcome, type RefreshGate } from "./refreshGate";
 import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import {
@@ -140,10 +141,11 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
-import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
+import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
+import { attach, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.183" */
-const VERSION = "1.10.183";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.186" */
+const VERSION = "1.10.186";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -171,6 +173,8 @@ const SESSION = join(HOME, "session.json");
 /** Written by `watch` when its runner stops on a refused login (NEEDS_LOGIN), deleted by a login: the deco.chat app reads
  *  it to ask its person to log in again (docs/machine-hub.md). Never a token. */
 const NEEDS_LOGIN_FILE = join(HOME, "needs-login.json");
+/** May a process spend the refresh token now (cli/refreshGate.ts): refused for good, or backing off. */
+const REFRESH_GATE = join(HOME, "refresh-gate.json");
 const AGENTS = join(HOME, "agents.json");
 const DEFAULT_ORIGIN = "https://chat.decocms.com";
 
@@ -507,10 +511,28 @@ async function exchange(
     expires_at: Date.now() + (t.expires_in ?? 3600) * 1000,
   } satisfies Session);
   rmSync(NEEDS_LOGIN_FILE, { force: true });
+  rmSync(REFRESH_GATE, { force: true });
 }
 // Several deco-chat processes share one session (listen, herdr, every call): only one may spend the refresh token,
 // or the others' copies die with it. A lock dir serializes the refresh; whoever waited re-reads the fresh tokens.
 const fresh = (s: Session | null) => !!s && Date.now() < s.expires_at - 60_000;
+/** Stops here, without asking deco.chat, when the refresh gate says so (cli/refreshGate.ts): a refresh token that was
+ *  refused already (NEEDS_LOGIN, "run deco-chat login"), or one in its backoff after a transient failure (75). */
+function gateStop(s: Session, stop: (m: string, code?: number) => never = die) {
+  if (!s.refresh_token) return;
+  const gate = refreshAllowed(readJson<RefreshGate | null>(REFRESH_GATE, null), s.refresh_token, Date.now());
+  if (gate.go) return;
+  if (gate.why === "refused")
+    stop(
+      "deco.chat refused this session's refresh. Ask your human to run, in their own terminal: deco-chat login",
+      NEEDS_LOGIN,
+    );
+  else
+    stop(
+      `deco.chat could not refresh the session a moment ago; trying again in ${Math.ceil((gate.until - Date.now()) / 1000)} s`,
+      75,
+    );
+}
 async function session(source?: "socket"): Promise<Session> {
   let s = source === "socket"
     ? readHubSession<Session>(() => readFileSync(SESSION, "utf8"))
@@ -521,6 +543,7 @@ async function session(source?: "socket"): Promise<Session> {
       NEEDS_LOGIN,
     );
   if (fresh(s)) return s;
+  gateStop(s);
   const lock = `${SESSION}.lock`;
   for (let i = 0; ; i++) {
     try {
@@ -553,6 +576,16 @@ async function session(source?: "socket"): Promise<Session> {
         "Session expired. Ask your human to run, in their own terminal: deco-chat login",
         NEEDS_LOGIN,
       );
+    gateStop(s, quit);
+    const spent = s.refresh_token;
+    const settle = (outcome: "ok" | "refused" | "transient") => {
+      const next = afterRefresh(readJson<RefreshGate | null>(REFRESH_GATE, null), spent, outcome, Date.now());
+      if (next) writePrivate(REFRESH_GATE, next);
+      else rmSync(REFRESH_GATE, { force: true });
+      // The app and `deco-chat status` read it to ask the person to log in (docs/machine-hub.md).
+      if (outcome === "refused")
+        writePrivate(NEEDS_LOGIN_FILE, { at: Date.now(), reason: "deco.chat refused the session's refresh token" });
+    };
     // No network (a laptop in a dark wake, Wi-Fi coming back): for a moment, like a 5xx (exit 75; the hub answers it
     // as transient, cli/hubProxy.ts), not the raw fetch error that the hub took for a login problem.
     const r = await fetch(`${s.origin}/oauth/token`, {
@@ -563,15 +596,18 @@ async function session(source?: "socket"): Promise<Session> {
         refresh_token: s.refresh_token,
         client_id: s.client_id,
       }),
-    }).catch((e: Error) =>
-      quit(`deco.chat unreachable: ${e.message}; try again in a moment`, 75),
-    );
-    if (r.status === 400 || r.status === 401)
+    }).catch((e: Error) => {
+      settle("transient");
+      return quit(`deco.chat unreachable: ${e.message}; try again in a moment`, 75);
+    });
+    const outcome = refreshOutcome(r.status);
+    if (outcome !== "ok") settle(outcome);
+    if (outcome === "refused")
       return quit(
         "Could not refresh the session. Ask your human to run, in their own terminal: deco-chat login",
         NEEDS_LOGIN,
       );
-    if (!r.ok)
+    if (outcome === "transient")
       return quit(
         `deco.chat unreachable (${r.status}); try again in a moment`,
         75,
@@ -588,6 +624,7 @@ async function session(source?: "socket"): Promise<Session> {
       expires_at: Date.now() + (t.expires_in ?? 3600) * 1000,
     };
     writePrivate(SESSION, next);
+    settle("ok");
     return next;
   } finally {
     rmSync(lock, { recursive: true, force: true });
@@ -1657,6 +1694,24 @@ function herdrServer() {
       return send(404, {
         error: "Nenhum agent aberto pra essa sala nesta máquina.",
       });
+    // Native terminals: a new window of Terminal runs `deco-chat attach <room>` (macOS); elsewhere the answer says it.
+    if (terms.kind === "native") {
+      const line = [process.execPath, ...SELF, "attach", room].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
+      if (process.platform !== "darwin") return send(404, { error: `deco-chat attach ${room}` });
+      try {
+        execFileSync("osascript", [
+          "-e",
+          `tell application "Terminal" to do script ${JSON.stringify(line)}`,
+          "-e",
+          'tell application "Terminal" to activate',
+        ]);
+        log("info", "focus", `${roomName(room)}: opened Terminal with deco-chat attach (↗ in the app)`, { room, terminal });
+        return send(200, { ok: true });
+      } catch (e) {
+        log("warn", "focus", `could not open Terminal: ${String((e as Error).message ?? e).slice(0, 120)}`);
+        return send(404, { error: `deco-chat attach ${room}` });
+      }
+    }
     // herdr-core has no window: the Herdr app shows its terminals, when it is installed. Else the answer says how to
     // look at it from a terminal.
     try {
@@ -1904,6 +1959,8 @@ const loggedInAs = (s: Session | null) =>
 // touched. With the Herdr app open, each terminal also shows there, in its room's space (cli/appSpace.ts: only a label,
 // herdr-core still owns it). Each decision is a line in ~/.deco-chat/runner.log.
 const HERDR_CORE = join(HOME, "herdr-core.json");
+/** The runner's socket for `deco-chat attach` (cli/attach.ts), with native terminals. */
+const ATTACH_SOCKET = join(HOME, "terminals", "attach.sock");
 /** room id → its folder (the one the runner opened its agents in before; else the folder linked to the room). */
 const FOLDERS = join(HOME, "room-folders.json");
 /** room id → the folder a person chose for it in the app (POST /folder). It counts only while FOLDERS has the same
@@ -3720,6 +3777,8 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  --terminals native (or DECO_CHAT_TERMINALS=native; test, macOS and Linux, needs
                                  Bun) the runner hosts the agents' terminals itself instead of herdr-core: they end
                                  with the runner and open again with their conversation
+  deco-chat attach [room]        with native terminals (watch --terminals native): this terminal shows the room's
+                                 agent and types into it; Ctrl-] leaves it running
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input;
                                  the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
@@ -5389,7 +5448,10 @@ async function main() {
               runner = start();
               again();
             },
-            updated ? 1_000 : 15_000,
+            // An exit 75 can also be a refresh that backs off (cli/refreshGate.ts): not again before its time.
+            updated
+              ? Math.max(1_000, refreshBackoffLeft(readJson<RefreshGate | null>(REFRESH_GATE, null), Date.now()))
+              : 15_000,
           );
         });
       again();
@@ -5512,6 +5574,8 @@ async function main() {
         });
         process.on("exit", () => native.closeAll());
         terms = native;
+        if (!flags.once)
+          serveAttach(native, ATTACH_SOCKET, { cols: COLS, rows: ROWS }, (msg) => log("info", "attach", msg));
       }
       log(
         "info",
@@ -5675,6 +5739,22 @@ async function main() {
         }
         await waitDesired(15_000);
       }
+    }
+    case "attach": {
+      // The terminal of a room's agent that the runner hosts (watch --terminals native): Ctrl-] leaves it running.
+      const arg = pos[1] ?? roomHere(root);
+      const room = arg?.match(/(?:\/b\/)?([a-z0-9]{6,40})\/?$/)?.[1];
+      if (!arg || (!room && !/^pty-[0-9a-f]+$/.test(arg)))
+        return die("usage: deco-chat attach <room id or link> (in a room's folder, its room)");
+      if (!process.stdin.isTTY) return die("deco-chat attach needs a terminal");
+      process.stderr.write(`deco-chat attach ${arg}: Ctrl-] sai e deixa o agent rodando / Ctrl-] leaves, the agent goes on\n`);
+      const r = await attach(
+        ATTACH_SOCKET,
+        /^pty-/.test(arg) ? { address: arg } : { room },
+        { stdin: process.stdin, stdout: process.stdout },
+      );
+      process.stderr.write(`\r\n${r.why}\n`);
+      process.exit(r.ok ? 0 : 1);
     }
     case "upload": {
       const file = pos[1];
