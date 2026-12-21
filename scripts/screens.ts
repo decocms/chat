@@ -10741,7 +10741,6 @@ async function newThreadLauncherScreens(
       /Bia Lima/,
       `the launcher's @ list does not offer the room's people (${file})`,
     );
-    // Under the field, so the launcher's header stays in sight (Viktor: the list covered "Nova thread").
     const [listBox, headBox] = await Promise.all([
       list.boundingBox(),
       launcher(page)
@@ -10750,13 +10749,15 @@ async function newThreadLauncherScreens(
         .boundingBox(),
     ]);
     const fieldBox = await field(page).boundingBox();
+    // Above the dialog on a computer (it sits in the middle of the screen), under the field in a phone's drawer:
+    // never over the header (Viktor: the list covered "Nova thread").
     assert.ok(
       listBox &&
         fieldBox &&
         headBox &&
-        listBox.y >= fieldBox.y + fieldBox.height - 1 &&
-        listBox.y > headBox.y + headBox.height,
-      `the @ list is not under the field, or covers the header (${file})`,
+        (listBox.y + listBox.height <= headBox.y + 1 ||
+          listBox.y >= fieldBox.y + fieldBox.height - 1),
+      `the @ list covers the launcher's header (${file})`,
     );
     // Whole on screen (no panel clips it), and a long list scrolls inside itself.
     const scroll = await list.evaluate((node) => ({
