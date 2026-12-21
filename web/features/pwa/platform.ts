@@ -1,3 +1,4 @@
+import { browserAppOffer } from "../download/platform";
 export type InstallEvent = Event & {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -11,6 +12,8 @@ export function platform() {
     Reflect.get(navigator, "standalone") === true;
   return {
     ios,
+    /** Android, where the install offer opens the Play listing (installOffer). */
+    android: browserAppOffer() === "android",
     standalone,
     iosWeb: ios && !standalone,
     coarse: matchMedia("(pointer: coarse)").matches,
@@ -54,11 +57,15 @@ export function store(key: string, enabled: boolean) {
     return false;
   }
 }
-/** The install offer of a phone (InstallCard): not installed yet, not closed, a touch screen. */
+/**
+ * The app offer of a phone (InstallCard): only on Android, where it opens the Play listing, while the web is not
+ * installed to the home screen and the offer was not closed. Never on iPhone or iPad: the iOS app is not in the App
+ * Store yet, so the web offers nothing there (Pamela, deco.chat thread bb0e1b19, 2026-12-21).
+ */
 export function installOffer(view: {
+  android: boolean;
   standalone: boolean;
   dismissed: boolean;
-  coarse: boolean;
 }) {
-  return !view.standalone && !view.dismissed && view.coarse;
+  return view.android && !view.standalone && !view.dismissed;
 }

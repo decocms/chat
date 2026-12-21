@@ -18,6 +18,9 @@ const pt = {
     "Qual é o seu Mac? Menu Apple › Sobre este Mac: “Chip Apple M1” (ou M2, M3…) é Apple Silicon, “Processador Intel” é Intel.",
   phone:
     "O app é para computador: macOS, Windows ou Linux. Abra esta página no computador.",
+  play: "Baixar no Google Play",
+  android:
+    "No celular, o app do deco.chat é para Android. No computador, abra esta página para baixar o app para macOS, Windows ou Linux.",
   other: "Outros sistemas",
   all: "Todos os sistemas",
   first: "Na primeira vez",
@@ -58,6 +61,9 @@ const en: Record<DownloadCopyKey, string> = {
     "Which Mac do you have? Apple menu › About This Mac: “Chip Apple M1” (or M2, M3…) is Apple Silicon, “Processor Intel” is Intel.",
   phone:
     "The app is for computers: macOS, Windows or Linux. Open this page on your computer.",
+  play: "Get it on Google Play",
+  android:
+    "On phones, the deco.chat app is for Android. On a computer, open this page to download the app for macOS, Windows or Linux.",
   other: "Other systems",
   all: "All systems",
   first: "The first time",
