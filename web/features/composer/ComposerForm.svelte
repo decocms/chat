@@ -32,6 +32,7 @@
     appLinksIn,
     quoteSnippet,
     composerError,
+    composerLine,
     composedText,
     goesAsFile,
   } from "./model";
@@ -757,7 +758,7 @@
         "Vai como arquivo .md",
       )}
     </p>{/if}
-  {#if $draft.error}<p
+  {#if composerLine($draft.error)}<p
       role="alert"
       class="m-0 break-words text-xs text-destructive"
     >

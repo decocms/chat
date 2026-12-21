@@ -95,6 +95,7 @@ export function createRoomMutations(
     child.settle(outcome);
     effect?.settle(outcome);
     if (outcome !== "refused") return true;
+    if (active) console.warn("room change refused", answer ?? error);
     if (active)
       state.set({
         phase: "error",

@@ -128,9 +128,10 @@ export function browserOutbox(): OutboxStore {
   }
   return storageOutbox(storage);
 }
-/** A failed send stays in the thread to send again when its answer was lost (optimistic/index.ts: it may have run,
- *  and the same client_id makes a resend safe), when it never left (offline), or on a conflict (resent under a new
- *  client_id). Anything else the room refused: the text goes back to the composer with its error. */
+/** A failed send that goes again by itself after a reconnect: its answer was lost (optimistic/index.ts: it may have
+ *  run, and the same client_id makes a resend safe), it never left (offline), or a conflict (resent under a new
+ *  client_id). Any other refusal stays failed in the thread too, for "Tentar de novo" or "Apagar": none goes back to
+ *  the composer. */
 export const retryable = (error: string | undefined) =>
   error === "offline" ||
   error === "idempotency conflict" ||

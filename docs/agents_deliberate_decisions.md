@@ -8808,6 +8808,22 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Opening a room (`/ws/:id`, the content API's `here`) pokes as activity: only `opened_at` changed, so `/api/me` keeps the people list.
 - Other options: A 5 to 15 s per-person TTL that serves after a poke (a client refetches on the poke and would keep an answer without the change until the next poke). A Worker isolate cache (a person's requests land on many isolates; the Person DO already sees them all).
 - Risk: low. A miss can wait up to 3 s when the read in flight fails.
+
+### 2026-12-21 · feat/warnings-snackbar · One snackbar for warnings, from the call's toast
+
+- Agent: claude-opus-5-5
+- Context: The warnings standard (approved by Pamela, deco.chat thread eaf90a50): a general connection or background error is a snackbar at the foot of the room; a send error is the row "Não enviada · Tentar de novo · Apagar"; never the server's text. The web had no notice when the connection dropped, a red line under the composer for an offline or refused send, and the server's text under cards, apps and the sidebar.
+- Decision:
+  - A new molecule, `web/lib/components/Snackbar.svelte`, drawn from the call's toast (`CallStage.svelte`) with the approved size (40 px high, as wide as its text up to 420 px, 6/6/6/14 px padding, 10 px gap, ✕ 28 px). The call's toast now draws it too, so the two are the same. No existing component did this: the room's notice (`data-room-notice`, "Copiado") is a light popover box with a different job (a confirmation), so it stays as it is.
+  - One snackbar for the app (`web/features/snackbar/store.ts`), shown by `RoomSnackbar.svelte` in the composer's slot: centered over the chat, 16 px above the composer.
+  - The connection's line reads the realtime socket (`home/realtimeState.ts`: `/realtime`, or `/ws-me` with the data flow off) and the browser's online state. The room's own socket exists only with the data flow off, so it is not the source. "Tentar de novo" restarts the personal channel.
+  - A refused send stays in the thread as "Não enviada · Tentar de novo · Apagar" for any reason, the secret filter (`blocked: …`) too, and even when the box is empty after the send: it never goes back to the composer with a red line, and the composer stays as it is (Pamela, #4624).
+  - The room's known refusals keep their own sentence (Pamela, #4624): `web/features/snackbar/refusals.ts` maps each reason the server gives (`Refused` in `src/book.ts`, `changeMessage`, `react`, `pinAdd`, `shared/dm.ts`, `shared/roomArchive.ts`, the content API's FORBIDDEN) to one short translated sentence ("Você só pode apagar suas mensagens e as dos seus agents."). `failureText` uses it everywhere (a delete, an edit, an answer's snackbar, the sidebar, the cards); a reason not in the list is "Não deu certo.". A snackbar with a known refusal has no "Tentar de novo": the room would refuse it again. The same list is in the desktop (`src/snackbar.rs`) and in chat-ux `guia-texto-de-erro.md`.
+  - An answer or a vote that the room refused is the snackbar ("Resposta não enviada." / "Não deu certo.", with "Tentar de novo"). A poll's close keeps its line in its dialog, which covers the snackbar.
+  - The sidebar's refused changes, an app that did not load and the pins' form keep their place on screen, with the catalogue's words in place of the server's text. The sidebar's changes already say what failed in the room's notice.
+- Other options: A snackbar per feature. The room's notice for warnings too (another look than the approved one). The room socket's state as the source (absent with the data flow on).
+- Risk: low. The call's toast is 8 px shorter (40 px) and as wide as its text, up to 420 px (it was always 448 px wide). A text that the room refuses for good (a secret) stays in the thread, not in the box: to change it, the person copies it from the message, or deletes it. A new server reason shows "Não deu certo." until it is added to `refusals.ts`.
+- Open question: at 390 px the connection's line is cut ("Sem conexão. Reco…") because the line has one row (the standard says one line). A reviewer can want two rows on a phone.
 - Undo: Revert the pull request.
 - Status: open
 

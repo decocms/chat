@@ -21,6 +21,7 @@ import type {
   ComposerRoom,
 } from "./types";
 import { isDmId } from "../../../shared/dm";
+import { failureText } from "../snackbar/model";
 import type { FieldLink } from "./fieldTokens";
 import { appLink, type AppLink } from "../../../shared/inline/urls";
 import {
@@ -519,6 +520,9 @@ export type PendingAttachment = {
   phase: "queued" | "uploading" | "ready" | "error";
   error?: string;
 };
+/** The composer's own line under the field is only for what the person must change (a file, a reply, a secret): a
+ *  send that failed stays in the thread as "Não enviada", and no connection is the room's snackbar. */
+export const composerLine = (error: string) => !!error && error !== "offline";
 export function composerError(
   error: string,
   t: (text: string, vars?: Record<string, string | number>) => string,
@@ -530,7 +534,6 @@ export function composerError(
   if (error === "account-changed")
     return t("A conta mudou; selecione o arquivo novamente.");
   if (error === "forbidden") return t("Você não tem acesso a esta sala.");
-  if (error === "offline") return t("Sem conexão. Seu rascunho foi mantido.");
   if (error === "attachments-limit")
     return t("Anexe no máximo 10 arquivos por mensagem.");
   if (error === "attachments-pending")
@@ -543,11 +546,7 @@ export function composerError(
     return t(
       "Envie ou descarte um dos seus 64 rascunhos antes de abrir outro.",
     );
-  if (error === "invalid command" || error === "Invalid room command")
-    return t("A sala recusou esta mensagem. Seu rascunho foi mantido.");
   if (error === "empty message") return t("A mensagem está vazia.");
-  if (error === "unknown thread")
-    return t("O tópico não está mais disponível. Seu rascunho foi mantido.");
   if (error.startsWith("blocked:"))
     return t(
       "Não enviei: parece {reason}. Segredo não entra na sala, nem pra você nem pros agents. Manda por um canal seguro.",
@@ -557,7 +556,9 @@ export function composerError(
     return `${error.slice(10).trim()}: ${t("Arquivo maior que o limite: 10MB, ou 50MB para áudio.")}`;
   if (error.startsWith("file-empty:"))
     return `${error.slice(11).trim()}: ${t("Arquivo vazio.")}`;
-  return error;
+  // Never the server's or the exception's text (the warnings standard). "Too many" has its own line; anything else is
+  // "Não deu certo." ("offline" too: the room's snackbar says the connection is down).
+  return t(failureText(error));
 }
 export const MAX_COMPOSER_QUOTES = 8;
 /** The text of the message: each quote, then what the person typed, with a blank line between them. */

@@ -55,6 +55,7 @@ import {
 } from "../call/hub";
 import type { RoomConnectionOptions } from "../../app/roomConnection";
 import type { createPersonalConnection } from "../home/connection";
+import { setRealtimeReconnect } from "../home/realtimeState";
 import {
   copyRoomTarget,
   isConversationRoom,
@@ -693,6 +694,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     // A group made or opened before /api/me listed it: the open room takes book.group now, not at its next event.
     root.represent();
   });
+  let stopReconnect = () => {};
   let stopPop = () => {},
     stopVisibility = () => {};
   // The room of the address, read again only when the address changes: it is asked thousands of times per room event.
@@ -1188,6 +1190,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       });
       state.update((value) => ({ ...value, lifecycle: "started" }));
       channel.start();
+      // "Tentar de novo" of the connection snackbar (snackbar/connection.ts): the realtime socket again, now.
+      stopReconnect = setRealtimeReconnect(() => {
+        if (active) channel.restart();
+      });
       personal.start();
       activateRoute();
     },
@@ -1201,6 +1207,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       stopPop();
       stopVisibility();
       stopPersonal();
+      stopReconnect();
       channel.dispose();
       logout.dispose();
       stopRoomPrune();

@@ -13,6 +13,9 @@ import {
 import { answers, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { createAction, type Phase } from "../optimistic";
+import { failureSnack } from "../snackbar/model";
+import { refusalText } from "../snackbar/refusals";
+import { snackbar } from "../snackbar/store";
 export type InteractiveState = { phase: Phase; error: string };
 export const idleState = (): InteractiveState => ({ phase: "idle", error: "" });
 type Operation = {
@@ -113,6 +116,8 @@ export function createInteractiveSession(
     command: RoomCommand,
     op: Operation,
     request: RequestRoomCommand,
+    /** "Tentar de novo" of the snackbar after a refusal. */
+    again?: () => void,
   ) {
     operation = op;
     // An answer clears what waited on you for this message (its orange, its Inbox row) at once (waits/optimistic.ts).
@@ -129,11 +134,25 @@ export function createInteractiveSession(
       () => settled(op),
     );
     hidden?.settle(outcome);
-    if (own && outcome === "refused") operation = undefined;
+    if (own && outcome === "refused") {
+      operation = undefined;
+      // An answer or a vote that did not go is the room's snackbar (the warnings standard), not a line under the card:
+      // "Resposta não enviada." (or "Muitas tentativas.") with "Tentar de novo". A poll's close keeps its line in
+      // its dialog, which is over the snackbar.
+      if (op.kind !== "close" && active) {
+        console.warn("interactive answer refused", state.error);
+        snackbar.show(
+          failureSnack(state.error, op.kind === "reply" ? "answer" : "generic"),
+          again,
+          refusalText(state.error),
+        );
+        clear();
+      }
+    }
   }
-  return {
+  const api = {
     sync,
-    reply(value: string, request: RequestRoomCommand) {
+    reply(value: string, request: RequestRoomCommand): Promise<void> {
       if (
         !active ||
         !room ||
@@ -170,9 +189,10 @@ export function createInteractiveSession(
         },
         { kind: "reply" },
         request,
+        () => void api.reply(value, request),
       );
     },
-    vote(option: number, request: RequestRoomCommand) {
+    vote(option: number, request: RequestRoomCommand): Promise<void> {
       const poll = message?.poll ? room?.polls?.[message.poll] : undefined;
       if (
         !active ||
@@ -196,6 +216,7 @@ export function createInteractiveSession(
           desired: !poll.votes[option]?.includes(room.me),
         },
         request,
+        () => void api.vote(option, request),
       );
     },
     close(request: RequestRoomCommand) {
@@ -224,4 +245,5 @@ export function createInteractiveSession(
       identity = undefined;
     },
   };
+  return api;
 }
