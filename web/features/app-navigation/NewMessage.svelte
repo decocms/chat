@@ -18,6 +18,7 @@
   import Badge from "../../lib/studio/Badge.svelte";
   import { contacts, matchContacts, type Contact } from "./contacts";
   import type { Snippet } from "svelte";
+  import { KBD_CLASS } from "./shortcut";
   /**
    * The `+` on "Mensagens diretas". Someone from your rooms opens the DM at
    * once (a click, or Enter on the first match). The `+` on a person's row
@@ -36,6 +37,8 @@
     trigger,
     onroom,
     onbroadcast,
+    onthread,
+    shortcut,
     side = "bottom",
     sheet = false,
   }: {
@@ -47,6 +50,10 @@
     onroom?: (trigger?: HTMLElement) => void;
     /** A "Novo comunicado" row on top (shared/broadcast.ts): one message to many people, each in their DM with you. */
     onbroadcast?: () => void;
+    /** A "Nova thread" row first (NewThreadLauncher, approved mock v2): a thread in a room you pick. */
+    onthread?: () => void;
+    /** The keys that open Nova thread too, shown on its row (not in the phone's sheet). */
+    shortcut?: string;
     side?: "bottom" | "top";
     /** Phone: a sheet from the bottom, the screen's width, in place of the popover (Gimenes #6146, #6161). */
     sheet?: boolean;
@@ -155,6 +162,22 @@
       data-new-message><Icon icon="plus" /></IconButton
     >{/if}{/snippet}
 {#snippet panel()}
+  {#if onthread}<button
+      type="button"
+      data-new-thread-row
+      class={row}
+      onclick={() => {
+        open = false;
+        onthread();
+      }}
+      >{#if sheet}<span
+          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+          ><Icon icon="layers-two-01" class="size-5" /></span
+        >{:else}<Icon icon="layers-two-01" class="size-5 shrink-0" />{/if}<span
+        class="min-w-0 flex-1 truncate">{text("newThread")}</span
+      >{#if shortcut && !sheet}<kbd class={KBD_CLASS}>{shortcut}</kbd
+        >{/if}</button
+    >{/if}
   {#if onroom}<button
       type="button"
       data-new-room

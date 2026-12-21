@@ -80,6 +80,7 @@ import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
 import { goBack } from "../navigation/back";
+import { overRpc, startThread } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -1108,6 +1109,23 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             }
           : { ok: false as const, error: response.error.message };
       },
+      /** "Nova thread" (NewThreadLauncher) from the Inbox: makes the thread in `room` with `text` as its first
+       *  message. `open`: then opens it beside the Inbox's list (`?inbox=1`), not in the room (⌘Enter keeps you where
+       *  you are). Resolves with the thread's id; rejects when the room refused. */
+      async startThread(room: string, text: string, open = true) {
+        if (!options.contentRpc) throw new Error("offline");
+        const thread = await startThread(
+          overRpc(options.contentRpc, room),
+          text,
+          "Thread",
+          "inbox",
+        );
+        if (open) navigate({ roomId: room, thread, inbox: true });
+        return thread;
+      },
+      /** A thread beside the Inbox's list (the launcher's "Abrir" after ⌘Enter). */
+      openInboxThread: (room: string, thread: string) =>
+        navigate({ roomId: room, thread, inbox: true }),
       navigate,
       home: () => navigate("/"),
       /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */

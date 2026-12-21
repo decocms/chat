@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openNewThread } from "../app-navigation/newThreadLauncher";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { onMount, onDestroy, untrack, tick } from "svelte";
@@ -538,6 +539,7 @@
         {ondismiss}
         {ongroup}
         onbroadcast={openBroadcastComposer}
+        onthread={() => openNewThread({ mode: "inbox" })}
         onroom={(trigger) => {
           if (trigger?.isConnected) onnew(trigger);
           else onnew();
