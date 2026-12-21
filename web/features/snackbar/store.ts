@@ -6,6 +6,8 @@ export type Snack = {
   /** A new number for each one shown: the view keys on it. */
   id: number;
   kind: SnackKind;
+  /** A known refusal's own sentence (refusals.ts, a `t()` key) in place of the kind's line. */
+  text?: string;
   /** "Tentar de novo": repeats the action. Absent: no button. */
   retry?: () => void;
 };
@@ -24,11 +26,13 @@ export function createSnackbar(clock: ClientClock = clientClock) {
   return {
     state: readonly(state),
     current: () => current,
-    show(kind: SnackKind, retry?: () => void) {
+    /** `text`: a known refusal's sentence. It has no "Tentar de novo": the room would refuse it again. */
+    show(kind: SnackKind, retry?: () => void, text?: string) {
       const snack: Snack = {
         id: ++next,
         kind,
-        ...(retry && snackRetries(kind) ? { retry } : {}),
+        ...(text ? { text } : {}),
+        ...(retry && !text && snackRetries(kind) ? { retry } : {}),
       };
       set(snack);
       const ms = SNACK_MS[kind];

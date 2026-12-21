@@ -130,17 +130,12 @@ export function browserOutbox(): OutboxStore {
 }
 /** A failed send that goes again by itself after a reconnect: its answer was lost (optimistic/index.ts: it may have
  *  run, and the same client_id makes a resend safe), it never left (offline), or a conflict (resent under a new
- *  client_id). Any other refusal stays failed in the thread too, for "Tentar de novo" or "Apagar" (only `backToBox`
- *  goes back to the composer). */
+ *  client_id). Any other refusal stays failed in the thread too, for "Tentar de novo" or "Apagar": none goes back to
+ *  the composer. */
 export const retryable = (error: string | undefined) =>
   error === "offline" ||
   error === "idempotency conflict" ||
   classify({ ok: false, error }) === "lost";
-/** The one refusal that goes back to the composer: the secret filter (`blocked: …`), whose text must change before it
- *  can go. Every other failed send stays in the thread as "Não enviada · Tentar de novo · Apagar" (the warnings
- *  standard: no red line under the composer for a send; the reason goes to the console only). */
-export const backToBox = (error: string | undefined) =>
-  !!error && error.startsWith("blocked:");
 /** The chat row of an unsent message: a message of yours with a negative id, never a room id. */
 export function outboxMessage(
   item: OutboxItem,

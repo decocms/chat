@@ -1,11 +1,13 @@
 import type { IconName } from "../../lib/studio/icons";
+import { refusalText } from "./refusals";
 /**
  * The warnings standard (approved by Pamela, deco.chat thread eaf90a50): a general connection or background error is a
  * snackbar at the foot of the room, one at a time, the newest in place of the one before. A send error is not a
  * snackbar: it is the row "Não enviada · Tentar de novo · Apagar" under the message (chat/Message.svelte).
  *
  * The person never sees the server's text (`e.message`, "429", "internal error"): each reason maps to one line of the
- * catalogue below, and the reason itself goes to the console only.
+ * catalogue below, or to its own sentence when the room refused it for a known reason (refusals.ts: "Você só pode
+ * apagar…"), and the reason itself goes to the console only.
  */
 export type SnackKind = "conn" | "back" | "answer" | "rate" | "generic";
 /** The catalogue, as `t()` keys (application/copy.ts has the English). Same words on web, desktop, iOS and Android. */
@@ -58,7 +60,12 @@ export function failureSnack(
 ): SnackKind {
   return isRateLimited(reason) ? "rate" : action;
 }
-/** The text to show for a failure that has its own place on screen (not a snackbar): never the server's text. */
-export function failureText(reason: unknown): string {
-  return SNACK_COPY[failureSnack(reason)];
+/** The text to show for a failure (a `t()` key): "too many", a known refusal's own sentence, else "Não deu certo."
+ *  (or the action's line). Never the server's text. */
+export function failureText(
+  reason: unknown,
+  action: "answer" | "generic" = "generic",
+): string {
+  if (isRateLimited(reason)) return SNACK_COPY.rate;
+  return refusalText(reason) ?? SNACK_COPY[action];
 }

@@ -14,6 +14,7 @@ import { answers, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { createAction, type Phase } from "../optimistic";
 import { failureSnack } from "../snackbar/model";
+import { refusalText } from "../snackbar/refusals";
 import { snackbar } from "../snackbar/store";
 export type InteractiveState = { phase: Phase; error: string };
 export const idleState = (): InteractiveState => ({ phase: "idle", error: "" });
@@ -143,6 +144,7 @@ export function createInteractiveSession(
         snackbar.show(
           failureSnack(state.error, op.kind === "reply" ? "answer" : "generic"),
           again,
+          refusalText(state.error),
         );
         clear();
       }

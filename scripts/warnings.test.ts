@@ -2,6 +2,7 @@
 // server's text; one snackbar at a time with its own time; the connection's line after 2 s, until it is back, then
 // "Conectado." for 2 s. A send error stays in the thread ("Não enviada"), not under the composer.
 import { describe, expect, test } from "bun:test";
+import { get } from "svelte/store";
 import {
   CONN_DELAY_MS,
   SNACK_COPY,
@@ -18,7 +19,9 @@ import {
 } from "../web/features/snackbar/connection";
 import { createApplicationCopy } from "../web/features/application/copy";
 import { composerError, composerLine } from "../web/features/composer/model";
-import { backToBox } from "../web/features/composer/outbox";
+import { retryable } from "../web/features/composer/outbox";
+import { REFUSALS, refusalText } from "../web/features/snackbar/refusals";
+import { createComposerDrafts } from "../web/features/composer/drafts";
 
 /** A clock the test moves by hand. */
 function fakeClock() {
@@ -131,17 +134,79 @@ describe("reason -> copy", () => {
     expect(composerLine("offline")).toBe(false);
     expect(composerLine("")).toBe(false);
     expect(composerLine("attachments-limit")).toBe(true);
-    // Only the secret filter sends the text back to the box: it must change before it can go.
-    expect(backToBox("blocked: an API key")).toBe(true);
-    for (const error of [
-      "offline",
+    // No refusal goes back to the box, the secret filter's neither: it stays in the thread, to retry or delete.
+    expect(retryable("blocked: an API key")).toBe(false);
+  });
+});
+
+describe("known refusals", () => {
+  test("each known reason has its own short, translated sentence", () => {
+    const en = createApplicationCopy("en");
+    const pt = createApplicationCopy("pt");
+    for (const [server, copy] of REFUSALS) {
+      expect(refusalText(server)).toBe(copy);
+      // One short sentence: a capital first, a period last, no colon, at most ~11 words.
+      expect(copy).toMatch(/^[A-ZÀ-Ú][^:]*\.$/);
+      expect(copy.split(" ").length).toBeLessThanOrEqual(11);
+      expect(pt(copy)).toBe(copy);
+      expect(en(copy)).not.toBe(copy);
+      expect(en(copy)).toMatch(/^[A-Z][^:]*\.$/);
+    }
+  });
+  test("the server's text, with its detail, maps to the sentence", () => {
+    expect(
+      failureText(
+        "you can delete only your own messages and the ones of your own agents",
+      ),
+    ).toBe("Você só pode apagar suas mensagens e as dos seus agents.");
+    expect(failureText("only its author can edit a message")).toBe(
+      "Você só pode editar suas próprias mensagens.",
+    );
+    expect(failureText('unknown thread t9; use "main" or a thread id')).toBe(
+      "Esta thread não existe mais.",
+    );
+    expect(failureText("empty message: to remove it, delete it")).toBe(
+      "Para tirar o texto, apague a mensagem.",
+    );
+    expect(failureText("empty message")).toBe("A mensagem está vazia.");
+    expect(
+      failureText({ error: "this room is archived: restore it to write" }),
+    ).toBe("Esta sala está arquivada.");
+    expect(failureText(new Error("20 pins max: unpin one first"))).toBe(
+      "Já são 20 fixados, o máximo.",
+    );
+    // An answer refused for a known reason says it; else the answer's own line.
+    expect(failureText("unknown message", "answer")).toBe(
+      "Essa mensagem não existe mais.",
+    );
+    expect(failureText("internal error", "answer")).toBe(
+      "Resposta não enviada.",
+    );
+  });
+  test("an unknown reason is Não deu certo., never the server's text", () => {
+    for (const reason of [
       "internal error",
-      "invalid command",
-      "unknown thread",
-      "rate limited",
+      "server error",
+      "x: unknown thread",
+      "",
       undefined,
     ])
-      expect(backToBox(error)).toBe(false);
+      expect(refusalText(reason)).toBeUndefined();
+    const en = createApplicationCopy("en");
+    expect(composerError("only its author can edit a message", en)).toBe(
+      "You can only edit your own messages.",
+    );
+    expect(composerError("weird new reason", en)).toBe("That didn't work.");
+  });
+  test("a snackbar with a known refusal has its sentence and no Tentar de novo", () => {
+    const clock = fakeClock();
+    const bar = createSnackbar(clock);
+    bar.show("answer", () => {}, refusalText("unknown message"));
+    expect(bar.current()).toMatchObject({
+      kind: "answer",
+      text: "Essa mensagem não existe mais.",
+    });
+    expect(bar.current()?.retry).toBeUndefined();
   });
 });
 
@@ -232,5 +297,70 @@ describe("connection snackbar", () => {
     bar.show("answer", () => {});
     notice.update(false);
     expect(bar.current()?.kind).toBe("answer");
+  });
+});
+
+describe("a refused send", () => {
+  /** The composer of a room whose every `msg` the room refuses with `error`. */
+  async function refusedSend(error: string, typedAfter = "") {
+    const drafts = createComposerDrafts();
+    const entry = drafts.entry({
+      account: "me@x",
+      roomId: "r1",
+      thread: "main",
+    });
+    const room = {
+      id: "r1",
+      me: "me@x",
+      members: ["me@x"],
+      messages: [],
+      origins: [],
+      polls: {},
+      epics: [],
+    } as unknown as Parameters<typeof entry.sync>[0];
+    const request = (async () => ({
+      ok: false,
+      error,
+    })) as unknown as Parameters<typeof entry.sync>[1];
+    entry.sync(room, request, (async () => ({})) as never, true);
+    entry.edit("hello");
+    const sending = entry.submit();
+    if (typedAfter) entry.edit(typedAfter);
+    await sending;
+    await new Promise((r) => setTimeout(r, 0));
+    const s = get(entry.state);
+    const outbox = get(entry.outbox);
+    drafts.dispose();
+    return { s, outbox };
+  }
+  for (const error of [
+    "blocked: looks like a secret (API key)",
+    "this room is archived: restore it to write",
+    "internal error",
+  ])
+    test(`stays in the thread as Não enviada, the composer as it is: ${error}`, async () => {
+      // The box empty after the send: nothing comes back to it, and no red line under it.
+      const { s, outbox } = await refusedSend(error);
+      expect(s.text).toBe("");
+      expect(s.error).toBe("");
+      expect(composerLine(s.error)).toBe(false);
+      expect(outbox).toHaveLength(1);
+      expect(outbox[0]).toMatchObject({
+        status: "failed",
+        error,
+        text: "hello",
+      });
+    });
+  test("what the person typed after the send stays in the box", async () => {
+    const { s, outbox } = await refusedSend("internal error", "next one");
+    expect(s.text).toBe("next one");
+    expect(s.error).toBe("");
+    expect(outbox[0].status).toBe("failed");
+  });
+  test("the row's hint is the known sentence, never the server's text", () => {
+    expect(refusalText("blocked: looks like a secret (API key)")).toBe(
+      "Segredos não entram na sala.",
+    );
+    expect(refusalText("internal error")).toBeUndefined();
   });
 });

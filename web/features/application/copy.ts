@@ -92,6 +92,36 @@ const EN: Readonly<Record<string, string>> = {
   "Resposta não enviada.": "Answer not sent.",
   "Muitas tentativas. Aguarde um pouco.": "Too many tries. Wait a moment.",
   "Não deu certo.": "That didn't work.",
+  // The room's known refusals (features/snackbar/refusals.ts), the same on desktop.
+  "Esta sala está arquivada.": "This room is archived.",
+  "Esta conversa só recebe mensagens.":
+    "This conversation only receives messages.",
+  "Esta thread não existe mais.": "This thread no longer exists.",
+  "Para tirar o texto, apague a mensagem.":
+    "To remove the text, delete the message.",
+  "Segredos não entram na sala.": "Secrets can't go in the room.",
+  "Você só pode apagar suas mensagens e as dos seus agents.":
+    "You can only delete your messages and your agents' messages.",
+  "Você só pode editar suas próprias mensagens.":
+    "You can only edit your own messages.",
+  "Essa mensagem não existe mais.": "This message no longer exists.",
+  "Apague antes a thread desta mensagem.":
+    "Delete this message's thread first.",
+  "Esta mensagem já tem uma thread.": "This message already has a thread.",
+  "Só dá para apagar uma thread só com mensagens suas.":
+    "You can only delete a thread with only your messages.",
+  "Só quem abriu a thread pode matá-la.":
+    "Only the person who started the thread can kill it.",
+  "Só quem abriu a thread pode trazê-la de volta.":
+    "Only the person who started the thread can bring it back.",
+  "Uma DM não muda de nome.": "A DM keeps its name.",
+  "Uma DM não tem threads.": "A DM has no threads.",
+  "Esta mensagem já tem reações demais.":
+    "This message has too many reactions.",
+  "Já são 20 fixados, o máximo.": "There are already 20 pins, the maximum.",
+  "Essa pergunta já foi fechada.": "This question is already closed.",
+  "Só o dono da sala vê o histórico.": "Only the room owner sees the history.",
+  "A sugestão mudou.": "The suggestion changed.",
   "A mensagem está vazia.": "The message is empty.",
   sandbox: "sandbox",
   Apagar: "Delete",

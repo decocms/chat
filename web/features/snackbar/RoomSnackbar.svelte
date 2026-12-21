@@ -45,7 +45,7 @@
 
 {#if $shown}{#key $shown.id}{@const id = $shown.id}<Snackbar
       data-room-snackbar={$shown.kind}
-      text={t(SNACK_COPY[$shown.kind])}
+      text={t($shown.text ?? SNACK_COPY[$shown.kind])}
       icon={snackIcon($shown.kind)}
       actionLabel={$shown.retry ? t("Tentar de novo") : undefined}
       onaction={$shown.retry ? () => snackbar.retry() : undefined}
