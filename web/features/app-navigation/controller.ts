@@ -46,6 +46,9 @@ export type AppNavigationCallbacks = {
   /** Opens your smart Inbox, made the first time (rejects on failure). `replace`: in place of the page in the
    *  history (the desktop's `/` lands there), and only if that page is still the one open when the room answers. */
   smartInbox?: (replace?: boolean) => Promise<void>;
+  /** The rail's cube: on a computer, out of your DMs, the DM or group you had open last (Viktor, 2026-12-21); else
+   *  the smart Inbox, as `smartInbox` (rejects on failure). */
+  cube?: () => Promise<void>;
   rename?: (id: string, title: string) => Promise<CommandOutcome>;
   /** Answers a message request: accept opens the DM with their first message, decline closes it (rejects on failure). */
   answerRequest?: (email: string, accept: boolean) => Promise<void>;

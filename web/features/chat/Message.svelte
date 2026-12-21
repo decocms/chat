@@ -2,6 +2,7 @@
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
   import { onDestroy, tick } from "svelte";
+  import { refusalText } from "../snackbar/refusals";
   import DeferredInteractiveBody from "../chat-interactive/DeferredInteractiveBody.svelte";
   import RichContent from "../rich-text/RichContent.svelte";
   import { jumboEmojiCount } from "./jumboEmoji";
@@ -116,6 +117,8 @@
   // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
   // enviada" when it failed. It has no actions, reactions or footer: it is not in the room yet.
   const outgoing = $derived(m.outgoing);
+  /** A failed send's known refusal (refusals.ts), the hint of its "Não enviada"; never the server's text. */
+  const refused = $derived(refusalText(m.outgoing?.error));
   // Selection mode (forward, like WhatsApp): a column of checkboxes at the left, the message moves to the right, and a
   // click anywhere on the message picks it. Links, files and buttons in it do nothing meanwhile.
   const selecting = $derived(
@@ -927,7 +930,11 @@
       role="alert"
       class="m-0 flex min-h-6 flex-wrap items-center gap-x-1 pl-14 text-xs"
     >
-      <span class="flex items-center gap-1 text-destructive"
+      <!-- The row stays "Não enviada" (the warnings standard); a known refusal's sentence is its hint (refusals.ts). -->
+      <span
+        class="flex items-center gap-1 text-destructive"
+        title={refused ? vb.t(refused) : undefined}
+        data-outgoing-reason={refused ? "known" : undefined}
         ><Icon icon="alert-circle" size={12} />{vb.t("Não enviada")}</span
       ><Button
         variant="link"

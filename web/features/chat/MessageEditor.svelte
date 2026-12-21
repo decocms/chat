@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { failureText } from "../snackbar/model";
   import type {
     ChatActions,
     ChatBridge,
@@ -118,8 +119,11 @@
     });
     if (!active) return;
     busy = false;
-    if (!outcome.ok) error = outcome.error;
-    else cancel();
+    // The room's reason in the person's words (snackbar/refusals.ts: "Você só pode editar…"), never its own text.
+    if (!outcome.ok) {
+      console.warn("msg.edit refused", outcome.error);
+      error = vb.t(failureText(outcome.error));
+    } else cancel();
   }
   function keydown(event: KeyboardEvent) {
     if (event.isComposing) return;

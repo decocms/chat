@@ -6,7 +6,6 @@ import { facts } from "../shared/state/facts";
 import {
   badge,
   conversationOrder,
-  notifiedFirst,
   readPoint,
   roomRow,
   roomRows,
@@ -875,20 +874,6 @@ describe("a red number is on its row; every list is newest first (Gimenes, df223
         line("mention", 30, 1),
       ]),
     ).toEqual(["new", "agent", "mention", "reply"]);
-  });
-
-  test("notifiedFirst (kept for the sort button, no list uses it): red rows first, each part newest first", () => {
-    expect(
-      notifiedFirst(
-        [
-          line("new", 90),
-          line("reply", 10, 1),
-          line("agent", 80),
-          line("mention", 30, 1),
-        ].sort(conversationOrder),
-        (one) => one.red,
-      ).map((one) => one.key),
-    ).toEqual(["mention", "reply", "new", "agent"]);
   });
 
   test("the Inbox's rows: a thread unread for you stays under newer threads, with its number", () => {

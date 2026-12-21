@@ -97,11 +97,6 @@ export type OrphanDraft = Readonly<{
   state: ComposerState;
 }>;
 export const MAX_COMPOSER_DRAFTS = 64;
-/** What the box held when a message left it (it empties at once): put back if the room refuses that text. */
-type Restore = Pick<
-  ComposerState,
-  "text" | "quotes" | "replyId" | "attachments"
->;
 type PollOperation = {
   form: PollDraft;
   baseline: Set<string>;
@@ -361,7 +356,6 @@ export function createComposerDrafts(
       string,
       { token: symbol; ack: boolean; timer?: unknown }
     >();
-    const restores = new Map<string, Restore>();
     let live = false;
     // A long text being uploaded as its .md file (submit): a second Enter meanwhile does nothing.
     let converting = false;
@@ -391,7 +385,6 @@ export function createComposerDrafts(
     function forget(clientId: string) {
       cancel(sends.get(clientId));
       sends.delete(clientId);
-      restores.delete(clientId);
     }
     /** The room's copy of an unsent message: by its client_id at once (also before the room's answer); by its
      *  content only after an ok answer, for a message without an id (an older server). */
@@ -465,61 +458,14 @@ export function createComposerDrafts(
         notice: "poll-created",
       }));
     }
-    /** A text the room refused for good (blocked, invalid): back in the box to be changed, when the box is empty. */
-    function putBack(
-      item: OutboxItem,
-      error: string,
-      saved: Restore | undefined,
-    ) {
-      const restore: Restore = saved ?? {
-        text: item.text,
-        quotes: [],
-        replyId: item.replyId,
-        attachments: item.files.map((meta) => ({
-          id: ++nextAttachment,
-          name: meta.name,
-          type: meta.type,
-          size: meta.size,
-          meta,
-          phase: "ready",
-        })),
-      };
-      state.update((s) => ({
-        ...s,
-        text: restore.text,
-        quotes: restore.quotes,
-        replyId: restore.replyId,
-        attachments: [
-          ...restore.attachments,
-          ...s.attachments.filter(
-            (one) => !restore.attachments.some((a) => a.id === one.id),
-          ),
-        ],
-        revision: s.revision + 1,
-        error,
-        notice: "",
-      }));
-    }
+    /** A refused send stays in the thread as "Não enviada · Tentar de novo · Apagar", whatever the reason (the secret
+     *  filter too) and even with the box empty: never back in the composer, which stays as it is (the warnings
+     *  standard, Pamela #4624). The reason goes to the console; the row's hint has its known sentence (refusals.ts). */
     function fail(clientId: string, error: string) {
       const item = get(outbox).find((one) => one.clientId === clientId);
       if (!item) return;
       metrics.failed(clientId, error);
-      const s = get(state);
-      if (
-        !retryable(error) &&
-        !s.text.trim() &&
-        !s.quotes.length &&
-        s.replyId === undefined
-      ) {
-        // Out of the thread first, then back in the box: whoever watches the box sees it as a draft again.
-        const restore = restores.get(clientId);
-        forget(clientId);
-        outbox.update((list) =>
-          list.filter((one) => one.clientId !== clientId),
-        );
-        putBack(item, error, restore);
-        return;
-      }
+      console.warn("send refused", error);
       forget(clientId);
       patch(clientId, { status: "failed", error });
     }
@@ -934,12 +880,6 @@ export function createComposerDrafts(
           baseline: maxMessageId(room!),
           status: "sending",
         };
-        restores.set(clientId, {
-          text: draft.text,
-          quotes: draft.quotes,
-          replyId: draft.replyId,
-          attachments: draft.attachments.filter((one) => one.phase !== "error"),
-        });
         outbox.update((list) => [...list, item]);
         sent(scope);
         state.update((s) => ({
@@ -963,9 +903,7 @@ export function createComposerDrafts(
         let id = clientId;
         if (item.error === "idempotency conflict") {
           id = crypto.randomUUID();
-          const restore = restores.get(clientId);
           forget(clientId);
-          if (restore) restores.set(id, restore);
           outbox.update((list) =>
             list.map((one) =>
               one.clientId === clientId ? { ...one, clientId: id } : one,
@@ -1045,7 +983,6 @@ export function createComposerDrafts(
         alive = false;
         for (const op of sends.values()) cancel(op);
         sends.clear();
-        restores.clear();
         outbox.set([]);
         polling.reset(null);
         pollOperation = undefined;

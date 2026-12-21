@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { BOOKS_DM_INDEX, DM_BOOKS_SQL } from "../src/dm";
 import { MeFlights } from "../src/meFlights";
+import { keptMembers, MEMBERS_OF_SQL, putKind } from "../src/meKeep";
 
 // The columns that the reads use, as src/index.ts makes them. No ANALYZE: like D1, the planner has no statistics.
 const SCHEMA = [
@@ -105,4 +106,64 @@ describe("MeFlights: one D1 read per person and cache generation", () => {
     f.land(1, answer);
     expect(f.join(1, 100)).toBeNull();
   });
+});
+
+describe("the structure /api/me keeps across activity pokes (src/meKeep.ts)", () => {
+  test("an answer read with no poke since is the cached answer", () => {
+    expect(putKind({ gen: 4, pgen: 1 }, { gen: 4, pgen: 1 }, undefined)).toBe("fresh");
+  });
+
+  test("only activity pokes during the read: its people and member lists are kept, never served as a hit", () => {
+    expect(putKind({ gen: 4, pgen: 1 }, { gen: 7, pgen: 1 }, undefined)).toBe("structure");
+    // over an older structure-only answer, or the one an activity poke marked stale
+    expect(putKind({ gen: 4, pgen: 1 }, { gen: 7, pgen: 1 }, { stale: true, gen: 2 })).toBe("structure");
+    expect(putKind({ gen: 4, pgen: 1 }, { gen: 7, pgen: 1 }, { stale: true })).toBe("structure");
+  });
+
+  test("a structure poke (a join, a leave, a profile) during the read drops it", () => {
+    expect(putKind({ gen: 4, pgen: 1 }, { gen: 5, pgen: 2 }, undefined)).toBe("drop");
+  });
+
+  test("a newer answer stays: a cached hit, or a structure answer read later", () => {
+    expect(putKind({ gen: 4, pgen: 1 }, { gen: 7, pgen: 1 }, { gen: undefined })).toBe("drop");
+    expect(putKind({ gen: 4, pgen: 1 }, { gen: 7, pgen: 1 }, { stale: true, gen: 6 })).toBe("drop");
+  });
+
+  test("a read without a structure generation (an older Person DO) keeps only a fresh answer", () => {
+    expect(putKind({ gen: 4, pgen: null }, { gen: 4, pgen: 0 }, undefined)).toBe("fresh");
+    expect(putKind({ gen: 4, pgen: null }, { gen: 5, pgen: 0 }, undefined)).toBe("drop");
+  });
+
+  test("reads each room's member list from a kept answer", () => {
+    const kept = keptMembers({
+      books: [
+        { id: "r1", members: "a@x.com,b@x.com" },
+        { id: "r2", members: null },
+        { id: 3, members: "bad" },
+      ],
+    });
+    expect(kept).toEqual(new Map([["r1", "a@x.com,b@x.com"], ["r2", null]]));
+    expect(keptMembers([{ email: "a@x.com" }])).toBeNull();
+    expect(keptMembers(null)).toBeNull();
+  });
+
+  test("reads the member lists of the rooms it lacks by the members key", () => {
+    const db = seeded();
+    db.run(`INSERT INTO members VALUES ('r1', 'a@x.com'), ('r1', 'b@x.com'), ('r2', 'a@x.com'), ('r3', 'c@x.com')`);
+    const rows = db
+      .query<{ book_id: string; members: string }, string[]>(MEMBERS_OF_SQL)
+      .all(JSON.stringify(["r1", "r2", "gone"]));
+    expect(
+      rows.map((r) => [r.book_id, r.members.split(",").sort().join(",")]),
+    ).toEqual([
+      ["r1", "a@x.com,b@x.com"],
+      ["r2", "a@x.com"],
+    ]);
+    const p = plan(db, MEMBERS_OF_SQL, "[]");
+    expect(p).not.toMatch(/SCAN members\b/);
+  });
+});
+
+test("an older structure read never replaces a newer answer that an activity poke made stale", () => {
+  expect(putKind({ gen: 3, pgen: 1 }, { gen: 5, pgen: 1 }, { stale: true, gen: 4 })).toBe("drop");
 });

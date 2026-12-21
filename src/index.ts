@@ -31,6 +31,7 @@ import {
   channelWrite,
 } from "./chatChannel";
 import { BOOKS_DM_INDEX, openDm } from "./dm";
+import { seesRoomIcon } from "./orgRooms";
 import { authPage, connectionSignedOutPage } from "./auth-page";
 import {
   auth,
@@ -1361,8 +1362,9 @@ async function edgeCached(
   return out;
 }
 app.get("/api/books/:id/icon", async (c) => {
-  const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email"))))
+  const id = c.req.param("id"),
+    email = c.get("email");
+  if (!(await seesRoomIcon(c.env.DB, id, email, isMember, async () => (await orgsForRequest(c, email, false)).orgs)))
     return c.json({ error: "forbidden" }, 403);
   return edgeCached(c, async () => {
     const obj = await c.env.FILES.get(`icons/${id}`);

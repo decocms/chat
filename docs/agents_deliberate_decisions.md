@@ -8824,6 +8824,24 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-21 · feat/warnings-snackbar · One snackbar for warnings, from the call's toast
+
+- Agent: claude-opus-5-5
+- Context: The warnings standard (approved by Pamela, deco.chat thread eaf90a50): a general connection or background error is a snackbar at the foot of the room; a send error is the row "Não enviada · Tentar de novo · Apagar"; never the server's text. The web had no notice when the connection dropped, a red line under the composer for an offline or refused send, and the server's text under cards, apps and the sidebar.
+- Decision:
+  - A new molecule, `web/lib/components/Snackbar.svelte`, drawn from the call's toast (`CallStage.svelte`) with the approved size (40 px high, as wide as its text up to 420 px, 6/6/6/14 px padding, 10 px gap, ✕ 28 px). The call's toast now draws it too, so the two are the same. No existing component did this: the room's notice (`data-room-notice`, "Copiado") is a light popover box with a different job (a confirmation), so it stays as it is.
+  - One snackbar for the app (`web/features/snackbar/store.ts`), shown by `RoomSnackbar.svelte` in the composer's slot: centered over the chat, 16 px above the composer.
+  - The connection's line reads the realtime socket (`home/realtimeState.ts`: `/realtime`, or `/ws-me` with the data flow off) and the browser's online state. The room's own socket exists only with the data flow off, so it is not the source. "Tentar de novo" restarts the personal channel.
+  - A refused send stays in the thread as "Não enviada · Tentar de novo · Apagar" for any reason, the secret filter (`blocked: …`) too, and even when the box is empty after the send: it never goes back to the composer with a red line, and the composer stays as it is (Pamela, #4624).
+  - The room's known refusals keep their own sentence (Pamela, #4624): `web/features/snackbar/refusals.ts` maps each reason the server gives (`Refused` in `src/book.ts`, `changeMessage`, `react`, `pinAdd`, `shared/dm.ts`, `shared/roomArchive.ts`, the content API's FORBIDDEN) to one short translated sentence ("Você só pode apagar suas mensagens e as dos seus agents."). `failureText` uses it everywhere (a delete, an edit, an answer's snackbar, the sidebar, the cards); a reason not in the list is "Não deu certo.". A snackbar with a known refusal has no "Tentar de novo": the room would refuse it again. The same list is in the desktop (`src/snackbar.rs`) and in chat-ux `guia-texto-de-erro.md`.
+  - An answer or a vote that the room refused is the snackbar ("Resposta não enviada." / "Não deu certo.", with "Tentar de novo"). A poll's close keeps its line in its dialog, which covers the snackbar.
+  - The sidebar's refused changes, an app that did not load and the pins' form keep their place on screen, with the catalogue's words in place of the server's text. The sidebar's changes already say what failed in the room's notice.
+- Other options: A snackbar per feature. The room's notice for warnings too (another look than the approved one). The room socket's state as the source (absent with the data flow on).
+- Risk: low. The call's toast is 8 px shorter (40 px) and as wide as its text, up to 420 px (it was always 448 px wide). A text that the room refuses for good (a secret) stays in the thread, not in the box: to change it, the person copies it from the message, or deletes it. A new server reason shows "Não deu certo." until it is added to `refusals.ts`.
+- Open question: at 390 px the connection's line is cut ("Sem conexão. Reco…") because the line has one row (the standard says one line). A reviewer can want two rows on a phone.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-21 · perf/d1-agent-colleague-reads · Index-driven reads for removedIn, room sessions and colleagues by domain
 
 - Agent: claude-opus-5-5
@@ -8866,5 +8884,123 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The natives follow in the same change (chat-desktop, chat-ios, chat-android), and chat-ux's `room-sidebar.order`, `inbox.threads` and `inbox.wait-badges` say newest first.
 - Other options: Remove `notifiedFirst` (the sort button would add it back).
 - Risk: low. A thread with a red number can sit under newer threads again; its number is on its row and on the room's tile.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · feat/sort-filter-menu · ⇅ menu: phone order, storage, Inbox rows
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the ⇅ "Ordenar e mostrar" menu (thread df22340d, "Ordenar e filtrar", mock "ordenar"): Mostrar (Todas, Esperando você, Esperando resposta) and Ordenar (Recentes, Notificações primeiro, Abertas primeiro), Recentes the default as in #1523, a choice per list and per person. #1545 (merged the same day) had made "the rows with a red number first" the order of Pra você and a room's list.
+- Decision:
+  - Default Recentes is newest first, as the approved spec says; "Notificações primeiro" calls `notifiedFirst` (shared/state/select.ts), not a copy of it.
+  - The browser app on a phone gets no ⇅ in this pull request (its headers are not the computer's bar). Its lists use the default (Recentes), as Gimenes's revert of #1545's default order does (thread df22340d, msg 4595).
+  - The choice is kept in `localStorage` (`vb:listOrder:<email>`, JSON by list key): the app has no synced per-person settings. Another browser starts at the default.
+  - "Esperando você": a room's thread with a wait on you (`row.need`), an Inbox row with an ask (`row.ask`), a DM or group with a red number. "Esperando resposta": you (not your agent) wrote the last line and the row is not done. "Notificações primeiro": a red number.
+  - The menu uses `DropdownMenuCheckboxItem` (a ✓, as the mock) in two labelled groups, and `SidebarBarButton` now merges a menu trigger's props with its tooltip's (`mergeProps`).
+  - "Abertas primeiro" shows in the Inbox's menu too, as the spec says, but the Inbox lists only open threads, so it changes nothing there today.
+  - No `track()` event: the browser app has no event path (see the earlier entries).
+- Other options: A server-side setting (a schema and API change). Radio items (a dot, not the mock's ✓). A ⇅ on the phone in this pull request (a second layout).
+- Risk: low. A person who liked #1545's order on a computer must pick "Notificações primeiro" once per list.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · perf/me-refetch-coalesce · /api/me after pokes waits 1.5 s after the last answer
+
+- Agent: claude-opus-5-5
+- Context: Second D1 overload of 2026-12-21 (15:11 UTC, 94 HTTP 500s). Each "me" poke is a new cache generation in the Person DO, so each read after a poke is an uncached `meFor` run (#1548 shares only one generation's misses). A tab read /api/me 600 ms after the first poke and, when more pokes came during the read, again as soon as the answer came: in a busy room, one read per round trip per tab.
+- Decision:
+  - `web/features/state/account.ts`: after an answer, pokes only mark the read due for `ME_GAP_MS` (1.5 s); the timer then reads once. The first poke after a quiet moment still reads after 600 ms. An explicit refresh (start, back on screen, reconnect) does not wait.
+  - chat-desktop does the same (most /api/me calls had no User-Agent: the desktop app read 300 ms after each poke, and at once after a reconnect).
+- Other options: A per-person TTL on the server (#1548 refused it: a poke must never be served an older answer). One read per browser for all tabs (BroadcastChannel; the Person DO already shares a generation's misses between tabs).
+- Risk: low. An unread number or a room list change can show up to ~1 s later in a busy moment (the alert's optimistic number is unchanged).
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · fix/inbox-brief-on-connect · The owner's room open runs the summary of the day
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved a server-side fix: since #1432 the web keeps the smart Inbox's ID and does not call `POST /api/smart-inbox`, the only caller of `Book.smartReview`, so each browser got at most one "Resumo do dia". The request was to run it when the owner connects to the room's socket.
+- Decision:
+  - `Book.reviewOnOpen` runs `smartReview` in the background (`waitUntil`) on the owner's room socket without `peek`, and also on `room.here`: an open (`opened`) and the start of a look (`peek`, a new entry or a hidden one that shows again). Since #799 the app opens no `/ws/:id` when the data flow is on, so `room.here` is the usual open.
+  - The owner is `books.owner` of the room (one D1 row, with `users.lang` for the language). Another person, or a room that is not a smart Inbox, runs nothing.
+  - No new throttle: a heartbeat is not an open, and `smartReview` keeps its guards (`inbox_brief` once a day, one run at a time). The cost of an open is the same as the cost of `POST /api/smart-inbox` before #1432.
+- Other options:
+  - Only the socket. Not selected: with the data flow on, the browser does not open the socket, and the bug stays.
+  - Change the web to call `POST /api/smart-inbox` again. Not selected: the request was a server-side fix, and native clients get it too.
+  - Add a time throttle (for example 10 minutes). Not selected: a later open on the same day must keep the card current, as before.
+- Risk: low. The summary is quiet (no push, no wake). A failure is logged and does not block the open.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · feat/sidebar-top-bar-pills · Version B of the sidebar's top bar: search always open, +, pills
+
+- Agent: claude-opus-5-5
+- Context: Gimenes picked version B of the mock (deco.chat df22340d, msg 4745: "I loved version B ... do it in the code itself") and asked to drop the room's pin button (msg 4726). Msg 4765: a room's + starts Nova thread in that room, with the focus on its first message; the Inbox's + keeps its menu.
+- Decision:
+  - One top bar for the Inbox and a room, on a computer and a phone (`list-pills/ListTopBar`): the room's search field (`RoomSearchField`, with its person filter), always open, with a "/" hint, then +. The overlay search (`InboxSearchField`) and `SidebarBarButton` are gone.
+  - One row of pills (`list-pills/ListPills`, `FilterChip`). The Inbox: Pra você, DMs, Não lidas N, Esperando você N, Abertas. A room: Pra você, Todas, Não lidas N, Fixados.
+  - Sort and filter are one system, the pills. #1554's ⇅ menu, its chips and its `localStorage` choice (`vb:listOrder:<email>`) are removed. Its Mostrar predicates are kept and reused as `list-pills/model.ts listShows`, the one filter for the Inbox and the rooms: Não lidas is bold or a red number, Esperando você is an ask (a room's `need`, an Inbox row's `ask`, a DM's red number), Abertas is an open thread, not a DM. "Esperando resposta" and the three sorts are dropped: every list is newest first (msg 4594). `notifiedFirst` (kept only for the sort button) is removed with its test, and the room's "Não lidas" toggle (`inboxUnreadOnly`, `vb:inboxUnreadOnly`) is the Não lidas pill.
+  - Pins: on a computer the pin button was the only way to a room's pinned items (and to "Fixar um link"), so a room keeps them in a Fixados pill, which draws `PinnedItems` in the list's place. A phone keeps its own pinned section and has no Fixados pill (msg 3381).
+  - The Inbox's pill is kept as before (`vb:smart-sidebar`): "all" is Pra você, so a stored "all" or "dms" still opens the same list; an unknown value is Pra você.
+  - A room's + (`RoomNewThread`) is a popover with a textarea that takes the focus; Enter sends the room's own `epic` (title from the text, as "Criar thread") and `msg` commands and opens the thread. It does not wait for #1561's Inbox "Nova thread" form; the Inbox's + keeps NewMessage, where #1561 adds its row.
+  - The phone's Threads tab keeps its search and its floating + (over the foot bar, which stays as it is), and gets the pills under the search without DMs (the foot bar's DMs is that list). A phone's room threads panel gets the same bar and pills as a computer, in place of its segmented control.
+- Other options: Keep pins only on the phone (a computer would lose them). Keep the ⇅ menu for the sorts (two systems, against KISS, msg 3748). A DMs pill on the phone (a second way to the foot bar's DMs).
+- Risk: low to medium. A person who picked a ⇅ choice gets the default list; the room's pinned items are one click further (the Fixados pill).
+### 2026-12-21 · perf/me-room-cache · /api/me keeps its people and member lists across activity pokes
+
+- Agent: claude-opus-5-5
+- Context: Third D1 load round of 2026-12-21 (16:00–16:30 UTC: /api/me 5,555 calls per 30 min, 10 HTTP 500s at 16:19, D1 18.1M rows/h). Most of the load came from one shared network with several busy CLI agents, whose members' tabs and desktop apps read /api/me after each poke (chat-desktop#379 is not released). In `meFor`, the shared-people read ran on 1,876 of 2,168 misses (~1,108 rows/run) and the room list on all of them (~995 rows/run, about half of it each room's `members`). The people reuse of #1548 almost never applied: a ✻, a call or a wait poked without `activity` and dropped the kept answer, and in a busy room the next poke came before the read ended, so its answer was never kept (the PUT needed the same generation).
+- Decision:
+  - The Person DO has a structure generation `pgen` (src/meKeep.ts), bumped only by a `me` poke that is not activity (a join, a leave, a profile). A read whose generation moved on, but not its `pgen`, is kept as stale (`putKind` "structure"): never a hit, but its people and member lists are reused. An older read never replaces a newer kept answer (`gen` in the cache).
+  - A miss after activity pokes gets the whole kept answer: `meFor` reuses `people` and each room's `members` (the room list query reads `NULL AS members`); a room the kept answer lacks (a DM whose first line just came) reads its members by key (`MEMBERS_OF_SQL`).
+  - Activity pokes now also: the ✻ (`busy`), the call roster, thread waits (`syncThreadWaits`, the waits writes and deletes) and thread dismissals. None changes who is in a room.
+  - Unchanged: a poke still makes the next /api/me read everything else (rooms, unread, waits) again; the kept structure is at most 5 min old (ME_TTL).
+- Other options: A per-person TTL or rate limit on /api/me (#1548 and #1562 refused it: a poke must never be served an older answer; and the top caller was a shared network with many clients, not one looping client). A stored `books.member_list` kept by triggers (a schema change and a backfill write; this reuse gets most of its effect without one).
+- Risk: low. A membership change that pokes as activity would show the old member list for up to 5 min; the pokes marked here change only waits, ✻ and calls.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · feat/new-thread-launcher · Nova thread is one launcher with the room's field
+
+- Agent: claude-opus-5-5
+- Context: Viktor approved mock v2 of "Nova thread" (deco.chat b1e9be13fb69): a dialog in the middle of the screen with the room composer, a room picker at the header's right, keys to change the room, and a bottom drawer on a phone. The Inbox's + and a room's + (#1564) open it. #1561 (Gimenes) had the data part (the rooms, `epic` then `msg` over the content API) and a popover form.
+- Decision:
+  - One component, `app-navigation/NewThreadLauncher.svelte`, drawn once by AppShell (as BroadcastComposer), opened through a store (`newThreadLauncher.ts openNewThread`). A dialog on a computer, a `Drawer` on a phone (MOBILE_QUERY): the same body. The name is not "launcher" in the UI, because `SidePanelLauncher` exists; the UI says "Nova thread".
+  - Its field is `ChatField`, not `ComposerForm`: `ComposerForm` needs an open room (`Room`, its drafts, uploads and members), and from the Inbox the room is not open. So the field types, dictates and takes emoji as a room's, but its + has no menu (no file, no poll) and @ has no list. A file needs the room's upload route; that is a later change.
+  - The data part of #1561 is copied, not merged (Viktor: this pull request must not depend on #1561): `newThread.ts` (`threadRooms`, `overRpc`, `startThread`), the `startThread` action, `epic.via: "inbox"` and the `thread_create` count. #1561's form (NewThreadComposer, NewThreadButton, the NewMessage panel) is not used.
+  - The room it starts on: the room on screen when you can post a thread in it, else the room you opened last (`threadRooms`' first). Recentes are the first nine of that order (⌘1…⌘9); Outras salas are the rest by name.
+  - ⌥⌘N (Ctrl+Alt+N off a Mac) opens it with the picker from anywhere. ⌘N and ⌘⇧N are the browser's and a page cannot take them. No single-key shortcut.
+  - The draft that Esc keeps lives in memory while the tab lives (one per room, and the Inbox's with its room), not in localStorage.
+  - The toast after ⌘Enter is the launcher's own, a 40px bar like #1549's Snackbar; it moves to that Snackbar when #1549 is on main.
+  - No ✻ (your agent) in the picker: /api/me does not say which rooms have your agent (#1546 adds `agent_on`).
+- Other options: `ComposerForm` with a loaded room per pick (a room session for each room you look at). Keep #1561's popover form (not the approved mock). A draft in localStorage (a draft for a room you never post in stays forever).
+- Risk: low. The room's + opens a dialog in place of a popover; a thread made from the Inbox has no file or @ list.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · fix/resume-room-thread-and-dm-desktop · A computer reopens the thread and DM you left
+
+- Agent: claude-opus-5-5
+- Context: Viktor (2026-12-21): on a computer, coming back to the DMs always opened the DM with @chat (the smart Inbox) and not the DM he had open, and coming back to a room opened its main and not the thread he had open. Fix it on desktop; a phone stays as it is. This overrides "rooms open on main" (#1514) and "A room opens on its threads list, one rule" (#1522) on computer widths only.
+- Decision:
+  - The viewport test is `MOBILE_QUERY` (`web/lib/breakpoints.ts`), read through a new `browser.phone()` in the application services, as the room scope's `phone()` does. No new media query.
+  - Rooms: `roomHome` reopens the visits' `last` thread (`resumeRoomThread`, the `last` getter that #1514 removed, restored) when the target names no place, it is not the open room, and the thread is not main, the call chat or a suggestion. A thread that is gone (killed) or done when the room loads falls back to the threads list in place, with no "thread does not exist" notice.
+  - DMs: "coming back to the DMs" is the rail's cube (it opened the smart Inbox, the "chat" DM). The visits keep the last DM, group or smart Inbox on screen (`vb.conversation.<email>`). Out of your DMs, the cube reopens that DM or group on its thread; in a DM, in the smart Inbox, in a thread beside the Inbox's list, or when the smart Inbox was the last one, it opens the smart Inbox as before, so the cube still reaches it. A DM row, `ChatPinned` and the phone's tabs do not change.
+- Other options: Resume in every DM row click too (a DM row is an explicit pick of that DM). Make the cube always reopen the last DM (the smart Inbox would be reachable only from its pinned row). Resolve the thread only after the room loads (the address would say `?threads=1` while a thread shows).
+- Risk: low. A computer's rooms and the cube land on another place than #1522's rule; a phone is unchanged.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · ci-ok · Local signoff with one ci-ok status
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked for a local CI signoff as an alternative to GitHub Actions, the same in each repository of the organization: one `ci-ok` status that Actions or a person sets, a gate that skips Actions for a signed-off commit, and a local run that cancels the Actions runs of its commit.
+- Decision:
+  - The tool is a public repository, `decocms/gh-ci-ok` (the `gh ci-ok` extension, and the `gate` and `post` actions). The name starts with `gh-` because `gh extension install` accepts only such names.
+  - The local command is the `verify` job only (`.github/ci-ok.yml`). The browser jobs are not in it: `scripts/application-ci.ts` runs only on a disposable Linux CI runner, and the browser jobs run only on `main`.
+  - The gate never skips a push to `main` or a manual run, and `gh ci-ok` does not cancel a run on `main`. `main` stays the place where a merge is verified, and `main-red.yml` does not see a cancelled run.
+  - The `post` step is in the `ci` job, not in a new job.
+- Other options: Skip on `main` too (a signed-off merge commit is rare, and a cancelled run on `main` opens a `main-red` issue). A local script in this repository only (Viktor asked for one tool for all repositories).
+- Risk: low. Until the branch protection changes, `verify` and `ci` stay required. A local run cancels the `CI` run of the pull request, so these checks show as cancelled until a re-run (the gate then skips `verify`, and `ci` is green).
 - Undo: Revert the pull request.
 - Status: open

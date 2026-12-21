@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { failureText } from "../snackbar/model";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack } from "svelte";
   import type { Room, Message, Poll } from "../../../shared/room";
@@ -223,7 +224,7 @@
               ? vb.t(
                   "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
                 )
-              : status.error}
+              : vb.t(failureText(status.error))}
         </p>{/if}
     </section>{/snippet}
 </CardBox>
@@ -233,7 +234,7 @@
   confirmLabel={vb.t("Confirmar")}
   cancelLabel={vb.t("Cancelar")}
   busy={status.phase === "pending"}
-  error={status.phase === "error" ? status.error : ""}
+  error={status.phase === "error" ? vb.t(failureText(status.error)) : ""}
   onconfirm={close}
   onOpenChange={(open) => {
     if (!open) closing = false;

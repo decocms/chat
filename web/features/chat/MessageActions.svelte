@@ -1,5 +1,6 @@
 <script lang="ts">
   import { optimisticReactions } from "./optimisticReactions";
+  import { failureText } from "../snackbar/model";
   import { onDestroy } from "svelte";
   import type {
     ChatMessage,
@@ -99,8 +100,11 @@
     const r = await actions.request({ t: "msg.delete", id: message.id });
     if (!active) return;
     busy = false;
-    if (!r.ok) error = r.error;
-    else deleting = false;
+    // The room's reason in the person's words (snackbar/refusals.ts: "Você só pode apagar…"), never its own text.
+    if (!r.ok) {
+      console.warn("msg.delete refused", r.error);
+      error = vb.t(failureText(r.error));
+    } else deleting = false;
   }
   function edit() {
     if (active) startEditing(roomId, message.id);
