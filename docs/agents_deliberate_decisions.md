@@ -8811,6 +8811,51 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-21 · perf/d1-agent-colleague-reads · Index-driven reads for removedIn, room sessions and colleagues by domain
+
+- Agent: claude-opus-5-5
+- Context: Follow-up to the D1 overload of 2026-12-21 (#1548). D1 still read ~8.4M rows/h. Plans on production (read-only `EXPLAIN QUERY PLAN`, `rows_read` from `wrangler d1 execute`) showed three reads whose index matched far more rows than they return: `removedIn` (`SEARCH e USING INDEX agents_email`, every session the person ever had: ~165–340 rows/run, up to ~470 for the heaviest person, ~48k runs/day), `/api/me`'s colleagues (`users × json_each` with `LIKE '%@' || domain`: every user once per domain, ~525 rows/run) and `ROOM_SESSIONS_SQL` (all 64 fresh legacy listeners of every room were candidates, ~375 rows/run; no regression of #1529/#1531).
+- Decision:
+  - `REMOVED_IN_SQL`: candidates by id from `agents_conn` and the new partial `agents_nonce` (`WHERE nonce IS NOT NULL`), with `+e.email` so SQLite does not pick `agents_email`; the nonce part is skipped with no token, so a missing index cannot make it scan. The live-seat check (also `evictedIn`) goes from the connection's agents to their seat (`CROSS JOIN`), not through the room's seats.
+  - `USER_DOMAIN` and the expression index `users_domain` on `lower(substr(email, instr(email, '@') + 1))`: colleagues (`meFor`), the DM peers (`openDmById`) and broadcast domain rules read a company's people only. `lower()` keeps LIKE's case-insensitivity.
+  - `ROOM_SESSION_CANDIDATES`: a legacy listener is a candidate only when it listens to this room or to all rooms; one of another room passes the WHERE only through the other two parts. Same rows (scripts/room-sessions.test.ts).
+  - The room list of `/api/me` (`SELECT b.id, b.title, b.folder…`, ~965 rows/run) is left as is: its plan is all index searches; the cost is what it returns (about 17 rows per room, of which ~55% is each room's `members` list that the app reads). Cutting it needs fewer runs (the app refetches `/api/me` on each message poke) or a stored member list, not an index.
+- Other options: An index on `agent_reads (book_id, email, seen_at)` for the readers part of ROOM_SESSION_CANDIDATES (saves ≤ ~140 rows/run in the busiest room, but adds an index write to every agent read). A stored `books.member_list` kept by triggers (bigger change, a backfill write).
+- Risk: low. Two new indexes (`agents_nonce`: ~900 rows; `users_domain`: ~160 rows). Until `agents_nonce` exists, a removedIn call with a token scans `agents` once.
+- Undo: Revert the pull request (the indexes can stay).
+- Status: open
+
+### 2026-12-21 · fix/card-fence-validation · Agent tools refuse a card fence that cannot draw
+
+- Agent: claude-opus-5-5
+- Context: Agents posted deploy banners as a ```card fence in the `text` of `post`, often with the JSON on the fence line. The chat draws a message's fence only as code (raw JSON, or an empty box when the JSON is on the fence line). Only a document draws a ```card fence as a card (`web/features/documents/DocumentPreview.svelte`, `documentCardSource`). Viktor approved a check in the tools that gives the agent feedback.
+- Decision:
+  - `post`, `edit_message` and `brief_reply` refuse any ```card fence in their text, valid or not. The error tells the agent to use the `card` field of `post` and shows a deploy banner as a full `post` input (`shared/cardFence.ts`).
+  - `update_doc` refuses a ```card fence with text after `card` on the fence line, and a fence whose JSON is not a card that `cardOf` accepts (with its error).
+  - The tool descriptions of `post`, `update_doc` and `open_doc` say the same. The agent rules, the skill and the plugin hook do not change in this pull request (Viktor: the tool check first).
+  - `documentCardSpec` moved from `web/features/chat-interactive/model.ts` to `shared/cardFence.ts`, so the server checks a document fence with the same rule that the web uses to draw it.
+- Other options:
+  - Move a valid fence from `text` into `card` automatically. Not selected: it hides the mistake, the agent does not learn the right form, and a fence with other text around it has no clear result.
+  - Make the chat renderer draw a ```card fence, and accept JSON on the fence line. Not selected: each client (web, iOS, desktop) would need the same parser, and an invalid fence still shows as code. The server check covers all clients.
+  - Only change the skill text. Not selected: old plugins and MCP clients without the skill still post broken cards.
+- Risk: low. An agent that used a fence gets an error and posts again with `card`. A human's posts and edits are not checked.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · fix/threads-newest-first · Every thread list is newest first again; unread first waits for the sort button
+
+- Agent: claude-opus-5-5
+- Context: #1545 put the rows with a red number first in Pra você (the Inbox's and a room's) and in a room's Todas (`notifiedFirst`). Gimenes (deco.chat df22340d msg 4594): the threads are always sorted by recency; unread first only when the sort button Pamela is designing is on.
+- Decision:
+  - Every list of threads orders by `conversationOrder` again (newest first, as #1523). The badge rule of #1545 stays: a `u` wait shows its number at every level, an `m` wait the `@`.
+  - The open row keeps its place (`openPlace`/`keepOpen` in the Inbox, `heldPlace` in a room).
+  - `notifiedFirst` and its test stay in `shared/state/select.ts`, used by no list, for the sort button.
+  - The natives follow in the same change (chat-desktop, chat-ios, chat-android), and chat-ux's `room-sidebar.order`, `inbox.threads` and `inbox.wait-badges` say newest first.
+- Other options: Remove `notifiedFirst` (the sort button would add it back).
+- Risk: low. A thread with a red number can sit under newer threads again; its number is on its row and on the room's tile.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-21 · feat/sort-filter-menu · ⇅ menu: phone order, storage, Inbox rows
 
 - Agent: claude-opus-5-5

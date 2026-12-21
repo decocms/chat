@@ -237,8 +237,8 @@
       /* Disabled storage: the toggle lasts this page. */
     }
   }
-  // A phone's threads panel (Gimenes, df22340d msgs 3381, 3427): no Fixados and no "Não lidas" (the threads with a red
-  // number already come first, notifiedFirst), and Pra você | Todas is a full-width segmented control, a finger's height.
+  // A phone's threads panel (Gimenes, df22340d msgs 3381, 3427): no Fixados and no "Não lidas", and Pra você | Todas is
+  // a full-width segmented control, a finger's height.
   const phone = new MediaQuery(MOBILE_QUERY, false);
   // The ⇅ menu's choice for this room, yours (list-order): Mostrar and Ordenar. The default is every row of the chip,
   // newest first (#1523); "Notificações primeiro" puts the threads with a red number first (notifiedFirst's parts),

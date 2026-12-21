@@ -100,7 +100,7 @@
       key: string;
       at: number;
       unread: boolean;
-      /** Its red number: a DM with one is on top with the threads that have one. */
+      /** Its red number (the ⇅ menu's "Notificações primeiro", list-order). */
       red?: number;
       /** The ⇅ menu's facts of the conversation (list-order/model.ts conversationFacts). */
       facts?: ListRowFacts;
@@ -205,7 +205,7 @@
   });
   // The keys in the order drawn last: `holding` keeps it.
   let held = new Map<string, number>();
-  // The row open beside the list keeps its place until another opens (openPlace): its red number goes as you read it.
+  // The row open beside the list keeps its place until another opens (openPlace): a new message moves it as you read it.
   let opened: OpenPlace = null;
   const lines = $derived.by(() => {
     const threads = shown.map((row) => ({

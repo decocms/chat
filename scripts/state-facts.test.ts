@@ -840,9 +840,9 @@ describe("the open thread stays in the room's list (thread 000df478)", () => {
   });
 });
 
-describe("a red number is on its row and first in its list (a badge you can find)", () => {
-  // The bug: the rail counted a reply to you (a u wait, no m wait) while its row in Pra você showed nothing at
-  // "Só menções" and sat by time under newer threads.
+describe("a red number is on its row; every list is newest first (Gimenes, df22340d msg 4594)", () => {
+  // The bug (#1545): the rail counted a reply to you (a u wait, no m wait) while its row in Pra você showed nothing
+  // at "Só menções". The row now shows its number; the list stays newest first (unread-first is the sort button's).
   test("a u wait is the row's number at every level; an m wait is the @", () => {
     const reply = [wait(A, "tA1", "utA1")];
     for (const level of ["mentions", "activity", "verbose"] as const) {
@@ -864,11 +864,9 @@ describe("a red number is on its row and first in its list (a badge you can find
   type Line = { key: string; at: number; red: number };
   const line = (key: string, at: number, red = 0): Line => ({ key, at, red });
   const order = (lines: Line[]) =>
-    notifiedFirst([...lines].sort(conversationOrder), (one) => one.red).map(
-      (one) => one.key,
-    );
+    [...lines].sort(conversationOrder).map((one) => one.key);
 
-  test("the rows with a red number first, each part newest first; bold alone moves nothing", () => {
+  test("a list is newest first: a red number or bold moves nothing", () => {
     expect(
       order([
         line("new", 90),
@@ -876,11 +874,25 @@ describe("a red number is on its row and first in its list (a badge you can find
         line("agent", 80),
         line("mention", 30, 1),
       ]),
+    ).toEqual(["new", "agent", "mention", "reply"]);
+  });
+
+  test("notifiedFirst (the ⇅ menu's Notificações primeiro, off by default): red rows first, each part newest first", () => {
+    expect(
+      notifiedFirst(
+        [
+          line("new", 90),
+          line("reply", 10, 1),
+          line("agent", 80),
+          line("mention", 30, 1),
+        ].sort(conversationOrder),
+        (one) => one.red,
+      ).map((one) => one.key),
     ).toEqual(["mention", "reply", "new", "agent"]);
   });
 
-  test("the Inbox's rows: a thread unread for you is on top of newer threads, with its number", () => {
-    // A reply to you in an old thread (a u wait, no m wait), at "Só menções", under newer threads with agent posts.
+  test("the Inbox's rows: a thread unread for you stays under newer threads, with its number", () => {
+    // A reply to you in an old thread (a u wait, no m wait), at "Só menções", under a newer thread.
     const tOld = thread(B, "tOld", 100);
     const tNew = thread(B, "tNew", 990);
     const drawn = facts(
@@ -897,11 +909,10 @@ describe("a red number is on its row and first in its list (a badge you can find
     );
     const rows = inboxThreadRows(drawn, "threads", null, "mentions");
     expect(rows.map((row) => row.key)).toEqual([`${B}/tNew`, `${B}/tOld`]);
-    const lines = notifiedFirst(
-      rows.map((row) => ({ key: row.key, red: row.badge?.count ?? 0 })),
-      (one) => one.red,
-    );
-    expect(lines.map((one) => one.key)).toEqual([`${B}/tOld`, `${B}/tNew`]);
+    const lines = rows
+      .map((row) => ({ key: row.key, at: row.item.ts }))
+      .sort(conversationOrder);
+    expect(lines.map((one) => one.key)).toEqual([`${B}/tNew`, `${B}/tOld`]);
     expect(badge(drawn, "threads")).toBe(1);
     expect(
       stateBadge(rows.find((row) => row.key === `${B}/tOld`)!.badge!),
@@ -909,30 +920,27 @@ describe("a red number is on its row and first in its list (a badge you can find
   });
 
   test("the open row keeps its place while you read it, until another opens", () => {
-    let lines = [line("b", 50, 1), line("a", 90), line("c", 40)];
+    let lines = [line("b", 50), line("a", 90), line("c", 40)];
     const drawnAt = (keys: string[]) =>
       new Map(keys.map((key, index) => [key, index]));
     const first = order(lines);
-    expect(first).toEqual(["b", "a", "c"]);
-    let held: OpenPlace = openPlace(null, "b", drawnAt(first));
-    // reading b takes its number: by the rule it would go under a
-    lines = lines.map((one) => (one.key === "b" ? { ...one, red: 0 } : one));
-    const sorted = notifiedFirst(
-      [...lines].sort(conversationOrder),
-      (one) => one.red,
-    );
+    expect(first).toEqual(["a", "b", "c"]);
+    let held: OpenPlace = openPlace(null, "c", drawnAt(first));
+    // a new message in c while you read it: by time it would go to the top
+    lines = lines.map((one) => (one.key === "c" ? { ...one, at: 99 } : one));
+    const sorted = [...lines].sort(conversationOrder);
     expect(keepOpen(sorted, held).map((one) => one.key)).toEqual([
-      "b",
       "a",
+      "b",
       "c",
     ]);
-    expect(openPlace(held, "b", new Map())).toBe(held);
-    // another opens: b goes to its place
-    held = openPlace(held, "c", drawnAt(["b", "a", "c"]));
+    expect(openPlace(held, "c", new Map())).toBe(held);
+    // another opens: c goes to its place
+    held = openPlace(held, "b", drawnAt(["a", "b", "c"]));
     expect(keepOpen(sorted, held).map((one) => one.key)).toEqual([
-      "a",
-      "b",
       "c",
+      "b",
+      "a",
     ]);
     expect(openPlace(held, null, drawnAt(["a"]))).toBeNull();
   });

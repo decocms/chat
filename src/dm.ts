@@ -24,7 +24,7 @@ const key = (secret: string) => {
 };
 
 import { isDmId, MUTUAL, pairKey } from "../shared/dm";
-import { orgDomain, orgDomainsOf } from "./orgDomains";
+import { orgDomain, orgDomainsOf, USER_DOMAIN } from "./orgDomains";
 export { isDmId, pairKey };
 
 /** The DM room id for two people (the same whichever asks); `dmId(env, me, me)` is your own. */
@@ -198,7 +198,7 @@ export async function openDm(
     `SELECT f.b AS e FROM friends f WHERE f.a = ?1 AND ${MUTUAL}
      UNION SELECT y.email FROM members x JOIN members y ON y.book_id = x.book_id JOIN books k ON k.id = x.book_id AND k.dm IS NULL
       WHERE x.email = ?1 AND y.email != ?1
-     UNION SELECT u.email FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1`,
+     UNION SELECT u.email FROM users u, json_each(?2) d WHERE ${USER_DOMAIN("u.email")} = d.value AND u.email != ?1`,
   )
     .bind(me, domains)
     .all<{ e: string }>();
