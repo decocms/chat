@@ -81,7 +81,7 @@ const LATEST_WINS = new Set<string>([
 /** The data flow's outbox waits this long, then sends each person one Person call with everything for them. */
 export const DATAFLOW_FLUSH_MS = 150;
 import "server-only";
-import { STALE_ALERTS_SQL } from "./notificationSettings";
+import { mentionTargets, STALE_ALERTS_SQL } from "./notificationSettings";
 import { caughtMessage } from "./providerMetadata";
 import { askThread } from "./askThread";
 import { cleanThreadTitle, cutTitle, threadTitlePrompt } from "./threadTitle";
@@ -153,7 +153,6 @@ import {
   threadReason,
   threadReasons,
   unreadLine,
-  mentionTargets,
   unreadWaitRef,
   unreadWaitTargets,
 } from "../shared/threadForYou";

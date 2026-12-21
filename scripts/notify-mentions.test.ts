@@ -1,8 +1,9 @@
 // "A mention to me" (Viktor, 2026-12-16 and 2026-12-21): an @mention of you or a reply to your message, by a person
 // or an agent (your own too). Both notify (unreadWaitTargets: the u wait, the red number) and both are a mention
-// (mentionTargets: the m wait, the row's @). src/book.ts unreadWaits passes them to pingUnread.
+// (src/notificationSettings.ts mentionTargets: the m wait, the row's @). src/book.ts unreadWaits passes them to pingUnread.
 import { describe, expect, test } from "bun:test";
-import { mentionTargets, unreadWaitTargets } from "../shared/threadForYou";
+import { unreadWaitTargets } from "../shared/threadForYou";
+import { mentionTargets } from "../src/notificationSettings";
 
 const ana = "ana@example.test",
   bia = "bia@example.test",
