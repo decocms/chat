@@ -1,6 +1,7 @@
 <script lang="ts">
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
+  import { ROOM_PILLS, ROOM_TOP_BAR, roomPillRow } from "./listHead";
   import {
     arrangeList,
     listCounts,
@@ -44,7 +45,6 @@
     inboxReveal,
     inboxWindow,
     inboxDiff,
-    inboxChips,
     inboxLanding,
     inboxLoading,
     openThreads,
@@ -582,27 +582,8 @@
       }),
     );
   });
-  // Pra você and Todas in inboxChips' order, then Não lidas and Fixados, each with its tooltip. Done threads stay in
-  // Todas (Gimenes: no Done chip).
-  const PILL = {
-    you: ["Pra você", "Threads que esperam por você"],
-    all: ["Todas", "Todas as threads da sala, feitas também"],
-    unread: ["Não lidas", "Só as threads com novidade para você"],
-    pins: ["Fixados", "Os itens fixados da sala"],
-  } as const;
-  const pillRow = $derived(
-    [
-      ...inboxChips(),
-      ...pills.filter((pill) => pill !== "you" && pill !== "all"),
-    ]
-      .filter((pill) => pills.includes(pill))
-      .map((id) => ({
-        id,
-        label: vb.t(PILL[id][0]),
-        tooltip: vb.t(PILL[id][1]),
-        count: id === "unread" ? counts.unread : undefined,
-      })),
-  );
+  // Pra você and Todas, then Não lidas and Fixados, each with its tooltip (listHead.ts, shared with RoomSkeleton).
+  const pillRow = $derived(roomPillRow(pills, vb.t, counts.unread));
 </script>
 
 <svelte:window onkeydown={onwindowkey} />
@@ -635,14 +616,14 @@
     me={room.me}
     {vb}
     {action}
-    class="mx-0! px-3! max-md:px-1!"
+    class={ROOM_TOP_BAR}
   />
   {#if !searching}<ListPills
       pills={pillRow}
       {active}
       onpick={pick}
       label={vb.t("Threads da sala")}
-      class="px-3 pt-2 pb-1 max-md:px-1"
+      class={ROOM_PILLS}
     />{/if}
   {@render beforeRows?.()}
   <!-- The one part that scrolls (desktop and phone): the bar and the pills above stay in place. Its own scroller (#869):
