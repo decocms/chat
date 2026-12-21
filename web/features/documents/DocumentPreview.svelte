@@ -30,6 +30,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons } from "./paneIcons";
   import { paneFocus } from "../room-layout/focus";
+  import { OWN_ACTION, clickOffset } from "./caret";
   let {
     text,
     epic,
@@ -148,11 +149,102 @@
     if ("node" in block) collect(block.node);
     return keys.length ? "apps:" + JSON.stringify(keys) : "block:" + index;
   }
+  // Click the text to edit it, the caret where the click was (Pamela, deco.chat thread 831557c7). Not while its
+  // Claude writes the answer, and not for someone who only reads the room. A link, a task, a card or an app keeps
+  // its own click; a drag only selects.
+  const clickEdits = $derived(
+    !!text.trim() && !writer && props.room.members.includes(props.room.me),
+  );
+  let root = $state<HTMLElement>(),
+    content = $state<HTMLElement>();
+  function clickToEdit(event: MouseEvent) {
+    const target = event.target;
+    if (
+      !clickEdits ||
+      !root ||
+      !content ||
+      event.button !== 0 ||
+      event.defaultPrevented ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      !(target instanceof Element) ||
+      target.closest(OWN_ACTION) ||
+      !(content.contains(target) || target === root)
+    )
+      return;
+    const selection = getSelection();
+    if (
+      selection &&
+      !selection.isCollapsed &&
+      root.contains(selection.anchorNode)
+    )
+      return;
+    owner.editAt(
+      clickOffset(content, text, event.clientX, event.clientY),
+      event.clientY - root.getBoundingClientRect().top,
+    );
+  }
+  // ⌘A / Ctrl+A with the preview focused selects only the doc, not the page.
+  function selectAll(event: KeyboardEvent) {
+    if (
+      !content ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.altKey ||
+      event.key.toLowerCase() !== "a" ||
+      (event.target instanceof Element &&
+        event.target.closest("input, textarea, select, [contenteditable]"))
+    )
+      return;
+    event.preventDefault();
+    const range = document.createRange();
+    range.selectNodeContents(content);
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  // A drag that selects text near the preview's top or bottom edge scrolls it.
+  let dragY: number | null = null,
+    frame = 0;
+  const EDGE = 40;
+  function edgeScroll() {
+    frame = 0;
+    if (dragY === null || !root) return;
+    const box = root.getBoundingClientRect(),
+      over =
+        dragY < box.top + EDGE
+          ? dragY - (box.top + EDGE)
+          : dragY > box.bottom - EDGE
+            ? dragY - (box.bottom - EDGE)
+            : 0;
+    if (!over) return;
+    root.scrollTop +=
+      Math.sign(over) * Math.min(24, Math.ceil(Math.abs(over) / 3));
+    frame = requestAnimationFrame(edgeScroll);
+  }
+  function stopDrag() {
+    dragY = null;
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  }
+  onDestroy(stopDrag);
   const appCurrent = createDocumentAppAuthority(
     () => get(owner.state).text,
     current,
   );
 </script>
+
+<svelte:window
+  onpointermove={(event) => {
+    if (dragY === null) return;
+    if (!(event.buttons & 1)) return stopDrag();
+    dragY = event.clientY;
+    if (!frame) frame = requestAnimationFrame(edgeScroll);
+  }}
+  onpointerup={stopDrag}
+  onpointercancel={stopDrag}
+/>
 
 {#snippet appSlot(index: number)}
   {#if props.apps && appMarkers[index]}
@@ -180,23 +272,25 @@
     <Tasks {...taskProps} thread={epic ?? "main"} />
   </section>{/snippet}
 {#snippet cardSlot(source: string, node: import("../rich-text/types").RichNode)}
-  <DeferredDocumentCard
-    {source}
-    room={props.room}
-    actions={{
-      ...actions,
-      openApp: (target) => {
-        if (current()) props.openApp?.(target);
-      },
-    }}
-    t={props.taskProps.vb.t}
-    {current}
-    lang={props.lang}
-    >{#snippet fallback()}<RichNodes
-        nodes={[node]}
-        {actions}
-      />{/snippet}</DeferredDocumentCard
-  >
+  <div data-document-card class="contents">
+    <DeferredDocumentCard
+      {source}
+      room={props.room}
+      actions={{
+        ...actions,
+        openApp: (target) => {
+          if (current()) props.openApp?.(target);
+        },
+      }}
+      t={props.taskProps.vb.t}
+      {current}
+      lang={props.lang}
+      >{#snippet fallback()}<RichNodes
+          nodes={[node]}
+          {actions}
+        />{/snippet}</DeferredDocumentCard
+    >
+  </div>
 {/snippet}
 {#snippet writing()}{#if writer}<div
       role="status"
@@ -212,13 +306,26 @@
           class="block h-3 animate-pulse rounded-md bg-muted {width}"
         ></i>{/each}
     </div>{/if}{/snippet}
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
+  bind:this={root}
   data-document-preview
+  tabindex="-1"
   class={[
-    "min-h-0 min-w-0 flex-1 overflow-auto p-4 font-sans text-foreground break-words",
+    "min-h-0 min-w-0 flex-1 overflow-auto p-4 font-sans text-foreground break-words outline-none",
     // In Expand the composer floats over the doc's foot: the end scrolls clear of it.
     $paneFocus && "pb-32",
   ]}
+  onclick={clickToEdit}
+  onkeydown={selectAll}
+  onpointerdown={(event) => {
+    if (
+      event.button === 0 &&
+      event.pointerType === "mouse" &&
+      !(event.target instanceof Element && event.target.closest(OWN_ACTION))
+    )
+      dragY = event.clientY;
+  }}
 >
   {#if !epic && text.trim() && props.room.docNotes?.length}<aside
       aria-label={props.lang === "en"
@@ -270,33 +377,41 @@
         ? "Preview shown as plain text. The full document remains available to read, copy and edit."
         : "Prévia em texto simples. O documento completo continua disponível para ler, copiar e editar."}
     </p>{/if}
-  {#each blocks as block, index (blockKey(block, index))}
-    {#if "tasks" in block}{@render writing()}
-      <section data-document-tasks class="my-3">
-        <Tasks {...taskProps} thread={epic ?? "main"} />
-      </section>
-    {:else}{@const diagram = mermaidSource(
-        block.node,
-      )}{#if diagram !== null}<Mermaid
-          source={diagram}
-          {context}
-          {actions}
-          lang={props.lang}
-        />{:else}<div
-          class={block.node.kind === "text"
-            ? "whitespace-pre-wrap break-words"
-            : "min-w-0"}
-        >
-          <RichNodes
-            nodes={[block.node]}
-            {actions}
-            {taskSlot}
-            {appSlot}
-            {cardSlot}
-            cardSource={documentCardSource}
-            appKey={(index) => documentAppKey(appMarkers[index]!)}
-          />
-        </div>{/if}{/if}
-  {/each}
+  <!-- The doc's text: a click here edits (cursor and a light outline say so), unless it lands on its own action. -->
+  <div
+    bind:this={content}
+    data-document-text
+    class={[
+      "-mx-2 rounded-control px-2 outline-1 outline-transparent transition-colors",
+      clickEdits &&
+        "cursor-text hover:bg-muted/35 hover:outline-border [&:has(a:hover,button:hover,input:hover,label:hover,[data-document-app]:hover,[data-document-card]:hover,[data-document-diagram]:hover,[data-document-tasks]:hover)]:bg-transparent [&:has(a:hover,button:hover,input:hover,label:hover,[data-document-app]:hover,[data-document-card]:hover,[data-document-diagram]:hover,[data-document-tasks]:hover)]:outline-transparent [&_[data-document-tasks]]:cursor-auto",
+    ]}
+  >
+    {#each blocks as block, index (blockKey(block, index))}
+      {#if "tasks" in block}{@render writing()}
+        <section data-document-tasks class="my-3">
+          <Tasks {...taskProps} thread={epic ?? "main"} />
+        </section>
+      {:else}{@const diagram = mermaidSource(
+          block.node,
+        )}{#if diagram !== null}<div data-document-diagram>
+            <Mermaid source={diagram} {context} {actions} lang={props.lang} />
+          </div>{:else}<div
+            class={block.node.kind === "text"
+              ? "whitespace-pre-wrap break-words"
+              : "min-w-0"}
+          >
+            <RichNodes
+              nodes={[block.node]}
+              {actions}
+              {taskSlot}
+              {appSlot}
+              {cardSlot}
+              cardSource={documentCardSource}
+              appKey={(index) => documentAppKey(appMarkers[index]!)}
+            />
+          </div>{/if}{/if}
+    {/each}
+  </div>
   {#if writer && !blocks.some((block) => "tasks" in block)}{@render writing()}{/if}
 </div>

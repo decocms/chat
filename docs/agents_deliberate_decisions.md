@@ -8808,5 +8808,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Opening a room (`/ws/:id`, the content API's `here`) pokes as activity: only `opened_at` changed, so `/api/me` keeps the people list.
 - Other options: A 5 to 15 s per-person TTL that serves after a poke (a client refetches on the poke and would keep an answer without the change until the next poke). A Worker isolate cache (a person's requests land on many isolates; the Person DO already sees them all).
 - Risk: low. A miss can wait up to 3 s when the read in flight fails.
+
+### 2026-12-21 · feat/doc-click-edit-copy · Where a click in the doc puts the caret
+
+- Agent: claude-opus-5-5
+- Context: The approved mock (Pamela, deco.chat thread 831557c7): a click on the doc's text opens the editor with the caret at the clicked place, and a copy button next to the pencil. The preview draws the Markdown through the rich-text renderer, which keeps no map from a drawn character to its source offset.
+- Decision:
+  - A new module, `web/features/documents/caret.ts`, because no existing function maps a drawn point to the source. It takes the text node under the click (`caretPositionFromPoint`, or `caretRangeFromPoint`), finds that node's text in the Markdown nearest to the click's share of the drawn text, and adds the offset in the node. When the drawn text differs from its source (an entity, an escape), it looks for the 16 characters before the caret, then the 16 after it. Between blocks, the caret goes to the end of the last text above the click.
+  - The session keeps the caret (`editAt`) until the live editor has the doc's text (its first sync), then places it with the clicked line at the same height (`Editor.reveal`).
+  - A click does not edit while the doc's Claude writes the answer (the preview's existing "writing" state) and for a person who is not a member of the room (the pencil's existing rule). A click on a link, a button, a task, a card, a diagram or an app keeps its own action. A drag that selects text does not edit.
+  - The copy button shows while the pointer is on the doc, and always on a touch screen (`pointer-coarse`): a phone has no hover.
+  - No `track()` event: the web app has no client `track()` helper, and the copy button is a control of an existing surface.
+- Other options: Source offsets on each node of the rich-text renderer (a change to every renderer of the app for one click). The caret at the start of the clicked block's line (less precise; the same lookup is needed to find the line).
+- Risk: low. A text that is in the doc two times can take the caret to the other copy when the share of the drawn text is far from its source (a large table or a hidden part before it). The caret is then on the same text, in the editor.
 - Undo: Revert the pull request.
 - Status: open

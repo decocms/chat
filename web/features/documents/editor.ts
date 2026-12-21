@@ -178,6 +178,19 @@ export function mountEditor(
             head: view.state.selection.main.head,
           }
         : position,
+    reveal(at, top) {
+      if (!active || suspended || !view) return;
+      const head = Math.min(Math.max(0, at), view.state.doc.length);
+      position = { anchor: head, head };
+      view.dispatch({
+        selection: { anchor: head },
+        effects: EditorView.scrollIntoView(head, {
+          y: "start",
+          yMargin: Math.max(0, top),
+        }),
+      });
+      view.focus();
+    },
     setSelection(value) {
       position = value;
       if (active && view)

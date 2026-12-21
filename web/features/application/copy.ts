@@ -1038,6 +1038,8 @@ const EN: Readonly<Record<string, string>> = {
   "Arquivo ao lado do chat": "File beside the chat",
   "Doc da sala": "Room doc",
   "Doc da thread": "Thread doc",
+  "Copiar doc": "Copy doc",
+  "Não deu para copiar": "Could not copy",
   Concluir: "Complete",
   "Tarefa concluída": "Task completed",
   "Thread concluída": "Thread completed",
