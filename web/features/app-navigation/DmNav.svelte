@@ -58,6 +58,10 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { createFlipList } from "../../lib/components/flipList";
   import { untrack } from "svelte";
+  import { arrangeList, conversationFacts } from "../list-order/model";
+  import { listOrder } from "../list-order/store";
+  import { showEmpty } from "../list-order/copy";
+  import { createApplicationCopy } from "../application/copy";
   /**
    * Your home's own sidebar, built like a room's: "Mensagens diretas" names
    * it in the header row, with a `+` to start a conversation. Then small rows
@@ -90,9 +94,24 @@
   const current = $derived($nav.roomId ?? null);
   // The DMs and groups as every list has them (the state module's `roomRows`: which ones, their order, bold). Here
   // "Você" is its own row on top (it opens before anything was written there), but in the Inbox's DMs tab (`flat`).
+  // The Inbox's DMs tab (`flat`) follows its ⇅ menu (list-order, in SmartSidebar's bar): Mostrar and Ordenar, yours.
+  // The open conversation is never left out. The other DM list has no menu: newest first, as before.
+  const me = $derived($personal.me?.email ?? "");
+  const menuOrder = $derived(listOrder(me, "dms"));
+  const t = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const conversations = $derived.by(() => {
     const entries = conversationEntries($personal.me);
-    return roomRows($facts, "dms", current).flatMap((row) => {
+    const rows = roomRows($facts, "dms", current);
+    return (
+      flat
+        ? arrangeList(
+            rows,
+            $menuOrder,
+            (row) => conversationFacts(row, me),
+            (row) => row.room.id === current,
+          )
+        : rows
+    ).flatMap((row) => {
       const item = entries.get(row.room.id);
       return item && (flat || !("dm" in item && item.dm.self))
         ? [{ item, id: row.room.id }]
@@ -224,6 +243,12 @@
       {#each conversations as { item: row, id } (id)}{#if "dm" in row}{@render dm(
             row.dm,
           )}{:else}{@render group(row.group)}{/if}{/each}{/if}
+    {#if flat && dms && !conversations.length && $menuOrder.show !== "all"}<li
+        data-list-order-empty
+        class="px-2 py-6 text-center text-[13px] text-muted-foreground"
+      >
+        {showEmpty($menuOrder.show, t)}
+      </li>{/if}
     <!-- The DMs you archived stay out of the list above; one row takes you to them in the Archive. -->
     {#if archivedDms}<li data-dm-archived class="mt-3">
         <RoomRow

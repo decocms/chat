@@ -877,7 +877,7 @@ describe("a red number is on its row; every list is newest first (Gimenes, df223
     ).toEqual(["new", "agent", "mention", "reply"]);
   });
 
-  test("notifiedFirst (kept for the sort button, no list uses it): red rows first, each part newest first", () => {
+  test("notifiedFirst (the ⇅ menu's Notificações primeiro, off by default): red rows first, each part newest first", () => {
     expect(
       notifiedFirst(
         [

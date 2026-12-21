@@ -8855,3 +8855,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A thread with a red number can sit under newer threads again; its number is on its row and on the room's tile.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · feat/sort-filter-menu · ⇅ menu: phone order, storage, Inbox rows
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the ⇅ "Ordenar e mostrar" menu (thread df22340d, "Ordenar e filtrar", mock "ordenar"): Mostrar (Todas, Esperando você, Esperando resposta) and Ordenar (Recentes, Notificações primeiro, Abertas primeiro), Recentes the default as in #1523, a choice per list and per person. #1545 (merged the same day) had made "the rows with a red number first" the order of Pra você and a room's list.
+- Decision:
+  - Default Recentes is newest first, as the approved spec says; "Notificações primeiro" calls `notifiedFirst` (shared/state/select.ts), not a copy of it.
+  - The browser app on a phone gets no ⇅ in this pull request (its headers are not the computer's bar). Its lists use the default (Recentes), as Gimenes's revert of #1545's default order does (thread df22340d, msg 4595).
+  - The choice is kept in `localStorage` (`vb:listOrder:<email>`, JSON by list key): the app has no synced per-person settings. Another browser starts at the default.
+  - "Esperando você": a room's thread with a wait on you (`row.need`), an Inbox row with an ask (`row.ask`), a DM or group with a red number. "Esperando resposta": you (not your agent) wrote the last line and the row is not done. "Notificações primeiro": a red number.
+  - The menu uses `DropdownMenuCheckboxItem` (a ✓, as the mock) in two labelled groups, and `SidebarBarButton` now merges a menu trigger's props with its tooltip's (`mergeProps`).
+  - "Abertas primeiro" shows in the Inbox's menu too, as the spec says, but the Inbox lists only open threads, so it changes nothing there today.
+  - No `track()` event: the browser app has no event path (see the earlier entries).
+- Other options: A server-side setting (a schema and API change). Radio items (a dot, not the mock's ✓). A ⇅ on the phone in this pull request (a second layout).
+- Risk: low. A person who liked #1545's order on a computer must pick "Notificações primeiro" once per list.
+- Undo: Revert the pull request.
+- Status: open

@@ -11,6 +11,8 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import FilterChip from "../../lib/components/FilterChip.svelte";
   import SidebarBarButton from "../../lib/components/SidebarBarButton.svelte";
+  import ListOrderMenu from "../list-order/ListOrderMenu.svelte";
+  import ListOrderChips from "../list-order/ListOrderChips.svelte";
   /**
    * The home's sidebar on a computer with the smart Inbox (approved mock v5): one row of filter pills at its
    * top, Pra você | DMs (Gimenes #12814, #12842; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
@@ -31,6 +33,7 @@
     searchPeople,
     searchLabel = t("Buscar no Inbox"),
     searchTooltip = t("Buscar no Inbox (/)"),
+    me,
   }: {
     /** "chat", the Inbox, pinned on top of both tabs (ChatPinned; mock chat-inbox-v3, item 4). */
     pinned?: Snippet;
@@ -54,8 +57,14 @@
     /** The search's name and tooltip: the Inbox's, or the open DM's ("Buscar na conversa"; Gimenes, 2026-12-18). */
     searchLabel?: string;
     searchTooltip?: string;
+    /** Your email: the ⇅ menu (list-order) keeps your choice for each tab (Pra você, DMs). None: no ⇅. */
+    me?: string;
   } = $props();
-  // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM and the search, always the last button
+  const orderList = $derived(
+    mode === "dms" ? ("dms" as const) : ("inbox" as const),
+  );
+  // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM, the ⇅ menu (list-order: Mostrar and
+  // Ordenar, one choice per tab; approved mock "ordenar") and the search, always the last button
   // (#12887; Pra você is by time alone, thread 000df478). The buttons are the room sidebar's (SidebarBarButton, 26px),
   // in the same place (Gimenes, 2026-12-18). The tabs are the room sidebar's filter pills (FilterChip,
   // as InboxList's), with no summed unread number (Pamela, as the desktop app, chat-desktop#210): the rows keep their
@@ -149,7 +158,11 @@
             data-home-tabs-action
             class="flex shrink-0 [&_button]:size-[26px] [&_button]:rounded-lg [&_button]:text-muted-foreground [&_button]:hover:bg-sidebar-accent [&_button]:hover:text-foreground [&_svg]:size-[15px]"
             >{@render action()}</span
-          >{/if}{#if search}<SidebarBarButton
+          >{/if}{#if me}<ListOrderMenu
+            list={orderList}
+            {me}
+            {t}
+          />{/if}{#if search}<SidebarBarButton
             bind:ref={searchTrigger}
             label={searchLabel}
             tooltip={searchTooltip}
@@ -168,6 +181,12 @@
         onclose={closeSearch}
       />{/if}
   </SidebarHeader>
+  {#if me && !(searching && search)}<ListOrderChips
+      list={orderList}
+      {me}
+      {t}
+      class="pt-2"
+    />{/if}
   {#if top && !(searching && search)}{@render top()}{/if}
   {#if searching && search}<div
       data-smart-search-results

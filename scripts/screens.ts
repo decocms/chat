@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--list-order] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3693,6 +3693,7 @@ try {
   if (flag("unread-only")) await unreadOnlyScreens(browser, shots);
   if (flag("stays")) await staysScreens(browser, shots);
   if (flag("sidebar-bar")) await sidebarBarScreens(browser, shots);
+  if (flag("list-order")) await listOrderScreens(browser, shots);
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
   if (flag("inbox-crumb-video")) await inboxCrumbVideo(browser, shots);
@@ -10623,6 +10624,163 @@ async function sidebarBarScreens(
         Math.abs(last(room).right - last(inbox).right) < 1,
       `the search buttons differ: room ${JSON.stringify(last(room))}, inbox ${JSON.stringify(last(inbox))}`,
     );
+    await context.close();
+  }
+}
+
+/** The ⇅ menu of a list (--list-order; Pamela, thread df22340d "Ordenar e filtrar", approved mock "ordenar"): a room
+ *  with four threads, two of them done. At 1440 px in light and dark it saves the room's bar and list (⇅ before the
+ *  search), the open menu, "Abertas primeiro" picked (⇅ pressed, its chip under the tabs, the done threads at the end),
+ *  the same after a reload, and the Inbox's menu on Pra você and on DMs. The run fails if ⇅ is not right before the
+ *  search, if an order is wrong, if the choice does not stay after a reload, if the chip's × does not put the default
+ *  back, or if the DMs' menu offers "Abertas primeiro". */
+async function listOrderScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const tid = (n: number) => `e0000c0${n}`;
+  const id = await threadRoom(
+    "Sala do ordenar",
+    [
+      { id: tid(1), title: "Revisar o fluxo de cadastro" },
+      { id: tid(2), title: "Fechar o relatório do mês", done: true },
+      { id: tid(3), title: "Atualizar a página de preços" },
+      { id: tid(4), title: "Planejar a semana", done: true },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.close();
+  const bar = "[data-sidebar-inbox]";
+  const order = (p: Page) =>
+    p
+      .locator(`${bar} [data-inbox-wrap]:visible`)
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute("data-inbox-wrap")),
+      );
+  const snap = async (p: Page, file: string, width = 420) => {
+    const box = (await p.locator(bar).first().boundingBox())!;
+    await p.screenshot({
+      path: join(out, file),
+      clip: { x: 0, y: 0, width: box.x + width, height: 560 },
+    });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await page.locator(`${bar} [data-inbox-chip=all]`).click();
+    await page.locator(`${bar} [data-inbox-wrap]`).first().waitFor();
+    const sort = page.locator(`${bar} [data-list-order]`);
+    const placed = await page
+      .locator(`${bar} [data-sidebar-header]`)
+      .first()
+      .evaluate((header) =>
+        [...header.querySelectorAll("button")]
+          .filter(
+            (b) =>
+              b.getAttribute("role") !== "tab" &&
+              !b.closest("[data-inbox-search]") &&
+              b.offsetParent,
+          )
+          .slice(-2)
+          .map((b) =>
+            b.hasAttribute("data-list-order")
+              ? "sort"
+              : b.hasAttribute("data-inbox-search-open")
+                ? "search"
+                : "other",
+          ),
+      );
+    assert.deepEqual(
+      placed,
+      ["sort", "search"],
+      "⇅ is not right before search",
+    );
+    assert.equal(await sort.getAttribute("aria-pressed"), "false");
+    // Recentes (the default): the newest made first, done or not.
+    assert.deepEqual(await order(page), [tid(4), tid(3), tid(2), tid(1)]);
+    await page.mouse.move(900, 600);
+    await snap(page, `list-order-room-default-1440-${scheme}.png`);
+    await sort.click();
+    await page.locator("[data-list-order-menu]").waitFor();
+    await page.waitForTimeout(300);
+    await snap(page, `list-order-room-menu-1440-${scheme}.png`, 520);
+    await page.locator("[data-list-sort=open]").click();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    // Abertas primeiro: the open threads newest first, then the done ones newest first.
+    assert.deepEqual(await order(page), [tid(3), tid(1), tid(4), tid(2)]);
+    assert.equal(await sort.getAttribute("aria-pressed"), "true");
+    await page.locator(`${bar} [data-list-order-chip=sort]`).waitFor();
+    await page.mouse.move(900, 600);
+    await snap(page, `list-order-room-open-first-1440-${scheme}.png`);
+    await page.reload({ waitUntil: "networkidle" });
+    await page.locator(`${bar} [data-inbox-chip=all]`).click();
+    await page.locator(`${bar} [data-inbox-wrap]`).first().waitFor();
+    assert.equal(
+      await sort.getAttribute("aria-pressed"),
+      "true",
+      "the choice did not stay after a reload",
+    );
+    assert.deepEqual(await order(page), [tid(3), tid(1), tid(4), tid(2)]);
+    await page.locator(`${bar} [data-list-order-chip=sort] button`).click();
+    await page.waitForTimeout(300);
+    assert.equal(await sort.getAttribute("aria-pressed"), "false");
+    assert.deepEqual(await order(page), [tid(4), tid(3), tid(2), tid(1)]);
+    // The Inbox: Pra você, then DMs (no "Abertas primeiro").
+    const home = "[data-home-sidebar]";
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    const inboxSort = page.locator(`${home} [data-list-order]`);
+    await inboxSort.waitFor();
+    await inboxSort.click();
+    await page.locator("[data-list-order-menu=inbox]").waitFor();
+    await page.waitForTimeout(300);
+    const homeShot = async (file: string) => {
+      await page.screenshot({
+        path: join(out, file),
+        clip: { x: 0, y: 0, width: 560, height: 560 },
+      });
+      shots.push(file);
+    };
+    await homeShot(`list-order-inbox-menu-1440-${scheme}.png`);
+    await page.locator("[data-list-show=you]").click();
+    await page.keyboard.press("Escape");
+    await page.locator(`${home} [data-list-order-chip=show]`).waitFor();
+    await page.mouse.move(900, 600);
+    await page.waitForTimeout(300);
+    await homeShot(`list-order-inbox-waiting-1440-${scheme}.png`);
+    await page.locator(`${home} [data-list-order-chip=show] button`).click();
+    await page.locator(`${home} [data-home-tab=dms]`).click();
+    await page
+      .locator(`${home}[data-home-sidebar=dms] [data-list-order]`)
+      .click();
+    await page.locator("[data-list-order-menu=dms]").waitFor();
+    assert.equal(
+      await page
+        .locator("[data-list-order-menu=dms] [data-list-sort=open]")
+        .count(),
+      0,
+      "the DMs' menu offers Abertas primeiro",
+    );
+    await page.waitForTimeout(300);
+    await homeShot(`list-order-dms-menu-1440-${scheme}.png`);
+    await page.keyboard.press("Escape");
+    await page.locator(`${home} [data-home-tab=all]`).click();
     await context.close();
   }
 }

@@ -24,6 +24,9 @@
     type ThreadInboxRow,
   } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
+  import { conversationFacts } from "../list-order/model";
+  import { listOrder } from "../list-order/store";
+  import { showEmpty } from "../list-order/copy";
   let {
     owner,
     services,
@@ -54,6 +57,8 @@
       ? $application.route.target.roomId
       : null,
   );
+  // The ⇅ menu's choice for the Inbox (list-order; the menu is in SmartSidebar's bar), yours.
+  const menuOrder = $derived(listOrder($personal.me?.email ?? "", "inbox"));
   // Todas: the threads you follow, DMs and groups in one list.
   const rows = $derived(followed);
   // Your DMs and group conversations, the DM list's rows (the state module's `roomRows`: "Você" too, like any other,
@@ -71,6 +76,7 @@
               open: openRoom === row.room.id,
               unread: row.unread,
               red: row.red,
+              facts: conversationFacts(row, $personal.me?.email ?? ""),
             },
           ]
         : [];
@@ -182,7 +188,10 @@
             const binding = owns();
             if (binding) void owner.loadMore(binding);
           }}
-          empty={t("Nada pra você agora.")}
+          empty={$menuOrder.show === "all"
+            ? t("Nada pra você agora.")
+            : showEmpty($menuOrder.show, t)}
+          prefs={$menuOrder}
           drafts={unsent}
           menuOwner={owner}
           onstatus={markDone}
