@@ -59,6 +59,7 @@
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
+  import RoomSnackbar from "../snackbar/RoomSnackbar.svelte";
   import SidePanelCard from "./SidePanelCard.svelte";
   import SidePanelHeader from "./SidePanelHeader.svelte";
   import {
@@ -1257,7 +1258,14 @@
         }).outbox}
         onopen={showChat}
       />{/if}{/snippet}
-  {#snippet composer()}{#if $view?.composer}{#if forwarding}<ForwardBar
+  {#snippet composer()}{#if $view?.composer}<!-- The room's snackbar (features/snackbar/): over the chat, centered, 16 px above the composer. -->
+      <div class="relative h-0">
+        <RoomSnackbar
+          t={services.t}
+          class="pointer-events-auto absolute bottom-4 left-1/2 z-40 -translate-x-1/2"
+        />
+      </div>
+      {#if forwarding}<ForwardBar
           count={$forwardSelection?.ids.length ?? 0}
           vb={$view.composer.vb}
           oncancel={stopForward}

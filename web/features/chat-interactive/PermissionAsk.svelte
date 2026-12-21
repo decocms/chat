@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { failureText } from "../snackbar/model";
   import { onDestroy, untrack } from "svelte";
   import type { Room, Message } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
@@ -148,6 +149,6 @@
           ? vb.t(
               "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
             )
-          : status.error}
+          : vb.t(failureText(status.error))}
     </p>{/if}
 </div>

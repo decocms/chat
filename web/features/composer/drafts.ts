@@ -32,6 +32,7 @@ import {
 import {
   memoryOutbox,
   retryable,
+  backToBox,
   type OutboxItem,
   type OutboxStore,
 } from "./outbox";
@@ -465,7 +466,7 @@ export function createComposerDrafts(
         notice: "poll-created",
       }));
     }
-    /** A text the room refused for good (blocked, invalid): back in the box to be changed, when the box is empty. */
+    /** A text the secret filter refused (blocked): back in the box to be changed, when the box is empty. */
     function putBack(
       item: OutboxItem,
       error: string,
@@ -506,7 +507,7 @@ export function createComposerDrafts(
       metrics.failed(clientId, error);
       const s = get(state);
       if (
-        !retryable(error) &&
+        backToBox(error) &&
         !s.text.trim() &&
         !s.quotes.length &&
         s.replyId === undefined

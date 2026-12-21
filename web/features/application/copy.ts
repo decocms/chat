@@ -86,8 +86,12 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu para carregar as threads.": "Couldn’t load threads.",
   "enviando…": "sending…",
   "Não enviada": "Not sent",
-  "A sala recusou esta mensagem. Seu rascunho foi mantido.":
-    "The room refused this message. Your draft was kept.",
+  // The warnings standard (features/snackbar/model.ts): the same words on web, desktop, iOS and Android.
+  "Sem conexão. Reconectando…": "No connection. Reconnecting…",
+  "Conectado.": "Connected.",
+  "Resposta não enviada.": "Answer not sent.",
+  "Muitas tentativas. Aguarde um pouco.": "Too many tries. Wait a moment.",
+  "Não deu certo.": "That didn't work.",
   "A mensagem está vazia.": "The message is empty.",
   sandbox: "sandbox",
   Apagar: "Delete",
@@ -154,8 +158,6 @@ const EN: Readonly<Record<string, string>> = {
     "The message is no longer available. Cancel the reply to continue.",
   "Envie ou descarte um dos seus 64 rascunhos antes de abrir outro.":
     "Send or discard one of your 64 drafts before opening another.",
-  "O tópico não está mais disponível. Seu rascunho foi mantido.":
-    "The thread is no longer available. Your draft was kept.",
   "Arquivo maior que o limite: 10MB, ou 50MB para áudio.":
     "File exceeds the limit: 10MB, or 50MB for audio.",
   "Arquivo vazio.": "Empty file.",
@@ -176,8 +178,6 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra enviar agora. Tente de novo.":
     "Couldn't send it now. Try again.",
   "Use um link http ou https válido.": "Enter a valid http or https link.",
-  "Sem conexão. Seu rascunho foi mantido.":
-    "Offline. Your draft has been kept.",
   "Ainda não recebi confirmação. Confira os fixados antes de tentar de novo.":
     "Still unconfirmed. Check the pinned items before trying again.",
   "Não deu pra atualizar os fixados. Tente de novo.":

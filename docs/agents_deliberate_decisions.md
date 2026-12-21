@@ -8808,6 +8808,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Opening a room (`/ws/:id`, the content API's `here`) pokes as activity: only `opened_at` changed, so `/api/me` keeps the people list.
 - Other options: A 5 to 15 s per-person TTL that serves after a poke (a client refetches on the poke and would keep an answer without the change until the next poke). A Worker isolate cache (a person's requests land on many isolates; the Person DO already sees them all).
 - Risk: low. A miss can wait up to 3 s when the read in flight fails.
+
+### 2026-12-21 · feat/warnings-snackbar · One snackbar for warnings, from the call's toast
+
+- Agent: claude-opus-5-5
+- Context: The warnings standard (approved by Pamela, deco.chat thread eaf90a50): a general connection or background error is a snackbar at the foot of the room; a send error is the row "Não enviada · Tentar de novo · Apagar"; never the server's text. The web had no notice when the connection dropped, a red line under the composer for an offline or refused send, and the server's text under cards, apps and the sidebar.
+- Decision:
+  - A new molecule, `web/lib/components/Snackbar.svelte`, drawn from the call's toast (`CallStage.svelte`) with the approved size (40 px high, as wide as its text up to 420 px, 6/6/6/14 px padding, 10 px gap, ✕ 28 px). The call's toast now draws it too, so the two are the same. No existing component did this: the room's notice (`data-room-notice`, "Copiado") is a light popover box with a different job (a confirmation), so it stays as it is.
+  - One snackbar for the app (`web/features/snackbar/store.ts`), shown by `RoomSnackbar.svelte` in the composer's slot: centered over the chat, 16 px above the composer.
+  - The connection's line reads the realtime socket (`home/realtimeState.ts`: `/realtime`, or `/ws-me` with the data flow off) and the browser's online state. The room's own socket exists only with the data flow off, so it is not the source. "Tentar de novo" restarts the personal channel.
+  - A refused send stays in the thread as "Não enviada" for any reason, except the secret filter (`blocked: …`), whose text must change before it can go: that one still goes back to the composer with its line.
+  - An answer or a vote that the room refused is the snackbar ("Resposta não enviada." / "Não deu certo.", with "Tentar de novo"). A poll's close keeps its line in its dialog, which covers the snackbar.
+  - The sidebar's refused changes, an app that did not load and the pins' form keep their place on screen, with the catalogue's words in place of the server's text. The sidebar's changes already say what failed in the room's notice.
+- Other options: A snackbar per feature. The room's notice for warnings too (another look than the approved one). The room socket's state as the source (absent with the data flow on).
+- Risk: low. The call's toast is 8 px shorter (40 px) and as wide as its text, up to 420 px (it was always 448 px wide). A text that the room refuses for good stays in the thread, not in the box: to change it, the person copies it from the message.
+- Open question: at 390 px the connection's line is cut ("Sem conexão. Reco…") because the line has one row (the standard says one line). A reviewer can want two rows on a phone.
 - Undo: Revert the pull request.
 - Status: open
 

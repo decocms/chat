@@ -357,3 +357,8 @@ A list of items to act on follows these rules. The Inbox is not one of them: it 
 5. For an action on many items, or an action that removes items, give "Desfazer" (Undo) for 5 seconds. Do not ask for a confirmation first.
 6. To make Undo possible, send the action to the server after the 5 seconds. If the view closes before that, send the action at once.
 7. If the action fails, put the items back and show the error in the view.
+8. Warnings follow the warnings standard (approved by Pamela, deco.chat thread eaf90a50; the catalogue is `web/features/snackbar/model.ts`):
+   - A general connection or background error is the snackbar (`web/lib/components/Snackbar.svelte`, from the call's toast): at the foot of the chat, centered, 16 px above the composer, over the conversation. One at a time: the newest takes the place of the one before. At most one button, "Tentar de novo".
+   - No connection: "Sem conexão. Reconectando…" after 2 seconds without the realtime socket (or with the browser offline), until it is back, then "Conectado." for 2 seconds. An answer to a card or a permission that did not go: "Resposta não enviada." for 8 seconds. Too many calls (429): "Muitas tentativas. Aguarde um pouco." for 4 seconds, with no button. Another background action that failed: "Não deu certo." for 8 seconds.
+   - A send that failed stays in the thread as "Não enviada · Tentar de novo · Apagar". There is no red line under the composer for a send; the composer does not move.
+   - Never show the server's or the exception's text (`e.message`, `429`, `internal error`). Map the reason to the catalogue; the reason goes to the console only.
