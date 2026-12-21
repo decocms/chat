@@ -110,7 +110,7 @@
   const statusSlot = $derived(roomBar && thread !== "main");
   // Phone: a thread of a room (the smart Inbox's too): the room's name over the thread's title (RoomHeader's threadBar).
   const phoneThread = $derived(!dm && thread !== "main");
-  // Phone: the foot bar Doc · Threads · Chat · Chamada, in a room's threads and its main chat (RoomHeader's
+  // Phone: the foot bar Doc · Chat · Threads · Chamada, in a room's threads and its main chat (RoomHeader's
   // footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes leave the top bar.
   const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
 </script>
@@ -457,13 +457,13 @@
               icon={paneIcons.doc}
               {t}
             /><PhoneBarItem
-              label={t("Threads")}
-              icon="layers-two-01"
-              {t}
-            /><PhoneBarItem
               label={t("Chat")}
               icon="message-dots-square"
               active
+              {t}
+            /><PhoneBarItem
+              label={t("Threads")}
+              icon="layers-two-01"
               {t}
             /><PhoneBarItem label={t("Chamada")} icon="phone" {t} /></PhoneBar
           >{/if}

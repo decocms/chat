@@ -4620,7 +4620,7 @@ try {
   }
   if (flag("phone-thread-bar")) {
     // A thread on a phone (A, Gimenes df22340d msg 2985): the foot bar is the thread's, the same bar as the tabs
-    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Threads · Chat · Chamada, in a room's
+    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Chat · Threads · Chamada, in a room's
     // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has the
     // other panes (Equipe in a room, Arquivos, Lembretes). At 390 px, light and dark, a room's thread and an Inbox
     // thread, with Chat open, Doc open, Apps open and each ⋮ pane open. The run fails if a tap on the composer moves it
@@ -4665,8 +4665,8 @@ try {
     await seed.close();
     for (const scheme of ["light", "dark"] as const)
       for (const [where, room, id, left] of [
-        ["room", product, thread.room, ["doc", "threads", "chat", "call"]],
-        ["inbox", inbox, thread.inbox, ["doc", "threads", "chat", "call"]],
+        ["room", product, thread.room, ["doc", "chat", "threads", "call"]],
+        ["inbox", inbox, thread.inbox, ["doc", "chat", "threads", "call"]],
       ] as const) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
@@ -5164,7 +5164,7 @@ try {
         }
         if (where === "room") {
           // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
-          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Threads · Chat ·
+          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Chat · Threads ·
           // Chamada with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
           // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
@@ -5178,7 +5178,7 @@ try {
                   item.getAttribute("data-phone-thread-item"),
                 ),
               ),
-            ["doc", "threads", "chat", "call"],
+            ["doc", "chat", "threads", "call"],
             "main: the foot bar's items",
           );
           assert.equal(
@@ -12575,7 +12575,7 @@ async function topbarClsScreens(
 
 /**
  * --phone-cls (Gimenes, deco.chat df22340d msg 3296): on a phone (390 px, touch) nothing moves from the loading state
- * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Threads · Chat · Link · Chamada, in its main too), a DM,
+ * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Chat · Threads · Chamada, in its main too), a DM,
  * the Inbox (`/?inbox`) and the home (`/`: its search, floating + and foot bar, msg 3437), light and dark. It holds
  * the room's data (as --topbar-cls; the home's account too), records each frame's top bar controls, the composer's
  * box, the home's search and +, and the foot bar, and the page's `layout-shift` entries (the whole viewport, not only
