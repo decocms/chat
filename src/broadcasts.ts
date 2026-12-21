@@ -34,7 +34,7 @@ import type {
   BroadcastSummary,
 } from "../shared/schemas";
 import { closedRoom, corporateDomain, MUTUAL } from "../shared/dm";
-import { orgDomain, orgDomainsOf } from "./orgDomains";
+import { orgDomain, orgDomainsOf, USER_DOMAIN } from "./orgDomains";
 import { openDmWith } from "./dm";
 import { bookStub } from "./rooms";
 import { poke } from "./person";
@@ -202,7 +202,7 @@ export async function resolveAudience(
     if (bad.length) return { error: "bad_domain", items: bad };
     const rows = await db
       .prepare(
-        `SELECT u.email, d.value AS domain FROM users u, json_each(?1) d WHERE u.email LIKE '%@' || d.value LIMIT ?2`,
+        `SELECT u.email, d.value AS domain FROM users u, json_each(?1) d WHERE ${USER_DOMAIN("u.email")} = d.value LIMIT ?2`,
       )
       .bind(JSON.stringify(domains), CANDIDATE_MAX)
       .all<{ email: string; domain: string }>();

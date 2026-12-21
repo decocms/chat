@@ -72,12 +72,42 @@ export function downloadsFor({ os, arch }: DownloadPlatform): {
   };
 }
 
+/** The deco.chat Android app's Play listing (decocms/chat-android, applicationId `cx.deco.android`). */
+export const PLAY_STORE =
+  "https://play.google.com/store/apps/details?id=cx.deco.android";
+
+/**
+ * Which app the web offers on this device (Pamela, deco.chat thread bb0e1b19, 2026-12-21): a computer (macOS,
+ * Windows, Linux) gets the desktop app, Android gets the Play listing, and the rest gets nothing. iPhone and iPad
+ * (also the iPad that says "Macintosh") get nothing: the iOS app is not in the App Store yet.
+ */
+export function appOfferFor(
+  ua: string,
+  hints: PlatformHints = {},
+): "computer" | "android" | null {
+  if (/Android/i.test(ua) || /^android$/i.test(hints.platform ?? ""))
+    return "android";
+  const { os } = detectPlatform(ua, hints);
+  return os === "mac" || os === "windows" || os === "linux" ? "computer" : null;
+}
+
 /** navigator.userAgentData: Chromium only, not in TypeScript's DOM types. */
 type UserAgentData = {
   platform?: string;
   mobile?: boolean;
   getHighEntropyValues?(hints: string[]): Promise<{ architecture?: string }>;
 };
+
+/** appOfferFor with what the browser tells at once (no high-entropy hints: the chip does not matter here). */
+export function browserAppOffer(
+  nav: Navigator & { userAgentData?: UserAgentData } = navigator,
+) {
+  return appOfferFor(nav.userAgent, {
+    platform: nav.userAgentData?.platform,
+    mobile: nav.userAgentData?.mobile,
+    touchPoints: nav.maxTouchPoints,
+  });
+}
 
 /** What the browser can tell, with the chip from Chromium's high-entropy hints when it has them. */
 export async function browserPlatform(

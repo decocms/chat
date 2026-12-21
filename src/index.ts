@@ -109,7 +109,8 @@ import {
   AGENT_NAMES_INDEX,
   AGENT_NAMES_SCHEMA,
 } from "./roomAgents";
-import { AGENTS_CONN_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
+import { AGENTS_CONN_INDEX, AGENTS_NONCE_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
+import { USERS_DOMAIN_INDEX } from "./orgDomains";
 import { RELEASE } from "../shared/release";
 import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
 import guideMd from "../docs/guide.md";
@@ -492,6 +493,10 @@ const POST_ALTERS = [
   `CREATE INDEX IF NOT EXISTS books_org_id ON books (org_id)`,
   // Each uncached /api/me finds your DMs by their pair (src/dm.ts dmIds).
   BOOKS_DM_INDEX,
+  // An agent session's room check finds a removed agent by its token (src/agentEntity.ts REMOVED_IN_SQL).
+  AGENTS_NONCE_INDEX,
+  // /api/me's colleagues and the domain rules read a company's people by their email domain (src/orgDomains.ts).
+  USERS_DOMAIN_INDEX,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;

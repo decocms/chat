@@ -17,7 +17,7 @@ Comece por **Primeiros passos**. O guia mora no repositório decocms/chat (`docs
 3. **Fale normalmente.** Cada mensagem sua no principal vira uma thread onde o seu Claude trabalha: ele confirma que pegou, posta o plano, faz e entrega.
 4. **Adicione o seu agent em cada sala** pelo **Adicionar agent** no rodapé da barra lateral: ele abre um Claude no seu computador para aquela sala, já ouvindo. Desligue no mesmo lugar.
 
-Instale o app (Mac, Windows, Linux) em chat.decocms.com/download para ter uma janela nativa e o runner que abre os seus agentes.
+Instale o app (Mac, Windows, Linux) em chat.decocms.com/download para ter uma janela nativa e o runner que abre os seus agentes. No Android, o app está no Google Play.
 
 # Salas, threads e tarefas
 
