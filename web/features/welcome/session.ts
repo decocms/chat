@@ -123,7 +123,12 @@ export function createWelcomeSession(
     state,
     pick(agent) {
       const now = get(state).progress;
-      save({ ...now, pick: agent, pickedAt: Date.now(), skipped: false });
+      // A second tap on the agent already picked keeps its time: a grant made since the first tap (your agent past the
+      // consent page) still counts as yours (liveOf's `fresh`). A new time hid it, and the guide waited for an agent
+      // that was already in (deco.chat thread 88c30e5a).
+      const pickedAt =
+        now.pick === agent && now.pickedAt ? now.pickedAt : Date.now();
+      save({ ...now, pick: agent, pickedAt, skipped: false });
     },
     // Pular: the product comes in (revealOf), and the guide goes on to the rooms and the last step; the first run is
     // over when you land in a room.

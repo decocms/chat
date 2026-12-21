@@ -1215,6 +1215,7 @@ const EN: Readonly<Record<string, string>> = {
   Apps: "Apps",
   Chat: "Chat",
   Chamada: "Call",
+  Sala: "Room",
   // The chat channel (src/chatChannel.ts), in the composer's place.
   "Esta conversa é só para receber.": "This conversation is receive-only.",
   "Sala arquivada": "Archived room",
