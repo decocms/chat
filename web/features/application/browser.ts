@@ -11,6 +11,7 @@ import { createAuthLogoutApi } from "../auth/api";
 import { createAgentsApi } from "../agents/api";
 import { createMessagesApi } from "../root-room/api";
 import { createRoomCache } from "../room-cache/store";
+import { readAccountCopy } from "../state/accountCache";
 import { createContentRpcClient } from "../../../shared/contentRpc";
 import { pwaLogoutWarning, pwaLogoutFailure } from "../pwa/copy";
 import {
@@ -175,6 +176,7 @@ export function createBrowserApplicationServices(options: {
     messagesApi: createMessagesApi(fetcher),
     contentRpc: createContentRpcClient(fetcher),
     roomCache: createRoomCache(readIndexedDb(win), { onKept: roomsCovered }),
+    accountCopy: readAccountCopy(win),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,
     visits: roomVisits,

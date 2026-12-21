@@ -15,6 +15,8 @@ import { createAgentsService } from "../agents/service";
 import type { AgentsApi } from "../agents/api";
 import type { MessagesApi } from "../root-room/api";
 import type { RoomCache } from "../room-cache/store";
+import type { AccountCopy, AccountCopyRead } from "../state/accountCache";
+import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { PwaService } from "../pwa/service";
 import { createAppNavigationSession } from "../app-navigation/controller";
 import {
@@ -94,6 +96,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   messagesApi?: MessagesApi;
   /** Rooms saved in IndexedDB (cache plan PR 3); without it, rooms live in memory only. */
   roomCache?: RoomCache;
+  /** The account's copy saved in IndexedDB, read as the page started (state/accountCache.ts); without it, the account
+   *  lives in memory only. */
+  accountCopy?: AccountCopyRead;
   runnerFetch?: FetchLike;
   device?: Pick<DeviceLock, "cancel" | "dispose" | "visibility">;
   roomConnection?: Parameters<typeof createRootRoomSession>[0]["connection"];
@@ -155,6 +160,27 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     reread: () => personal.invalidate(),
     waits: optimisticWaits,
   });
+  // The account's saved copy (state/accountCache.ts): drawn before /api/me answers, saved after each answer and each
+  // page of the global Inbox, cleared at sign-out and on another account.
+  const copyRead = options.accountCopy;
+  let copyKey = copyRead?.key ?? null;
+  const copySaved: { me: MeResult | null; inbox: InboxThread[] | null } = {
+    me: null,
+    inbox: null,
+  };
+  let copyInbox: { account: string; threads: InboxThread[] } | null = null;
+  function saveCopy() {
+    if (copyRead && copyKey && copySaved.me)
+      copyRead.cache.save(copyKey, {
+        me: copySaved.me,
+        inbox: copySaved.inbox,
+      });
+  }
+  function clearCopy() {
+    copyKey = null;
+    copyInbox = null;
+    copyRead?.cache.clear();
+  }
   const personal = createPersonalSession(options.homeApi ?? createHomeApi(), {
     clock: browser.clock,
     changes: stateModule.changes,
@@ -169,6 +195,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           since,
         ),
       );
+    },
+    onMe(me) {
+      copySaved.me = me;
+      saveCopy();
     },
     onVersion(version) {
       if (!active) return;
@@ -191,9 +221,26 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   });
   // It keeps /api/me as it came: an intent is confirmed by the server's copy, never by what is drawn.
   const stopFacts = [
-    personal.server.subscribe((me) => stateModule.setMe(me)),
+    personal.server.subscribe((me) =>
+      stateModule.setMe(me, personal.fromCopy()),
+    ),
     personal.state.subscribe((value) => stateModule.setOnline(value.online)),
   ];
+  // The saved copy draws now when it was read in time (the first frame has it), else when it comes, if /api/me has
+  // not answered yet. The global Inbox takes its threads as its first page (inbox.ts `open`).
+  const drawCopy = (copy: AccountCopy | null) => {
+    if (!copy || !active || !personal.seed(copy.me)) return;
+    copySaved.inbox = copy.inbox;
+    if (copy.inbox) {
+      stateModule.setThreads(copy.inbox);
+      copyInbox = { account: copy.me.email, threads: copy.inbox };
+    }
+  };
+  if (copyRead) {
+    const now = copyRead.value();
+    if (now !== undefined) drawCopy(now);
+    else void copyRead.ready.then(drawCopy);
+  }
   const rooms = createRoomsSession(personal, stateModule, browser.clock);
   const accountApi = options.accountApi ?? createAccountApi();
   const account = createAccountSession(personal, accountApi, browser.clock);
@@ -315,8 +362,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? {
           persist: options.roomCache,
           whenAccount: (found: (email: string) => void) =>
+            // Only an /api/me answer: a saved room draws for the account that the server named, as before the
+            // account's saved copy (a saved /api/me also has an older read point).
             personal.state.subscribe((value) => {
-              if (value.me) found(value.me.email);
+              if (value.me && !value.fromCopy) found(value.me.email);
             }),
         }
       : {}),
@@ -632,6 +681,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       browserOutbox().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
       options.roomCache?.clear();
+      clearCopy();
       browser.navigateDocument("/login?out=1");
     },
   });
@@ -875,6 +925,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (!active || revision === identityRevision) return;
     identityRevision = revision;
     resettingIdentity = true;
+    // Another account: the saved copy was not this one's, and this page does not save the new one.
+    clearCopy();
     const intent = ++epoch;
     pending = null;
     channel.resetIdentity();
@@ -943,6 +995,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (!active || sessionDenied) return;
     sessionDenied = true;
     options.roomCache?.clear();
+    clearCopy();
     // Clear canonical private data and synchronously run the ordinary identity
     // reset before redirecting. These document owners cannot recover from old
     // Room/member projections or controls that remain connected until a flush.
@@ -968,6 +1021,24 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     personal,
     /** The state module (web/features/state/). The views read its facts through `personal.facts`. */
     stateModule,
+    /** The account's saved copy for the global Inbox (inbox.ts): its first page once, and each page it reads. */
+    accountCopy: {
+      /** The saved Inbox's threads for this account, once (the first open after the page started). */
+      takeInbox(account: string) {
+        const found = copyInbox?.account === account ? copyInbox.threads : null;
+        copyInbox = null;
+        return found;
+      },
+      inbox(account: string, threads: InboxThread[]) {
+        if (
+          copySaved.me?.email !== account &&
+          get(personal.server)?.email !== account
+        )
+          return;
+        copySaved.inbox = threads;
+        saveCopy();
+      },
+    },
     rooms,
     navigation,
     account,

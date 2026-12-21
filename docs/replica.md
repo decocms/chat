@@ -146,7 +146,7 @@ Only the hub writes the CLI's replicas (one `deco-chat hub` per machine); listen
 
 ### IndexedDB (browser)
 
-- Database `deco-room-cache`, version 1, one object store `rooms` with key path `id`. The value is the row.
+- Database `deco-room-cache`, version 2, object store `rooms` with key path `id`. The value is the row. Version 2 adds the store `account`, the account's copy (not a room replica: docs/architecture.md, "The account copy on the device"). A connection closes itself when a newer version opens; a tab that still holds an older version blocks the upgrade, and the new tab keeps its rooms and its account in memory only.
 - If IndexedDB is not available (a private window), every `load` returns none and the writes do nothing.
 
 ### Files (CLI)

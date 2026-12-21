@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3765,6 +3765,7 @@ try {
   if (flag("thread-bold")) await threadBoldScreens(browser, shots);
   if (flag("one-intents")) await oneIntentsScreens(browser, shots);
   if (flag("one-read-point")) await oneReadPointScreens(browser, shots);
+  if (flag("cold-cache")) await coldCacheScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -22391,4 +22392,267 @@ async function oneReadPointScreens(
     }
   if (problems.length)
     throw new Error(`one-read-point:\n${problems.join("\n")}`);
+}
+
+/**
+ * The account's copy saved on the device (--cold-cache, state/accountCache.ts). Per variant a new person, Ana, with a
+ * room of four threads (as --list-settle seeds them). She loads the app once (the copy is saved), then loads it again
+ * with /api/me and /api/inbox/threads 3 s late, and the list's order and its skeletons are recorded on every frame:
+ * - the rows draw from the copy before /api/me answers, with no skeleton;
+ * - their order is one order from the first frame, also when the network's page comes;
+ * - "Sair" in Configurações clears the copy (IndexedDB `deco-room-cache`, store `account`).
+ * On main the second load shows the skeleton until /api/me. 390 and 1440, light and dark.
+ */
+async function coldCacheScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const bruno = "bruno@example.test";
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string | number };
+  };
+  await post("/api/me", { name: "Bruno Lima" }, bruno);
+  const titles = [
+    "Contrato: revisar a cláusula de prazo",
+    "Ícones novos do app",
+    "Release 3.2: checklist",
+    "Pesquisa com clientes",
+  ];
+  const problems: string[] = [];
+  const LATE_MS = 3000;
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      const ana = `ana.${crypto.randomUUID().slice(0, 8)}@example.test`;
+      await post("/api/me", { name: "Ana Souza" }, ana);
+      await $`bunx wrangler d1 execute chat --local --command ${`INSERT INTO notification_settings (email, level) VALUES ('${ana}', 'activity') ON CONFLICT(email) DO UPDATE SET level = excluded.level`}`.quiet();
+      const { id: room } = (await post(
+        "/api/books",
+        { title: `Cache ${tag}` },
+        ana,
+      )) as { id: string };
+      await post(`/api/books/${room}/members`, { email: bruno }, ana);
+      await post(`/api/books/${room}/invite`, { yes: true }, bruno);
+      const ids = titles.map(() => crypto.randomUUID().slice(0, 8));
+      const as = [
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ];
+      const seeding = await browser.newContext();
+      await seeding.addCookies(as);
+      const seed = await seeding.newPage();
+      await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      for (const index of [...titles.keys()].reverse())
+        await commands(seed, room, [
+          { t: "epic", title: titles[index]!, id: ids[index]! },
+          {
+            t: "msg",
+            thread: ids[index]!,
+            text: "Subi uma primeira versão, dá uma olhada.",
+            client_id: crypto.randomUUID(),
+          },
+        ]);
+      await seeding.close();
+      for (const index of [2, 1])
+        await post(
+          `/api/books/${room}/post`,
+          { text: "Vi agora, comento até amanhã.", thread: ids[index] },
+          bruno,
+        );
+      await post("/api/me", { name: "Ana Souza" }, ana);
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies(as);
+      // The list's order and the loading skeletons on every frame (as --list-settle records them), and when /api/me
+      // answered.
+      await context.addInitScript(() => {
+        const frames: { at: number; order: string[]; skeleton: string[] }[] =
+          [];
+        const start = performance.now();
+        const step = () => {
+          const rows = [
+            ...document.querySelectorAll<HTMLElement>(
+              "[data-home-inbox-list] [data-thread-inbox-wrap], [data-inbox-nav] [data-thread-inbox-wrap]",
+            ),
+          ];
+          const skeleton = [
+            "data-home-skeleton",
+            "data-thread-inbox-loading",
+          ].filter((name) =>
+            [...document.querySelectorAll(`[${name}]`)].some(
+              (node) => node.getClientRects().length > 0,
+            ),
+          );
+          if (rows.length || skeleton.length)
+            frames.push({
+              at: Math.round(performance.now() - start),
+              order: rows.map((row) => row.dataset.threadInboxWrap!),
+              skeleton,
+            });
+          if (performance.now() - start < 9000) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+        Object.assign(window, { __frames: frames, __start: start });
+      });
+      let late = false;
+      const meAnswered: number[] = [];
+      const delay = async (route: import("playwright").Route) => {
+        if (late) await new Promise((done) => setTimeout(done, LATE_MS));
+        await route.continue().catch(() => {});
+      };
+      await context.route(/\/api\/me(\?|$)/, delay);
+      await context.route(/\/api\/inbox\/threads(\?|$)/, delay);
+      const page = await context.newPage();
+      page.on("dialog", (dialog) => void dialog.accept().catch(() => {}));
+      page.on("response", (response) => {
+        if (/\/api\/me(\?|$)/.test(new URL(response.url()).pathname + "?"))
+          meAnswered.push(Date.now());
+      });
+      const rowSelector =
+        "[data-home-inbox-list] [data-thread-inbox-wrap], [data-inbox-nav] [data-thread-inbox-wrap]";
+      try {
+        // The first load: the copy is saved (one quiet second after /api/me and the Inbox's page).
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.locator(rowSelector).first().waitFor();
+        await page.waitForTimeout(2500);
+        // The second load, with the network late.
+        late = true;
+        meAnswered.length = 0;
+        const started = Date.now();
+        await page.goto(`${base}/`, { waitUntil: "commit" });
+        await page.waitForTimeout(1500);
+        await page.screenshot({
+          path: join(out, `cold-cache-early-${tag}.png`),
+        });
+        shots.push(`cold-cache-early-${tag}.png`);
+        await page.waitForTimeout(LATE_MS + 3000);
+        await page.screenshot({
+          path: join(out, `cold-cache-after-${tag}.png`),
+        });
+        shots.push(`cold-cache-after-${tag}.png`);
+        type Frame = { at: number; order: string[]; skeleton: string[] };
+        const frames = (await page.evaluate(
+          () => (window as unknown as { __frames: Frame[] }).__frames,
+        )) as Frame[];
+        const meAt = meAnswered.length ? meAnswered[0]! - started : Infinity;
+        const withRows = frames.filter((frame) => frame.order.length);
+        const firstRows = withRows[0]?.at ?? Infinity;
+        const orders = [
+          ...new Set(withRows.map((frame) => frame.order.join(","))),
+        ];
+        const skeletons = [
+          ...new Set(frames.flatMap((frame) => frame.skeleton)),
+        ];
+        console.log(
+          `cold-cache ${tag}: rows at ${firstRows} ms, /api/me at ~${meAt} ms, ${orders.length} order(s), skeleton: ${skeletons.join(" ") || "none"}`,
+        );
+        if (!(firstRows < Math.min(meAt, LATE_MS)))
+          problems.push(
+            `${tag}: the second load drew no row before /api/me (rows at ${firstRows} ms, /api/me at ~${meAt} ms)`,
+          );
+        if (orders.length > 1)
+          problems.push(`${tag}: the list moved: ${orders.join(" → ")}`);
+        if (skeletons.length)
+          problems.push(
+            `${tag}: a skeleton drew with a saved copy (${skeletons.join(", ")})`,
+          );
+        // Another account on this device (another cookie, no sign-out): Ana's copy never draws for Carla.
+        const carla = `carla.${crypto.randomUUID().slice(0, 8)}@example.test`;
+        await post("/api/me", { name: "Carla Dias" }, carla);
+        await context.addCookies([
+          { name: "dev_as", value: encodeURIComponent(carla), url: base },
+        ]);
+        await page.goto(`${base}/`, { waitUntil: "commit" });
+        await page.waitForTimeout(LATE_MS + 2000);
+        const leaked = (
+          (await page.evaluate(
+            () => (window as unknown as { __frames: Frame[] }).__frames,
+          )) as Frame[]
+        ).some((frame) =>
+          frame.order.some((key) => key.startsWith(`${room}/`)),
+        );
+        console.log(
+          `cold-cache ${tag}: another account sees Ana's rows: ${leaked}`,
+        );
+        if (leaked)
+          problems.push(`${tag}: another account drew Ana's saved rows`);
+        // Ana again: her copy is saved anew, then she signs out and it goes.
+        await context.addCookies(as);
+        late = false;
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.waitForTimeout(3000);
+        const saved = () =>
+          page.evaluate(
+            () =>
+              new Promise<number>((resolve) => {
+                const request = indexedDB.open("deco-room-cache");
+                request.onsuccess = () => {
+                  const db = request.result;
+                  if (!db.objectStoreNames.contains("account")) {
+                    db.close();
+                    return resolve(0);
+                  }
+                  const count = db
+                    .transaction("account")
+                    .objectStore("account")
+                    .count();
+                  count.onsuccess = () => {
+                    db.close();
+                    resolve(count.result);
+                  };
+                  count.onerror = () => resolve(-1);
+                };
+                request.onerror = () => resolve(-1);
+              }),
+          );
+        const before = await saved();
+        if (before !== 1)
+          problems.push(`${tag}: no saved copy before signing out (${before})`);
+        // The login page after a sign-out: an empty page of the same origin (the dev cookie would sign Ana in again
+        // and save her copy anew).
+        await context.route(/\/login\?out=1/, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html",
+            body: "<!doctype html><title>login</title>",
+          }),
+        );
+        await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
+        await page
+          .getByRole("button", { name: "Sair", exact: true })
+          .first()
+          .click();
+        await page.waitForURL(/\/login\?out=1/, { timeout: 15_000 });
+        await page.waitForTimeout(500);
+        const after = await saved();
+        console.log(
+          `cold-cache ${tag}: saved copy ${before} → ${after} after Sair`,
+        );
+        if (after !== 0)
+          problems.push(`${tag}: the saved copy stayed after Sair (${after})`);
+      } catch (error) {
+        problems.push(`${tag}: ${(error as Error).message.split("\n")[0]}`);
+        await page
+          .screenshot({ path: join(out, `cold-cache-error-${tag}.png`) })
+          .catch(() => {});
+      } finally {
+        await context.close();
+      }
+    }
+  if (problems.length) throw new Error(`cold-cache:\n${problems.join("\n")}`);
 }
