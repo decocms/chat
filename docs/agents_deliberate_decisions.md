@@ -8884,3 +8884,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. An unread number or a room list change can show up to ~1 s later in a busy moment (the alert's optimistic number is unchanged).
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · fix/inbox-brief-on-connect · The owner's room open runs the summary of the day
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved a server-side fix: since #1432 the web keeps the smart Inbox's ID and does not call `POST /api/smart-inbox`, the only caller of `Book.smartReview`, so each browser got at most one "Resumo do dia". The request was to run it when the owner connects to the room's socket.
+- Decision:
+  - `Book.reviewOnOpen` runs `smartReview` in the background (`waitUntil`) on the owner's room socket without `peek`, and also on `room.here`: an open (`opened`) and the start of a look (`peek`, a new entry or a hidden one that shows again). Since #799 the app opens no `/ws/:id` when the data flow is on, so `room.here` is the usual open.
+  - The owner is `books.owner` of the room (one D1 row, with `users.lang` for the language). Another person, or a room that is not a smart Inbox, runs nothing.
+  - No new throttle: a heartbeat is not an open, and `smartReview` keeps its guards (`inbox_brief` once a day, one run at a time). The cost of an open is the same as the cost of `POST /api/smart-inbox` before #1432.
+- Other options:
+  - Only the socket. Not selected: with the data flow on, the browser does not open the socket, and the bug stays.
+  - Change the web to call `POST /api/smart-inbox` again. Not selected: the request was a server-side fix, and native clients get it too.
+  - Add a time throttle (for example 10 minutes). Not selected: a later open on the same day must keep the card current, as before.
+- Risk: low. The summary is quiet (no push, no wake). A failure is logged and does not block the open.
+- Undo: Revert the pull request.
+- Status: open
