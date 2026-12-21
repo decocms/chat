@@ -30,8 +30,6 @@ export const RUM_BROWSERS = [
   "samsung",
   "other",
 ] as const;
-/** web = a browser tab; pwa = the installed web app (display-mode standalone). The desktop app is native, not this page. */
-export const RUM_APPS = ["web", "pwa"] as const;
 /** Viewport width: s < 640 px, m < 901 px (the app's mobile breakpoint), l otherwise. */
 export const RUM_VIEWPORTS = ["s", "m", "l"] as const;
 export const RUM_ROUTES = ["home", "room", "profile", "other"] as const;
@@ -40,11 +38,15 @@ export type RumRoute = (typeof RUM_ROUTES)[number];
 export const RumDevice = z.object({
   os: z.enum(RUM_OS),
   br: z.enum(RUM_BROWSERS),
-  app: z.enum(RUM_APPS),
+  // Accept reports and saved exit markers from older web clients.
+  app: z.pipe(
+    z.enum(["web", "pwa"]),
+    z.transform(() => "web" as const),
+  ),
   vw: z.enum(RUM_VIEWPORTS),
 });
 export type RumDevice = z.infer<typeof RumDevice>;
-/** The rollup's device key: "ios/safari/pwa/s". */
+/** The rollup's device key: "ios/safari/web/s". */
 export const deviceKey = (d: RumDevice) => `${d.os}/${d.br}/${d.app}/${d.vw}`;
 
 // Histogram upper bounds (15 bounds + one overflow bucket = 16 columns b0…b15 in `rum_rollup`).
@@ -346,7 +348,7 @@ export function routeKind(path: string): RumRoute {
 /** The coarse device class from the user agent (the agent string itself is not sent). */
 export function deviceClass(
   ua: string,
-  opts: { standalone: boolean; width: number; touchMac?: boolean },
+  opts: { width: number; touchMac?: boolean },
 ): RumDevice {
   const ios = /iP(hone|ad|od)/.test(ua) || (!!opts.touchMac && /Mac/.test(ua));
   const os = ios ? "ios" : /Android/.test(ua) ? "android" : "desktop";
@@ -366,7 +368,7 @@ export function deviceClass(
   return {
     os,
     br,
-    app: opts.standalone ? "pwa" : "web",
+    app: "web",
     vw: opts.width < 640 ? "s" : opts.width < 901 ? "m" : "l",
   };
 }

@@ -5,6 +5,7 @@ import {
   type RoomTarget,
 } from "../home/model";
 import { appRouteTarget } from "../apps/model";
+import { inAppEntry, keepInApp } from "../navigation/back";
 export type ApplicationRoute =
   /** `/?inbox`: your Inbox for all rooms, as the home's page (HomeInbox). */
   | { kind: "home"; inbox?: true }
@@ -21,8 +22,12 @@ export const roomIdFromPath = (pathname: string) =>
 export function roomTransition(from: ApplicationRoute, to: ApplicationRoute) {
   // Between the Home's list and what it opens, the list stays: no transition (it froze the list while the room loads).
   if (listPage(from) && listPage(to)) return false;
+  // The same room in and out of the Home's list (the crumb, Back, Forward) changes the whole frame: the Inbox's sidebar
+  // and the room's. Without a transition it cut to the room's skeleton (Gimenes, 2026-12-18).
   if (from.kind === "room" && to.kind === "room")
-    return from.target.roomId !== to.target.roomId;
+    return (
+      from.target.roomId !== to.target.roomId || listRoom(from) !== listRoom(to)
+    );
   return (
     (from.kind === "home" && to.kind === "room") ||
     (from.kind === "room" && to.kind === "home")
@@ -77,6 +82,7 @@ export function applicationRoute(href: string): ApplicationRoute {
         document: !!document,
         ...(app ? { app } : {}),
         ...(url.searchParams.has("inbox") ? { inbox: true } : {}),
+        ...(url.searchParams.has("threads") ? { threads: true } : {}),
       },
     };
   }
@@ -85,7 +91,7 @@ export function applicationRoute(href: string): ApplicationRoute {
 /** URL/history only. Room/editor/viewer internals remain explicit lifecycle callbacks during their migration. */
 export function createApplicationRouter(options: {
   current: () => string;
-  history: Pick<History, "pushState" | "replaceState">;
+  history: Pick<History, "pushState" | "replaceState" | "state">;
   activate: (route: ApplicationRoute) => void;
   beforeChange: () => void;
   sameRoom: (target: RoomTarget) => boolean;
@@ -129,7 +135,14 @@ export function createApplicationRouter(options: {
       return;
     }
     options.beforeChange();
-    options.history[replace ? "replaceState" : "pushState"](null, "", selected);
+    // The mark tells the top bar's back that the entry before is in the app (navigation/back.ts).
+    if (replace)
+      options.history.replaceState(
+        keepInApp(options.history.state),
+        "",
+        selected,
+      );
+    else options.history.pushState(inAppEntry(), "", selected);
     if (route.kind === "room" && options.sameRoom(route.target)) return;
     options.activate(route);
   }
@@ -148,7 +161,7 @@ export function createApplicationRouter(options: {
       if (thread !== "main") url.searchParams.set("t", thread);
       url.hash = doc ? "#doc" : "";
       options.history.replaceState(
-        null,
+        keepInApp(options.history.state),
         "",
         url.pathname + url.search + url.hash,
       );

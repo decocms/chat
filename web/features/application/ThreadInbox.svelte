@@ -3,16 +3,17 @@
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow, the same height, avatar and type): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
-  // list, unread first and newest first within each group: the threads where you wrote, were mentioned or your agent spoke; one that
+  // list, newest first (conversationOrder; a red number or bold plays no part, Gimenes, df22340d msg 4594): the threads where you wrote, were mentioned or your agent spoke; one that
   // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
-  // (`onmore`). A click opens it at the message that asks you (reading it, as in the room: threadInbox.ts
-  // inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
+  // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
+  // (threadInbox.ts inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import Skeleton from "../../lib/studio/Skeleton.svelte";
+  import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
   import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
-  import { conversationOrder } from "../../lib/conversationOrder";
+  import { conversationOrder } from "../../../shared/state/select";
   import { createFlipList } from "../../lib/components/flipList";
   import InboxRow from "../room-sidebar/InboxRow.svelte";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
@@ -21,11 +22,15 @@
   import type { BadgeCopy } from "../waits/badge";
   import {
     inboxDismissSeenId,
+    keepOpen,
+    openPlace,
     type InboxAsk,
+    type OpenPlace,
     type ThreadInboxRow,
   } from "./threadInbox";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
+  import { dueLabel } from "../broadcasts/model";
   let {
     rows,
     drafts,
@@ -33,6 +38,7 @@
     conversation,
     me,
     loading = false,
+    holding = false,
     selected = null,
     t,
     ago,
@@ -42,15 +48,20 @@
     empty,
     more = false,
     onmore,
-    roomIcon = () => null,
-    lang = "pt",
+    roomIcon,
+    lang,
     menuOwner,
     onstatus,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
     me: string;
+    /** The list's page is not in yet: the skeleton, and no row (a row drawn before the page would move when it
+     *  comes). */
     loading?: boolean;
+    /** A new page is on its way: the rows keep the order drawn last until it comes, so the list moves once, when its
+     *  page and /api/me are both in (inbox.ts `phase`). A row that was not drawn goes to its place. */
+    holding?: boolean;
     /** The row open beside the list (its key). */
     selected?: string | null;
     t: BadgeCopy &
@@ -64,9 +75,11 @@
     /** More rows wait on the server: the foot of the list asks for them (onmore). */
     more?: boolean;
     onmore?: () => void;
-    /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. */
-    roomIcon?: (bookId: string) => string | null;
-    lang?: "pt" | "en";
+    /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. Required, as `lang`: a
+     *  list that left it out drew every room's marble on a phone where the computer drew its icon (Gimenes, df22340d
+     *  msg 3484). Pass home/model.ts `roomIconById`. */
+    roomIcon: (bookId: string) => string | null;
+    lang: "pt" | "en";
     /** The owner of the Inbox that can dismiss notifications. Pinned previews have no row menu. */
     menuOwner?: ApplicationInbox;
     /** The desktop list can mark a thread done and navigate away from its open pane. */
@@ -80,6 +93,8 @@
       key: string;
       at: number;
       unread: boolean;
+      /** Its red number (for notifiedFirst, the sort button being designed: df22340d msg 4594). */
+      red?: number;
     }[];
     conversation?: Snippet<[string]>;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
@@ -176,6 +191,10 @@
       out.splice(Math.min(index, out.length), 0, row);
     return out;
   });
+  // The keys in the order drawn last: `holding` keeps it.
+  let held = new Map<string, number>();
+  // The row open beside the list keeps its place until another opens (openPlace): a new message moves it as you read it.
+  let opened: OpenPlace = null;
   const lines = $derived.by(() => {
     const threads = shown.map((row) => ({
       kind: "thread" as const,
@@ -183,14 +202,30 @@
       row,
       at: row.item.ts,
       unread: row.strong,
+      red: row.badge?.count ?? 0,
     }));
-    return [
-      ...threads,
-      ...conversations.map((item) => ({
-        kind: "conversation" as const,
-        ...item,
-      })),
-    ].sort(conversationOrder);
+    opened = openPlace(opened, selected, held);
+    const sorted = keepOpen(
+      [
+        ...threads,
+        ...conversations.map((item) => ({
+          kind: "conversation" as const,
+          ...item,
+          red: item.red ?? 0,
+        })),
+      ].sort(conversationOrder),
+      opened,
+    );
+    let out = sorted;
+    if (holding) {
+      const kept = sorted
+        .filter((line) => held.has(line.key))
+        .sort((a, b) => held.get(a.key)! - held.get(b.key)!);
+      let next = 0;
+      out = sorted.map((line) => (held.has(line.key) ? kept[next++]! : line));
+    }
+    held = new Map(out.map((line, index) => [line.key, index]));
+    return out;
   });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
@@ -261,9 +296,25 @@
               : [t("Pedem algo a você"), t("Responder")]
             : ask.kind === "review"
               ? [t("Sua tarefa está em revisão"), t("Revisar a tarefa")]
-              : ask.kind === "stale"
-                ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
-                : [t("Pronta pra fechar"), t("Marcar como feita")];
+              : ask.kind === "broadcast"
+                ? [
+                    [
+                      t("Comunicado de {name}", { name: who ?? "" }),
+                      ask.broadcast?.due
+                        ? t("prazo {date}", {
+                            date: dueLabel(ask.broadcast.due, lang),
+                          })
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                    ask.broadcast?.mode === "ack"
+                      ? t("Marcar como ciente")
+                      : t("Marcar como feito"),
+                  ]
+                : ask.kind === "stale"
+                  ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
+                  : [t("Pronta pra fechar"), t("Marcar como feita")];
     return {
       reason,
       text: ask.text,
@@ -320,22 +371,9 @@
   };
 </script>
 
-{#if loading && !rows.length}<div
-    data-thread-inbox-loading
-    role="status"
-    aria-label={t("Carregando…")}
-    class="grid gap-px"
-  >
-    {#each [0, 1, 2, 3] as index (index)}<div
-        class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
-      >
-        <Skeleton class="size-8 rounded-full" />
-        <Skeleton class="h-3.5 w-2/5 self-center" />
-        <Skeleton
-          class={cn("col-start-2 h-3", index % 2 ? "w-3/4" : "w-11/12")}
-        />
-      </div>{/each}
-  </div>{:else if !lines.length}<p
+{#if loading}<ThreadInboxSkeleton
+    label={t("Carregando…")}
+  />{:else if !lines.length}<p
     data-thread-inbox-empty
     role="status"
     class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
@@ -365,17 +403,19 @@
         </div>
       </div>
     {/each}
-    {#if more && onmore}<div
-        data-thread-inbox-more
-        use:nearEnd={onmore}
-        role="status"
-        aria-label={t("Carregando…")}
-        class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
-      >
-        <Skeleton class="size-8 rounded-full" />
-        <Skeleton class="h-3.5 w-2/5 self-center" />
-        <Skeleton class="col-start-2 h-3 w-3/4" />
-      </div>{/if}
+    <!-- One loading row per page: the next page's rows take its place and a new row follows them, so the row
+         never moves down (a moved row counts as a layout shift; Gimenes, df22340d msg 3296). -->
+    {#if more && onmore}{#key lines.length}<div
+          data-thread-inbox-more
+          use:nearEnd={onmore}
+          role="status"
+          aria-label={t("Carregando…")}
+          class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
+        >
+          <Skeleton class="size-8 rounded-full" />
+          <Skeleton class="h-3.5 w-2/5 self-center" />
+          <Skeleton class="col-start-2 h-3 w-3/4" />
+        </div>{/key}{/if}
   </div>{/if}
 
 {#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const {

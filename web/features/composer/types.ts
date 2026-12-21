@@ -23,6 +23,8 @@ export type ComposerAgent = Pick<
   kind?: string;
   /** Its `a_` id (refs plan, item 10); a sandbox has none. */
   agent_id?: string;
+  /** The tag that names it, from the server's roster (RosterAgent.handle). */
+  handle?: string;
 };
 /** Someone of your company email domain (/api/me people): `@` offers them with "Convidar" when not in the room. */
 export type ComposerColleague = Readonly<{
@@ -54,6 +56,8 @@ export type ComposerProps = {
   /** People of your company domain: `@` offers the ones not in the room after its members. */
   colleagues?: readonly ComposerColleague[];
   hidden?: boolean;
+  /** The box's hint when empty, in place of "Mensagem…" (the Inbox, "chat": "Fale com @claude…"). */
+  placeholder?: string;
   /** The names of the others who type in this thread now (typingStart, root-room/typers.ts): the line over the box. */
   typing?: readonly string[];
   /** Sends typing.start / typing.end (fire and forget, never through `request`). None: this composer sends neither. */
@@ -67,6 +71,11 @@ export type ComposerProps = {
   waits?: readonly (DoneWait & { ts?: number })[];
   /** ✓ Feito / ✓ Ciente on one of them: resolves the wait on the server (/api/waits/resolve); false = refused. */
   resolveWait?: (ref: string) => Promise<boolean | undefined> | undefined;
+  /** Hides one of them in every list at once, before it is sent (✓ Feito's Desfazer time): `settle("refused")` brings
+   *  it back, `resolveWait` takes its place. */
+  hideWait?: (ref: string) => {
+    settle(outcome: "ok" | "refused" | "lost"): void;
+  };
 };
 /** A passage that an app put next to the draft (the content-os reader, for example). It shows as a chip above
  *  the field, and its `text` goes before the typed text when the message is sent. */

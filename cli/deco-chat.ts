@@ -30,6 +30,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
+import { connectHubSocket, readHubSession } from "./hubReconnect";
 import {
   hubErrorExit,
   NEEDS_LOGIN,
@@ -47,6 +48,7 @@ import {
 } from "./codexShellPolicy";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
+import { doctor, gitUsable } from "./doctor";
 import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { hubWake } from "./hubWake";
@@ -66,7 +68,7 @@ import {
   codexWakeRejection,
   listenerPresencePid,
 } from "./codexWake";
-import { claudeHasPluginCache, decoChatBin, ensureDecoChatAllowed, ensureStatusLine } from "./statusline";
+import { claudeCodePresent, claudeHasPluginCache, decoChatBin, ensureDecoChatAllowed, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
 import { uploadType } from "../shared/composition";
 import { HUB_TOKEN_HEADER, hubRequestOk, newHubToken } from "./hubAuth";
@@ -138,8 +140,8 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.164" */
-const VERSION = "1.10.164";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.181" */
+const VERSION = "1.10.181";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -275,6 +277,8 @@ const short = (id?: string, n = 8) =>
 
 // ---- where we are: the repo root, its room (.deco-chat, or a chat.decocms.com/b/<id> link), the agent id for it ----
 function repoRoot() {
+  // No git, or a Mac without the developer tools (its /usr/bin/git opens the "install the tools" dialog): this folder.
+  if (!gitUsable()) return process.cwd();
   try {
     return execSync("git rev-parse --show-toplevel", {
       stdio: ["ignore", "pipe", "ignore"],
@@ -505,8 +509,10 @@ async function exchange(
 // Several deco-chat processes share one session (listen, herdr, every call): only one may spend the refresh token,
 // or the others' copies die with it. A lock dir serializes the refresh; whoever waited re-reads the fresh tokens.
 const fresh = (s: Session | null) => !!s && Date.now() < s.expires_at - 60_000;
-async function session(): Promise<Session> {
-  let s = readJson<Session | null>(SESSION, null);
+async function session(source?: "socket"): Promise<Session> {
+  let s = source === "socket"
+    ? readHubSession<Session>(() => readFileSync(SESSION, "utf8"))
+    : readJson<Session | null>(SESSION, null);
   if (!s)
     return die(
       "Not logged in. Ask your human to run, in their own terminal: deco-chat login",
@@ -1336,9 +1342,11 @@ function ensureClaudeStatusLine(): boolean {
   return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
 }
 /** `Bash(deco-chat:*)` in Claude Code's `permissions.allow` (~/.claude/settings.json), so its agents run deco-chat
- *  without a prompt each time. True when it changed the file. Never throws. */
+ *  without a prompt each time. Only with Claude Code on this machine (claudeCodePresent): it makes no ~/.claude for a
+ *  person who uses only Codex or Gemini. True when it changed the file. Never throws. */
 function ensureClaudeAllow(): boolean {
   try {
+    if (!claudeCodePresent(homedir(), findAgent("claude"))) return false;
     return ensureDecoChatAllowed(join(homedir(), ".claude", "settings.json"));
   } catch {
     return false;
@@ -1356,6 +1364,8 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
     return false;
   }
   if (kind === "claude") {
+    // No Claude Code here (only Codex, say): no ~/.claude/settings.json or ~/.claude.json is made for it.
+    if (!claudeCodePresent(homedir(), findAgent("claude"))) return false;
     acceptBypass();
     // true only when the key was written now: an already trusted folder that still asks is not reopened in a loop
     return editJson(join(homedir(), ".claude.json"), (cfg) => {
@@ -3685,8 +3695,12 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  limits for the room, then runs your own statusline command (if any) with the same input;
                                  the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
   deco-chat hook <name>          Codex runs this (~/.codex/hooks.json): the plugin's hook of that name, from its newest copy
+  deco-chat doctor [--json] [--fix]
+                                 check this computer: the CLI, Node.js, git, the deco.chat login, the hub, hc, Claude
+                                 Code and Codex (found, logged in, the plugin) and the network, with a fix for each gap;
+                                 --fix installs what needs no sudo (Node.js, Claude Code, the plugin)
 
-To update: npm i -g @decocms/chat@latest (or run bunx @decocms/chat@latest).
+To install or update: curl -fsSL https://chat.decocms.com/install.sh | sh (or npm i -g @decocms/chat@latest).
 
 Options: --model "Claude Opus 5.5" (or DECO_CHAT_MODEL) names the agent in the room; --role <name> (or DECO_CHAT_ROLE) makes it that role (a room file agents/<name>.md); --origin for a local server.`;
 
@@ -3882,7 +3896,9 @@ async function hub() {
   // deco.chat's /mcp for every CLI process of this machine (cli/hubProxy.ts), with the hub's session.
   const proxy = hubProxy({ session: () => session(), machine: machineHeaders });
   let lastUse = Date.now(),
-    backoff = 1000;
+    backoff = 1000,
+    // A socket of this hub opened before: the next open is a reconnect (after a deploy every hub reconnects at once).
+    reopened = false;
   // Which listeners a poke wakes (cli/hubWake.ts): self = the listener's agent in its one room (`a_…`, from
   // wait_for_messages' agent_id), for a targeted wake.
   const wake = hubWake();
@@ -4363,12 +4379,16 @@ async function hub() {
   // retries for good: the hub stayed up for days with no socket, so no listener or runner heard any event (Nov 2026).
   const retry = () => {
     clearInterval(ping);
-    note({ kind: "retry", ms: backoff });
-    setTimeout(() => connect().catch(retry), backoff);
+    // Jittered (x0.5-1.5): after a deploy every machine's hub retries; they must not all come back in one second.
+    const ms = Math.round(backoff * (0.5 + Math.random()));
+    note({ kind: "retry", ms });
+    setTimeout(connect, ms);
     backoff = Math.min(backoff * 2, 60_000);
   };
-  const connect = async () => {
-    const s = await session();
+  const connect = () =>
+    connectHubSocket(openSocket, () => statSync(SESSION), retry);
+  const openSocket = async () => {
+    const s = await session("socket");
     // Its machine: the server tags the socket with it, and its close or silence makes the machine's agents down.
     const account = loggedInAs(s)?.toLowerCase();
     if (replicaMode && !replica && account)
@@ -4426,9 +4446,16 @@ async function hub() {
       setTimeout(sendLive, 0);
       openedAt = Date.now();
       heard = Date.now();
-      wake.bump();
-      wake.bumpAgents();
-      void replica?.reconnected();
+      // A reconnect wakes every listener of this machine (each checks the server once): after a random 0-10 s, so the
+      // machines that a deploy reconnected together do not all read D1 in the same second. The first open: at once.
+      const everyone = () => {
+        wake.bump();
+        wake.bumpAgents();
+        void replica?.reconnected();
+      };
+      if (reopened) setTimeout(everyone, Math.random() * 10_000);
+      else everyone();
+      reopened = true;
       clearInterval(ping);
       ping = setInterval(() => {
         if (Date.now() - heard > 120_000) return again();
@@ -4510,7 +4537,7 @@ async function hub() {
     ws.onclose = again;
     ws.onerror = again;
   };
-  await connect().catch(retry);
+  await connect();
   void sock;
 }
 
@@ -4518,6 +4545,34 @@ async function hub() {
  *  menu and updates itself (chat-desktop src/tray_menu.rs, src/app_update.rs), so no menu and no update checks here:
  *  the CLI linked to the app's binary on macOS (the room Claudes and the plugin's hooks run it), and it ends with the
  *  app (stdin ends, or {"click":"quit"}). The exit handler stops the runner. */
+/** `deco-chat doctor`: what it reads here (cli/doctor.ts checks and prints). Never a token: the login's e-mail only. */
+function runDoctor(): Promise<never> {
+  const s = readJson<Session | null>(SESSION, null);
+  const appVersion = process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
+  const mode = COMPILED || appVersion ? "app" : OWN_INSTALL ? "install.sh" : SELF_FILE.endsWith(".ts") ? "source" : /[\\/]\.bun[\\/]/.test(SELF_FILE) ? "bun" : "npm";
+  // The app ships hc beside its deco-chat; `watch` gets it in DECO_CHAT_HERDR_DIR, a terminal does not.
+  const shipped = COMPILED ? join(dirname(process.execPath), `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
+  return doctor(
+    {
+      version: VERSION,
+      install: { mode, file: SELF_FILE, runtime: COMPILED ? "compiled" : process.versions.bun ? "bun" : "node" },
+      home: HOME,
+      origin: (flag("origin") ?? s?.origin ?? process.env.DECO_CHAT_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, ""),
+      login: {
+        state: !s ? "none" : existsSync(NEEDS_LOGIN_FILE) ? "refused" : fresh(s) || s.refresh_token ? "ok" : "expired",
+        who: loggedInAs(s),
+        origin: s?.origin,
+      },
+      hubPort: hubPort(),
+      hc: findHc() || (shipped && existsSync(shipped) ? shipped : ""),
+      findAgent,
+      claudePlugin: pluginVersion,
+      codexPlugin: codexHasPluginCache,
+    },
+    { json: !!flags.json, fix: !!flags.fix },
+  );
+}
+
 function watchApp(): Promise<void> {
   if (OWNER_APP) {
     const changed = linkCli(join(OWNER_APP, "Contents", "MacOS", "deco-chat"), homedir());
@@ -4537,6 +4592,8 @@ async function main() {
   const cmd = flags.version ? "version" : pos[0];
   if (cmd === "statusline") return statusline();
   if (cmd === "hook") return runHook(pos[1] ?? "");
+  // Before the setup below: without --fix, the doctor only looks.
+  if (cmd === "doctor") return runDoctor();
   // Codex with the deco-chat plugin: its hooks live in ~/.codex/hooks.json (cli/codexHooks.ts). A no-op when they are there.
   try {
     if (codexHasPluginCache() && ensureCodexHooks())
@@ -4799,19 +4856,22 @@ async function main() {
           agent,
           tools,
         );
-        // No agent with that name in the room: nothing to link to (the server never makes one). Say how to make it.
+        // No agent with that name in the room: nothing to link to (the server never makes one). The server's words list
+        // the person's agents there (`@claude (@ana-claude)`) and the command, else say how to make one.
         if (res.isError)
           die(
-            `deco.chat: ${(res.content[0]?.text ?? `no agent @${take} in this room`).replace(/[\p{Cc}`]/gu, " ").slice(0, 300)} / não há agent @${take} nesta sala: adicione ele na lista de agents da sala no app primeiro.`, // raw-text: a tool or terminal result, not a message
+            `deco.chat: ${(res.content[0]?.text ?? `no agent @${take} in this room`).replace(/[\p{Cc}`]/gu, " ").slice(0, 600)} / não há agent @${take} nesta sala: use um dos seus agents listados acima (pelo nome curto ou completo), ou adicione um na lista de agents da sala no app.`, // raw-text: a tool or terminal result, not a message
           );
         const out = JSON.parse(res.content[0]?.text ?? "{}") as { // raw-text: a tool or terminal result, not a message
           took?: boolean;
-          you_are?: { name?: string };
+          you_are?: { name?: string; full_name?: string };
         };
+        // The name the server gave back (`--take @ana-claude` takes `@claude`), not the one typed.
+        const you = `${out.you_are?.name ?? "?"}${out.you_are?.full_name ? ` (${out.you_are.full_name})` : ""}`;
         process.stdout.write(
           out.took
-            ? `deco.chat: você agora é @${take} nesta sala.\n`
-            : `deco.chat: não deu para pegar @${take}; você é ${out.you_are?.name ?? "?"} nesta sala.\n`,
+            ? `deco.chat: você agora é ${you} nesta sala.\n`
+            : `deco.chat: não deu para pegar @${take}; você é ${you} nesta sala.\n`,
         );
       }
       // The CLI's own update and the one-time token backfill run in a detached child (`deco-chat maintain`): a scan of GBs
@@ -5023,6 +5083,16 @@ async function main() {
           await new Promise((resolve) => setTimeout(resolve, 5_000));
         return false;
       };
+      // A failed check (a 5xx while a deploy reconnects everyone, a network error): wait 15 s, doubling up to 5 min while
+      // it keeps failing, jittered (x0.5-1.5) so the listeners that failed together do not retry together.
+      let fails = 0;
+      const failWait = () =>
+        new Promise((r) =>
+          setTimeout(
+            r,
+            Math.min(300_000, 15_000 * 2 ** fails++) * (0.5 + Math.random()),
+          ),
+        );
       // A hub without its socket (Node < 22, DECO_CHAT_NO_HUB) hears no pokes: long-poll the server through it below.
       const port = await hubOrDie();
       // From here every call is in a loop that waits and tries again: a hub that goes away (an app update replaces
@@ -5060,8 +5130,9 @@ async function main() {
               try {
                 if (await deliverCodexWake(retryWake, () => check(0), woken))
                   return;
+                fails = 0;
               } catch {
-                await new Promise((r) => setTimeout(r, 15_000));
+                await failWait();
               }
               last = Date.now();
             }
@@ -5098,8 +5169,9 @@ async function main() {
                 ),
               ),
             );
+          fails = 0;
         } catch (e) {
-          await new Promise((r) => setTimeout(r, 15_000));
+          await failWait();
         }
       }
     }

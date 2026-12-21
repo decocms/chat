@@ -3,13 +3,15 @@ import { slide, type Window } from "./mcpCap";
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
 import { PersonEventSchemas, type PersonEvent } from "../shared/person";
+import { SESSION_ENDED, socketUntil, UNTIL_TAG } from "../shared/sessionEnd";
 import * as z from "zod/mini";
 import { type Announced, type ContactPresence, isOnline, planPresence } from "./presence";
 import { applyLiveSessions, expireRoomListeners, markMachineDown, type HubSocket } from "./agentPresence";
 import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredState";
-import { settleSwitches } from "./switchSettle";
+import { machineBack, settleSwitches } from "./switchSettle";
 import { startLine } from "../shared/presenceLine";
 import type { Lang } from "./lang";
+import { MeFlights } from "./meFlights";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
@@ -17,14 +19,27 @@ const APP = "app";
  *  carries this tag. It gets the content-free {t:"room"} events, never the live ones, and is never presence. */
 const HUB = "hub";
 const KEEP_ME_CACHE = "x-person-keep-me-cache";
+/** The poke says only room activity changed (a message, an unread, a read): see ME_PEOPLE_AT. */
+const ME_ACTIVITY = "x-person-me-activity";
 export const ME_CACHE_LANGUAGE = "x-me-language";
-type MeCache = { body: string; at: number; lang?: Lang };
+/** On a /me miss after an activity poke: when the kept `people` list was read from D1. The 404's body is that list,
+ *  which /api/me reuses instead of its costliest query (src/services.ts meFor). On a PUT: the age of the list it
+ *  carries. */
+export const ME_PEOPLE_AT = "x-me-people-at";
+/** The longest a reused `people` list lives, the same as a whole cached answer. */
+const ME_TTL = 5 * 60e3;
+/** The longest a /api/me miss waits for the read already in flight for its generation (src/meFlights.ts). */
+const ME_FLIGHT_MS = 3_000;
+/** stale: an activity poke came after it. Then it is no hit, but its `people` (read at peopleAt) stays usable. */
+type MeCache = { body: string; at: number; lang?: Lang; stale?: true; peopleAt?: number };
 /** The app's own socket: /realtime, and /ws-me, its old name (older tabs). */
 export const isAppSocketPath = (path: string) => path === "/realtime" || path === "/ws-me";
 /** How many room events the Person DO keeps for /ws-me?since= (the ws-me data flow). */
 export const ROOM_LOG = 200;
 type RoomLogEvent = Extract<PersonEvent, { t: "room" }>;
 const logKey = (seq: number) => `e:${String(seq).padStart(15, "0")}`;
+/** The Worker's header on an app socket's upgrade: when the browser session ends (ms, src/auth.ts sessionUntil). */
+export const SESSION_UNTIL = "x-session-until";
 /** A CLI hub's socket carries `m:<machine id>` (src/agent.ts checks that the machine is the person's). */
 const MACHINE_TAG = "m:";
 const machineOf = (tags: string[]) => tags.find((t) => t.startsWith(MACHINE_TAG))?.slice(MACHINE_TAG.length);
@@ -39,6 +54,7 @@ const PresenceNotice = z.object({ email: z.string(), online: z.boolean(), at: z.
  * (`p:<email>`) and sends them to your app as {t:"presence"}: the full list when a socket opens, then each change. */
 export class Person extends DurableObject<Env> {
   private mcpWindow: Window | undefined;
+  private meFlights = new MeFlights(ME_FLIGHT_MS);
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // The CLI hub's keepalive (every 45s): answered without waking the object, so an idle socket stays free.
@@ -51,7 +67,8 @@ export class Person extends DurableObject<Env> {
       const app = isAppSocketPath(url.pathname);
       const machine = app ? null : req.headers.get("x-hub-machine");
       if (app) {
-        await this.openAppSocket(server, url);
+        const until = Number(req.headers.get(SESSION_UNTIL));
+        await this.openAppSocket(server, url, until > 0 ? until : null);
         await this.appOpened(server, req.headers.get("x-person"));
       } else {
         const rooms = !!machine && req.headers.get("x-hub-rooms") === "1";
@@ -82,23 +99,46 @@ export class Person extends DurableObject<Env> {
       if (req.method === "PUT") {
         const body = await req.text();
         const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
+        const lang = req.headers.get(ME_CACHE_LANGUAGE);
+        // The misses that waited for this read get it, even if a poke came since: they asked before that poke too.
+        this.meFlights.land(Number(req.headers.get("x-gen")), { body, lang: lang === "pt" || lang === "en" ? lang : null });
         if (Number(req.headers.get("x-gen")) === gen) {
-          const lang = req.headers.get(ME_CACHE_LANGUAGE);
+          const now = Date.now();
+          const peopleAt = Number(req.headers.get(ME_PEOPLE_AT));
           await this.ctx.storage.put<MeCache>("me", {
             body,
-            at: Date.now(),
+            at: now,
             ...(lang === "pt" || lang === "en" ? { lang } : {}),
+            peopleAt: peopleAt > 0 && peopleAt <= now ? peopleAt : now,
           });
         }
         return new Response(null, { status: 204 });
       }
       const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
-      const me = await this.ctx.storage.get<MeCache>("me");
+      let me = await this.ctx.storage.get<MeCache>("me");
       // The generation rides on hits too: a hit the Worker can't use (written by an older deploy, off today's schema) is
       // recomputed and replaced under the same race guard, instead of costing D1 reads until it expires.
-      return me && Date.now() - me.at < 5 * 60e3
-        ? new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(me.lang ? { [ME_CACHE_LANGUAGE]: me.lang } : {}) } })
-        : new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
+      const hit = (body: string, lang: string | null | undefined) =>
+        new Response(body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}) } });
+      let now = Date.now();
+      if (me && !me.stale && now - me.at < ME_TTL) return hit(me.body, me.lang);
+      // A miss while another request already reads D1 for this generation: wait for its answer (src/meFlights.ts).
+      const flight = this.meFlights.join(gen, now);
+      if (flight) {
+        const answer = await flight;
+        if (answer) return hit(answer.body, answer.lang);
+        me = await this.ctx.storage.get<MeCache>("me");
+        now = Date.now();
+      }
+      // A miss after activity pokes only: the people you share rooms with did not change, so the 404 carries them.
+      const peopleAt = me?.stale ? (me.peopleAt ?? me.at) : 0;
+      if (me && now - peopleAt < ME_TTL) {
+        let people: unknown;
+        try { people = (JSON.parse(me.body) as { people?: unknown }).people; } catch {}
+        if (Array.isArray(people))
+          return new Response(JSON.stringify(people), { status: 404, headers: { "content-type": "application/json", "x-gen": String(gen), [ME_PEOPLE_AT]: String(peopleAt) } });
+      }
+      return new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
     }
     const body = await req.text();
     // A Book's data flow outbox (pokeBatch): its events, in order, in one call.
@@ -114,12 +154,13 @@ export class Person extends DurableObject<Env> {
         req.method === "POST" &&
         body === '{"t":"me"}' &&
         req.headers.get(KEEP_ME_CACHE) === "1";
-      await this.deliver(body, keepMeCache);
+      await this.deliver(body, keepMeCache, req.headers.get(ME_ACTIVITY) === "1");
     }
     return new Response(null, { status: 204 });
   }
   /** One poke: logged when it is a room event, then sent to the sockets. */
-  private async deliver(raw: string, keepMeCache = false) {
+  private async deliver(raw: string, keepMeCache = false, activity = false) {
+    this.closeEnded();
     let msg = raw;
     // A room's message event (the ws-me data flow): numbered, kept for /realtime?since=, and sent to the app only.
     // A live event is neither numbered nor kept.
@@ -129,7 +170,13 @@ export class Person extends DurableObject<Env> {
     // gets its desired list again (src/desiredState.ts), so its runner opens and closes what the server says.
     if (msg.includes('"t":"agents"')) this.ctx.waitUntil(this.pushDesired());
     if (!keepMeCache && msg.includes('"t":"me"')) { // stale: the next /api/me reads D1
-      await this.ctx.storage.delete("me");
+      // A new message ({t:"me", msg:1}) or an unread/read (an activity poke) changes the rooms and the waits, never who
+      // shares a room with you: the answer is kept, marked stale, so the next /api/me reuses its `people`. Any other
+      // poke (a join, a leave, a profile) drops it.
+      if (activity || isMessagePoke(msg)) {
+        const me = await this.ctx.storage.get<MeCache>("me");
+        if (me && !me.stale) await this.ctx.storage.put<MeCache>("me", { ...me, stale: true });
+      } else await this.ctx.storage.delete("me");
       await this.ctx.storage.put("gen", ((await this.ctx.storage.get<number>("gen")) ?? 0) + 1);
     }
     let rpc: string | undefined;
@@ -155,12 +202,12 @@ export class Person extends DurableObject<Env> {
   /** An app socket opens. The catch-up goes first, and nothing else runs in between: the log read, the accept and its
    *  sends are one step, so a room event that comes now lands after them, never between or twice (the app also drops
    *  a seq it has). Without since: {t:"seq"}, where the log is now. */
-  async openAppSocket(server: WebSocket, url: URL) {
+  async openAppSocket(server: WebSocket, url: URL, until: number | null = null) {
     const since = url.searchParams.get("since");
     await this.ctx.blockConcurrencyWhile(async () => {
       const after = since !== null && /^\d{1,15}$/.test(since) ? await this.eventsAfter(Number(since)) : null;
       const seq = (await this.ctx.storage.get<number>("seq")) ?? 0;
-      this.ctx.acceptWebSocket(server, [socketWire(url), APP]);
+      this.ctx.acceptWebSocket(server, [socketWire(url), APP, ...(until ? [`${UNTIL_TAG}${until}`] : [])]);
       const send = (event: PersonEvent) => { try { server.send(encodeCall(event)); } catch {} };
       // The old name (/ws-me) is the app without the data flow: it gets none of this.
       if (url.pathname !== "/realtime") return;
@@ -202,7 +249,11 @@ export class Person extends DurableObject<Env> {
       await Promise.all(rooms.map((book) => pokeRoom(this.env, book, { t: "agents", book })));
       await Promise.all(stops.map((s) => listenLine(this.env, s.agent, email, s.book, false)));
       if (rooms.length) await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
-    } else if (msg?.t === "desired?") await this.sendDesired(email, machine, [ws]);
+    } else if (msg?.t === "desired?") {
+      // The hub's socket opened: a machine that was away (it slept) gets back the switches the server turned off meanwhile.
+      if (await machineBack(this.env.DB, email, machine).catch((e) => (console.error("rearm", String(e)), 0))) await this.pokeAgents();
+      await this.sendDesired(email, machine, [ws]);
+    }
     else if (msg?.t === "runner") {
       const report = parseReport(msg.report);
       if (report && (await applyRunnerReport(this.env.DB, email, machine, report).catch((e) => (console.error("runner report", String(e)), false)))) {
@@ -270,7 +321,20 @@ export class Person extends DurableObject<Env> {
   }
   async webSocketError(ws: WebSocket) { await this.webSocketClose(ws); }
   /** The end of the grace period, or the periodic refresh while online. */
-  async alarm() { await this.applyPresence("alarm", this.appSockets()); }
+  async alarm() {
+    this.closeEnded();
+    await this.applyPresence("alarm", this.appSockets());
+  }
+  /** App sockets whose browser session ended (30 days after sign-in, src/auth.ts) close with SESSION_ENDED: the
+   *  upgrade checked the session once, and a socket must not outlive it. Runs before each delivery and presence alarm. */
+  private closeEnded() {
+    const now = Date.now();
+    // webSocketClose (when the app answers the close) updates presence, as for any other close.
+    for (const ws of this.ctx.getWebSockets(APP)) {
+      const until = socketUntil(this.ctx.getTags(ws));
+      if (until !== null && until <= now) try { ws.close(SESSION_ENDED, "session ended"); } catch {}
+    }
+  }
 
   /** The open app sockets, without the one that is closing now. */
   private appSockets(closing?: WebSocket) {
@@ -343,15 +407,27 @@ export function socketWire(url: URL): "jsonrpc" | "tagged" {
   return isAppSocketPath(url.pathname) || url.searchParams.get("wire") === "jsonrpc" ? "jsonrpc" : "tagged";
 }
 
-/** Tell these people's open apps that something changed. Fire and forget, ≤50 people per call. */
+/** A {t:"me"} poke for a new message (msg:1): only room activity changed. */
+function isMessagePoke(raw: string) {
+  try {
+    const event = JSON.parse(raw) as { t?: unknown; msg?: unknown };
+    return event.t === "me" && event.msg === 1;
+  } catch {
+    return false;
+  }
+}
+
+/** Tell these people's open apps that something changed. Fire and forget, ≤50 people per call.
+ *  `activity`: a {t:"me"} poke for an unread or a read only (waits, counts): /api/me keeps the people you share rooms
+ *  with (ME_PEOPLE_AT). */
 export function poke(
   env: Env,
   emails: Iterable<string>,
   msg: PersonEvent,
-  { keepMeCache = false }: { keepMeCache?: boolean } = {},
+  { keepMeCache = false, activity = false }: { keepMeCache?: boolean; activity?: boolean } = {},
 ) {
   const body = JSON.stringify(msg);
-  const headers = keepMeCache ? { [KEEP_ME_CACHE]: "1" } : undefined;
+  const headers: Record<string, string> | undefined = keepMeCache ? { [KEEP_ME_CACHE]: "1" } : activity ? { [ME_ACTIVITY]: "1" } : undefined;
   return Promise.all(
     [...new Set(emails)].slice(0, 50).map((e) =>
       env.PEOPLE.get(env.PEOPLE.idFromName(e.toLowerCase())).fetch("https://person/poke", { method: "POST", body, headers }).catch(() => {}),

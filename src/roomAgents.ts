@@ -16,9 +16,10 @@
 // agent's last session, which the runner resumes with --resume.
 
 import { AGENT_LISTEN_SCHEMA, roomListenAt } from "./agentEntity";
-import { MACHINE_FRESH } from "./delivery";
+import { MACHINE_FRESH, seatJoin, seatOn } from "./delivery";
 import type { AddrSeat } from "./router-rule";
 import { LIVE_SEAT } from "./liveSeat";
+import { CHANNEL_KIND } from "../shared/channelBot";
 
 /** The table in its shape after the agent entity (owner, Dec 2026). agent_id is the agent (`agents`, a real foreign key,
  *  one row per agent). */
@@ -51,6 +52,48 @@ export const ROOM_AGENTS_SCHEMA = [
   ...ROOM_AGENTS_INDEXES,
   AGENT_LISTEN_SCHEMA,
 ];
+/** The indexes that ROOM_SESSIONS_SQL reads its candidates with (src/index.ts POST_ALTERS: seen_at and listening_at
+ *  come from ALTERs). */
+export const ROOM_SESSIONS_INDEXES = [
+  `CREATE INDEX IF NOT EXISTS agent_reads_book_seen ON agent_reads (book_id, seen_at)`,
+  `CREATE INDEX IF NOT EXISTS agents_listening ON agents (listening_at)`,
+  `CREATE INDEX IF NOT EXISTS agent_listeners_book ON agent_listeners (book_id, listening_at)`,
+];
+/** listen_room for the app: NULL is global only while the legacy global heartbeat is fresh. The hub clears both legacy
+ *  fields when one room stops; another room can still have a fresh agent_listeners row, which must keep its own room
+ *  label. */
+const LISTEN_ROOM = `CASE WHEN ag.listen_room IS NULL AND coalesce(ag.listening_at, 0) > ?2 THEN NULL
+    WHEN ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END`;
+/** The sessions that can pass ROOM_SESSIONS_SQL's WHERE: a fresh listener of the room, a fresh legacy listener of
+ *  this room or of all rooms (listen_room NULL), a reader here in the last 14 days. UNION ALL, not UNION: IN does not
+ *  need the three parts without repeats, and for UNION D1's planner merges sorted parts, so it read `agents` in id
+ *  order (SCAN la, ~12.5k rows per call) and not agents_listening. A legacy listener of another room passes the WHERE
+ *  only by the other two parts (roomListenAt is 0 for it), so it is left out here: about 63 of the 64 fresh ones,
+ *  each a session lookup and a members check that failed (~375 → ~220 rows a call, Dec 2026). */
+export const ROOM_SESSION_CANDIDATES = `ag.id IN (SELECT al.agent FROM agent_listeners al WHERE al.book_id = ?1 AND al.listening_at > ?2
+      UNION ALL SELECT la.id FROM agents la WHERE la.listening_at > ?2 AND (la.listen_room IS NULL OR la.listen_room = ?1)
+      UNION ALL SELECT rr.agent FROM agent_reads rr WHERE rr.book_id = ?1 AND rr.seen_at > ?5 AND (rr.seen_at > ?3 OR rr.email = ?4))`;
+/** The sessions connected to room ?1 (GET /api/books/:id/agents): listening to it (or to all their rooms) since ?2, or
+ *  that read/posted here since ?3. Person ?4's also when they were here since ?5 (14 days): a Claude of yours that
+ *  stopped (or now listens in another room) shows as "seen …", not as "no agent here yet" with the setup. Not every
+ *  Claude of yours listening anywhere: with herdr that's one per room, and every room listed all of them (Gui #3100,
+ *  17 rows).
+ *
+ *  ROOM_SESSION_CANDIDATES lists the few sessions that can pass the WHERE, each from its own index (ROOM_SESSIONS_INDEXES): a
+ *  fresh room listener, a fresh legacy listener, a recent reader here. Without it the query read every session of
+ *  every member (members → agents_email), ~11k rows per call in the largest rooms. The WHERE itself is unchanged, so
+ *  the rows are the same (scripts/room-sessions.test.ts). The readers come from one range of agent_reads_book_seen
+ *  (?5 ≤ ?3: the room's reads of the last 14 days, ≤150 rows in production), not from agent_reads_email: your own
+ *  reads of a room can be thousands of old sessions. */
+export const ROOM_SESSIONS_SQL = `SELECT ag.id, ag.client, ag.machine_id, ra_d.agent_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ${roomListenAt("ag", "?1")} AS listening_at,
+    ${LISTEN_ROOM} AS listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
+  FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
+  LEFT JOIN agent_reads r ON r.agent = ag.id AND r.book_id = ?1
+  LEFT JOIN books lb ON lb.id = ${LISTEN_ROOM}
+  ${seatJoin("?1")}
+  WHERE ${ROOM_SESSION_CANDIDATES} AND substr(ag.id, 1, 2) != 'n_' AND ((${roomListenAt("ag", "?1")} > ?2) OR r.seen_at > ?3
+    OR (ag.email = ?4 AND r.seen_at > ?5))
+  ORDER BY ag.seen_at DESC LIMIT 40`;
 /** Every name an agent has had in a room (Gimenes, thread c9941b41): a tag with an old full form still links to that
  *  agent's id (shared/inline/link.ts). Written on rename (the old name). */
 export const AGENT_NAMES_SCHEMA = `CREATE TABLE IF NOT EXISTS agent_names (agent_id TEXT NOT NULL, book_id TEXT NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL, at INTEGER, PRIMARY KEY (agent_id, name))`;
@@ -59,7 +102,8 @@ export const AGENT_NAMES_INDEX = `CREATE INDEX IF NOT EXISTS agent_names_book ON
 export const AGENT_NAME_REMEMBER = `INSERT OR IGNORE INTO agent_names (agent_id, book_id, owner, name, at) VALUES (?1, ?2, ?3, ?4, ?5)`;
 
 /** The room's agents as linkText reads them (shared/inline/link.ts LinkCtx agents): live seats, sandboxes and removed
- *  agents, each with its earlier names. A removed agent (or a past member's) is `gone`. */
+ *  agents, each with its earlier names. A removed agent (or a past member's) is `gone`; a channel bot is in no room's
+ *  members, so only its removal makes it gone. */
 export async function linkAgents(
   db: D1Database,
   book: string,
@@ -75,7 +119,7 @@ export async function linkAgents(
   const [seats, names] = await Promise.all([
     db
       .prepare(
-        `SELECT ra.agent_id, ra.email, ra.name, ra.removed_at IS NOT NULL OR m.email IS NULL AS gone FROM room_agents ra LEFT JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email WHERE ra.book_id = ? AND ra.agent_id IS NOT NULL AND ra.name IS NOT NULL /* removed seats too: their old tags */ ORDER BY ra.removed_at IS NULL DESC`,
+        `SELECT ra.agent_id, ra.email, ra.name, ra.removed_at IS NOT NULL OR (m.email IS NULL AND coalesce(ra.kind, '') != '${CHANNEL_KIND}') AS gone FROM room_agents ra LEFT JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email WHERE ra.book_id = ? AND ra.agent_id IS NOT NULL AND ra.name IS NOT NULL /* removed seats too: their old tags */ ORDER BY ra.removed_at IS NULL DESC`,
       )
       .bind(book)
       .all<{ agent_id: string; email: string; name: string; gone: number }>(),

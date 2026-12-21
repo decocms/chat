@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { Message } from "../../../shared/room";
-  import type { InboxBrief } from "../../../shared/inboxBrief";
+  import type { BriefDone, InboxBrief } from "../../../shared/inboxBrief";
   import type { ChatBridge } from "../../app/chatTypes";
+  import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
   import Progress from "../../lib/studio/Progress.svelte";
   import { cn } from "../../lib/studio/utils";
   import { KBD_CLASS } from "../app-navigation/shortcut";
@@ -19,6 +21,7 @@
     receiptCounts,
     remindTag,
     saveBriefLocal,
+    stepRow,
     tomorrowAt9,
     triageMinutes,
     triageRows,
@@ -29,11 +32,12 @@
   } from "./brief";
   /**
    * chat's summary of the day in the smart Inbox (shared/inboxBrief.ts; approved mocks fluxo-1 to fluxo-3): the greeting
-   * with the counts, "Precisa de você" (one row each, what to do and since when), "Parecem concluídas" (with the proof
-   * and one "Concluir N"), the stuck threads (with "Lembrar <pessoa>"), and "Triar agora" (T): one row at a time in
-   * this chat (E concluir, S adiar, R responder, J próxima, Esc sair), each one done folding into a one-line receipt,
-   * then "Tudo em dia". What removes rows waits 5 s with "Desfazer" before it goes to the server (docs/design.md,
-   * Feedback). No agent needed.
+   * with the counts, "Precisa de você" (one row each, what to do and since when), "Parecem concluídas" (one row each,
+   * handled one by one: a click opens the thread, ✓ concludes it, x keeps it open, and "Concluir todas (N)"; mock
+   * chat-inbox-v3, item 2), the stuck threads (with "Lembrar <pessoa>"), and "Triar agora" (T): one row at a time in
+   * this chat (E concluir, S adiar, R responder, J próxima, Esc sair; on a "parece concluída": E concluir, M manter
+   * aberta, Enter abrir), each one done folding into a one-line receipt, then "Tudo em dia". What removes rows waits
+   * 5 s with "Desfazer" before it goes to the server (docs/design.md, Feedback). No agent needed.
    */
   let {
     brief,
@@ -62,7 +66,6 @@
   /** "Precisa de você" shows five rows; the others open with "+N". */
   const SHOWN = 5;
   let allNeeds = $state(false),
-    proofs = $state(false),
     asking = $state<string | null>(null),
     sending = $state(false),
     error = $state<string | null>(null);
@@ -73,6 +76,8 @@
     receipts: Receipt[];
     run: () => Promise<boolean>;
     timer: ReturnType<typeof setTimeout>;
+    /** A "parece concluída" row handled in its list: its receipt ("Concluída · Desfazer") takes the row's place. */
+    inline?: boolean;
   };
   let pending = $state<Pending | null>(null);
 
@@ -119,12 +124,43 @@
         ? t("aprovar")
         : v === "review"
           ? t("revisar")
-          : t("responder");
-  const proofCounts = $derived({
-    delivered: groups.done.filter((d) => d.proof === "delivered").length,
-    tasks: groups.done.filter((d) => d.proof === "tasks").length,
-    said: groups.done.filter((d) => d.proof === "said").length,
-  });
+          : v === "do"
+            ? t("fazer")
+            : v === "confirm"
+              ? t("confirmar")
+              : t("responder");
+  /** Why a row looks done, in a few words. */
+  const proofText = (d: { proof: string; quote?: string }) =>
+    d.proof === "said"
+      ? `“${d.quote ?? ""}”`
+      : d.proof === "tasks"
+        ? t("tarefas feitas")
+        : t("entregue pelo agent");
+  /** The "Parecem concluídas" list: its rows, and in place of the one just handled here, its receipt. */
+  const doneList = $derived(
+    brief.done.flatMap(
+      (d): { row: BriefDone; did: "done" | "kept" | null }[] => {
+        if (!local.gone.includes(d.key)) return [{ row: d, did: null }];
+        if (pending?.inline && pending.keys[0] === d.key)
+          return [
+            {
+              row: d,
+              did:
+                pending.receipts[0]?.did === "kept"
+                  ? ("kept" as const)
+                  : ("done" as const),
+            },
+          ];
+        return [];
+      },
+    ),
+  );
+
+  /** The box's count keeps the row just handled here while its receipt shows (mock chat-inbox-v3: "3 parecem
+   *  concluídas" over "Concluída · Desfazer"). */
+  const doneCount = $derived(
+    groups.total.done + doneList.filter((item) => item.did).length,
+  );
 
   // ---- actions that remove rows: 5 s of "Desfazer", then the server ----
   function later(
@@ -132,13 +168,14 @@
     keys: string[],
     receipts: Receipt[],
     run: () => Promise<boolean>,
+    inline = false,
   ) {
     flush();
     error = null;
     local.gone = [...local.gone, ...keys];
     local.receipts = [...local.receipts, ...receipts];
     const timer = setTimeout(() => void commit(), UNDO_MS);
-    pending = { label, keys, receipts, run, timer };
+    pending = { label, keys, receipts, run, timer, inline };
   }
   async function commit(p = pending) {
     if (!p) return;
@@ -180,6 +217,7 @@
 
   const rowOf = (key: string) => briefRow(brief, key);
   function concludeAll() {
+    flush();
     const rows = groups.done;
     if (!rows.length) return;
     later(
@@ -196,7 +234,7 @@
       () => port.done(rows.map((r) => ({ book: r.book, thread: r.thread }))),
     );
   }
-  function conclude(row: BriefRow) {
+  function conclude(row: BriefRow, inline = false) {
     later(
       t("Concluída"),
       [row.key],
@@ -209,7 +247,50 @@
             refs: row.group === "needs" ? row.refs : [],
           },
         ]),
+      inline,
     );
+  }
+  /** "Não fechar" / "Manter aberta": this thread is not offered as done again until a newer line. */
+  function keep(row: BriefRow, inline = false) {
+    later(
+      t("Mantida aberta"),
+      [row.key],
+      [{ key: row.key, title: row.title, did: "kept" }],
+      () => port.keep(row),
+      inline,
+    );
+  }
+  // ---- the "Parecem concluídas" list: rows you can focus; E concludes, M keeps open, Enter opens, J and K move ----
+  let doneListEl = $state<HTMLElement | null>(null);
+  const doneRows = () => [
+    ...(doneListEl?.querySelectorAll<HTMLElement>("[data-brief-done-open]") ??
+      []),
+  ];
+  async function focusDone(at: number) {
+    await tick();
+    const rows = doneRows();
+    rows[Math.min(at, rows.length - 1)]?.focus();
+  }
+  function onDoneKey(event: KeyboardEvent) {
+    if (event.defaultPrevented) return;
+    const key = briefKey(event);
+    if (key !== "j" && key !== "k" && key !== "e" && key !== "m") return;
+    const rows = doneRows();
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (key === "j" || key === "k") {
+      event.preventDefault();
+      event.stopPropagation();
+      rows[stepRow(at, rows.length, key)]?.focus();
+      return;
+    }
+    const k = rows[at]?.dataset.briefDoneOpen;
+    const row = k ? groups.done.find((d) => d.key === k) : undefined;
+    if (!row) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (key === "e") conclude({ group: "done", ...row }, true);
+    else keep({ group: "done", ...row }, true);
+    void focusDone(at);
   }
   function snooze(row: BriefRow) {
     later(
@@ -219,12 +300,9 @@
       () => port.snooze(row, tomorrowAt9()),
     );
   }
+  // As every open: at what you last read, else the end (chat-viewport), never at the message (msg 3748).
   function open(row: BriefRow) {
-    port.open({
-      book: row.book,
-      thread: row.thread,
-      ...(row.group === "needs" && row.msg ? { msg: row.msg } : {}),
-    });
+    port.open({ book: row.book, thread: row.thread });
   }
   const remindText = (row: BriefRow) =>
     row.group === "stuck" && row.who
@@ -287,10 +365,17 @@
   function stopTriage() {
     local.triage = null;
   }
-  function act(key: "e" | "s" | "r" | "j") {
+  function act(key: "e" | "s" | "r" | "m" | "j" | "enter") {
     if (!current) return;
     const { row, index } = current;
+    // A "parece concluída": E concluir, M manter aberta, Enter abrir (no S or R). The others: no M.
+    if (row.group === "done" ? key === "s" || key === "r" : key === "m") return;
+    if (key === "enter") {
+      open(row);
+      return;
+    }
     if (key === "e") conclude(row);
+    else if (key === "m") keep(row);
     else if (key === "s") snooze(row);
     else if (key === "r") {
       local.gone = [...local.gone, row.key];
@@ -350,7 +435,9 @@
       void startTriage();
       return;
     }
-    if (key === "t") return;
+    if (key === "t" || key === "k") return;
+    // Enter opens the row only from the card itself: on one of its buttons, Enter is that button's.
+    if (key === "enter" && event.target !== cardEl) return;
     event.preventDefault();
     if (key === "esc") stopTriage();
     else if (!ended) act(key);
@@ -366,7 +453,9 @@
           ? t("respondendo")
           : r.did === "reminded"
             ? t("lembrei {name}", { name: r.who ?? "" })
-            : "";
+            : r.did === "kept"
+              ? t("mantida aberta")
+              : "";
   const ROW =
     "flex min-h-10 w-full min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-foreground hover:bg-accent/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
   const BOX =
@@ -412,7 +501,9 @@
                 ? "clock"
                 : r.did === "replied"
                   ? "corner-down-right"
-                  : "check"}
+                  : r.did === "kept"
+                    ? "x"
+                    : "check"}
               size={14}
               class={r.did === "done"
                 ? "text-success"
@@ -442,7 +533,9 @@
           /><span class="min-w-0 flex-1 truncate"
             >{row.room} · {row.group === "needs"
               ? verb(row.verb)
-              : t("parada há {t}", { t: age(row.since) })}</span
+              : row.group === "done"
+                ? t("parece concluída")
+                : t("parada há {t}", { t: age(row.since) })}</span
           ><Progress
             class="w-24 shrink-0"
             tone="dark"
@@ -464,6 +557,10 @@
               {row.who
                 ? t("espera {name}", { name: row.who.name })
                 : ""}{row.line ? ` · ${t("você")}: ${row.line}` : ""}
+            </p>{:else if row.group === "done"}<p class="m-0">
+              <Badge variant="success" size="sm" data-brief-proof
+                ><Icon icon="check" size={12} />{proofText(row)}</Badge
+              >
             </p>{/if}
         </div>
         <footer
@@ -484,8 +581,15 @@
               onclick={fn}><kbd class={KBD_CLASS}>{k}</kbd>{label}</Button
             >{/snippet}
           {@render key("E", t("Concluir"), () => act("e"), true)}
-          {@render key("S", t("Adiar"), () => act("s"))}
-          {@render key("R", t("Responder"), () => act("r"))}
+          {#if row.group === "done"}{@render key("M", t("Manter aberta"), () =>
+              act("m"),
+            )}{@render key("enter", t("Abrir"), () =>
+              act("enter"),
+            )}{:else}{@render key("S", t("Adiar"), () => act("s"))}{@render key(
+              "R",
+              t("Responder"),
+              () => act("r"),
+            )}{/if}
           {@render key("J", t("Próxima"), () => act("j"))}
           <span class="flex-1"></span>
           {@render key("esc", t("Parar"), stopTriage)}
@@ -556,73 +660,122 @@
         </ul>
       </section>{/if}
 
-    {#if groups.done.length}<section
+    {#if doneList.length}<section
         data-brief-done
         aria-label={t("Parecem concluídas")}
         class={BOX}
       >
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+        <div
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2.5"
+        >
           <span
             class="flex size-8 shrink-0 items-center justify-center rounded-control bg-success/10 text-success"
             ><Icon icon="check" size={16} /></span
-          ><button
-            type="button"
-            data-brief-done-proofs
-            class="min-w-0 flex-1 basis-48 cursor-pointer text-left"
-            aria-expanded={proofs}
-            onclick={() => (proofs = !proofs)}
+          ><span class="min-w-0 flex-1 basis-48"
             ><span class="block font-medium"
-              >{groups.done.length === 1
+              >{doneCount === 1
                 ? t("{n} parece concluída", { n: 1 })
-                : t("{n} parecem concluídas", { n: groups.done.length })}</span
+                : doneCount
+                  ? t("{n} parecem concluídas", { n: doneCount })
+                  : t("Parecem concluídas")}</span
             ><span class="block truncate text-xs text-muted-foreground"
-              >{[
-                proofCounts.delivered === 1
-                  ? t("1 entregue pelo agent")
-                  : proofCounts.delivered
-                    ? t("{n} entregues pelo agent", {
-                        n: proofCounts.delivered,
-                      })
-                    : "",
-                proofCounts.tasks
-                  ? t("{n} com as tarefas feitas", { n: proofCounts.tasks })
-                  : "",
-                proofCounts.said
-                  ? t("{n} “pronto pra fechar”", { n: proofCounts.said })
-                  : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}</span
-            ></button
-          ><Button
-            variant="outline"
-            size="sm"
-            data-brief-conclude
-            onclick={concludeAll}
-            >{t("Concluir {n}", { n: groups.done.length })}</Button
-          >
+              >{t("Clique numa para abrir a thread")}</span
+            ></span
+          >{#if groups.done.length}<Button
+              variant="outline"
+              size="sm"
+              data-brief-conclude
+              onclick={concludeAll}
+              >{t("Concluir todas ({n})", { n: groups.done.length })}</Button
+            >{/if}
         </div>
-        {#if proofs}<ul
-            data-brief-proofs
-            class="m-0 flex max-h-72 list-none flex-col divide-y divide-border overflow-y-auto border-t border-border p-0"
-          >
-            {#each groups.done as d (d.key)}<li>
+        <!-- Each row: a click (or Enter) opens the thread; ✓ concludes it and x keeps it open, on hover or focus on a
+             computer, always on a phone. E, M and J/K work on the focused row. -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions: the keys of its rows' buttons, which are focusable. -->
+        <ul
+          bind:this={doneListEl}
+          data-brief-done-list
+          class="m-0 flex max-h-80 list-none flex-col divide-y divide-border overflow-y-auto p-0"
+          onkeydown={onDoneKey}
+        >
+          {#each doneList as item (item.row.key)}{@const d = item.row}
+            {#if item.did}<li
+                data-brief-done-receipt={d.key}
+                class="flex min-h-10 min-w-0 items-center gap-2 bg-success/5 px-3 py-1.5"
+              >
+                <Icon
+                  icon={item.did === "kept" ? "x" : "check"}
+                  size={14}
+                  class={item.did === "kept"
+                    ? "shrink-0 text-muted-foreground"
+                    : "shrink-0 text-success"}
+                /><span class="min-w-0 truncate font-medium">{d.title}</span
+                ><span class="min-w-0 flex-1 truncate text-muted-foreground"
+                  >{item.did === "kept"
+                    ? t("Mantida aberta")
+                    : t("Concluída")}</span
+                ><Button
+                  variant="ghost"
+                  size="xs"
+                  data-brief-undo-button
+                  onclick={undo}
+                  ><Icon icon="reverse-left" size={12} />{t("Desfazer")}</Button
+                >
+              </li>{:else}<li
+                data-brief-done-row={d.key}
+                class="group relative flex min-w-0 items-center hover:bg-accent/40 has-focus-visible:bg-accent/40"
+              >
                 <button
                   type="button"
-                  class={ROW}
+                  data-brief-done-open={d.key}
+                  class="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 pl-3 text-left text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                   onclick={() => open({ group: "done", ...d })}
-                  ><span class="min-w-0 flex-1 truncate">{d.title}</span><span
-                    class="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground"
-                    >{d.proof === "said"
-                      ? `“${d.quote ?? ""}”`
-                      : d.proof === "tasks"
-                        ? t("tarefas feitas")
-                        : t("entregue pelo agent")}</span
+                  ><RoomAvatar
+                    title={d.room}
+                    icon={port.icon?.(d.book) ?? null}
+                    {lang}
+                    size="2xs"
+                    surface="background"
+                  /><span class="flex min-w-0 flex-1 flex-col"
+                    ><span class="truncate">{d.title}</span><span
+                      class="truncate text-xs text-muted-foreground"
+                      >{proofText(d)} · {d.room}</span
+                    ></span
                   ></button
+                ><span
+                  class="flex shrink-0 items-center gap-0.5 pr-2 pl-1 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+                  ><IconButton
+                    label={t("Concluir")}
+                    tooltipSide="left"
+                    data-brief-done-conclude={d.key}
+                    class="text-success hover:text-success"
+                    onclick={() => {
+                      conclude({ group: "done", ...d }, true);
+                    }}><Icon icon="check" size={16} /></IconButton
+                  ><IconButton
+                    label={t("Não fechar")}
+                    tooltipSide="left"
+                    data-brief-done-keep={d.key}
+                    class="text-muted-foreground"
+                    onclick={() => {
+                      keep({ group: "done", ...d }, true);
+                    }}><Icon icon="x" size={16} /></IconButton
+                  ></span
                 >
-              </li>{/each}
-          </ul>{/if}
-      </section>{/if}
+              </li>{/if}{/each}
+        </ul>
+      </section>
+      <p
+        data-brief-done-keys
+        class="m-0 -mt-1 hidden flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground md:flex"
+      >
+        <span><kbd class={KBD_CLASS}>E</kbd> {t("concluir")}</span><span
+          ><kbd class={KBD_CLASS}>M</kbd> {t("manter aberta")}</span
+        ><span><kbd class={KBD_CLASS}>enter</kbd> {t("abrir")}</span><span
+          ><kbd class={KBD_CLASS}>J</kbd> <kbd class={KBD_CLASS}>K</kbd>
+          {t("andar")}</span
+        >
+      </p>{/if}
 
     {#each groups.stuck as s (s.key)}<section
         data-brief-stuck={s.key}
@@ -700,7 +853,7 @@
       </div>{/if}
   {/if}
 
-  {#if pending}<p
+  {#if pending && !pending.inline}<p
       data-brief-undo
       role="status"
       class="m-0 flex items-center gap-2 text-sm text-muted-foreground"

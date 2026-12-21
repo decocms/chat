@@ -1,9 +1,11 @@
-// The room's presence lines (messages with tag "presence", by @vibe, quiet): who joined the room, and whose agent
-// started or stopped listening. One line per event. Browser-safe: no Worker types.
+// The room's presence lines (messages with tag "presence", by @vibe, quiet): who joined the room, whose agent
+// started or stopped listening, and who archived or restored the room. One line per event. Browser-safe: no Worker types.
 
 export type PresenceEvent =
   | { t: "join"; email: string }
-  | { t: "listen"; email: string; agent: string; on: boolean };
+  | { t: "listen"; email: string; agent: string; on: boolean }
+  /** A member archived the room for everyone (on), or restored it (src/rooms.ts archiveRoom). */
+  | { t: "archive"; email: string; on: boolean };
 
 /** A listener that exits says so at once (the CLI hub's listeners-stopped), also when its Claude only woke up to read
  *  the room and listens again a moment later. So a stop waits OFF_GRACE: a start of the same agent in that time
@@ -73,6 +75,10 @@ export function presenceText(
   const who = name(event.email);
   if (event.t === "join")
     return en ? `${who} joined the room.` : `${who} entrou na sala.`;
+  if (event.t === "archive")
+    return en
+      ? `${who} ${event.on ? "archived" : "restored"} the room.`
+      : `${who} ${event.on ? "arquivou" : "restaurou"} a sala.`;
   const agent = `＠${event.agent}`;
   return en
     ? `${who}'s ${agent} ${event.on ? "started" : "stopped"} listening.`

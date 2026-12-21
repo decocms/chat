@@ -33,9 +33,18 @@ export type AgentStage =
 /** Why an agent that was on did not listen (or stopped): its switch went off with this reason.
  *  offline: its machine is offline. cli: its runner is too old. runner: the runner did not report it. bind: its Claude
  *  did not take its agent. listen: it took it and did not start to listen. ended: its session listened (or ran) after
- *  the switch and then stopped (its Claude exited or went quiet). session: an agent opened by hand with no session. */
+ *  the switch and then stopped (its Claude exited or went quiet). session: an agent opened by hand with no session.
+ *  missing: its machine does not have the agent's client (its runner reports it, src/desiredState.ts `gave_up`; never a
+ *  stage that agentStage computes). */
 export type AgentStageReason =
-  "offline" | "cli" | "runner" | "bind" | "listen" | "ended" | "session";
+  | "offline"
+  | "cli"
+  | "runner"
+  | "bind"
+  | "listen"
+  | "ended"
+  | "session"
+  | "missing";
 export const AGENT_STAGE_REASONS = [
   "offline",
   "cli",
@@ -44,6 +53,7 @@ export const AGENT_STAGE_REASONS = [
   "listen",
   "ended",
   "session",
+  "missing",
 ] as const satisfies readonly AgentStageReason[];
 
 /** How long each stage may take before it is an error. */

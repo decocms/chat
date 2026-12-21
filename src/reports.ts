@@ -8,14 +8,16 @@
 //   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts) and the browser RUM rollup
 //   (src/rum.ts: errors, unclean exits, heap, Web Vitals, boot), which need no token.
 // Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
-import { AiSpend, SendRecord, type GrowthMetrics, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
+import { AiSpend, SendRecord, type GrowthMetrics, type GrowthSegment, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
 import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
 import { fitDims } from "./track";
+import { ROUTER, sharedReport, spendRows } from "./aiSpendStore";
 import { rumLine } from "./rum";
 import { retention } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
 import { notTestEmail } from "../shared/testPeople";
+import { externalEmail } from "../shared/internalPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
 
@@ -99,63 +101,79 @@ export async function growthReport(env: Env, now = Date.now()) {
     .join("\n");
 }
 
+/** Who the growth numbers count. since: ms; only people whose account was made from then on (a signup cohort). */
+export type GrowthFilter = { segment?: GrowthSegment; since?: number | null };
+
+/** SQL that is true when the person in `column` is in the filter, "1" without one. since is a number, never text. */
+export function personFilter(column: string, filter: GrowthFilter = {}) {
+  const parts: string[] = [];
+  if (filter.segment === "external") parts.push(externalEmail(column));
+  if (filter.since != null && Number.isFinite(filter.since))
+    parts.push(`${column} IN (SELECT email FROM users WHERE created_at >= ${Math.floor(filter.since)})`);
+  return parts.length ? `(${parts.join(" AND ")})` : "1";
+}
+
 const GROWTH_EVENTS = ["pageview", "login", "signup", "book_created", "agent_connected", "invite_sent", "message"] as const;
 
 /**
  * The growth app's numbers (apps/growth.html, deco_chat_growth): per São Paulo day for 2 × window days, the window's
  * funnel, totals, retention and sources. Counts only: no e-mail leaves this function. Test people are left out.
+ * With a filter (segment=external, since), each number counts only those people: anonymous rows (visitors before they
+ * log in) have no person, so visitors and sources count only the pageviews of signed-in people then.
  */
-export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now()): Promise<GrowthMetrics> {
+export async function growthMetrics(env: Env, window: InfraWindow, now = Date.now(), filter: GrowthFilter = {}): Promise<GrowthMetrics> {
+  const P = (column: string) => personFilter(column, filter);
+  const PU = P("user");
   const end = yesterday(now).end + DAY; // the end of today
   const from = end - 2 * window * DAY, start = end - window * DAY;
   const bucket = `CAST((ts - ${BRT}) / ${DAY} AS INTEGER)`;
   const [events, people, active, agentMsgs, totals, rawRefs, utm, ret] = await Promise.all([
     env.DB.prepare(
       `SELECT ${bucket} AS d, name, count(*) AS n, count(DISTINCT coalesce(nullif(visitor, ''), user)) AS v FROM events
-       WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY d, name`,
+       WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d, name`,
     )
       .bind(...GROWTH_EVENTS, from, end)
       .all<{ d: number; name: string; n: number; v: number }>(),
     // The funnel counts people, not events: one person makes many rooms.
     env.DB.prepare(
       `SELECT name, count(DISTINCT user) AS n FROM events
-       WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY name`,
+       WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY name`,
     )
       .bind(start, end)
       .all<{ name: string; n: number }>(),
     env.DB.prepare(
       `SELECT ${bucket} AS d, count(DISTINCT user) AS n FROM events
-       WHERE ts >= ? AND ts < ? AND user != '' AND name != 'login_code_sent' AND ${NOT_TEST} GROUP BY d`,
+       WHERE ts >= ? AND ts < ? AND user != '' AND name != 'login_code_sent' AND ${NOT_TEST} AND ${PU} GROUP BY d`,
     )
       .bind(from, end)
       .all<{ d: number; n: number }>(),
     env.DB.prepare(
       `SELECT ${bucket} AS d, count(*) AS n FROM events
-       WHERE name = 'message' AND json_extract(dims, '$.agent') = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} GROUP BY d`,
+       WHERE name = 'message' AND json_extract(dims, '$.agent') = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d`,
     )
       .bind(from, end)
       .all<{ d: number; n: number }>(),
     env.DB.prepare(
       `SELECT
-         (SELECT count(*) FROM users WHERE ${notTestEmail("email")}) AS people,
-         (SELECT count(*) FROM books WHERE dm IS NULL) AS rooms,
-         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")}) AS agent_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")}) AS app_people,
-         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")}) AS cli_people`,
+         (SELECT count(*) FROM users WHERE ${notTestEmail("email")} AND ${P("email")}) AS people,
+         (SELECT count(*) FROM books WHERE dm IS NULL AND ${P("owner")}) AS rooms,
+         (SELECT count(DISTINCT email) FROM agents WHERE seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS agent_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind IN ('app', 'herdr', 'herdr-app') AND seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS app_people,
+         (SELECT count(DISTINCT email) FROM machines WHERE kind = 'cli' AND seen_at >= ?1 AND ${notTestEmail("email")} AND ${P("email")}) AS cli_people`,
     )
       .bind(now - 7 * DAY)
       .first<{ people: number; rooms: number; agent_people: number; app_people: number; cli_people: number }>(),
     env.DB.prepare(
-      `SELECT json_extract(dims, '$.ref') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? GROUP BY k ORDER BY v DESC LIMIT 200`,
+      `SELECT json_extract(dims, '$.ref') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 200`,
     )
       .bind(start, end)
       .all<{ k: string | null; v: number }>(),
     env.DB.prepare(
-      `SELECT json_extract(dims, '$.utm') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND json_extract(dims, '$.utm') IS NOT NULL GROUP BY k ORDER BY v DESC LIMIT 10`,
+      `SELECT json_extract(dims, '$.utm') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND json_extract(dims, '$.utm') IS NOT NULL AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 10`,
     )
       .bind(start, end)
       .all<{ k: string | null; v: number }>(),
-    retention(env),
+    retention(env, P, now),
   ]);
   const first = Math.floor((from - BRT) / DAY);
   const days = Array.from({ length: 2 * window }, (_, i) => {
@@ -184,6 +202,8 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
   );
   return {
     window,
+    segment: filter.segment ?? "all",
+    since: filter.since != null ? new Date(filter.since).toISOString().slice(0, 10) : null,
     days,
     totals: {
       people: totals?.people ?? 0,
@@ -427,56 +447,72 @@ export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   mention_mail_preview: "llm",
   // ai_run (the old @vibe chat, removed Nov 2026) is left out; its rows go after EVENTS_KEEP_DAYS like the others.
 };
-export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
+// The AI spend (room app apps/gastos-ia.html, MCP ai_spend). It read every cost event of all time with json_extract and
+// all of router_log (~300k rows and ~1.6 s of D1 time per run on 2026-12-20), enough to push D1 into "overloaded" when
+// a few isolates read it at once. Now (src/aiSpendStore.ts) it reads a rollup per UTC day and the rows since its end,
+// and the result is stored in D1 for 10 minutes and recomputed by one isolate at a time (a lease). In front of that:
+// one read per isolate at a time, and the colo's Cache API.
+const spendInflight = new Map<string, Promise<AiSpend>>();
+const spendTtl = (env: Env, r: AiSpend) =>
+  // A failed OpenRouter read (openrouter_key null) is kept briefly, as infraMonitor keeps a Cloudflare failure.
+  env.OPENROUTER_API_KEY && !r.openrouter_key ? 60_000 : 600_000;
+export function aiSpend(env: Env, waitUntil?: (p: Promise<unknown>) => void): Promise<AiSpend> {
+  const running = spendInflight.get("v2");
+  if (running) return running;
+  const p = cachedSpend(env, waitUntil).finally(() => spendInflight.delete("v2"));
+  spendInflight.set("v2", p);
+  return p;
+}
+async function cachedSpend(env: Env, waitUntil?: (p: Promise<unknown>) => void): Promise<AiSpend> {
+  const key = new Request("https://ai-spend.internal/v2");
+  const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+  const hit = await cache?.match(key);
+  if (hit) return (await hit.json()) as AiSpend;
+  const result = await sharedReport(env.DB, "ai_spend", () => aiSpendFresh(env, Date.now()), (r) => spendTtl(env, r), { waitUntil });
+  await cache?.put(key, new Response(JSON.stringify(result), { headers: { "cache-control": `max-age=${spendTtl(env, result) / 1000}` } }));
+  return result;
+}
+async function aiSpendFresh(env: Env, now: number): Promise<AiSpend> {
   const names = Object.keys(COST_EVENTS);
-  const marks = names.map(() => "?").join(",");
-  // name IN (…) and ts: the (name, ts) index covers both.
-  const byEvent = await env.DB.prepare(
-    // All time: the rows the cron deleted are in event_totals (src/eventRetention.ts).
-    `SELECT name, model, sum(n) AS n, sum(cost) AS cost, min(first) AS first FROM (
-       SELECT name, coalesce(json_extract(dims, '$.model'), '') AS model, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost, min(ts) AS first FROM events WHERE name IN (${marks}) GROUP BY name, model
-       UNION ALL SELECT name, k AS model, n, cost, first FROM event_totals WHERE user = '' AND name IN (${marks})
-     ) GROUP BY name, model ORDER BY cost DESC`,
-  )
-    .bind(...names, ...names)
-    .all<{ name: string; model: string; n: number; cost: number; first: number }>();
-  const from = now - 30 * DAY;
-  const daily = await env.DB.prepare(
-    `SELECT CAST((ts - ?) / ${DAY} AS INTEGER) AS d, name, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost FROM events WHERE name IN (${marks}) AND ts >= ? GROUP BY d, name`,
-  )
-    .bind(from, ...names, from)
-    .all<{ d: number; name: string; cost: number }>();
-  const router = await env.DB.prepare(
-    `SELECT arm, CASE WHEN ts >= ?1 AND ts < ?2 THEN CAST((ts - ?1) / ${DAY} AS INTEGER) ELSE -1 END AS d,
-       count(*) AS n, sum(coalesce(cost, 0)) AS cost
-     FROM router_log GROUP BY arm, d ORDER BY arm, d`,
-  )
-    .bind(from, now)
-    .all<{ arm: string; d: number; n: number; cost: number }>()
-    .catch(() => ({ results: [] }));
+  const rows = await spendRows(env.DB, names, now);
+  // The last 30 UTC days, today included (today so far).
+  const today = Math.floor(now / DAY);
+  const first = today - 29;
+  const days = Array.from({ length: 30 }, (_, d) => ({ day: new Date((first + d) * DAY).toISOString().slice(0, 10), jev: 0, llm: 0, router: 0 }));
+  const kind = (name: string) => COST_EVENTS[name] ?? "llm";
+  const byEvent = new Map<string, { name: string; model: string; n: number; cost: number; first: number | null }>();
+  const routerByArm = new Map<string, AiSpend["router"][number]>();
+  for (const r of rows) {
+    const day = r.day >= first ? days[r.day - first] : undefined;
+    if (r.name === ROUTER) {
+      const arm = routerByArm.get(r.k) ?? { arm: r.k, n: 0, cost: 0 };
+      arm.n += r.n;
+      arm.cost += r.cost;
+      routerByArm.set(r.k, arm);
+      if (day) day.router += r.cost;
+      continue;
+    }
+    const k = `${r.name}\u0000${r.k}`;
+    const e = byEvent.get(k) ?? { name: r.name, model: r.k, n: 0, cost: 0, first: null };
+    e.n += r.n;
+    e.cost += r.cost;
+    if (r.first != null) e.first = e.first == null ? r.first : Math.min(e.first, r.first);
+    byEvent.set(k, e);
+    if (day) day[kind(r.name)] += r.cost;
+  }
+  const events = [...byEvent.values()].sort((a, b) => b.cost - a.cost);
+  const routerArms = [...routerByArm.values()].sort((a, b) => (a.arm < b.arm ? -1 : a.arm > b.arm ? 1 : 0));
   let key: { usage: number; limit: number | null; daily: number | null; weekly: number | null; monthly: number | null } | null = null;
   try {
     const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(5000) });
     if (r.ok) key = parseSpendKey(await r.json());
   } catch {}
-  const kind = (name: string) => COST_EVENTS[name] ?? "llm";
-  const days = Array.from({ length: 30 }, (_, d) => ({ day: new Date(from + d * DAY).toISOString().slice(0, 10), jev: 0, llm: 0, router: 0 }));
-  for (const r of daily.results) if (days[r.d]) days[r.d][kind(r.name)] += r.cost;
-  const routerByArm = new Map<string, AiSpend["router"][number]>();
-  for (const r of router.results) {
-    const arm = routerByArm.get(r.arm) ?? { arm: r.arm, n: 0, cost: 0 };
-    arm.n += r.n;
-    arm.cost += r.cost;
-    routerByArm.set(r.arm, arm);
-    const day = days[r.d];
-    if (day) day.router += r.cost;
-  }
-  const routerArms = [...routerByArm.values()];
   const routerTotal = routerArms.reduce((s, r) => s + r.cost, 0);
-  const total = (k: "jev" | "llm") => byEvent.results.filter((r) => kind(r.name) === k).reduce((s, r) => s + r.cost, 0);
+  const total = (k: "jev" | "llm") => events.filter((r) => kind(r.name) === k).reduce((s, r) => s + r.cost, 0);
+  const firsts = events.flatMap((r) => (r.first == null ? [] : [r.first]));
   return AiSpend.parse({
-    recorded: { jev: total("jev"), llm: total("llm"), router: routerTotal, since: byEvent.results.length ? new Date(Math.min(...byEvent.results.map((r) => r.first))).toISOString() : null },
-    by_event: byEvent.results.map((r) => ({ event: r.name, kind: kind(r.name), model: r.model || (kind(r.name) === "jev" ? "jev" : ""), calls: r.n, cost: r.cost })),
+    recorded: { jev: total("jev"), llm: total("llm"), router: routerTotal, since: firsts.length ? new Date(Math.min(...firsts)).toISOString() : null },
+    by_event: events.map((r) => ({ event: r.name, kind: kind(r.name), model: r.model || (kind(r.name) === "jev" ? "jev" : ""), calls: r.n, cost: r.cost })),
     router: routerArms,
     days,
     openrouter_key: key,

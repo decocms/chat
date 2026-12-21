@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { client } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
-import { Hook, HooksResult, type PatchHookBody } from "../../../shared/schemas";
+import {
+  Hook,
+  HooksResult,
+  type HandleTaken,
+  type PatchHookBody,
+} from "../../../shared/schemas";
 import {
   HOOK_MENTIONS_MAX,
   HOOK_NOTIFY,
@@ -31,6 +36,8 @@ export class HooksFailure extends Error {
   constructor(
     message: string,
     readonly status = 0,
+    /** A 409 `handle_taken` (a bot's install): what has the @, and a free one when the server has it. */
+    readonly taken?: HandleTaken,
   ) {
     super(message);
   }

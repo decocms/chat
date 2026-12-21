@@ -1,25 +1,21 @@
 import { readable } from "svelte/store";
 
 /**
- * Side panel preview, Equipe in a wide column (Valls): two options for the team to compare, never both on.
- * - "a": while Equipe is on screen the column narrows to 360 px; the Doc gets its width back.
- * - "b": the column keeps its width and the people are a grid of cards when it is wide.
- * - null: the column keeps its width and Equipe is the list.
- * "a" is the default of the preview (Valls), with the width sliding between Equipe and the Doc. Pick another with
- * `?team=b` or `?team=off` in the address (`?team=a` goes back); it is kept in this browser (localStorage).
+ * Side panel preview, Equipe in a wide column (Valls). The column has one width for every pane (Gimenes msg 3035):
+ * option A, where Equipe narrowed the column, is gone.
+ * - "b": the people are a grid of cards when the column is wide.
+ * - null (the default): Equipe is the list.
+ * Pick with `?team=b` or `?team=off` in the address; it is kept in this browser (localStorage).
  */
-export type TeamWide = "a" | "b" | null;
+export type TeamWide = "b" | null;
 
 const KEY = "side-panel-team";
 
-/** Option A: the column's width while Equipe is on screen (px). */
-export const TEAM_NARROW_WIDTH = 360;
-
 export function parseTeamWide(value: string | null): TeamWide {
-  return value === "a" || value === "b" ? value : null;
+  return value === "b" ? value : null;
 }
 
-const DEFAULT: TeamWide = "a";
+const DEFAULT: TeamWide = null;
 
 /** A stored or asked pick: "a", "b", "off" (null); anything else is the default. */
 function picked(value: string | null): TeamWide {

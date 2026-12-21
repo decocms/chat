@@ -663,6 +663,8 @@
   --spacing-room-sidebar-rail: 68px;
   /* The room's top bar and the side panel's header: one height, so their bottom borders line up (Valls, msg 444). */
   --spacing-room-header: 52px;
+  /* A finger's target on a phone: a menu item is at least this tall (Apple HIG 44 pt; Gimenes, df22340d msg 3266). */
+  --spacing-touch: 44px;
   --spacing-room-document-sheet: calc(100% - max(96px, 20cqh));
   --spacing-room-sheet-expanded: calc(
     var(--vvh, 100dvh) - var(--headH, 60px) - var(--peekH, 44px)
@@ -823,20 +825,6 @@
   --animate-room-document-width-rail: vb-room-document-width-rail 1s linear both
     paused;
   --animate-room-viewport: vb-room-viewport 1s linear both paused;
-  /* The desktop column: its width and its reveal from 0 (◫ slides it open and shut, geometry.ts seeks both). */
-  --animate-room-column:
-    vb-room-document-width 1s linear both paused,
-    vb-room-column-reveal 1s linear both paused;
-  --animate-room-column-rail:
-    vb-room-document-width-rail 1s linear both paused,
-    vb-room-column-reveal 1s linear both paused;
-  /* Its content: the column's full width while it slides (clipped, never squeezed), and its fade. */
-  --animate-room-column-content:
-    vb-room-document-width 1s linear both paused,
-    vb-room-column-fade 1s linear both paused;
-  --animate-room-column-content-rail:
-    vb-room-document-width-rail 1s linear both paused,
-    vb-room-column-fade 1s linear both paused;
   @keyframes vb-drawer-top {
     from {
       transform: translateY(-100%);
@@ -902,23 +890,6 @@
     }
     to {
       width: max(260px, calc(100cqw - 388px));
-    }
-  }
-  /* Match the room width and minimum pane width in geometry.ts. */
-  @keyframes vb-room-column-reveal {
-    from {
-      max-width: 0;
-    }
-    to {
-      max-width: max(260px, 100cqw);
-    }
-  }
-  @keyframes vb-room-column-fade {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
     }
   }
   @keyframes vb-room-viewport {

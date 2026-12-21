@@ -7,12 +7,12 @@
   import type { SidebarBridge } from "../../app/sidebar";
   import { suggestionAt, threadTitle } from "../room-sidebar/model";
   import type { RoomMutations } from "../room-sidebar/session";
-  import EpicActions from "../room-sidebar/EpicActions.svelte";
   import MutationStatus from "../room-sidebar/MutationStatus.svelte";
   import { dmPeer } from "../room-scope/model";
   import Icon from "../../lib/studio/Icon.svelte";
   import { localTimes } from "../chat/time";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import RoomCrumbLink from "./RoomCrumbLink.svelte";
   import StateBadge from "../waits/StateBadge.svelte";
   import type { ApplicationRoomList } from "../application/shellTypes";
   import { targetHref } from "../home/model";
@@ -23,8 +23,8 @@
   } from "../room-sidebar/threadActions";
   /**
    * The desktop top bar names the room, then the thread when one is open.
-   * The room's name links back to the main thread, and its thread's status
-   * follows the title (EpicActions).
+   * The room's name links back to the main thread. The thread's status is
+   * the first of the bar's buttons on the right (RoomHeader, Gimenes msg 3102).
    * Beside the Home's list a click on the title opens the thread in its room,
    * and only the pencil right after it renames. In the room a click on the
    * title renames it, as the pencil does (Gimenes #12231). The pencil shows on
@@ -49,7 +49,7 @@
     /** The main thread has an unsent draft while a different thread is open. */
     mainDraft?: boolean;
     /** Beside the Home's list (no room sidebar names the room): the room's name (a link to the room) before the title,
-     *  and the title is a link to the thread in its room, without the list (Gimenes #12194). Its Done moves the list on. */
+     *  and the title is a link to the thread in its room, without the list (Gimenes #12194). */
     list?: ApplicationRoomList;
     roomIcon?: string | null;
     lang?: "pt" | "en";
@@ -120,20 +120,15 @@
 
 <div
   data-room-bar-title
-  class={[
-    "@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground",
-    "@max-xl/room-topbar:[--epic-status-width:calc(var(--spacing)*8)]",
-    "@max-xl/room-topbar:[--epic-status-padding:0px]",
-    "@max-xl/room-topbar:[--epic-status-detail:none]",
-  ]}
+  class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
-  {#if crumb}<!-- The room's icon and name link to the room itself, its main view without the list (Gimenes). --><a
-      data-nav
+  {#if crumb}<!-- The room's icon and name open the room, on its threads list, as a tap on a room does (Gimenes, msg
+       4096). The phone's top bar uses the same link on the room's icon (RoomCrumbLink). --><RoomCrumbLink
+      roomId={room.id}
       data-room-home
       data-inbox-crumb-link={list ? "" : undefined}
       title={room.book.title}
-      href={targetHref({ roomId: room.id })}
-      class="flex min-w-0 max-w-56 shrink cursor-pointer items-center rounded-md text-muted-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
       ><RoomAvatar
         title={room.book.title}
         icon={roomIcon}
@@ -151,10 +146,8 @@
           aria-label={t("Rascunho não enviado")}
           class="flex shrink-0 text-warning"
           ><Icon icon="pencil-01" size={14} /></span
-        >{/if}<StateBadge
-        input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
-        {t}
-      /></a
+        >{/if}<!-- No red badge on the room's crumb, in the room or the Inbox (Gimenes, 2026-12-18): the thread rows
+        and the rail carry it. --></RoomCrumbLink
     ><Icon
       icon="chevron-right"
       size={14}
@@ -268,11 +261,5 @@
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"
       >✦ {t("sugestão do chat")}</span
     >{/if}
-  {#if epic}<EpicActions
-      {epic}
-      {owner}
-      {t}
-      ondone={list ? () => list.ondone(epic.id) : undefined}
-    />{/if}
   <MutationStatus {owner} {t} />
 </div>

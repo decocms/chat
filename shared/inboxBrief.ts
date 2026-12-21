@@ -15,6 +15,7 @@ import type { z } from "zod/mini";
 import { isChatChannelId, isDmId, isSmartInboxId } from "./dm";
 import { flatChars } from "./inline/flatten";
 import { threadWait } from "./threadWait";
+import { broadcastWait } from "./broadcast";
 
 /** The key of the brief in its message's card state. */
 export const BRIEF_STATE_KEY = "inbox_brief";
@@ -23,12 +24,16 @@ export const STUCK_MS = 2 * 864e5;
 /** The most rows of each group that the brief keeps (its card state must stay under 20 KB, shared/card.ts). */
 export const BRIEF_MAX = { needs: 12, done: 40, stuck: 5 } as const;
 
-export type BriefVerb = "decide" | "approve" | "review" | "reply";
+/** do and confirm: a broadcast to mark done ("Feito") or read ("Ciente"), shared/broadcast.ts. */
+export type BriefVerb =
+  "decide" | "approve" | "review" | "do" | "confirm" | "reply";
 /** decide first: an agent is blocked on it. */
 export const VERB_ORDER: readonly BriefVerb[] = [
   "decide",
   "approve",
   "review",
+  "do",
+  "confirm",
   "reply",
 ];
 
@@ -99,9 +104,12 @@ export function saidDone(text: string): string | null {
 }
 
 /** What you do about a wait (MeWait.ref): your agent's question is decide (approve when it asks permission), a task
- *  in review is review, an ask or a conversation addressed to you is reply. null: not a need (e, d). */
+ *  in review is review, a broadcast is do (confirm when it only asks you to read it), an ask or a conversation
+ *  addressed to you is reply. null: not a need (e, d). */
 export function waitVerb(wait: Pick<Wait, "ref" | "text">): BriefVerb | null {
   const kind = wait.ref[0];
+  if (kind === "c")
+    return broadcastWait(wait)?.mode === "ack" ? "confirm" : "do";
   if (kind === "a" || kind === "b")
     return /permiss/i.test(wait.text) ? "approve" : "decide"; // raw-text: the ⏸ line of a wait (its opener), not a message's mention
   if (kind === "t") return "review";
@@ -109,15 +117,20 @@ export function waitVerb(wait: Pick<Wait, "ref" | "text">): BriefVerb | null {
   return null;
 }
 
-/** A room that is never in the brief: this Inbox, the chat channel, and DMs (the sidebar's DMs tab has them). */
-const outside = (book: string) =>
-  isSmartInboxId(book) || isChatChannelId(book) || isDmId(book);
+/** A room that is never in the brief: this Inbox, the chat channel, and DMs (the sidebar's DMs tab has them). A
+ *  broadcast's thread is in a DM, but it is a task for you: its c wait is in the brief. */
+const outside = (book: string, wait?: Pick<Wait, "ref" | "thread">) =>
+  isSmartInboxId(book) ||
+  isChatChannelId(book) ||
+  (isDmId(book) && !(wait?.ref.startsWith("c") && wait.thread !== "main"));
 
 const firstName = (name: string | null | undefined, email: string) =>
   (name?.trim() || email.split("@")[0] || "").split(/\s+/)[0]!;
 
 /** The groups from the reads. `threads`: the open for_you rows (shared/schemas.ts InboxThread). `snoozed`: key →
- *  until (ms), hidden until then. Stuck rows have no `who` yet: the server finds the person (src/inboxBrief.ts). */
+ *  until (ms), hidden until then. `kept`: key → when you said "Não fechar" on its "parece concluída" (ms): the thread
+ *  is not offered as done again until a newer line. Stuck rows have no `who` yet: the server finds the person
+ *  (src/inboxBrief.ts). */
 export function classifyBrief(input: {
   me: string;
   name: string | null;
@@ -125,17 +138,21 @@ export function classifyBrief(input: {
   threads: readonly InboxThread[];
   now: number;
   snoozed?: Readonly<Record<string, number>>;
+  kept?: Readonly<Record<string, number>>;
 }): InboxBrief {
   const { me, now } = input;
   const snoozed = input.snoozed ?? {};
   const hidden = (key: string) => (snoozed[key] ?? 0) > now;
+  const kept = input.kept ?? {};
+  /** "Não fechar": you kept it open after its last line. */
+  const keptOpen = (key: string, since: number) => (kept[key] ?? 0) >= since;
   const titleOf = (room: string, thread: string, topic: string | null) =>
     flatChars(thread === "main" || !topic ? room : topic, 80);
   // needs: one row per conversation, its most urgent verb, since its oldest ask.
   const needs = new Map<string, BriefNeed>();
   const doneWaits = new Map<string, Wait>();
   for (const w of input.waits) {
-    if (outside(w.book_id)) continue;
+    if (outside(w.book_id, w)) continue;
     const thread = w.thread || "main";
     const key = `${w.book_id}/${thread}`;
     if (hidden(key)) continue;
@@ -153,7 +170,8 @@ export function classifyBrief(input: {
         : w.author === me
           ? undefined
           : firstName(w.author_name, w.author);
-    const line = w.ref.startsWith("u")
+    // A u wait says nothing, and a c wait's text is machine-readable (mode|due): the thread's title says it.
+    const line = /^[uc]/.test(w.ref)
       ? undefined
       : flatChars(
           w.text // raw-text: waits.text, flattened when written; cut flat here
@@ -206,14 +224,15 @@ export function classifyBrief(input: {
       since: t.ts,
     };
     const allTasks = t.tasks.total > 0 && t.tasks.done === t.tasks.total;
-    if (t.status === "review") {
+    const open = keptOpen(key, t.ts);
+    if (t.status === "review" && !open) {
       done.set(key, {
         ...base,
         proof: t.last?.kind === "agent" || !allTasks ? "delivered" : "tasks",
       });
       continue;
     }
-    const said = t.last ? saidDone(t.last.text) : null; // raw-text: for_you.last_text, read flat in saidDone
+    const said = t.last && !open ? saidDone(t.last.text) : null; // raw-text: for_you.last_text, read flat in saidDone
     if (said) {
       done.set(key, { ...base, proof: "said", quote: said });
       continue;
@@ -232,7 +251,7 @@ export function classifyBrief(input: {
   }
   // A thread of yours that is ready to close and has no for_you row in this read.
   for (const [key, w] of doneWaits) {
-    if (needs.has(key) || done.has(key)) continue;
+    if (needs.has(key) || done.has(key) || keptOpen(key, w.ts)) continue;
     const thread = w.thread || "main";
     if (thread === "main") continue;
     done.set(key, {
@@ -317,6 +336,8 @@ const T = {
       decide: "decidir",
       approve: "aprovar",
       review: "revisar",
+      do: "fazer",
+      confirm: "confirmar",
       reply: "responder",
     },
     waits: (who: string) => `espera ${who}`,
@@ -337,6 +358,8 @@ const T = {
       decide: "decide",
       approve: "approve",
       review: "review",
+      do: "do",
+      confirm: "confirm",
       reply: "reply",
     },
     waits: (who: string) => `waiting on ${who}`,

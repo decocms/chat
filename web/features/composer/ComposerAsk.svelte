@@ -19,7 +19,6 @@
     askRule,
     askView,
   } from "./asks";
-  import { sentViaHere } from "../pwa/platform";
   import { COMPOSER_BOX, COMPOSER_FRAME } from "./shape";
   import {
     doneActions,
@@ -263,7 +262,7 @@
         client_id:
           sendIds.get(ask.id) ??
           sendIds.set(ask.id, crypto.randomUUID()).get(ask.id)!,
-        sent_via: sentViaHere(),
+        sent_via: "web",
       }).catch((error: unknown) => ({
         ok: false as const,
         error: error instanceof Error ? error.message : "failed",
@@ -576,7 +575,7 @@
         role="tablist"
         aria-label={vb.t("Pedidos do seu Claude")}
         data-ask-tabs
-        class="-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 pr-8 pb-0.5"
+        class="-mx-1 -mt-0.5 flex min-w-0 gap-1 overflow-x-auto px-1 pt-0.5 pr-8 pb-0.5"
       >
         {#each open as ask, index (ask.id)}{@const on =
             current?.id === ask.id}<button

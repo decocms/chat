@@ -10,6 +10,10 @@ import type { ForwardPort } from "../features/forward/types";
 import type { OutboxItem } from "../features/composer/outbox";
 import type { ComposerAgent } from "../features/composer/types";
 import type { Readable } from "svelte/store";
+import type {
+  ChatBelow,
+  ChatUnread,
+} from "../features/chat-viewport/controller";
 export type ChatMessage = Message & {
   runs?: number[];
   group?: ChatMessage[];
@@ -100,6 +104,12 @@ export type ChatActions = {
     dismiss: (id: string, seenId: number) => void;
     kill: (id: string) => void;
   };
+  /** A thread marked done from its card under its message (a broadcast's "Marcar como feito"): `done` is the room's
+   *  threads done as drawn; `mark` answers false when it was refused. None: no such button. */
+  threadDone?: {
+    done: Readable<ReadonlySet<string>>;
+    mark: (id: string) => Promise<boolean>;
+  };
   navigate: (id: number, thread?: string) => void;
   openFile: (file: Attachment) => void;
   openSideFile?: (file: Attachment) => void;
@@ -131,4 +141,12 @@ export type ChatProps = {
   outbox?: ChatOutbox;
   /** Browser RUM times this chat's switches (web/features/rum/nav.ts). Default: true. */
   rum?: boolean;
+  /** The ↓ button over the composer: shown while you are away from the newest message, with the new ones' count. */
+  below?: Readable<ChatBelow>;
+  /** The ↓ button's press: to the newest message, and the chat follows it again. */
+  onlatest?: () => void;
+  /** The @ button's press: to your next unread mention, lit. */
+  onmention?: () => void;
+  /** The "N mensagens não lidas" line: over the first unread message of the thread when it opened. */
+  unread?: ChatUnread | null;
 };

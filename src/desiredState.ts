@@ -90,14 +90,15 @@ type Row = {
 /** How recent a listener's call must be to count (src/person.ts LISTEN_FRESH; that file needs the Workers runtime). */
 const LISTEN_FRESH = 12 * 60_000;
 
-/** The desired agents of `machine` (binds: email, machine, listening since). Rooms that the person archived are left out, as before. */
+/** The desired agents of `machine` (binds: email, machine, listening since). Rooms that the person archived are left out, as before, and rooms archived for
+ *  everyone (books.archived_at): the runner closes their agents. */
 export const DESIRED_SQL = `SELECT e.id AS agent_id, ra.book_id AS room_id, b.title, ra.name, coalesce(e.kind, ra.kind) AS kind,
     coalesce(e.machine_id, ra.machine_id) AS machine, e.nonce, coalesce(e.launch_epoch, 0) AS epoch, e.claude_session_id AS session,
     ${agentListens("e", "ra.book_id", "?3")} AS listening
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id AND ${LIVE_SEAT("ra")} JOIN books b ON b.id = ra.book_id
     JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email
   WHERE ra.email = ?1 AND coalesce(e.machine_id, ra.machine_id) = ?2 AND ra.on_ = 1 AND e.managed = 1
-    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
+    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND b.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
   ORDER BY ra.book_id, e.id`;
 
 /** The rows as the runner gets them: only runner kinds, only this machine, only with a token. Pure (tested). */
@@ -170,6 +171,9 @@ export type RunnerAgentReport = {
   epoch: number;
   terminal?: string;
   state: "opening" | "running" | "asking" | "booting" | "closing" | "failed" | "gave_up" | "killed" | "kill_failed";
+  /** With gave_up: `missing` when its machine does not have the agent's client (CLI 1.10.180); `error` is then the
+   *  machine's platform (`win32`, `darwin`, `linux`), so the app shows the install command for it. */
+  reason?: "missing";
   error?: string;
 };
 const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "asking", "booting", "closing", "failed", "gave_up", "killed", "kill_failed"]);
@@ -177,6 +181,8 @@ const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "askin
 export type RunnerReport = { v: string; agents: RunnerAgentReport[]; usage?: SubscriptionUsage };
 
 const AGENT = /^a_[a-f0-9]{32}$/;
+/** The platforms a `missing` report may name (shared/agentStageText.ts has an install command for each). */
+const MISSING_PLATFORMS: ReadonlySet<string> = new Set(["win32", "darwin", "linux"]);
 /** The report as the server takes it (from the socket or claude_rooms): anything odd is dropped. */
 export function parseReport(raw: unknown): RunnerReport | null {
   if (!raw || typeof raw !== "object") return null;
@@ -194,6 +200,7 @@ export function parseReport(raw: unknown): RunnerReport | null {
         epoch: Number.isInteger(a.epoch) ? Number(a.epoch) : 0,
         state,
         ...(typeof a.terminal === "string" ? { terminal: a.terminal.slice(0, 40) } : {}),
+        ...(state === "gave_up" && a.reason === "missing" ? { reason: "missing" as const } : {}),
         ...(typeof a.error === "string" ? { error: a.error.slice(0, 300) } : {}),
       },
     ];
@@ -217,7 +224,7 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       .map((a) =>
         track({ DB: db }, "runner_agent", {
           user: email,
-          dims: { machine, runner_v: report.v, agent: a.agent_id, epoch: a.epoch, state: a.state, terminal: a.terminal, error: a.state === "gave_up" ? undefined : a.error },
+          dims: { machine, runner_v: report.v, agent: a.agent_id, epoch: a.epoch, state: a.state, terminal: a.terminal, reason: a.reason, error: a.state === "gave_up" ? undefined : a.error },
         }),
       ),
   );
@@ -256,14 +263,17 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       // Its client did not start: the switch goes off now with the screen's last lines. The reason is the stage it
       // failed in: its terminal opened (started_at of this turn on) and its client did not take the agent, else the runner.
       // Not while a live session runs it (bound): a client that herdr does not know but that took its agent is not stuck.
+      // `missing`: its machine does not have the client (the runner opened nothing), with the machine's platform.
+      const missing = a.reason === "missing";
+      const detail = missing ? (a.error && MISSING_PLATFORMS.has(a.error) ? a.error : null) : (a.error ?? null);
       writes.push(
         db
           .prepare(
             `UPDATE room_agents SET on_ = 0, off_at = ?1, off_detail = ?6,
-             off_reason = CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END
+             off_reason = ${missing ? "'missing'" : "CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END"}
              WHERE ${mine} AND agent_id NOT IN (SELECT id FROM agents WHERE id = ?2 AND state = 'live' AND conn_id IS NOT NULL)`,
           )
-          .bind(now, a.agent_id, email, a.epoch, machine, a.error ?? null),
+          .bind(now, a.agent_id, email, a.epoch, machine, detail),
       );
       continue;
     }

@@ -15,7 +15,8 @@
   /**
    * The room's search field: the words, and a person picked from the room's members ("Filtrar por pessoa"). The
    * person shows as a chip before the words. Esc and the × clear both; Backspace in an empty field takes the person
-   * out. Desktop draws it in the top bar; a phone draws it at the top of the Search pane (docs/design.md).
+   * out. The sidebar's search (`onclose`: rooms, DMs, the Inbox) has no clear ×, only its close × (Gimenes, 2026-12-18).
+   * A phone draws it at the top of the Search pane, with the clear × (docs/design.md).
    */
   let {
     value,
@@ -124,7 +125,7 @@
         onchange({ ...value, person: "" });
       }
     }}
-  />{#if value.text || value.person}<IconButton
+  />{#if !onclose && (value.text || value.person)}<IconButton
       label={vb.t("Limpar busca")}
       tooltipSide="bottom"
       size="icon-xs"

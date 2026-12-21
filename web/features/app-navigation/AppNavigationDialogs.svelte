@@ -7,11 +7,18 @@
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
+  import Select from "../../lib/studio/Select.svelte";
+  import SelectContent from "../../lib/studio/SelectContent.svelte";
+  import SelectItem from "../../lib/studio/SelectItem.svelte";
+  import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
+  import SelectValue from "../../lib/studio/SelectValue.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
   import { dmEntry, roomIcon, type RoomSummary } from "../home/model";
   import { roomIconPng } from "../rooms/images";
+  import { archiveScopeOf } from "../../../shared/roomArchive";
   import SearchPalette from "./SearchPalette.svelte";
   import TintPicker from "./TintPicker.svelte";
   import { knownTint } from "./tints";
@@ -45,7 +52,19 @@
     draft = $derived(controller.personal.draft),
     nav = $derived(controller.state),
     mutations = $derived(controller.rooms.state),
-    creator = $derived(controller.creator.state);
+    creator = $derived(controller.creator.state),
+    orgs = $derived(controller.orgs);
+  // "Organização" in "Nova sala": "none" = a room of no organization, as before. Back to none on each open.
+  const NO_ORG = "none";
+  let createOrg = $state(NO_ORG);
+  const pickedOrg = $derived(createOrg === NO_ORG ? undefined : createOrg);
+  const orgItems = $derived([
+    { value: NO_ORG, label: homeText(lang, "roomOrgNone") },
+    ...$orgs.list.map((org) => ({ value: org.id, label: org.name })),
+  ]);
+  $effect(() => {
+    if (!$creator.open) createOrg = NO_ORG;
+  });
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
@@ -54,6 +73,10 @@
   const renameIdentity = $derived($bindings.rename);
   const archiveRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.archiveId),
+  );
+  // A room (not a DM or a group) is archived for everyone (shared/roomArchive.ts).
+  const archiveForAll = $derived(
+    !!archiveRoom && archiveScopeOf(archiveRoom) === "room",
   );
   const leaveRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.leaveId),
@@ -250,7 +273,7 @@
                         !controller.creator.owns(binding)
                       )
                         return;
-                      void controller.creator.submit(binding);
+                      void controller.creator.submit(binding, pickedOrg);
                     }}
                   >
                     <Label for="new-room">{text("createLabel")}</Label><Textarea
@@ -283,10 +306,38 @@
                           controller.creator.owns(binding)
                         ) {
                           event.preventDefault();
-                          void controller.creator.submit(binding);
+                          void controller.creator.submit(binding, pickedOrg);
                         }
                       }}
                     />
+                    <!-- One of your deco organizations, when you have one: the room belongs to it, private at first.
+                      Only with ?preview=orgs (web/features/orgs/flag.ts). -->
+                    {#if ORGS_PREVIEW && $orgs.list.length}<div
+                        data-new-room-org
+                        class="flex flex-col gap-1.5"
+                      >
+                        <Label for="new-room-org">{text("roomOrg")}</Label>
+                        <Select items={orgItems} bind:value={createOrg}>
+                          <SelectTrigger
+                            id="new-room-org"
+                            class="w-full"
+                            disabled={$creator.busy}
+                          >
+                            <SelectValue placeholder={text("roomOrgNone")} />
+                          </SelectTrigger>
+                          <SelectContent class="font-sans">
+                            {#each orgItems as item (item.value)}<SelectItem
+                                value={item.value}
+                                label={item.label}>{item.label}</SelectItem
+                              >{/each}
+                          </SelectContent>
+                        </Select>
+                        {#if pickedOrg}<p
+                            class="m-0 text-xs text-muted-foreground"
+                          >
+                            {text("roomOrgHelp")}
+                          </p>{/if}
+                      </div>{/if}
                     <div class="flex flex-wrap gap-2">
                       <Button
                         variant="outline"
@@ -325,7 +376,13 @@
                 title: dmEntry($personal.me, archiveRoom.id)?.name ?? "",
               })
             : text("archiveTitle", { title: archiveRoom?.title ?? "" })}
-          description={text(archiveRoom?.dm ? "archiveDmHelp" : "archiveHelp")}
+          description={text(
+            archiveRoom?.dm
+              ? "archiveDmHelp"
+              : archiveForAll
+                ? "archiveRoomHelp"
+                : "archiveHelp",
+          )}
           closeLabel={text("close")}
           onOpenChange={(open) => {
             if (!open && current(intent)) controller.closeSettings();
@@ -333,7 +390,17 @@
           initialFocus={() => archiveCancel}
           returnFocus={() => focusBack(intent)}
         >
-          {#if archiveRoom}<div class="flex flex-wrap gap-2">
+          {#if archiveRoom}{#if archiveForAll}<!-- A room is archived for everyone (shared/roomArchive.ts): what that changes, before the click. -->
+              <ul
+                data-room-archive-points
+                class="m-0 list-disc space-y-1 pl-5 text-sm text-muted-foreground"
+              >
+                <li>{text("archiveRoomOut")}</li>
+                <li>{text("archiveRoomAgents")}</li>
+                <li>{text("archiveRoomStays")}</li>
+                <li>{text("archiveRoomRestore")}</li>
+              </ul>{/if}
+            <div class="flex flex-wrap gap-2" data-room-archive>
               <Button
                 bind:ref={archiveCancel}
                 variant="outline"
@@ -352,7 +419,9 @@
                 }}
                 >{#if $mutations.pending[`archive:${archiveRoom.id}`]}<Spinner
                     size="xs"
-                  />{/if}{text("archiveAction")}</Button
+                  />{/if}{text(
+                  archiveForAll ? "archiveRoomAction" : "archiveAction",
+                )}</Button
               >
             </div>
             {#if $mutations.issues[`archive:${archiveRoom.id}`]}<p

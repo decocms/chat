@@ -6,7 +6,7 @@
 // product's pricing page): the monthly allowances are left out, so this is an upper bound; the allowances show in
 // `balances`. The call recorder container (chat-recorder) is priced from the minutes recorded × its instance type, also
 // an upper bound (billed CPU is active CPU only). Up to four Cloudflare GraphQL calls (two per half: Cloudflare answers ≤ ~32 days) and two D1 queries per window, cached for
-// 10 minutes per window (Cache API); a Cloudflare failure is cached for 1 minute and named in `errors`.
+// 10 minutes per window (Cache API) and read once per isolate at a time (costsReport); a Cloudflare failure is cached for 1 minute and named in `errors`.
 import * as z from "zod/mini";
 import { type CostsReport, type InfraWindow } from "../shared/schemas";
 import type { Env } from "./index";
@@ -121,7 +121,28 @@ function ledger(days: string[]) {
   };
 }
 
-export async function costsReport(env: Env, window: InfraWindow, now = Date.now()): Promise<CostsReport> {
+// One report per window and isolate at a time: concurrent calls (the app's deco_chat_costs and its page both go through
+// GET /api/metrics/costs, its only caller) await the same promise, so a cold cache costs one D1 read, not one per call.
+// The first call's waitUntil keeps the read alive if that request ends; a joiner waits at most JOIN_MS, then reads alone.
+const inflight = new Map<InfraWindow, Promise<CostsReport>>();
+const JOIN_MS = 25_000;
+
+export function costsReport(env: Env, window: InfraWindow, now = Date.now(), waitUntil?: (p: Promise<unknown>) => void): Promise<CostsReport> {
+  const running = inflight.get(window);
+  if (running) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), JOIN_MS)));
+    return Promise.race([running, late])
+      .then((r) => (r === "late" ? cachedCosts(env, window, now) : r))
+      .finally(() => timer && clearTimeout(timer));
+  }
+  const p = cachedCosts(env, window, now).finally(() => inflight.delete(window));
+  inflight.set(window, p);
+  waitUntil?.(p.catch(() => {}));
+  return p;
+}
+
+async function cachedCosts(env: Env, window: InfraWindow, now: number): Promise<CostsReport> {
   const key = new Request(`https://costs.internal/${window}`);
   const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
   const hit = await cache?.match(key);

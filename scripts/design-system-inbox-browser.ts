@@ -42,11 +42,6 @@ export async function auditDesignSystemInbox(
   };
   let readFailures = 0;
   const roomSchema = z.object({ id: z.string() });
-  const postedSchema = z.object({
-    ok: z.literal(true),
-    id: z.number(),
-    thread: z.string(),
-  });
   async function create(title: string) {
     const response = await context.request.post(`${base}/api/books`, {
       data: { title },
@@ -57,13 +52,48 @@ export async function auditDesignSystemInbox(
     ownedRooms.push(room.id);
     return { ...room, title };
   }
-  async function post(id: string, text: string) {
-    const response = await context.request.post(
-      `${base}/api/books/${id}/post`,
-      { data: { text, thread: "main" }, headers: { origin: base } },
+  /** A thread of the room with its first line (the room's own commands over its socket, as the composer sends them):
+   *  the Inbox lists threads, never a room's main (src/forYou.ts). */
+  async function opened(room: string, title: string) {
+    const id = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+    await page.evaluate(
+      async ({ room, list }) => {
+        const ws = new WebSocket(
+          `${location.origin.replace(/^http/, "ws")}/ws/${room}`,
+        );
+        await new Promise((ok, fail) => {
+          ws.onopen = ok;
+          ws.onerror = fail;
+        });
+        for (const [id, command] of list.entries()) {
+          const { t, ...params } = command;
+          const answer = new Promise<void>((ok, fail) => {
+            const listen = (event: MessageEvent) => {
+              const frame = JSON.parse(String(event.data)) as {
+                id?: number;
+                error?: { message: string };
+              };
+              if (frame.id !== id) return;
+              ws.removeEventListener("message", listen);
+              if (frame.error) fail(new Error(`${t}: ${frame.error.message}`));
+              else ok();
+            };
+            ws.addEventListener("message", listen);
+          });
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id, method: t, params }));
+          await answer;
+        }
+        ws.close();
+      },
+      {
+        room,
+        list: [
+          { t: "epic", title, id },
+          { t: "msg", thread: id, text: title, client_id: crypto.randomUUID() },
+        ] as { t: string; [key: string]: unknown }[],
+      },
     );
-    assert(response.ok());
-    return postedSchema.parse(await response.json());
+    return id;
   }
   const inboxRoute = async (route: Route) => {
     const response = await route.fetch();
@@ -100,7 +130,13 @@ export async function auditDesignSystemInbox(
       result.profileReads++;
       await route.fulfill({
         response,
-        json: MeResult.parse({ ...me, waits, counts: undefined }),
+        // "activity": a u wait is the red number (at every level since the badge fix; an m wait is the @, waits/badge.ts).
+        json: MeResult.parse({
+          ...me,
+          waits,
+          counts: undefined,
+          notification_level: "activity",
+        }),
       });
     } catch (error) {
       if (!tearingDown) throw error;
@@ -109,8 +145,10 @@ export async function auditDesignSystemInbox(
   try {
     const first = await create("Design system Inbox"),
       second = await create("Cross-room Inbox");
-    await post(first.id, "Please review the typed UI");
-    const other = await post(second.id, "Cross-room target message");
+    if (new URL(page.url()).origin !== new URL(base).origin)
+      await page.goto(base);
+    const review = await opened(first.id, "Please review the typed UI");
+    const target = await opened(second.id, "Cross-room target message");
     const now = Date.now();
     const thread = (
       room: { id: string; title: string },
@@ -142,8 +180,10 @@ export async function auditDesignSystemInbox(
     });
     data = InboxThreadsResult.parse({
       threads: [
-        thread(first, "Please review the typed UI", now),
-        thread(second, "Cross-room target message", now - 60_000),
+        thread(first, "Please review the typed UI", now, { thread: review }),
+        thread(second, "Cross-room target message", now - 60_000, {
+          thread: target,
+        }),
         thread(first, "Controlled done thread", now - 120_000, {
           // One row per thread: the done one is another thread of the first room (never opened here).
           thread: "e0000001",
@@ -158,8 +198,8 @@ export async function auditDesignSystemInbox(
       {
         book_id: first.id,
         room: first.title,
-        ref: "umain",
-        thread: "main",
+        ref: `u${review}`,
+        thread: review,
         topic: null,
         author: "peer@example.test",
         author_name: "Peer",
@@ -224,9 +264,11 @@ export async function auditDesignSystemInbox(
     await rows.filter({ hasText: "Cross-room target message" }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/b/${second.id}`);
     await expect(list).toHaveCount(0);
-    await expect(page.locator(`[data-room-chat] #m${other.id}`)).toContainText(
-      "Cross-room target message",
-    );
+    await expect(
+      page.locator("[data-room-chat] [data-message-row]").filter({
+        hasText: "Cross-room target message",
+      }),
+    ).not.toHaveCount(0);
     result.phases.push(result.phase);
 
     // Search still closes with Escape.

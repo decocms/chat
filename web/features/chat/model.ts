@@ -1,3 +1,4 @@
+import { isChatNotice } from "../../../shared/dm";
 import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 import { chatMoment, deviceLocale } from "./time";
 import {
@@ -76,6 +77,8 @@ export const continues = (
   // Two agents of one person (@lek, @averdrian) share the author: each keeps its own name.
   agentLabel(previous) === agentLabel(current) &&
   current.ts - previous.ts < 5 * 60_000 &&
+  // In the Inbox, chat's official notice and chat's summary are two lines, each with its own mark.
+  isChatNotice(previous) === isChatNotice(current) &&
   !previous.poll &&
   !current.poll;
 export const isNotice = (m: ChatMessage) =>
@@ -1020,6 +1023,7 @@ export function agentsByIdOf(
         kind?: string;
         avatar?: number | null;
         removed?: boolean;
+        handle?: string;
       }[]
     | undefined,
   handles: Readonly<Record<string, string>> = {},
@@ -1034,11 +1038,12 @@ export function agentsByIdOf(
                 name: r.name,
                 email: r.email,
                 ...(r.avatar ? { avatar: r.avatar } : {}),
-                // A channel bot has no person: it is called by its own @name.
+                // The server's tag (RosterAgent.handle); an older server's: a channel bot by its own @name.
                 full:
-                  r.kind === CHANNEL_KIND
+                  r.handle ??
+                  (r.kind === CHANNEL_KIND
                     ? foldHandle(r.name)
-                    : agentTagOf(r.name, r.email, handles),
+                    : agentTagOf(r.name, r.email, handles)),
               },
             ],
           ]

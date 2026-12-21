@@ -38,6 +38,7 @@
   import type { SidebarProps } from "../../app/sidebar";
   let {
     appNavigation,
+    scopedForYou,
     room,
     thread,
     friends = [],
@@ -59,9 +60,6 @@
     presence = { agents: [], sandboxes: [] },
     ontogglerail = () => {},
     onrenameroom = () => {},
-    onopenside = () => {},
-    mountSheetHandle,
-    hideSheetHandle = false,
     footer,
     call,
     callPanel,
@@ -115,6 +113,7 @@
     point: MenuPoint;
     keyboard: boolean;
     seenId: number;
+    at: number;
   } | null>(null);
   // The thread whose Webhooks dialog is open (ThreadMenu's "Webhooks"), "main" for the room's own conversation.
   let hooksFor = $state<string | null>(null);
@@ -138,7 +137,8 @@
     return epic ? { ...epic, done: epicStatus(epic) === "done" } : undefined;
   });
   const openMenu =
-    (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
+    (id: string, seenId: number, at: number) =>
+    (trigger: HTMLElement, point?: MenuPoint) => {
       if (!active) return;
       // From the keyboard: under the row, at its start.
       const box = trigger.getBoundingClientRect();
@@ -147,11 +147,8 @@
         trigger,
         point: point ?? { x: box.left + 12, y: box.bottom },
         keyboard: !point,
-        seenId: room.messages.reduce(
-          (last, message) =>
-            message.thread === id ? Math.max(last, message.id) : last,
-          0,
-        ),
+        seenId,
+        at,
       };
     };
   // Opened from the keyboard, the focus goes back to the row. After a pointer, it does not: the row's
@@ -170,9 +167,6 @@
     if (vb.notice) vb.notice(text, action);
     else announcement = text;
   }
-  function sheetHandle(node: HTMLElement) {
-    return { destroy: mountSheetHandle?.(node) };
-  }
 </script>
 
 <section
@@ -180,7 +174,8 @@
   data-room-sidebar-panel
   class={cn(
     studioType,
-    "flex h-full min-h-[32rem] flex-col overflow-x-hidden bg-sidebar p-2 text-sm leading-5 text-sidebar-foreground",
+    // A phone draws it as the threads panel, on the page's background as the home's Threads (msg 3364).
+    "flex h-full min-h-[32rem] flex-col overflow-x-hidden bg-sidebar p-2 text-sm leading-5 text-sidebar-foreground max-md:bg-background",
     // Expanded, the sections take their full height and the sidebar scrolls whole.
     // A phone's title menu keeps its shortcuts and the room's row in place:
     // only the epics scroll (Gimenes #3775).
@@ -249,6 +244,7 @@
           input={{
             waits: vb.waitsIn(epic.id),
             count: vb.needsYouIn(epic.id),
+            level: vb.notificationLevel?.(),
           }}
           t={vb.t}
           size="tray"
@@ -283,13 +279,6 @@
         {@render footer?.(true)}
       </div>{/if}
   {:else}
-    {#if !hideSheetHandle}<button
-        type="button"
-        use:sheetHandle
-        aria-label={vb.t("Fechar")}
-        class="mx-auto h-5 w-12 shrink-0 cursor-pointer rounded-full border-0 bg-muted md:hidden"
-        onclick={onopenside}
-      ></button>{/if}
     <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
     {@render thisRoom()}
     {#snippet thisRoom()}{#if dm && appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
@@ -310,6 +299,7 @@
       >
         {#if dm}{@render roomRow()}{/if}
         <InboxList
+          {scopedForYou}
           room={drawnRoom}
           {thread}
           {vb}
@@ -387,8 +377,10 @@
         t={vb.t}
       />{/snippet}
     <MutationStatus {owner} t={vb.t} />
-    {#key menu}{#if menu && menuEpic}{@const epic = menuEpic}{@const seenId =
-          menu.seenId}<ThreadMenu
+    {#key menu}{#if menu && menuEpic}{@const epic = menuEpic}{@const {
+          seenId,
+          at,
+        } = menu}<ThreadMenu
           {epic}
           point={menu.point}
           t={vb.t}
@@ -397,14 +389,16 @@
           ondismiss={!epic.done &&
           room.members.includes(room.me) &&
           !room.dismissedThreads?.includes(epic.id)
-            ? () =>
-                void dismissThreadNotification(
-                  request,
-                  epic.id,
-                  seenId,
-                  say,
-                  vb.t,
-                )
+            ? () => {
+                if (!scopedForYou?.dismiss?.(epic.id, seenId, at, say))
+                  void dismissThreadNotification(
+                    request,
+                    epic.id,
+                    seenId,
+                    say,
+                    vb.t,
+                  );
+              }
             : undefined}
           onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
           onhooks={isSmartInboxId(room.id)

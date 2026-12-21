@@ -181,13 +181,15 @@ export function sumRollup(rows: readonly Row[]) {
       add(x, r);
       all.set(r.metric, x);
     }
-    const d = byDev.get(r.dev) ?? new Map<string, Agg>();
+    // Fold older installed-web rows into the same counts and histogram buckets.
+    const dev = r.dev.replace("/pwa/", "/web/");
+    const d = byDev.get(dev) ?? new Map<string, Agg>();
     for (const k of metric === r.metric ? [metric] : [metric, r.metric]) {
       const da = d.get(k) ?? emptyAgg();
       add(da, r);
       d.set(k, da);
     }
-    byDev.set(r.dev, d);
+    byDev.set(dev, d);
   }
   return { all, byDev };
 }

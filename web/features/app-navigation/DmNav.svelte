@@ -38,15 +38,14 @@
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import { homeText, type HomeLanguage } from "../home/copy";
   import {
+    conversationEntries,
     dmEntries,
-    groupEntries,
-    roomHasUnread,
     type DmEntry,
     type GroupEntry,
   } from "../home/model";
   import type { AppNavigationSession } from "./controller";
   import NewMessage from "./NewMessage.svelte";
-  import { conversationOrder } from "../../lib/conversationOrder";
+  import { openBroadcastComposer } from "../broadcasts/composer";
   import ConversationRow from "./ConversationRow.svelte";
   import Requests from "./Requests.svelte";
   import HomeRow from "./HomeRow.svelte";
@@ -55,7 +54,7 @@
   import FavoriteRooms from "./FavoriteRooms.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { roomMenuTrigger } from "./roomMenuTrigger";
-  import { countsOf, inboxNeedsYou, NOTHING_HERE } from "../waits/model";
+  import { badge, roomRows } from "../../../shared/state/select";
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import { createFlipList } from "../../lib/components/flipList";
   import { untrack } from "svelte";
@@ -84,34 +83,21 @@
     flat?: boolean;
   } = $props();
   const personal = $derived(controller.personal.state),
+    facts = $derived(controller.personal.facts),
     nav = $derived(controller.state),
     company = $derived(controller.company);
   const dms = $derived(dmEntries($personal.me));
   const current = $derived($nav.roomId ?? null);
+  // The DMs and groups as every list has them (the state module's `roomRows`: which ones, their order, bold). Here
+  // "Você" is its own row on top (it opens before anything was written there), but in the Inbox's DMs tab (`flat`).
   const conversations = $derived.by(() => {
-    const counts = countsOf($personal.me);
-    const entries: ({ dm: DmEntry } | { group: GroupEntry })[] = [
-      ...[...(flat && dms ? [dms.self] : []), ...(dms?.talked ?? [])].map(
-        (dm) => ({ dm }),
-      ),
-      ...groupEntries($personal.me).map((group) => ({ group })),
-    ];
-    return entries
-      .map((item) => {
-        const room = ("dm" in item ? item.dm : item.group).room;
-        return {
-          item,
-          id: room.id,
-          at: room.updated_at ?? 0,
-          unread: roomHasUnread(
-            room,
-            counts,
-            $personal.seen[room.id] ?? 0,
-            current === room.id,
-          ),
-        };
-      })
-      .sort(conversationOrder);
+    const entries = conversationEntries($personal.me);
+    return roomRows($facts, "dms", current).flatMap((row) => {
+      const item = entries.get(row.room.id);
+      return item && (flat || !("dm" in item && item.dm.self))
+        ? [{ item, id: row.room.id }]
+        : [];
+    });
   });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(conversations.map((row) => row.id).join());
@@ -141,7 +127,7 @@
     <ConversationRow
       conversation={{ dm: entry }}
       me={$personal.me}
-      seen={$personal.seen}
+      facts={$facts}
       online={$personal.online}
       now={$personal.now}
       selected={current === entry.room.id}
@@ -163,7 +149,7 @@
     <ConversationRow
       conversation={{ group: entry }}
       me={$personal.me}
-      seen={$personal.seen}
+      facts={$facts}
       online={$personal.online}
       now={$personal.now}
       selected={current === entry.room.id}
@@ -196,6 +182,7 @@
           onconnect={controller.callbacks.connect}
           ondismiss={controller.callbacks.dismiss}
           ongroup={controller.callbacks.group}
+          onbroadcast={openBroadcastComposer}
         />{/if}</SidebarHeader
     >{/if}
   <!-- Favoritos only with the Inbox open (Pedro, #831): not in a room, a DM or Você. -->
@@ -217,9 +204,7 @@
       <!-- With an Inbox row under it, the count is on the Inbox (like a room's), not on Home. -->
       <HomeRow
         selected={!current && !$nav.inbox}
-        waiting={controller.callbacks.inbox
-          ? NOTHING_HERE
-          : inboxNeedsYou($personal.me)}
+        waiting={controller.callbacks.inbox ? 0 : badge($facts, "threads")}
         {lang}
         onhome={controller.callbacks.home}
       />
@@ -227,7 +212,7 @@
     {#if controller.callbacks.inbox}<li data-home-inbox-row class="md:hidden">
         <InboxRow
           selected={!current && $nav.inbox}
-          waiting={inboxNeedsYou($personal.me)}
+          waiting={badge($facts, "threads")}
           {lang}
           oninbox={controller.callbacks.inbox}
         />

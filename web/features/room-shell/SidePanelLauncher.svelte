@@ -18,8 +18,8 @@
     /** Esc: the column closes (as its ◫ does), and the keyboard goes back to the room bar's ◫. */
     onclose(from: HTMLElement): void;
   } = $props();
-  // Opened with ◫ (or the last tab's ×, whose button is gone): the keyboard goes to the first pane, not past the chat
-  // and the composer that come before the launcher in the page.
+  // Opened with ⌥⌘B: the keyboard goes to the first pane, not past the chat and the composer that come before the
+  // launcher in the page.
   function takeFocus(node: HTMLElement, interactive: boolean) {
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;

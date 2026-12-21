@@ -8,7 +8,8 @@
   import { editable, moveKey, stepKey } from "./listKeys";
   import {
     inboxTarget,
-    threadInboxRows,
+    inboxThreadRows,
+    threadKey,
     type ThreadInboxRow,
   } from "./threadInbox";
   /**
@@ -39,14 +40,17 @@
   } = $props();
   const opening = untrack(() => binding),
     inbox = untrack(() => owner.state),
-    done = untrack(() => owner.done),
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   // The Inbox's rows, in the sidebar's order (one list, newest first): Done opens the next one.
   const rows = $derived(
-    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
-      (row) => !$done.has(row.key),
+    inboxThreadRows(
+      $facts,
+      "threads",
+      new Set($inbox.threads.map((thread) => threadKey(thread))),
+      $personal.me?.notification_level,
     ),
   );
   const current = () => owner.owns(opening);

@@ -46,10 +46,13 @@ export type ApplicationState = {
 export type ApplicationBrowser = {
   origin: string;
   href(): string;
-  history: Pick<History, "pushState" | "replaceState">;
+  history: Pick<History, "pushState" | "replaceState" | "back" | "state">;
   socketUrl(path: string): string;
   visible(): boolean;
   listenVisibility(callback: () => void): () => void;
+  /** The tab shows and its window has focus (application/seen.ts): only then does the open room read. */
+  seen(): boolean;
+  listenSeen(callback: () => void): () => void;
   listenPop(callback: () => void): () => void;
   enqueue(callback: () => void): void;
   /** Runs `update` inside a view transition when the browser has them (and

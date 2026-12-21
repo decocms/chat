@@ -4,46 +4,51 @@
 
 export const SENT_VIA = [
   "web",
-  "pwa",
   "ios",
   "android",
   "android-auto",
+  "carplay",
   "mac",
   "windows",
   "linux",
   "cli",
   "mcp",
   "studio",
+  "pager",
 ] as const;
 export type SentVia = (typeof SENT_VIA)[number];
 
 /** What each app reads as after "via": product names, the same in Portuguese and English. */
 export const SENT_VIA_LABELS: Record<SentVia, string> = {
-  web: "Decochat for Web",
-  pwa: "Decochat Web App",
+  web: "Decochat Web",
   ios: "Decochat for iOS",
   android: "Decochat for Android",
   "android-auto": "Decochat for Android Auto",
+  carplay: "Decochat for CarPlay",
   mac: "Decochat for Mac",
   windows: "Decochat for Windows",
   linux: "Decochat for Linux",
   cli: "Decochat CLI",
   mcp: "Decochat MCP",
   studio: "Decochat Studio",
+  pager: "Decochat Pager",
 };
 
-/** One of SENT_VIA, else null: another value is dropped, never refused. */
-export const sentViaOf = (value: unknown): SentVia | null =>
-  typeof value === "string" && (SENT_VIA as readonly string[]).includes(value)
+/** Read the old installed-web value as web. Unknown values are ignored. */
+export function sentViaOf(value: unknown): SentVia | null {
+  if (value === "pwa") return "web";
+  return typeof value === "string" &&
+    (SENT_VIA as readonly string[]).includes(value)
     ? (value as SentVia)
     : null;
+}
 
 /** A person's send: its `sent_via`, else the older `via: "car"` of the Android Auto app. */
 export const humanSentVia = (sentVia: unknown, via?: unknown): SentVia | null =>
   sentViaOf(sentVia) ?? (via === "car" ? "android-auto" : null);
 
-/** An agent's post: a sandbox's login (Studio and cloud sandboxes, its grant has `sandbox`), else the deco-chat CLI (it
- *  sends x-deco-chat-cli), else another MCP client. */
+/** An agent's post: a cloud sandbox's login (its grant has `sandbox`), else the deco-chat CLI (it sends
+ *  x-deco-chat-cli), else another MCP client. */
 export const agentSentVia = (me: {
   sandbox?: string | null;
   cli?: string | null;

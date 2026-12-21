@@ -25,11 +25,13 @@ export const seatJoin = (
   lookup: "connection" | "seat" = "connection",
 ) => {
   // For one room, probe the agent ID of each seat once.
-  const match =
-    lookup === "seat"
-      ? "EXISTS (SELECT 1 FROM agents e_d WHERE e_d.id = ra_d.agent_id AND e_d.conn_id = ag.id)"
-      : "ra_d.agent_id IN (SELECT e_d.id FROM agents e_d WHERE e_d.conn_id = ag.id)";
-  return `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ${LIVE_SEAT("ra_d")} AND ${match}`;
+  if (lookup === "seat")
+    return `LEFT JOIN room_agents ra_d ON ra_d.book_id = ${book} AND ${LIVE_SEAT("ra_d")}
+      AND EXISTS (SELECT 1 FROM agents e_d WHERE e_d.id = ra_d.agent_id AND e_d.conn_id = ag.id)`;
+  // The `+` is deliberate: it stops SQLite from using room_agents_book here, so it finds the seat by its agent
+  // (room_agents_agent_one) and does not read every seat of the room, removed ones included, per row.
+  return `LEFT JOIN room_agents ra_d ON +ra_d.book_id = ${book} AND ${LIVE_SEAT("ra_d")}
+      AND ra_d.agent_id IN (SELECT e_d.id FROM agents e_d WHERE e_d.conn_id = ag.id)`;
 };
 
 /** 1 = deliver, 0 = muted, for agent `ag` in room `book` (with seatJoin): see the top of this file. With no seat of

@@ -34,6 +34,10 @@
   const home = (event: MouseEvent) => {
     if (current(event)) services.actions.home();
   };
+  // The loading room's ←: the same back as the room's top bar (navigation/back.ts).
+  const back = (event: MouseEvent) => {
+    if (current(event)) services.actions.back(services.actions.home);
+  };
 </script>
 
 {#if snapshot.phase === "removed" || snapshot.phase === "unavailable"}<main
@@ -64,7 +68,7 @@
       {roomId}
       {thread}
       {services}
-      onhome={home}
+      onhome={back}
       beside={$application.route.kind === "room" &&
         $application.route.target.inbox === true}
     />

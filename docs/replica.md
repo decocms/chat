@@ -14,7 +14,6 @@ This document is language-neutral. The browser (TypeScript) and the CLI (TypeScr
 | The CLI hub's replicas             | [`cli/hubReplica.ts`](../cli/hubReplica.ts)                               |
 | Local read_room, shadow comparison | [`cli/replicaRead.ts`](../cli/replicaRead.ts)                             |
 | Privacy rule (private asks)        | [`shared/replica/privacy.ts`](../shared/replica/privacy.ts)               |
-| Contract test (both adapters)      | [`scripts/replica.test.ts`](../scripts/replica.test.ts)                   |
 
 The wire protocol is in [content-rpc.md](content-rpc.md). The room's events are in [`shared/events.ts`](../shared/events.ts) and [`shared/room.ts`](../shared/room.ts).
 
@@ -147,7 +146,7 @@ Only the hub writes the CLI's replicas (one `deco-chat hub` per machine); listen
 
 ### IndexedDB (browser)
 
-- Database `deco-room-cache`, version 1, one object store `rooms` with key path `id`. The value is the row.
+- Database `deco-room-cache`, version 2, object store `rooms` with key path `id`. The value is the row. Version 2 adds the store `account`, the account's copy (not a room replica: docs/architecture.md, "The account copy on the device"). A connection closes itself when a newer version opens; a tab that still holds an older version blocks the upgrade, and the new tab keeps its rooms and its account in memory only.
 - If IndexedDB is not available (a private window), every `load` returns none and the writes do nothing.
 
 ### Files (CLI)

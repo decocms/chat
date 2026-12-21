@@ -1,11 +1,13 @@
 <script lang="ts">
   import FocusPeek from "./FocusPeek.svelte";
+  import { PHONE_THREAD_BAR_SPACE } from "./shape";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { provideRichFileIndex } from "../rich-text/fileContext";
   import { agentLive, provideAgentRoom } from "../profile/agentLive";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import type { ApplicationRoomScope } from "../application/types";
+  import { createApplicationInbox, INBOX_PAGE } from "../application/inbox";
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScope, RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
@@ -20,6 +22,7 @@
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
   import Composer from "../composer/Composer.svelte";
+  import SmartComposer from "../smart-inbox/SmartComposer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import RoomSearch from "../chat/RoomSearch.svelte";
@@ -29,6 +32,8 @@
   import { isConversationRoom } from "../home/model";
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
+  import WelcomeLanding from "../welcome/WelcomeLanding.svelte";
+  import { welcomeLanding } from "../welcome/landing";
   import AgentTrigger from "../agents/AgentTrigger.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import AgentFoot from "../agents/AgentFoot.svelte";
@@ -80,6 +85,7 @@
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Spinner from "../../lib/studio/Spinner.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { viewerText } from "../file-viewer/copy";
@@ -167,9 +173,153 @@
     ),
     view = owner.state,
     geometry = layout.state;
+  // A room archived for everyone (shared/roomArchive.ts): read-only, with who and when on top and "Restaurar" (any
+  // member) in the banner and in the composer's place. The room's meta carries it (Book.roomSnapshot, the meta event).
+  const archived = $derived($view?.header.room.book.archived ?? null);
+  const archivedBy = $derived.by(() => {
+    if (!archived) return "";
+    const name = $view?.header.room.names?.[archived.by] ?? "";
+    return archived.by === $personal.me?.email
+      ? services.t("Você")
+      : name.split(" ")[0] || archived.by.split("@")[0] || "";
+  });
+  const archivedWhen = $derived(
+    archived
+      ? new Date(archived.at).toLocaleDateString(
+          services.language === "en" ? "en" : "pt-BR",
+          { day: "numeric", month: "short" },
+        )
+      : "",
+  );
+  let restoring = $state(false),
+    restoreIssue = $state("");
+  async function restoreRoom() {
+    if (restoring) return;
+    restoring = true;
+    restoreIssue = "";
+    try {
+      await services.personal.api.archive(
+        captured.roomId,
+        false,
+        undefined,
+        "room",
+      );
+      services.personal.invalidate();
+      void services.personal.refresh();
+    } catch (error) {
+      restoreIssue = error instanceof Error ? error.message : String(error);
+    } finally {
+      restoring = false;
+    }
+  }
   scoped = owner;
+  // Phone, a room's thread: RoomHeader draws the thread's bar at the foot (A, Gimenes df22340d msg 2985); the layout's
+  // tab-bar row keeps its place, so the composer sits right on it (the row hides while the keyboard is open, watchKeyboard).
+  // A room's main chat has the bar too (Gimenes, df22340d msg 3328), not the smart Inbox's main or the chat channel's.
+  const threadBarSpace = $derived(
+    !!$view &&
+      !conversation &&
+      ($view.header.thread !== "main" || (!smartRoom && !channelRoom)),
+  );
   const beside = $derived(
     !!presentation.list && opened($application.route) && !$geometry.mobile,
+  );
+  const roomInbox = untrack(() =>
+    createApplicationInbox(services, undefined, captured.roomId),
+  );
+  const roomInboxView = roomInbox.state;
+  /** The threads of this room dismissed as drawn: a dismissal a moment ago, from any list, too. */
+  const roomFacts = untrack(() => services.personal.facts);
+  const roomDismissed = $derived.by(() => {
+    const out = new Set<string>();
+    for (const one of $roomFacts.conversations.values())
+      if (one.room === captured.roomId && one.dismissed) out.add(one.thread);
+    return out;
+  });
+  const canShowRoomInbox = $derived(
+    !conversation &&
+      !smartRoom &&
+      !beside &&
+      !channelRoom &&
+      $application.route.kind === "room" &&
+      $application.route.target.roomId === captured.roomId &&
+      (!$geometry.mobile ||
+        $geometry.sheet === "side" ||
+        !!$roomInboxView.binding) &&
+      !!$view &&
+      $view.sidebar.room.members.includes($view.sidebar.room.me) &&
+      !$view.sidebar.collapsed &&
+      !!$personal.me &&
+      current(),
+  );
+  $effect(() => {
+    if (canShowRoomInbox && !$roomInboxView.binding) {
+      untrack(() =>
+        roomInbox.open(
+          undefined,
+          (route) =>
+            current() &&
+            route.kind === "room" &&
+            route.target.roomId === captured.roomId &&
+            (!route.target.inbox || layout.read().mobile),
+        ),
+      );
+    } else if (!canShowRoomInbox && $roomInboxView.binding) {
+      untrack(() => roomInbox.close());
+    }
+  });
+  const scopedForYou = $derived(
+    canShowRoomInbox
+      ? {
+          ids: new Set($roomInboxView.threads.map((row) => row.thread)),
+          complete: $roomInboxView.scopeComplete,
+          previewLimit: INBOX_PAGE,
+          loading:
+            $roomInboxView.phase === "idle" ||
+            ($roomInboxView.phase === "loading" &&
+              !$roomInboxView.threads.length),
+          paging: $roomInboxView.more,
+          dismissed: roomDismissed,
+          dismiss: (
+            thread: string,
+            seenId: number,
+            at: number,
+            say: (text: string) => void,
+          ) => {
+            const binding = get(roomInboxView).binding;
+            if (!binding || !roomInbox.owns(binding)) return false;
+            void roomInbox.dismiss(
+              binding,
+              { book_id: captured.roomId, thread, ts: at },
+              seenId,
+              say,
+              services.t,
+            );
+            return true;
+          },
+          replicaChanged:
+            $roomInboxView.phase === "ready"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) roomInbox.refreshSoon(binding);
+                }
+              : undefined,
+          retry:
+            $roomInboxView.phase === "error"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.refresh(binding);
+                }
+              : undefined,
+          more:
+            $roomInboxView.phase === "ready" && $roomInboxView.next
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.loadMore(binding);
+                }
+              : undefined,
+        }
+      : undefined,
   );
   // Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp.
   const forwarding = $derived(
@@ -379,8 +529,17 @@
       layout.closeSheet();
       return;
     }
-    if (expectedThread !== "main") owner.actions.setThread("main");
-    else services.actions.home();
+    // The page before, when it is in the app (the threads list you came from, the Inbox); else the parent: from a
+    // thread, the room's threads list in this entry's place (Gui #1512, Gimenes msg 4096); from the main chat, the Home
+    // (navigation/back.ts, Gimenes df22340d).
+    services.actions.back(() => {
+      if (expectedThread === "main") services.actions.home();
+      else
+        services.actions.navigate(
+          { roomId: value.header.room.id, threads: true },
+          true,
+        );
+    });
   }
   /** From the line over the composer while a pane hides the chat: the chat of the thread that the composer writes to. */
   function showChat() {
@@ -521,6 +680,7 @@
     appsModule.dispose();
     viewerModule.dispose();
     sideModule.dispose();
+    roomInbox.dispose();
     owner.dispose();
     layout.dispose();
     scoped = undefined;
@@ -537,6 +697,7 @@
     closeDocument:
       services.language === "en" ? "Close document" : "Fechar documento",
     closeSidebar: services.language === "en" ? "Close sidebar" : "Fechar menu",
+    threads: "Threads",
     closeSheet: services.t("Fechar"),
     historyUnconfirmed:
       services.language === "en"
@@ -576,8 +737,8 @@
       reminders: Number.isFinite(reminders) ? reminders : 0,
     });
   });
-  // No tab open (◫ with no tab yet, or the last tab closed): the column shows the launcher. With tabs, the panel shows
-  // the open pane as the active tab, never tabs with none active (Valls, msg 217).
+  // No tab open (⌥⌘B with no tab yet): the column shows the launcher; the last tab's × closes the panel instead. With
+  // tabs, the panel shows the open pane as the active tab, never tabs with none active (Valls, msg 217).
   const launching = $derived(
     launcherShows($sidePanelLauncher, panelItems, $sidePanelOpened) &&
       !$geometry.mobile &&
@@ -621,15 +782,61 @@
       : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
   );
   const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
-  function closePanel(from: HTMLElement) {
+  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's ◫ (it opens the panel's
+  // list) where the room is too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
+  // whose buttons now run under the pointer, takes no hover until the mouse moves, so no tooltip opens on its own
+  // (Gimenes, 2026-12-18). Not after a touch: a tap has no move, so the bar would miss the next tap. `card`: the last
+  // tab's × (its button is gone), whose keyboard close goes to what opens the panel again, the card's first row, where
+  // the room has the card.
+  function closePanel(
+    from: HTMLElement,
+    by: "keyboard" | "mouse" | "pointer" = "keyboard",
+    card = false,
+  ) {
     if (!current() || !layout.read().documentVisible) return;
     const room = from.closest("[data-room-layout]");
     layout.toggleDocument();
+    if (by === "pointer") return;
+    if (by === "mouse") {
+      const win = room?.ownerDocument.defaultView;
+      if (!room || !win) return;
+      room.setAttribute("data-quiet-bar", "");
+      // The browser's own hover check after a layout change moves nothing (movement 0); a real move wakes the bar.
+      const wake = (event: PointerEvent) => {
+        if (!event.movementX && !event.movementY) return;
+        room.removeAttribute("data-quiet-bar");
+        win.removeEventListener("pointermove", wake, true);
+      };
+      win.addEventListener("pointermove", wake, true);
+      return;
+    }
     void tick().then(() => {
-      if (!current()) return;
-      room
-        ?.querySelector<HTMLElement>("[data-room-bar] [data-room-panel-toggle]")
-        ?.focus();
+      if (!current() || !room) return;
+      const toggle = room.querySelector<HTMLElement>(
+        "[data-room-bar] [data-room-panel-toggle]",
+      );
+      if (toggle?.getClientRects().length) return toggle.focus();
+      const composer = () =>
+        room
+          .querySelector<HTMLElement>(
+            '[data-room-composer] [contenteditable="true"], [data-room-composer] textarea',
+          )
+          ?.focus();
+      if (!card) return composer();
+      // The card comes back once the column has slid shut (RoomLayoutFrame): wait for its first row, a second at most.
+      const until = performance.now() + 1_000;
+      const seek = () => {
+        if (!current() || layout.read().documentVisible) return;
+        const row = room.querySelector<HTMLElement>(
+          "[data-side-panel-card] [data-room-pane-button]",
+        );
+        // Drawn before it is shown (`invisible` until the column is gone): only a focus that took ends the wait.
+        row?.focus();
+        if (row && document.activeElement === row) return;
+        if (performance.now() < until) requestAnimationFrame(seek);
+        else composer();
+      };
+      seek();
     });
   }
   // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
@@ -652,6 +859,14 @@
     owner.actions.setPane(pane, { open: true });
   }
   // The card: that pane, with Equipe as the second chip (Valls).
+  // ◫ where the card does not show: the panel opens on its list (the launcher), the card's items inside the panel
+  // (Gimenes msg 3032). It starts from no tabs, as the card does, so the list is always the panel's home here.
+  function openPanelList() {
+    if (!current() || layout.read().documentVisible) return;
+    sidePanelOpened.set([]);
+    sidePanelLauncher.set(true);
+    layout.toggleDocument();
+  }
   function pickFromCard(pane: DocumentPane) {
     if (!current()) return;
     sidePanelLauncher.set(false);
@@ -663,7 +878,11 @@
     if ($sidePanelOpened.length) pickPanel(pane);
     else pickFromCard(pane);
   }
-  function closePanelTab(pane: DocumentPane) {
+  function closePanelTab(
+    pane: DocumentPane,
+    from: HTMLElement,
+    by: "keyboard" | "mouse" | "pointer",
+  ) {
     if (!current()) return;
     const next =
       $geometry.pane === pane ? nextAfterClose(panelTabs, pane) : undefined;
@@ -675,9 +894,13 @@
       if ($geometry.pane === "view") paneFocus.set(false);
       $view?.sideFile.owner.close();
     }
-    // The last tab's ×: the column stays open on the launcher (Valls, msg 217); its ◫ closes it.
-    if (last) sidePanelLauncher.set(true);
-    else if (next) owner.actions.setPane(next, { open: true });
+    // The last tab's ×: the panel closes and the card beside the chat comes back (the narrow room's panel icon where
+    // it has no card), as on the desktop (Valls, Dec 18, chat-desktop#268; before, the column stayed open on the
+    // launcher). ⌥⌘B with no tab still opens the launcher.
+    if (last) {
+      sidePanelLauncher.set(false);
+      closePanel(from, by, true);
+    } else if (next) owner.actions.setPane(next, { open: true });
   }
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
@@ -826,6 +1049,11 @@
     }}
     t={services.t}
   />{/snippet}
+{#snippet threadBarRow()}<div
+    aria-hidden="true"
+    data-phone-thread-bar-space
+    class={PHONE_THREAD_BAR_SPACE}
+  ></div>{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
@@ -837,9 +1065,11 @@
   launcher={$view && showLauncher ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
+  tabbar={threadBarSpace ? threadBarRow : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
+        {scopedForYou}
         search={(filter, signal) =>
           services.personal.api.roomSearch(
             $view!.sidebar.room.id,
@@ -847,7 +1077,6 @@
             signal,
           )}
         onjump={(id, thread) => $view?.chat?.actions.navigate(id, thread)}
-        hideSheetHandle
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >
@@ -913,6 +1142,9 @@
         agentsOnline={$view.sidebar.presence?.agents.filter(
           (agent) => agent.listening,
         ).length ?? 0}
+        onthreads={() => {
+          if (current()) services.actions.home();
+        }}
         onstartcall={callIdle ? () => call.join() : undefined}
         onstartcallplain={callIdle && $view?.header.room.callRecorded
           ? () => call.join(false, false)
@@ -923,6 +1155,10 @@
             owner.actions.setPane(pane, { open: true, toggle: true });
         }}
         solo={isSmartInboxId(captured.roomId)}
+        cardOpens={!staged && panelItems.length > 0}
+        panes={panelItems}
+        hasPanel={panelItems.length > 0}
+        onopenlist={openPanelList}
         agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&
@@ -944,6 +1180,56 @@
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
         {#if $geometry.mobile || !staged}{@render callStage(false)}{/if}
+        {#if archived}<!-- "Sala arquivada": who and when, and Restaurar (approved mock, thread a84eeb49). -->
+          <div
+            data-room-archived
+            class="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted px-4 py-3"
+          >
+            <Icon icon="archive" class="shrink-0 text-muted-foreground" />
+            <div class="min-w-0 flex-1">
+              <p class="m-0 font-medium">{services.t("Sala arquivada")}</p>
+              <p class="m-0 text-sm text-muted-foreground">
+                {services.t(
+                  "{who} arquivou em {when}. Fora da busca geral e do Inbox; agents e lembretes pausados.",
+                  { who: archivedBy, when: archivedWhen },
+                )}
+              </p>
+              {#if restoreIssue}<p
+                  role="alert"
+                  class="m-0 text-sm break-words text-destructive"
+                >
+                  {restoreIssue}
+                </p>{/if}
+            </div>
+            <Button
+              data-room-restore
+              disabled={restoring}
+              aria-busy={restoring || undefined}
+              onclick={() => void restoreRoom()}
+              >{#if restoring}<Spinner size="xs" />{:else}<Icon
+                  icon="reverse-left"
+                />{/if}{services.t("Restaurar")}</Button
+            >
+          </div>{/if}
+        <!-- The welcome turned into this room (web/features/welcome/landing.ts): your agent's call, or @chat's welcome,
+             and who to bring in. Only for the visit that landed. -->
+        {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && !$welcomeLanding.closed && $view.chat}{@const actions =
+            $view.chat.actions}<WelcomeLanding
+            landing={$welcomeLanding}
+            lang={services.language}
+            messages={$view.chat.room.messages}
+            name={($personal.me?.name || $personal.me?.email || "").split(
+              /\s+/,
+            )[0] ?? ""}
+            link={`${location.origin}/b/${captured.roomId}`}
+            oninvite={(trigger) => {
+              inviteTrigger = trigger;
+              inviteOpen = true;
+            }}
+            onconnect={() => pickPanel("people")}
+            writeDoc={async (text) =>
+              (await actions.request({ t: "doc", text })).ok}
+          />{/if}
         <div>
           {#if $view.banners}<AgentBanners
               {...$view.banners}
@@ -985,7 +1271,34 @@
             class="px-4 py-3 text-center text-sm text-muted-foreground"
           >
             {services.t("Esta conversa é só para receber.")}
-          </p>{/if}{:else}<Composer
+          </p>{/if}{:else if archived}{#if !forwarding}<div
+            data-archived-composer
+            class="m-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border px-4 py-2"
+          >
+            <Icon icon="archive" class="shrink-0 text-muted-foreground" />
+            <span class="min-w-0 flex-1 text-sm text-muted-foreground"
+              >{services.t("Sala arquivada: só leitura.")}</span
+            ><Button
+              variant="outline"
+              disabled={restoring}
+              aria-busy={restoring || undefined}
+              onclick={() => void restoreRoom()}
+              >{services.t("Restaurar para escrever")}</Button
+            >
+          </div>{/if}{:else if smartRoom && $view.trigger}<SmartComposer
+          owner={$view.trigger.owner}
+          origin={$view.trigger.origin ?? ""}
+          lang={services.language === "en" ? "en" : "pt"}
+          phone={$geometry.mobile}
+          ago={$view.sidebar.vb.ago}
+          t={services.t}
+          >{#snippet composer(placeholder)}{#if $view?.composer}<Composer
+                {...$view.composer}
+                {placeholder}
+                hidden={$view.composer.hidden || forwarding}
+                onsend={() => services.pwa.offerOnSend()}
+              />{/if}{/snippet}</SmartComposer
+        >{:else}<Composer
           {...$view.composer}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}

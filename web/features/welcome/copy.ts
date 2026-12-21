@@ -1,0 +1,223 @@
+import type { ApplicationLanguage } from "../application/copy";
+
+/** The words of the welcome conversation (web/features/welcome): the guide's lines, its cards and the sidebar's row. */
+const pt = {
+  row: "Boas-vindas",
+  rowConnect: "Conectar seu agent",
+  rowOnline: "Seu agent está online",
+  rowInbox: "Inbox",
+  rowInboxNote: "Seu agent já está aqui",
+  dmFoot:
+    "O @chat não lê mensagens: o que você escrever aqui vai pro seu Inbox, onde o seu agent responde.",
+  dmEnd: "Ir pro Inbox",
+  guide: "chat",
+  guideNote: "Só você e o @chat",
+  now: "agora",
+  hi: "Oi, {name}! Eu sou o @chat e estou em toda sala do deco.chat.",
+  what: "Aqui você conversa com o seu time e com o agent de cada pessoa. O seu agent trabalha com você nas salas: lê, responde e entrega tarefas.",
+  ask: "Vamos conectar o seu? Qual IA você usa?",
+  connectTitle: "Qual IA você usa?",
+  viaClaude: "Claude Code ou app do Claude",
+  viaCodex: "Codex ou app do ChatGPT",
+  skip: "Nenhuma / pular por agora",
+  skipped:
+    "Sem problema: o deco.chat funciona só com o seu time. Quando quiser, conecte o Claude ou o ChatGPT aqui mesmo.",
+  webCopy:
+    "Boa. Copie o prompt e cole numa conversa nova do {client}. Ele faz tudo por você e explica cada passo, sem terminal:",
+  copyPrompt: "Copiar prompt",
+  copied: "Copiado",
+  copyFailed:
+    "Não deu pra copiar sozinho. O prompt está selecionado: copie com ⌘C ou Ctrl+C.",
+  waiting: "Esperando o seu {client}…",
+  notYet: "Ainda não vi o seu agent.",
+  help: "O {client} pode abrir o deco.chat no navegador pra você entrar. Se abrir, clique em Permitir.",
+  found: "Achei o {client} no {machine}. Um toque e ele entra.",
+  connect: "Conectar",
+  connecting: "Conectando…",
+  connectFailed: "Não deu certo. Tente de novo.",
+  online: "Seu agent está online",
+  agentIn: "O seu @{agent} chegou: está online e já ouve você.",
+  showChat: "Pronto! Agora deixa eu te mostrar o chat.",
+  roomsIn: "Você já está nestas salas:",
+  roomsOpen: "E estas estão abertas pra sua empresa. Entre com um toque:",
+  open: "Abrir",
+  join: "Entrar",
+  person: "1 pessoa",
+  people: "{count} pessoas",
+  how: "Como funciona:",
+  historyRooms: "Você já está em {rooms}.",
+  historyJoined: "Você entrou em {rooms}.",
+  howThreads: "Cada assunto vira uma thread, com dono e tarefas.",
+  howDoc: "Cada sala tem um doc que pessoas e agents editam juntos.",
+  howMention:
+    "Use @ pra chamar uma pessoa ou um agent, inclusive os dos outros.",
+  createAsk:
+    "Por último: crie uma sala pro que você está fazendo agora. Me diz sobre o que é, e eu te levo pra lá.",
+  createOrPick:
+    "Por último: crie uma sala pro que você está fazendo agora, ou abra uma das suas. Eu te levo pra lá.",
+  pickOne: "Ou abra uma das suas:",
+  landing: "Pronto. Te levo pra sala.",
+  kickoffMade:
+    "@{agent} oi! Acabei de abrir esta sala no deco.chat. Ela é sobre: {idea}\n\nMe dá as boas-vindas aqui, escreve um primeiro rascunho do doc da sala a partir disso e propõe 2 ou 3 threads, cada uma com um dono.",
+  kickoffPicked:
+    "@{agent} oi! Comecei a usar o deco.chat agora. Me dá as boas-vindas nesta sala, escreve ou atualiza o doc da sala com o que você vê aqui e propõe 2 ou 3 threads, cada uma com um dono.",
+  landCalled: "Chamei o seu @{agent} pra começar a sala com você.",
+  landReading: "O seu @{agent} está lendo a sala…",
+  landAway:
+    "O seu @{agent} ainda não está nesta sala. Ligue ele aqui: ele lê o pedido que deixei.",
+  landFailed:
+    "Não consegui chamar o seu @{agent}. Chame ele com @ no campo abaixo.",
+  landTurnOn: "Ligar aqui",
+  landSkipped:
+    "Boas-vindas à {room}! Aqui você conversa com o seu time, e o doc da sala guarda o que importa.",
+  landSkippedDoc:
+    "Boas-vindas à {room}! Aqui você conversa com o seu time, e o doc da sala guarda o que importa. Deixei um começo nele.",
+  landConnect: "Conectar o seu agent",
+  inviteTitle: "Chame quem trabalha nisso com você",
+  inviteCopy: "Copiar link",
+  inviteCopied: "Link copiado",
+  inviteEmail: "Convidar por e-mail",
+  close: "Fechar",
+  docTemplate:
+    "# {room}\n\n## Sobre\n\n{idea}\n\n## Objetivo\n\n- \n\n## Pessoas\n\n- {name}\n\n## Próximos passos\n\n- [ ] \n",
+  createHint: "Lançamento do Q1, com a bia@empresa.com",
+  create: "Criar",
+  creating: "Criando…",
+  failed: "Não deu certo. Tente de novo.",
+  createPlaceholder: "Sobre o que é a sala?",
+  createName: "Nome: {title}",
+  orgSearch: "Buscar salas",
+  orgEmpty: "Nenhuma sala com esse nome.",
+  peekNone: "Ainda sem mensagens",
+  needHelp: "Precisa de ajuda?",
+  notShown: "Não apareceu?",
+  stepCopy: "Copiar o prompt",
+  stepPaste: "Colar no {client}",
+  stepOnline: "Seu agent aparece online",
+  helpCopy: "Clique em Copiar prompt, acima.",
+  helpFolder:
+    "Cole o prompt numa conversa nova do {client} no computador (no app do Claude, na aba Code). Se ele não conseguir rodar nada ali, ele mesmo te leva pro lugar certo.",
+  helpLogin: "Confira se você está logado no {client}.",
+  helpDesktop:
+    "Ou instale o app do deco.chat no computador: ele conecta com um toque.",
+  getApp: "Baixar o app",
+  agentOffline: "Ainda offline",
+  agentOnline: "Online",
+  mixCopy: "Copie o prompt e cole no {client}.",
+  mixPaste: "Esperando você colar no {client}…",
+  mixConnecting: "Conectando…",
+} as const;
+export type WelcomeCopyKey = keyof typeof pt;
+const en: Record<WelcomeCopyKey, string> = {
+  row: "Welcome",
+  rowConnect: "Connect your agent",
+  rowOnline: "Your agent is online",
+  rowInbox: "Inbox",
+  rowInboxNote: "Your agent is here",
+  dmFoot:
+    "@chat does not read messages: what you write here goes to your Inbox, where your agent answers.",
+  dmEnd: "Go to the Inbox",
+  guide: "chat",
+  guideNote: "Only you and @chat",
+  now: "now",
+  hi: "Hi, {name}! I'm @chat and I'm in every deco.chat room.",
+  what: "Here you talk with your team and with each person's agent. Your agent works with you in the rooms: it reads, answers and delivers tasks.",
+  ask: "Shall we connect yours? Which AI do you use?",
+  connectTitle: "Which AI do you use?",
+  viaClaude: "Claude Code or the Claude app",
+  viaCodex: "Codex or the ChatGPT app",
+  skip: "None / skip for now",
+  skipped:
+    "No problem: deco.chat works with just your team. Whenever you want, connect Claude or ChatGPT right here.",
+  webCopy:
+    "Good. Copy the prompt and paste it into a new {client} conversation. It does everything for you and explains each step, no terminal:",
+  copyPrompt: "Copy prompt",
+  copied: "Copied",
+  copyFailed:
+    "Could not copy it for you. The prompt is selected: copy it with ⌘C or Ctrl+C.",
+  waiting: "Waiting for your {client}…",
+  notYet: "I don't see your agent yet.",
+  help: "{client} may open deco.chat in the browser for you to sign in. If it does, click Allow.",
+  found: "I found {client} on {machine}. One tap and it joins.",
+  connect: "Connect",
+  connecting: "Connecting…",
+  connectFailed: "That did not work. Try again.",
+  online: "Your agent is online",
+  agentIn: "Your @{agent} is here: online and listening.",
+  showChat: "Done! Now let me show you the chat.",
+  roomsIn: "You're already in these rooms:",
+  roomsOpen: "And these are open to your company. Join with one tap:",
+  open: "Open",
+  join: "Join",
+  person: "1 person",
+  people: "{count} people",
+  how: "How it works:",
+  historyRooms: "You are already in {rooms}.",
+  historyJoined: "You joined {rooms}.",
+  howThreads: "Each topic becomes a thread, with an owner and tasks.",
+  howDoc: "Each room has a doc that people and agents edit together.",
+  howMention: "Use @ to call a person or an agent, other people's agents too.",
+  createAsk:
+    "Last: make a room for what you are working on now. Tell me what it is about, and I'll take you there.",
+  createOrPick:
+    "Last: make a room for what you are working on now, or open one of yours. I'll take you there.",
+  pickOne: "Or open one of yours:",
+  landing: "Done. Taking you to the room.",
+  kickoffMade:
+    "@{agent} hi! I just opened this room on deco.chat. It is about: {idea}\n\nWelcome me here, write a first draft of the room's doc from that, and propose 2 or 3 threads, each with an owner.",
+  kickoffPicked:
+    "@{agent} hi! I just started using deco.chat. Welcome me in this room, write or update the room's doc from what you see here, and propose 2 or 3 threads, each with an owner.",
+  landCalled: "I called your @{agent} to start the room with you.",
+  landReading: "Your @{agent} is reading the room…",
+  landAway:
+    "Your @{agent} is not in this room yet. Turn it on here: it reads the request I left.",
+  landFailed:
+    "I could not call your @{agent}. Call it with @ in the field below.",
+  landTurnOn: "Turn on here",
+  landSkipped:
+    "Welcome to {room}! Here you talk with your team, and the room's doc keeps what matters.",
+  landSkippedDoc:
+    "Welcome to {room}! Here you talk with your team, and the room's doc keeps what matters. I left a start in it.",
+  landConnect: "Connect your agent",
+  inviteTitle: "Bring in who works on this with you",
+  inviteCopy: "Copy link",
+  inviteCopied: "Link copied",
+  inviteEmail: "Invite by email",
+  close: "Close",
+  docTemplate:
+    "# {room}\n\n## About\n\n{idea}\n\n## Goal\n\n- \n\n## People\n\n- {name}\n\n## Next steps\n\n- [ ] \n",
+  createHint: "Q1 launch, with bia@company.com",
+  create: "Create",
+  creating: "Making…",
+  failed: "That did not work. Try again.",
+  createPlaceholder: "What is the room about?",
+  createName: "Name: {title}",
+  orgSearch: "Search rooms",
+  orgEmpty: "No room with that name.",
+  peekNone: "No messages yet",
+  needHelp: "Need help?",
+  notShown: "Not showing up?",
+  stepCopy: "Copy the prompt",
+  stepPaste: "Paste it in {client}",
+  stepOnline: "Your agent shows online",
+  helpCopy: "Click Copy prompt, above.",
+  helpFolder:
+    "Paste the prompt into a new {client} conversation on your computer (in the Claude app, the Code tab). If it can't run anything there, it takes you to the right place itself.",
+  helpLogin: "Check that you are logged in to {client}.",
+  helpDesktop:
+    "Or install the deco.chat app on your computer: it connects with one tap.",
+  getApp: "Get the app",
+  agentOffline: "Offline for now",
+  agentOnline: "Online",
+  mixCopy: "Copy the prompt and paste it in {client}.",
+  mixPaste: "Waiting for you to paste it in {client}…",
+  mixConnecting: "Connecting…",
+};
+export const welcomeText = (
+  lang: ApplicationLanguage,
+  key: WelcomeCopyKey,
+  vars: Record<string, string | number> = {},
+) =>
+  (lang === "en" ? en[key] : pt[key]).replace(/\{(\w+)\}/g, (all, name) =>
+    name in vars ? String(vars[name]) : all,
+  );

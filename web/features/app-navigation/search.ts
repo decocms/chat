@@ -43,6 +43,8 @@ export function createSearchSession(
 ) {
   const state = writable({
     open: false,
+    /** Open in place, as the phone home's search field (HomeSearch): no dialog (presentation.ts). */
+    inline: false,
     query: "",
     selected: 0,
     /** The recent places, as they were when the dialog opened: they show while nothing is typed. */
@@ -67,6 +69,7 @@ export function createSearchSession(
     owner.dispose();
     state.set({
       open: false,
+      inline: false,
       query: "",
       selected: 0,
       recent: [],
@@ -97,13 +100,15 @@ export function createSearchSession(
     state,
     targets,
     link,
-    open() {
+    /** Opens Search: the Cmd+K dialog, or `inline` in the phone home's field (no dialog). */
+    open(inline = false) {
       if (!active) return;
       cancel();
       owner.dispose();
       owner = createAuthOwner(clock);
       state.set({
         open: true,
+        inline,
         query: "",
         selected: 0,
         recent: recent().slice(0, RECENT_PLACES),
