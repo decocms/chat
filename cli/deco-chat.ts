@@ -139,9 +139,10 @@ import {
   parseHcError,
   shouldRestartHc,
 } from "./hcHolder";
+import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.181" */
-const VERSION = "1.10.181";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.182" */
+const VERSION = "1.10.182";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1907,14 +1908,7 @@ const FOLDERS = join(HOME, "room-folders.json");
 /** room id → the folder a person chose for it in the app (POST /folder). It counts only while FOLDERS has the same
  *  folder for the room. A separate file: an older runner reads FOLDERS as plain strings. */
 const CHOSEN_FOLDERS = join(HOME, "room-folders-chosen.json");
-type CoreTerminal = {
-  address: string;
-  name?: string | null;
-  agent?: string | null;
-  cwd?: string;
-  state?: string;
-  status?: string | null;
-};
+type CoreTerminal = TerminalRow;
 type Kind = DesiredAgent["kind"];
 /** What the runner keeps about one of its terminals while it runs (memory only). */
 type Tended = {
@@ -1948,22 +1942,18 @@ function forget(address: string) {
 }
 /** hc as this runner's own client: without the HC_* variables of a terminal that it may run in, so a send is not
  *  marked as from that terminal (Claude refused an `/exit` marked `<hc from=…>`) and a new terminal has no parent. */
-function hc(...args: string[]): any {
+function hcExec(args: string[]): string {
   const env = { ...process.env };
   for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"])
     delete env[k];
-  // --json right after the command: at the end it went past `run`'s `--`, into the agent's own arguments.
-  const out = execFileSync(
-    process.env.DECO_CHAT_HC || "hc",
-    [args[0], "--json", ...args.slice(1)],
-    { stdio: ["ignore", "pipe", "pipe"], env, windowsHide: true },
-  ).toString();
-  try {
-    return JSON.parse(out);
-  } catch {
-    return {};
-  }
+  return execFileSync(process.env.DECO_CHAT_HC || "hc", args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env,
+    windowsHide: true,
+  }).toString();
 }
+/** The runner's terminal host (cli/terminals.ts): herdr-core's hc. */
+const terms: Terminals = hcTerminals(hcExec);
 /** hc's name for an agent's program. */
 const hcApp = (kind: Kind) => (kind === "codex" ? "codex" : "claude-code");
 const kindName = (kind: Kind) => (kind === "codex" ? "Codex" : "Claude");
@@ -2100,7 +2090,7 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
     }
   };
   const menu = e.blocked_since
-    ? menuOf(String(hc("read", address, "--lines", "30").text ?? "")) // raw-text: a tool or terminal result, not a message
+    ? menuOf(terms.read(address, 30)) // raw-text: a tool or terminal result, not a message
     : null;
   const sig = menu ? `${menu.question}|${menu.options.join("|")}` : "";
   if (e.ask && e.ask.sig !== sig) {
@@ -2119,13 +2109,12 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
     if (d.kind === "codex") {
       // Codex: move the cursor to the option and confirm (its menus show `enter confirm`).
       const move = i - (menu?.selected ?? 0);
-      hc(
-        "keys",
+      terms.keys(
         address,
         ...Array<string>(Math.abs(move)).fill(move > 0 ? "down" : "up"),
         "enter",
       );
-    } else hc("keys", address, String(i + 1));
+    } else terms.keys(address, String(i + 1));
     log(
       "info",
       "claude",
@@ -2165,13 +2154,13 @@ function liveTerminals(): {
   all: CoreTerminal[];
   mine: (CoreTerminal & LiveTerminal & { space: string | null })[];
 } {
-  const all = ((hc("ls").terminals ?? []) as CoreTerminal[]).filter(
+  const all = terms.ls().filter(
     (t) => t.state === "live",
   );
   const mine = all.filter(ownTerminal).map((t) => {
     let labels: Record<string, string> = {};
     try {
-      labels = (hc("get", t.address).labels ?? {}) as Record<string, string>;
+      labels = terms.get(t.address).labels ?? {};
     } catch {}
     const epoch = Number(labels["deco-chat.epoch"]);
     return {
@@ -2275,7 +2264,7 @@ const killWords = (r: KillResult) =>
     : r.reason;
 /** The pids of a terminal's program (hc get: its pid and its foreground's). */
 function terminalPids(address: string): number[] {
-  const info = hc("get", address) as {
+  const info = terms.get(address) as {
     pid?: unknown;
     foreground?: { pid?: unknown } | null;
   };
@@ -2301,7 +2290,7 @@ async function stopTerminal(
   } catch {}
   const r = await killTree(roots, killDeps(roots), {
     spare: new Set([process.pid]),
-    polite: () => hc("kill", t.address),
+    polite: () => terms.kill(t.address),
   });
   forget(t.address);
   if (!roots.length) {
@@ -2397,10 +2386,10 @@ async function sweep(
   let roots: number[];
   try {
     // This machine's terminals only (another machine's is `machine/t7`: its pids are not this machine's).
-    const all = ((hc("ls").terminals ?? []) as CoreTerminal[]).filter(
+    const all = terms.ls().filter(
       (t) => t.state === "live" && !t.address.includes("/"),
     );
-    roots = all.map((t) => Number(hc("get", t.address).pid) || 0);
+    roots = all.map((t) => Number(terms.get(t.address).pid) || 0);
     if (roots.some((p) => p <= 1)) {
       // A live terminal with no readable pid: the registry is mid-reload or timed out; `roots` is not every live
       // terminal, so killing against it would make false orphans. Skip this cycle and the next.
@@ -2481,8 +2470,8 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
     if (!e.closing_at) {
       e.closing_at = Date.now();
       if (t.agent === "claude-code" || t.agent === "codex")
-        hc("send", t.address, "/exit");
-      else hc("kill", t.address);
+        terms.send(t.address, "/exit");
+      else terms.kill(t.address);
       log(
         "info",
         "reconcile",
@@ -2494,10 +2483,10 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
     // "Background work is running" (its listener) asks to confirm the exit.
     if (
       /Background work is running/.test(
-        String(hc("read", t.address, "--lines", "15").text ?? ""), // raw-text: a tool or terminal result, not a message
+        terms.read(t.address, 15), // raw-text: a tool or terminal result, not a message
       )
     )
-      hc("keys", t.address, "enter");
+      terms.keys(t.address, "enter");
     if (Date.now() - e.closing_at > 20_000) {
       log(
         "warn",
@@ -2566,27 +2555,17 @@ async function openAgent(
     const p = spaces
       ? placement(d.title, realFolder(folder), null, spaces, newSpaceId)
       : null;
-    const r = hc(
-      "run",
-      "--bg",
-      "--name",
-      terminalName(d.agent_id, d.epoch),
-      "--cwd",
-      folder,
-      "--label",
-      `deco-chat.agent=${d.agent_id}`,
-      "--label",
-      `deco-chat.epoch=${d.epoch}`,
-      "--label",
-      `deco-chat.room=${d.room_id}`,
-      ...(p?.do === "place" ? ["--label", `herdr.space=${p.space}`] : []),
-      "--no-parent",
-      "--outlive-parent",
-      "--rm",
-      "--",
-      ...coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
-    );
-    const address = String(r.address ?? terminalName(d.agent_id, d.epoch));
+    const { address } = terms.run({
+      name: terminalName(d.agent_id, d.epoch),
+      cwd: folder,
+      labels: {
+        "deco-chat.agent": d.agent_id,
+        "deco-chat.epoch": String(d.epoch),
+        "deco-chat.room": d.room_id,
+        ...(p?.do === "place" ? { "herdr.space": p.space } : {}),
+      },
+      argv: coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
+    });
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
     tended.set(address, {
       opened_at: Date.now(),
@@ -2781,7 +2760,7 @@ function placeKept(
   const p = placement(d.title, realFolder(folder), t.space, spaces, newSpaceId);
   if (p.do !== "place") return;
   try {
-    hc("label", t.address, `herdr.space=${p.space}`);
+    terms.label(t.address, `herdr.space=${p.space}`);
     placed(d, t.address, folder, p, spaces);
   } catch (err) {
     log(
@@ -2817,7 +2796,7 @@ function codexListenerLive(thread: string, room: string): boolean {
 }
 /** The Codex process of a runner terminal (its program, its foreground, or a child of theirs named codex). */
 function terminalCodexPid(address: string): number | undefined {
-  const info = hc("get", address) as {
+  const info = terms.get(address) as {
     pid?: unknown;
     foreground?: { pid?: unknown } | null;
   };
@@ -2935,10 +2914,10 @@ function ensureCodexListener(
  *  terminal is killed. Returns a short suffix (" (…)"), or "" when nothing is available. One line; no large buffers. */
 function codexExitReason(t: CoreTerminal): string {
   try {
-    const g = hc("get", t.address) as Record<string, unknown>;
+    const g = terms.get(t.address);
     const code = g.exit_code ?? g.exitCode ?? g.exit;
     const signal = g.signal;
-    const tail = String(hc("read", t.address, "--lines", "3").text ?? "") // raw-text: a terminal result, not a message
+    const tail = terms.read(t.address, 3) // raw-text: a terminal result, not a message
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean)
@@ -2970,11 +2949,11 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       !heldElsewhere.has(resumed) &&
       t.status !== "working" &&
       OPEN_ELSEWHERE.test(
-        String(hc("read", t.address, "--lines", "30").text ?? ""), // raw-text: a tool or terminal result, not a message
+        terms.read(t.address, 30), // raw-text: a tool or terminal result, not a message
       )
     ) {
       heldElsewhere.add(resumed);
-      hc("kill", t.address);
+      terms.kill(t.address);
       forget(t.address);
       log(
         "warn",
@@ -2990,12 +2969,12 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       // agent's, and the terminal is not ended while the menu is on the screen. A Claude at "trust this folder?" is not
       // known to herdr either (its hooks run after that question), so the trust question is read off the screen for both.
       const screen = String(
-        hc("read", t.address, "--lines", "30").text ?? "", // raw-text: a tool or terminal result, not a message
+        terms.read(t.address, 30), // raw-text: a tool or terminal result, not a message
       );
       const trustAsked = TRUST_QUESTION.test(screen);
       if (trustAsked) {
         if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) {
-          hc("kill", t.address);
+          terms.kill(t.address);
           forget(t.address);
           log(
             "warn",
@@ -3028,7 +3007,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
             : trustAsked
               ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ~/.claude.json`
               : "";
-        hc("kill", t.address);
+        terms.kill(t.address);
         forget(t.address);
         const f = startFails.get(d.agent_id);
         const n = f?.epoch === d.epoch ? f.n + 1 : 1;
@@ -3052,11 +3031,11 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     startFails.delete(d.agent_id);
     if (t.status === "blocked") {
       e.blocked_since ??= Date.now();
-      const screen = String(hc("read", t.address, "--lines", "25").text ?? ""); // raw-text: a tool or terminal result, not a message
+      const screen = terms.read(t.address, 25); // raw-text: a tool or terminal result, not a message
       if (TRUST_QUESTION.test(screen)) {
         if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
           return;
-        hc("kill", t.address);
+        terms.kill(t.address);
         forget(t.address);
         log(
           "warn",
@@ -3081,7 +3060,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       coreFree(t) &&
       Date.now() - (e.compacted_at ?? 0) > 15 * 60_000
     ) {
-      hc("send", t.address, "/compact");
+      terms.send(t.address, "/compact");
       e.compacted_at = Date.now();
       log(
         "info",
@@ -3100,7 +3079,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       coreFree(t) &&
       Date.now() - (e.prompted_at ?? 0) > 3 * 60_000
     ) {
-      hc("send", t.address, listenWords(d.kind));
+      terms.send(t.address, listenWords(d.kind));
       e.prompted_at = Date.now();
       log(
         "info",
@@ -5186,7 +5165,7 @@ async function main() {
       if (process.env.DECO_CHAT_HERDR_DIR)
         process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
       try {
-        hc("ls");
+        terms.ls();
       } catch {
         return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
       }
@@ -5415,7 +5394,7 @@ async function main() {
       if (!hcBin) return hcMissing();
       process.env.DECO_CHAT_HC = hcBin;
       try {
-        hc("ls");
+        terms.ls();
       } catch {
         return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
       }
