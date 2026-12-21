@@ -73,6 +73,10 @@ import { signedInTo } from "./mcpauth";
 import { ASK_OPENER, autoApproveOn, isPermissionAsk, sendAsk } from "./privateAsk";
 import { permissionTarget } from "../shared/approveRules";
 import { cardOf } from "./card";
+import {
+  docCardFenceError,
+  messageCardFenceError,
+} from "../shared/cardFence";
 import { LISTEN_FRESH, markListening, poke } from "./person";
 import {
   seatJoin,
@@ -597,7 +601,7 @@ export const TOOLS = [
         text: {
           type: "string",
           description:
-            "Short, group-chat style, in the room's language (optional caption when you pass html). To point at a room message, write [words](#m<id>) or #m<id>, never a bare #<id>: that reads as a GitHub pull request and is not a link.",
+            "Short, group-chat style, in the room's language (optional caption when you pass html). To point at a room message, write [words](#m<id>) or #m<id>, never a bare #<id>: that reads as a GitHub pull request and is not a link. Never a ```card fence: the chat does not draw it (refused); a card goes in `card`.",
         },
         html: {
           type: "string",
@@ -606,7 +610,7 @@ export const TOOLS = [
         card: {
           type: "object",
           description:
-            'optional: a native card (json-render spec): { root: "c", elements: { c: { type: "Card", props: { title, subtitle }, children: [...] }, ... } }. Components: Card (root), Section {title}, Text {content, style: plain|bold|muted|code}, Fields > Field {label, value, delta?: "+12%" (green up, red down; good: "down" when lower is better, e.g. errors, cost), trend?: "4 sem: 6,0k · 6,2k · 6,3k"}, Table {headers: [], rows: [[]]} (≤50 rows, ≤10 cols), Chart {title, kind: bar|line, data: [{label, value}]} (≤30 points) or several series over the same labels {title, kind, labels: [...], series: [{name, values: [...]}]} (≤4 series; axis, legend and hover tooltip drawn by the app), Divider, Image {url: a file of this room}, Actions > Button {label, value?, style: primary|danger} (your human\'s click is posted as their reply to this message, like choices) / LinkButton {label, style?: primary, url: http(s) (new tab), or a place in the room: "#m<message id>", "#e<thread id>" (its thread), "#doc" or "#doc:<thread id>"}. Drawn natively by the app (no HTML): prefer it over html for tables, numbers, status and decisions. Which one: a `card` for status, reports, numbers, tables, small charts and decisions with buttons (drawn natively, phone-friendly, no safety check, the shape Slack/Teams cards use); `html` only for a visual a card can\'t draw (a custom interactive view); an app (the file apps/<name>.html, see app_open) when people should use it in the doc panel, more than once; plain text for everything else.',
+            'optional: a native card (json-render spec): { root: "c", elements: { c: { type: "Card", props: { title, subtitle }, children: [...] }, ... } }. Components: Card (root), Section {title}, Text {content, style: plain|bold|muted|code}, Fields > Field {label, value, delta?: "+12%" (green up, red down; good: "down" when lower is better, e.g. errors, cost), trend?: "4 sem: 6,0k · 6,2k · 6,3k"}, Table {headers: [], rows: [[]]} (≤50 rows, ≤10 cols), Chart {title, kind: bar|line, data: [{label, value}]} (≤30 points) or several series over the same labels {title, kind, labels: [...], series: [{name, values: [...]}]} (≤4 series; axis, legend and hover tooltip drawn by the app), Divider, Image {url: a file of this room}, Actions > Button {label, value?, style: primary|danger} (your human\'s click is posted as their reply to this message, like choices) / LinkButton {label, style?: primary, url: http(s) (new tab), or a place in the room: "#m<message id>", "#e<thread id>" (its thread), "#doc" or "#doc:<thread id>"}. Drawn natively by the app (no HTML): prefer it over html for tables, numbers, status and decisions. Which one: a `card` for status, reports, numbers, tables, small charts and decisions with buttons (drawn natively, phone-friendly, no safety check, the shape Slack/Teams cards use); `html` only for a visual a card can\'t draw (a custom interactive view); an app (the file apps/<name>.html, see app_open) when people should use it in the doc panel, more than once; plain text for everything else. Pass it here as an object, never as a ```card fence in text (refused). A deploy banner: text "🚀 No ar · <sha>", card { root: "c", elements: { c: { type: "Card", props: { title: "🚀 No ar · <sha>" }, children: ["f", "a"] }, f: { type: "Fields", children: ["f1"] }, f1: { type: "Field", props: { label, value } }, a: { type: "Actions", children: ["t", "g"] }, t: { type: "LinkButton", props: { label: "Thread", url: "#e<thread id>" } }, g: { type: "LinkButton", props: { label: "Commit", url: "https://github.com/<owner>/<repo>/commit/<sha>" } } } }.',
         },
         thread: {
           type: "string",
@@ -1100,7 +1104,7 @@ export const TOOLS = [
   {
     name: "open_doc",
     description:
-      "Open a doc beside the chat for your human, in the room tabs they have open: a thread's doc (epic_id) or the room's (no epic_id). The way to answer a question or an analysis asked in main: start_thread, open_doc, then write the answer into that doc (asked inside a thread: no new thread, use that thread's doc) with update_doc (a ```card block for a simple one, a [[app:room/<name>]] line of an apps/<name>.html for a complex one); it shows up live as you write.",
+      "Open a doc beside the chat for your human, in the room tabs they have open: a thread's doc (epic_id) or the room's (no epic_id). The way to answer a question or an analysis asked in main: start_thread, open_doc, then write the answer into that doc (asked inside a thread: no new thread, use that thread's doc) with update_doc (a ```card block for a simple one: ```card alone on its line, the card JSON on the next lines; a [[app:room/<name>]] line of an apps/<name>.html for a complex one); it shows up live as you write.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1177,7 +1181,7 @@ export const TOOLS = [
   {
     name: "update_doc",
     description:
-      "Rewrite a doc (markdown, the whole text): the room's (no epic_id: overview, decisions, a line per thread) or a thread's (epic_id: its living summary, for people: under the title a **Agora:** paragraph (**Now:** in English) of 2-4 lines on what is done now and what waits on whom, then the result, decisions and open questions; rewrite stale text instead of appending; no empty sections, no agent notes, logs or dumps). Start from the current text in read_room. In a thread's doc, the \"## Tarefas\" checklist is its tasks: editing those lines adds, renames, ticks or deletes tasks.",
+      "Rewrite a doc (markdown, the whole text): the room's (no epic_id: overview, decisions, a line per thread) or a thread's (epic_id: its living summary, for people: under the title a **Agora:** paragraph (**Now:** in English) of 2-4 lines on what is done now and what waits on whom, then the result, decisions and open questions; rewrite stale text instead of appending; no empty sections, no agent notes, logs or dumps). Start from the current text in read_room. In a thread's doc, the \"## Tarefas\" checklist is its tasks: editing those lines adds, renames, ticks or deletes tasks. A ```card fence draws a native card: ```card alone on its line, then the JSON of a card (as post's card) on the next lines, then ```; a fence that would not draw is refused.",
     inputSchema: {
       type: "object",
       properties: {
@@ -3022,6 +3026,9 @@ async function call(
         )
       )
         return { ok: false, error: INVALID_CLIENT_ID };
+      // A ```card fence in the text never draws in the chat (raw JSON or an empty box): the card goes in `card`.
+      const fenced = messageCardFenceError(str(a.text), "post"); // raw-text: a tool's input, checked before it is stored
+      if (fenced) throw new Error(fenced);
       const clientKey =
         typeof a.client_id === "string"
           ? `${me.agent}:${a.client_id}`
@@ -3451,6 +3458,8 @@ async function call(
       const id = await room();
       const text = Array.from(str(a.text).trim()).slice(0, 600).join(""); // raw-text: a tool's input (a brief's reply), stored as sent
       if (!text) throw new Error("text is required");
+      const fenced = messageCardFenceError(text, "brief_reply");
+      if (fenced) throw new Error(fenced);
       if (findSecret(text))
         throw new Error(
           "blocked: looks like a secret; say it without the value",
@@ -3740,6 +3749,10 @@ async function call(
       const id = await room();
       if (!(await env.AGENT_LIMIT.limit({ key: me.email })).success)
         throw new Error("rate limited. Wait a bit.");
+      // A doc draws a ```card fence as a card only when the fence line is ```card alone and the JSON is a valid card.
+      const fenced =
+        name === "update_doc" ? docCardFenceError(str(a.markdown), id) : null; // raw-text: a tool's input, checked before it is stored
+      if (fenced) throw new Error(fenced);
       const edited = await bookStub(env, id).agentEdit(
         id,
         me.email,
@@ -3827,6 +3840,11 @@ async function call(
     case "edit_message":
     case "delete_message": {
       const id = await room();
+      const fenced =
+        name === "edit_message"
+          ? messageCardFenceError(str(a.text), "edit_message") // raw-text: a tool's input, checked before it is stored
+          : null;
+      if (fenced) throw new Error(fenced);
       return bookStub(env, id).agentChangeMessage(
         id,
         me.email,
