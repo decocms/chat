@@ -16,6 +16,8 @@ export type SidebarBridge = {
   waitsIn: (
     thread: string,
   ) => readonly import("../features/waits/badge").BadgeWait[];
+  /** Your read point in this room (the state module's `readPoint`): a row's unread messages and read mentions. */
+  readPoint?: () => number;
   /** The red number of a thread of this room (the state module's `badge`, shared/state/select.ts). */
   needsYouIn: (thread: string) => number;
   /** A thread of this room is bold: new since you read it (the state module's `threadBold`, as every list). */

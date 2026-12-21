@@ -135,7 +135,7 @@ function rowOf(
   const self = ownDm(room);
   // The room on screen: what you read there is not new (its red number still counts until the server reads it).
   const bold = room.id !== open && !!main?.bold;
-  const readId = Math.max(room.read_id, main?.readId ?? 0);
+  const readId = readPoint(facts, room.id, "main");
   const news = !bold
     ? null
     : self
@@ -209,9 +209,14 @@ export function roomRows(
   return rows.sort(conversationOrder);
 }
 
-/** Your read point in a conversation. */
+/** Your read point in a conversation: the unread line, a row's unread messages and its read mentions read it. The
+ *  room's read point (its main's: /api/me `read_id`, the open room's receipt, a read a moment ago) covers every thread,
+ *  as the Book's markRead moves it; a thread's own read point, when a copy has one, can only be further. */
 export const readPoint = (facts: Facts, room: string, thread: string) =>
-  facts.conversations.get(`${room}/${thread}`)?.readId ?? 0;
+  Math.max(
+    facts.conversations.get(`${room}/main`)?.readId ?? 0,
+    facts.conversations.get(`${room}/${thread}`)?.readId ?? 0,
+  );
 
 /** The person has the app open (the person socket), or is in the open room. */
 export const online = (server: Server, email: string) =>

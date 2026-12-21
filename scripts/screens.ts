@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3764,6 +3764,7 @@ try {
   if (flag("one-threads")) await oneThreadsScreens(browser, shots);
   if (flag("thread-bold")) await threadBoldScreens(browser, shots);
   if (flag("one-intents")) await oneIntentsScreens(browser, shots);
+  if (flag("one-read-point")) await oneReadPointScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   for (const [path, file] of [
@@ -22244,4 +22245,150 @@ async function threadBoldScreens(
   console.log(
     "thread-bold: bold in every list while new, plain in every list once read",
   );
+}
+
+/**
+ * One read point (--one-read-point, docs/architecture.md "The state module", shared/state/select.ts `readPoint`).
+ * Bruno writes 3 lines in a room's main; Ana opens it: the unread line says 3. She goes to another room and back
+ * before /api/me has her read (its `read_id` for the room is kept at what it was before she opened it): she read those
+ * lines, so the line is gone, as her rail and her lists already draw it. On main the unread line read `read_id` alone,
+ * and came back over lines she had read.
+ * 390 and 1440, light and dark.
+ */
+async function oneReadPointScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const ana = "ana.readpoint@example.test",
+    bruno = "bruno.readpoint@example.test";
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  const roomOf = async (title: string, members: string[]) => {
+    const me = (await call("GET", "/api/me", undefined, ana)) as {
+      books: { id: string; title: string | null }[];
+    };
+    const known = me.books.find((book) => book.title === title)?.id;
+    if (known) return known;
+    const id = (
+      (await call("POST", "/api/books", { title }, ana)) as { id: string }
+    ).id;
+    for (const email of members) {
+      await call("POST", `/api/books/${id}/members`, { email }, ana);
+      await call("POST", `/api/books/${id}/invite`, { yes: true }, email);
+    }
+    return id;
+  };
+  await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+  await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+  const room = await roomOf("Ponto de leitura", [bruno]),
+    other = await roomOf("Outra sala", []);
+  const problems: string[] = [];
+  const check = (ok: unknown, problem: string) => {
+    if (!ok) problems.push(problem);
+  };
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const tag = `${scheme}-${width}`;
+      const before =
+        (
+          (await call("GET", "/api/me", undefined, ana)) as {
+            books: { id: string; read_id: number }[];
+          }
+        ).books.find((book) => book.id === room)?.read_id ?? 0;
+      for (const text of [
+        `Subi a versão ${tag} do contrato.`,
+        `Mudei a cláusula de prazo (${tag}).`,
+        `Falta só a assinatura do Pedro (${tag}).`,
+      ])
+        await call("POST", `/api/books/${room}/post`, { text }, bruno);
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([{ name: "dev_as", value: ana, url: base }]);
+      const page = await context.newPage();
+      // /api/me without her read: the room's `read_id` stays where it was before she opened it.
+      await page.route("**/api/me", async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const response = await route.fetch();
+        const body = (await response.json()) as {
+          books?: { id: string; read_id: number }[];
+        };
+        for (const book of body.books ?? [])
+          if (book.id === room) book.read_id = before;
+        await route.fulfill({ response, json: body });
+      });
+      const line = page.locator("[data-unread-divider]");
+      const go = async (path: string) => {
+        await page.evaluate((to) => {
+          history.pushState(null, "", to);
+          dispatchEvent(new PopStateEvent("popstate"));
+        }, path);
+        await page.waitForTimeout(1500);
+      };
+      try {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await line.waitFor({ timeout: 10_000 }).catch(() => {});
+        const first = await line
+          .getAttribute("data-unread-count")
+          .catch(() => null);
+        console.log(
+          `one-read-point ${tag} opened: unread line ${first ?? "none"}`,
+        );
+        check(
+          first === "3",
+          `${tag}: the unread line on open says ${first ?? "nothing"}, not 3`,
+        );
+        await page.screenshot({
+          path: join(out, `one-read-point-open-${tag}.png`),
+        });
+        shots.push(`one-read-point-open-${tag}.png`);
+        await page.waitForTimeout(1000);
+        await go(`/b/${other}`);
+        await go(`/b/${room}`);
+        const back = (await line.count())
+          ? await line.getAttribute("data-unread-count")
+          : null;
+        console.log(
+          `one-read-point ${tag} back: unread line ${back ?? "none"}`,
+        );
+        check(
+          back === null,
+          `${tag}: back in the room with /api/me late, the unread line came back over lines already read (${back})`,
+        );
+        await page.screenshot({
+          path: join(out, `one-read-point-back-${tag}.png`),
+        });
+        shots.push(`one-read-point-back-${tag}.png`);
+      } catch (error) {
+        problems.push(`${tag}: ${(error as Error).message.split("\n")[0]}`);
+        await page
+          .screenshot({ path: join(out, `one-read-point-error-${tag}.png`) })
+          .catch(() => {});
+      } finally {
+        await context.close();
+      }
+    }
+  if (problems.length)
+    throw new Error(`one-read-point:\n${problems.join("\n")}`);
 }
