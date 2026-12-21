@@ -73,7 +73,8 @@ import type {
   ApplicationRoomAdapter,
   ApplicationRoomIntent,
 } from "./types";
-import type { FetchLike } from "../../app/transport";
+import { createRoomApi, type FetchLike } from "../../app/transport";
+import type { ComposerUpload } from "../composer/types";
 import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
@@ -85,7 +86,7 @@ import {
   type RoomVisits,
 } from "../navigation/recent";
 import { goBack } from "../navigation/back";
-import { overRpc, startThread } from "../app-navigation/newThread";
+import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -1180,19 +1181,28 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             }
           : { ok: false as const, error: response.error.message };
       },
-      /** "Nova thread" (NewThreadLauncher) from the Inbox: makes the thread in `room` with `text` as its first
-       *  message. `open`: then opens it beside the Inbox's list (`?inbox=1`), not in the room (⌘Enter keeps you where
-       *  you are). Resolves with the thread's id; rejects when the room refused. */
-      async startThread(room: string, text: string, open = true) {
-        if (!options.contentRpc) throw new Error("offline");
-        const thread = await startThread(
-          overRpc(options.contentRpc, room),
-          text,
-          "Thread",
-          "inbox",
-        );
-        if (open) navigate({ roomId: room, thread, inbox: true });
-        return thread;
+      /** "Nova thread" (NewThreadLauncher) from the Inbox: the picked room's commands over the content API, its
+       *  snapshot and agents over HTTP, and its file upload. The room is not opened: no socket, nothing to release. */
+      newThreadRoom: {
+        run:
+          (room: string): RunRoomCommand =>
+          (command) =>
+            options.contentRpc
+              ? overRpc(options.contentRpc, room)(command)
+              : Promise.resolve({ ok: false as const, error: "offline" }),
+        read: (room: string) =>
+          options.messagesApi?.room(room, { thread: "main" }) ??
+          Promise.resolve(null),
+        agents: (room: string) =>
+          options.agentsApi
+            ? options.agentsApi.room(room)
+            : Promise.reject(new Error("offline")),
+        upload:
+          (room: string): ComposerUpload =>
+          (input, signal) =>
+            createRoomApi(room, (url, init) =>
+              (options.runnerFetch ?? fetch)(url, { ...init, signal }),
+            ).uploadFile(input),
       },
       /** A thread beside the Inbox's list (the launcher's "Abrir" after ⌘Enter). */
       openInboxThread: (room: string, thread: string) =>

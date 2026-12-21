@@ -4,7 +4,10 @@
 // with the text as its first message and opens it; ⌘Enter makes it and keeps you where you are.
 import { writable } from "svelte/store";
 import type { RunRoomCommand } from "./newThread";
+import { newThreadId, threadTitle } from "../chat/model";
+import { createComposerDrafts } from "../composer/drafts";
 import type { RoomSummary } from "../home/model";
+import type { Room } from "../../../shared/room";
 
 /** Where the launcher opens. `room`: a room's + (the room is fixed; its own request makes the thread). */
 export type NewThreadTarget =
@@ -14,6 +17,8 @@ export type NewThreadTarget =
       room: string;
       title: string;
       run: RunRoomCommand;
+      /** The room as the app has it open: the composer reads it in place of a snapshot over HTTP. */
+      known?: Room;
       /** Opens the new thread in the room. */
       onopen: (thread: string) => void;
     }>;
@@ -91,16 +96,67 @@ export const isLauncherShortcut = (event: Keys, mac: boolean) =>
   !event.shiftKey &&
   (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
 
-/** The draft of each launcher, kept while the tab lives: Esc closes and keeps it. The Inbox's launcher keeps its
- *  room too; a room's launcher has one draft per room. */
-export type LauncherDraft = { text: string; room: string | null };
-const drafts = new Map<string, LauncherDraft>();
-export const draftKey = (target: NewThreadTarget) =>
-  target.mode === "room" ? `room:${target.room}` : "inbox";
-export const readDraft = (key: string): LauncherDraft | undefined =>
-  drafts.get(key);
-export function keepDraft(key: string, draft: LauncherDraft) {
-  if (draft.text.trim()) drafts.set(key, draft);
-  else drafts.delete(key);
+/** The room the Inbox's launcher keeps after Esc while its draft has text (the draft itself is the composer's, per
+ *  room, in `launcherDrafts`). */
+let kept: string | null = null;
+export const rememberRoom = (room: string | null) => {
+  kept = room;
+};
+export const rememberedRoom = () => kept;
+
+/** The launcher's composer drafts: the room composer's own (composer/drafts.ts), one per room, kept in memory while
+ *  the tab lives (Esc keeps them). Not the app's: a draft of a thread that does not exist yet stays out of the room's
+ *  lists, and its sent message never waits there for the room's copy. */
+export const launcherDrafts = createComposerDrafts();
+
+/** The thread a launcher's composer writes to before the thread exists: the room's main, which every room has (the
+ *  composer sends only to a thread the room has). `threadRequest` moves what it sends into the new thread. */
+export const LAUNCHER_THREAD = "main";
+
+/** The composer's commands for a new thread: its message (`msg`, with its files, mentions and invites, as the room
+ *  composer sends it) or its poll (`poll.create`) to `LAUNCHER_THREAD` first makes the thread (`epic`, titled by the
+ *  start of the text or the poll's question, as "Criar thread"), then goes into it. A retry of the same message (its
+ *  client_id) reuses the same thread id, which the room takes as the same create. Anything else passes through.
+ *  `made` hears the thread once its first message or poll is in. */
+export function threadRequest(
+  run: RunRoomCommand,
+  options: {
+    fallbackTitle: string;
+    via?: "inbox";
+    /** The thread is made and its first message or poll is in it. */
+    made: (thread: string, clientId?: string) => void;
+    /** The room refused the thread or its first message: nothing is in a thread. */
+    failed?: (clientId?: string) => void;
+  },
+): RunRoomCommand {
+  const ids = new Map<string, string>();
+  return async (command) => {
+    if (
+      (command.t !== "msg" && command.t !== "poll.create") ||
+      command.thread !== LAUNCHER_THREAD
+    )
+      return run(command);
+    const clientId = command.t === "msg" ? command.client_id : undefined;
+    const words = (command.t === "msg" ? command.text : command.question) ?? "";
+    const key = clientId ?? `${command.t}:${words}`;
+    const id = ids.get(key) ?? newThreadId();
+    ids.set(key, id);
+    const title = threadTitle(words) || options.fallbackTitle;
+    const made = await run({
+      t: "epic",
+      title,
+      id,
+      ...(options.via ? { via: options.via } : {}),
+    });
+    if (!made.ok) {
+      options.failed?.(clientId);
+      return made;
+    }
+    const sent = await run({ ...command, thread: id });
+    if (sent.ok) {
+      ids.delete(key);
+      options.made(id, clientId);
+    } else options.failed?.(clientId);
+    return sent;
+  };
 }
-export const dropDraft = (key: string) => drafts.delete(key);
