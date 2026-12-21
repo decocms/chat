@@ -1,3 +1,4 @@
+import { notifiedFirst } from "../../../shared/state/select";
 // The ⇅ menu of a list (Pamela, deco.chat thread df22340d, "Ordenar e filtrar", approved mock "ordenar"): what a list
 // shows (Mostrar) and in which order (Ordenar), one choice per list (the Inbox, the DMs, each room's threads) and per
 // person, kept in this browser. The default is every row, newest first (#1523).
@@ -126,15 +127,19 @@ export function arrangeList<T>(
   const shown = lines.filter(
     (line) => listShows(prefs.show, line) || !!keep?.(line.row),
   );
-  const group = (line: (typeof lines)[number]) =>
+  // Recentes: newest first; equal times keep the order they came in.
+  const recent = shown.sort((a, b) => b.at - a.at || a.index - b.index);
+  // Notificações primeiro is the state module's notifiedFirst (#1545's parts, reused, not copied).
+  const arranged =
     prefs.sort === "notif"
-      ? Number(!line.notified)
+      ? notifiedFirst(recent, (line) => Number(line.notified))
       : prefs.sort === "open"
-        ? Number(line.done)
-        : 0;
-  return shown
-    .sort((a, b) => group(a) - group(b) || b.at - a.at || a.index - b.index)
-    .map((line) => line.row);
+        ? [
+            ...recent.filter((line) => !line.done),
+            ...recent.filter((line) => line.done),
+          ]
+        : recent;
+  return arranged.map((line) => line.row);
 }
 
 /** A DM's or group's row (shared/state/select.ts roomRows): it waits on you with a red number; you wrote last when
@@ -160,10 +165,3 @@ export function conversationFacts(
       !row.room.last_agent,
   };
 }
-
-/** The order of a list with no ⇅ yet (the phone's lists of the browser app): the rows with a red number first, each
- *  part newest first (#1545's notifiedFirst), as before the menu. */
-export const NO_MENU_PREFS: ListPrefs = Object.freeze({
-  show: "all",
-  sort: "notif",
-});

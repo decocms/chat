@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_PREFS,
-  NO_MENU_PREFS,
   arrangeList,
   conversationFacts,
   isDefaultPrefs,
@@ -41,7 +40,7 @@ describe("list-order arrangeList", () => {
   test("Recentes (default): newest first, done or not, notified or not", () => {
     expect(ids(DEFAULT_PREFS)).toEqual(["a", "b", "c", "d", "e"]);
   });
-  test("Notificações primeiro: the notified rows first, each part newest first", () => {
+  test("Notificações primeiro: notifiedFirst (#1545), the notified rows first, each part newest first", () => {
     expect(ids({ show: "all", sort: "notif" })).toEqual([
       "d",
       "e",
@@ -75,9 +74,6 @@ describe("list-order arrangeList", () => {
     expect(
       arrangeList(same, DEFAULT_PREFS, (one) => one).map((one) => one.id),
     ).toEqual(["x", "y", "z"]);
-  });
-  test("no menu yet (the phone's lists): the red rows first, as before the menu", () => {
-    expect(ids(NO_MENU_PREFS)).toEqual(["d", "e", "a", "b", "c"]);
   });
 });
 

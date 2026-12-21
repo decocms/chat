@@ -15,7 +15,7 @@
   import { untrack, type Snippet } from "svelte";
   import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
   import {
-    NO_MENU_PREFS,
+    DEFAULT_PREFS,
     arrangeList,
     type ListPrefs,
     type ListRowFacts,
@@ -58,7 +58,7 @@
     lang,
     menuOwner,
     onstatus,
-    prefs = NO_MENU_PREFS,
+    prefs = DEFAULT_PREFS,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -106,7 +106,7 @@
       facts?: ListRowFacts;
     }[];
     /** The ⇅ menu's choice for the Inbox (list-order): Mostrar and Ordenar. Left out (a list with no ⇅: the phone's),
-     *  the rows with a red number first (NO_MENU_PREFS, as before the menu). */
+     *  the default (DEFAULT_PREFS: every row, newest first). */
     prefs?: ListPrefs;
     conversation?: Snippet<[string]>;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */

@@ -1,7 +1,7 @@
 <script lang="ts">
   import ListOrderMenu from "../list-order/ListOrderMenu.svelte";
   import ListOrderChips from "../list-order/ListOrderChips.svelte";
-  import { NO_MENU_PREFS, arrangeList, roomList } from "../list-order/model";
+  import { DEFAULT_PREFS, arrangeList, roomList } from "../list-order/model";
   import { listOrder, setListOrder } from "../list-order/store";
   import { showEmpty } from "../list-order/copy";
   import Avatar from "../../lib/components/Avatar.svelte";
@@ -247,8 +247,8 @@
   // as last drawn (the effect below).
   const orderList = $derived(roomList(room.id));
   const menuOrder = $derived(listOrder(room.me, orderList));
-  // A phone has no ⇅ yet: its list keeps the red rows first (NO_MENU_PREFS, as before the menu).
-  const arranged = $derived(phone.current ? NO_MENU_PREFS : $menuOrder);
+  // A phone has no ⇅ yet: its list is the default (Recentes, newest first).
+  const arranged = $derived(phone.current ? DEFAULT_PREFS : $menuOrder);
   let held: HeldRow = null;
   const view = $derived.by(() => {
     const rows = inboxUnreadOnly(
