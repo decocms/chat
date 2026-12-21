@@ -3454,8 +3454,8 @@ try {
     // Coming back to a room, and your last threads (Viktor), at 1440 and 390 px, with a video of each. Six threads
     // (A to F) from six messages, E pinned. Thread A holds a link to "Outra sala de teste" (a phone leaves a thread
     // only to the room's main or by a link), and that room holds a link to thread B and one to that message in A.
-    // Then, in a new tab: open A, leave, come back (the room's main opens with its threads list, not A: Gimenes,
-    // msgs 4047, 4096); open B and C, A again, then D. The sidebar keeps one order through all of it: the pinned E,
+    // Then, in a new tab: open A, leave, come back (a computer reopens A, Viktor 2026-12-21; a phone opens the room's
+    // main with its threads list, Gimenes msgs 4047, 4096); open B and C, A again, then D. The sidebar keeps one order through all of it: the pinned E,
     // then newest made first, F D C B A (Gimenes #5603). Follow the two links (they go where they say, not to the
     // thread you left); click the room you are in (main). Each step fails the run when the app does something else.
     const other = await fetch(`${base}/api/books`, {
@@ -3621,7 +3621,7 @@ try {
       }
       await shot("2-away");
       await goRoom(room);
-      await at(room);
+      await at(room, phone ? "main" : a);
       await shot("3-back");
       await openThread(b);
       await openThread(c);
