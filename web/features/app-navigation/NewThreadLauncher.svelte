@@ -342,8 +342,8 @@
     >
       {@render hint("↵", t("criar e abrir"))}
       {@render hint(`${mod}↵`, t("criar e ficar aqui"))}
-      {#if !fixed}{@render hint(`${mod}↑↓`, t("trocar sala"))}
-        {@render hint(`${mod}1–9`, t("salas recentes"))}{/if}
+      <!-- ⌘1…⌘9 are on the picker's rows: the row has no room for a fifth hint with Ctrl+. -->
+      {#if !fixed}{@render hint(`${mod}↑↓`, t("trocar sala"))}{/if}
       <span class="flex-1"></span>
       {@render hint("esc", t("fecha e guarda"))}
     </div>{/if}

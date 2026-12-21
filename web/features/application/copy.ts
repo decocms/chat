@@ -315,7 +315,6 @@ const EN: Readonly<Record<string, string>> = {
   "criar e abrir": "create and open",
   "criar e ficar aqui": "create and stay here",
   "trocar sala": "change room",
-  "salas recentes": "recent rooms",
   "fecha e guarda": "close and keep",
   "Thread criada em {room}": "Thread created in {room}",
   "Nada esperando você": "Nothing waiting on you",
