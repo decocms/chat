@@ -8704,3 +8704,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. One more D1 write per thread read that changes the Inbox's bold, and a page read of an open Inbox after it. Threads with no `read_id` yet stay plain in the Inbox until their next message or read. The head is the newest public line, so a new private line for you or a webhook card that the room counts is bold in the lists only while its room is open.
 - Undo: Revert the pull request. The column `for_you.read_id` stays (unused) until a human drops it.
 - Status: open
+
+### 2026-12-20 · feat/phone-bar-chat-before-threads · Phone foot bar: Chat before Threads
+
+- Agent: Claude Opus 5.5
+- Context: Gimenes asked to swap Threads and Chat in a room's phone foot bar (Doc · Threads · Chat · Chamada since #1521).
+- Decision: Doc · Chat · Threads · Chamada in `RoomHeader` and `RoomSkeleton`; only the order moved, and RoomHeader's comment no longer says Chat is "in the middle".
+- Other options: None besides keeping the old order.
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

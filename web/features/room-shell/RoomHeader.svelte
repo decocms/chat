@@ -419,10 +419,10 @@
     $geometry.mobile && $geometry.sheet === "doc" ? $geometry.pane : null,
   );
   // Phone, a room's thread (from a room or the smart Inbox), A (Gimenes, df22340d msg 2985): the foot bar is the
-  // thread's bar instead of the tabs, Chat in the middle and always the main item (back to the conversation). The top
+  // thread's bar instead of the tabs, Chat always the main item (back to the conversation). The top
   // bar has ←, the title (the room over the thread's title), Busca and ⋮ (msg 3279).
   const threadBar = $derived($geometry.mobile && roomCrumb);
-  // The foot bar (Doc · Threads · Chat · Chamada) is a room's thread's and its main chat's too (Gimenes, df22340d
+  // The foot bar (Doc · Chat · Threads · Chamada) is a room's thread's and its main chat's too (Gimenes, df22340d
   // msg 3328): Chat is the open item there. Not a DM, a group, the smart Inbox's main (its home has the tabs) or the
   // chat channel's.
   const footBar = $derived(
@@ -430,9 +430,9 @@
       !conversation &&
       (header.thread !== "main" || (!solo && !isChatChannelId(header.room.id))),
   );
-  // One order in every thread, a room's and the smart Inbox's (Gimenes, df22340d msgs 3268, 3272, 3279): Doc · Threads ·
-  // Chat · Chamada, direct actions and no menu. Chamada starts the call. Link left the bar for ⋮ (Gimenes, 08810332
-  // msg 4125: the bar keeps the items that switch screens). The top bar's ⋮ has the thread's other actions,
+  // One order in every thread, a room's and the smart Inbox's (Gimenes, df22340d msgs 3268, 3272, 3279): Doc · Chat ·
+  // Threads · Chamada (Chat before Threads, Gimenes), direct actions and no menu. Chamada starts the call. Link left
+  // the bar for ⋮ (Gimenes, 08810332 msg 4125: the bar keeps the items that switch screens). The top bar's ⋮ has the thread's other actions,
   // then the room's other panes, the desktop card's items but Doc and Apps (Equipe, Arquivos, Lembretes…).
   // ⋮ in a thread: the room's panes but Doc, Apps first (Gimenes, df22340d msg 3325: Apps, Files, Team, Reminders),
   // then the side file.
@@ -1037,6 +1037,17 @@
           if (live(event) && current()) onPane?.("doc");
         }}
       />{/if}<PhoneBarItem
+      data-phone-thread-item="chat"
+      label={t("Chat")}
+      icon="message-dots-square"
+      active={!sheetPane && !threadsOpen}
+      {t}
+      onclick={(event) => {
+        if (!live(event) || !current()) return;
+        if (threadsOpen) closeThreads();
+        else if (sheetPane) layout.closeSheet();
+      }}
+    /><PhoneBarItem
       data-phone-thread-item="threads"
       label={t("Threads")}
       icon="layers-two-01"
@@ -1048,17 +1059,6 @@
         if (threadsOpen) closeThreads();
         else if (roomThreads) header.onopenside();
         else onthreads?.();
-      }}
-    /><PhoneBarItem
-      data-phone-thread-item="chat"
-      label={t("Chat")}
-      icon="message-dots-square"
-      active={!sheetPane && !threadsOpen}
-      {t}
-      onclick={(event) => {
-        if (!live(event) || !current()) return;
-        if (threadsOpen) closeThreads();
-        else if (sheetPane) layout.closeSheet();
       }}
     /><PhoneBarItem
       data-phone-thread-item="call"
