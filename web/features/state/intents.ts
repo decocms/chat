@@ -68,6 +68,9 @@ export function read(room: string, thread: string, upto: number): Intent {
         ...one,
         red: 0,
         bold: false,
+        // A thread is plain at once in every list (select.ts threadBold); a main keeps its read point below.
+        readId:
+          thread === "main" ? one.readId : Math.max(one.readId, one.lastId),
         mention: false,
         asks: one.asks.filter(
           (wait) => !isUnreadWait(wait) && !wait.ref.startsWith("m"),
@@ -90,9 +93,16 @@ export function read(room: string, thread: string, upto: number): Intent {
           wait.thread === thread &&
           wait.ref.startsWith("m"),
       ) &&
-      (book(server, room)?.read_id ?? upto) >= upto,
+      (book(server, room)?.read_id ?? upto) >= upto &&
+      (thread === "main" || threadRead(server, room, thread)),
   };
 }
+
+/** The server's copy has the thread read: no newer message than your read point (the Inbox's page, or the open room). */
+const threadRead = (server: Server, room: string, thread: string) => {
+  const one = serverOne(server, room, thread);
+  return !one || one.lastId <= one.readId;
+};
 
 /** "Marcar como lido": every conversation of the room is read, its `u` and `m` asks go. */
 export function readRoom(room: string): Intent {

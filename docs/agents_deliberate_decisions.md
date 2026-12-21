@@ -8690,3 +8690,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Many small layers; each one has a new `confirmed`. `scripts/state-facts.test.ts` checks refused, answered and lost for each one on a fake clock. `--one-intents` fails on main (✓ Feito's hold at 1440; a card's dismissal with its answer held, at 390 and 1440) and passes here.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · feat/thread-bold · A thread is bold when it has anything new since you read it, everywhere
+
+- Agent: Claude Opus 5.5
+- Context: Divergence 3 of the one-state-module design (#1505, #1524): a room's threads list drew a thread bold for new messages (for you or not), but Conversas, the phone's Threads tab and a pinned room's list drew it bold only for its red number. Gimenes chose B: bold whenever the thread has anything new since you read it, everywhere. `/api/inbox/threads` had no read point, and the read points (`thread_reads`) are only in each room's Durable Object. The how was left to the agent.
+- Decision:
+  - D1 `for_you` gets a `read_id` column: the row's person's read point (the newer of `thread_reads` for the thread and the `*` start). The Inbox's reads already read the row (`f.*`), so the plan does not change (local and production: `SEARCH f USING INDEX for_you_email (email=? AND done=?)`, then one key lookup per joined table). `scripts/for-you-read.test.ts` fails on a plan that reads the person's reads.
+  - The room writes it on the `for_you` queue: a new row gets it, and a moved read or a new head writes it only when the Inbox draws the thread wrong (bold while the person read past the head, or plain while the head is new for them), at most 100 rows a batch. The mirror `for_you_people.read_id` keeps what D1 has, so a read of a line that is not the head, or of a thread already drawn read, writes nothing. After a write, the person's apps get `threadFollowProjected`, so an open Inbox reads its page again.
+  - `threadBold` (`shared/state/select.ts`) is the one rule: `lastId > readId` or a red number, and a dismissed thread is plain. `threadRows` and the room's sidebar (`boldIn`, from the state module's facts) call it. The `read` intent moves a thread's `readId` to its newest message, so it is plain in every list at once.
+  - A row with no `read_id` (written before this change, until its thread moves) and a page whose last line is yours are drawn read. The phone's `@` on a room still needs an unread mention (the red number), not a bold row.
+- Other options: A D1 table of read points joined by its key (one more table and index to write for every read of every person, also for threads that are not in their Inbox). The read points of every room in `/api/me` (a bigger payload on every refresh). A: bold only for the red number, also in a room's list (Gimenes chose B).
+- Risk: medium. One more D1 write per thread read that changes the Inbox's bold, and a page read of an open Inbox after it. Threads with no `read_id` yet stay plain in the Inbox until their next message or read. The head is the newest public line, so a new private line for you or a webhook card that the room counts is bold in the lists only while its room is open.
+- Undo: Revert the pull request. The column `for_you.read_id` stays (unused) until a human drops it.
+- Status: open

@@ -1387,6 +1387,9 @@ export const InboxThread = z.object({
   tasks: z.object({ done: z.number(), total: z.number() }),
   /** The last reentry after dismiss, when the room's revision has reached the Inbox projection. */
   follow_revision: z.optional(z.number()),
+  /** Your read point in the thread (the room's, src/forYou.ts): the thread is new since you read it when `last.id` is
+   *  past it (bold, shared/state/select.ts threadBold). Absent: not known yet, drawn as read. */
+  read_id: z.optional(z.number()),
 });
 export type InboxThread = z.infer<typeof InboxThread>;
 export const InboxThreadsResult = z.object({

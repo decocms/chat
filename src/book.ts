@@ -11,6 +11,8 @@ import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
 const HTTP_HERE_MS = 75_000;
 const PARTICIPATION_SQL = `deleted IS NULL AND for_who IS NULL AND quiet_line IS NULL`;
+/** The most read points (src/forYou.ts read_id) that one for_you batch writes (Book.forYouFlush). */
+const FOR_YOU_READS_MAX = 100;
 const INBOX_PREVIEW_SQL = `${PARTICIPATION_SQL} AND private_to IS NULL
   AND (tag IS NULL OR tag NOT IN ('issue', 'call', 'presence'))`;
 /** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home.
@@ -365,6 +367,7 @@ import {
 import { mailFrom, publicOrigin } from "./host";
 import {
   forYouEpicSig,
+  forYouReadStatement,
   forYouStatements,
   scanReasons,
   whyOf,
@@ -777,6 +780,9 @@ export class Book extends DurableObject<Env> {
       ["thread_reads", "ping_id INTEGER"],
       ["thread_reads", "direct_alert_id INTEGER"],
       ["thread_dismissals", "revision INTEGER"],
+      // The read point that D1 for_you has for the person (src/forYou.ts read_id), as the mirror's why: Book.forYouReads
+      // writes only a change that the Inbox draws. NULL = D1 has none.
+      ["for_you_people", "read_id INTEGER"],
       // The sender's app (shared/sentVia.ts). Written once at insert when known.
       ["messages", "sent_via TEXT"],
       // A quiet line (addMessage extra.quiet): never the room list's last line (relast). Not `quiet`: the wire's boolean.
@@ -1743,6 +1749,8 @@ export class Book extends DurableObject<Env> {
   >();
   /** Its own queue: a for_you write never waits on, delays or fails a u wait (unreadD1) or a poke. */
   private forYouQ: Promise<unknown> = Promise.resolve();
+  /** The threads where a person's read point moved (readThread): the next flush writes the ones the Inbox draws. */
+  private forYouReadPending = new Set<string>();
   private forYouMemberSet?: ReadonlySet<string>;
   /** handles and uids of the members, for a line stored without refs; kept a minute (one D1 read per burst). */
   private forYouIds: {
@@ -1794,6 +1802,33 @@ export class Book extends DurableObject<Env> {
     this.forYouQ = next;
     this.ctx.waitUntil(next);
     return next;
+  }
+  /** A read point moved in `thread` (readThread, markRoomRead): the Inbox's bold of it may change (src/forYou.ts
+   *  read_id). Coalesced into the queue's next flush, which runs after the one in flight: a row that this one makes is
+   *  in the mirror by then, so a read during its batch is not lost. */
+  forYouReads(thread: string) {
+    if (!thread || thread === "main" || !this.get("book_id")) return;
+    const idle = !this.forYouReadPending.size;
+    this.forYouReadPending.add(thread);
+    if (!idle) return;
+    const next = this.forYouQ
+      .then(() => this.forYouFlush())
+      .catch((e) => console.error("for you", String(e)));
+    this.forYouQ = next;
+    this.ctx.waitUntil(next);
+  }
+  /** A person's read point in a thread, as the room's unread counts it (Book.unreadThreads): their read of the thread
+   *  or where the room started to track them ("*"), the newer. Null: the room has neither. */
+  private forYouReadOf(email: string, thread: string) {
+    return (
+      (this.sql
+        .exec(
+          `SELECT max(last_id) AS id FROM thread_reads WHERE email = ? AND thread IN (?, '*')`,
+          email,
+          thread,
+        )
+        .one().id as number | null) ?? null
+    );
   }
   /** The threads a message touches: its own, and the one it started (its origin). */
   forYouTouch(msgId: number) {
@@ -1995,6 +2030,8 @@ export class Book extends DurableObject<Env> {
     const DB = this.env.DB;
     const statements: D1PreparedStatement[] = [];
     const after: ((results: D1Result<{ email: string }>[]) => void)[] = [];
+    /** The threads whose head this batch writes, with its newest line (null: no public line). */
+    const heads = new Map<string, number | null>();
     for (const [thread, { scan, add }] of pending) {
       const epic = this.sql
         .exec<Parameters<Book["forYouHead"]>[0]>(
@@ -2039,7 +2076,8 @@ export class Book extends DurableObject<Env> {
       const found = scan
         ? await this.forYouScan(thread, epic.from_msg)
         : new Map<string, InboxThreadReason[]>();
-      const people: { email: string; why: string }[] = [];
+      const people: { email: string; why: string; read: number | null }[] =
+        [];
       for (const email of new Set([...found.keys(), ...add.keys()])) {
         // A broadcast's sender has none of its threads in the Inbox until the recipient replies (broadcastQuiet).
         if (!local.has(email) && this.broadcastQuiet(thread, email)) continue;
@@ -2048,7 +2086,8 @@ export class Book extends DurableObject<Env> {
           ...(found.get(email) ?? []),
           ...(add.get(email) ?? []),
         ]);
-        if (why !== local.get(email)) people.push({ email, why });
+        if (why !== local.get(email))
+          people.push({ email, why, read: this.forYouReadOf(email, thread) });
       }
       if (!people.length && !local.size && !known) continue;
       const head = this.forYouHead(epic);
@@ -2057,6 +2096,7 @@ export class Book extends DurableObject<Env> {
       // whoever the mirror knows (a row the mirror missed kept an older ts and line, and the list moved later).
       const headChanged = known?.sig !== sig;
       if (!people.length && !headChanged) continue;
+      if (headChanged) heads.set(thread, head.last_id);
       statements.push(
         ...forYouStatements(DB, bookId, thread, head, { headChanged, people }),
       );
@@ -2072,11 +2112,14 @@ export class Book extends DurableObject<Env> {
           )
             continue;
           this.sql.exec(
-            `INSERT INTO for_you_people (thread, email, why) VALUES (?, ?, ?)
-             ON CONFLICT(thread, email) DO UPDATE SET why = excluded.why`,
+            `INSERT INTO for_you_people (thread, email, why, read_id) VALUES (?, ?, ?, ?)
+             ON CONFLICT(thread, email) DO UPDATE SET why = excluded.why,
+               read_id = CASE WHEN excluded.read_id IS NULL THEN read_id
+                 ELSE max(coalesce(read_id, 0), excluded.read_id) END`,
             thread,
             p.email,
             p.why,
+            p.read,
           );
           if (retriedThreads.has(thread)) recovered.add(p.email);
         }
@@ -2089,11 +2132,57 @@ export class Book extends DurableObject<Env> {
         );
       });
     }
+    // The read points (src/forYou.ts read_id) of the threads where one moved or whose head is new: a row gets its
+    // person's read point only when the Inbox draws it wrong (bold while read, or plain while something is new). A read
+    // of a line that is not the head, or of a thread already drawn read, writes nothing. At most FOR_YOU_READS_MAX rows
+    // a batch (a room marked read): the other threads go to the next one.
+    const reads = [...new Set([...this.forYouReadPending, ...heads.keys()])];
+    this.forYouReadPending.clear();
+    const readAt = new Map<
+      number,
+      { thread: string; email: string; read: number }
+    >();
+    for (const [index, thread] of reads.entries()) {
+      if (readAt.size >= FOR_YOU_READS_MAX) {
+        for (const rest of reads.slice(index)) this.forYouReadPending.add(rest);
+        break;
+      }
+      const last = heads.has(thread)
+        ? heads.get(thread)
+        : (this.sql
+            .exec<{ last: number | null }>(
+              `SELECT json_extract(sig, '$.last_id') AS last FROM for_you_heads WHERE thread = ?`,
+              thread,
+            )
+            .toArray()[0]?.last ?? null);
+      if (last == null) continue;
+      for (const row of this.sql
+        .exec<{ email: string; written: number | null; read: number | null }>(
+          `SELECT p.email, p.read_id AS written,
+             (SELECT max(r.last_id) FROM thread_reads r WHERE r.email = p.email AND r.thread IN (p.thread, '*')) AS read
+           FROM for_you_people p WHERE p.thread = ?`,
+          thread,
+        )
+        .toArray()) {
+        // D1 draws bold when it has a read point before the head (none: drawn read).
+        const drawn = row.written != null && row.written < last;
+        if (row.read == null || row.read < last === drawn) continue;
+        readAt.set(statements.length, {
+          thread,
+          email: row.email,
+          read: row.read,
+        });
+        statements.push(
+          forYouReadStatement(DB, bookId, thread, row.email, row.read),
+        );
+      }
+    }
     let results: D1Result<{ email: string }>[] = [];
     try {
       if (statements.length)
         results = await DB.batch<{ email: string }>(statements);
     } catch (error) {
+      for (const thread of reads) this.forYouReadPending.add(thread);
       // Do not lose newly discovered participants when D1 rejects a batch after the room accepted the message.
       for (const [thread, { scan, add }] of pending)
         this.sql.exec(
@@ -2106,6 +2195,18 @@ export class Book extends DurableObject<Env> {
       throw error;
     }
     for (const f of after) f(results);
+    // The mirror has what D1 has now; the person's open Inboxes read their page again (the bold changed).
+    const readers = new Set<string>();
+    for (const [index, { thread, email, read }] of readAt) {
+      this.sql.exec(
+        `UPDATE for_you_people SET read_id = max(coalesce(read_id, 0), ?) WHERE thread = ? AND email = ?`,
+        read,
+        thread,
+        email,
+      );
+      if (results[index]?.meta.changes) readers.add(email);
+    }
+    if (readers.size) this.ctx.waitUntil(this.followingProjected(bookId, readers));
     if (retries.length && pending.length)
       this.sql.exec(
         `DELETE FROM for_you_retry WHERE thread IN (SELECT value FROM json_each(?))`,
@@ -2115,7 +2216,11 @@ export class Book extends DurableObject<Env> {
     if (recovered.size)
       this.ctx.waitUntil(this.followingProjected(bookId, recovered));
     // More than one batch's worth: the rest goes next, in the same queue.
-    if (this.forYouPending.size || retries.length === 40) {
+    if (
+      this.forYouPending.size ||
+      retries.length === 40 ||
+      readAt.size >= FOR_YOU_READS_MAX
+    ) {
       const next = this.forYouQ
         .then(() => this.forYouFlush())
         .catch((e) => console.error("for you", String(e)));
@@ -9161,6 +9266,7 @@ export class Book extends DurableObject<Env> {
           id,
         )
         .toArray().length > 0;
+    if (moved) this.forYouReads(thread);
     // A mention or an ask of you (m<id>) is read as the unread is (Gimenes, df22340d msg 4051): the read point passed it.
     if (
       moved &&
@@ -9436,6 +9542,13 @@ export class Book extends DurableObject<Env> {
       email,
     );
     this.sql.exec(`DELETE FROM ask_waits WHERE email = ?`, email);
+    for (const { thread } of this.sql
+      .exec<{ thread: string }>(
+        `SELECT thread FROM for_you_people WHERE email = ?`,
+        email,
+      )
+      .toArray())
+      this.forYouReads(thread);
     await this.unreadD1(() =>
       this.env.DB.prepare(
         `DELETE FROM waits WHERE book_id = ? AND email = ? AND (ref LIKE 'u%' OR ref LIKE 'm%')`,

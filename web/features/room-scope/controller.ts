@@ -1,5 +1,5 @@
 import { rowAgo } from "../room-sidebar/inbox";
-import { badge } from "../../../shared/state/select";
+import { badge, threadBold } from "../../../shared/state/select";
 import { rosterAgents } from "../chat/model";
 import { agentTagOf } from "../../../shared/refs";
 import { chatTime, chatDateTime } from "../chat/time";
@@ -1589,6 +1589,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               room: value.id,
               thread: target,
             }),
+          boldIn: (target: string) => {
+            const one = get(services.personal.facts).conversations.get(
+              `${value.id}/${target}`,
+            );
+            return !!one && threadBold(one);
+          },
           notificationLevel: () => me()?.notification_level ?? "mentions",
           notice: (text: string, action?: NoticeAction) => {
             // A notice with a button stays long enough to reach it (THREAD_KILL_UNDO_MS).

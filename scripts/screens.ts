@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--one-intents] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3762,6 +3762,7 @@ try {
   if (flag("thread-room-link")) await threadRoomLinkScreens(browser, shots);
   if (flag("one-rows")) await oneRowsScreens(browser, shots);
   if (flag("one-threads")) await oneThreadsScreens(browser, shots);
+  if (flag("thread-bold")) await threadBoldScreens(browser, shots);
   if (flag("one-intents")) await oneIntentsScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
@@ -21245,8 +21246,8 @@ async function forYouHeadsScreens(browser: import("playwright").Browser) {
  * wrote in "Progresso da semana". In "Fios Vendas", Bruno replied in Ana's "Proposta da Acme" (unread).
  * The pages' clock is 2 h 40 min after the seed, so a time in hours shows. At 1440 px it reads Conversas, the room's
  * threads list and the starred room's hover list; at 390 px the phone's Threads tab and the room's threads panel.
- * Every surface must show the same title, preview, time and red number for the same thread, and the same bold inside
- * each family (the thread map's lists; a room's own lists: divergence 3 is open, the run prints it). Light and dark.
+ * Every surface must show the same title, preview, time, red number and bold for the same thread (bold: new since you
+ * read it, everywhere; decision B of divergence 3, --thread-bold). Light and dark.
  * The account is made once and kept (SCREENS_PERSIST, as --one-count), so a run on main and a run on the branch draw
  * the same rows. Every variant runs to its end, so a failing run still saves each screen (the "before").
  */
@@ -21544,14 +21545,9 @@ async function oneThreadsScreens(
         await context.close();
       }
     }
-    // Bold: the lists of the thread map draw "unread for you" (its red number); a room's own threads list draws the
-    // room's "new messages, for you or not". One of the two must go (divergence 3, #1505): until then each family
-    // must agree inside, and the run says where the two differ.
-    const roomViews = new Set(["room list", "phone room panel"]);
-    const same = (a: Row | undefined, b: Row | undefined, bold: boolean) =>
-      JSON.stringify(a && { ...a, bold: bold && a.bold }) ===
-      JSON.stringify(b && { ...b, bold: bold && b.bold });
-    const open = new Set<string>();
+    // Bold: new since you read it, in every list (decision B of divergence 3, #1505).
+    const same = (a: Row | undefined, b: Row | undefined) =>
+      JSON.stringify(a) === JSON.stringify(b);
     for (const title of titles) {
       const key = keyOf.get(title)!;
       // The starred room's list and the phone's room panel are Fios Produto's only.
@@ -21567,25 +21563,13 @@ async function oneThreadsScreens(
         check(rows.has(key), `${scheme}: ${title} is not in ${name}`);
         for (const [other, them] of views) {
           if (other <= name) continue;
-          const family = roomViews.has(name) === roomViews.has(other);
           check(
-            same(rows.get(key), them.get(key), family),
+            same(rows.get(key), them.get(key)),
             `${scheme}: ${title}: ${name} ${say(rows.get(key))} and ${other} ${say(them.get(key))} differ`,
           );
-          if (
-            !family &&
-            rows.get(key) &&
-            them.get(key) &&
-            rows.get(key)!.bold !== them.get(key)!.bold
-          )
-            open.add(title);
         }
       }
     }
-    for (const title of open)
-      console.log(
-        `one-threads ${scheme} ${title}: bold in the room's lists only (divergence 3, open)`,
-      );
     // Bruno's replies are new for Ana but not for her (her level is "mentions"): no number anywhere; Deploy, where
     // she wrote last, is plain everywhere.
     const deploy = keyOf.get("Deploy da API nova")!;
@@ -21960,4 +21944,304 @@ async function oneIntentsScreens(
     }
   await brunoContext.close();
   if (problems.length) throw new Error(`one-intents:\n${problems.join("\n")}`);
+}
+
+/**
+ * A thread is bold whenever it has anything new since you read it, everywhere (--thread-bold, Gimenes' decision B of
+ * divergence 3, #1505). Per scheme, a new test person (Ana, level "mentions") stars a room "Leitura Produto" and opens
+ * two threads there; Bruno replies in "Plano do trimestre". The reply is new for Ana but not for her: no red number.
+ * Before she reads it, the thread must be bold in Conversas, the starred room's hover list and the room's threads list
+ * (1440 px), and in the phone's Threads tab and the room's threads panel (390 px). Ana opens it from Conversas: on that
+ * page, Conversas and the hover list must be plain at once; then the room's list and, on a phone, both lists. It fails
+ * on any other weight, and on a red number. Every variant runs to its end, so a failing run saves each screen.
+ */
+async function threadBoldScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  type Listed = {
+    book_id: string;
+    thread: string;
+    last: { id: number; author: string } | null;
+    read_id?: number;
+  };
+  const listed = async (email: string) =>
+    (
+      (await call("GET", "/api/inbox/threads?limit=50", undefined, email)) as {
+        threads: Listed[];
+      }
+    ).threads;
+  type Row = { title: string; bold: boolean; red: number };
+  /** One row of a list (InboxRow): its title, its weight and its red number. */
+  const rowOf = async (row: Locator): Promise<Row | null> =>
+    (await row.count())
+      ? row.first().evaluate((node) => {
+          const title = node.querySelector("[data-inbox-title-line] > span");
+          const badge = node.querySelector("[data-state-badge]");
+          return {
+            title: title?.textContent?.trim() ?? "",
+            bold: /\bfont-semibold\b/.test(title?.className ?? ""),
+            red: badge ? Number(badge.textContent?.trim() || 0) : 0,
+          };
+        })
+      : null;
+  const problems: string[] = [];
+  const expectRow = (
+    tag: string,
+    where: string,
+    row: Row | null,
+    bold: boolean,
+  ) => {
+    const said = row
+      ? `"${row.title}"${row.bold ? " bold" : " plain"}${row.red ? ` (${row.red})` : ""}`
+      : "missing";
+    console.log(`thread-bold ${tag} ${where}: ${said}`);
+    if (!row) problems.push(`${tag}: the thread is not in ${where}`);
+    else if (row.bold !== bold)
+      problems.push(
+        `${tag}: ${where} draws the thread ${row.bold ? "bold" : "plain"}, not ${bold ? "bold" : "plain"}`,
+      );
+    else if (row.red)
+      problems.push(`${tag}: ${where} has a red number (${row.red})`);
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const id = () => crypto.randomUUID().slice(0, 8);
+    const ana = `ana.bold.${id()}@example.test`,
+      bruno = `bruno.bold.${id()}@example.test`;
+    await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+    await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+    await call(
+      "POST",
+      "/api/me/notification-level",
+      { level: "mentions" },
+      ana,
+    );
+    const { id: room } = (await call(
+      "POST",
+      "/api/books",
+      { title: "Leitura Produto" },
+      ana,
+    )) as { id: string };
+    await call("POST", `/api/books/${room}/members`, { email: bruno }, ana);
+    await call("POST", `/api/books/${room}/invite`, { yes: true }, bruno);
+    await call("POST", `/api/books/${room}/favorite`, { favorite: true }, ana);
+    const plan = id(),
+      notes = id();
+    const seeding = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    await seeding.addCookies([
+      { name: "dev_as", value: encodeURIComponent(ana), url: base },
+    ]);
+    const seed = await seeding.newPage();
+    await seed.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    for (const [thread, title] of [
+      [notes, "Notas soltas"],
+      [plan, "Plano do trimestre"],
+    ] as const) {
+      await commands(seed, room, [
+        { t: "epic", title, id: thread },
+        {
+          t: "msg",
+          thread,
+          text: `Abri: ${title}.`,
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+      await pause(800);
+    }
+    await seed.goto(`${base}/`, { waitUntil: "networkidle" });
+    await seeding.close();
+    await call(
+      "POST",
+      `/api/books/${room}/post`,
+      { text: "Fechei os números do trimestre.", thread: plan },
+      bruno,
+    );
+    // The Inbox's page has Bruno's reply (the room writes D1 a moment later).
+    const key = `${room}/${plan}`;
+    for (let i = 0; i < 40; i++) {
+      const found = (await listed(ana)).find(
+        (t) => `${t.book_id}/${t.thread}` === key,
+      );
+      if (found?.last?.author === bruno) break;
+      await pause(500);
+    }
+    const contexts = async (width: 1440 | 390) => {
+      const phone = width === 390;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ]);
+      return { context, page: await context.newPage() };
+    };
+    const conversas = (page: Page) =>
+      page.locator(`[data-inbox-nav] [data-thread-inbox-row="${key}"]`);
+    const pinned = async (page: Page) => {
+      await page.locator(`[data-pinned-room="${room}"] a`).hover();
+      const row = page.locator(
+        `[data-pinned-room-threads="${room}"] [data-thread-inbox-row="${key}"]`,
+      );
+      await row
+        .first()
+        .waitFor({ timeout: 10_000 })
+        .catch(() => {});
+      await page.waitForTimeout(500);
+      return row;
+    };
+    const roomList = (page: Page) => page.locator(`[data-inbox-row="${plan}"]`);
+    /** The phone's two lists: the Threads tab, then the room's threads panel from the other thread. */
+    const phoneLists = async (tag: string, bold: boolean, when: string) => {
+      const { context, page } = await contexts(390);
+      try {
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        const bar = page.locator("[data-phone-tabs]");
+        await bar.waitFor();
+        await bar.locator('[data-phone-tab="threads"]').tap();
+        const row = page.locator(`[data-thread-inbox-row="${key}"]`);
+        await row
+          .first()
+          .waitFor({ timeout: 10_000 })
+          .catch(() => {});
+        await page.waitForTimeout(800);
+        expectRow(tag, "phone Threads", await rowOf(row), bold);
+        await shot(page, `thread-bold-phone-threads-${when}-${scheme}-390.png`);
+        await page.goto(`${base}/b/${room}?t=${notes}`, {
+          waitUntil: "networkidle",
+        });
+        const threadBar = page.locator("[data-phone-thread-bar]");
+        await threadBar.waitFor();
+        await threadBar.locator('[data-phone-thread-item="threads"]').tap();
+        const panel = page.locator("[data-room-threads-panel]");
+        await panel.locator("[data-inbox-row]").first().waitFor();
+        await page.waitForTimeout(800);
+        expectRow(
+          tag,
+          "phone room panel",
+          await rowOf(panel.locator(`[data-inbox-row="${plan}"]`)),
+          bold,
+        );
+        await shot(page, `thread-bold-phone-room-${when}-${scheme}-390.png`);
+      } finally {
+        await context.close();
+      }
+    };
+    // Before: new since Ana read it, so bold in every list.
+    {
+      const tag = `${scheme} unread`;
+      const { context, page } = await contexts(1440);
+      try {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await roomList(page)
+          .first()
+          .waitFor({ timeout: 10_000 })
+          .catch(() => {});
+        await page.waitForTimeout(800);
+        expectRow(tag, "room list", await rowOf(roomList(page)), true);
+        await shot(page, `thread-bold-room-unread-${scheme}-1440.png`);
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await conversas(page)
+          .first()
+          .waitFor({ timeout: 10_000 })
+          .catch(() => {});
+        await page.waitForTimeout(800);
+        expectRow(tag, "Conversas", await rowOf(conversas(page)), true);
+        await shot(page, `thread-bold-conversas-unread-${scheme}-1440.png`);
+        expectRow(tag, "pinned", await rowOf(await pinned(page)), true);
+        await shot(page, `thread-bold-pinned-unread-${scheme}-1440.png`);
+        await page.mouse.move(900, 450);
+      } finally {
+        await context.close();
+      }
+      await phoneLists(tag, true, "unread");
+    }
+    // Ana reads it from Conversas (the thread opens beside the list): plain in every list.
+    {
+      const tag = `${scheme} read`;
+      const { context, page } = await contexts(1440);
+      try {
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await conversas(page).first().waitFor({ timeout: 10_000 });
+        await page.waitForTimeout(500);
+        await conversas(page).first().click();
+        await page.waitForTimeout(2500);
+        expectRow(tag, "Conversas", await rowOf(conversas(page)), false);
+        await shot(page, `thread-bold-conversas-read-${scheme}-1440.png`);
+        expectRow(tag, "pinned", await rowOf(await pinned(page)), false);
+        await shot(page, `thread-bold-pinned-read-${scheme}-1440.png`);
+        await page.mouse.move(900, 450);
+        // The server has the read point before a new page reads the lists (the room writes D1 a moment later).
+        for (let i = 0; i < 20; i++) {
+          const found = (await listed(ana)).find(
+            (t) => `${t.book_id}/${t.thread}` === key,
+          );
+          if ((found?.read_id ?? -1) >= (found?.last?.id ?? 0)) break;
+          await pause(500);
+        }
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await roomList(page)
+          .first()
+          .waitFor({ timeout: 10_000 })
+          .catch(() => {});
+        await page.waitForTimeout(800);
+        expectRow(tag, "room list", await rowOf(roomList(page)), false);
+        await shot(page, `thread-bold-room-read-${scheme}-1440.png`);
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await conversas(page)
+          .first()
+          .waitFor({ timeout: 10_000 })
+          .catch(() => {});
+        await page.waitForTimeout(800);
+        expectRow(
+          tag,
+          "Conversas after a reload",
+          await rowOf(conversas(page)),
+          false,
+        );
+        expectRow(
+          tag,
+          "pinned after a reload",
+          await rowOf(await pinned(page)),
+          false,
+        );
+      } finally {
+        await context.close();
+      }
+      await phoneLists(tag, false, "read");
+    }
+  }
+  if (problems.length) throw new Error(`thread-bold:\n${problems.join("\n")}`);
+  console.log(
+    "thread-bold: bold in every list while new, plain in every list once read",
+  );
 }

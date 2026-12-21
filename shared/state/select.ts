@@ -65,11 +65,18 @@ export function badge(facts: Facts, scope: Scope) {
   return sum;
 }
 
+/** A thread row is bold when the thread has anything new since you read it, everywhere (Gimenes, decision B of
+ *  divergence 3, #1505): its newest message is past your read point, for you or not, or it has a red number. A
+ *  thread you dismissed is plain. The one rule of every list of threads: Conversas and the smart Inbox, the phone's
+ *  Threads tab, a pinned room's list and a room's own threads list (its sidebar and the phone's panel). */
+export const threadBold = (
+  one: Pick<Conversation, "red" | "lastId" | "readId" | "dismissed">,
+) => !one.dismissed && (one.red > 0 || one.lastId > one.readId);
+
 export type ThreadRow = Conversation & {
   key: string;
   head: InboxThread;
-  /** Bold: unread for you (its red number), as every list of threads draws it. A room's own threads list draws the
-   *  room's `unread` (new messages, for you or not) instead: one of the two must go (divergence 3, #1505). */
+  /** Bold (threadBold). */
   unread: boolean;
 };
 
@@ -80,7 +87,7 @@ export function threadRows(facts: Facts, scope: Scope): ThreadRow[] {
   const rows: ThreadRow[] = [];
   for (const [key, one] of facts.conversations)
     if (one.head && inboxThread(one) && inScope(facts, scope, one))
-      rows.push({ ...one, key, head: one.head, unread: one.red > 0 });
+      rows.push({ ...one, key, head: one.head, unread: threadBold(one) });
   return rows.sort(conversationOrder);
 }
 
