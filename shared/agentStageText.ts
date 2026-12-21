@@ -1,76 +1,113 @@
-// What an agent's row says when its switch went off with a reason (shared/agentStage.ts AgentStageReason), and what its
-// person does to fix it (Cecilia, room f94aedb83899, Dec 2026: every error tells the user what to do). The app shows the
-// message on the row ("desligou: {message}") and the fix under it, in full.
+// What an agent's row says next to its switch (Pamela, deco.chat thread 7320b629, Dec 2026): one short line for its
+// status (shared/agentStatus.ts), and at most one button. No "desligou: …" and no help block: the app retries by
+// itself, and only a status that needs its person has a button. The web, desktop, iOS and Android show these words.
 import type { AgentKind } from "./agentKinds";
-import type { AgentStageReason } from "./agentStage";
+import type { AgentStatusAction, AgentStatusKind } from "./agentStatus";
 
 export type AgentStageLang = "pt" | "en";
-export type AgentStageVars = {
-  /** The machine's name as the row shows it. */
-  machine: string;
+export type AgentStatusVars = {
   /** The client's name (KIND_NAME: "Claude Code"). */
   agent: string;
-  kind: AgentKind;
-  /** Its machine's runner opens it; false for a session opened by hand. */
-  managed: boolean;
-  /** What its terminal showed when its runner gave up opening it (off_detail), when it did. With the reason `missing`:
-   *  its machine's platform (`win32`, `darwin`, `linux`), for the install command. */
-  detail?: string;
-};
-export type AgentStageText = { message: string; fix: string };
-
-const MESSAGE: Record<AgentStageLang, Record<AgentStageReason, string>> = {
-  pt: {
-    offline: "máquina offline",
-    cli: "o deco.chat da {machine} está desatualizado",
-    runner: "o runner não respondeu",
-    bind: "o {agent} abriu, mas não assumiu este agent",
-    listen: "o {agent} não começou a ouvir",
-    ended: "caiu: o {agent} parou de ouvir",
-    session: "sem sessão do {agent}",
-    missing: "o {agent} não está instalado em {machine}",
-  },
-  en: {
-    offline: "machine offline",
-    cli: "deco.chat on {machine} is out of date",
-    runner: "the runner did not answer",
-    bind: "{agent} opened but did not take this agent",
-    listen: "{agent} did not start listening",
-    ended: "dropped: {agent} stopped listening",
-    session: "no {agent} session",
-    missing: "{agent} is not installed on {machine}",
-  },
+  /** The machine's name, only when the row names it (a phone, or a person with more than one computer). */
+  machine?: string;
 };
 
-/** The fix of an agent that its machine's runner opens. "session" never happens to one (agentStage). */
-const FIX: Record<AgentStageLang, Record<AgentStageReason, string>> = {
+const LINE: Record<AgentStageLang, Record<AgentStatusKind, string>> = {
   pt: {
-    offline:
-      "Abra o app deco.chat em {machine} (ou rode deco-chat watch) e ligue de novo.",
-    cli: "Atualize o app deco.chat em {machine} (ou rode npm i -g @decocms/chat@latest) e ligue de novo.",
-    runner:
-      "Reinicie o app deco.chat (ou o deco-chat watch) em {machine} e ligue de novo.",
-    bind: "Ligue de novo. Se falhar, abra o {agent} em {machine} e veja se ele pede login ou confirmação.",
-    listen:
-      "Ligue de novo. Se falhar, abra o {agent} na pasta da sala e {listen}.",
-    ended: "Ligue de novo: o app abre o {agent} outra vez.",
-    session: "Abra o {agent} na pasta da sala e {listen}.",
-    missing: "Instale o {agent} em {machine} e ligue de novo.",
+    listening: "ouvindo",
+    working: "trabalhando",
+    starting: "abrindo o {agent}…",
+    retrying: "reconectando sozinho…",
+    asleep: "computador dormindo · volta sozinho",
+    login: "o {agent} pede login",
+    ask: "o {agent} espera sua resposta",
+    stuck: "não conseguiu reconectar",
+    update: "o deco.chat do computador está desatualizado",
+    install: "o {agent} não está instalado",
+    closed: "o {agent} fechou · abra de novo",
+    off: "desligado",
   },
   en: {
-    offline:
-      "Open the deco.chat app on {machine} (or run deco-chat watch) and turn it on again.",
-    cli: "Update the deco.chat app on {machine} (or run npm i -g @decocms/chat@latest) and turn it on again.",
-    runner:
-      "Restart the deco.chat app (or deco-chat watch) on {machine} and turn it on again.",
-    bind: "Turn it on again. If it fails, open {agent} on {machine} and check whether it asks for a login or a confirmation.",
-    listen:
-      "Turn it on again. If it fails, open {agent} in the room's folder and {listen}.",
-    ended: "Turn it on again: the app opens {agent} again.",
-    session: "Open {agent} in the room's folder and {listen}.",
-    missing: "Install {agent} on {machine} and turn it on again.",
+    listening: "listening",
+    working: "working",
+    starting: "opening {agent}…",
+    retrying: "reconnecting on its own…",
+    asleep: "computer asleep · comes back on its own",
+    login: "{agent} needs a login",
+    ask: "{agent} is waiting for you",
+    stuck: "couldn't reconnect",
+    update: "deco.chat on the computer is out of date",
+    install: "{agent} is not installed",
+    closed: "{agent} closed · open it again",
+    off: "off",
   },
 };
+/** The statuses whose action is on the computer: the line names it when the row names machines. */
+const ON_MACHINE: ReadonlySet<AgentStatusKind> = new Set([
+  "login",
+  "ask",
+  "update",
+  "install",
+]);
+const ON: Record<AgentStageLang, string> = {
+  pt: " no {machine}",
+  en: " on {machine}",
+};
+
+const BUTTON: Record<AgentStageLang, Record<AgentStatusAction, string>> = {
+  pt: {
+    login: "Fazer login",
+    open: "Abrir o {agent}",
+    retry: "Tentar de novo",
+    update: "Atualizar",
+    install: "Instalar",
+  },
+  en: {
+    login: "Log in",
+    open: "Open {agent}",
+    retry: "Try again",
+    update: "Update",
+    install: "Install",
+  },
+};
+
+const fill = (text: string, vars: AgentStatusVars) =>
+  text.replace(/\{(\w+)\}/g, (_, k: string) =>
+    k === "agent" ? vars.agent : k === "machine" ? (vars.machine ?? "") : "",
+  );
+
+/** The line of a status. With `machine`, a status whose action is on the computer says which one. */
+export function agentStatusText(
+  lang: AgentStageLang,
+  kind: AgentStatusKind,
+  vars: AgentStatusVars,
+): string {
+  return fill(
+    LINE[lang][kind] + (vars.machine && ON_MACHINE.has(kind) ? ON[lang] : ""),
+    vars,
+  );
+}
+
+/** The button of a status's action. */
+export function agentStatusButton(
+  lang: AgentStageLang,
+  action: AgentStatusAction,
+  vars: AgentStatusVars,
+): string {
+  return fill(BUTTON[lang][action], vars);
+}
+
+/** The command that "Atualizar" and "Instalar" copy: the deco.chat CLI, or the client for its machine's platform
+ *  (status_detail of a `missing` report: `win32`, `darwin`, `linux`). */
+export function agentStatusCommand(
+  action: "update" | "install",
+  kind: AgentKind,
+  platform?: string,
+): string {
+  if (action === "update") return "npm i -g @decocms/chat@latest";
+  if (kind !== "claude") return NPM[kind] ?? "";
+  return platform === "win32" ? CLAUDE_INSTALL.win32 : CLAUDE_INSTALL.unix;
+}
 
 /** How to install a client, for the reason `missing`: the command for its machine's platform (off_detail), or for each
  *  platform when it is not known. Windows: Claude Code's installer needs Git for Windows, and it often leaves
@@ -115,66 +152,4 @@ export function agentInstallHint(
   if (platform === "win32") return t.win32;
   if (platform === "darwin" || platform === "linux") return t.unix;
   return t.any;
-}
-
-/** After the fix, when the runner gave up opening it: what its client waited at (its screen's last lines). */
-const SHOWED: Record<AgentStageLang, string> = {
-  pt: 'O terminal mostrava: "{detail}".',
-  en: 'The terminal showed: "{detail}".',
-};
-
-/** How a person makes a client listen: the plugin's command in Claude Code, plain words for the others. */
-const LISTEN: Record<AgentStageLang, { claude: string; other: string }> = {
-  pt: {
-    claude: "rode /deco-chat:listen",
-    other: "peça para ele ouvir esta sala",
-  },
-  en: {
-    claude: "run /deco-chat:listen",
-    other: "ask it to listen to this room",
-  },
-};
-
-/** The text with its placeholders: {machine}, {agent} and {listen}. */
-const fill = (lang: AgentStageLang, text: string, vars: AgentStageVars) => {
-  const words: Record<string, string> = {
-    machine: vars.machine,
-    agent: vars.agent,
-    detail: vars.detail ?? "",
-    listen: LISTEN[lang][vars.kind === "claude" ? "claude" : "other"],
-  };
-  return text.replace(/\{(\w+)\}/g, (_, k: string) => words[k] ?? "");
-};
-
-/** The fix of a session opened by hand that is not running: only its person's terminal brings it back. */
-export function agentHandFix(
-  lang: AgentStageLang,
-  vars: AgentStageVars,
-): string {
-  return fill(lang, FIX[lang].session, vars);
-}
-
-/** The message and the fix of one reason. A session opened by hand always gets the hand fix: no runner opens it. */
-export function agentStageText(
-  lang: AgentStageLang,
-  reason: AgentStageReason,
-  vars: AgentStageVars,
-): AgentStageText {
-  if (reason === "missing")
-    return {
-      message: fill(lang, MESSAGE[lang].missing, vars),
-      fix: [
-        fill(lang, FIX[lang].missing, vars),
-        agentInstallHint(lang, vars.kind, vars.detail),
-      ]
-        .filter(Boolean)
-        .join(" "),
-    };
-  return {
-    message: fill(lang, MESSAGE[lang][reason], vars),
-    fix: vars.managed
-      ? fill(lang, FIX[lang][reason], vars) +
-        (vars.detail ? ` ${fill(lang, SHOWED[lang], vars)}` : "")
-      : agentHandFix(lang, vars),
-  };
 }

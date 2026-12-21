@@ -13,6 +13,11 @@ import {
   BROADCAST_TITLE_MAX,
 } from "./broadcast";
 import { AGENT_STAGE_REASONS } from "./agentStage";
+import {
+  AGENT_STATUS_ACTIONS,
+  AGENT_STATUS_KINDS,
+  AGENT_STATUS_TONES,
+} from "./agentStatus";
 import { ClientIdSchema } from "./commands";
 import { HOOK_NOTIFY, HOOK_SCOPE } from "./webhookBot";
 import { AckSchema, MessageSchema } from "./room";
@@ -806,10 +811,25 @@ export const RoomAgentRow = z.object({
   ended: z.optional(z.boolean()),
   /** Since when its machine's hub is down, when it is (shared/agentStage.ts reconnecting). */
   down_at: z.optional(z.nullable(z.number())),
-  /** Why the server turned its switch off (src/switchSettle.ts); absent when its person did, or it is on. */
+  /** Why the server turned its switch off, from before the switch was only its person's intent (src/switchSettle.ts);
+   *  absent when its person did, or it is on. The server no longer writes it. */
   off_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
-  /** With off_reason: the last lines its terminal showed when its runner gave up opening it (src/desiredState.ts). */
   off_detail: z.optional(str),
+  /** Its switch is on and it does not listen past its time limit: why (src/switchSettle.ts). */
+  status_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
+  /** The last lines its terminal showed when its runner gave up opening it (src/desiredState.ts `gave_up`). */
+  status_detail: z.optional(str),
+  /** The automatic relaunches since it last listened (shared/agentStatus.ts RETRY_STUCK). */
+  attempts: z.optional(z.number()),
+  /** Its status at the server's read (shared/agentStatus.ts agentStatus), for the clients that do not compute it. */
+  status: z.optional(
+    z.object({
+      kind: z.enum(AGENT_STATUS_KINDS),
+      tone: z.enum(AGENT_STATUS_TONES),
+      action: z.optional(z.enum(AGENT_STATUS_ACTIONS)),
+      needs_you: z.boolean(),
+    }),
+  ),
   /** A live session runs it (it bound its agent with its launch token, or opened by hand). */
   bound: z.optional(z.boolean()),
   /** The connection that runs it now (its context and process), when one does. */

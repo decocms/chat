@@ -17,7 +17,8 @@ import { machineKinds } from "../shared/agentKinds";
 import { machineUsage } from "../shared/subscriptionUsage";
 import { isKind } from "../shared/agentKinds";
 import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
-import { AGENT_STAGE_REASONS } from "../shared/agentStage";
+import { AGENT_STAGE_REASONS, agentStage } from "../shared/agentStage";
+import { agentStatus } from "../shared/agentStatus";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
 const kindsOf = (raw: unknown) => {
@@ -451,8 +452,12 @@ export interface ApiServices {
       agent: string,
       on: boolean,
     ): Promise<boolean | "sandbox" | "down">;
-    /** Turn off your switches here whose agent does not listen and is past its time limit (src/switchSettle.ts), with
-     *  the reason; pokes your runners and apps when any changed. `downSince`: when a machine's hub stopped answering. */
+    /** "Tentar de novo": relaunch one of your runner agents here now, its switch untouched (src/switchSettle.ts
+     *  retryAgent); false = not yours, not on, or not a runner's. */
+    retry(book: string, agent: string): Promise<boolean>;
+    /** Write the status of your switches here whose agent does not listen past its time limit, relaunch the ones due
+     *  (src/switchSettle.ts); pokes your runners and apps when any changed. `downSince`: when a machine's hub stopped
+     *  answering. The switches stay as you set them. */
     settle?(
       book: string,
       downSince: (machine: string) => number | null,
@@ -2052,6 +2057,18 @@ export const roomApi = accountApi
       );
     }
   })
+  // "Tentar de novo" on one of your agents here (shared/agentStatus.ts `retry`): a new launch now, its switch untouched
+  // (src/switchSettle.ts retryAgent). Its machine's runner gets the desired list again (the {t:"agents"} poke).
+  .post("/api/books/:id/room-agents/:aid/retry", async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    if (!(await svc.seats.retry(id, c.req.param("aid"))))
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    svc.pokeAgents(id);
+    svc.track("agent_retry_click", { book: id });
+    return c.json(ok, 200);
+  })
   // ↗ through the person's channel to their CLI hub, which asks the local herdr runner: the page never talks to
   // 127.0.0.1 itself, so the browser's Local Network Access permission isn't needed (Gui, 14/11).
   .post("/api/books/:id/focus", async (c) => {
@@ -2556,7 +2573,8 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   // In parallel; your own members row is also the membership check.
   const me0 = c.get("email");
   // Your CLI hubs (a machine whose pings stopped is down), then the switches of yours here whose agent does not listen
-  // and is past its time limit go off with their reason (src/switchSettle.ts): the list never shows on and not listening.
+  // and is past its time limit get their status, and the ones due are relaunched (src/switchSettle.ts). The switches
+  // stay as you set them.
   const hubs: HubSocket[] = await (
     svc.hubSockets?.() ?? Promise.resolve([])
   ).catch(() => []);
@@ -2604,7 +2622,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
          x.seen_at, x.runner_v, x.usage, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
-         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason, ra.off_detail, ra.avatar
+         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason, ra.off_detail, ra.avatar, ra.status_reason, ra.status_detail, coalesce(ra.attempts, 0) AS attempts
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
        WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
@@ -2781,6 +2799,9 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         off_reason: string | null;
         off_detail: string | null;
         avatar: number | null;
+        status_reason: string | null;
+        status_detail: string | null;
+        attempts: number;
       };
       if (!isKind(p.kind)) return [];
       // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
@@ -2791,9 +2812,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         : null;
       const managed = p.managed === 1;
       const reason = AGENT_STAGE_REASONS.find((r) => r === p.off_reason);
+      const statusReason = AGENT_STAGE_REASONS.find(
+        (r) => r === p.status_reason,
+      );
       const usage = machineUsage(p.usage, p.kind);
-      return [
-        {
+      const item = {
           id: p.id,
           name: p.name,
           kind: p.kind,
@@ -2807,20 +2830,29 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           bound: p.bound === 1,
           process: p.conn_id,
           // Its stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages. The same inputs as
-          // the server's settleSwitches (src/switchSettle.ts), which turned a failed one off before this read.
+          // the server's settleSwitches (src/switchSettle.ts), which wrote the status of a failed one before this read.
           ran: !!p.bound_at && p.bound_at >= (p.switched_at ?? 0),
           ended: p.state === "ended" || (p.state === "idle" && !!p.ended_at),
           down_at: p.state === "down" ? (p.ended_at ?? now) : downSince,
           switched_at: p.switched_at ?? null,
           server_now: now,
           ...(p.avatar ? { avatar: p.avatar } : {}),
+          // A switch the server turned off before it kept the switch as its person's intent (src/switchSettle.ts).
           ...(reason && p.on_ !== 1 ? { off_reason: reason } : {}),
-          // What its terminal showed when its runner gave up opening it (src/desiredState.ts `gave_up`). Only in your
-          // own agents' rows (this query is ra.email = you): it is your screen.
           ...(reason && p.on_ !== 1 && p.off_detail
             ? { off_detail: p.off_detail }
             : {}),
           ...(usage ? { usage } : {}),
+          // Why its switch is on and it does not listen (src/switchSettle.ts), and its automatic relaunches.
+          ...(statusReason && p.on_ === 1
+            ? { status_reason: statusReason }
+            : {}),
+          // What its terminal showed when its runner gave up opening it (src/desiredState.ts `gave_up`). Only in your
+          // own agents' rows (this query is ra.email = you): it is your screen.
+          ...(p.on_ === 1 && p.status_detail
+            ? { status_detail: p.status_detail }
+            : {}),
+          ...(p.attempts && p.on_ === 1 ? { attempts: p.attempts } : {}),
           ...(managed
             ? {
                 cli_old: !reconciles(p.runner_v),
@@ -2829,6 +2861,18 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
                 started_at: p.started_at ?? null,
               }
             : {}),
+      };
+      // Its status (shared/agentStatus.ts) at this read, for the native clients; the web computes it with its own clock.
+      return [
+        {
+          ...item,
+          status: agentStatus(agentStage(item, now), {
+            on: item.on,
+            managed,
+            status_reason: statusReason ?? null,
+            status_detail: p.status_detail,
+            attempts: p.attempts,
+          }),
         },
       ];
     }),

@@ -9,16 +9,17 @@
 // list, the runner did not report the agent, its Claude did not bind the agent (its launch token), or it bound and did
 // not start to listen.
 //
-// On and not listening is not a state that stays (Gimenes, Dec 2026: an on switch with an agent that is not listening is
-// an impossible state). The switch means "I want it to listen"; the row shows one of these while it is on:
+// The switch (room_agents.on_) is the person's intent: "I want it to listen" (Pamela, deco.chat thread 7320b629, Dec
+// 2026; it replaced Gimenes' "an on switch with an agent that is not listening is an impossible state", where the server
+// turned the switch off). Only the person changes it. While it is on, the row shows one of these:
 //   - listening, or working: its own live session called in the last LISTEN_FRESH (it works on a message and is not in
 //     a wait now);
 //   - sending, opening, starting (an agent that a runner opens), or waiting (a session opened by hand: the app waits for
 //     that session to call), each until its time limit;
 //   - reconnecting: its machine's hub dropped (a laptop that sleeps), until STAGE_WAIT.reconnecting.
-// Any other case is "failed": the server turns the switch off and keeps the reason (room_agents.off_reason,
-// src/seatSwitch.ts settleSwitches), and the app shows the switch off with that reason. Turning it on again is a new
-// launch: the runner opens the agent again (managed), or the app waits for its session again (opened by hand).
+// Any other case is "failed": the server keeps the switch on and writes the reason as its status (room_agents.status_reason,
+// src/switchSettle.ts settleSwitches), relaunches a runner's agent after a wait that grows, and the app shows one short
+// line for it (shared/agentStatus.ts agentStatus).
 
 export type AgentStage =
   | "off"
@@ -30,7 +31,7 @@ export type AgentStage =
   | "working"
   | "listening"
   | "failed";
-/** Why an agent that was on did not listen (or stopped): its switch went off with this reason.
+/** Why an agent that is on did not listen (or stopped): its status has this reason (room_agents.status_reason).
  *  offline: its machine is offline. cli: its runner is too old. runner: the runner did not report it. bind: its Claude
  *  did not take its agent. listen: it took it and did not start to listen. ended: its session listened (or ran) after
  *  the switch and then stopped (its Claude exited or went quiet). session: an agent opened by hand with no session.
@@ -154,7 +155,6 @@ export const STAGE_PENDING: readonly AgentStage[] = [
   "reconnecting",
 ];
 
-/** The switch as the app shows it: on only while the agent listens, works or is in a stage with a time limit. A failed
- *  stage shows off at once, also before the server wrote it (it does at its next read). */
-export const switchShown = (s: { stage: AgentStage }) =>
-  s.stage !== "off" && s.stage !== "failed";
+/** The switch as the app shows it: its person's intent, whatever its stage. A failed stage is a status next to it
+ *  (shared/agentStatus.ts), never a switch that looks off. */
+export const switchShown = (s: { stage: AgentStage }) => s.stage !== "off";

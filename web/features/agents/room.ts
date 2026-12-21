@@ -575,6 +575,14 @@ export function createRoomAgentSession(
       });
       return agentCall(() => api.removeAgent(roomId, id));
     },
+    /** "Tentar de novo" on one of your agents (shared/agentStatus.ts `retry`): a new launch, its switch untouched. */
+    retryAgent(id: string): Promise<number | null> {
+      return agentCall(() => api.retryAgent(roomId, id));
+    },
+    /** "Fazer login" / "Abrir o Claude Code": bring the room's terminal to the front on your computer. */
+    focusAgent(): Promise<number | null> {
+      return agentCall(() => api.focus(roomId));
+    },
     reviewToggle() {
       if (!active || get(state).togglePhase !== "unconfirmed") return;
       toggleLease.cancel();

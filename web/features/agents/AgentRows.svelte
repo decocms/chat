@@ -23,11 +23,21 @@
     switchShown,
     type AgentStage,
   } from "../../../shared/agentStage";
-  import { agentHandFix, agentStageText } from "../../../shared/agentStageText";
+  import {
+    agentStatus as statusOf,
+    type AgentStatusAction,
+    type AgentStatusTone,
+  } from "../../../shared/agentStatus";
+  import {
+    agentStatusButton,
+    agentStatusCommand,
+    agentStatusText,
+  } from "../../../shared/agentStageText";
   /**
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
-   * person, with its kind's logo, its name (its @ in this room), how it is (ouvindo, abrindo…, desligado), its kind
-   * and machine, and its switch for this room. Every agent of yours here (owner, Dec 2026): the ones your machines'
+   * person, with its kind's logo, its name (its @ in this room), one short line for its status (shared/agentStatus.ts:
+   * ouvindo, reconectando sozinho…, o Claude Code pede login) with at most one button, and its switch for this room,
+   * which is your intent only (Pamela, thread 7320b629): the server never turns it off. Every agent of yours here (owner, Dec 2026): the ones your machines'
    * runners open and the ones a session opened by hand, each with edit and remove; then your cloud sandboxes. Every
    * pencil opens the agent dialog (`onedit`: picture and name, and the repo folder for an agent on this computer).
    * `fresh` is the agent just added: it grows into the list, and after a minute without listening it says why.
@@ -37,10 +47,6 @@
     data,
     lang = "pt",
     fresh = null,
-    late = false,
-    onretry,
-    oncopyfix,
-    fixLabel,
     onedit,
   }: {
     owner: RoomAgentSession;
@@ -48,12 +54,6 @@
     lang?: "pt" | "en";
     /** The name of the agent just added in the wizard. */
     fresh?: string | null;
-    /** The agent just added did not listen in time. */
-    late?: boolean;
-    onretry?: (agent: string) => void;
-    /** Copy the command that starts this computer's runner (`deco-chat watch`). */
-    oncopyfix?: () => void;
-    fixLabel?: string;
     /** The pencil of your agent: open the agent dialog (AgentAddWizard `edit`) for this agent id. */
     onedit: (id: string) => void;
   } = $props();
@@ -108,14 +108,13 @@
   const name = (raw: string | null) =>
     machineLabel(raw ?? text("computer"), lang);
 
-  type Tone = "on" | "warn" | "off" | "bad";
+  type Tone = AgentStatusTone;
+  /** The line is muted while the app handles it; strong only when it needs you (its dot carries the tone). */
   const STATUS_TONE: Record<Tone, string> = {
-    // Listening and working: the lime dot carries the tone. Lime as small text fails WCAG AA on light: the label is gray.
-    on: "font-medium text-foreground",
-    // The warning colour as small text on the sidebar fails WCAG AA (axe color-contrast): its dot carries the tone.
-    warn: "font-medium text-foreground",
+    on: "text-muted-foreground",
+    warn: "text-muted-foreground",
     off: "text-muted-foreground",
-    bad: "font-medium text-destructive",
+    bad: "font-medium text-foreground",
   };
   const DOT_TONE: Record<Tone, string> = {
     on: "bg-brand",
@@ -123,9 +122,12 @@
     off: "bg-muted-foreground",
     bad: "bg-destructive",
   };
-  /** How the agent is here: off (with the reason when the server turned it off), listening, working, or where it is in
-   *  its stages (shared/agentStage.ts), and why it stopped when a stage took too long. A failed stage shows the switch
-   *  off (switchShown): the server turns it off at its next read (src/switchSettle.ts). */
+  /** Name the machine only when you have more than one computer here (one computer goes without saying). */
+  const manyMachines = $derived(
+    new Set((data.mine ?? []).map((p) => p.machine).filter(Boolean)).size > 1,
+  );
+  /** How the agent is here (shared/agentStatus.ts): its stage now (shared/agentStage.ts) and what the server knows.
+   *  The switch is your intent (switchShown): a failed stage is a status next to it, never a switch that looks off. */
   const agentStatus = (
     p: RoomAgentRow & { taken: boolean },
   ): {
@@ -133,90 +135,73 @@
     tone: Tone;
     stage: AgentStage;
     on: boolean;
+    spin: boolean;
+    action?: AgentStatusAction;
+    /** Opened by hand, its session does not run and its switch is off: only remove (no switch to turn it on). */
     down?: boolean;
-    /** What its person does to fix it (shared/agentStageText.ts), for a switch that went off with a reason. */
-    fix?: string;
   } => {
     const s = agentStage(p, now);
     const on = switchShown(s);
+    const st = statusOf(s, {
+      on: p.on,
+      managed: p.managed,
+      status_reason: p.status_reason,
+      status_detail: p.status_detail,
+      attempts: p.attempts,
+    });
     const vars = {
-      machine: name(p.machine_name),
       agent: KIND_NAME[p.kind],
+      ...(manyMachines ? { machine: name(p.machine_name) } : {}),
     };
-    const who = { ...vars, kind: p.kind, managed: p.managed };
-    // Opened by hand and its session does not run: it fell, and only its terminal brings it back. No switch to turn it
-    // on (owner, msg 7481): it can only be removed.
-    if (!p.managed && !on && !p.bound)
-      return {
-        label: text("rowHandDown"),
-        tone: "bad",
-        stage: "off",
-        on: false,
-        down: true,
-        fix: agentHandFix(lang, who),
-      };
-    switch (s.stage) {
-      case "off": {
-        if (!p.off_reason)
-          return { label: text("rowOff"), tone: "off", stage: s.stage, on };
-        const why = agentStageText(lang, p.off_reason, {
-          ...who,
-          detail: p.off_detail ?? undefined,
-        });
-        return {
-          label: text("rowOffBecause", { reason: why.message }),
-          tone: p.off_reason === "offline" ? "off" : "bad",
-          stage: s.stage,
-          on,
-          fix: why.fix,
-        };
-      }
-      case "listening":
-        return { label: text("rowListening"), tone: "on", stage: s.stage, on };
-      case "working":
-        return { label: text("stageWorking"), tone: "on", stage: s.stage, on };
-      case "failed": {
-        const why = agentStageText(lang, s.reason ?? "runner", who);
-        return {
-          label: text("rowOffBecause", { reason: why.message }),
-          tone: s.reason === "offline" ? "off" : "bad",
-          stage: s.stage,
-          on,
-          fix: why.fix,
-        };
-      }
-      default:
-        // The agent just added in the wizard that did not listen in a minute says so (AgentFoot OPEN_WAIT).
-        if (late && p.name === fresh)
-          return { label: text("rowFailed"), tone: "bad", stage: "failed", on };
-        return {
-          label: text(
-            s.stage === "sending"
-              ? "stageSending"
-              : s.stage === "opening"
-                ? "stageOpening"
-                : s.stage === "waiting"
-                  ? "stageWaiting"
-                  : s.stage === "reconnecting"
-                    ? "stageReconnecting"
-                    : "stageStarting",
-            vars,
-          ),
-          tone: "warn",
-          stage: s.stage,
-          on,
-        };
-    }
+    return {
+      label: agentStatusText(lang, st.kind, vars),
+      tone: st.tone,
+      stage: s.stage,
+      on,
+      spin: st.kind === "starting" || st.kind === "retrying",
+      action: st.action,
+      // Opened by hand and its session does not run: a switch cannot turn it on (owner, msg 7481), only its terminal.
+      down: !p.managed && !on && !p.bound,
+    };
   };
-  /** Its kind and machine; a session opened by hand says so. */
+  /** Its kind (and machine, with more than one computer) after "ouvindo"; a session opened by hand says so. */
   const line = (p: RoomAgentRow & { taken: boolean }) =>
     p.taken
       ? text("agentSandboxName")
       : [
           KIND_NAME[p.kind],
           ...(p.managed ? [] : [text("rowSession")]),
-          name(p.machine_name),
+          ...(manyMachines ? [name(p.machine_name)] : []),
         ].join(" · ");
+  /** The one button of a row: bring its terminal to the front, relaunch it, or copy the command it needs. */
+  let acting = $state<string | null>(null),
+    copiedId = $state<string | null>(null),
+    copyTimer: ReturnType<typeof setTimeout> | undefined;
+  async function act(p: RoomAgentRow, action: AgentStatusAction) {
+    if (acting || !owner.current()) return;
+    error = "";
+    if (action === "update" || action === "install") {
+      try {
+        await navigator.clipboard.writeText(
+          agentStatusCommand(action, p.kind, p.status_detail ?? undefined),
+        );
+        copiedId = p.id;
+      } catch {
+        error = text("copyFailed");
+      }
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => (copiedId = null), 1500);
+      return;
+    }
+    acting = p.id;
+    const status =
+      action === "retry"
+        ? await owner.retryAgent(p.id)
+        : await owner.focusAgent();
+    if (!active) return;
+    acting = null;
+    if (status !== null) error = text("agentFailed");
+  }
 
   let busy = $state(false),
     error = $state(""),
@@ -315,6 +300,7 @@
   onDestroy(() => {
     active = false;
     for (const t of removeTimers.values()) clearTimeout(t);
+    clearTimeout(copyTimer);
   });
   const ROW =
     "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg border-0 bg-transparent py-1.5 pl-1 text-left font-sans text-sm text-foreground";
@@ -335,20 +321,22 @@
     ></span></span
   >
 {/snippet}
-<!-- Its status under its name: one line, its full text on hover. A switch that went off with a reason shows only the
-     reason, and it wraps, so a phone reads it all too; its fix is under the row (Cecilia, room f94aedb83899). -->
-{#snippet sub(label: string, tone: Tone, rest: string, fix?: string)}
-  {#if fix}<span
-      data-agent-status
-      class={cn("text-xs break-words", STATUS_TONE[tone])}>{label}</span
-    >{:else}<span
-      data-agent-status
-      title={rest ? `${label} · ${rest}` : label}
-      class="truncate text-xs text-muted-foreground"
-      ><span class={STATUS_TONE[tone]}>{label}</span>{rest
-        ? ` · ${rest}`
-        : ""}</span
-    >{/if}
+<!-- Its status under its name: one short line, its full text on hover (Pamela, thread 7320b629). Muted while the app
+     handles it, strong only when it needs you; a spinner while it opens or reconnects. Its kind after "ouvindo". -->
+{#snippet sub(label: string, tone: Tone, rest: string, spin: boolean)}
+  <span
+    data-agent-status
+    title={rest ? `${label} · ${rest}` : label}
+    class={cn(
+      "flex min-w-0 items-center gap-1 text-xs",
+      tone === "bad" ? "break-words" : "truncate",
+      STATUS_TONE[tone],
+    )}
+    >{#if spin}<Spinner size="2xs" />{/if}<span
+      class={tone === "bad" ? "min-w-0" : "truncate"}
+      >{label}{rest ? ` · ${rest}` : ""}</span
+    ></span
+  >
 {/snippet}
 
 <section data-agent-rows class="grid grid-cols-[minmax(0,1fr)] gap-px">
@@ -368,12 +356,7 @@
         <div
           data-agent={p.id}
           data-agent-on={s.on}
-          data-agent-row-status={isFresh &&
-          late &&
-          !p.listening &&
-          (p.on || !!p.off_reason)
-            ? "failed"
-            : undefined}
+          data-agent-tone={s.tone}
           class={cn(
             "group flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent",
             isFresh && "animate-row-flash motion-reduce:animate-none",
@@ -388,9 +371,26 @@
                 >{:else}{@render sub(
                   s.label,
                   s.tone,
-                  line(p),
-                  s.fix,
-                )}{/if}</span
+                  s.tone === "on" ? line(p) : "",
+                  s.spin,
+                )}{#if s.action}<span
+                    ><Button
+                      variant="outline"
+                      size="xs"
+                      class="mt-1"
+                      data-agent-action={s.action}
+                      data-agent-row-retry={s.action === "retry"
+                        ? p.id
+                        : undefined}
+                      disabled={acting === p.id}
+                      onclick={() => s.action && void act(p, s.action)}
+                      >{copiedId === p.id
+                        ? text("copied")
+                        : agentStatusButton(lang, s.action, {
+                            agent: KIND_NAME[p.kind],
+                          })}</Button
+                    ></span
+                  >{/if}{/if}</span
             >
           </div>
           <!-- Edit and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
@@ -428,44 +428,6 @@
               aria-label={text("agentSwitch", { name: `@${p.name}` })}
             />{/if}
         </div>
-        {#if isFresh && late && (p.on || !!p.off_reason) && !p.listening}<div
-            data-agent-row-error={p.id}
-            role="alert"
-            class="mx-1.5 mb-1 flex min-w-0 items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
-          >
-            <Icon
-              icon="alert-circle"
-              class="size-3.5 shrink-0 text-destructive"
-            /><span data-agent-fix class="min-w-0 flex-1 break-words"
-              >{s.fix ??
-                text(p.online ? "rowFailedOnline" : "rowFailedOffline", {
-                  machine: name(p.machine_name),
-                })}</span
-            ><Button
-              variant="ghost"
-              size="xs"
-              data-agent-row-retry={p.id}
-              onclick={() => onretry?.(p.id)}>{text("rowRetry")}</Button
-            >
-          </div>{:else if s.fix}<p
-            data-agent-fix
-            class="mx-1.5 mt-0 mb-1 flex min-w-0 items-start gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-2.5 text-xs text-foreground"
-          >
-            <Icon
-              icon="corner-down-right"
-              class="mt-px size-3.5 shrink-0 text-muted-foreground"
-            /><span class="min-w-0 flex-1 break-words">{s.fix}</span>
-          </p>{/if}
-        {#if p.managed && (p.on || p.off_reason === "offline") && !p.online && !p.listening}<button
-            type="button"
-            data-agent-cli-down={p.id}
-            title={text("offlineFix")}
-            class="mx-1.5 mb-1 flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-muted px-2.5 font-mono text-xs text-foreground hover:bg-accent"
-            onclick={() => oncopyfix?.()}
-            >deco-chat watch<span class="font-sans text-muted-foreground"
-              >{fixLabel ?? text("copyCmd")}</span
-            ></button
-          >{/if}
       </div>
     </div>
   {/each}
@@ -563,6 +525,7 @@
             !b.on && b.paused
               ? `${text("rowCloud")} · ${text("footPaused")}`
               : text("rowCloud"),
+            false,
           )}</span
         >
       </div>

@@ -2465,7 +2465,7 @@ async function call(
         .first<{ email: string; seen_at: number | null }>();
       if (before && before.email !== me.email)
         return { desired: [], rooms: [], agents: [] };
-      // Back after it was away (it slept): the switches the server turned off meanwhile come back (src/switchSettle.ts).
+      // Back after it was away (it slept): its agents' stages start again (src/switchSettle.ts).
       if (
         await machineBack(db, me.email, mid).catch(
           (e) => (console.error("rearm", String(e)), 0),
@@ -2535,7 +2535,8 @@ async function call(
           agents: [],
           update: `this runner is older than ${DESIRED_CLI}: update it (npm i -g @decocms/chat@latest, or bunx @decocms/chat@latest) and restart it (deco-chat watch)`,
         };
-      // First the machine's switches whose agent does not listen past its time limit go off (src/switchSettle.ts).
+      // First the machine's switches whose agent does not listen past its time limit get their status, and the ones due
+      // are relaunched (src/switchSettle.ts).
       if (
         await settleSwitches(
           db,
@@ -4196,7 +4197,7 @@ export async function handleAgentMcp(
     const now = Date.now();
     ctx.waitUntil(
       ownMachine(env.DB, sent, props.email)
-        // A call from a machine that was away (it slept) can come before its runner's check-in: it rearms here first,
+        // A call from a machine that was away (it slept) can come before its runner's check-in: it resets here first,
         // or the seen_at below would hide the return from machineBack (src/switchSettle.ts).
         .then(async (mid) => {
           if (await machineBack(env.DB, props.email, mid, now).catch((e) => (console.error("rearm", String(e)), 0)))

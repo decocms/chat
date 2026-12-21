@@ -28,6 +28,7 @@ import { cliTooOld } from "./minCli";
 import { LIVE_SEAT } from "./liveSeat";
 import { parseUsage, type SubscriptionUsage } from "../shared/subscriptionUsage";
 import { BOOT_HOLD } from "../shared/agentStage";
+import { RETRY_BACKOFF } from "../shared/agentStatus";
 import { track } from "./track";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
@@ -164,8 +165,9 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
  *  fail while a person answers; the runner sends it each pass, for at most ASK_HOLD in cli/deco-chat.ts), `booting` (a
  *  new Codex whose process runs and that has no listener yet: the start counts from now too, but only for BOOT_HOLD
  *  from the switch, shared/agentStage.ts), `gave_up` (its client did not start, twice: the runner stopped opening this
- *  launch, and `error` is the last lines of its screen; the server turns the switch off with them, room_agents.off_detail,
- *  so the app says why instead of "opening…" forever). */
+ *  launch, and `error` is the last lines of its screen; the server keeps the switch on and writes them as its status,
+ *  room_agents.status_detail, so the app says why instead of "opening…" forever, and relaunches it later,
+ *  src/switchSettle.ts). */
 export type RunnerAgentReport = {
   agent_id: string;
   epoch: number;
@@ -260,8 +262,10 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     // Only the agent's current epoch on this machine: a report about an older launch changes nothing.
     const mine = `agent_id = ?2 AND email = ?3 AND on_ = 1 AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(launch_epoch, 0) = ?4 AND coalesce(machine_id, ?5) = ?5)`;
     if (a.state === "gave_up") {
-      // Its client did not start: the switch goes off now with the screen's last lines. The reason is the stage it
-      // failed in: its terminal opened (started_at of this turn on) and its client did not take the agent, else the runner.
+      // Its client did not start: the switch stays on (it is its person's intent). The status says why, with the
+      // screen's last lines (status_detail: a login or a question shows as one, shared/agentStatus.ts), and the settle
+      // relaunches it after a wait that grows (src/switchSettle.ts). The reason is the stage it failed in: its terminal
+      // opened (started_at of this turn on) and its client did not take the agent, else the runner.
       // Not while a live session runs it (bound): a client that herdr does not know but that took its agent is not stuck.
       // `missing`: its machine does not have the client (the runner opened nothing), with the machine's platform.
       const missing = a.reason === "missing";
@@ -269,8 +273,11 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       writes.push(
         db
           .prepare(
-            `UPDATE room_agents SET on_ = 0, off_at = ?1, off_detail = ?6,
-             off_reason = ${missing ? "'missing'" : "CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END"}
+            `UPDATE room_agents SET status_at = ?1, status_detail = ?6,
+             status_reason = ${missing ? "'missing'" : "CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END"},
+             retry_at = coalesce(retry_at, ?1 + CASE WHEN coalesce(attempts, 0) >= ${RETRY_BACKOFF.length - 1} THEN ${RETRY_BACKOFF[RETRY_BACKOFF.length - 1]} ${RETRY_BACKOFF.slice(0, -1)
+               .map((w, i) => `WHEN coalesce(attempts, 0) = ${i} THEN ${w}`)
+               .join(" ")} END)
              WHERE ${mine} AND agent_id NOT IN (SELECT id FROM agents WHERE id = ?2 AND state = 'live' AND conn_id IS NOT NULL)`,
           )
           .bind(now, a.agent_id, email, a.epoch, machine, detail),

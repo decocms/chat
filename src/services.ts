@@ -126,7 +126,7 @@ import {
 } from "./agentAdmin";
 import { putAvatar } from "./avatarStore";
 import { seatSwitch } from "./seatSwitch";
-import { settleSwitches } from "./switchSettle";
+import { retryAgent, settleSwitches } from "./switchSettle";
 import {
   orgRooms,
   requestAccess,
@@ -839,6 +839,7 @@ export function services(
         seatSwitch.machine(env.DB, email, machine, book, on, sandboxName),
       agent: (book, agent, on) =>
         seatSwitch.agent(env.DB, email, agent, book, on),
+      retry: (book, agent) => retryAgent(env.DB, email, book, agent),
       settle: async (book, downSince) => {
         const n = await settleSwitches(env.DB, { email, book }, Date.now(), {
           downSince,

@@ -56,7 +56,12 @@ const PresenceNotice = z.object({ email: z.string(), online: z.boolean(), at: z.
  * It also keeps the last /api/me answer: served from here (no D1) until a poke marks it stale, or 5 min.
  * Presence: it tells the Person DOs of your DM contacts when your app opens or closes (src/presence.ts), keeps theirs
  * (`p:<email>`) and sends them to your app as {t:"presence"}: the full list when a socket opens, then each change. */
+/** How often a machine's runner reports may run the settle (src/switchSettle.ts), for its relaunches. */
+const SETTLE_EVERY = 30_000;
+
 export class Person extends DurableObject<Env> {
+  /** When each machine's reports last ran the settle (in memory: a woken object settles at the next report). */
+  private settledAt = new Map<string, number>();
   private mcpWindow: Window | undefined;
   private meFlights = new MeFlights(ME_FLIGHT_MS);
   constructor(ctx: DurableObjectState, env: Env) {
@@ -266,7 +271,7 @@ export class Person extends DurableObject<Env> {
       await Promise.all(stops.map((s) => listenLine(this.env, s.agent, email, s.book, false)));
       if (rooms.length) await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
     } else if (msg?.t === "desired?") {
-      // The hub's socket opened: a machine that was away (it slept) gets back the switches the server turned off meanwhile.
+      // The hub's socket opened: a machine that was away (it slept) starts its agents' stages again (src/switchSettle.ts).
       if (await machineBack(this.env.DB, email, machine).catch((e) => (console.error("rearm", String(e)), 0))) await this.pokeAgents();
       await this.sendDesired(email, machine, [ws]);
     }
@@ -274,9 +279,16 @@ export class Person extends DurableObject<Env> {
       const report = parseReport(msg.report);
       if (report && (await applyRunnerReport(this.env.DB, email, machine, report).catch((e) => (console.error("runner report", String(e)), false)))) {
         await this.pokeAgents();
-        // A removed agent reported killed leaves the kill list, and one it gave up on leaves the desired list (its switch
-        // went off): the hub gets the list without it.
-        if (report.agents.some((a) => a.state === "killed" || a.state === "gave_up")) await this.sendDesired(email, machine, [ws]);
+        // A removed agent reported killed leaves the kill list: the hub gets the list without it. One it gave up on
+        // stays (its switch is its person's intent): the settle relaunches it later (src/switchSettle.ts).
+        if (report.agents.some((a) => a.state === "killed")) await this.sendDesired(email, machine, [ws]);
+      }
+      // The runner reports on each pass: at most every SETTLE_EVERY, the settle relaunches the agents due (retry_at)
+      // even when no app reads the room's agents.
+      const last = this.settledAt.get(machine) ?? 0;
+      if (Date.now() - last >= SETTLE_EVERY) {
+        this.settledAt.set(machine, Date.now());
+        if (await settleSwitches(this.env.DB, { email, machine }, Date.now(), { via: "hub" }).catch((e) => (console.error("settle", String(e)), 0))) await this.pokeAgents();
       }
     }
   }
@@ -294,7 +306,8 @@ export class Person extends DurableObject<Env> {
   private async sendDesired(email: string, machine: string, sockets: WebSocket[]) {
     let agents, kill;
     try {
-      // First the switches of this machine whose agent does not listen past its time limit go off (src/switchSettle.ts).
+      // First the switches of this machine whose agent does not listen past its time limit get their status, and the ones
+      // due are relaunched (src/switchSettle.ts).
       if (await settleSwitches(this.env.DB, { email, machine }, Date.now(), { via: "hub" }).catch((e) => (console.error("settle", String(e)), 0))) await this.pokeAgents();
       [agents, kill] = await Promise.all([desiredFor(this.env.DB, email, machine), killFor(this.env.DB, email, machine)]);
     } catch (e) {

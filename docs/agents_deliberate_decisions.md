@@ -8840,6 +8840,24 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Only change the skill text. Not selected: old plugins and MCP clients without the skill still post broken cards.
 - Risk: low. An agent that used a fence gets an error and posts again with `card`. A human's posts and edits are not checked.
 - Undo: Revert the pull request.
+
+### 2026-12-21 · feat/agent-intent-status · The switch is intent; the status is separate
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the spec and the mock in deco.chat thread 7320b629: the switch of "Seus agents" is the person's intent, the server never turns it off on a fall or an absence, and the row shows one short status line with at most one button. The spec left open the retry count and interval, what the login button does on a phone, and whether the room is told.
+- Decision:
+  - New columns on `room_agents`: `status_reason`, `status_at`, `status_detail`, `attempts`, `retry_at`. The status kind is not stored: `agentStatus()` (`shared/agentStatus.ts`) computes it from the stage and these columns, on the web with its clock and on the server for the `status` field of each row (the native clients). `off_reason`, `off_at` and `off_detail` stay for the old rows and are no longer written.
+  - Retry defaults (to confirm): 30 s, 2 min, 10 min, then every 30 min. After 3 automatic relaunches the row says "não conseguiu reconectar" with "Tentar de novo", and the server keeps relaunching every 30 min. Offline is never relaunched (`machineBack` starts the stages again on return). `cli` is not relaunched (the runner opens nothing until it is updated).
+  - Login and question come from the screen's last lines that the runner already sends with `gave_up` (`screenAsks`, a regex on the server and the web), not from a new runner classification: no CLI change.
+  - "Fazer login" and "Abrir o Claude Code" use the existing `POST /api/books/:id/focus` (the room's ↗). "Atualizar" and "Instalar" copy the command.
+  - A new `POST /api/books/:id/room-agents/:aid/retry`; no MCP tool for it (the agent that would call it is the one that is down).
+  - The settle also runs at most every 30 s on the runner's reports (Person DO), so a relaunch happens when no app has the room open.
+  - The one-time migration (turn back on the switches that the server turned off, `off_reason` not NULL) is a one-off SQL in the pull request, run by a human after the deploy (docs/housekeeping.md), not code in the product.
+  - A session opened by hand that fell keeps its switch on and shows "o Claude Code fechou · abra de novo" (the spec did not cover it).
+  - The room is not told when an agent needs its person (open question): only the card shows it.
+- Other options: A stored `status` column. A runner-side screen classification (a CLI change). A migration in `src/index.ts`. A retry tool for agents.
+- Risk: medium. An agent that cannot start is relaunched every 30 min until its person turns it off. Old clients that read `off_reason` see a switch on with no reason.
+- Undo: Revert the pull request. Rows that the migration turned on stay on: their person can turn them off.
 - Status: open
 
 ### 2026-12-21 · fix/threads-newest-first · Every thread list is newest first again; unread first waits for the sort button

@@ -161,6 +161,14 @@ export function createAgentsApi(fetcher?: FetchLike) {
           { init: { signal, cache: "no-store" } },
         )
         .then((response) => read(response, RoomAgentResult)),
+    /** "Tentar de novo" (src/switchSettle.ts retryAgent): relaunch one of your agents, its switch untouched. */
+    retryAgent: (id: string, aid: string, signal?: AbortSignal) =>
+      room["room-agents"][":aid"].retry
+        .$post(
+          { param: { ...roomParam(id), aid: encodeURIComponent(aid) } },
+          { init: { signal, cache: "no-store" } },
+        )
+        .then((response) => read(response, OkResult)),
     sandboxes: (id: string, signal?: AbortSignal) =>
       room.sandboxes
         .$get({ param: roomParam(id) }, { init: { signal, cache: "no-store" } })

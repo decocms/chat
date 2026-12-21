@@ -31,6 +31,10 @@
   } from "./model";
   import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
+  import {
+    agentStatus as agentStatusOf,
+    agentStatusSummary,
+  } from "../../../shared/agentStatus";
   import AgentAddWizard from "./AgentAddWizard.svelte";
   import { openingClient } from "./wizard";
   import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
@@ -186,61 +190,13 @@
       }
     }
   });
-  /** The agent just added in the wizard: it grows into the list, then says why if it does not listen in a minute. */
-  const OPEN_WAIT = 60_000;
+  /** The agent just added in the wizard: it grows into the list. */
   let open = $state(false),
     adding = $state(false),
     /** The agent whose pencil opened the dialog (edit), or null (add). */
     editing = $state<string | null>(null),
     fresh = $state<string | null>(null),
-    late = $state(false),
-    copied = $state(""),
-    timer: ReturnType<typeof setTimeout> | undefined,
-    wait: ReturnType<typeof setTimeout> | undefined,
     active = true;
-  function watch(name: string) {
-    fresh = name;
-    late = false;
-    clearTimeout(wait);
-    wait = setTimeout(() => {
-      if (active) late = true;
-    }, OPEN_WAIT);
-  }
-  // Listening: no error to show, and the highlight is done.
-  const freshListening = $derived(
-    fresh !== null && rows.some((row) => row.name === fresh && row.listening),
-  );
-  $effect(() => {
-    if (!freshListening) return;
-    clearTimeout(wait);
-    late = false;
-  });
-  /** "Tentar de novo": off and on again, a new launch (src/seatSwitch.ts): its runner opens it fresh. */
-  async function retry(agent: string) {
-    if (!owner.current()) return;
-    watch(fresh ?? "");
-    await owner.delivery({ agent }, false);
-    if (active && owner.current()) await owner.delivery({ agent }, true);
-  }
-  /** An agent whose computer is offline: copy the command that starts its runner. */
-  async function copyFix() {
-    if (!active || !owner.current()) return;
-    try {
-      await navigator.clipboard.writeText("deco-chat watch");
-      if (active) copied = "fix";
-    } catch {
-      if (active) copied = "fail:fix";
-    }
-    clearTimeout(timer);
-    timer = setTimeout(() => (copied = ""), 1500);
-  }
-  const fixLabel = $derived(
-    copied === "fix"
-      ? roomAgentText(lang, "copied")
-      : copied === "fail:fix"
-        ? text("copyFailed")
-        : text("copyCmd"),
-  );
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
   /** The agent that answers here (the first row listening, else the first on), for its mark and color: its kind, as
    *  the @ list and its messages show it. */
@@ -254,28 +210,29 @@
       ? L("Seus agents", "Your agents")
       : L("Seu agent", "Your agent"),
   );
-  /** Your agents in their opening stages (shared/agentStage.ts): "abrindo". One that failed is not counted. */
-  const openingCount = $derived(
-    (data?.mine ?? []).filter((p) =>
-      ["sending", "opening", "starting", "waiting"].includes(
-        agentStage(p, $view.now).stage,
-      ),
-    ).length,
+  /** Each of your agents' status (shared/agentStatus.ts), for the summary under "Seus agents". */
+  const statuses = $derived(
+    (data?.mine ?? []).map((p) =>
+      agentStatusOf(agentStage(p, $view.now), {
+        on: p.on,
+        managed: p.managed,
+        status_reason: p.status_reason,
+        status_detail: p.status_detail,
+        attempts: p.attempts,
+      }),
+    ),
   );
+  /** "1 ouvindo · 1 conectando · 1 precisa de você" (Pamela, thread 7320b629); "desligados nesta sala" only when you
+   *  turned them all off. */
   const rowSub = $derived.by(() => {
-    if (foot === "listening" && (live.length > 1 || openingCount)) {
-      const parts = [text("footListeningCount", { n: live.length })];
-      if (openingCount)
-        parts.push(text("footOpeningCount", { n: openingCount }));
-      return parts.join(" · ");
-    }
-    if (foot === "listening") {
+    if (foot === "working" || !statuses.length) return summary;
+    if (foot === "listening" && statuses.length === 1) {
       const p = live[0] ? percent(live[0]) : null;
       return p === null
         ? text("footListening")
         : `${text("footListening")} · ${p}%`;
     }
-    return summary;
+    return agentStatusSummary(lang, statuses);
   });
   function startAdd() {
     editing = null;
@@ -289,8 +246,6 @@
   }
   onDestroy(() => {
     active = false;
-    clearTimeout(wait);
-    clearTimeout(timer);
   });
 </script>
 
@@ -352,10 +307,6 @@
           data={data!}
           {lang}
           {fresh}
-          {late}
-          onretry={(id) => void retry(id)}
-          oncopyfix={() => void copyFix()}
-          {fixLabel}
           onedit={startEdit}
         />{/if}{@render addRow(text("connectAgent"))}
     </div>
@@ -400,10 +351,6 @@
         {data}
         {lang}
         {fresh}
-        {late}
-        onretry={(id) => void retry(id)}
-        oncopyfix={() => void copyFix()}
-        {fixLabel}
         onedit={startEdit}
       />{/if}{@render addRow(text("connectAgent"))}
   </div>
@@ -474,17 +421,7 @@
         <div
           class="grid max-h-[min(28rem,50dvh)] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto pb-1"
         >
-          <AgentRows
-            {owner}
-            {data}
-            {lang}
-            {fresh}
-            {late}
-            onretry={(id) => void retry(id)}
-            oncopyfix={() => void copyFix()}
-            {fixLabel}
-            onedit={startEdit}
-          />
+          <AgentRows {owner} {data} {lang} {fresh} onedit={startEdit} />
           {@render addRow(text("agentAdd"))}
         </div>
       </CollapsibleContent>
@@ -504,7 +441,7 @@
     {queuePanel}
     onadded={(name) => {
       open = true;
-      watch(name);
+      fresh = name;
     }}
   />
 {/if}

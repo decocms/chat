@@ -45,8 +45,9 @@ export async function ensureSeat(
 }
 
 /** Turn the room rows that `where` picks on or off (binds after ?2: `binds`). On: each one that was off starts its
- *  opening stages again and gets a new launch (token and epoch). Its person's switch clears the server's off reason
- *  (settleSwitches): off by hand stays off. Returns how many rows matched. */
+ *  opening stages again and gets a new launch (token and epoch). Its person's switch clears the status and the retries
+ *  (src/switchSettle.ts). Only this writes on_: the server never turns a switch off by itself. Returns how many rows
+ *  matched. */
 async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, now = Date.now()): Promise<number> {
   // On: only an agent that a runner opens, or one opened by hand whose session lives (owner, msg 7481: the on switch only works for
   // managed agents). A session opened by hand that is down cannot be turned on: it is reopened in its terminal.
@@ -61,7 +62,7 @@ async function flip(db: SeatDb, where0: string, binds: unknown[], on: boolean, n
     .prepare(
       `UPDATE room_agents SET on_ = ?1, switched_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN ?2 ELSE switched_at END,
          runner_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE runner_at END, started_at = CASE WHEN ?1 = 1 AND on_ = 0 THEN NULL ELSE started_at END,
-         off_reason = NULL, off_at = NULL, off_detail = NULL
+         off_reason = NULL, off_at = NULL, off_detail = NULL, status_reason = NULL, status_at = NULL, status_detail = NULL, attempts = 0, retry_at = NULL
        WHERE ${where}`,
     )
     .bind(on ? 1 : 0, now, ...binds)

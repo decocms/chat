@@ -217,15 +217,18 @@ async function claim(db: AgentDb, a: AgentRow, c: Conn, now: number): Promise<bo
   return true;
 }
 
-/** A session runs an agent opened by hand again (it binds it, or it calls again after it ended): the switch that the
- *  server turned off because nobody ran it (src/seatSwitch.ts settleSwitches, off_reason set) is on again, so a Claude
- *  opened in that folder listens as before. A switch that its person turned off (off_reason NULL) stays off. An agent
- *  that a runner opens is not turned on here: its person turns it on, and that is a new launch. */
+/** A session runs an agent opened by hand again (it binds it, or it calls again after it ended). Its switch is on (the
+ *  server keeps it as its person set it, src/switchSettle.ts) with a status that says it closed: its stages start again
+ *  and the status goes, so it waits for this session to listen. A switch that the server turned off before it kept the
+ *  switch as intent (off_reason set) is on again. A switch that its person turned off (on_ = 0, off_reason NULL) stays
+ *  off. An agent that a runner opens is not touched here: its runner relaunches it. */
 async function rearm(db: AgentDb, agent: string, now: number): Promise<void> {
   await db
     .prepare(
-      `UPDATE room_agents SET on_ = 1, switched_at = ?1, runner_at = NULL, started_at = NULL, off_reason = NULL, off_at = NULL
-       WHERE agent_id = ?2 AND on_ = 0 AND off_reason IS NOT NULL AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(managed, 0) = 0)`,
+      `UPDATE room_agents SET on_ = 1, switched_at = ?1, runner_at = NULL, started_at = NULL, off_reason = NULL, off_at = NULL,
+         status_reason = NULL, status_at = NULL, status_detail = NULL, attempts = 0, retry_at = NULL
+       WHERE agent_id = ?2 AND ((on_ = 0 AND off_reason IS NOT NULL) OR (on_ = 1 AND status_reason IS NOT NULL))
+         AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(managed, 0) = 0)`,
     )
     .bind(now, agent)
     .run();

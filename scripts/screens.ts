@@ -301,8 +301,8 @@ try {
   }
   if (flag("rename")) {
     // Rename wave 2 (Gimenes #6527): the commands that the app shows say deco-chat. An agent that is on, on a machine
-    // that is offline, shows the command that starts its runner (faked agents answer, test data only); a profile
-    // without a plan reading names `deco-chat statusline`.
+    // that is offline, says the computer sleeps and comes back on its own, with no command (Pamela, thread 7320b629;
+    // faked agents answer, test data only); a profile without a plan reading names `deco-chat statusline`.
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -345,11 +345,11 @@ try {
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
     await page.locator("[data-agent-summary]").first().click();
-    const fix = page.locator("[data-agent-cli-down]");
-    await fix.waitFor();
-    if (!(await fix.innerText()).includes("deco-chat watch"))
+    const status = page.locator('[data-agent="a_offline"] [data-agent-status]');
+    await status.waitFor();
+    if (!(await status.innerText()).includes("computador dormindo"))
       throw new Error(
-        "rename: the offline machine does not show deco-chat watch",
+        "rename: the offline machine does not say the computer sleeps",
       );
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "rename-offline-1440.png") });
@@ -858,8 +858,9 @@ try {
     // The stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage in "Seus
     // agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, trabalhando, esperando a sessão,
     // reconectando, and the errors (the runner did not answer, the Claude did not take its agent, the Claude did not
-    // start to listen, the CLI is too old, the machine is offline), each shown with its switch off, a switch the server
-    // turned off with the reason (it fell), and a session opened by hand that fell (no switch, only remove). The room's agents answer is faked here (test data only).
+    // start to listen, the CLI is too old, the machine is offline), each with its switch on (the switch is intent,
+    // Pamela, thread 7320b629), one that fell and did not come back in 3 tries ("Tentar de novo"), and a session opened
+    // by hand that fell and that its person turned off (no switch, only remove). The room's agents answer is faked here (test data only).
     for (const [width, height, tag] of [
       [1440, 900, "1440"],
       // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
@@ -952,14 +953,13 @@ try {
         }),
         row("a_ended", "caiu", {
           switched_at: now - 3600_000,
-          on: false,
-          off_reason: "ended",
+          status_reason: "ended",
+          attempts: 3,
         }),
         row("a_session", "sem-sessao", {
           switched_at: now - 3600_000,
           on: false,
           managed: false,
-          off_reason: "session",
         }),
       ];
       await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
@@ -1043,7 +1043,7 @@ try {
         a_working: "working",
         a_waiting: "waiting",
         a_reconnecting: "reconnecting",
-        a_ended: "off",
+        a_ended: "failed",
         a_session: "off",
       } as const;
       // A session opened by hand that fell has no switch: only remove (owner, msg 7481).
@@ -1067,34 +1067,42 @@ try {
         if (got !== stage)
           throw new Error(`agent-stages: ${pid} is ${got}, not ${stage}`);
       }
-      // Each error shows its whole status and its fix (shared/agentStageText.ts): nothing cut with an ellipsis.
-      for (const pid of [
-        "a_runner",
-        "a_bind",
-        "a_listen",
-        "a_cli",
-        "a_offline",
-        "a_ended",
-        "a_session",
-      ]) {
+      // Each row keeps its switch on (intent), shows one short status and at most one button (shared/agentStatus.ts):
+      // no help block under it. The ones that need you show their whole status.
+      const action = {
+        a_runner: null,
+        a_bind: null,
+        a_listen: null,
+        a_cli: "update",
+        a_offline: null,
+        a_ended: "retry",
+      } as const;
+      if ((await foot.locator("[data-agent-fix]").count()) !== 0)
+        throw new Error("agent-stages: a row still shows a help block");
+      for (const [pid, want] of Object.entries(action)) {
         const wrap = foot.locator(`[data-agent-row-wrap="${pid}"]`);
-        const fix =
-          (await wrap.locator("[data-agent-fix]").textContent()) ?? "";
+        const on = await wrap
+          .locator('[role="switch"]')
+          .getAttribute("aria-checked");
+        const buttons = await wrap.locator("[data-agent-action]").all();
+        const got = buttons.length
+          ? await buttons[0]!.getAttribute("data-agent-action")
+          : null;
         const cut = await wrap
-          .locator("[data-agent-status], [data-agent-fix]")
+          .locator('[data-agent-tone="bad"] [data-agent-status]')
           .evaluateAll((els) =>
             els.some((el) => el.scrollWidth > el.clientWidth + 1),
           );
-        if (!fix.trim() || cut)
+        if (on !== "true" || buttons.length > 1 || got !== want || cut)
           throw new Error(
-            `agent-stages: ${pid} must show its whole status and its fix`,
+            `agent-stages: ${pid} must keep its switch on, show its whole status and ${want ?? "no"} button`,
           );
       }
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
-      // The end of the list: working, waiting, reconnecting, a switch the server turned off, and a fallen session
-      // opened by hand (no switch).
+      // The end of the list: working, waiting, reconnecting, one that did not come back, and a fallen session opened
+      // by hand that its person turned off (no switch).
       await foot
         .locator('[data-agent-row-wrap="a_session"]')
         .scrollIntoViewIfNeeded();
