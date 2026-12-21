@@ -7890,7 +7890,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A and C (not chosen by Gimenes). A second bar component for the phone (a copy of RailPill). The 8×3 px news bar (removed by Gimenes).
 - Risk: low
 - Undo: Revert the pull request.
-||||||| parent of be57c4b4 (fix(runner): a missing Claude Code turns the switch off with how to install it)
+  ||||||| parent of be57c4b4 (fix(runner): a missing Claude Code turns the switch off with how to install it)
+
 ### 2026-12-18 · fix/agent-missing-claude · A missing client turns the switch off
 
 - Agent: Claude Opus 5.5
@@ -8859,7 +8860,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 ### 2026-12-21 · fix/card-fence-validation · Agent tools refuse a card fence that cannot draw
 
 - Agent: claude-opus-5-5
-- Context: Agents posted deploy banners as a ```card fence in the `text` of `post`, often with the JSON on the fence line. The chat draws a message's fence only as code (raw JSON, or an empty box when the JSON is on the fence line). Only a document draws a ```card fence as a card (`web/features/documents/DocumentPreview.svelte`, `documentCardSource`). Viktor approved a check in the tools that gives the agent feedback.
+- Context: Agents posted deploy banners as a ``card fence in the `text` of `post`, often with the JSON on the fence line. The chat draws a message's fence only as code (raw JSON, or an empty box when the JSON is on the fence line). Only a document draws a ``card fence as a card (`web/features/documents/DocumentPreview.svelte`, `documentCardSource`). Viktor approved a check in the tools that gives the agent feedback.
 - Decision:
   - `post`, `edit_message` and `brief_reply` refuse any ```card fence in their text, valid or not. The error tells the agent to use the `card` field of `post` and shows a deploy banner as a full `post` input (`shared/cardFence.ts`).
   - `update_doc` refuses a ```card fence with text after `card` on the fence line, and a fence whose JSON is not a card that `cardOf` accepts (with its error).
@@ -8946,6 +8947,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The phone's Threads tab keeps its search and its floating + (over the foot bar, which stays as it is), and gets the pills under the search without DMs (the foot bar's DMs is that list). A phone's room threads panel gets the same bar and pills as a computer, in place of its segmented control.
 - Other options: Keep pins only on the phone (a computer would lose them). Keep the ⇅ menu for the sorts (two systems, against KISS, msg 3748). A DMs pill on the phone (a second way to the foot bar's DMs).
 - Risk: low to medium. A person who picked a ⇅ choice gets the default list; the room's pinned items are one click further (the Fixados pill).
+
 ### 2026-12-21 · perf/me-room-cache · /api/me keeps its people and member lists across activity pokes
 
 - Agent: claude-opus-5-5
@@ -9015,7 +9017,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The `post` step is in the `ci` job, not in a new job.
 - Other options: Skip on `main` too (a signed-off merge commit is rare, and a cancelled run on `main` opens a `main-red` issue). A local script in this repository only (Viktor asked for one tool for all repositories).
 - Risk: low. Until the branch protection changes, `verify` and `ci` stay required. A local run cancels the `CI` run of the pull request, so these checks show as cancelled until a re-run (the gate then skips `verify`, and `ci` is green).
-||||||| parent of daf398d75 (fix(new-thread): the launcher uses the room's composer, bound to the picked room)
+  ||||||| parent of daf398d75 (fix(new-thread): the launcher uses the room's composer, bound to the picked room)
 
 ### 2026-12-21 · fix/new-thread-room-composer · Nova thread uses the room composer, bound by HTTP reads
 
@@ -9029,5 +9031,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The toast after ⌘Enter is #1549's `Snackbar`, now on main.
 - Other options: open a second room session for the picked room (the session holds one room, and the room on screen would change); keep `ChatField` (no @ list, no files).
 - Risk: low to medium. From the Inbox the @ list knows the room as it was when picked (no live updates while the launcher is open).
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · 88c30e5a/landing-modal · The welcome's end is one dialog
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock v3 of "Sua sala está pronta" (deco.chat room b1e9be13fb69, thread 88c30e5a, m5089): one centered dialog replaces the three blocks over the new room (the agent's status line and the invite card of `WelcomeLanding`, and "Começando a sala" of `AgentBanners`). Some details were not in the request.
+- Decision:
+  - The dialog shows for every landing of the welcome, a room made or a room picked (`welcomeLanding` in memory, so once, and never after a reload). For a picked room the description is only the room's name (no idea was typed).
+  - "Começando a sala" is dismissed for good (`dismissBanner("start")`, stored per room) as soon as the welcome lands in a room, so it is not under the dialog and does not come back when the dialog closes.
+  - The e-mail row sends each address with the People session's `mutate("invite")` (POST /api/books/:id/members), as the Equipe's "Convidar pessoas" dialog does. A result shows under the row ("2 convites enviados.", or the addresses that failed); the row stays open for more.
+  - "Ligar aqui" and "Conectar o seu agent" close the dialog and open Equipe.
+  - Focus starts on "Ir para a sala", not on the first invite button.
+  - The steps of the agent's card follow the mock's states (calling, called, reading, answered, away, failed, skipped) from the real `Landing` state and the room's messages.
+- Other options: show the dialog only for a room made in the welcome (a picked room would keep the old banners, two designs for one moment); keep the Equipe dialog for e-mail (the mock asks for an inline row).
+- Risk: low
 - Undo: Revert the pull request.
 - Status: open

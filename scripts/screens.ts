@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -298,6 +298,138 @@ try {
     await desk.waitForTimeout(400);
     await desk.screenshot({ path: join(out, "hover-1440.png") });
     shots.push("hover-1440.png");
+  }
+  if (flag("landing")) {
+    // The welcome's end (web/features/welcome/WelcomeLanding.svelte): a new person picks Claude, makes a room, and lands
+    // in it under one dialog, "Sua sala está pronta" (mock v3, Pamela, deco.chat thread 88c30e5a). Your agent is faked
+    // online (a used grant and a seat that is on in the room, test data only), so the request is posted for real and the
+    // dialog follows it. Each scheme: the dialog, then with the e-mail row open and an invite sent; then the dialog
+    // closes and the room has no "Começando a sala" banner.
+    const run = Date.now().toString(36);
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+        origin: base,
+      });
+      await context.addCookies([
+        { name: "vb_lang", value: "pt", url: base },
+        {
+          name: "dev_as",
+          value: `landing-${scheme}-${run}@example.test`,
+          url: base,
+        },
+      ]);
+      const named = await context.request.post(`${base}/api/me`, {
+        data: { name: "Ana Teste" },
+        headers: { origin: base },
+      });
+      assert(named.ok(), `landing: /api/me ${named.status()}`);
+      await context.route(/\/api\/agents$/, (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              json: {
+                agents: [
+                  {
+                    id: "g_test",
+                    client: "Claude Code",
+                    connected_at: Date.now(),
+                    used_at: Date.now(),
+                  },
+                ],
+                last_used: Date.now(),
+              },
+            })
+          : route.continue(),
+      );
+      await context.route(/\/api\/books\/[^/]+\/agents$/, async (route) => {
+        const response = await route.fetch();
+        const json = (await response.json()) as Record<string, unknown>;
+        json.mine = [
+          {
+            id: "a_test",
+            name: "Claude",
+            kind: "claude",
+            machine: "m_" + "a".repeat(32),
+            machine_name: "Mac de teste",
+            managed: true,
+            online: true,
+            on: true,
+            listening: false,
+          },
+        ];
+        await route.fulfill({ response, json });
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      const chat = page.locator("[data-welcome]");
+      await chat
+        .locator('[data-welcome-title="welcome"]')
+        .waitFor({ timeout: 20_000 });
+      await chat
+        .getByRole("button", { name: /Claude Code/ })
+        .first()
+        .click();
+      const idea = chat.getByRole("textbox", { name: /sala/i }).last();
+      await idea.waitFor({ timeout: 30_000 });
+      await idea.fill("lançamento do Q1 com o time de marketing");
+      await chat.getByRole("button", { name: "Criar", exact: true }).click();
+      await page.waitForURL(/\/b\/[^/?#]+/, { timeout: 30_000 });
+      const dialog = page.locator("[data-welcome-landing]");
+      await dialog
+        .locator('[data-welcome-landing-agent="called"]')
+        .waitFor({ timeout: 20_000 });
+      // The app comes in around the room (REVEAL_STEPS_MS), then the dialog is still.
+      await page.waitForTimeout(3_000);
+      const still = `landing-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, still) });
+      shots.push(still);
+      await dialog.locator("[data-welcome-copy]").click();
+      await dialog
+        .locator('[data-welcome-copy="done"]')
+        .waitFor({ timeout: 3_000 });
+      assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        page.url().split("?")[0],
+        "landing: the room's link is copied",
+      );
+      await dialog
+        .locator('[data-welcome-copy="idle"]')
+        .waitFor({ timeout: 4_000 });
+      await dialog.locator("[data-welcome-mail]").click();
+      const field = dialog.getByRole("textbox", { name: "E-mails" });
+      await field.fill("bia@example.test, caio@example.test");
+      await page.waitForTimeout(400);
+      const typed = `landing-email-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, typed) });
+      shots.push(typed);
+      await dialog.getByRole("button", { name: "Enviar", exact: true }).click();
+      await dialog
+        .getByText("2 convites enviados.")
+        .waitFor({ timeout: 15_000 });
+      const sent = `landing-email-sent-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, sent) });
+      shots.push(sent);
+      await dialog.locator("[data-welcome-go]").click();
+      await dialog.waitFor({ state: "hidden", timeout: 5_000 });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(600);
+      assert.equal(
+        await page
+          .locator("[data-agent-banners]")
+          .getByText("Começando a sala")
+          .count(),
+        0,
+        "landing: no Começando a sala after the dialog",
+      );
+      const closed = `landing-closed-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, closed) });
+      shots.push(closed);
+      await context.close();
+    }
   }
   if (flag("rename")) {
     // Rename wave 2 (Gimenes #6527): the commands that the app shows say deco-chat. An agent that is on, on a machine
