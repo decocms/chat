@@ -10532,12 +10532,54 @@ async function newThreadLauncherScreens(
     await setup.waitForTimeout(1200);
   }
   await setup.close();
+  // Bia in Produto: the launcher's @ list has someone to offer (the room composer's own list).
+  const bia = `bia${crypto.randomUUID().slice(0, 8)}@example.test`;
+  const as = (email?: string) => ({
+    "content-type": "application/json",
+    origin: base,
+    ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+  });
+  await fetch(`${base}/api/me`, {
+    method: "POST",
+    headers: as(bia),
+    body: JSON.stringify({ name: "Bia Lima" }),
+  });
+  await fetch(`${base}/api/books/${rooms.Produto}/members`, {
+    method: "POST",
+    headers: as(),
+    body: JSON.stringify({ email: bia }),
+  });
+  await fetch(`${base}/api/books/${rooms.Produto}/invite`, {
+    method: "POST",
+    headers: as(bia),
+    body: JSON.stringify({ yes: true }),
+  });
   const shot = async (page: Page, file: string) => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(out, file) });
     shots.push(file);
   };
   const launcher = (page: Page) => page.locator("[data-new-thread-launcher]");
+  // The room composer's @ list, inside the launcher: it offers Bia; Esc closes the list only.
+  const mention = async (page: Page, file: string) => {
+    await page.keyboard.type(" @");
+    const list = launcher(page).locator('[role="listbox"]');
+    await list.waitFor();
+    assert.match(
+      (await list.textContent()) ?? "",
+      /Bia Lima/,
+      `the launcher's @ list does not offer the room's people (${file})`,
+    );
+    await shot(page, file);
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    assert.ok(
+      await launcher(page).isVisible(),
+      `Esc in the @ list closed the launcher (${file})`,
+    );
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+  };
   const field = (page: Page) => launcher(page).locator("textarea");
   const roomOf = (page: Page) =>
     launcher(page)
@@ -10582,7 +10624,11 @@ async function newThreadLauncherScreens(
     );
     const prompt = `Fechar o relatório de custos de novembro e listar o que passou do orçamento (${scheme})`;
     await page.keyboard.type(prompt);
+    await launcher(page)
+      .locator(`[data-new-thread-composer="${rooms.Produto}"] textarea`)
+      .waitFor();
     await shot(page, `new-thread-open-1440-${scheme}.png`);
+    await mention(page, `new-thread-mention-1440-${scheme}.png`);
     // The room picker, then Esc closes only the picker.
     await launcher(page).locator("[data-new-thread-room]").click();
     await page.locator("[data-new-thread-rooms]").waitFor();
@@ -10625,7 +10671,7 @@ async function newThreadLauncherScreens(
     await launcher(page).waitFor({ state: "detached" });
     assert.equal(page.url(), before, `Ctrl+Enter navigated (${scheme})`);
     await shot(page, `new-thread-made-1440-${scheme}.png`);
-    await made.locator("[data-new-thread-made-open]").click();
+    await made.locator("[data-snackbar-action]").click();
     await page.waitForURL(
       (url) =>
         url.pathname === `/b/${rooms.Marketing}` &&
@@ -10648,6 +10694,8 @@ async function newThreadLauncherScreens(
       `a room's launcher has a room picker (${scheme})`,
     );
     await launcher(page).locator("[data-new-thread-fixed]").waitFor();
+    await field(page).waitFor();
+    await page.waitForTimeout(300);
     const inRoom = `Revisar o roteiro da pesquisa e cortar as perguntas que se repetem (${scheme})`;
     await page.keyboard.type(inRoom);
     await shot(page, `new-thread-room-1440-${scheme}.png`);
@@ -10679,6 +10727,8 @@ async function newThreadLauncherScreens(
     await mobile.waitForTimeout(500);
     await field(mobile).fill("Revisar o funil de novembro por canal");
     await shot(mobile, `new-thread-inbox-390-${scheme}.png`);
+    await field(mobile).focus();
+    await mention(mobile, `new-thread-mention-390-${scheme}.png`);
     await phone.close();
     const phoneRoom = await browser.newContext({
       viewport: { width: 390, height: 844 },
