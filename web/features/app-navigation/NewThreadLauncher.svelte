@@ -481,6 +481,7 @@
           rooms={mentionRooms(me.books)}
           colleagues={mentionColleagues(me)}
           placeholder={t("Escreva a primeira mensagem…")}
+          suggestBelow
         />{/key}{:else if loading}<div
         class="flex h-14 items-center justify-center text-muted-foreground"
       >

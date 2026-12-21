@@ -10714,6 +10714,23 @@ async function newThreadLauncherScreens(
       /Bia Lima/,
       `the launcher's @ list does not offer the room's people (${file})`,
     );
+    // Under the field, so the launcher's header stays in sight (Viktor: the list covered "Nova thread").
+    const [listBox, headBox] = await Promise.all([
+      list.boundingBox(),
+      launcher(page)
+        .locator("[data-new-thread-fixed], [data-new-thread-room]")
+        .first()
+        .boundingBox(),
+    ]);
+    const fieldBox = await field(page).boundingBox();
+    assert.ok(
+      listBox &&
+        fieldBox &&
+        headBox &&
+        listBox.y >= fieldBox.y + fieldBox.height - 1 &&
+        listBox.y > headBox.y + headBox.height,
+      `the @ list is not under the field, or covers the header (${file})`,
+    );
     await shot(page, file);
     await page.keyboard.press("Escape");
     await list.waitFor({ state: "detached" });

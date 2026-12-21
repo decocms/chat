@@ -65,6 +65,9 @@ export type ComposerProps = {
   speechFactory?: SpeechFactory | null;
   mediaFactory?: FireCaptureFactory | null;
   voice?: ComposerVoicePort;
+  /** The @, # and : suggestions in the composer's flow under the field, not over what is above it (Nova thread: its
+   *  header stays in sight). The room's composer keeps them above the field. */
+  suggestBelow?: boolean;
   /** Called in the send gesture, before the send. The room uses it to ask for notifications on the first send. */
   onsend?: () => void;
   /** This thread's waits on you (MeWait: b, m, t, r), for the bar over the composer (waits/doneAction.ts). */

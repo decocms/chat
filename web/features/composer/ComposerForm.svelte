@@ -71,6 +71,7 @@
     mediaFactory,
     voice: voicePort,
     onsend,
+    suggestBelow = false,
   }: ComposerProps = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
@@ -480,7 +481,10 @@
         : places
           ? vb.t("Mencionar sala")
           : vb.t("Mencionar")}
-      class="absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+      data-composer-suggestions={suggestBelow ? "below" : "above"}
+      class={suggestBelow
+        ? "order-last max-h-48 w-full overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+        : "absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"}
     >
       {#if emojis}{#each emojis.items as item, index}<button
             id={`${uid}-mention-${index}`}
