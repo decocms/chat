@@ -84,6 +84,9 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     title: z.string(),
     from: z.optional(num),
     id: z.optional(z.string().check(z.regex(/^[0-9a-f]{8}$/))),
+    // Where a thread with no message came from, for the server's count (thread_create): "inbox" is the Inbox's
+    // + → "Nova thread"; absent is the room's sidebar.
+    via: z.optional(z.literal("inbox")),
   }),
   z.object({ t: z.literal("epic.owner"), id, owner: z.string() }),
   z.object({ t: z.literal("task.add"), epic: z.string(), title: z.string() }),

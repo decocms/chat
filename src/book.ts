@@ -14855,7 +14855,12 @@ export class Book extends DurableObject<Env> {
             user: email,
             dims: {
               book: this.get("book_id") ?? "",
-              from: from === undefined ? "sidebar" : "message",
+              from:
+                from !== undefined
+                  ? "message"
+                  : m.via === "inbox"
+                    ? "inbox"
+                    : "sidebar",
             },
           }),
         );

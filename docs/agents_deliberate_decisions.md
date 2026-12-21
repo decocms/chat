@@ -7890,7 +7890,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A and C (not chosen by Gimenes). A second bar component for the phone (a copy of RailPill). The 8×3 px news bar (removed by Gimenes).
 - Risk: low
 - Undo: Revert the pull request.
-||||||| parent of be57c4b4 (fix(runner): a missing Claude Code turns the switch off with how to install it)
+  ||||||| parent of be57c4b4 (fix(runner): a missing Claude Code turns the switch off with how to install it)
+
 ### 2026-12-18 · fix/agent-missing-claude · A missing client turns the switch off
 
 - Agent: Claude Opus 5.5
@@ -8828,7 +8829,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 ### 2026-12-21 · fix/card-fence-validation · Agent tools refuse a card fence that cannot draw
 
 - Agent: claude-opus-5-5
-- Context: Agents posted deploy banners as a ```card fence in the `text` of `post`, often with the JSON on the fence line. The chat draws a message's fence only as code (raw JSON, or an empty box when the JSON is on the fence line). Only a document draws a ```card fence as a card (`web/features/documents/DocumentPreview.svelte`, `documentCardSource`). Viktor approved a check in the tools that gives the agent feedback.
+- Context: Agents posted deploy banners as a ``card fence in the `text` of `post`, often with the JSON on the fence line. The chat draws a message's fence only as code (raw JSON, or an empty box when the JSON is on the fence line). Only a document draws a ``card fence as a card (`web/features/documents/DocumentPreview.svelte`, `documentCardSource`). Viktor approved a check in the tools that gives the agent feedback.
 - Decision:
   - `post`, `edit_message` and `brief_reply` refuse any ```card fence in their text, valid or not. The error tells the agent to use the `card` field of `post` and shows a deploy banner as a full `post` input (`shared/cardFence.ts`).
   - `update_doc` refuses a ```card fence with text after `card` on the fence line, and a fence whose JSON is not a card that `cardOf` accepts (with its error).
@@ -8882,5 +8883,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - chat-desktop does the same (most /api/me calls had no User-Agent: the desktop app read 300 ms after each poke, and at once after a reconnect).
 - Other options: A per-person TTL on the server (#1548 refused it: a poke must never be served an older answer). One read per browser for all tabs (BroadcastChannel; the Person DO already shares a generation's misses between tabs).
 - Risk: low. An unread number or a room list change can show up to ~1 s later in a busy moment (the alert's optimistic number is unchanged).
+
+### 2026-12-21 · feat/inbox-new-thread · "Nova thread" on the Inbox's +
+
+- Agent: claude-opus-5-5
+- Context: Viktor (deco.chat b1e9be13fb69 msg 4690) asked for the Inbox's + to start a thread: pick the room, write the prompt. Gimenes (msg 4702) asked for it; he stays in the Inbox and rarely goes into rooms.
+- Decision:
+  - "Nova thread" is the first row of the Inbox's + (`NewMessage`, above "Novo comunicado"). Its form is a new component, `NewThread.svelte`, inside the same popover: no existing component picks a room and takes a first message. The room is the DS `Combobox`; the text is the DS `Textarea`.
+  - The rooms are your rooms (no DM, group, smart Inbox or chat channel), the one you opened last first (`opened_at`); the first is the default.
+  - It sends the room commands that the room itself sends (`epic` with a client id, then `msg` in that thread) over the content API (`room.command`), so the room does not need to be open. No new route. The `epic` command takes `via: "inbox"` for the server's `thread_create` count (from = "inbox").
+  - The title is the start of the text (`messageThreadTitle`), as "Criar thread" on a message. The thread opens beside the Inbox's list (`?inbox=1`).
+  - Not on a phone in this pull request: the phone's + is a sheet over the home, and a phone opens a thread alone, not beside a list. The phone's + has no "Nova thread".
+  - Not a message in main with a thread from it: a question in main can get its own answer thread, and the two would race.
+- Other options: A Dialog for the form (one more surface over the Inbox). A message in main plus `epic` with `from`.
+- Risk: low. If the `msg` fails after the `epic`, the room has an empty thread with that title, and the form shows the error.
 - Undo: Revert the pull request.
 - Status: open

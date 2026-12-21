@@ -1029,6 +1029,7 @@
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
                   onbroadcast={openBroadcastComposer}
+                  onthread={services.actions.startThread}
                 />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
                 {services}

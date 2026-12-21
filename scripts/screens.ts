@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--list-order] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--unread-only] [--sidebar-bar] [--list-order] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--inbox-new-thread] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3694,6 +3694,7 @@ try {
   if (flag("stays")) await staysScreens(browser, shots);
   if (flag("sidebar-bar")) await sidebarBarScreens(browser, shots);
   if (flag("list-order")) await listOrderScreens(browser, shots);
+  if (flag("inbox-new-thread")) await inboxNewThreadScreens(browser, shots);
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
   if (flag("inbox-crumb-video")) await inboxCrumbVideo(browser, shots);
@@ -10626,6 +10627,165 @@ async function sidebarBarScreens(
     );
     await context.close();
   }
+}
+
+/** "Nova thread" on the Inbox's + (--inbox-new-thread; Viktor, deco.chat b1e9be13fb69 msg 4690): two rooms,
+ *  "Marketing" and then "Produto" opened. At 1440 px in light and dark it saves the + with "Nova thread" on top, the
+ *  room picker searched, the form (the room, then the first message), and the new thread open beside the Inbox's
+ *  list. Light picks Marketing, dark picks the default (Produto) again. The run fails if "Nova thread" is not the
+ *  first row, if the default room is not the one opened last, if Shift+Enter does not add a line, if Enter does not
+ *  open the new thread with the text beside the list (`?inbox=1`), or if Esc does not close the +. At 390 px the
+ *  phone's + has no "Nova thread" (not on a phone yet). */
+async function inboxNewThreadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const rooms: Record<string, string> = {};
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  for (const title of ["Marketing", "Produto"]) {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    rooms[title] = ((await made.json()) as { id: string }).id;
+    await setup.goto(`${base}/b/${rooms[title]}`, {
+      waitUntil: "networkidle",
+    });
+    await setup.waitForTimeout(1500);
+  }
+  await setup.close();
+  const open = async (page: Page) => {
+    await page.locator("[data-home-dms] [data-new-message]").click();
+    await page.locator("[data-new-message-panel]").waitFor();
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await context.newPage();
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+    await open(page);
+    const rows = await page
+      .locator("[data-new-message-panel] > button")
+      .evaluateAll((list) =>
+        list.map((one) =>
+          one.hasAttribute("data-new-thread-row")
+            ? "thread"
+            : one.hasAttribute("data-new-broadcast")
+              ? "broadcast"
+              : "other",
+        ),
+      );
+    assert.deepEqual(
+      rows.slice(0, 2),
+      ["thread", "broadcast"],
+      `"Nova thread" is not the first row of the + (${scheme})`,
+    );
+    await page.waitForTimeout(300);
+    await page.screenshot({
+      path: join(out, `inbox-new-thread-menu-1440-${scheme}.png`),
+    });
+    shots.push(`inbox-new-thread-menu-1440-${scheme}.png`);
+    await page.locator("[data-new-thread-row]").click();
+    const prompt = page.locator("[data-new-thread-prompt]");
+    await prompt.waitFor();
+    const picker = page.getByRole("combobox", { name: "Sala" });
+    assert.match(
+      (await picker.textContent()) ?? "",
+      /Produto/,
+      `the default room is not the one opened last (${scheme})`,
+    );
+    const title = scheme === "light" ? "Marketing" : "Produto";
+    // The picker searched: light picks Marketing, dark picks the default again.
+    await picker.click();
+    await page.keyboard.type(title.slice(0, 4).toLowerCase());
+    await page.waitForTimeout(300);
+    await page.screenshot({
+      path: join(out, `inbox-new-thread-rooms-1440-${scheme}.png`),
+    });
+    shots.push(`inbox-new-thread-rooms-1440-${scheme}.png`);
+    await page.keyboard.press("Enter");
+    assert.match(
+      (await picker.textContent()) ?? "",
+      new RegExp(title),
+      `the picked room is not in the form (${scheme})`,
+    );
+    const first = `Plano de ${title.toLowerCase()} para janeiro (${scheme})`;
+    await prompt.click();
+    await page.keyboard.type(first);
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("Quem pode revisar até sexta?");
+    assert.match(
+      await prompt.inputValue(),
+      /\n/,
+      `Shift+Enter does not add a line (${scheme})`,
+    );
+    await page.waitForTimeout(300);
+    await page.screenshot({
+      path: join(out, `inbox-new-thread-form-1440-${scheme}.png`),
+    });
+    shots.push(`inbox-new-thread-form-1440-${scheme}.png`);
+    await page.keyboard.press("Enter");
+    await page.waitForURL(
+      (url) =>
+        url.pathname === `/b/${rooms[title]}` &&
+        /^[0-9a-f]{8}$/.test(url.searchParams.get("t") ?? "") &&
+        url.searchParams.has("inbox"),
+    );
+    await page
+      .locator("[data-home-workspace] [data-chat-message]", {
+        hasText: "Quem pode revisar até sexta?",
+      })
+      .first()
+      .waitFor();
+    await page
+      .locator("[data-new-message-panel]")
+      .waitFor({ state: "detached", timeout: 3000 })
+      .catch(() => {
+        throw new Error(`the + stays open after the thread opened (${scheme})`);
+      });
+    assert.ok(
+      await page.locator("[data-home-dms]").isVisible(),
+      `the Inbox's list is not beside the new thread (${scheme})`,
+    );
+    await page.mouse.move(900, 400);
+    await page.waitForTimeout(800);
+    await page.screenshot({
+      path: join(out, `inbox-new-thread-open-1440-${scheme}.png`),
+    });
+    shots.push(`inbox-new-thread-open-1440-${scheme}.png`);
+    // Esc closes the +, from the form too.
+    await open(page);
+    await page.locator("[data-new-thread-row]").click();
+    await prompt.waitFor();
+    await page.keyboard.press("Escape");
+    await page
+      .locator("[data-new-message-panel]")
+      .waitFor({ state: "detached" });
+    await context.close();
+  }
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  const phone = await context.newPage();
+  await phone.goto(`${base}/`, { waitUntil: "networkidle" });
+  await phone.locator("[data-home-new]").click();
+  await phone.locator("[data-new-message-sheet]").waitFor();
+  assert.equal(
+    await phone.locator("[data-new-thread-row]").count(),
+    0,
+    "the phone's + offers Nova thread",
+  );
+  await context.close();
 }
 
 /** The ⇅ menu of a list (--list-order; Pamela, thread df22340d "Ordenar e filtrar", approved mock "ordenar"): a room

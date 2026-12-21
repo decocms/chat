@@ -79,6 +79,7 @@ import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
 import { goBack } from "../navigation/back";
+import { startThread } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -1105,6 +1106,18 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
               dismiss_revision: response.result.dismiss_revision,
             }
           : { ok: false as const, error: response.error.message };
+      },
+      /** "Nova thread" on the Inbox's +: makes the thread in `room` with `text` as its first message, then opens it
+       *  beside the Inbox's list (`?inbox=1`), not in the room. Rejects when the room refused. */
+      async startThread(room: string, text: string): Promise<void> {
+        if (!options.contentRpc) throw new Error("offline");
+        const thread = await startThread(
+          options.contentRpc,
+          room,
+          text,
+          "Thread",
+        );
+        navigate({ roomId: room, thread, inbox: true });
       },
       navigate,
       home: () => navigate("/"),

@@ -16,6 +16,7 @@
   import { isEmail } from "../people/model";
   import type { MeResult } from "../../../shared/schemas";
   import Badge from "../../lib/studio/Badge.svelte";
+  import NewThread from "./NewThread.svelte";
   import { contacts, matchContacts, type Contact } from "./contacts";
   import type { Snippet } from "svelte";
   /**
@@ -36,6 +37,7 @@
     trigger,
     onroom,
     onbroadcast,
+    onthread,
     side = "bottom",
     sheet = false,
   }: {
@@ -47,6 +49,9 @@
     onroom?: (trigger?: HTMLElement) => void;
     /** A "Novo comunicado" row on top (shared/broadcast.ts): one message to many people, each in their DM with you. */
     onbroadcast?: () => void;
+    /** A "Nova thread" row on top (Viktor, deco.chat b1e9be13fb69 msg 4690): a room and a first message make a thread
+     *  there, which opens beside the Inbox's list. Resolves when it opened; rejects when the room refused. */
+    onthread?: (room: string, text: string) => Promise<void>;
     side?: "bottom" | "top";
     /** Phone: a sheet from the bottom, the screen's width, in place of the popover (Gimenes #6146, #6161). */
     sheet?: boolean;
@@ -66,6 +71,7 @@
     sent = $state(false),
     failed = $state(false),
     picked = $state<Contact[]>([]),
+    threading = $state(false),
     field = $state<HTMLInputElement | null>(null);
   const all = $derived(contacts(me));
   const found = $derived(
@@ -99,7 +105,7 @@
       query = draft = "";
       target = null;
       picked = [];
-      sent = failed = false;
+      threading = sent = failed = false;
     }
   });
   function pick(person: Contact) {
@@ -155,6 +161,29 @@
       data-new-message><Icon icon="plus" /></IconButton
     >{/if}{/snippet}
 {#snippet panel()}
+  {#if threading && onthread}<NewThread
+      {me}
+      {lang}
+      onback={() => (threading = false)}
+      onstart={async (room, first) => {
+        await onthread(room, first);
+        open = false;
+      }}
+    />{:else}{@render people()}{/if}
+{/snippet}
+{#snippet people()}
+  {#if onthread}<button
+      type="button"
+      data-new-thread-row
+      class={row}
+      onclick={() => (threading = true)}
+      >{#if sheet}<span
+          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+          ><Icon icon="layers-two-01" class="size-5" /></span
+        >{:else}<Icon icon="layers-two-01" class="size-5 shrink-0" />{/if}<span
+        class="min-w-0 flex-1 truncate">{text("newThread")}</span
+      ></button
+    >{/if}
   {#if onroom}<button
       type="button"
       data-new-room
