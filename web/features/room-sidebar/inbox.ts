@@ -159,11 +159,14 @@ export function inboxRows(
   waiting: (thread: string) => boolean,
   sending?: ReadonlyMap<string, number>,
   cache?: InboxCache,
+  /** Your read point in the room (the state module's `readPoint`); the room's own receipt when not given. */
+  readPoint?: number,
 ): InboxRow[] {
   const me = room.me,
     handle = room.handles?.[me],
     uid = room.uids?.[me];
   const read =
+    readPoint ??
     room.receipts?.find((r) => r.email === me && r.person && !r.agent)?.read ??
     room.receipts?.find((r) => r.email === me && !r.agent)?.read ??
     0;

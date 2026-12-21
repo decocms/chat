@@ -114,7 +114,13 @@
       cache = inboxCache();
     }
     return keepForYou(
-      inboxRows(room, (id) => vb.waitsIn(id).length > 0, sending, cache),
+      inboxRows(
+        room,
+        (id) => vb.waitsIn(id).length > 0,
+        sending,
+        cache,
+        vb.readPoint?.(),
+      ),
       kept,
     );
   });

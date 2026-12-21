@@ -8714,3 +8714,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · feat/state-read-point · One read point (state module PR 7)
+
+- Agent: claude-opus-5-5
+- Context: The seventh of the 8 pull requests of the one-state-module design (#1505), divergence 6: the read point had three copies. The rail and the rows read the store (`read_id` with the reads drawn over it), the unread line read /api/me's `read_id` alone (`room-scope/controller.ts`), and a room's own threads list read the room's receipt (`receipts.read`). When you went to another room and back before /api/me had your read, the unread line came back over the lines you had read, while your rail and lists drew them read.
+- Decision:
+  - `readPoint(facts, room, thread)` is the one function: the room's read point (the main's `readId`), or a thread's own when a copy has a further one. The rows (`roomRows`), the unread line and the room's threads list read it.
+  - The unread line takes the read point as the room opened: the store's `opened(room)` runs in the root room session's `onOpen`, before that open's `read` intent. A read a moment ago counts; this open's own read does not hide the line. A room opened before /api/me came (a reload) takes the server's read point, as before.
+  - The room's receipt is not a source of the read point. The Book moves it as the socket opens (`markRead`, racing the room's first state), so it can already have the read of this open, and the unread line would not show. A room's threads list now reads the store's read point, which your reads move at once and /api/me moves for your other devices.
+  - Bold is not touched: `threadBold` (#1535) keeps reading each conversation's `readId`. A thread's own `readId` (the Inbox page's `read_id`, #1535) can be further than the room's; `readPoint` takes the further one.
+- Other options: The open room's receipt as a source of the read point (it can already have this open's read: no unread line). The unread line from /api/me only, as before (the bug). A new field in the room's state with the read point before the open (a server change for one line).
+- Risk: medium. The unread line is in every room. `--new-messages` passes (`--receipts` stops at its agent setup, `connectTestAgent`, the same on main); `--one-read-point` fails on main and passes here. A room's threads list counts a thread's unread lines from your read point in the store: a read on another device shows there after /api/me reads again, not at once from the room's receipt.
+- Undo: Revert the pull request.
+- Status: open

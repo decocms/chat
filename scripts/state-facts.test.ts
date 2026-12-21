@@ -476,6 +476,40 @@ describe("read points", () => {
     expect(readPoint(facts(server()), A, "main")).toBe(10);
     expect(readPoint(facts(server()), "zzzzzzzzzzzz", "main")).toBe(0);
   });
+  test("one read point for every thread of the room: a thread's is the room's, or its own when a copy has a further one", () => {
+    const read = draw(server(), [intents.read(A, "tA1", 14)]);
+    expect(readPoint(read, A, "main")).toBe(14);
+    expect(readPoint(read, A, "tA1")).toBe(14);
+    expect(readPoint(read, A, "tA3")).toBe(14);
+  });
+  test("a room's row and the unread line read the same point", () => {
+    const read = draw(server(), [intents.read(A, "tA1", 14)]);
+    expect(readPoint(read, A, "main")).toBe(
+      read.conversations.get(`${A}/main`)!.readId,
+    );
+  });
+  test("the read point as a room opened: your read a moment ago counts, this open's does not", () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    state.setMe(fixture);
+    void state.act(intents.read(A, "main", 14));
+    state.opened(A);
+    void state.act(intents.read(A, "main", 20));
+    expect(state.openedReadPoint(A)).toBe(14);
+    expect(last(state.readPoint(A, "main"))).toBe(20);
+    expect(state.openedReadPoint(B)).toBe(4); // not the room that opened: the server's
+    state.opened("zzzzzzzzzzzz");
+    expect(state.openedReadPoint("zzzzzzzzzzzz")).toBeUndefined();
+  });
+  test("a room opened before /api/me came (a reload): the server's read point, without this open's read", () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    state.opened(A);
+    expect(state.openedReadPoint(A)).toBeUndefined();
+    state.setMe(fixture);
+    void state.act(intents.read(A, "main", 20));
+    expect(state.openedReadPoint(A)).toBe(10);
+  });
 });
 
 describe("intents", () => {

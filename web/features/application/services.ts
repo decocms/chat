@@ -366,6 +366,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         authority.owner.denied()
       ),
     onOpen(snapshot) {
+      if (snapshot.roomId) stateModule.opened(snapshot.roomId);
       if (pending?.target.roomId === snapshot.roomId) {
         pending.roomGeneration = snapshot.generation;
         pending.account = snapshot.room?.me ?? null;

@@ -1,5 +1,5 @@
 import { rowAgo } from "../room-sidebar/inbox";
-import { badge, threadBold } from "../../../shared/state/select";
+import { badge, readPoint, threadBold } from "../../../shared/state/select";
 import { rosterAgents } from "../chat/model";
 import { agentTagOf } from "../../../shared/refs";
 import { chatTime, chatDateTime } from "../chat/time";
@@ -322,9 +322,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     current,
     size: () => (browser.phone?.() ? CHAT_WINDOW_PHONE : CHAT_WINDOW_DRAW),
     below: (value) => below.set(value),
-    // Your read point in the room from /api/me (human_reads), read before this open moves it.
-    readPoint: (roomId) =>
-      me()?.books.find((book) => book.id === roomId)?.read_id,
+    // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
+    readPoint: (roomId) => services.stateModule.openedReadPoint(roomId),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -1584,6 +1583,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               (wait) => wait.book_id === value.id && wait.thread === target,
             ),
           waitsInRoom: () => waits.filter((wait) => wait.book_id === value.id),
+          readPoint: () =>
+            readPoint(get(services.personal.facts), value.id, "main"),
           needsYouIn: (target: string) =>
             badge(get(services.personal.facts), {
               room: value.id,
