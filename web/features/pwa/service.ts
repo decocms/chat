@@ -22,8 +22,8 @@ import {
   installEvent,
   installOutcome,
   platform,
-  store,
-  stored,
+  storeForVisit,
+  storedForVisit,
   type InstallEvent,
 } from "./platform";
 import {
@@ -31,8 +31,7 @@ import {
   pushRegistration,
   keyBytes,
 } from "./registration";
-/** The phone's app offer was closed. A new key since it opens Google Play: closing the old home-screen offer did not
- *  close this one. */
+/** The phone's app offer was closed in this visit (sessionStorage, see installOffer): it shows again next visit. */
 const OFFER_OFF = "vb.playOff";
 const currentPermission = (): Permission =>
   "Notification" in window ? Notification.permission : "unsupported";
@@ -46,7 +45,7 @@ export function createPwaService() {
     permission: currentPermission(),
     // This device's two switches (see notifications/device.ts).
     ...readDeviceAlerts(storage, currentPermission()),
-    dismissed: stored(OFFER_OFF),
+    dismissed: storedForVisit(OFFER_OFF),
     /** This device had its one notifications offer (see notificationOffer). */
     asked: readAsked(storage),
     canInstall: false,
@@ -120,14 +119,12 @@ export function createPwaService() {
     if (
       event.key !== NOTIFY_KEY &&
       event.key !== SOUND_KEY &&
-      event.key !== ASKED_KEY &&
-      event.key !== OFFER_OFF
+      event.key !== ASKED_KEY
     )
       return;
     state.update((value) => ({
       ...value,
       ...readDeviceAlerts(storage, value.permission),
-      dismissed: stored(OFFER_OFF),
       asked: readAsked(storage),
     }));
     void sync();
@@ -290,7 +287,7 @@ export function createPwaService() {
     },
     dismissInstall() {
       if (!active || leaving) return;
-      store(OFFER_OFF, true);
+      storeForVisit(OFFER_OFF, true);
       state.update((value) => ({ ...value, dismissed: true }));
     },
     async install() {

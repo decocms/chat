@@ -12,7 +12,8 @@
   /**
    * The phone's app offer: only on Android (installOffer), and its button opens the deco.chat listing on Google Play.
    * It used to offer installing the web to the home screen, on iPhone too; the iOS app is not in the App Store yet, so
-   * iPhone and iPad get no offer (Pamela, deco.chat thread bb0e1b19, 2026-12-21).
+   * iPhone and iPad get no offer (Pamela, deco.chat thread bb0e1b19, 2026-12-21). On Android it shows always, also in
+   * the web installed to the home screen; × hides it only for this visit (installOffer).
    */
   let {
     owner,

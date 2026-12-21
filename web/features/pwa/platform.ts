@@ -42,30 +42,29 @@ export function installOutcome(value: unknown): "accepted" | "dismissed" {
     throw new Error("invalid-install-result");
   return value.outcome;
 }
-export const stored = (key: string) => {
+/** A flag kept for this tab's visit only (sessionStorage): it is gone on the next visit. */
+export const storedForVisit = (key: string) => {
   try {
-    return localStorage.getItem(key) === "1";
+    return sessionStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 };
-export function store(key: string, enabled: boolean) {
+export function storeForVisit(key: string, enabled: boolean) {
   try {
-    localStorage.setItem(key, enabled ? "1" : "");
+    sessionStorage.setItem(key, enabled ? "1" : "");
     return true;
   } catch {
     return false;
   }
 }
 /**
- * The app offer of a phone (InstallCard): only on Android, where it opens the Play listing, while the web is not
- * installed to the home screen and the offer was not closed. Never on iPhone or iPad: the iOS app is not in the App
- * Store yet, so the web offers nothing there (Pamela, deco.chat thread bb0e1b19, 2026-12-21).
+ * The app offer of a phone (InstallCard): only on Android, where it opens the Play listing. Never on iPhone or iPad:
+ * the iOS app is not in the App Store yet, so the web offers nothing there (Pamela, deco.chat thread bb0e1b19,
+ * 2026-12-21). On Android the Play app is always the best option (Pamela, 2026-12-21): the offer also shows when the
+ * web is installed to the home screen (standalone), and × hides it only for this visit (`dismissed`, kept in
+ * sessionStorage), so it shows again on the next visit.
  */
-export function installOffer(view: {
-  android: boolean;
-  standalone: boolean;
-  dismissed: boolean;
-}) {
-  return view.android && !view.standalone && !view.dismissed;
+export function installOffer(view: { android: boolean; dismissed: boolean }) {
+  return view.android && !view.dismissed;
 }

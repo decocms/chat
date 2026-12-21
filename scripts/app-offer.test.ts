@@ -2,7 +2,11 @@
 // desktop app, Android gets the Play listing, iPhone and iPad get nothing (the iOS app is not in the App Store yet).
 import { describe, expect, test } from "bun:test";
 import { appOfferFor } from "../web/features/download/platform";
-import { installOffer } from "../web/features/pwa/platform";
+import {
+  installOffer,
+  storeForVisit,
+  storedForVisit,
+} from "../web/features/pwa/platform";
 
 const UA = {
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
@@ -46,12 +50,41 @@ describe("appOfferFor", () => {
 
 describe("installOffer (the phone's offer)", () => {
   const view = { android: true, standalone: false, dismissed: false };
-  test("shows on Android until installed or closed", () => {
+  test("always shows on Android, also when the web is installed to the home screen", () => {
     expect(installOffer(view)).toBe(true);
-    expect(installOffer({ ...view, standalone: true })).toBe(false);
+    expect(installOffer({ ...view, standalone: true })).toBe(true);
+  });
+  test("× hides it only for this visit", () => {
     expect(installOffer({ ...view, dismissed: true })).toBe(false);
+    // The next visit starts with dismissed false again (sessionStorage).
+    expect(installOffer({ ...view, dismissed: false })).toBe(true);
   });
   test("never on iPhone or iPad", () => {
     expect(installOffer({ ...view, android: false })).toBe(false);
+    expect(installOffer({ ...view, android: false, standalone: true })).toBe(
+      false,
+    );
+  });
+});
+
+describe("the offer's × is kept for the visit only", () => {
+  test("it is saved in sessionStorage, not localStorage", () => {
+    const session = new Map<string, string>(),
+      local = new Map<string, string>();
+    const fake = (map: Map<string, string>) => ({
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => void map.set(key, value),
+    });
+    Object.assign(globalThis, {
+      sessionStorage: fake(session),
+      localStorage: fake(local),
+    });
+    expect(storedForVisit("vb.playOff")).toBe(false);
+    expect(storeForVisit("vb.playOff", true)).toBe(true);
+    expect(storedForVisit("vb.playOff")).toBe(true);
+    expect(local.size).toBe(0);
+    // A new visit: a new sessionStorage.
+    session.clear();
+    expect(storedForVisit("vb.playOff")).toBe(false);
   });
 });
