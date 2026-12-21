@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { RoomCommand } from "../shared/commands";
 import type { MeResult } from "../shared/schemas";
 import {
+  overRpc,
   startThread,
   threadRooms,
 } from "../web/features/app-navigation/newThread";
@@ -46,29 +47,27 @@ describe("threadRooms", () => {
 describe("startThread", () => {
   const fake = (refuse?: RoomCommand["t"]) => {
     const sent: { room: string; command: RoomCommand }[] = [];
-    return {
-      sent,
-      rpc: {
-        call: (async (
-          _method: "room.command",
-          params: { room: string; command: RoomCommand },
-        ) => {
-          sent.push(params);
-          return params.command.t === refuse
-            ? { ok: false, error: { code: -32000, message: "no" } }
-            : { ok: true, result: { events: [] } };
-        }) as never,
-      },
+    const rpc = {
+      call: (async (
+        _method: "room.command",
+        params: { room: string; command: RoomCommand },
+      ) => {
+        sent.push(params);
+        return params.command.t === refuse
+          ? { ok: false, error: { code: -32000, message: "no" } }
+          : { ok: true, result: { events: [] } };
+      }) as never,
     };
+    return { sent, run: overRpc(rpc, "aaaaaaaaaaaa") };
   };
 
   test("the thread, titled by the text's start, then the text as its first message", async () => {
-    const { rpc, sent } = fake();
+    const { run, sent } = fake();
     const id = await startThread(
-      rpc,
-      "aaaaaaaaaaaa",
+      run,
       "  Revisar o fluxo de Pix\ncom o time de pagamentos ",
       "Thread",
+      "inbox",
     );
     expect(id).toMatch(/^[0-9a-f]{8}$/);
     expect(sent.map((one) => one.room)).toEqual([
@@ -88,19 +87,29 @@ describe("startThread", () => {
     expect(msg.client_id).toBeTruthy();
   });
 
+  test("from a room's own +: no via, the room's own request", async () => {
+    const sent: RoomCommand[] = [];
+    const id = await startThread(
+      async (command) => {
+        sent.push(command);
+        return { ok: true };
+      },
+      "Oi",
+      "Thread",
+    );
+    expect(sent[0]).toEqual({ t: "epic", title: "Oi", id });
+    expect(sent[1]!.t).toBe("msg");
+  });
+
   test("a refused thread sends no message and rejects", async () => {
-    const { rpc, sent } = fake("epic");
-    await expect(
-      startThread(rpc, "aaaaaaaaaaaa", "Oi", "Thread"),
-    ).rejects.toThrow("no");
+    const { run, sent } = fake("epic");
+    await expect(startThread(run, "Oi", "Thread")).rejects.toThrow("no");
     expect(sent).toHaveLength(1);
   });
 
   test("an empty text sends nothing", async () => {
-    const { rpc, sent } = fake();
-    await expect(
-      startThread(rpc, "aaaaaaaaaaaa", "   ", "Thread"),
-    ).rejects.toThrow();
+    const { run, sent } = fake();
+    await expect(startThread(run, "   ", "Thread")).rejects.toThrow();
     expect(sent).toHaveLength(0);
   });
 });

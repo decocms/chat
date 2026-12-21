@@ -11,6 +11,7 @@
   import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
   import FilterChip from "../../lib/components/FilterChip.svelte";
   import SidebarBarButton from "../../lib/components/SidebarBarButton.svelte";
+  import NewThreadButton from "../app-navigation/NewThreadButton.svelte";
   // The room's threads as an inbox: chips, then one row per thread (inbox.ts).
   import type { Room } from "../../../shared/room";
   import { agentVia } from "../../lib/components/agent";
@@ -79,6 +80,8 @@
     beforeRows,
     onmenu,
     menuThread,
+    request,
+    lang = "pt",
   }: {
     room: Room;
     scopedForYou?: ScopedForYou;
@@ -104,6 +107,9 @@
     onmenu?: (id: string, seenId: number, at: number) => OpenRoomMenu;
     /** The thread whose menu is open. */
     menuThread?: string;
+    /** The room's own commands: the bar's + makes a thread with them (NewThreadButton). */
+    request?: import("../app-navigation/newThread").RunRoomCommand;
+    lang?: "pt" | "en";
   } = $props();
   let filter = $state<InboxFilter>("you");
   // The threads seen as for you in this room (keepForYou): a row never flickers out when a select reloads messages.
@@ -726,8 +732,14 @@
       >
         <!-- The filter toggle (inboxUnreadOnly), a toggle like the pins. A narrow sidebar keeps the chips whole: its
            label goes to screen readers only there, and the tooltip stays. Search is always the last button, as in
-           the Inbox's bar (SmartSidebar; Gimenes). -->
-        <SidebarBarButton
+           the Inbox's bar (SmartSidebar; Gimenes). The + first, as the Inbox's: a new thread here (Gimenes, b1e9be13fb69
+           msg 4768). -->
+        {#if !room.book.dm && request}<NewThreadButton
+            room={room.id}
+            {lang}
+            run={request}
+            {onopen}
+          />{/if}<SidebarBarButton
           data-inbox-unread-only
           pressed={unreadOnly}
           label={vb.t("Não lidas")}

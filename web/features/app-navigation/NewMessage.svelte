@@ -16,7 +16,8 @@
   import { isEmail } from "../people/model";
   import type { MeResult } from "../../../shared/schemas";
   import Badge from "../../lib/studio/Badge.svelte";
-  import NewThread from "./NewThread.svelte";
+  import NewThreadComposer from "./NewThreadComposer.svelte";
+  import { threadRooms } from "./newThread";
   import { contacts, matchContacts, type Contact } from "./contacts";
   import type { Snippet } from "svelte";
   /**
@@ -161,9 +162,9 @@
       data-new-message><Icon icon="plus" /></IconButton
     >{/if}{/snippet}
 {#snippet panel()}
-  {#if threading && onthread}<NewThread
-      {me}
+  {#if threading && onthread}<NewThreadComposer
       {lang}
+      rooms={threadRooms(me.books)}
       onback={() => (threading = false)}
       onstart={async (room, first) => {
         await onthread(room, first);

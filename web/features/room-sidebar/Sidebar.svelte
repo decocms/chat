@@ -311,6 +311,8 @@
           {pinned}
           onmenu={openMenu}
           menuThread={menu?.id}
+          {request}
+          lang={locale?.startsWith("en") ? "en" : "pt"}
           beforeRows={call ? callBanner : undefined}
         />
       </div>{/snippet}

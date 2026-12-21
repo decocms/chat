@@ -79,7 +79,7 @@ import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import { createRoomVisits, type RoomVisits } from "../navigation/recent";
 import { goBack } from "../navigation/back";
-import { startThread } from "../app-navigation/newThread";
+import { overRpc, startThread } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -1112,10 +1112,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       async startThread(room: string, text: string): Promise<void> {
         if (!options.contentRpc) throw new Error("offline");
         const thread = await startThread(
-          options.contentRpc,
-          room,
+          overRpc(options.contentRpc, room),
           text,
           "Thread",
+          "inbox",
         );
         navigate({ roomId: room, thread, inbox: true });
       },

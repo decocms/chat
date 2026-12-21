@@ -1,3 +1,4 @@
+import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import type { ContentRpcClient } from "../../../shared/contentRpc";
 import { isOwnerOnlyId } from "../../../shared/dm";
 import { newThreadId, threadTitle } from "../chat/model";
@@ -19,38 +20,43 @@ export const threadRooms = (books: readonly RoomSummary[]) =>
         (b.updated_at ?? 0) - (a.updated_at ?? 0),
     );
 
-/** Makes the thread in `room` and posts `text` as its first message, the room commands that the room's own
- *  "Criar thread" and composer send (shared/commands.ts `epic`, `msg`), over the content API, so the room need not
- *  be open. Its title is the start of the text (messageThreadTitle), as "Criar thread" on a message. Resolves with
- *  the thread's id; rejects with the room's reason when it refused either one. */
+/** Runs one room command: the room's own `request` where the room is open, else `overRpc` (the content API). */
+export type RunRoomCommand = (command: RoomCommand) => Promise<CommandOutcome>;
+
+/** A room's commands over the content API (`room.command`), so the room need not be open (the Inbox). */
+export const overRpc =
+  (rpc: Pick<ContentRpcClient, "call">, room: string): RunRoomCommand =>
+  async (command) => {
+    const out = await rpc.call("room.command", { room, command });
+    return out.ok ? { ok: true } : { ok: false, error: out.error.message };
+  };
+
+/** Makes a thread and posts `text` as its first message, the room commands that the room's own "Criar thread" and
+ *  composer send (shared/commands.ts `epic`, `msg`). Its title is the start of the text (messageThreadTitle), as
+ *  "Criar thread" on a message. `via` names where it came from for the server's count. Resolves with the thread's
+ *  id; rejects with the room's reason when it refused either one. */
 export async function startThread(
-  rpc: Pick<ContentRpcClient, "call">,
-  room: string,
+  run: RunRoomCommand,
   text: string,
   fallbackTitle: string,
+  via?: "inbox",
 ): Promise<string> {
   const body = text.trim();
   if (!body) throw new Error("empty");
   const id = newThreadId();
-  const made = await rpc.call("room.command", {
-    room,
-    command: {
-      t: "epic",
-      title: threadTitle(body) || fallbackTitle,
-      id,
-      via: "inbox",
-    },
+  const made = await run({
+    t: "epic",
+    title: threadTitle(body) || fallbackTitle,
+    id,
+    ...(via ? { via } : {}),
   });
-  if (!made.ok) throw new Error(made.error.message);
-  const said = await rpc.call("room.command", {
-    room,
-    command: {
-      t: "msg",
-      thread: id,
-      text: body,
-      client_id: crypto.randomUUID(),
-    },
+  if (!made.ok) throw new Error(made.error);
+  const said = await run({
+    t: "msg",
+    thread: id,
+    text: body,
+    client_id: crypto.randomUUID(),
   });
-  if (!said.ok) throw new Error(said.error.message);
+  if (!said.ok) throw new Error(said.error);
   return id;
 }

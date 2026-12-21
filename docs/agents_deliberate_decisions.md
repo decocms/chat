@@ -8889,9 +8889,10 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Agent: claude-opus-5-5
 - Context: Viktor (deco.chat b1e9be13fb69 msg 4690) asked for the Inbox's + to start a thread: pick the room, write the prompt. Gimenes (msg 4702) asked for it; he stays in the Inbox and rarely goes into rooms.
 - Decision:
-  - "Nova thread" is the first row of the Inbox's + (`NewMessage`, above "Novo comunicado"). Its form is a new component, `NewThread.svelte`, inside the same popover: no existing component picks a room and takes a first message. The room is the DS `Combobox`; the text is the DS `Textarea`.
+  - "Nova thread" is the first row of the Inbox's + (`NewMessage`, above "Novo comunicado"). Its form is a new component, `NewThreadComposer.svelte`, inside the same popover: no existing component picks a room and takes a first message. The room is the DS `Combobox`; the text is the DS `Textarea`.
+  - A room's threads bar gets a + too (`NewThreadButton.svelte`, Gimenes msg 4768): the same form with the room fixed, so it has no room step. It sends the commands with the open room's own `request` and opens the thread in the room. The + comes first among the bar's buttons, as in the Inbox's bar.
   - The rooms are your rooms (no DM, group, smart Inbox or chat channel), the one you opened last first (`opened_at`); the first is the default.
-  - It sends the room commands that the room itself sends (`epic` with a client id, then `msg` in that thread) over the content API (`room.command`), so the room does not need to be open. No new route. The `epic` command takes `via: "inbox"` for the server's `thread_create` count (from = "inbox").
+  - It sends the room commands that the room itself sends (`epic` with a client id, then `msg` in that thread) over the content API (`room.command`) from the Inbox, so the room does not need to be open. No new route. The `epic` command takes `via: "inbox"` for the server's `thread_create` count (from = "inbox").
   - The title is the start of the text (`messageThreadTitle`), as "Criar thread" on a message. The thread opens beside the Inbox's list (`?inbox=1`).
   - Not on a phone in this pull request: the phone's + is a sheet over the home, and a phone opens a thread alone, not beside a list. The phone's + has no "Nova thread".
   - Not a message in main with a thread from it: a question in main can get its own answer thread, and the two would race.

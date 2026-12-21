@@ -10634,8 +10634,9 @@ async function sidebarBarScreens(
  *  room picker searched, the form (the room, then the first message), and the new thread open beside the Inbox's
  *  list. Light picks Marketing, dark picks the default (Produto) again. The run fails if "Nova thread" is not the
  *  first row, if the default room is not the one opened last, if Shift+Enter does not add a line, if Enter does not
- *  open the new thread with the text beside the list (`?inbox=1`), or if Esc does not close the +. At 390 px the
- *  phone's + has no "Nova thread" (not on a phone yet). */
+ *  open the new thread with the text beside the list (`?inbox=1`), or if Esc does not close the +. Then a room's +
+ *  (Gimenes msg 4768): the same form with no room step, and the thread opens in the room; the run fails if it asks for
+ *  the room. At 390 px the phone's + has no "Nova thread" (not on a phone yet). */
 async function inboxNewThreadScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -10768,6 +10769,43 @@ async function inboxNewThreadScreens(
     await page
       .locator("[data-new-message-panel]")
       .waitFor({ state: "detached" });
+    // A room's + (Gimenes msg 4768): the same form with no room step; the thread opens in the room.
+    await page.goto(`${base}/b/${rooms.Produto}`, { waitUntil: "networkidle" });
+    await page.locator("[data-room-new-thread]").click();
+    const inRoom = page.locator(
+      "[data-new-thread-panel] [data-new-thread-prompt]",
+    );
+    await inRoom.waitFor();
+    assert.equal(
+      await page.locator("[data-new-thread-panel] [role=combobox]").count(),
+      0,
+      `a room's + asks for the room (${scheme})`,
+    );
+    await inRoom.click();
+    await page.keyboard.type(`Revisar a página de preços (${scheme})`);
+    await page.waitForTimeout(300);
+    await page.screenshot({
+      path: join(out, `room-new-thread-form-1440-${scheme}.png`),
+    });
+    shots.push(`room-new-thread-form-1440-${scheme}.png`);
+    await page.keyboard.press("Enter");
+    await page.waitForURL(
+      (url) =>
+        url.pathname === `/b/${rooms.Produto}` &&
+        /^[0-9a-f]{8}$/.test(url.searchParams.get("t") ?? ""),
+    );
+    await page
+      .locator("[data-chat-message]", {
+        hasText: `Revisar a página de preços (${scheme})`,
+      })
+      .first()
+      .waitFor();
+    await page.mouse.move(900, 400);
+    await page.waitForTimeout(800);
+    await page.screenshot({
+      path: join(out, `room-new-thread-open-1440-${scheme}.png`),
+    });
+    shots.push(`room-new-thread-open-1440-${scheme}.png`);
     await context.close();
   }
   const context = await browser.newContext({
