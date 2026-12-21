@@ -8975,3 +8975,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A computer's rooms and the cube land on another place than #1522's rule; a phone is unchanged.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · ci-ok · Local signoff with one ci-ok status
+
+- Agent: claude-opus-5-5
+- Context: Viktor asked for a local CI signoff as an alternative to GitHub Actions, the same in each repository of the organization: one `ci-ok` status that Actions or a person sets, a gate that skips Actions for a signed-off commit, and a local run that cancels the Actions runs of its commit.
+- Decision:
+  - The tool is a public repository, `decocms/gh-ci-ok` (the `gh ci-ok` extension, and the `gate` and `post` actions). The name starts with `gh-` because `gh extension install` accepts only such names.
+  - The local command is the `verify` job only (`.github/ci-ok.yml`). The browser jobs are not in it: `scripts/application-ci.ts` runs only on a disposable Linux CI runner, and the browser jobs run only on `main`.
+  - The gate never skips a push to `main` or a manual run, and `gh ci-ok` does not cancel a run on `main`. `main` stays the place where a merge is verified, and `main-red.yml` does not see a cancelled run.
+  - The `post` step is in the `ci` job, not in a new job.
+- Other options: Skip on `main` too (a signed-off merge commit is rare, and a cancelled run on `main` opens a `main-red` issue). A local script in this repository only (Viktor asked for one tool for all repositories).
+- Risk: low. Until the branch protection changes, `verify` and `ci` stay required. A local run cancels the `CI` run of the pull request, so these checks show as cancelled until a re-run (the gate then skips `verify`, and `ci` is green).
+- Undo: Revert the pull request.
+- Status: open
