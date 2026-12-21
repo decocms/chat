@@ -8841,3 +8841,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. An agent that used a fence gets an error and posts again with `card`. A human's posts and edits are not checked.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · fix/threads-newest-first · Every thread list is newest first again; unread first waits for the sort button
+
+- Agent: claude-opus-5-5
+- Context: #1545 put the rows with a red number first in Pra você (the Inbox's and a room's) and in a room's Todas (`notifiedFirst`). Gimenes (deco.chat df22340d msg 4594): the threads are always sorted by recency; unread first only when the sort button Pamela is designing is on.
+- Decision:
+  - Every list of threads orders by `conversationOrder` again (newest first, as #1523). The badge rule of #1545 stays: a `u` wait shows its number at every level, an `m` wait the `@`.
+  - The open row keeps its place (`openPlace`/`keepOpen` in the Inbox, `heldPlace` in a room).
+  - `notifiedFirst` and its test stay in `shared/state/select.ts`, used by no list, for the sort button.
+  - The natives follow in the same change (chat-desktop, chat-ios, chat-android), and chat-ux's `room-sidebar.order`, `inbox.threads` and `inbox.wait-badges` say newest first.
+- Other options: Remove `notifiedFirst` (the sort button would add it back).
+- Risk: low. A thread with a red number can sit under newer threads again; its number is on its row and on the room's tile.
+- Undo: Revert the pull request.
+- Status: open

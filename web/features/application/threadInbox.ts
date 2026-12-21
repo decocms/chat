@@ -188,7 +188,7 @@ export function inboxSections<T extends Pick<ThreadInboxRow, "ask">>(
 export type OpenPlace = { key: string; index: number } | null;
 
 /** The open row keeps the place it was drawn at when it opened, until another one opens (as the room's list,
- *  room-sidebar/inbox.ts heldPlace): reading it takes its red number, and notifiedFirst would move it down at once.
+ *  room-sidebar/inbox.ts heldPlace): a new message in it would move it to the top while you read it.
  *  `drawn` is the list's order as last drawn (key → index). Nothing open, or a row not drawn yet: none. */
 export function openPlace(
   held: OpenPlace,
