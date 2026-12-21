@@ -8824,3 +8824,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Two new indexes (`agents_nonce`: ~900 rows; `users_domain`: ~160 rows). Until `agents_nonce` exists, a removedIn call with a token scans `agents` once.
 - Undo: Revert the pull request (the indexes can stay).
 - Status: open
+
+### 2026-12-21 · fix/card-fence-validation · Agent tools refuse a card fence that cannot draw
+
+- Agent: claude-opus-5-5
+- Context: Agents posted deploy banners as a ```card fence in the `text` of `post`, often with the JSON on the fence line. The chat draws a message's fence only as code (raw JSON, or an empty box when the JSON is on the fence line). Only a document draws a ```card fence as a card (`web/features/documents/DocumentPreview.svelte`, `documentCardSource`). Viktor approved a check in the tools that gives the agent feedback.
+- Decision:
+  - `post`, `edit_message` and `brief_reply` refuse any ```card fence in their text, valid or not. The error tells the agent to use the `card` field of `post` and shows a deploy banner as a full `post` input (`shared/cardFence.ts`).
+  - `update_doc` refuses a ```card fence with text after `card` on the fence line, and a fence whose JSON is not a card that `cardOf` accepts (with its error).
+  - The tool descriptions of `post`, `update_doc` and `open_doc` say the same. The agent rules, the skill and the plugin hook do not change in this pull request (Viktor: the tool check first).
+  - `documentCardSpec` moved from `web/features/chat-interactive/model.ts` to `shared/cardFence.ts`, so the server checks a document fence with the same rule that the web uses to draw it.
+- Other options:
+  - Move a valid fence from `text` into `card` automatically. Not selected: it hides the mistake, the agent does not learn the right form, and a fence with other text around it has no clear result.
+  - Make the chat renderer draw a ```card fence, and accept JSON on the fence line. Not selected: each client (web, iOS, desktop) would need the same parser, and an invalid fence still shows as code. The server check covers all clients.
+  - Only change the skill text. Not selected: old plugins and MCP clients without the skill still post broken cards.
+- Risk: low. An agent that used a fence gets an error and posts again with `card`. A human's posts and edits are not checked.
+- Undo: Revert the pull request.
+- Status: open
