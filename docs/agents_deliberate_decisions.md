@@ -8728,3 +8728,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. The unread line is in every room. `--new-messages` passes (`--receipts` stops at its agent setup, `connectTestAgent`, the same on main); `--one-read-point` fails on main and passes here. A room's threads list counts a thread's unread lines from your read point in the store: a read on another device shows there after /api/me reads again, not at once from the room's receipt.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-20 · feat/state-account-cache · The account copy on the device (state module PR 8)
+
+- Agent: claude-opus-5-5
+- Context: The last of the 8 pull requests of the one-state-module design (#1505). A reload drew a skeleton until `/api/me` and the Inbox's first page answered, though the rooms were already saved on the device. The account's copy (the rooms, their rows and counts, the waits, the Inbox's threads) was in memory only.
+- Decision:
+  - One row in the rooms' database (`deco-room-cache` version 2, store `account`): `/api/me` as it came and the global Inbox's threads in its pages' order. Server copies only, never an intent. Written one quiet second after each answer.
+  - Whose it is: the app cannot know the account before `/api/me`, so the Worker sets a cookie with the app's page, `vb_acct`, a SHA-256 hash of the email (not HttpOnly, so not the email). A reload reads the row only when its hint matches; another hint, another version or a row older than 7 days is deleted. A sign-out, a refused session and an `/api/me` for another account delete it.
+  - The read starts in `main.ts` while the app's code loads, and the first frame waits for it (at most 600 ms); with a copy, it also waits for the home's code, so the first frame is the list and not a loading state.
+  - The global Inbox takes the saved threads as its first page and holds their order until its first page comes (#1516's `holding`), so the list draws once and moves only for what the server changed. Its skeleton shows only with no copy (#1520).
+  - The copy is for the lists and the badges. A saved room still waits for an `/api/me` answer (`whenAccount`), and the unread line takes no read point from the copy: the copy's read points are older than the room's (`--new-messages` caught a line over read messages after a reload).
+- Other options: Wait for `/api/me` to know the account, as the rooms do (the list would still wait for the network). The email in the HTML (an HTTP-cached page answered with 304 would carry the previous account's). A copy per account (more rows to clear; the device keeps one account).
+- Risk: medium. A reload draws what the device saved: a room you were removed from on another device shows until `/api/me` answers (seconds), as a saved room already does. A browser tab of the old version holds the database at version 1: a new tab then keeps its rooms and account in memory only until that tab closes.
+- Undo: Revert the pull request. The cookie `vb_acct` and the store `account` stay unused.
+- Status: open

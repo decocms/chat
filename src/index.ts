@@ -113,6 +113,7 @@ import { AGENTS_CONN_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { RELEASE } from "../shared/release";
 import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
 import guideMd from "../docs/guide.md";
+import { ACCOUNT_HINT_COOKIE, accountHint } from "../shared/accountHint";
 import { guideRoom, parseGuide } from "./guide";
 // Parsed once per isolate: the guide is part of this deploy.
 const GUIDE = parseGuide(guideMd);
@@ -738,11 +739,21 @@ const pageview = async (
 // Passes the browser's If-None-Match along, so the app shell can come back as a 304.
 // The page carries its own version (the asset's etag) in <meta name="vb-v">, and /api/me says the current one: the
 // app shows "Nova versão" when they differ (an installed PWA keeps an old page around for days).
-const shell = async (c: { env: Env; req: { url: string; raw: Request } }) => {
+const shell = async (
+  c: { env: Env; req: { url: string; raw: Request } },
+  email?: string | null,
+) => {
   const asset = await c.env.ASSETS.fetch(
     new Request(new URL("/", c.req.url), c.req.raw),
   );
   const res = new Response(asset.body, asset);
+  // Whose page this is, for the app's saved account copy (web/features/state/accountCache.ts): a hash, never the
+  // email. The app draws its saved copy before /api/me only when the copy is this account's.
+  if (email)
+    res.headers.append(
+      "set-cookie",
+      `${ACCOUNT_HINT_COOKIE}=${await accountHint(email)}; Path=/; Max-Age=31536000; SameSite=Lax${new URL(c.req.url).protocol === "https:" ? "; Secure" : ""}`,
+    );
   const v = res.headers.get("etag");
   return res.status === 200 && v
     ? new HTMLRewriter()
@@ -778,12 +789,14 @@ app.get("/", async (c) => {
   if (c.req.query("preview") === "onboarding-flow")
     return c.redirect("/onboarding-flow/");
   const email = await identify(c);
-  return email ? pageview(c, await shell(c), email) : c.redirect("/login");
+  return email
+    ? pageview(c, await shell(c, email), email)
+    : c.redirect("/login");
 });
 app.get("/archived", async (c) => {
   const email = await identify(c);
   return email
-    ? pageview(c, await shell(c), email)
+    ? pageview(c, await shell(c, email), email)
     : c.redirect(`/login?next=${encodeURIComponent("/archived")}`);
 });
 // The guide (src/guide.ts, the ? on the rail): your own "deco.chat docs" room, brought up to this deploy's guide.
@@ -796,7 +809,7 @@ app.get("/guide", async (c) => {
 app.get("/settings", async (c) => {
   const email = await identify(c);
   return email
-    ? pageview(c, await shell(c), email)
+    ? pageview(c, await shell(c, email), email)
     : c.redirect(`/login?next=${encodeURIComponent("/settings")}`);
 });
 // A room link: members get the app; anyone else (and link-preview bots) a page with the room's name and "Pedir
@@ -826,7 +839,7 @@ app.get("/b/*", async (c) => {
             el.replace(roomMeta(url.origin, id, title ?? ""), { html: true });
           },
         })
-        .transform(await shell(c)),
+        .transform(await shell(c, email)),
       email ?? undefined,
     );
   const autoAccess =

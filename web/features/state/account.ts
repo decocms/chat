@@ -53,6 +53,8 @@ export function createPersonalSession(
     /** New activity in (room, thread) a moment ago: you sent a message there, or an alert said so. The state module
      *  draws it (intents.ts `sent`, `arrived`): the row goes to the top of every list at once. */
     activity?: (kind: "sent" | "arrived", room: string, thread: string) => void;
+    /** Each /api/me answer as it came (the account's saved copy, state/accountCache.ts). */
+    onMe?: (me: MeResult) => void;
   } = {},
 ) {
   const clock = options.clock ?? authClock;
@@ -111,6 +113,8 @@ export function createPersonalSession(
     error: "",
     updateAvailable: false,
     identityRevision: 0,
+    /** `me` is the account's saved copy (seed), not an /api/me answer yet. */
+    fromCopy: false,
     now: Date.now(),
     /** Your DM contacts who have the app open, by email (the person socket's {t:"presence"}). */
     online: {} as Record<string, boolean>,
@@ -121,6 +125,8 @@ export function createPersonalSession(
     unknown: null as null | { roomId: string; names: string[] },
   });
   let identity: string | null = null;
+  /** `server` is the account's saved copy (seed), not an /api/me answer yet. */
+  let copy = false;
   let active = true,
     inflight = false,
     dirty = false,
@@ -309,14 +315,17 @@ export function createPersonalSession(
         serverCounts = me.counts ?? needsYouCounts(me.waits);
         overlay.settleArrived(serverCounts);
         overlay.sync(mark);
+        copy = false;
         server.set(me);
         state.update((s) => ({
           ...s,
           me: { ...me, ...drawn(), ...drawnRooms(me) },
+          fromCopy: false,
           loading: false,
           error: "",
         }));
         options.onVersion?.(me.v);
+        options.onMe?.(me);
         tick();
       }
     } catch (error) {
@@ -427,6 +436,33 @@ export function createPersonalSession(
       pushed = active && value;
     },
     acceptIdentity,
+    /** The account's saved copy of /api/me (state/accountCache.ts), drawn before the first answer: the lists, the
+     *  rows and the badges show at once, and the answer replaces it. Only before any answer; an answer for another
+     *  account replaces the identity and clears it (acceptIdentity). */
+    /** `server` is the account's saved copy, not an /api/me answer yet. */
+    fromCopy: () => copy,
+    seed(me: MeResult) {
+      if (
+        !active ||
+        loadedAt ||
+        get(state).me ||
+        (identity && identity !== me.email)
+      )
+        return false;
+      identity = me.email;
+      copy = true;
+      serverWaits = me.waits;
+      completeCounts = false;
+      serverCounts = me.counts ?? needsYouCounts(me.waits);
+      server.set(me);
+      state.update((s) => ({
+        ...s,
+        me: { ...me, ...drawn(), ...drawnRooms(me) },
+        fromCopy: true,
+      }));
+      tick();
+      return true;
+    },
     invalidate: invalidated,
     savedNotificationLevel(level: NonNullable<MeResult["notification_level"]>) {
       if (!active || !get(state).me) return;

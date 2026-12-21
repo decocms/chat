@@ -126,6 +126,8 @@ export function createState(
   const timers = new Set<unknown>();
   let active = true;
   let openedAt: { room: string; point: number | undefined } | null = null;
+  /** The account's facts are its saved copy: its read points are older than the server's. */
+  let savedMe = false;
 
   const waits = options.waits;
   /** What the module's intents change, before the waits overlay: what the old shapes draw (`changes`). */
@@ -186,8 +188,10 @@ export function createState(
   return {
     server: { subscribe: server.subscribe } as Readable<Server>,
     drawn,
-    /** A /api/me answer. Another account clears the threads, the room's copy and every intent. */
-    setMe(me: MeResult | null) {
+    /** A /api/me answer. Another account clears the threads, the room's copy and every intent. `saved`: the
+     *  account's saved copy (state/accountCache.ts), drawn before the first /api/me answer. */
+    setMe(me: MeResult | null, saved = false) {
+      savedMe = saved && !!me;
       const account = me?.email ?? null;
       if (active && account !== get(server).account) {
         overlay.clear();
@@ -290,9 +294,10 @@ export function createState(
       const value = get(drawn);
       openedAt = {
         room,
-        point: value.conversations.has(`${room}/main`)
-          ? readPoint(value, room, "main")
-          : undefined,
+        point:
+          !savedMe && value.conversations.has(`${room}/main`)
+            ? readPoint(value, room, "main")
+            : undefined,
       };
     },
     /** The read point of the room as it opened (`opened`). A room the account did not know then (a reload: /api/me
@@ -300,6 +305,7 @@ export function createState(
     openedReadPoint(room: string) {
       if (openedAt?.room === room && openedAt.point !== undefined)
         return openedAt.point;
+      if (savedMe) return undefined;
       const value = facts(get(server));
       return value.conversations.has(`${room}/main`)
         ? readPoint(value, room, "main")

@@ -90,6 +90,7 @@
     type WelcomeSession,
   } from "../welcome/session";
   import { createDeferredModule } from "../deferred-view/module";
+  import { preloadedViews } from "../deferred-view/preloaded";
   import DeferredRouteStatus from "../deferred-view/DeferredRouteStatus.svelte";
   import HomeSkeleton from "../home/HomeSkeleton.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
@@ -152,7 +153,7 @@
       createDeferredModule(
         () =>
           import("../home/HomePanel.svelte").then((module) => module.default),
-        { current },
+        { current, ready: preloadedViews.get("home") },
       ),
     ),
     homeModuleView = homeModule.state;
@@ -179,7 +180,7 @@
   const homeInboxModule = untrack(() =>
       createDeferredModule(
         () => import("./HomeInbox.svelte").then((module) => module.default),
-        { current },
+        { current, ready: preloadedViews.get("homeInbox") },
       ),
     ),
     homeInboxModuleView = homeInboxModule.state;

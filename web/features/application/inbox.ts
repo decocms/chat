@@ -70,6 +70,7 @@ export function createApplicationInbox(
     | "rootRoom"
     | "roomScope"
     | "ownsRoom"
+    | "accountCopy"
   >,
   clock?: AuthClock,
   room?: string,
@@ -239,6 +240,8 @@ export function createApplicationInbox(
         loaded: true,
         scopeComplete: !!room && matchesScope && read.scope_complete === true,
       }));
+      if (!room)
+        services.accountCopy?.inbox(binding.account, get(state).threads);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -292,6 +295,8 @@ export function createApplicationInbox(
           scopeComplete: !!room && matchesScope && read.scope_complete === true,
         };
       });
+      if (!room)
+        services.accountCopy?.inbox(binding.account, get(state).threads);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -340,15 +345,20 @@ export function createApplicationInbox(
         ...context,
         generation: ++generation,
       };
+      // After a reload, the global Inbox draws its saved first page at once (state/accountCache.ts), and keeps its
+      // order while its first page is on its way (`phase` "loading": ThreadInbox `holding`).
+      const saved = room
+        ? null
+        : (services.accountCopy?.takeInbox(person.email) ?? null);
       state.update((value) => ({
         ...value,
         binding,
-        threads: [],
+        threads: saved ?? [],
         next: null,
         more: false,
-        phase: "idle",
+        phase: saved ? "loading" : "idle",
         error: null,
-        loaded: false,
+        loaded: !!saved,
         scopeComplete: false,
       }));
       if (owns(binding)) void refresh(binding);
