@@ -8797,3 +8797,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. More `m` rows: one per mentioned or replied-to person per message, written with the u row; they also show in MCP `pending` and as the Inbox row's ask ("{name} pede algo a você"). Existing `u` rows of tasks in review stay until read (a cleanup is proposed in the pull request). Reverts the "only the @ at Só menções" part of the 2026-12-18 entry "Thread slot shows @ or number".
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · perf/me-d1-load · /api/me misses share one D1 read; DM lookup by index
+
+- Agent: claude-opus-5-5
+- Context: Production incident: D1 overloaded ("Requests queued for too long") with HTTP 500s on `/api/me`. The uncached `/api/me` ran ~1,100 times per 30 minutes; its DM lookup (`dmIds`) scanned every room (~680 rows a run, no index on `books.dm`).
+- Decision:
+  - `books_dm`, a partial index on `books (dm) WHERE dm IS NOT NULL`: the lookup reads one index row per pair (~3 rows). Partial so the `dm IS NULL` filters keep their plans.
+  - `src/meFlights.ts` (new file, so `bun test` can run it without `cloudflare:workers`): in the Person DO, a miss that comes while another request already reads D1 for the same cache generation waits (at most 3 s) for that answer instead of reading D1 too. A poke reaches every tab and device of a person at once. A new generation (a poke) is never served an older answer.
+  - Opening a room (`/ws/:id`, the content API's `here`) pokes as activity: only `opened_at` changed, so `/api/me` keeps the people list.
+- Other options: A 5 to 15 s per-person TTL that serves after a poke (a client refetches on the poke and would keep an answer without the change until the next poke). A Worker isolate cache (a person's requests land on many isolates; the Person DO already sees them all).
+- Risk: low. A miss can wait up to 3 s when the read in flight fails.
+- Undo: Revert the pull request.
+- Status: open

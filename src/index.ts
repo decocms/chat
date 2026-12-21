@@ -30,7 +30,7 @@ import {
   channelSendRoute,
   channelWrite,
 } from "./chatChannel";
-import { openDm } from "./dm";
+import { BOOKS_DM_INDEX, openDm } from "./dm";
 import { authPage, connectionSignedOutPage } from "./auth-page";
 import {
   auth,
@@ -490,6 +490,8 @@ const POST_ALTERS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
   // The rooms of your organizations that you can join (src/orgRooms.ts orgRooms).
   `CREATE INDEX IF NOT EXISTS books_org_id ON books (org_id)`,
+  // Each uncached /api/me finds your DMs by their pair (src/dm.ts dmIds).
+  BOOKS_DM_INDEX,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
@@ -1574,7 +1576,10 @@ app.get("/ws/:id", async (c) => {
       )
         .bind(Date.now(), id, c.get("email"))
         .run()
-        .then(() => poke(c.env, [c.get("email")], { t: "me" })),
+        .then(() =>
+          // Only your room rows changed (opened_at): /api/me keeps the people you share rooms with.
+          poke(c.env, [c.get("email")], { t: "me" }, { activity: true }),
+        ),
     );
   // t = the thread the app opens on: only it comes with its 60 newest messages and its doc (Book.roomWindow).
   const req = new Request(

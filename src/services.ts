@@ -659,7 +659,9 @@ export function services(
             )
               .bind(Date.now(), roomId, email)
               .run()
-              .then(() => poke(env, [email], { t: "me" })),
+              .then(() =>
+                poke(env, [email], { t: "me" }, { activity: true }),
+              ),
           );
         return { online: out.online };
       },
