@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["bun", "@cloudflare/workers-types"]
   },
-  "include": ["src/md.d.ts", "scripts/agent-latency-report.ts", "scripts/seat-join.test.ts", "scripts/seat-switch.test.ts", "scripts/for-you-waiting.test.ts", "scripts/room-sessions.test.ts", "scripts/ai-spend-store.test.ts"]
+  "include": ["src/md.d.ts", "scripts/agent-latency-report.ts", "scripts/seat-join.test.ts", "scripts/seat-switch.test.ts", "scripts/for-you-waiting.test.ts", "scripts/room-sessions.test.ts", "scripts/ai-spend-store.test.ts", "scripts/take-seat-name.test.ts"]
 }

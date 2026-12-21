@@ -8770,3 +8770,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A reload draws what the device saved: a room you were removed from on another device shows until `/api/me` answers (seconds), as a saved room already does. A browser tab of the old version holds the database at version 1: a new tab then keeps its rooms and account in memory only until that tab closes.
 - Undo: Revert the pull request. The cookie `vb_acct` and the store `account` stay unused.
 - Status: open
+
+### 2026-12-21 · fix/take-full-agent-name · `--take` takes an agent by its full form
+
+- Agent: claude-opus-5-5
+- Context: People mention an agent by its full form (`@ana-claude`), but `deco-chat listen --take @ana-claude` said "no agent" and only `--take @claude` worked. The "não vinculada" note did not say which name to use.
+- Decision:
+  - `take_seat` reads the person's live agents in the room (`personAgents`: `LIVE_SEAT`, no sandbox) and maps the full form to the name (`takeName`). A name that is neither fails at once with the list (`@claude (@ana-claude)`) and the command, before `selfIn`. Before, `selfIn` then bound the session's usual agent and the CLI said "não deu para pegar".
+  - The command in the error and in the unlinked note uses the short name (`--take @claude`): it works with each server version.
+  - `take_seat` also returns `you_are.full_name`, and the CLI prints the name that the server returns, not the typed one.
+- Other options: Match the full form in SQL in `bindAgent` (the handle comes from `users`, and the fold is in TypeScript). Keep the old fallthrough for an unknown name.
+- Risk: low. An unknown name now fails instead of a "não deu para pegar" line. Each unlinked answer reads the person's seats in the room once more.
+- Undo: Revert the pull request.
+- Status: open
