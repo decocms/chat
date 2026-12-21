@@ -8928,3 +8928,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A membership change that pokes as activity would show the old member list for up to 5 min; the pokes marked here change only waits, ✻ and calls.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · fix/rail-folder-divider · Rail polish: divider stays a span, account divider unchanged
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved version A of the mock "rail-ajuste" (deco.chat b1e9be13fb69, thread 74a491a3): the Separator's `border` color, 8 px above and below, 36 px wide; folder radii 11 and 17; grid padding 4 and gap 2 with 13 px icons of radius 4; 6 px between the rooms of an open folder.
+- Decision:
+  - The rail's divider stays a `span` with the Separator's classes (`bg-border`, `h-px`), not the `Separator` component: it is vertical on a phone and horizontal on a computer, and the component takes one `orientation`.
+  - The folder's 13 px grid icons get their size and radius from a class on `Avatar` in `RailFolder` (`size-[0.8125rem] rounded-xs`). The avatar size `3xs` (12 px, radius 3) stays, because chat footers and the decisions panel use it.
+  - The divider above the account row at the rail's foot keeps its 24 px. The mock covers only the top of the rail and the DMs.
+- Other options: The `Separator` component with a breakpoint for its orientation (two elements). A new avatar size of 13 px (a size that only the folder uses). The foot divider at 36 px too.
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
