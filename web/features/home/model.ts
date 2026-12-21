@@ -44,22 +44,13 @@ export const orderedRooms = (books: readonly RoomSummary[]) =>
  *  `groupEntries`) and without the smart Inbox (the cube): the rows of Salas (shared/state/select.ts `rowKind`). */
 export const roomsOnly = (books: readonly RoomSummary[]) =>
   books.filter((room) => rowKind(room) === "rooms");
-type Starred = Readonly<Record<string, number | null>>;
-function favoriteAt(room: RoomSummary, starred: Starred) {
-  const pending = starred[room.id];
-  return pending === undefined ? (room.favorite_at ?? 0) : (pending ?? 0);
-}
-/** A change on this screen wins until /api/me shows it. */
-export const isFavorite = (room: RoomSummary, starred: Starred = {}) =>
-  favoriteAt(room, starred) > 0;
+/** The room is in your Favoritos (its star as drawn: a star a moment ago is the state module's `star`). */
+export const isFavorite = (room: RoomSummary) => (room.favorite_at ?? 0) > 0;
 /** The desktop sidebar lists the starred rooms in the order of their stars. */
-export const favoriteRooms = (
-  books: readonly RoomSummary[],
-  starred: Starred = {},
-) =>
+export const favoriteRooms = (books: readonly RoomSummary[]) =>
   roomsOnly(books)
-    .filter((room) => isFavorite(room, starred))
-    .sort((a, b) => favoriteAt(a, starred) - favoriteAt(b, starred));
+    .filter(isFavorite)
+    .sort((a, b) => (a.favorite_at ?? 0) - (b.favorite_at ?? 0));
 /** One DM in your list: whom it's with, and its room (a stand-in with the same id until someone writes). */
 export type DmEntry = {
   /** The other person's email; yours for "Você". */

@@ -159,6 +159,20 @@ export function facts(server: Server): Facts {
   const known = built.get(server);
   if (known) return known;
   const rooms = new Map(server.me?.books.map((book) => [book.id, book]));
+  // The open room is newer for its own title, folder and summary (a rename shows in its room first).
+  const opened = server.room && rooms.get(server.room.id),
+    meta = server.room?.book;
+  if (server.room && opened && meta) {
+    const patch: Partial<MeBook> = {};
+    if (meta.title !== undefined && meta.title !== opened.title)
+      patch.title = meta.title;
+    if (meta.folder !== undefined && meta.folder !== opened.folder)
+      patch.folder = meta.folder;
+    if (meta.summary !== undefined && meta.summary !== opened.summary)
+      patch.summary = meta.summary;
+    if (Object.keys(patch).length)
+      rooms.set(server.room.id, { ...opened, ...patch });
+  }
   const conversations = new Map<string, Conversation>();
   const at = (room: string, thread: string) => {
     const key = conversationKey(room, thread);
@@ -188,7 +202,13 @@ export function facts(server: Server): Facts {
         done: thread.done,
       }) === "done";
     one.head = thread;
+    const revision = server.dismissed.get(
+      conversationKey(thread.book_id, thread.thread),
+    );
+    if (revision !== undefined && (thread.follow_revision ?? 0) <= revision)
+      one.dismissed = true;
   }
+
   for (const wait of server.me?.waits ?? []) {
     const one = at(wait.book_id, wait.thread);
     one.asks.push(wait);
@@ -206,6 +226,11 @@ export function facts(server: Server): Facts {
       one.asks.some(asksYou)
     )
       one.head = waitHead(one.asks);
+  // A dismissal of a thread that no page has: dismissed.
+  for (const key of server.dismissed.keys()) {
+    const one = conversations.get(key);
+    if (one && !server.threads.has(key)) one.dismissed = true;
+  }
   for (const [room, threads] of Object.entries(countsOf(server.me)))
     for (const [thread, n] of Object.entries(threads)) {
       const one = at(room, thread);
@@ -273,7 +298,11 @@ export function facts(server: Server): Facts {
     }
     for (const thread of unread) own(thread);
   }
-  const out: Facts = { rooms, conversations };
+  const out: Facts = {
+    rooms,
+    folders: server.me?.folders ?? [],
+    conversations,
+  };
   built.set(server, out);
   return out;
 }

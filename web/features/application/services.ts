@@ -1,10 +1,10 @@
 import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
-import { derived, get, readonly, writable } from "svelte/store";
+import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
 import { createPersonalSession } from "../state/account";
 import { createState } from "../state";
-import { read as readIntent } from "../state/intents";
+import * as intents from "../state/intents";
 import { optimisticWaits } from "../waits/optimistic";
 import { createRoomsSession } from "../rooms/session";
 import { createAccountApi, type AccountApi } from "../account/api";
@@ -147,9 +147,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   } | null = null;
   const pwa = options.pwa();
   let identityRevision = 0;
-  // The state module (web/features/state/): the server's copies and the intents over them. The reads go through it
-  // (`read`, `readRoom`), and every red number reads its facts (`personal.facts`); the other views still read the
-  // personal session's `me` and `seen`, which draw its `changes`.
+  // The state module (web/features/state/): the server's copies and the intents over them. Every optimistic change of
+  // account facts is one of its intents (state/intents.ts); every red number and list reads its facts
+  // (`personal.facts`), and the personal session's `me` draws them for the views that read it.
   const stateModule = createState({
     clock: browser.clock,
     reread: () => personal.invalidate(),
@@ -159,6 +159,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     clock: browser.clock,
     changes: stateModule.changes,
     facts: stateModule.drawn,
+    activity(kind, room, thread) {
+      const { at, since } = stateModule.activity(room, thread);
+      void stateModule.act(
+        (kind === "sent" ? intents.sent : intents.arrived)(
+          room,
+          thread,
+          at,
+          since,
+        ),
+      );
+    },
     onVersion(version) {
       if (!active) return;
       const mine = browser.shellVersion;
@@ -181,19 +192,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   // It keeps /api/me as it came: an intent is confirmed by the server's copy, never by what is drawn.
   const stopFacts = [
     personal.server.subscribe((me) => stateModule.setMe(me)),
-    personal.state.subscribe((value) => {
-      stateModule.setOnline(value.online);
-      stateModule.setRooms(value.me?.books ?? null);
-    }),
-    // What you did to threads a moment ago: every list of threads and every number draws it.
-    derived(
-      [personal.state, personal.threadDismissals, personal.threadsDone],
-      ([value, dismissals, done]) => ({
-        activity: value.activity,
-        dismissals,
-        done,
-      }),
-    ).subscribe((marks) => stateModule.setMarks(marks)),
+    personal.state.subscribe((value) => stateModule.setOnline(value.online)),
   ];
   const rooms = createRoomsSession(personal, stateModule, browser.clock);
   const accountApi = options.accountApi ?? createAccountApi();
@@ -348,7 +347,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onRead: (roomId, thread, upto) => {
       // An alert's guess for it goes; the Inbox's look reads the thread, not the room's read point (Book peek + reads).
       optimisticWaits.forget(roomId, thread);
-      void stateModule.act(readIntent(roomId, thread, rootLook ? 0 : upto));
+      void stateModule.act(intents.read(roomId, thread, rootLook ? 0 : upto));
     },
     present: (room) =>
       markGroup(
@@ -378,13 +377,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         room = snapshot.room;
       if (!room || !ownsSnapshot(snapshot)) return;
       pwa.account(room.me);
-      if (!ownsSnapshot(snapshot)) return;
-      if (transition.event.t === "state" || transition.event.t === "meta")
-        personal.roomMeta(room.id, {
-          title: room.book.title,
-          folder: room.book.folder,
-          summary: room.book.summary,
-        });
       if (!ownsSnapshot(snapshot)) return;
       const current = currentLease();
       current?.adapter.onTransition(transition);

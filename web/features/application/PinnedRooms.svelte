@@ -35,11 +35,10 @@
     list = pinned.state,
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
-    starred = untrack(() => services.navigation.rooms.starred),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
-  const rooms = $derived(favoriteRooms($personal.me?.books ?? [], $starred));
+  const rooms = $derived(favoriteRooms($personal.me?.books ?? []));
   const pinsKey = $derived(`vb:pins-open:${$personal.me?.email ?? ""}`);
   let folderOpen = $state(true);
   $effect(() => {

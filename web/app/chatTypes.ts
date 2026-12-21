@@ -104,6 +104,12 @@ export type ChatActions = {
     dismiss: (id: string, seenId: number) => void;
     kill: (id: string) => void;
   };
+  /** A thread marked done from its card under its message (a broadcast's "Marcar como feito"): `done` is the room's
+   *  threads done as drawn; `mark` answers false when it was refused. None: no such button. */
+  threadDone?: {
+    done: Readable<ReadonlySet<string>>;
+    mark: (id: string) => Promise<boolean>;
+  };
   navigate: (id: number, thread?: string) => void;
   openFile: (file: Attachment) => void;
   openSideFile?: (file: Attachment) => void;

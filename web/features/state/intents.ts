@@ -1,7 +1,7 @@
 // The writes of the state module: one function for each action, so that a view never writes `apply` itself. Each
 // intent says what the screen shows at once (`apply`) and when a server copy shows it (`confirmed`). The caller adds
-// `send`; `act` (index.ts) draws, sends and settles it. No view uses them yet: the later pull requests move the
-// optimistic layers here one by one.
+// `send`; `act` (index.ts) draws, sends and settles it. Every optimistic change of account facts is one of them: a
+// view keeps no draw of its own.
 import {
   blank,
   conversationKey,
@@ -15,6 +15,7 @@ import type {
   Facts,
   Intent,
   MeBook,
+  MeFolder,
   MeWait,
   Server,
 } from "../../../shared/state/types";
@@ -120,33 +121,70 @@ export function readRoom(room: string): Intent {
   };
 }
 
-/** An alert: (room, thread) is unread for you now, and the newest activity. */
-export function arrived(room: string, thread: string, at = Date.now()): Intent {
+/** The newest activity of (room, thread) a moment ago: its row is at `at` in every list (the thread's head, the
+ *  room's `updated_at` for the room and DM lists), until the server's copies have newer activity than `since` (what
+ *  they had when it happened). */
+function activity(
+  kind: "sent" | "arrived",
+  room: string,
+  thread: string,
+  at: number,
+  since: Since,
+): Intent {
   return {
-    key: `arrived:${room}/${thread}`,
-    apply: (facts) =>
-      editOne(facts, room, thread, (one) => ({
-        ...one,
-        red: Math.max(one.red, 1),
-        bold: true,
-        at: Math.max(one.at, at),
-      })),
-    confirmed: (server) => (serverOne(server, room, thread)?.red ?? 0) > 0,
+    key: `${kind}:${room}/${thread}`,
+    apply: (facts) => {
+      let out = editOne(facts, room, thread, (one) =>
+        one.at >= at && (!one.head || one.head.ts >= at)
+          ? one
+          : {
+              ...one,
+              at: Math.max(one.at, at),
+              head: one.head
+                ? { ...one.head, ts: Math.max(one.head.ts, at) }
+                : null,
+            },
+      );
+      const was = out.rooms.get(room);
+      if (was && (was.updated_at ?? 0) < at) {
+        const rooms = new Map(out.rooms);
+        rooms.set(room, { ...was, updated_at: at });
+        out = { ...out, rooms };
+        if (thread !== "main")
+          out = editOne(out, room, "main", (one) =>
+            one.at >= at ? one : { ...one, at },
+          );
+      }
+      return out;
+    },
+    confirmed: (server) =>
+      (serverOne(server, room, thread)?.at ?? 0) > since.thread &&
+      (book(server, room)?.updated_at ?? Infinity) > since.room,
   };
 }
 
-/** You sent a message in (room, thread): it is the newest activity. No red number: it is yours. */
-export function sent(room: string, thread: string, at = Date.now()): Intent {
+/** What the server's copies had for a conversation when something happened there: its newest activity, and its
+ *  room's `updated_at`. */
+export type Since = { thread: number; room: number };
+export function since(server: Server, room: string, thread: string): Since {
   return {
-    key: `sent:${room}/${thread}`,
-    apply: (facts) =>
-      editOne(facts, room, thread, (one) => ({
-        ...one,
-        at: Math.max(one.at, at),
-      })),
-    confirmed: (server) => (serverOne(server, room, thread)?.at ?? 0) >= at,
+    thread: serverOne(server, room, thread)?.at ?? 0,
+    room: book(server, room)?.updated_at ?? 0,
   };
 }
+
+/** An alert: (room, thread) has news now, the newest activity. Its red number is the waits overlay's guess
+ *  (waits/optimistic.ts `arrive`), which a /api/me read after the next "me" poke settles. */
+export const arrived = (
+  room: string,
+  thread: string,
+  at: number,
+  after: Since,
+) => activity("arrived", room, thread, at, after);
+
+/** You sent a message in (room, thread): it is the newest activity. No red number: it is yours. */
+export const sent = (room: string, thread: string, at: number, after: Since) =>
+  activity("sent", room, thread, at, after);
 
 /** What waits on you and matches goes (an answer, an approval, a done thread). */
 export function resolve(key: string, match: (wait: MeWait) => boolean): Intent {
@@ -172,16 +210,32 @@ export function resolve(key: string, match: (wait: MeWait) => boolean): Intent {
   };
 }
 
-/** You hid the thread from your lists. */
-export function dismiss(room: string, thread: string): Intent {
+/** You dismissed the thread's notifications (ThreadMenu): out of every list at once, unless something came after what
+ *  you saw then (a line newer than `seenId` or than `at`, or a mention after it). The server's answer (its
+ *  `dismiss_revision`, `Server.dismissed`) or a read that has it dismissed confirms it. */
+export function dismiss(
+  room: string,
+  thread: string,
+  seenId: number,
+  at: number,
+): Intent {
   return {
     key: `dismiss:${room}/${thread}`,
     apply: (facts) =>
-      editOne(facts, room, thread, (one) => ({ ...one, dismissed: true })),
-    confirmed: (server) => {
-      const one = serverOne(server, room, thread);
-      return !one?.head || one.dismissed;
-    },
+      editOne(facts, room, thread, (one) =>
+        one.dismissed ||
+        (one.head?.ts ?? one.at) > at ||
+        (one.head?.last?.id ?? 0) > seenId ||
+        one.asks.some((wait) => {
+          const id = Number(/^m(\d+)$/.exec(wait.ref)?.[1]);
+          return Number.isSafeInteger(id) && id > seenId;
+        })
+          ? one
+          : { ...one, dismissed: true },
+      ),
+    confirmed: (server) =>
+      serverOne(server, room, thread)?.dismissed ??
+      server.dismissed.has(conversationKey(room, thread)),
   };
 }
 
@@ -195,11 +249,9 @@ export function done(room: string, thread: string): Intent {
   };
 }
 
-type RoomPatch = Partial<
-  Pick<MeBook, "title" | "folder" | "favorite_at" | "rail_folder" | "position">
->;
+type RoomPatch = Partial<Pick<MeBook, "title" | "folder" | "favorite_at">>;
 
-/** A field of the room, as /api/me lists it: its title, its folder, its star, its place on the rail. */
+/** A field of the room, as /api/me lists it: its title, its folder, its star. */
 function roomField(kind: string, room: string, patch: RoomPatch): Intent {
   return {
     key: `${kind}:${room}`,
@@ -213,7 +265,7 @@ function roomField(kind: string, room: string, patch: RoomPatch): Intent {
     confirmed: (server) => {
       const now = book(server, room);
       return (
-        !!now &&
+        !now ||
         Object.entries(patch).every(
           ([field, value]) =>
             (now[field as keyof RoomPatch] ?? null) === (value ?? null),
@@ -223,15 +275,75 @@ function roomField(kind: string, room: string, patch: RoomPatch): Intent {
   };
 }
 
-/** Star (`at`, ms) or unstar (null) the room. */
-export const star = (room: string, at: number | null) =>
-  roomField("star", room, { favorite_at: at });
+/** Star (`at`, ms) or unstar (null) the room: it joins or leaves your Favoritos. A star is confirmed by any star. */
+export function star(room: string, at: number | null): Intent {
+  const intent = roomField("star", room, { favorite_at: at });
+  return {
+    ...intent,
+    confirmed: (server) => {
+      const now = book(server, room);
+      return !now || !!now.favorite_at === (at !== null);
+    },
+  };
+}
 export const rename = (room: string, title: string) =>
   roomField("rename", room, { title });
 export const folder = (room: string, value: string | null) =>
   roomField("folder", room, { folder: value });
-/** The room's place on your rail: its folder there and its position. */
-export const rail = (
-  room: string,
-  place: Pick<RoomPatch, "rail_folder" | "position">,
-) => roomField("rail", room, place);
+
+/** Your rail in a new shape (a drop, a new folder, a room out of one), as POST /api/rail saves it
+ *  (src/railFolders.ts saveRail): each item one position in turn, a folder's rooms right after it; a folder that has no
+ *  room any more is gone, a new one is made. */
+export function rail(
+  shape: readonly (
+    { room: string } | { folder: string; rooms: readonly string[] }
+  )[],
+  /** The server's copy shows the shape (rooms/session.ts `rail`). */
+  shows: (server: Server) => boolean,
+): Intent {
+  return {
+    key: "rail",
+    apply: (facts) => {
+      const place = new Map<
+        string,
+        { position: number; rail_folder: string | null }
+      >();
+      const folders = new Map(facts.folders.map((value) => [value.id, value]));
+      const kept: MeFolder[] = [];
+      let position = 0;
+      for (const item of shape) {
+        if ("room" in item) {
+          place.set(item.room, { position: position++, rail_folder: null });
+          continue;
+        }
+        if (!item.rooms.length) continue;
+        kept.push({
+          ...(folders.get(item.folder) ?? {
+            id: item.folder,
+            name: null,
+            tint: null,
+          }),
+          position: position++,
+        });
+        for (const id of item.rooms)
+          place.set(id, { position: position++, rail_folder: item.folder });
+      }
+      const rooms = new Map(facts.rooms);
+      for (const [id, value] of place) {
+        const was = rooms.get(id);
+        if (
+          was &&
+          (was.position !== value.position ||
+            was.rail_folder !== value.rail_folder)
+        )
+          rooms.set(id, { ...was, ...value });
+      }
+      const names = new Set(kept.map((value) => value.id));
+      for (const [id, was] of rooms)
+        if (!place.has(id) && was.rail_folder && !names.has(was.rail_folder))
+          rooms.set(id, { ...was, rail_folder: null });
+      return { ...facts, rooms, folders: kept };
+    },
+    confirmed: shows,
+  };
+}

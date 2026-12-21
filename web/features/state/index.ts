@@ -1,8 +1,9 @@
 // The state module: the one place that keeps the server's copies (the account's /api/me, the Inbox's threads, the open
 // room, presence) and the intents drawn over them. Every view reads its facts here (shared/state/select.ts) and
-// sends its changes here (intents.ts). Every red number reads `badge` (`drawn`); the reads (`read`, `readRoom`) go
-// through it. The views that did not move yet read the old shapes (the personal session's `me` and `seen`), which
-// draw what the intents changed (`changes`).
+// sends its changes here (intents.ts): every optimistic change of account facts (a read, a send, an alert's
+// activity, a dismissal, done, a resolved wait, a star, a rename, the rail) is one intent, and no view keeps a draw of
+// its own. The views that read the personal session's `me` see the same: it draws the facts' rooms and what the
+// intents changed (`changes`).
 import { derived, get, writable, type Readable } from "svelte/store";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { attempt, CONFIRM_MS, createOverlay, type Child } from "../optimistic";
@@ -24,13 +25,13 @@ import type {
   Conversation,
   Facts,
   Intent,
-  MeBook,
   Scope,
   Server,
 } from "../../../shared/state/types";
 import type { Room } from "../../../shared/room";
+import { epicStatus } from "../../../shared/epicStatus";
+import { since } from "./intents";
 import type { InboxThread, MeResult } from "../../../shared/schemas";
-import type { ThreadDismissal } from "./account";
 
 export type { Facts, Intent, Scope, Server };
 
@@ -40,6 +41,7 @@ const EMPTY: Server = {
   threads: new Map(),
   room: null,
   online: {},
+  dismissed: new Map(),
 };
 
 /** The server's facts with the intents over them, oldest first. Of two intents with one key, only the newer draws. */
@@ -91,86 +93,6 @@ export function withWaits(
   return next ? { ...drawn, conversations: next } : drawn;
 }
 
-/** The rooms as the personal session draws them (state/account.ts: the activity of an alert or a send a moment ago,
- *  `withActivity`; a rename, `roomMeta`) over the facts, until their writers send intents (`sent`, `arrived`, the
- *  room's fields). A room's main is at least as new as its drawn `updated_at`. Same object when it draws nothing. */
-export function withRooms(
-  drawn: Facts,
-  books: readonly MeBook[] | null,
-): Facts {
-  if (!books) return drawn;
-  let rooms: Map<string, MeBook> | null = null;
-  let conversations: Map<string, Conversation> | null = null;
-  for (const book of books) {
-    if (drawn.rooms.get(book.id) === book) continue;
-    (rooms ??= new Map(drawn.rooms)).set(book.id, book);
-    const key = conversationKey(book.id, "main"),
-      main = drawn.conversations.get(key);
-    if (main && (book.updated_at ?? 0) > main.at)
-      (conversations ??= new Map(drawn.conversations)).set(key, {
-        ...main,
-        at: book.updated_at ?? 0,
-      });
-  }
-  return rooms
-    ? {
-        ...drawn,
-        rooms,
-        conversations: conversations ?? drawn.conversations,
-      }
-    : drawn;
-}
-
-/** What the app did to threads a moment ago, before the server's copies have it (state/account.ts): an alert's
- *  activity (`state.activity`), a dismissal (`threadDismissals`) and a thread marked done (`threadsDone`). */
-export type ThreadMarks = {
-  activity: Readonly<Record<string, number>>;
-  dismissals: ReadonlyMap<string, ThreadDismissal>;
-  done: ReadonlySet<string>;
-};
-
-/** The thread marks drawn over the facts, until their writers send intents (`arrived`, `dismiss`, `done`): an alert's
- *  thread is at least that new; a thread marked done is done; a dismissed one is dismissed, until something newer than
- *  what you saw when you dismissed it comes (a later line, or a mention after it). Same object when it draws
- *  nothing. */
-export function withThreads(drawn: Facts, marks: ThreadMarks | null): Facts {
-  if (!marks) return drawn;
-  let next: Map<string, Conversation> | null = null;
-  const edit = (key: string, change: (one: Conversation) => Conversation) => {
-    const one = (next ?? drawn.conversations).get(key);
-    if (!one) return;
-    const changed = change(one);
-    if (changed !== one)
-      (next ??= new Map(drawn.conversations)).set(key, changed);
-  };
-  for (const [key, at] of Object.entries(marks.activity))
-    edit(key, (one) =>
-      one.head && at > one.head.ts
-        ? {
-            ...one,
-            at: Math.max(one.at, at),
-            head: { ...one.head, ts: at },
-          }
-        : one,
-    );
-  for (const key of marks.done)
-    edit(key, (one) => (one.done ? one : { ...one, done: true }));
-  for (const [key, action] of marks.dismissals)
-    edit(key, (one) => {
-      if (one.dismissed) return one;
-      const hidden =
-        action.confirmed ||
-        ((one.head?.ts ?? one.at) <= action.at &&
-          (one.head?.last?.id ?? 0) <= action.seenId &&
-          !one.asks.some((wait) => {
-            const id = Number(/^m(\d+)$/.exec(wait.ref)?.[1]);
-            return Number.isSafeInteger(id) && id > action.seenId;
-          }));
-      return hidden ? { ...one, dismissed: true } : one;
-    });
-  return next ? { ...drawn, conversations: next } : drawn;
-}
-
 /** The conversations that the intents changed, by key: what the old shapes (state/account.ts `me` and `seen`) draw over
  *  the server's copy until every view reads the module. Empty when no intent draws. */
 export function changes(
@@ -209,19 +131,10 @@ export function createState(
   const own: Readable<Facts> = derived([server, overlay], ([value]) =>
     draw(value, overlay.values()),
   );
-  /** The rooms as the personal session draws them (withRooms). */
-  const books = writable<readonly MeBook[] | null>(null);
-  /** The thread marks of the personal session (withThreads). */
-  const marks = writable<ThreadMarks | null>(null);
   /** The facts every view reads. */
-  const drawn: Readable<Facts> = derived(
-    waits ? [own, books, marks, waits] : [own, books, marks],
-    ([value, rooms, threads]) =>
-      withThreads(
-        withRooms(waits ? withWaits(value, waits) : value, rooms),
-        threads,
-      ),
-  );
+  const drawn: Readable<Facts> = waits
+    ? derived([own, waits], ([value]) => withWaits(value, waits))
+    : own;
 
   function change(patch: (value: Server) => Server) {
     if (!active) return;
@@ -237,9 +150,11 @@ export function createState(
    *  newer intent with the same key replaces it. */
   function hold(intent: Intent): Child {
     if (!active) return { settle() {} };
-    pending.get(intent.key)?.settle("refused");
+    // The newer one draws before the older one goes: the screen never shows the server's copy between the two.
+    const older = pending.get(intent.key);
     const child = overlay.add(intent);
     pending.set(intent.key, child);
+    older?.settle("refused");
     return {
       settle(outcome) {
         // A newer intent with the same key replaced it: it is gone already.
@@ -307,24 +222,49 @@ export function createState(
         return changed ? { ...value, threads } : value;
       });
     },
-    /** The open room (root-room session). */
+    /** The open room (root-room session). Its threads' state is newer than the Inbox's pages: a thread done or
+     *  reopened there is so in the thread map too, also once you leave the room. */
     setRoom(room: Room | null) {
-      change((value) => (value.room === room ? value : { ...value, room }));
+      change((value) => {
+        if (value.room === room) return value;
+        let threads: Map<string, InboxThread> | null = null;
+        for (const epic of room?.epics ?? []) {
+          const key = conversationKey(room!.id, epic.id),
+            head = value.threads.get(key);
+          if (!head) continue;
+          const status: string = epicStatus(epic),
+            done = status === "done";
+          if (head.done === done && head.status === status) continue;
+          (threads ??= new Map(value.threads)).set(key, {
+            ...head,
+            done,
+            status,
+          });
+        }
+        return { ...value, room, threads: threads ?? value.threads };
+      });
     },
-    /** The rooms as the personal session draws them (withRooms). */
-    setRooms(next: readonly MeBook[] | null) {
-      if (active && get(books) !== next) books.set(next);
+    /** The server dismissed (room, thread) for you (a `thread.dismiss` answer, at its `dismiss_revision`). */
+    setDismissed(room: string, thread: string, revision: number) {
+      change((value) => {
+        const key = conversationKey(room, thread);
+        if (value.dismissed.get(key) === revision) return value;
+        return {
+          ...value,
+          dismissed: new Map(value.dismissed).set(key, revision),
+        };
+      });
     },
-    /** The thread marks as the personal session draws them (withThreads). */
-    setMarks(next: ThreadMarks | null) {
-      const was = get(marks);
-      if (
-        active &&
-        (was?.activity !== next?.activity ||
-          was?.dismissals !== next?.dismissals ||
-          was?.done !== next?.done)
-      )
-        marks.set(next);
+    /** Now, for an activity intent (`sent`, `arrived`): newer than every conversation drawn, so it goes to the top
+     *  even when this device's clock is behind the server's; with what the server's copies had then. */
+    activity(room: string, thread: string) {
+      const value = get(drawn);
+      let at = Date.now();
+      for (const one of value.conversations.values())
+        at = Math.max(at, one.at + 1);
+      for (const one of value.rooms.values())
+        at = Math.max(at, (one.updated_at ?? 0) + 1);
+      return { at, since: since(get(server), room, thread) };
     },
     setOnline(next: Readonly<Record<string, boolean>>) {
       change((value) =>

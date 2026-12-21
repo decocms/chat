@@ -8672,3 +8672,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The chart's 30 days are now UTC days (today so far is the last bar); before, they were 24 h windows that ended now, with UTC date labels. The totals are the same. The first run after the deploy reads all history once (~250k rows).
 - Undo: Revert the pull request. The tables `spend_days` and `report_state` and the index `router_log_ts` stay (unused) until a human drops them.
 - Status: open
+
+### 2026-12-20 · feat/state-intents · Optimistic layers become intents (state module PR 6)
+
+- Agent: claude-opus-5-5
+- Context: The sixth of the 8 pull requests of the one-state-module design (#1505). What you did a moment ago was drawn by separate layers: the personal session's alert and send activity (`activity`, `withActivity`, 30 s), its dismissals (`threadDismissals`) and its done set (`threadsDone`), the open room's title over `/api/me` (`roomMeta`), the rooms session's stars (`starred`), the rail's `localShape` in `AppNavigation`, the composer's `doneHere` and the broadcast card's `doneDraws`. Each surface drew only its own layer, so the same change showed in one list and not in another.
+- Decision:
+  - Each layer is one intent of `state/intents.ts` (`sent`, `arrived`, `dismiss`, `done`, `resolve`, `star`, `rename`, `rail`) with its `confirmed` predicate. The intent goes when a server copy has the change, at once when it is refused, or after `CONFIRM_MS`; then `/api/me` is read again. The layers are deleted.
+  - The personal session's `me.books` and `me.folders` draw the facts' rooms, so the views that read `me` see the intents too. The rooms session confirms its operations with `/api/me` as it came, never with the drawn copy.
+  - ✓ Feito over the composer holds its `resolve` intent during the 5 s of Desfazer: the wait leaves every list at once, and Desfazer brings it back everywhere (Gimenes, through the coordinator: one logic). This is visible: during Desfazer the Inbox row no longer says "Seu agent espera você".
+  - A dismissal from a thread's card under its message now draws at once, as one from a list did. Every surface sends it through `dismissThread`. The server's answer (`dismiss_revision`) is kept as a server copy (`Server.dismissed`): it hides the thread until a page has it followed again, as the confirmed dismissal did.
+  - A thread done in the open room is written into the thread map's head (`setRoom`), so it stays done after you leave the room before the Inbox reads again. `RoomMutations` hold the account's `done` intent with their own edit (the status menu, ⌘⇧E, a broadcast's card).
+  - The open room is newer for its own title, folder and summary (as for its threads, PR 5). That replaces `roomMeta`.
+  - A send's or an alert's activity ends when the server's copies have newer activity than when it happened (both the thread and the room's `updated_at`), not after a fixed 30 s.
+  - Kept: the waits overlay's alert guess (`arrive`, `armArrived`, `settleArrived`). Its end needs the "me" poke that came after the alert, which a `confirmed(server)` predicate cannot see. Kept too: `optimisticWaits.hide` for a reply, a reaction and an interactive answer, which settle in one transaction with the room's own draw. Archive, leave and delete had no draw (the dialog waits for `/api/me`), and still have none.
+- Other options: Keep the per-surface layers and sync them (the cause of the divergences). Make the alert guess an intent with a poke counter in `Server` (a server copy that is not the server's).
+- Risk: medium. Many small layers; each one has a new `confirmed`. `scripts/state-facts.test.ts` checks refused, answered and lost for each one on a fake clock. `--one-intents` fails on main (✓ Feito's hold at 1440; a card's dismissal with its answer held, at 390 and 1440) and passes here.
+- Undo: Revert the pull request.
+- Status: open
