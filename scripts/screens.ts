@@ -4743,10 +4743,10 @@ try {
   }
   if (flag("phone-thread-bar")) {
     // A thread on a phone (A, Gimenes df22340d msg 2985): the foot bar is the thread's, the same bar as the tabs
-    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Chat · Threads · Apps · Arquivos · Equipe (msg 5130), in a room's
+    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Threads · Chat · Apps · Arquivos (msgs 5130, 5160), in a room's
     // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has
-    // sections: the thread's, the call's, then the panes not in the bar (Lembretes). At 390 px, light and dark, a room's
-    // thread and an Inbox thread, with Chat open, Doc, Apps, Arquivos and Equipe (a room) open and each ⋮ pane open. The run fails if a tap on the composer moves it
+    // sections: the thread's, the call's, then the panes not in the bar (Equipe in a room, Lembretes). At 390 px, light and dark, a room's
+    // thread and an Inbox thread, with Chat open, Doc, Apps and Arquivos open and each ⋮ pane open. The run fails if a tap on the composer moves it
     // or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur,
     // anything is typed (msg 3238), if the open item is not filled or has no bar, another item is filled or has a bar,
     // a bar pane opens a menu and not its pane, ⋮ has a bar pane, misses Lembretes, its items or sections are out of
@@ -4792,13 +4792,13 @@ try {
           "room",
           product,
           thread.room,
-          ["doc", "chat", "threads", "apps", "files", "people"],
+          ["doc", "threads", "chat", "apps", "files"],
         ],
         [
           "inbox",
           inbox,
           thread.inbox,
-          ["doc", "chat", "threads", "apps", "files"],
+          ["doc", "threads", "chat", "apps", "files"],
         ],
       ] as const) {
         const context = await browser.newContext({
@@ -5025,12 +5025,12 @@ try {
           Math.abs(composer.y + composer.height - box.y) <= 2,
           `${where}: the composer is ${box.y - composer.y - composer.height}px over the bar`,
         );
-        // The foot bar's Apps, Arquivos and Equipe (a room, not the Inbox) open their panes (Gimenes, df22340d msgs
-        // 3268, 5130). ⋮ has sections (msg 5130): the thread's (Link, Status, Renomear, Matar), the call's (the call and
-        // "Call sem gravar", where the room can start one), then the panes not in the bar (Lembretes).
-        const barPanes =
-          where === "room" ? ["apps", "files", "people"] : ["apps", "files"];
-        const others = ["reminders"];
+        // The foot bar's Apps and Arquivos open their panes (Gimenes, df22340d msgs 3268, 5130, 5160). ⋮ has sections
+        // (msg 5130): the thread's (Link, Status, Renomear, Matar), the call's (the call and "Call sem gravar", where the
+        // room can start one), then the panes not in the bar (Equipe in a room, msg 5160; Lembretes).
+        const barPanes = ["apps", "files"];
+        const others =
+          where === "room" ? ["people", "reminders"] : ["reminders"];
         for (const open of ["chat", "doc", ...barPanes, ...others] as const) {
           const lit = others.includes(open) ? "" : open;
           if (open === "doc" || barPanes.includes(open)) {
@@ -5315,8 +5315,8 @@ try {
         }
         if (where === "room") {
           // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
-          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Chat · Threads ·
-          // Apps · Arquivos · Equipe with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
+          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Threads · Chat ·
+          // Apps · Arquivos with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
           // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
           const mainBar = page.locator("[data-phone-thread-bar]");
@@ -5329,7 +5329,7 @@ try {
                   item.getAttribute("data-phone-thread-item"),
                 ),
               ),
-            ["doc", "chat", "threads", "apps", "files", "people"],
+            ["doc", "threads", "chat", "apps", "files"],
             "main: the foot bar's items",
           );
           assert.equal(
@@ -12992,14 +12992,15 @@ async function topbarScreens(
   });
   const phone = await phoneContext.newPage();
   await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  // The phone's top bar has no Equipe button: Equipe is in the foot bar (Gimenes, df22340d msgs 3328, 5130).
+  // The phone's top bar has no Equipe button: Equipe is under ⋮ (Gimenes, df22340d msgs 3325, 3328, 5160).
   const phoneMore = phone.locator("[data-room-bar] [data-phone-more]");
   await phoneMore.waitFor();
   await phone.waitForTimeout(400);
   await phone.screenshot({ path: join(out, "topbar-phone-390.png") });
   shots.push("topbar-phone-390.png");
+  await phoneMore.click();
   await phone
-    .locator('[data-phone-thread-bar] [data-phone-thread-item="people"]')
+    .locator('[data-phone-more-menu] [data-phone-more-item="people"]')
     .click();
   await phone.locator("[data-pane-people]").waitFor();
   await phone.waitForTimeout(400);
@@ -13291,7 +13292,7 @@ async function topbarClsScreens(
 
 /**
  * --phone-cls (Gimenes, deco.chat df22340d msg 3296): on a phone (390 px, touch) nothing moves from the loading state
- * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Chat · Threads · Apps · Arquivos · Equipe, in its main too), a DM,
+ * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Threads · Chat · Apps · Arquivos, in its main too), a DM,
  * the Inbox (`/?inbox`) and the home (`/`: its search, floating + and foot bar, msg 3437), light and dark. It holds
  * the room's data (as --topbar-cls; the home's account too), records each frame's top bar controls, the composer's
  * box, the home's search and +, and the foot bar, and the page's `layout-shift` entries (the whole viewport, not only

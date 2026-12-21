@@ -424,7 +424,7 @@
   // thread's bar instead of the tabs, Chat always the main item (back to the conversation). The top
   // bar has ←, the title (the room over the thread's title), Busca and ⋮ (msg 3279).
   const threadBar = $derived($geometry.mobile && roomCrumb);
-  // The foot bar (Doc · Chat · Threads · Apps · Arquivos · Equipe) is a room's thread's and its main chat's too (Gimenes, df22340d
+  // The foot bar (Doc · Threads · Chat · Apps · Arquivos) is a room's thread's and its main chat's too (Gimenes, df22340d
   // msg 3328): Chat is the open item there. Not a DM, a group, the smart Inbox's main (its home has the tabs) or the
   // chat channel's.
   const footBar = $derived(
@@ -432,8 +432,8 @@
       !conversation &&
       (header.thread !== "main" || (!solo && !isChatChannelId(header.room.id))),
   );
-  // One order in every thread, a room's and the smart Inbox's (Gimenes, df22340d msgs 3268, 3272, 3279, 5130): Doc ·
-  // Chat · Threads · Apps · Arquivos · Equipe, direct actions and no menu: the bar keeps the items that switch screens
+  // One order in every thread, a room's and the smart Inbox's (Gimenes, df22340d msgs 3268, 3272, 3279, 5130, 5160):
+  // Doc · Threads · Chat (in the middle) · Apps · Arquivos, direct actions and no menu: the bar keeps the items that switch screens
   // (Gimenes, 08810332 msg 4125). The call left the bar for ⋮'s Chamada section (msg 5130). The panes in Apps, Files,
   // Team, Reminders order (msg 3325), then the side file.
   const MENU_ORDER: readonly DocumentPane[] = [
@@ -449,9 +449,9 @@
       .filter((item) => item.pane !== "doc")
       .sort((a, b) => rank(a.pane) - rank(b.pane)),
   );
-  // Apps, Arquivos and Equipe are the foot bar's, after Threads (Gimenes, df22340d msg 5130); ⋮ keeps the other panes
-  // (Lembretes, the side file).
-  const FOOT_PANES: readonly DocumentPane[] = ["apps", "files", "people"];
+  // Apps and Arquivos are the foot bar's, after Chat (Gimenes, df22340d msgs 5130, 5160); ⋮ keeps the other panes
+  // (Equipe, Lembretes, the side file).
+  const FOOT_PANES: readonly DocumentPane[] = ["apps", "files"];
   const footPanes = $derived(
     barOthers.filter((item) => FOOT_PANES.includes(item.pane)),
   );
@@ -912,7 +912,7 @@
       >{/if}
     {#if $geometry.mobile}<!-- Phone (B, Gimenes #6016, #6032, #6052): ⋮ holds the call and the room's panes. With the foot
          bar (Gimenes, df22340d msg 5130) it has the thread's section, the call's (the call and "Call sem gravar") and the
-         panes that are not in the bar (Lembretes, the side file). --><DropdownMenu
+         panes that are not in the bar (Equipe, Lembretes, the side file; msg 5160). --><DropdownMenu
         ><DropdownMenuTrigger
           >{#snippet child({ props })}<IconButton
               {...props}
@@ -1033,17 +1033,6 @@
           if (live(event) && current()) onPane?.("doc");
         }}
       />{/if}<PhoneBarItem
-      data-phone-thread-item="chat"
-      label={t("Chat")}
-      icon="message-dots-square"
-      active={!sheetPane && !threadsOpen}
-      {t}
-      onclick={(event) => {
-        if (!live(event) || !current()) return;
-        if (threadsOpen) closeThreads();
-        else if (sheetPane) layout.closeSheet();
-      }}
-    /><PhoneBarItem
       data-phone-thread-item="threads"
       label={t("Threads")}
       icon="layers-two-01"
@@ -1055,6 +1044,17 @@
         if (threadsOpen) closeThreads();
         else if (roomThreads) header.onopenside();
         else onthreads?.();
+      }}
+    /><PhoneBarItem
+      data-phone-thread-item="chat"
+      label={t("Chat")}
+      icon="message-dots-square"
+      active={!sheetPane && !threadsOpen}
+      {t}
+      onclick={(event) => {
+        if (!live(event) || !current()) return;
+        if (threadsOpen) closeThreads();
+        else if (sheetPane) layout.closeSheet();
       }}
     />{#each footPanes as item (item.pane)}<PhoneBarItem
         data-phone-thread-item={item.pane}
