@@ -134,7 +134,7 @@ export function costsReport(env: Env, window: InfraWindow, now = Date.now(), wai
     const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), JOIN_MS)));
     return Promise.race([running, late])
       .then((r) => (r === "late" ? cachedCosts(env, window, now) : r))
-      .finally(() => clearTimeout(timer));
+      .finally(() => timer && clearTimeout(timer));
   }
   const p = cachedCosts(env, window, now).finally(() => inflight.delete(window));
   inflight.set(window, p);

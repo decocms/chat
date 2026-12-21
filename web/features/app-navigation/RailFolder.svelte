@@ -115,7 +115,7 @@
   data-rail-folder={folder.id}
   data-open={open || undefined}
   class={cn(
-    "flex w-12 flex-col items-center rounded-2xl outline-offset-2 transition-colors duration-200 ease-out motion-reduce:transition-none",
+    "flex w-12 flex-col items-center rounded-[1.0625rem] outline-offset-2 transition-colors duration-200 ease-out motion-reduce:transition-none",
     open ? "bg-sidebar-accent py-1.5" : "bg-transparent",
     target && "outline-2 outline-solid outline-foreground",
   )}
@@ -143,7 +143,7 @@
               : undefined}
             bind:this={tileButton}
             class={cn(
-              "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 p-0 outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+              "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[0.6875rem] border-0 p-0 outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
               open
                 ? "bg-transparent hover:bg-sidebar"
                 : "bg-sidebar-accent hover:bg-muted",
@@ -171,7 +171,7 @@
                 )}
               />{:else}<span
                 data-rail-folder-icons
-                class="pointer-events-none grid grid-cols-2 grid-rows-2 gap-1 p-1"
+                class="pointer-events-none grid grid-cols-2 grid-rows-2 gap-0.5 p-1"
                 >{#each rooms.slice(0, 4) as room (room.id)}<Avatar
                     subject={{
                       kind: "room",
@@ -179,6 +179,7 @@
                       picture: roomIcon(room),
                     }}
                     size="3xs"
+                    class="size-[0.8125rem] rounded-xs"
                   />{/each}</span
               >{/if}
             {#if !open}<StateBadge

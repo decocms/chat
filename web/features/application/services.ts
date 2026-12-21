@@ -55,6 +55,7 @@ import {
 } from "../call/hub";
 import type { RoomConnectionOptions } from "../../app/roomConnection";
 import type { createPersonalConnection } from "../home/connection";
+import { setRealtimeReconnect } from "../home/realtimeState";
 import {
   copyRoomTarget,
   isConversationRoom,
@@ -72,13 +73,20 @@ import type {
   ApplicationRoomAdapter,
   ApplicationRoomIntent,
 } from "./types";
-import type { FetchLike } from "../../app/transport";
+import { createRoomApi, type FetchLike } from "../../app/transport";
+import type { ComposerUpload } from "../composer/types";
 import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
-import { createRoomVisits, type RoomVisits } from "../navigation/recent";
+import {
+  createRoomVisits,
+  resumeConversation,
+  resumeRoomThread,
+  type RoomVisits,
+} from "../navigation/recent";
 import { goBack } from "../navigation/back";
+import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -330,6 +338,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   // A room opened from the Home's list (`?inbox=1`) is the Inbox's look, as the old task workspace was: its thread is
   // read, the rest of the room is not and you are not online there (Book peek + reads, PO #5569). Set per open.
   let rootLook = false;
+  /** The thread that a computer reopened by itself (roomHome, the rail's cube) for the navigation under way. */
+  let resumed: RoomTarget | null = null;
   const root = createRootRoomSession({
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
@@ -454,16 +464,29 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       home: () => navigate("/"),
       archived: () => navigate("/archived"),
       inbox: () => navigate("/?inbox"),
-      smartInbox: async (replace = false) => {
-        const from = browser.href();
-        const account = get(personal.state).me?.email;
-        // One request per account, shared with the sidebar's search (inboxId.ts).
-        const id = account
-          ? await smartInboxId(account, personal.api.smartInbox)
-          : (await personal.api.smartInbox(AbortSignal.timeout(15_000))).id;
-        // In place of a page you already left: nothing (you went elsewhere while it opened).
-        if (replace && browser.href() !== from) return;
-        navigate({ roomId: id, document: true }, replace);
+      smartInbox: openSmartInbox,
+      cube: async () => {
+        const me = get(personal.state).me ?? null,
+          route = get(state).route,
+          here = route.kind === "room" ? route.target : null;
+        const back = me
+          ? resumeConversation(visits.lastConversation(me.email), {
+              phone: browser.phone?.() !== false,
+              // In a DM, a group, the smart Inbox or a thread beside its list: the cube opens the smart Inbox.
+              inConversation:
+                !!here &&
+                (here.inbox === true ||
+                  isSmartInboxId(here.roomId) ||
+                  isConversationRoom(me, here.roomId)),
+              exists: (roomId) => isConversationRoom(me, roomId),
+            })
+          : null;
+        if (back) {
+          resumed = back.thread ? back : null;
+          navigate(back);
+          return;
+        }
+        await openSmartInbox();
       },
       rename: (id, title) =>
         root.read().room?.id === id && currentRoomId() === id
@@ -692,6 +715,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     // A group made or opened before /api/me listed it: the open room takes book.group now, not at its next event.
     root.represent();
   });
+  let stopReconnect = () => {};
   let stopPop = () => {},
     stopVisibility = () => {};
   // The room of the address, read again only when the address changes: it is asked thousands of times per room event.
@@ -797,6 +821,25 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       roomHasThread(room, requested)
         ? requested
         : "main";
+    // A thread that a computer reopened by itself (resumeRoomThread) and that is gone or done: the room opens as it
+    // would without it, with no "this thread does not exist" notice, since you did not ask for that thread.
+    const reopened = resumed;
+    resumed = null;
+    if (
+      reopened &&
+      reopened.roomId === scope.roomId &&
+      reopened.thread === requested &&
+      (thread !== requested ||
+        room.epics.some((epic) => epic.id === requested && epic.done))
+    ) {
+      navigate(
+        isConversationRoom(get(personal.state).me ?? null, scope.roomId)
+          ? { roomId: scope.roomId, thread: "main" }
+          : { roomId: scope.roomId, threads: true },
+        true,
+      );
+      return;
+    }
     if (
       requested === thread &&
       router.canonicalizeHashThread(scope.roomId, thread)
@@ -815,6 +858,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       title: room.epics.find((epic) => epic.id === thread)?.title,
     });
     if (
+      !rootLook &&
+      (isSmartInboxId(scope.roomId) ||
+        isConversationRoom(get(personal.state).me ?? null, scope.roomId))
+    )
+      visits.enterConversation(scope.account, scope.roomId, thread);
+    if (
       !owns(scope) ||
       currentLease() !== current ||
       scope.navigationGeneration !== router.generation()
@@ -826,6 +875,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ...(requested !== thread ? { unavailableThread: requested } : {}),
       ...(value.pane ? { pane: value.pane } : {}),
     });
+  }
+  async function openSmartInbox(replace = false) {
+    const from = browser.href();
+    const account = get(personal.state).me?.email;
+    // One request per account, shared with the sidebar's search (inboxId.ts).
+    const id = account
+      ? await smartInboxId(account, personal.api.smartInbox)
+      : (await personal.api.smartInbox(AbortSignal.timeout(15_000))).id;
+    // In place of a page you already left: nothing (you went elsewhere while it opened).
+    if (replace && browser.href() !== from) return;
+    navigate({ roomId: id, document: true }, replace);
   }
   function publishRoute() {
     const href = browser.href();
@@ -884,6 +944,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
       return;
     }
+    // Only the cube's own target keeps its mark; roomHome marks a room it reopens.
+    if (value !== resumed) resumed = null;
     value = keepListFlag(get(state).route, roomHome(value));
     const to =
       typeof value === "string"
@@ -892,9 +954,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     animated(to, () => router.go(value, replace, presentationThread));
   }
   /** A room opened by itself (Salas, the rail, the room grid, the switcher, search) opens on its threads list
-   *  (`?threads=1`), on a phone and on a computer alike (Gimenes, deco.chat msg 4096; Gui #1512). A target that names a
-   *  place (a thread, `thread: "main"` too, a message, a file, a pane) goes there. A DM, a group, a chat channel and
-   *  the smart Inbox have no threads list. */
+   *  (`?threads=1`) on a phone (Gimenes, deco.chat msg 4096; Gui #1512). On a computer it reopens the thread you left
+   *  there, else the threads list (Viktor, 2026-12-21: this overrides #1514 and #1522 on a computer only). A target that
+   *  names a place (a thread, `thread: "main"` too, a message, a file, a pane) goes there. A DM, a group, a chat channel
+   *  and the smart Inbox have no threads list. */
   function roomHome(value: string | RoomTarget): string | RoomTarget {
     if (
       typeof value === "string" ||
@@ -908,6 +971,18 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       isConversationRoom(get(personal.state).me ?? null, value.roomId)
     )
       return value;
+    const me = get(personal.state).me?.email;
+    const reopen = me
+      ? resumeRoomThread(value, {
+          phone: browser.phone?.() !== false,
+          openRoomId: currentRoomId(),
+          last: visits.last(me, value.roomId),
+        })
+      : null;
+    if (reopen) {
+      resumed = reopen;
+      return reopen;
+    }
     return { ...value, threads: true };
   }
   function keepListFlag(
@@ -1106,6 +1181,32 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             }
           : { ok: false as const, error: response.error.message };
       },
+      /** "Nova thread" (NewThreadLauncher) from the Inbox: the picked room's commands over the content API, its
+       *  snapshot and agents over HTTP, and its file upload. The room is not opened: no socket, nothing to release. */
+      newThreadRoom: {
+        run:
+          (room: string): RunRoomCommand =>
+          (command) =>
+            options.contentRpc
+              ? overRpc(options.contentRpc, room)(command)
+              : Promise.resolve({ ok: false as const, error: "offline" }),
+        read: (room: string) =>
+          options.messagesApi?.room(room, { thread: "main" }) ??
+          Promise.resolve(null),
+        agents: (room: string) =>
+          options.agentsApi
+            ? options.agentsApi.room(room)
+            : Promise.reject(new Error("offline")),
+        upload:
+          (room: string): ComposerUpload =>
+          (input, signal) =>
+            createRoomApi(room, (url, init) =>
+              (options.runnerFetch ?? fetch)(url, { ...init, signal }),
+            ).uploadFile(input),
+      },
+      /** A thread beside the Inbox's list (the launcher's "Abrir" after ⌘Enter). */
+      openInboxThread: (room: string, thread: string) =>
+        navigate({ roomId: room, thread, inbox: true }),
       navigate,
       home: () => navigate("/"),
       /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */
@@ -1170,6 +1271,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       });
       state.update((value) => ({ ...value, lifecycle: "started" }));
       channel.start();
+      // "Tentar de novo" of the connection snackbar (snackbar/connection.ts): the realtime socket again, now.
+      stopReconnect = setRealtimeReconnect(() => {
+        if (active) channel.restart();
+      });
       personal.start();
       activateRoute();
     },
@@ -1183,6 +1288,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       stopPop();
       stopVisibility();
       stopPersonal();
+      stopReconnect();
       channel.dispose();
       logout.dispose();
       stopRoomPrune();

@@ -1,10 +1,7 @@
 import { rowAgo } from "../room-sidebar/inbox";
 import { badge, readPoint, threadBold } from "../../../shared/state/select";
-import { rosterAgents } from "../chat/model";
-import { agentTagOf } from "../../../shared/refs";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
-import { WEBHOOK_KIND } from "../../../shared/webhookBot";
 import { roomIconUrl } from "../../../shared/avatar";
 import { isSmartInboxId } from "../../../shared/dm";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
@@ -121,7 +118,6 @@ import {
   agentPresence,
   agentQueue,
   agentStatus,
-  callableAgents,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
 import type { RoomAgentSession } from "../agents/room";
@@ -143,6 +139,7 @@ import {
   roomMention,
   mentionRooms,
   mentionColleagues,
+  composerAgents,
 } from "./model";
 import type {
   RoomScopeOptions,
@@ -1509,37 +1506,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         const metadata = agent ? get(agent.state) : null;
         const queue = agentQueue(value, Date.now()),
           data = metadata?.data;
-        // The roster's agents by id and by full form: the chat's chips and the composer's tint read the same maps.
-        const roster = rosterAgents(rosterAll(data), value.handles);
-        // Your agents here (the @ list's own rows), and the composer's tint by full form: your sandboxes have no seat
-        // in the roster, so theirs are added (with no id: no chip reads them).
-        const ownAgents = data ? callableAgents(data, scope.account) : [];
-        const composerFull = {
-          ...roster.agentsByFull,
-          ...Object.fromEntries(
-            ownAgents
-              .filter((a) => a.sandbox)
-              .map((a) => [
-                agentTagOf(a.name, a.email, value.handles ?? {}),
-                "",
-              ]),
-          ),
-        };
-        // Your sandboxes, agents and Claudes here by @name (#290, Gimenes #6546): `@claude-2` calls that one.
-        // Only the ones switched on: the same rows and the same switch as the agents list.
-        // Then every other person's live agent in the room's roster, picked by its full form (refs plan).
-        // The composer's @ list and the editor of a sent message offer the same ones.
-        const mentionAgents = data
-          ? [
-              ...ownAgents,
-              ...(data.roster ?? []).filter(
-                (r) =>
-                  r.email !== scope.account &&
-                  !!r.agent_id &&
-                  r.kind !== WEBHOOK_KIND,
-              ),
-            ]
-          : [];
+        // The roster's agents by id and by full form (the chat's chips), and the composer's @ list and tint: one
+        // reading with Nova thread's composer (room-scope/model.ts composerAgents).
+        const {
+          roster,
+          agents: mentionAgents,
+          agentsByFull: composerFull,
+        } = composerAgents(data ?? null, scope.account, value.handles);
         const status = agentStatus(
           agentPresence(data ?? null, value.me, Date.now()),
           metadata ? metadata.hasAgent : null,

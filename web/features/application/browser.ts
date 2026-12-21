@@ -20,6 +20,7 @@ import {
   createApplicationCopy,
 } from "./copy";
 import { roomVisits } from "../navigation/recent";
+import { MOBILE_QUERY } from "../../lib/breakpoints";
 import { watchSignedOut } from "./signedOut";
 
 /** IndexedDB, or undefined where reading it throws (a private window, blocked site data): rooms then stay in memory. */
@@ -64,6 +65,7 @@ export function createBrowserApplicationServices(options: {
       return url.href;
     },
     visible: () => doc.visibilityState === "visible",
+    phone: () => win.matchMedia?.(MOBILE_QUERY).matches ?? true,
     listenVisibility(callback) {
       doc.addEventListener("visibilitychange", callback);
       return () => doc.removeEventListener("visibilitychange", callback);

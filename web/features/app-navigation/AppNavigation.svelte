@@ -480,7 +480,7 @@
     "max-md:group-has-[[data-home-layout=chats]]/shell:hidden",
   )}
 >
-  <!-- Desktop: the logo sits in a band as tall as a room's header, so the divider below it meets the header's line. -->
+  <!-- Desktop: the logo sits in a band as tall as a room's header; the divider below it keeps 8px above and below (mock "rail-ajuste", A). -->
   <!-- The cube opens the desktop's Home, the DM list (Início; Gimenes's Inbox v3), and carries what waits on you in the
        Inbox (Gimenes #3967); it turns while an agent works. -->
   <span class="max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center"
@@ -495,11 +495,12 @@
         current={atHome}
         onclick={(event) => {
           if (!event.currentTarget.isConnected) return;
-          // The smart Inbox's first open makes the room: if it fails, the Home opens.
+          // The smart Inbox's first open makes the room: if it fails, the Home opens. On a computer, out of your DMs,
+          // the cube reopens the DM you had open last (services.ts `cube`).
           if (smart && controller.callbacks.smartInbox)
-            void controller.callbacks
-              .smartInbox()
-              .catch(() => controller.callbacks.home());
+            void (
+              controller.callbacks.cube ?? controller.callbacks.smartInbox
+            )().catch(() => controller.callbacks.home());
           else controller.callbacks.home();
         }}><RailCube {working} /></RailButton
       ><StateBadge
@@ -513,7 +514,7 @@
   {@render pinned?.()}
   <span
     aria-hidden="true"
-    class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:-mt-2 md:h-px md:w-6"
+    class="h-6 w-px shrink-0 bg-border max-md:hidden md:-mb-1.5 md:h-px md:w-9"
   ></span>
   <!-- Desktop: DMs with something new, right under Home (like Discord); the room tiles follow. -->
   {#if freshDms.length}<div
@@ -533,7 +534,7 @@
             onmenu={controller.openMenu}
           />{/each}
       </div>
-      <span aria-hidden="true" class="h-px w-6 bg-sidebar-border"></span>
+      <span aria-hidden="true" class="h-px w-9 bg-border"></span>
     </div>{/if}
   {#if onback}<IconButton
       label={text("back")}
@@ -626,7 +627,7 @@
                   role="listitem"
                   data-rail-member={room.id}
                   data-rail-in={folder.id}
-                  class="mt-2.5 shrink-0"
+                  class="mt-1.5 shrink-0"
                 >
                   <RailRoom
                     {room}
@@ -641,7 +642,7 @@
                 </SortableItem>{/each}
               {#if tile.entry.quiet}<div
                   role="listitem"
-                  class="mt-2.5 flex shrink-0 justify-center"
+                  class="mt-1.5 flex shrink-0 justify-center"
                 >
                   <RailQuiet
                     count={tile.entry.quiet}

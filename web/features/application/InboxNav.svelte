@@ -24,11 +24,15 @@
     type ThreadInboxRow,
   } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
+  import { conversationFacts, type ListFilter } from "../list-pills/model";
   let {
     owner,
     services,
     drafts,
+    filter = "all",
   }: {
+    /** The pill's filter (SmartSidebar: Não lidas, Esperando você, Abertas); Pra você: every row. */
+    filter?: ListFilter;
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
     /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
@@ -70,6 +74,8 @@
               conversation,
               open: openRoom === row.room.id,
               unread: row.unread,
+              red: row.red,
+              facts: conversationFacts(row),
             },
           ]
         : [];
@@ -181,7 +187,14 @@
             const binding = owns();
             if (binding) void owner.loadMore(binding);
           }}
-          empty={t("Nada pra você agora.")}
+          empty={filter === "unread"
+            ? t("Nada novo agora.")
+            : filter === "waiting"
+              ? t("Nada esperando você agora.")
+              : filter === "open"
+                ? t("Nenhuma thread aberta.")
+                : t("Nada pra você agora.")}
+          {filter}
           drafts={unsent}
           menuOwner={owner}
           onstatus={markDone}

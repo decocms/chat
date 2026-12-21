@@ -1,6 +1,15 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
+  import ListTopBar from "../list-pills/ListTopBar.svelte";
+  import ListPills from "../list-pills/ListPills.svelte";
+  import { roomPills } from "../list-pills/model";
+  import { NO_SEARCH } from "../chat/roomSearch";
+  import {
+    ROOM_PILLS,
+    ROOM_TOP_BAR,
+    roomPillRow,
+  } from "../room-sidebar/listHead";
   import { untrack } from "svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import {
@@ -129,6 +138,11 @@
     />{/if}
 {/snippet}
 
+<!-- The top bar's + (RoomNewThread), inert while the room loads. -->
+{#snippet newThread()}<IconButton size="icon-xs" label={t("Nova thread")}
+    ><Icon icon="plus" /></IconButton
+  >{/snippet}
+
 {#snippet desktopIcon(icon: IconName, extra = "")}
   <span
     data-bar-slot
@@ -170,33 +184,37 @@
       half ? "md:rounded-r-surface" : "md:rounded-surface md:shadow-edge",
     ]}
   >
-    <!-- Sidebar: thread filters, search and pinned items. The room's name is in the central bar. -->
+    <!-- Sidebar: the room's thread list as it will land (InboxList): the top bar (the search, always open, and the +)
+         and the pills, drawn by the same components with the same classes and pills (room-sidebar/listHead.ts), inert,
+         then the rows' skeleton. The room's name is in the central bar. -->
     <!-- A DM's list is AppShell's, drawn beside this already (the same instance as on the Inbox). -->
     {#if !half}<aside
         aria-hidden="true"
-        class="hidden w-room-sidebar min-h-0 flex-col gap-6 border-r border-border bg-sidebar px-2 pb-2 text-sidebar-foreground md:row-span-2 md:flex"
+        class="hidden w-room-sidebar min-h-0 flex-col gap-6 overflow-hidden border-r border-border bg-sidebar p-2 text-sidebar-foreground md:row-span-2 md:flex"
       >
-        <div class="flex flex-col">
-          <div
-            class="-mx-2 flex h-[52px] shrink-0 items-center border-b border-border pr-3"
-          >
-            <InboxSkeleton rows={0} chips={[t("Pra você"), t("Todas")]} />
-            <div class="ml-auto flex shrink-0 gap-0.5">
-              <Icon
-                icon="pin-02"
-                size={15}
-                class="m-1.5 text-muted-foreground"
-              />
-              <Icon
-                icon="search-md"
-                size={15}
-                class="m-1.5 text-muted-foreground"
-              />
-            </div>
-          </div>
-          <div class="-mx-2 flex flex-col">
-            <InboxSkeleton />
-          </div>
+        <div
+          inert
+          data-room-skeleton-list
+          class="-mx-2 flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <ListTopBar
+            value={NO_SEARCH}
+            label={t("Buscar na sala")}
+            members={[]}
+            me=""
+            vb={{ t, name: (email) => email, avatarVersion: () => null }}
+            action={member ? newThread : undefined}
+            class={ROOM_TOP_BAR}
+          />
+          <!-- Pra você while the room loads, as InboxList picks it until the threads are in (its landing pill). -->
+          <ListPills
+            pills={roomPillRow(roomPills(true), t)}
+            active="you"
+            onpick={() => {}}
+            label={t("Threads da sala")}
+            class={ROOM_PILLS}
+          />
+          <InboxSkeleton />
         </div>
         <div
           class="mt-auto flex flex-col gap-0.5 rounded-xl bg-sidebar-accent/50 p-1"

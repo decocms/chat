@@ -24,7 +24,7 @@ const key = (secret: string) => {
 };
 
 import { isDmId, MUTUAL, pairKey } from "../shared/dm";
-import { orgDomain, orgDomainsOf } from "./orgDomains";
+import { orgDomain, orgDomainsOf, USER_DOMAIN } from "./orgDomains";
 export { isDmId, pairKey };
 
 /** The DM room id for two people (the same whichever asks); `dmId(env, me, me)` is your own. */
@@ -46,6 +46,11 @@ export async function dmId(
   );
 }
 
+/** Every DM row by its pair (books.dm). Without books_dm this scanned every room (~680 rows) on each uncached /api/me. */
+export const DM_BOOKS_SQL = `SELECT id, dm FROM books WHERE dm IN (SELECT value FROM json_each(?))`;
+/** The DM rows by their pair (DM_BOOKS_SQL, openDmWith): only the DMs, so `dm IS NULL` filters keep their plans. */
+export const BOOKS_DM_INDEX = `CREATE INDEX IF NOT EXISTS books_dm ON books (dm) WHERE dm IS NOT NULL`;
+
 /** The id of each of your DMs, by the other person's email (yours for "Você"): the stored row when it exists, else the HMAC. */
 export async function dmIds(
   env: Pick<Env, "SESSION_SECRET" | "DB">,
@@ -54,9 +59,7 @@ export async function dmIds(
 ) {
   const me = email.toLowerCase();
   const pairs = [me, ...peers].map((p) => pairKey(me, p));
-  const made = await env.DB.prepare(
-    `SELECT id, dm FROM books WHERE dm IN (SELECT value FROM json_each(?))`,
-  )
+  const made = await env.DB.prepare(DM_BOOKS_SQL)
     .bind(JSON.stringify(pairs))
     .all<{ id: string; dm: string }>();
   const byPair = new Map(made.results.map((r) => [r.dm, r.id]));
@@ -195,7 +198,7 @@ export async function openDm(
     `SELECT f.b AS e FROM friends f WHERE f.a = ?1 AND ${MUTUAL}
      UNION SELECT y.email FROM members x JOIN members y ON y.book_id = x.book_id JOIN books k ON k.id = x.book_id AND k.dm IS NULL
       WHERE x.email = ?1 AND y.email != ?1
-     UNION SELECT u.email FROM users u, json_each(?2) d WHERE u.email LIKE '%@' || d.value AND u.email != ?1`,
+     UNION SELECT u.email FROM users u, json_each(?2) d WHERE ${USER_DOMAIN("u.email")} = d.value AND u.email != ?1`,
   )
     .bind(me, domains)
     .all<{ e: string }>();

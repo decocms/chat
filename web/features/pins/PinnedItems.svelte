@@ -308,8 +308,8 @@
     t(
       {
         "invalid-link": "Use um link http ou https válido.",
-        offline: "Sem conexão. Seu rascunho foi mantido.",
-        "send-failed": "Não deu pra enviar agora. Tente de novo.",
+        offline: "Sem conexão. Reconectando…",
+        "send-failed": "Não deu certo.",
         unconfirmed:
           "Ainda não recebi confirmação. Confira os fixados antes de tentar de novo.",
         "already-pinned": "Este link já está nos fixados.",

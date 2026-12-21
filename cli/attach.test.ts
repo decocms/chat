@@ -1,0 +1,76 @@
+// bun test cli/attach.test.ts
+// `deco-chat attach` (cli/attach.ts) against a native terminal (cli/nativeTerminals.ts) running a dummy program.
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { attach, DETACH, serveAttach } from "./attach";
+import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
+
+const until = async (f: () => boolean, ms = 5_000) => {
+  const t0 = Date.now();
+  while (!f()) {
+    if (Date.now() - t0 > ms) throw new Error("timed out");
+    await Bun.sleep(25);
+  }
+};
+
+/** A fake terminal for the client: what it shows, and a way to type. */
+function fakeTty() {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough() as PassThrough & { columns: number; rows: number };
+  stdout.columns = 100;
+  stdout.rows = 30;
+  let shown = "";
+  stdout.on("data", (d: Buffer) => (shown += d.toString("utf8")));
+  return {
+    io: { stdin: stdin as unknown as NodeJS.ReadStream, stdout: stdout as unknown as NodeJS.WriteStream },
+    type: (s: string | Buffer) => stdin.write(s),
+    shown: () => shown,
+  };
+}
+
+describe.skipIf(!!nativeUnsupported())("attach", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dc-attach-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("attach by room: the screen so far, keys reach the program, Ctrl-] leaves it running", async () => {
+    const t = await nativeTerminals({ dir });
+    const sock = join(dir, "attach.sock");
+    const server = serveAttach(t, sock, { cols: 120, rows: 40 });
+    const { address } = t.run({
+      name: "dc-test-1",
+      cwd: tmpdir(),
+      labels: { "deco-chat.room": "room1" },
+      argv: ["bash", "--norc", "--noprofile", "-c", 'printf "name? "; read x; echo "hello $x"; sleep 30'],
+    });
+    await until(() => t.read(address, 5).includes("name?"));
+    const tty = fakeTty();
+    const done = attach(sock, { room: "room1" }, tty.io);
+    await until(() => tty.shown().includes("name?"));
+    tty.type("deco\r");
+    await until(() => tty.shown().includes("hello deco"));
+    tty.type(Buffer.from([DETACH]));
+    expect(await done).toEqual({ ok: true, why: "detached (the agent goes on running)" });
+    expect(t.ls().map((r) => r.address)).toEqual([address]);
+    t.kill(address);
+    server.close();
+  });
+
+  test("a room with no terminal here: the runner says so", async () => {
+    const t = await nativeTerminals({ dir });
+    const sock = join(dir, "attach2.sock");
+    const server = serveAttach(t, sock, { cols: 120, rows: 40 });
+    await Bun.sleep(50);
+    const r = await attach(sock, { room: "nope12" }, fakeTty().io);
+    expect(r).toEqual({ ok: false, why: "no agent terminal of room nope12 here" });
+    server.close();
+  });
+
+  test("no runner: a clear error", async () => {
+    const r = await attach(join(dir, "missing.sock"), { room: "room1" }, fakeTty().io);
+    expect(r.ok).toBe(false);
+    expect(r.why).toContain("--terminals native");
+  });
+});

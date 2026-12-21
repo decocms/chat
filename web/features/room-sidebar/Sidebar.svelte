@@ -6,6 +6,7 @@
   import UserCenter from "../user-center/UserCenter.svelte";
   import { navRow } from "../../lib/components/navRow";
   import InboxList from "./InboxList.svelte";
+  import RoomNewThread from "./RoomNewThread.svelte";
   import PinnedItems from "../pins/PinnedItems.svelte";
   import { studioType } from "../../lib/components/type";
   import Button from "../../lib/studio/Button.svelte";
@@ -311,9 +312,19 @@
           {pinned}
           onmenu={openMenu}
           menuThread={menu?.id}
+          action={room.members.includes(room.me) ? newThread : undefined}
           beforeRows={call ? callBanner : undefined}
         />
       </div>{/snippet}
+    <!-- The top bar's +: Nova thread in this room (msg 4765). -->
+    {#snippet newThread()}<RoomNewThread
+        room={room.id}
+        title={room.book.title}
+        known={room}
+        {request}
+        onopen={open}
+        t={vb.t}
+      />{/snippet}
     {#snippet callBanner()}{#if call}<div class="px-2 py-2 max-md:hidden">
           {@render call(false)}
         </div>{/if}{/snippet}

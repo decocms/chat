@@ -24,23 +24,29 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import { homeText } from "../home/copy";
   import {
     broadcastComposerOpen,
     openBroadcastComposer,
   } from "../broadcasts/composer";
   import BroadcastComposer from "../broadcasts/BroadcastComposer.svelte";
+  import NewThreadLauncher from "../app-navigation/NewThreadLauncher.svelte";
+  import {
+    isLauncherShortcut,
+    newThreadTarget,
+    openNewThread,
+  } from "../app-navigation/newThreadLauncher";
+  import { macKeys, newThreadShortcut } from "../app-navigation/shortcut";
+  import { applicationLocale } from "./copy";
   import { createBroadcastApi } from "../broadcasts/api";
   import PinnedRooms from "./PinnedRooms.svelte";
   import ChatPinned from "../smart-inbox/ChatPinned.svelte";
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
-  import {
-    inboxChatRow,
-    isConversationRoom,
-    personName,
-    personVersion,
-  } from "../home/model";
+  import { isConversationRoom, personName, personVersion } from "../home/model";
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
   import { isSmartInboxId } from "../../../shared/dm";
@@ -102,7 +108,13 @@
   import { callHub } from "../call/hub";
   import { holdMusic } from "../call/holdMusic";
   import { createAppBadge } from "../notifications/appBadge";
-  import { badge } from "../../../shared/state/select";
+  import { badge, roomRows } from "../../../shared/state/select";
+  import {
+    conversationFacts,
+    inboxFilter,
+    inboxPill,
+  } from "../list-pills/model";
+  import { inboxCounts, inboxThreadRows, threadKey } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
   let {
     services,
@@ -332,14 +344,14 @@
       !$personal.error &&
       !$application.sessionDenied,
   );
-  // The smart Inbox's sidebar: Todas, DMs or Não lidas (Gimenes #12814), the last one you picked (this browser). A thread
-  // that a list opened (`?inbox=1`) and `/?inbox` keep that list (Todas when DMs was picked).
+  // The smart Inbox's sidebar pill (version B: Pra você, DMs, Não lidas, Esperando você, Abertas), the last one you
+  // picked (this browser). A thread that a list opened (`?inbox=1`) and `/?inbox` keep that list (Pra você when DMs
+  // was picked).
   const SMART_SIDEBAR_KEY = "vb:smart-sidebar";
   let smartPick = $state<SmartSidebarTab>(
     untrack(() => {
       try {
-        const kept = localStorage.getItem(SMART_SIDEBAR_KEY);
-        return kept === "dms" ? "dms" : "all";
+        return inboxPill(localStorage.getItem(SMART_SIDEBAR_KEY));
       } catch {
         return "all";
       }
@@ -351,6 +363,21 @@
       smartPick === "dms"
       ? "all"
       : smartPick,
+  );
+  // The numbers of the pills Não lidas and Esperando você: Pra você's rows (the threads you follow and your DMs), as
+  // InboxNav lists them, counted by list-pills/model.ts listCounts. A phone has no SmartSidebar.
+  const smartCounts = $derived(
+    phone.current || !$personal.me
+      ? undefined
+      : inboxCounts(
+          inboxThreadRows(
+            $facts,
+            "threads",
+            new Set($inboxView.threads.map((thread) => threadKey(thread))),
+            $personal.me.notification_level,
+          ),
+          roomRows($facts, "dms", null).map(conversationFacts),
+        ),
   );
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
@@ -670,7 +697,8 @@
         )
       : "connect",
   );
-  const hasChannel = $derived(!!inboxChatRow($personal.me));
+  // The welcome ended as your DM with @chat, open now: the pinned "chat" (ChatPinned) is its row.
+  const welcomeDmHere = $derived(welcomeShown && welcomeRow === "dm");
   const welcomeFirstRun = $derived(
     welcomeFirst &&
       $application.route.kind === "home" &&
@@ -799,10 +827,24 @@
       event.preventDefault();
       services.actions.navigate(anchor.href);
     });
+    // ⌥⌘N (Ctrl+Alt+N): "Nova thread" from anywhere, with the room picker (the room on screen first).
+    const newThreadKey = (event: KeyboardEvent) => {
+      if (
+        !current() ||
+        !get(personal).me ||
+        event.defaultPrevented ||
+        !isLauncherShortcut(event, macKeys)
+      )
+        return;
+      event.preventDefault();
+      if (!get(newThreadTarget)) openNewThread({ mode: "inbox" });
+    };
+    document.addEventListener("keydown", newThreadKey);
     services.start();
     return () => {
       stopTheme();
       stopNavigation();
+      document.removeEventListener("keydown", newThreadKey);
     };
   });
   onDestroy(() => {
@@ -817,9 +859,10 @@
   });
 </script>
 
-<!-- One "chat" row: once the welcome is your DM with @chat, a chat channel you already have (src/chatChannel.ts, in
-     the DM list) is that row, and this one goes. -->
-{#snippet welcomeTop()}{#if $welcomeView && !(welcomeRow === "dm" && hasChannel)}<WelcomeRow
+<!-- One "chat" row: once the welcome is your DM with @chat, the pinned "chat" (ChatPinned, always drawn since #1379,
+     with a stand-in before the Inbox has a line) is that row, and this one goes. It used to wait for the Inbox's row in
+     /api/me, so a new account (an Inbox with no line yet) had two "chat" rows. -->
+{#snippet welcomeTop()}{#if $welcomeView && welcomeRow !== "dm"}<WelcomeRow
       lang={services.language}
       state={welcomeRow}
       current={welcomeShown}
@@ -989,14 +1032,12 @@
             mode={smartMode}
             t={services.t}
             onpick={pickSmart}
+            counts={smartCounts}
             top={welcome && $welcomeView ? welcomeTop : undefined}
             search={inboxSearch}
             searchLabel={searchInbox
               ? services.t("Buscar no Inbox")
               : services.t("Buscar na conversa")}
-            searchTooltip={searchInbox
-              ? services.t("Buscar no Inbox (/)")
-              : services.t("Buscar na conversa (/)")}
             searchPeople={{
               me: smartSearchRoom?.me ?? $personal.me?.email ?? "",
               members: smartSearchRoom?.members ?? [],
@@ -1012,7 +1053,7 @@
             >{#snippet pinned()}<ChatPinned
                 me={$personal.me}
                 facts={$facts}
-                selected={smartRoomDesk}
+                selected={smartRoomDesk || welcomeDmHere}
                 lang={services.language === "en" ? "en" : "pt"}
                 now={$personal.now}
                 onopen={() => {
@@ -1028,8 +1069,11 @@
                   ondismiss={services.navigation.callbacks.dismiss}
                   ongroup={services.navigation.callbacks.group}
                   onbroadcast={openBroadcastComposer}
+                  onthread={() => openNewThread({ mode: "inbox" })}
+                  shortcut={newThreadShortcut}
                 />{/if}{/snippet}{#snippet chats()}<InboxNav
                 owner={inbox}
+                filter={inboxFilter(smartMode)}
                 {services}
                 {drafts}
               />{/snippet}{#snippet dms()}<DmNav
@@ -1095,18 +1139,37 @@
         >
       </aside>{/if}
     {#if deskListLoading}<!-- A computer before your account answers: the list's skeleton where the list will be, the one
-      loading state of the load (Gimenes, df22340d msg 4121). The rail and the page stay empty until then. -->
+      loading state of the load (Gimenes, df22340d msg 4121). The rail and the page stay empty until then. The sidebar
+      around it is the loaded one (SmartSidebar: the top bar, the pills and the pinned "chat"), inert, so the skeleton
+      never shows an older sidebar than the one that lands (Pamela, deco.chat thread 88c30e5a). -->
       <aside
         data-home-dms-loading
-        class="hidden md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
+        class="hidden md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-hidden md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
       >
-        <!-- pt-29: where InboxNav's list starts, under SmartSidebar's pills and the pinned "chat" (116 px). -->
-        <div class="-mx-2 pt-29">
-          <ThreadInboxSkeleton
-            label={services.language === "en" ? "Loading…" : "Carregando…"}
-          />
+        <div inert class="flex min-h-0 flex-1 flex-col">
+          <SmartSidebar mode={smartMode} t={services.t} onpick={() => {}}
+            >{#snippet pinned()}<ChatPinned
+                me={null}
+                facts={$facts}
+                selected={false}
+                lang={services.language === "en" ? "en" : "pt"}
+                now={$personal.now}
+                onopen={() => {}}
+              />{/snippet}{#snippet action()}<IconButton
+                size="icon-xs"
+                label={homeText(
+                  services.language === "en" ? "en" : "pt",
+                  "newMessage",
+                )}><Icon icon="plus" /></IconButton
+              >{/snippet}{#snippet chats()}{@render listLoading()}{/snippet}{#snippet dms()}{@render listLoading()}{/snippet}</SmartSidebar
+          >
         </div>
       </aside>{/if}
+    {#snippet listLoading()}<div class="-mx-2">
+        <ThreadInboxSkeleton
+          label={services.language === "en" ? "Loading…" : "Carregando…"}
+        />
+      </div>{/snippet}
     <div
       data-application-route
       class={roomPage
@@ -1257,6 +1320,23 @@
       lang={services.language === "en" ? "en" : "pt"}
     />{/if}
   <!-- "Novo comunicado" (the + of a new DM): one dialog over any page, its draft kept until it is sent. -->
+  <!-- "Nova thread" (the Inbox's + menu, a room's +, ⌥⌘N): one dialog over any page, a drawer on a phone. -->
+  {#if $personal.me}<NewThreadLauncher
+      me={$personal.me}
+      t={services.t}
+      locale={applicationLocale(services.language === "en" ? "en" : "pt")}
+      phone={phone.current}
+      mac={macKeys}
+      shortcut={newThreadShortcut}
+      onScreen={$application.route.kind === "room"
+        ? $application.route.target.roomId
+        : null}
+      run={services.actions.newThreadRoom.run}
+      readRoom={services.actions.newThreadRoom.read}
+      readAgents={services.actions.newThreadRoom.agents}
+      upload={services.actions.newThreadRoom.upload}
+      openThread={services.actions.openInboxThread}
+    />{/if}
   {#if $personal.me}<BroadcastComposer
       bind:open={$broadcastComposerOpen}
       me={$personal.me}

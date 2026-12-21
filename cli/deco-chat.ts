@@ -37,6 +37,7 @@ import {
   RUNNER_UPDATED,
   runnerRestart,
 } from "./runnerExit";
+import { afterRefresh, refreshAllowed, refreshBackoffLeft, refreshOutcome, type RefreshGate } from "./refreshGate";
 import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import {
@@ -139,9 +140,12 @@ import {
   parseHcError,
   shouldRestartHc,
 } from "./hcHolder";
+import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
+import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
+import { attach, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.181" */
-const VERSION = "1.10.181";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.186" */
+const VERSION = "1.10.186";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -169,6 +173,8 @@ const SESSION = join(HOME, "session.json");
 /** Written by `watch` when its runner stops on a refused login (NEEDS_LOGIN), deleted by a login: the deco.chat app reads
  *  it to ask its person to log in again (docs/machine-hub.md). Never a token. */
 const NEEDS_LOGIN_FILE = join(HOME, "needs-login.json");
+/** May a process spend the refresh token now (cli/refreshGate.ts): refused for good, or backing off. */
+const REFRESH_GATE = join(HOME, "refresh-gate.json");
 const AGENTS = join(HOME, "agents.json");
 const DEFAULT_ORIGIN = "https://chat.decocms.com";
 
@@ -505,10 +511,28 @@ async function exchange(
     expires_at: Date.now() + (t.expires_in ?? 3600) * 1000,
   } satisfies Session);
   rmSync(NEEDS_LOGIN_FILE, { force: true });
+  rmSync(REFRESH_GATE, { force: true });
 }
 // Several deco-chat processes share one session (listen, herdr, every call): only one may spend the refresh token,
 // or the others' copies die with it. A lock dir serializes the refresh; whoever waited re-reads the fresh tokens.
 const fresh = (s: Session | null) => !!s && Date.now() < s.expires_at - 60_000;
+/** Stops here, without asking deco.chat, when the refresh gate says so (cli/refreshGate.ts): a refresh token that was
+ *  refused already (NEEDS_LOGIN, "run deco-chat login"), or one in its backoff after a transient failure (75). */
+function gateStop(s: Session, stop: (m: string, code?: number) => never = die) {
+  if (!s.refresh_token) return;
+  const gate = refreshAllowed(readJson<RefreshGate | null>(REFRESH_GATE, null), s.refresh_token, Date.now());
+  if (gate.go) return;
+  if (gate.why === "refused")
+    stop(
+      "deco.chat refused this session's refresh. Ask your human to run, in their own terminal: deco-chat login",
+      NEEDS_LOGIN,
+    );
+  else
+    stop(
+      `deco.chat could not refresh the session a moment ago; trying again in ${Math.ceil((gate.until - Date.now()) / 1000)} s`,
+      75,
+    );
+}
 async function session(source?: "socket"): Promise<Session> {
   let s = source === "socket"
     ? readHubSession<Session>(() => readFileSync(SESSION, "utf8"))
@@ -519,6 +543,7 @@ async function session(source?: "socket"): Promise<Session> {
       NEEDS_LOGIN,
     );
   if (fresh(s)) return s;
+  gateStop(s);
   const lock = `${SESSION}.lock`;
   for (let i = 0; ; i++) {
     try {
@@ -551,6 +576,16 @@ async function session(source?: "socket"): Promise<Session> {
         "Session expired. Ask your human to run, in their own terminal: deco-chat login",
         NEEDS_LOGIN,
       );
+    gateStop(s, quit);
+    const spent = s.refresh_token;
+    const settle = (outcome: "ok" | "refused" | "transient") => {
+      const next = afterRefresh(readJson<RefreshGate | null>(REFRESH_GATE, null), spent, outcome, Date.now());
+      if (next) writePrivate(REFRESH_GATE, next);
+      else rmSync(REFRESH_GATE, { force: true });
+      // The app and `deco-chat status` read it to ask the person to log in (docs/machine-hub.md).
+      if (outcome === "refused")
+        writePrivate(NEEDS_LOGIN_FILE, { at: Date.now(), reason: "deco.chat refused the session's refresh token" });
+    };
     // No network (a laptop in a dark wake, Wi-Fi coming back): for a moment, like a 5xx (exit 75; the hub answers it
     // as transient, cli/hubProxy.ts), not the raw fetch error that the hub took for a login problem.
     const r = await fetch(`${s.origin}/oauth/token`, {
@@ -561,15 +596,18 @@ async function session(source?: "socket"): Promise<Session> {
         refresh_token: s.refresh_token,
         client_id: s.client_id,
       }),
-    }).catch((e: Error) =>
-      quit(`deco.chat unreachable: ${e.message}; try again in a moment`, 75),
-    );
-    if (r.status === 400 || r.status === 401)
+    }).catch((e: Error) => {
+      settle("transient");
+      return quit(`deco.chat unreachable: ${e.message}; try again in a moment`, 75);
+    });
+    const outcome = refreshOutcome(r.status);
+    if (outcome !== "ok") settle(outcome);
+    if (outcome === "refused")
       return quit(
         "Could not refresh the session. Ask your human to run, in their own terminal: deco-chat login",
         NEEDS_LOGIN,
       );
-    if (!r.ok)
+    if (outcome === "transient")
       return quit(
         `deco.chat unreachable (${r.status}); try again in a moment`,
         75,
@@ -586,6 +624,7 @@ async function session(source?: "socket"): Promise<Session> {
       expires_at: Date.now() + (t.expires_in ?? 3600) * 1000,
     };
     writePrivate(SESSION, next);
+    settle("ok");
     return next;
   } finally {
     rmSync(lock, { recursive: true, force: true });
@@ -1655,6 +1694,24 @@ function herdrServer() {
       return send(404, {
         error: "Nenhum agent aberto pra essa sala nesta máquina.",
       });
+    // Native terminals: a new window of Terminal runs `deco-chat attach <room>` (macOS); elsewhere the answer says it.
+    if (terms.kind === "native") {
+      const line = [process.execPath, ...SELF, "attach", room].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
+      if (process.platform !== "darwin") return send(404, { error: `deco-chat attach ${room}` });
+      try {
+        execFileSync("osascript", [
+          "-e",
+          `tell application "Terminal" to do script ${JSON.stringify(line)}`,
+          "-e",
+          'tell application "Terminal" to activate',
+        ]);
+        log("info", "focus", `${roomName(room)}: opened Terminal with deco-chat attach (↗ in the app)`, { room, terminal });
+        return send(200, { ok: true });
+      } catch (e) {
+        log("warn", "focus", `could not open Terminal: ${String((e as Error).message ?? e).slice(0, 120)}`);
+        return send(404, { error: `deco-chat attach ${room}` });
+      }
+    }
     // herdr-core has no window: the Herdr app shows its terminals, when it is installed. Else the answer says how to
     // look at it from a terminal.
     try {
@@ -1902,19 +1959,14 @@ const loggedInAs = (s: Session | null) =>
 // touched. With the Herdr app open, each terminal also shows there, in its room's space (cli/appSpace.ts: only a label,
 // herdr-core still owns it). Each decision is a line in ~/.deco-chat/runner.log.
 const HERDR_CORE = join(HOME, "herdr-core.json");
+/** The runner's socket for `deco-chat attach` (cli/attach.ts), with native terminals. */
+const ATTACH_SOCKET = join(HOME, "terminals", "attach.sock");
 /** room id → its folder (the one the runner opened its agents in before; else the folder linked to the room). */
 const FOLDERS = join(HOME, "room-folders.json");
 /** room id → the folder a person chose for it in the app (POST /folder). It counts only while FOLDERS has the same
  *  folder for the room. A separate file: an older runner reads FOLDERS as plain strings. */
 const CHOSEN_FOLDERS = join(HOME, "room-folders-chosen.json");
-type CoreTerminal = {
-  address: string;
-  name?: string | null;
-  agent?: string | null;
-  cwd?: string;
-  state?: string;
-  status?: string | null;
-};
+type CoreTerminal = TerminalRow;
 type Kind = DesiredAgent["kind"];
 /** What the runner keeps about one of its terminals while it runs (memory only). */
 type Tended = {
@@ -1948,21 +2000,61 @@ function forget(address: string) {
 }
 /** hc as this runner's own client: without the HC_* variables of a terminal that it may run in, so a send is not
  *  marked as from that terminal (Claude refused an `/exit` marked `<hc from=…>`) and a new terminal has no parent. */
-function hc(...args: string[]): any {
+function hcExec(args: string[]): string {
   const env = { ...process.env };
   for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"])
     delete env[k];
-  // --json right after the command: at the end it went past `run`'s `--`, into the agent's own arguments.
-  const out = execFileSync(
-    process.env.DECO_CHAT_HC || "hc",
-    [args[0], "--json", ...args.slice(1)],
-    { stdio: ["ignore", "pipe", "pipe"], env, windowsHide: true },
-  ).toString();
-  try {
-    return JSON.parse(out);
-  } catch {
-    return {};
+  return execFileSync(process.env.DECO_CHAT_HC || "hc", args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env,
+    windowsHide: true,
+  }).toString();
+}
+/** The runner's terminal host (cli/terminals.ts): herdr-core's hc, or the runner's own PTYs (cli/nativeTerminals.ts)
+ *  with `watch --terminals native` / DECO_CHAT_TERMINALS=native. */
+let terms: Terminals = hcTerminals(hcExec);
+/** The terminal host asked for: `native` from `--terminals native` or DECO_CHAT_TERMINALS=native, else `hc`. */
+const askedTerminals = (): "hc" | "native" =>
+  (typeof flags.terminals === "string" ? flags.terminals : process.env.DECO_CHAT_TERMINALS) === "native" ? "native" : "hc";
+/** Native mode: the runner's own terminals close herdr-core's terminals of the runner first (/exit, so each keeps its
+ *  conversation; killed after 20 s), else each agent would run twice. Only when an hc answers. */
+async function retireHcTerminals(): Promise<void> {
+  if (!findHc()) return;
+  process.env.DECO_CHAT_HC ||= findHc();
+  const hct = hcTerminals(hcExec);
+  const own = () => {
+    try {
+      return hct.ls().filter((t) => t.state === "live" && ownTerminal(t));
+    } catch {
+      return [];
+    }
+  };
+  let left = own();
+  if (!left.length) return;
+  log(
+    "info",
+    "reconcile",
+    `native terminals: closing ${left.length} terminal(s) of herdr-core first (${left.map((t) => t.address).join(", ")}); this runner opens them again with their conversation`,
+  );
+  for (const t of left)
+    try {
+      if (t.agent === "claude-code" || t.agent === "codex") hct.send(t.address, "/exit");
+      else hct.kill(t.address);
+    } catch {}
+  const t0 = Date.now();
+  while ((left = own()).length && Date.now() - t0 < 20_000) {
+    for (const t of left)
+      try {
+        // "Background work is running" (its listener) asks to confirm the exit.
+        if (/Background work is running/.test(hct.read(t.address, 15))) hct.keys(t.address, "enter");
+      } catch {}
+    await new Promise((r) => setTimeout(r, 2_000));
   }
+  for (const t of left)
+    try {
+      hct.kill(t.address);
+      log("warn", "reconcile", `native terminals: herdr-core terminal ${t.address} did not exit in 20 s, killed it`);
+    } catch {}
 }
 /** hc's name for an agent's program. */
 const hcApp = (kind: Kind) => (kind === "codex" ? "codex" : "claude-code");
@@ -2100,7 +2192,7 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
     }
   };
   const menu = e.blocked_since
-    ? menuOf(String(hc("read", address, "--lines", "30").text ?? "")) // raw-text: a tool or terminal result, not a message
+    ? menuOf(terms.read(address, 30)) // raw-text: a tool or terminal result, not a message
     : null;
   const sig = menu ? `${menu.question}|${menu.options.join("|")}` : "";
   if (e.ask && e.ask.sig !== sig) {
@@ -2119,13 +2211,12 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
     if (d.kind === "codex") {
       // Codex: move the cursor to the option and confirm (its menus show `enter confirm`).
       const move = i - (menu?.selected ?? 0);
-      hc(
-        "keys",
+      terms.keys(
         address,
         ...Array<string>(Math.abs(move)).fill(move > 0 ? "down" : "up"),
         "enter",
       );
-    } else hc("keys", address, String(i + 1));
+    } else terms.keys(address, String(i + 1));
     log(
       "info",
       "claude",
@@ -2165,13 +2256,13 @@ function liveTerminals(): {
   all: CoreTerminal[];
   mine: (CoreTerminal & LiveTerminal & { space: string | null })[];
 } {
-  const all = ((hc("ls").terminals ?? []) as CoreTerminal[]).filter(
+  const all = terms.ls().filter(
     (t) => t.state === "live",
   );
   const mine = all.filter(ownTerminal).map((t) => {
     let labels: Record<string, string> = {};
     try {
-      labels = (hc("get", t.address).labels ?? {}) as Record<string, string>;
+      labels = terms.get(t.address).labels ?? {};
     } catch {}
     const epoch = Number(labels["deco-chat.epoch"]);
     return {
@@ -2275,7 +2366,7 @@ const killWords = (r: KillResult) =>
     : r.reason;
 /** The pids of a terminal's program (hc get: its pid and its foreground's). */
 function terminalPids(address: string): number[] {
-  const info = hc("get", address) as {
+  const info = terms.get(address) as {
     pid?: unknown;
     foreground?: { pid?: unknown } | null;
   };
@@ -2301,7 +2392,7 @@ async function stopTerminal(
   } catch {}
   const r = await killTree(roots, killDeps(roots), {
     spare: new Set([process.pid]),
-    polite: () => hc("kill", t.address),
+    polite: () => terms.kill(t.address),
   });
   forget(t.address);
   if (!roots.length) {
@@ -2397,10 +2488,10 @@ async function sweep(
   let roots: number[];
   try {
     // This machine's terminals only (another machine's is `machine/t7`: its pids are not this machine's).
-    const all = ((hc("ls").terminals ?? []) as CoreTerminal[]).filter(
+    const all = terms.ls().filter(
       (t) => t.state === "live" && !t.address.includes("/"),
     );
-    roots = all.map((t) => Number(hc("get", t.address).pid) || 0);
+    roots = all.map((t) => Number(terms.get(t.address).pid) || 0);
     if (roots.some((p) => p <= 1)) {
       // A live terminal with no readable pid: the registry is mid-reload or timed out; `roots` is not every live
       // terminal, so killing against it would make false orphans. Skip this cycle and the next.
@@ -2481,8 +2572,8 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
     if (!e.closing_at) {
       e.closing_at = Date.now();
       if (t.agent === "claude-code" || t.agent === "codex")
-        hc("send", t.address, "/exit");
-      else hc("kill", t.address);
+        terms.send(t.address, "/exit");
+      else terms.kill(t.address);
       log(
         "info",
         "reconcile",
@@ -2494,10 +2585,10 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
     // "Background work is running" (its listener) asks to confirm the exit.
     if (
       /Background work is running/.test(
-        String(hc("read", t.address, "--lines", "15").text ?? ""), // raw-text: a tool or terminal result, not a message
+        terms.read(t.address, 15), // raw-text: a tool or terminal result, not a message
       )
     )
-      hc("keys", t.address, "enter");
+      terms.keys(t.address, "enter");
     if (Date.now() - e.closing_at > 20_000) {
       log(
         "warn",
@@ -2566,27 +2657,18 @@ async function openAgent(
     const p = spaces
       ? placement(d.title, realFolder(folder), null, spaces, newSpaceId)
       : null;
-    const r = hc(
-      "run",
-      "--bg",
-      "--name",
-      terminalName(d.agent_id, d.epoch),
-      "--cwd",
-      folder,
-      "--label",
-      `deco-chat.agent=${d.agent_id}`,
-      "--label",
-      `deco-chat.epoch=${d.epoch}`,
-      "--label",
-      `deco-chat.room=${d.room_id}`,
-      ...(p?.do === "place" ? ["--label", `herdr.space=${p.space}`] : []),
-      "--no-parent",
-      "--outlive-parent",
-      "--rm",
-      "--",
-      ...coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
-    );
-    const address = String(r.address ?? terminalName(d.agent_id, d.epoch));
+    const { address } = terms.run({
+      name: terminalName(d.agent_id, d.epoch),
+      cwd: folder,
+      labels: {
+        "deco-chat.agent": d.agent_id,
+        "deco-chat.epoch": String(d.epoch),
+        "deco-chat.room": d.room_id,
+        ...(p?.do === "place" ? { "herdr.space": p.space } : {}),
+      },
+      argv: coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
+      agent: hcApp(d.kind),
+    });
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
     tended.set(address, {
       opened_at: Date.now(),
@@ -2628,7 +2710,7 @@ async function openAgent(
       `${agentLabel(d.name)} (${d.title}): could not open a ${kindName(d.kind)}: ${lastError.get(d.agent_id)}`,
       { room: d.room_id, agent: short(d.agent_id, 10) },
     );
-    if (isNoHolder(e)) restartHcCore();
+    if (terms.kind === "hc" && isNoHolder(e)) restartHcCore();
     return false;
   }
 }
@@ -2671,6 +2753,7 @@ function restartHcCore(): void {
 /** The app's spaces on this machine when the app is installed and open (`herdr-app ls` answers), else null: no app
  *  (Linux, BugMachine), or its window is closed. Then the runner does exactly what it did without it. */
 function appSpaces(): AppSpace[] | null {
+  if (terms.kind !== "hc") return null; // the Herdr app shows herdr-core's terminals only
   const bin = process.env.DECO_CHAT_HERDR_APP || findAgent("herdr-app");
   if (!bin) return null;
   try {
@@ -2781,7 +2864,7 @@ function placeKept(
   const p = placement(d.title, realFolder(folder), t.space, spaces, newSpaceId);
   if (p.do !== "place") return;
   try {
-    hc("label", t.address, `herdr.space=${p.space}`);
+    terms.label(t.address, `herdr.space=${p.space}`);
     placed(d, t.address, folder, p, spaces);
   } catch (err) {
     log(
@@ -2817,7 +2900,7 @@ function codexListenerLive(thread: string, room: string): boolean {
 }
 /** The Codex process of a runner terminal (its program, its foreground, or a child of theirs named codex). */
 function terminalCodexPid(address: string): number | undefined {
-  const info = hc("get", address) as {
+  const info = terms.get(address) as {
     pid?: unknown;
     foreground?: { pid?: unknown } | null;
   };
@@ -2935,10 +3018,10 @@ function ensureCodexListener(
  *  terminal is killed. Returns a short suffix (" (…)"), or "" when nothing is available. One line; no large buffers. */
 function codexExitReason(t: CoreTerminal): string {
   try {
-    const g = hc("get", t.address) as Record<string, unknown>;
+    const g = terms.get(t.address);
     const code = g.exit_code ?? g.exitCode ?? g.exit;
     const signal = g.signal;
-    const tail = String(hc("read", t.address, "--lines", "3").text ?? "") // raw-text: a terminal result, not a message
+    const tail = terms.read(t.address, 3) // raw-text: a terminal result, not a message
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean)
@@ -2970,11 +3053,11 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       !heldElsewhere.has(resumed) &&
       t.status !== "working" &&
       OPEN_ELSEWHERE.test(
-        String(hc("read", t.address, "--lines", "30").text ?? ""), // raw-text: a tool or terminal result, not a message
+        terms.read(t.address, 30), // raw-text: a tool or terminal result, not a message
       )
     ) {
       heldElsewhere.add(resumed);
-      hc("kill", t.address);
+      terms.kill(t.address);
       forget(t.address);
       log(
         "warn",
@@ -2990,12 +3073,12 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       // agent's, and the terminal is not ended while the menu is on the screen. A Claude at "trust this folder?" is not
       // known to herdr either (its hooks run after that question), so the trust question is read off the screen for both.
       const screen = String(
-        hc("read", t.address, "--lines", "30").text ?? "", // raw-text: a tool or terminal result, not a message
+        terms.read(t.address, 30), // raw-text: a tool or terminal result, not a message
       );
       const trustAsked = TRUST_QUESTION.test(screen);
       if (trustAsked) {
         if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) {
-          hc("kill", t.address);
+          terms.kill(t.address);
           forget(t.address);
           log(
             "warn",
@@ -3028,7 +3111,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
             : trustAsked
               ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ~/.claude.json`
               : "";
-        hc("kill", t.address);
+        terms.kill(t.address);
         forget(t.address);
         const f = startFails.get(d.agent_id);
         const n = f?.epoch === d.epoch ? f.n + 1 : 1;
@@ -3052,11 +3135,11 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     startFails.delete(d.agent_id);
     if (t.status === "blocked") {
       e.blocked_since ??= Date.now();
-      const screen = String(hc("read", t.address, "--lines", "25").text ?? ""); // raw-text: a tool or terminal result, not a message
+      const screen = terms.read(t.address, 25); // raw-text: a tool or terminal result, not a message
       if (TRUST_QUESTION.test(screen)) {
         if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
           return;
-        hc("kill", t.address);
+        terms.kill(t.address);
         forget(t.address);
         log(
           "warn",
@@ -3081,7 +3164,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       coreFree(t) &&
       Date.now() - (e.compacted_at ?? 0) > 15 * 60_000
     ) {
-      hc("send", t.address, "/compact");
+      terms.send(t.address, "/compact");
       e.compacted_at = Date.now();
       log(
         "info",
@@ -3100,7 +3183,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       coreFree(t) &&
       Date.now() - (e.prompted_at ?? 0) > 3 * 60_000
     ) {
-      hc("send", t.address, listenWords(d.kind));
+      terms.send(t.address, listenWords(d.kind));
       e.prompted_at = Date.now();
       log(
         "info",
@@ -3681,7 +3764,7 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  link an MCP server to this folder's room (its apps show in the Apps tab); no token:
                                  a server that needs a login has each person sign in from the Apps tab
   deco-chat upload <file> [--message ".."] [--thread <epic>] [--room <id>] ['{"thread":"<epic>"}']
-  deco-chat watch [--verbose] [--json] [--app]
+  deco-chat watch [--verbose] [--json] [--app] [--terminals native]
                                  everything this computer needs in one process: the hub and the runner (needs
                                  herdr-core, hc). The runner runs, in herdr-core terminals, exactly the agents the
                                  server lists for this machine (switched on in the app), and closes the others; never
@@ -3690,7 +3773,12 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  and logs the runner to ~/.deco-chat/runner.log. --verbose also shows the runner's
                                  log here (each pass, what the hub hears); --json prints NDJSON. With --app (what
                                  the deco.chat app runs; --menu is its old name) it prints nothing on stdout and
-                                 ends when its stdin ends (the app quit) or reads {"click":"quit"}
+                                 ends when its stdin ends (the app quit) or reads {"click":"quit"}. With
+                                 --terminals native (or DECO_CHAT_TERMINALS=native; test, macOS and Linux, needs
+                                 Bun) the runner hosts the agents' terminals itself instead of herdr-core: they end
+                                 with the runner and open again with their conversation
+  deco-chat attach [room]        with native terminals (watch --terminals native): this terminal shows the room's
+                                 agent and types into it; Ctrl-] leaves it running
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input;
                                  the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
@@ -5180,15 +5268,39 @@ async function main() {
       // (`deco-chat herdr --core`, which reconciles the server's desired list) as a child; with --app (or
       // --menu, its old name) it ends with the deco.chat app that runs it (watchApp). herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one the person's Herdr
       // app talks to), else the one the app ships (DECO_CHAT_HERDR_DIR). The runner child gets it in DECO_CHAT_HC.
-      const hcBin = findHc();
-      if (!hcBin) return hcMissing();
-      process.env.DECO_CHAT_HC = hcBin; // the runner child reads it
-      if (process.env.DECO_CHAT_HERDR_DIR)
-        process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
-      try {
-        hc("ls");
-      } catch {
-        return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
+      // Native terminals (opt-in, thread 44271470): the runner hosts the PTYs itself, under Bun. Not on Windows, and
+      // not without a Bun: then herdr-core, as before.
+      let runnerExec = process.execPath;
+      if (askedTerminals() === "native") {
+        const bun = process.versions.bun || COMPILED ? process.execPath : findAgent("bun");
+        const why =
+          process.platform === "win32"
+            ? "native terminals are not supported on Windows yet"
+            : !bun
+              ? "native terminals need Bun (https://bun.sh), which was not found"
+              : "";
+        if (why) {
+          log("warn", "start", `${why}: the runner uses herdr-core (hc)`);
+          delete process.env.DECO_CHAT_TERMINALS;
+        } else {
+          runnerExec = bun!;
+          process.env.DECO_CHAT_TERMINALS = "native"; // the runner child reads it
+          log("info", "start", "terminals: native (the runner hosts its agents' terminals itself, under Bun)", {
+            bun: tilde(bun!),
+          });
+        }
+      } else delete process.env.DECO_CHAT_TERMINALS;
+      if (process.env.DECO_CHAT_TERMINALS !== "native") {
+        const hcBin = findHc();
+        if (!hcBin) return hcMissing();
+        process.env.DECO_CHAT_HC = hcBin; // the runner child reads it
+        if (process.env.DECO_CHAT_HERDR_DIR)
+          process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
+        try {
+          terms.ls();
+        } catch {
+          return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
+        }
       }
       process.env.DECO_CHAT_RUNNER = "1"; // the runner child: not a person running `deco-chat herdr` by hand
       if (ensureClaudeAllow()) process.stderr.write(ALLOW_NOTE);
@@ -5242,7 +5354,7 @@ async function main() {
       const start = () => {
         const out = runnerLog("runner");
         const tee = !!flags.verbose;
-        const child = spawn(process.execPath, args, {
+        const child = spawn(runnerExec, args, {
           stdio: [
             "ignore",
             tee ? "pipe" : out,
@@ -5336,7 +5448,10 @@ async function main() {
               runner = start();
               again();
             },
-            updated ? 1_000 : 15_000,
+            // An exit 75 can also be a refresh that backs off (cli/refreshGate.ts): not again before its time.
+            updated
+              ? Math.max(1_000, refreshBackoffLeft(readJson<RefreshGate | null>(REFRESH_GATE, null), Date.now()))
+              : 15_000,
           );
         });
       again();
@@ -5345,12 +5460,13 @@ async function main() {
       void (async () => {
         const claude = findAgent("claude"),
           codex = findAgent("codex");
+        const hcBin = process.env.DECO_CHAT_TERMINALS === "native" ? "" : findHc();
         const [hcV, claudeV, codexV] = await Promise.all([
-          agentVersion(hcBin),
+          hcBin ? agentVersion(hcBin) : "",
           claude ? agentVersion(claude) : "",
           codex ? agentVersion(codex) : "",
         ]);
-        detail("start", `herdr-core ${hcV || "?"}`, { path: tilde(hcBin) });
+        if (hcBin) detail("start", `herdr-core ${hcV || "?"}`, { path: tilde(hcBin) });
         detail(
           "start",
           claude ? `claude ${claudeV || "?"}` : "claude is not installed",
@@ -5411,13 +5527,18 @@ async function main() {
       // (owner, Dec 2026). `--core` is accepted. Run by hand it says so in one line and goes on.
       if (process.env.DECO_CHAT_RUNNER !== "1")
         console.error("interno: use `deco-chat watch`");
-      const hcBin = findHc();
-      if (!hcBin) return hcMissing();
-      process.env.DECO_CHAT_HC = hcBin;
-      try {
-        hc("ls");
-      } catch {
-        return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
+      const native = askedTerminals() === "native";
+      const unsupported = native ? nativeUnsupported() : null;
+      if (unsupported) log("warn", "start", `${unsupported}: using herdr-core (hc)`);
+      if (!native || unsupported) {
+        const hcBin = findHc();
+        if (!hcBin) return hcMissing();
+        process.env.DECO_CHAT_HC = hcBin;
+        try {
+          terms.ls();
+        } catch {
+          return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
+        }
       }
       // One runner per machine: the pid file is released on exit; a stale one (dead pid) is taken over.
       const lock = join(HOME, "herdr.pid");
@@ -5446,12 +5567,23 @@ async function main() {
         process.on(sig, () => process.exit(0));
       process.on("exit", flushRepeats);
       const s = readJson<Session | null>(SESSION, null);
+      if (native && !unsupported) {
+        const native = await nativeTerminals({
+          dir: join(HOME, "terminals"),
+          log: (msg) => log("info", "start", msg),
+        });
+        process.on("exit", () => native.closeAll());
+        terms = native;
+        if (!flags.once)
+          serveAttach(native, ATTACH_SOCKET, { cols: COLS, rows: ROWS }, (msg) => log("info", "attach", msg));
+      }
       log(
         "info",
         "start",
-        `deco-chat herdr ${VERSION}, herdr-core${flags.once ? ", one pass" : ""}: runs what the server's desired list says`,
+        `deco-chat herdr ${VERSION}, ${terms.kind === "native" ? "native terminals" : "herdr-core"}${flags.once ? ", one pass" : ""}: runs what the server's desired list says`,
         { pid: process.pid, verbose: !!flags.verbose || undefined },
       );
+      if (terms.kind === "native") await retireHcTerminals();
       log("info", "start", `logged in as ${loggedInAs(s) ?? "?"}`, {
         origin: s?.origin.replace(/^https?:\/\//, ""),
       });
@@ -5607,6 +5739,22 @@ async function main() {
         }
         await waitDesired(15_000);
       }
+    }
+    case "attach": {
+      // The terminal of a room's agent that the runner hosts (watch --terminals native): Ctrl-] leaves it running.
+      const arg = pos[1] ?? roomHere(root);
+      const room = arg?.match(/(?:\/b\/)?([a-z0-9]{6,40})\/?$/)?.[1];
+      if (!arg || (!room && !/^pty-[0-9a-f]+$/.test(arg)))
+        return die("usage: deco-chat attach <room id or link> (in a room's folder, its room)");
+      if (!process.stdin.isTTY) return die("deco-chat attach needs a terminal");
+      process.stderr.write(`deco-chat attach ${arg}: Ctrl-] sai e deixa o agent rodando / Ctrl-] leaves, the agent goes on\n`);
+      const r = await attach(
+        ATTACH_SOCKET,
+        /^pty-/.test(arg) ? { address: arg } : { room },
+        { stdin: process.stdin, stdout: process.stdout },
+      );
+      process.stderr.write(`\r\n${r.why}\n`);
+      process.exit(r.ok ? 0 : 1);
     }
     case "upload": {
       const file = pos[1];

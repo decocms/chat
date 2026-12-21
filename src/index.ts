@@ -30,7 +30,8 @@ import {
   channelSendRoute,
   channelWrite,
 } from "./chatChannel";
-import { openDm } from "./dm";
+import { BOOKS_DM_INDEX, openDm } from "./dm";
+import { seesRoomIcon } from "./orgRooms";
 import { authPage, connectionSignedOutPage } from "./auth-page";
 import {
   auth,
@@ -109,7 +110,9 @@ import {
   AGENT_NAMES_INDEX,
   AGENT_NAMES_SCHEMA,
 } from "./roomAgents";
-import { AGENTS_CONN_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
+import { AGENTS_CONN_INDEX, AGENTS_NONCE_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
+import { USERS_DOMAIN_INDEX } from "./orgDomains";
+import { AGENTS_KILLING_INDEX } from "./desiredState";
 import { RELEASE } from "../shared/release";
 import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
 import guideMd from "../docs/guide.md";
@@ -496,6 +499,14 @@ const POST_ALTERS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
   // The rooms of your organizations that you can join (src/orgRooms.ts orgRooms).
   `CREATE INDEX IF NOT EXISTS books_org_id ON books (org_id)`,
+  // Each uncached /api/me finds your DMs by their pair (src/dm.ts dmIds).
+  BOOKS_DM_INDEX,
+  // An agent session's room check finds a removed agent by its token (src/agentEntity.ts REMOVED_IN_SQL).
+  AGENTS_NONCE_INDEX,
+  // /api/me's colleagues and the domain rules read a company's people by their email domain (src/orgDomains.ts).
+  USERS_DOMAIN_INDEX,
+  // Each runner check-in reads its machine's kill list (src/desiredState.ts KILL_SQL).
+  AGENTS_KILLING_INDEX,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
@@ -1360,8 +1371,9 @@ async function edgeCached(
   return out;
 }
 app.get("/api/books/:id/icon", async (c) => {
-  const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email"))))
+  const id = c.req.param("id"),
+    email = c.get("email");
+  if (!(await seesRoomIcon(c.env.DB, id, email, isMember, async () => (await orgsForRequest(c, email, false)).orgs)))
     return c.json({ error: "forbidden" }, 403);
   return edgeCached(c, async () => {
     const obj = await c.env.FILES.get(`icons/${id}`);
@@ -1580,7 +1592,10 @@ app.get("/ws/:id", async (c) => {
       )
         .bind(Date.now(), id, c.get("email"))
         .run()
-        .then(() => poke(c.env, [c.get("email")], { t: "me" })),
+        .then(() =>
+          // Only your room rows changed (opened_at): /api/me keeps the people you share rooms with.
+          poke(c.env, [c.get("email")], { t: "me" }, { activity: true }),
+        ),
     );
   // t = the thread the app opens on: only it comes with its 60 newest messages and its doc (Book.roomWindow).
   const req = new Request(

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
+  import Snackbar from "../../lib/components/Snackbar.svelte";
   import { onDestroy } from "svelte";
   import type { Room } from "../../../shared/room";
   import type { SendRoomCommand } from "../../../shared/commands";
@@ -844,37 +845,28 @@
         ><Icon icon="phone" size={14} />{t("Entrar na call")}</Button
       >{/if}
   </div>{/if}
-{#if toast}<div
+{#if toast}<Snackbar
     data-call-toast
-    role={toast.error ? "alert" : "status"}
-    class={[
+    alert={toast.error}
+    text={toast.text}
+    icon={toast.error ? "alert-circle" : "info-circle"}
+    iconClass={toast.error ? "text-destructive" : ""}
+    actionLabel={toast.retry ? t("Tentar de novo") : undefined}
+    onaction={toast.retry
+      ? () => {
+          toast = null;
+          call.join();
+        }
+      : undefined}
+    closeLabel={t("Fechar")}
+    onclose={() => (toast = null)}
+    class={cn(
       // Low, just over the composer: the chat stays readable. Phones keep it over their composer; on the stage it
       // stays over the round controls.
       staged && $view.phase === "in" ? "bottom-24" : "bottom-24 md:bottom-6",
-      "fixed left-1/2 z-[60] flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground py-2 pr-2 pl-3.5 font-sans text-sm text-background shadow-lg",
-    ]}
-  >
-    <Icon
-      icon={toast.error ? "alert-circle" : "info-circle"}
-      size={16}
-      class={toast.error ? "shrink-0 text-destructive" : "shrink-0"}
-    />
-    <p class="m-0 min-w-0 flex-1">{toast.text}</p>
-    {#if toast.retry}<Button
-        size="sm"
-        variant="secondary"
-        class="shrink-0 rounded-full"
-        onclick={() => {
-          toast = null;
-          call.join();
-        }}>{t("Tentar de novo")}</Button
-      >{/if}
-    <IconButton
-      label={t("Fechar")}
-      class="size-8 shrink-0 rounded-full text-background hover:bg-background/15 hover:text-background"
-      onclick={() => (toast = null)}><Icon icon="x" size={14} /></IconButton
-    >
-  </div>{/if}
+      "fixed left-1/2 z-[60] -translate-x-1/2",
+    )}
+  />{/if}
 <CameraDialog
   bind:open={cameraOpen}
   onconfirm={(stream, stop) => call.startCamera(stream, stop)}

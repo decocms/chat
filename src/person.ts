@@ -11,6 +11,8 @@ import { applyRunnerReport, desiredFor, killFor, parseReport } from "./desiredSt
 import { machineBack, settleSwitches } from "./switchSettle";
 import { startLine } from "../shared/presenceLine";
 import type { Lang } from "./lang";
+import { MeFlights } from "./meFlights";
+import { putKind } from "./meKeep";
 
 /** The app's sockets (/ws-me) carry this tag besides their wire: presence counts only them, never a CLI hub. */
 const APP = "app";
@@ -21,14 +23,19 @@ const KEEP_ME_CACHE = "x-person-keep-me-cache";
 /** The poke says only room activity changed (a message, an unread, a read): see ME_PEOPLE_AT. */
 const ME_ACTIVITY = "x-person-me-activity";
 export const ME_CACHE_LANGUAGE = "x-me-language";
-/** On a /me miss after an activity poke: when the kept `people` list was read from D1. The 404's body is that list,
- *  which /api/me reuses instead of its costliest query (src/services.ts meFor). On a PUT: the age of the list it
- *  carries. */
+/** On a /me miss after an activity poke: when the kept structure (`people`, each room's `members`) was read from D1.
+ *  The 404's body is the kept answer, whose structure /api/me reuses instead of its costliest queries (src/meKeep.ts,
+ *  src/services.ts meFor). On a PUT: the age of the structure it carries. */
 export const ME_PEOPLE_AT = "x-me-people-at";
 /** The longest a reused `people` list lives, the same as a whole cached answer. */
 const ME_TTL = 5 * 60e3;
-/** stale: an activity poke came after it. Then it is no hit, but its `people` (read at peopleAt) stays usable. */
-type MeCache = { body: string; at: number; lang?: Lang; stale?: true; peopleAt?: number };
+/** The longest a /api/me miss waits for the read already in flight for its generation (src/meFlights.ts). */
+const ME_FLIGHT_MS = 3_000;
+/** The structure generation (src/meKeep.ts): bumped by a poke that may change who is in your rooms. */
+export const ME_PGEN = "x-pgen";
+/** stale: an activity poke came after it. Then it is no hit, but its structure (read at peopleAt) stays usable.
+ *  gen: the generation it was read at, so an older read never replaces it (src/meKeep.ts putKind). */
+type MeCache = { body: string; at: number; lang?: Lang; stale?: true; peopleAt?: number; gen?: number };
 /** The app's own socket: /realtime, and /ws-me, its old name (older tabs). */
 export const isAppSocketPath = (path: string) => path === "/realtime" || path === "/ws-me";
 /** How many room events the Person DO keeps for /ws-me?since= (the ws-me data flow). */
@@ -51,6 +58,7 @@ const PresenceNotice = z.object({ email: z.string(), online: z.boolean(), at: z.
  * (`p:<email>`) and sends them to your app as {t:"presence"}: the full list when a socket opens, then each change. */
 export class Person extends DurableObject<Env> {
   private mcpWindow: Window | undefined;
+  private meFlights = new MeFlights(ME_FLIGHT_MS);
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // The CLI hub's keepalive (every 45s): answered without waking the object, so an idle socket stays free.
@@ -95,8 +103,18 @@ export class Person extends DurableObject<Env> {
       if (req.method === "PUT") {
         const body = await req.text();
         const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
-        if (Number(req.headers.get("x-gen")) === gen) {
-          const lang = req.headers.get(ME_CACHE_LANGUAGE);
+        const pgen = (await this.ctx.storage.get<number>("pgen")) ?? 0;
+        const lang = req.headers.get(ME_CACHE_LANGUAGE);
+        const readGen = Number(req.headers.get("x-gen"));
+        const readPgen = req.headers.get(ME_PGEN);
+        // The misses that waited for this read get it, even if a poke came since: they asked before that poke too.
+        this.meFlights.land(readGen, { body, lang: lang === "pt" || lang === "en" ? lang : null });
+        const kind = putKind(
+          { gen: readGen, pgen: readPgen === null || readPgen === "" ? null : Number(readPgen) },
+          { gen, pgen },
+          await this.ctx.storage.get<MeCache>("me"),
+        );
+        if (kind !== "drop") {
           const now = Date.now();
           const peopleAt = Number(req.headers.get(ME_PEOPLE_AT));
           await this.ctx.storage.put<MeCache>("me", {
@@ -104,26 +122,35 @@ export class Person extends DurableObject<Env> {
             at: now,
             ...(lang === "pt" || lang === "en" ? { lang } : {}),
             peopleAt: peopleAt > 0 && peopleAt <= now ? peopleAt : now,
+            gen: readGen,
+            ...(kind === "structure" ? { stale: true as const } : {}),
           });
         }
         return new Response(null, { status: 204 });
       }
       const gen = (await this.ctx.storage.get<number>("gen")) ?? 0;
-      const me = await this.ctx.storage.get<MeCache>("me");
+      const pgen = String((await this.ctx.storage.get<number>("pgen")) ?? 0);
+      let me = await this.ctx.storage.get<MeCache>("me");
       // The generation rides on hits too: a hit the Worker can't use (written by an older deploy, off today's schema) is
       // recomputed and replaced under the same race guard, instead of costing D1 reads until it expires.
-      const now = Date.now();
-      if (me && !me.stale && now - me.at < ME_TTL)
-        return new Response(me.body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(me.lang ? { [ME_CACHE_LANGUAGE]: me.lang } : {}) } });
-      // A miss after activity pokes only: the people you share rooms with did not change, so the 404 carries them.
-      const peopleAt = me?.stale ? (me.peopleAt ?? me.at) : 0;
-      if (me && now - peopleAt < ME_TTL) {
-        let people: unknown;
-        try { people = (JSON.parse(me.body) as { people?: unknown }).people; } catch {}
-        if (Array.isArray(people))
-          return new Response(JSON.stringify(people), { status: 404, headers: { "content-type": "application/json", "x-gen": String(gen), [ME_PEOPLE_AT]: String(peopleAt) } });
+      const hit = (body: string, lang: string | null | undefined) =>
+        new Response(body, { headers: { "content-type": "application/json", "x-gen": String(gen), ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}) } });
+      let now = Date.now();
+      if (me && !me.stale && now - me.at < ME_TTL) return hit(me.body, me.lang);
+      // A miss while another request already reads D1 for this generation: wait for its answer (src/meFlights.ts).
+      const flight = this.meFlights.join(gen, now);
+      if (flight) {
+        const answer = await flight;
+        if (answer) return hit(answer.body, answer.lang);
+        me = await this.ctx.storage.get<MeCache>("me");
+        now = Date.now();
       }
-      return new Response(null, { status: 404, headers: { "x-gen": String(gen) } });
+      // A miss after activity pokes only: who is in your rooms did not change, so the 404 carries the kept answer for
+      // its structure (src/meKeep.ts).
+      const peopleAt = me?.stale ? (me.peopleAt ?? me.at) : 0;
+      if (me && now - peopleAt < ME_TTL)
+        return new Response(me.body, { status: 404, headers: { "content-type": "application/json", "x-gen": String(gen), [ME_PGEN]: pgen, [ME_PEOPLE_AT]: String(peopleAt) } });
+      return new Response(null, { status: 404, headers: { "x-gen": String(gen), [ME_PGEN]: pgen } });
     }
     const body = await req.text();
     // A Book's data flow outbox (pokeBatch): its events, in order, in one call.
@@ -161,7 +188,11 @@ export class Person extends DurableObject<Env> {
       if (activity || isMessagePoke(msg)) {
         const me = await this.ctx.storage.get<MeCache>("me");
         if (me && !me.stale) await this.ctx.storage.put<MeCache>("me", { ...me, stale: true });
-      } else await this.ctx.storage.delete("me");
+      } else {
+        // A read in flight now must not keep its structure either (src/meKeep.ts putKind).
+        await this.ctx.storage.delete("me");
+        await this.ctx.storage.put("pgen", ((await this.ctx.storage.get<number>("pgen")) ?? 0) + 1);
+      }
       await this.ctx.storage.put("gen", ((await this.ctx.storage.get<number>("gen")) ?? 0) + 1);
     }
     let rpc: string | undefined;
