@@ -20,6 +20,7 @@ import {
   LISTEN_FRESH,
   ME_CACHE_LANGUAGE,
   ME_PEOPLE_AT,
+  ME_PGEN,
   poke,
   pokeRoom,
   pokeRoommates,
@@ -44,6 +45,7 @@ import type { OrgsAnswer } from "./studioOrgs";
 import { ORG_MAIN_ROOMS, syncOrgMains } from "./orgMain";
 import { ARCHIVED_DMS_SQL } from "./archived";
 import { canDm, dmIds, openDmWith } from "./dm";
+import { keptMembers, MEMBERS_OF_SQL } from "./meKeep";
 import { openSmartInbox } from "./smartInbox";
 import {
   broadcastDetail,
@@ -219,6 +221,29 @@ export function sharedPeople(rows: SharedRow[]): SharedPerson[] {
     }));
 }
 
+/** Each room's `members` from the kept answer (src/meKeep.ts); a room it does not list (a DM whose first line just
+ *  came) is read, by its key. */
+async function fillMembers(
+  db: D1Database,
+  books: Record<string, unknown>[],
+  kept: Map<string, string | null>,
+) {
+  const missing: string[] = [];
+  for (const b of books) {
+    const id = String(b.id);
+    if (kept.has(id)) b.members = kept.get(id) ?? null;
+    else missing.push(id);
+  }
+  if (!missing.length) return;
+  const read = await db
+    .prepare(MEMBERS_OF_SQL)
+    .bind(JSON.stringify(missing))
+    .all<{ book_id: string; members: string | null }>();
+  const by = new Map(read.results.map((r) => [r.book_id, r.members]));
+  for (const b of books)
+    if (!kept.has(String(b.id))) b.members = by.get(String(b.id)) ?? null;
+}
+
 export async function meFor(
   env: Env,
   ctx: { waitUntil(p: Promise<unknown>): void },
@@ -249,15 +274,27 @@ export async function meFor(
         flags: meFlags(env, email),
       };
   }
-  // A miss after activity pokes only (a message, an unread, a read: src/person.ts): the Person DO kept the `people`
-  // list, at most 5 min old. A message in a big room pokes every member at once, and this list is the costliest read
-  // here, so it is reused, not read again.
+  // A miss after activity pokes only (a message, an unread, a read, a ✻: src/person.ts, src/meKeep.ts): the Person DO
+  // kept the last answer, its structure at most 5 min old. A message in a big room pokes every member at once, and the
+  // `people` list and each room's `members` are the costliest reads here, so they are reused, not read again.
   const keptAt = Number(cached?.headers.get(ME_PEOPLE_AT));
-  const kept =
+  const keptBody: unknown =
     cached?.status === 404 && keptAt > 0
-      ? z.array(MePerson).safeParse(await cached.json().catch(() => null))
+      ? await cached.json().catch(() => null)
       : null;
+  // An older Person DO sent the `people` list alone.
+  const kept =
+    keptBody === null
+      ? null
+      : z
+          .array(MePerson)
+          .safeParse(
+            Array.isArray(keptBody)
+              ? keptBody
+              : (keptBody as { people?: unknown }).people,
+          );
   const keptPeople = kept?.success ? kept.data : null;
+  const keptRooms = keptPeople ? keptMembers(keptBody) : null;
   // Colleagues for "Nova mensagem": everyone with an account and your company email domain (shared/dm.ts), after the
   // people from your rooms. Free providers (gmail.com…) have none (Gimenes #5006).
   const domain = keptPeople ? null : await orgDomain(db, email);
@@ -300,7 +337,7 @@ export async function meFor(
          (SELECT count(*) FROM sandboxes s WHERE s.book_id = b.id AND s.state = 'running') AS sandboxes_running,
          -- Who is in the room's call now (books.in_call, Book.saveCallRoster): their names, for the rail's speaker.
          CASE WHEN b.in_call IS NULL THEN NULL ELSE (SELECT json_group_array(coalesce(u.name, substr(c.value, 1, instr(c.value, '@') - 1))) FROM json_each(b.in_call) c LEFT JOIN users u ON u.email = c.value) END AS in_call,
-         (SELECT group_concat(email) FROM members m2 WHERE m2.book_id = b.id) AS members,
+         ${keptRooms ? "NULL" : "(SELECT group_concat(email) FROM members m2 WHERE m2.book_id = b.id)"} AS members,
          -- A DM's other person, whom your other lists may not know (no shared room, no connection): name + picture.
          (SELECT u.name FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_name,
          (SELECT u.avatar FROM members p JOIN users u ON u.email = p.email WHERE b.dm IS NOT NULL AND p.book_id = b.id AND p.email != m.email) AS peer_avatar
@@ -379,6 +416,7 @@ export async function meFor(
     railFolders(db, email),
     waitCountsFor(db, email),
   ]);
+  if (keptRooms) await fillMembers(db, books.results, keptRooms);
   const inRooms = new Set(people.map((r) => r.email));
   // Remember the language for emails sent later (mentions, invites): an explicit choice wins, else the browser's, once.
   // Your DM with each friend and your own ("Você"): src/dm.ts. An empty DM is left out of `books` above.
@@ -490,6 +528,7 @@ export async function meFor(
   });
   if (dropped.length) console.error("/api/me dropped rows off schema", dropped);
   const gen = cached?.headers.get("x-gen");
+  const pgen = cached?.headers.get(ME_PGEN) ?? null;
   if (gen) {
     // An explicit preference can use a tagged hit after the account row records that language.
     const cacheLanguage =
@@ -507,6 +546,7 @@ export async function meFor(
             headers: {
               "x-gen": gen,
               ...(lang ? { [ME_CACHE_LANGUAGE]: lang } : {}),
+              ...(pgen !== null ? { [ME_PGEN]: pgen } : {}),
               // A reused list keeps its own age: it is read again 5 min after it was read, not after this answer.
               ...(keptPeople ? { [ME_PEOPLE_AT]: String(keptAt) } : {}),
             },
