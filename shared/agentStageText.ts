@@ -1,6 +1,8 @@
 // What an agent's row says next to its switch (Pamela, deco.chat thread 7320b629, Dec 2026): one short line for its
 // status (shared/agentStatus.ts), and at most one button. No "desligou: …" and no help block: the app retries by
 // itself, and only a status that needs its person has a button. The web, desktop, iOS and Android show these words.
+// Each fits one line of a narrow sidebar (Viktor's review of #1551): the row's logo already says the client, so the line
+// does not repeat it, and its button says what to do.
 import type { AgentKind } from "./agentKinds";
 import type { AgentStatusAction, AgentStatusKind } from "./agentStatus";
 
@@ -16,29 +18,29 @@ const LINE: Record<AgentStageLang, Record<AgentStatusKind, string>> = {
   pt: {
     listening: "ouvindo",
     working: "trabalhando",
-    starting: "abrindo o {agent}…",
-    retrying: "reconectando sozinho…",
-    asleep: "computador dormindo · volta sozinho",
-    login: "o {agent} pede login",
-    ask: "o {agent} espera sua resposta",
-    stuck: "não conseguiu reconectar",
-    update: "o deco.chat do computador está desatualizado",
-    install: "o {agent} não está instalado",
-    closed: "o {agent} fechou · abra de novo",
+    starting: "abrindo…",
+    retrying: "reconectando…",
+    asleep: "computador dormindo",
+    login: "pede login",
+    ask: "espera sua resposta",
+    stuck: "não reconectou",
+    update: "desatualizado",
+    install: "{agent} não instalado",
+    closed: "fechado",
     off: "desligado",
   },
   en: {
     listening: "listening",
     working: "working",
-    starting: "opening {agent}…",
-    retrying: "reconnecting on its own…",
-    asleep: "computer asleep · comes back on its own",
-    login: "{agent} needs a login",
-    ask: "{agent} is waiting for you",
+    starting: "opening…",
+    retrying: "reconnecting…",
+    asleep: "computer asleep",
+    login: "needs a login",
+    ask: "waiting for you",
     stuck: "couldn't reconnect",
-    update: "deco.chat on the computer is out of date",
-    install: "{agent} is not installed",
-    closed: "{agent} closed · open it again",
+    update: "out of date",
+    install: "{agent} not installed",
+    closed: "closed",
     off: "off",
   },
 };
@@ -50,7 +52,7 @@ const ON_MACHINE: ReadonlySet<AgentStatusKind> = new Set([
   "install",
 ]);
 const ON: Record<AgentStageLang, string> = {
-  pt: " no {machine}",
+  pt: " em {machine}",
   en: " on {machine}",
 };
 

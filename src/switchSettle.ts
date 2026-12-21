@@ -7,7 +7,7 @@
 // runner's agent that the runner can open again, when to relaunch it (retry_at). Then:
 //   - the agent stays in its machine's desired list (src/desiredState.ts);
 //   - at retry_at, the settle relaunches it (a new token and epoch, its stages start again) and counts it (attempts). The
-//     waits grow (shared/agentStatus.ts RETRY_BACKOFF); after RETRY_STUCK the app says "não conseguiu reconectar" with
+//     waits grow (shared/agentStatus.ts RETRY_BACKOFF); after RETRY_STUCK the app says "não reconectou" with
 //     "Tentar de novo" (POST /api/books/:id/room-agents/:aid/retry), and the settle keeps relaunching it;
 //   - an offline machine is not relaunched: its stages start again when it is back (machineBack);
 //   - when it listens again, the settle clears the status.
@@ -185,7 +185,7 @@ export async function settleSwitches(
     }
     if (step.do === "retry") {
       // A new launch: its stages start again, a new token and epoch (src/seatSwitch.ts relaunch). The reason stays, so
-      // the app says "reconectando sozinho…" until it listens.
+      // the app says "reconectando…" until it listens.
       const done = await db
         .prepare(
           `UPDATE room_agents SET switched_at = ?3, runner_at = NULL, started_at = NULL, retry_at = NULL, attempts = coalesce(attempts, 0) + 1

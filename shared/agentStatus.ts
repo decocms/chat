@@ -67,7 +67,7 @@ export type AgentStatus = {
   needs_you: boolean;
 };
 
-/** After this many automatic relaunches that did not listen, the row says "não conseguiu reconectar" with "Tentar de
+/** After this many automatic relaunches that did not listen, the row says "não reconectou" with "Tentar de
  *  novo". The server keeps relaunching it (RETRY_BACKOFF). */
 export const RETRY_STUCK = 3;
 /** The wait before each automatic relaunch, by the number of relaunches before it; the last one repeats. */

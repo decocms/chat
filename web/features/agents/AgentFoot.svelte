@@ -418,8 +418,11 @@
         data-agent-panel
         class="transition-opacity duration-200 data-[state=closed]:opacity-0 motion-reduce:transition-none"
       >
+        <!-- The list scrolls inside its own box above your account row: a fade at its foot shows that it goes on, and its
+             bottom padding (also when a key scrolls to a button) keeps the last button clear of that edge (#1551). -->
         <div
-          class="grid max-h-[min(28rem,50dvh)] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto pb-1"
+          data-agent-scroll
+          class="grid max-h-[min(28rem,50dvh)] scroll-pb-4 grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto pb-4 [mask-image:linear-gradient(to_bottom,black_calc(100%-1rem),transparent)]"
         >
           <AgentRows {owner} {data} {lang} {fresh} onedit={startEdit} />
           {@render addRow(text("agentAdd"))}

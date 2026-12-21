@@ -1090,19 +1090,73 @@ try {
         const got = buttons.length
           ? await buttons[0]!.getAttribute("data-agent-action")
           : null;
+        // One line (Viktor's review of #1551): cut with … in a narrow sidebar, the whole line in its title.
         const cut = await wrap
-          .locator('[data-agent-tone="bad"] [data-agent-status]')
+          .locator("[data-agent-status]")
           .evaluateAll((els) =>
-            els.some((el) => el.scrollWidth > el.clientWidth + 1),
+            els.some(
+              (el) =>
+                el.getBoundingClientRect().height > 20 ||
+                !(el.getAttribute("title") ?? "").startsWith(
+                  el.textContent?.trim().split(" · ")[0] ?? "",
+                ),
+            ),
           );
         if (on !== "true" || buttons.length > 1 || got !== want || cut)
           throw new Error(
-            `agent-stages: ${pid} must keep its switch on, show its whole status and ${want ?? "no"} button`,
+            `agent-stages: ${pid} must keep its switch on, show its status on one line and ${want ?? "no"} button`,
           );
+        // Its button sits on its own line under the status, whole, and the account row under the list never covers it.
+        if (buttons[0]) {
+          await buttons[0].scrollIntoViewIfNeeded();
+          await page.waitForTimeout(100);
+          const clear = await buttons[0].evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const list = el.closest("[data-agent-scroll]");
+            const edge = list?.getBoundingClientRect().bottom ?? innerHeight;
+            const status = el
+              .closest("[data-agent]")
+              ?.querySelector("[data-agent-status]")
+              ?.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            );
+            return (
+              box.bottom <= edge - 8 &&
+              !!status &&
+              box.top >= status.bottom &&
+              !!hit &&
+              el.contains(hit)
+            );
+          });
+          if (!clear)
+            throw new Error(
+              `agent-stages: ${pid}'s button must be whole, under its status and clear of the list's foot`,
+            );
+        }
       }
+      await foot.locator("[data-agent-scroll]").evaluate((el) => {
+        el.scrollTop = 0;
+      });
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
-      shots.push(`agent-stages-${tag}.png`);
+      // The row Viktor saw cut (#1551): @cli-antiga with "Atualizar", hovered (edit and remove show, the status stays).
+      await foot
+        .locator('[data-agent="a_cli"] [data-agent-action]')
+        .scrollIntoViewIfNeeded();
+      await foot.locator('[data-agent="a_cli"]').hover();
+      await page.waitForTimeout(300);
+      if (
+        (await foot
+          .locator('[data-agent="a_cli"] [data-agent-status]')
+          .evaluate((el) => el.getBoundingClientRect().height)) > 20
+      )
+        throw new Error("agent-stages: a hovered row's status wraps");
+      await page.screenshot({
+        path: join(out, `agent-stages-hover-${tag}.png`),
+      });
+      shots.push(`agent-stages-${tag}.png`, `agent-stages-hover-${tag}.png`);
       // The end of the list: working, waiting, reconnecting, one that did not come back, and a fallen session opened
       // by hand that its person turned off (no switch).
       await foot

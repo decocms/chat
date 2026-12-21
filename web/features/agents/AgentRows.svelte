@@ -36,7 +36,7 @@
   /**
    * Your agents in this room (Gimenes #6283, #6288), one flat list in the "Seus agents" accordion: each agent like a
    * person, with its kind's logo, its name (its @ in this room), one short line for its status (shared/agentStatus.ts:
-   * ouvindo, reconectando sozinho…, o Claude Code pede login) with at most one button, and its switch for this room,
+   * ouvindo, reconectando…, pede login) with at most one button, and its switch for this room,
    * which is your intent only (Pamela, thread 7320b629): the server never turns it off. Every agent of yours here (owner, Dec 2026): the ones your machines'
    * runners open and the ones a session opened by hand, each with edit and remove; then your cloud sandboxes. Every
    * pencil opens the agent dialog (`onedit`: picture and name, and the repo folder for an agent on this computer).
@@ -321,19 +321,18 @@
     ></span></span
   >
 {/snippet}
-<!-- Its status under its name: one short line, its full text on hover (Pamela, thread 7320b629). Muted while the app
+<!-- Its status under its name: one line, cut with … when the sidebar is narrow, its full text on hover (Pamela, thread
+     7320b629; Viktor's review of #1551). Muted while the app
      handles it, strong only when it needs you; a spinner while it opens or reconnects. Its kind after "ouvindo". -->
 {#snippet sub(label: string, tone: Tone, rest: string, spin: boolean)}
   <span
     data-agent-status
     title={rest ? `${label} · ${rest}` : label}
     class={cn(
-      "flex min-w-0 items-center gap-1 text-xs",
-      tone === "bad" ? "break-words" : "truncate",
+      "flex min-w-0 items-center gap-1 truncate text-xs",
       STATUS_TONE[tone],
     )}
-    >{#if spin}<Spinner size="2xs" />{/if}<span
-      class={tone === "bad" ? "min-w-0" : "truncate"}
+    >{#if spin}<Spinner size="2xs" />{/if}<span class="truncate"
       >{label}{rest ? ` · ${rest}` : ""}</span
     ></span
   >
@@ -353,80 +352,84 @@
       )}
     >
       <div class="min-h-0">
+        <!-- Three lines (Viktor's review of #1551): the name with edit, remove and the switch on its right; the status on
+             the whole width under it, one line cut with … (the full line in its title); the one button on its own line.
+             Edit and remove never squeeze the status. -->
         <div
           data-agent={p.id}
           data-agent-on={s.on}
           data-agent-tone={s.tone}
           class={cn(
-            "group flex min-w-0 items-center gap-1 rounded-lg pr-1 pl-1.5 hover:bg-sidebar-accent",
+            "group grid min-h-11 min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-lg py-1.5 pr-1 pl-2.5 font-sans text-sm text-foreground hover:bg-sidebar-accent",
+            !s.on && "text-muted-foreground",
             isFresh && "animate-row-flash motion-reduce:animate-none",
           )}
         >
-          <div class={cn(ROW, !s.on && "text-muted-foreground")}>
-            {@render tile(p.kind, s.tone, !s.on, picture(p))}<span
-              class="grid min-w-0 flex-1"
-              ><span class="truncate text-sm font-medium">@{p.name}</span
-              >{#if p.taken}<span class="truncate text-xs text-foreground"
-                  >{line(p)}</span
-                >{:else}{@render sub(
-                  s.label,
-                  s.tone,
-                  s.tone === "on" ? line(p) : "",
-                  s.spin,
-                )}{#if s.action}<span
-                    ><Button
-                      variant="outline"
-                      size="xs"
-                      class="mt-1"
-                      data-agent-action={s.action}
-                      data-agent-row-retry={s.action === "retry"
-                        ? p.id
-                        : undefined}
-                      disabled={acting === p.id}
-                      onclick={() => s.action && void act(p, s.action)}
-                      >{copiedId === p.id
-                        ? text("copied")
-                        : agentStatusButton(lang, s.action, {
-                            agent: KIND_NAME[p.kind],
-                          })}</Button
-                    ></span
-                  >{/if}{/if}</span
+          <span class="row-span-2 self-center"
+            >{@render tile(p.kind, s.tone, !s.on, picture(p))}</span
+          ><span class="col-start-2 truncate text-sm font-medium"
+            >@{p.name}</span
+          ><!-- As tall as the name: its 28 px buttons overflow into the row's padding, so the row stays two lines high. -->
+          <span class="col-start-3 flex h-5 items-center gap-1">
+            <!-- Edit and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
+            <span
+              class={cn(
+                "shrink-0 items-center",
+                s.down
+                  ? "flex"
+                  : "hidden group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex",
+              )}
             >
-          </div>
-          <!-- Edit and remove on hover or focus, no ⋮ (Gimenes #6487); always shown where there is no hover. -->
-          <span
-            class={cn(
-              "shrink-0 items-center",
-              s.down
-                ? "flex"
-                : "hidden group-hover:flex group-has-focus-visible:flex [@media(hover:none)]:flex",
-            )}
-          >
-            <IconButton
-              variant="ghost"
-              size="icon-sm"
-              label={`${text("agentEdit")} @${p.name}`}
-              data-agent-edit={p.id}
-              onclick={() => {
-                error = "";
-                onedit(p.id);
-              }}><Icon icon="pencil-01" /></IconButton
-            ><IconButton
-              variant="ghost"
-              size="icon-sm"
-              label={`${text("agentRemove")} @${p.name}`}
-              data-agent-remove={p.id}
-              disabled={busy}
-              class="hover:text-destructive"
-              onclick={() => void remove(p)}
-              ><Icon icon="trash-01" /></IconButton
-            >
-          </span>
-          {#if !s.down}<Switch
-              checked={s.on}
-              onCheckedChange={(on) => deliver({ agent: p.id }, on)}
-              aria-label={text("agentSwitch", { name: `@${p.name}` })}
-            />{/if}
+              <IconButton
+                variant="ghost"
+                size="icon-sm"
+                label={`${text("agentEdit")} @${p.name}`}
+                data-agent-edit={p.id}
+                onclick={() => {
+                  error = "";
+                  onedit(p.id);
+                }}><Icon icon="pencil-01" /></IconButton
+              ><IconButton
+                variant="ghost"
+                size="icon-sm"
+                label={`${text("agentRemove")} @${p.name}`}
+                data-agent-remove={p.id}
+                disabled={busy}
+                class="hover:text-destructive"
+                onclick={() => void remove(p)}
+                ><Icon icon="trash-01" /></IconButton
+              >
+            </span>
+            {#if !s.down}<Switch
+                checked={s.on}
+                onCheckedChange={(on) => deliver({ agent: p.id }, on)}
+                aria-label={text("agentSwitch", { name: `@${p.name}` })}
+              />{/if}</span
+          ><span class="col-span-2 col-start-2 min-w-0"
+            >{#if p.taken}<span
+                title={line(p)}
+                class="block truncate text-xs text-foreground">{line(p)}</span
+              >{:else}{@render sub(
+                s.label,
+                s.tone,
+                s.tone === "on" ? line(p) : "",
+                s.spin,
+              )}{/if}</span
+          >{#if !p.taken && s.action}<span class="col-span-2 col-start-2 pt-1"
+              ><Button
+                variant="outline"
+                size="xs"
+                data-agent-action={s.action}
+                data-agent-row-retry={s.action === "retry" ? p.id : undefined}
+                disabled={acting === p.id}
+                onclick={() => s.action && void act(p, s.action)}
+                >{copiedId === p.id
+                  ? text("copied")
+                  : agentStatusButton(lang, s.action, {
+                      agent: KIND_NAME[p.kind],
+                    })}</Button
+              ></span
+            >{/if}
         </div>
       </div>
     </div>

@@ -114,20 +114,20 @@ describe("agentStatus", () => {
       agentStatusSummary("en", [s({ stage: "off" }, { ...on, on: false })]),
     ).toBe("off in this room");
     expect(agentStatusText("pt", "login", { agent: "Claude Code" })).toBe(
-      "o Claude Code pede login",
+      "pede login",
     );
     expect(
       agentStatusText("pt", "login", {
         agent: "Claude Code",
         machine: "MacBook Air",
       }),
-    ).toBe("o Claude Code pede login no MacBook Air");
+    ).toBe("pede login em MacBook Air");
     expect(
       agentStatusText("en", "retrying", {
         agent: "Claude Code",
         machine: "MacBook Air",
       }),
-    ).toBe("reconnecting on its own…");
+    ).toBe("reconnecting…");
     expect(agentStatusButton("pt", "open", { agent: "Claude Code" })).toBe(
       "Abrir o Claude Code",
     );
