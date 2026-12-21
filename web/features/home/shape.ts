@@ -10,4 +10,6 @@ export const HOME_SEARCH =
 export const HOME_FAB = "fixed right-4 z-40 flex flex-col items-center gap-3";
 export const HOME_FAB_OVER_TABS =
   "bottom-[calc(4.5rem+env(safe-area-inset-bottom))]";
+/** The floating +'s button: round, 56px, raised. A room's threads list on a phone draws the same + (RoomNewThread). */
+export const HOME_FAB_BUTTON = "size-14 shrink-0 rounded-full p-0 shadow-lg";
 export const HOME_FAB_ALONE = "bottom-[calc(1rem+env(safe-area-inset-bottom))]";

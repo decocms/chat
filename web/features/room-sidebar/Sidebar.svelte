@@ -317,7 +317,8 @@
         />
       </div>{/snippet}
     <!-- The top bar's +: Nova thread in this room (msg 4765). -->
-    {#snippet newThread()}<RoomNewThread
+    {#snippet newThread(fab = false)}<RoomNewThread
+        {fab}
         room={room.id}
         title={room.book.title}
         known={room}

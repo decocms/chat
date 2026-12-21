@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { readable } from "svelte/store";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
@@ -13,10 +14,32 @@
    * Cmd+K (search.ts, opened `inline`), and the home draws its results where its list was (HomeSearchResults).
    * The first letter pushes one history entry that holds the words, so Back leaves the search, not the app, and Back
    * from a result's room comes back to its results. Back, Esc and × go to the list as it was, at the same scroll.
+   * A room's threads list on a phone draws this same field over its own search (`room`, Gimenes, df22340d msg 5184):
+   * the words filter the room's threads (InboxList), with the room's labels, and no history entry of its own.
    */
-  let { search, lang }: { search: SearchSession; lang: HomeLanguage } =
-    $props();
-  const view = $derived(search.state);
+  let {
+    search,
+    lang = "pt",
+    room,
+  }: {
+    search?: SearchSession;
+    lang?: HomeLanguage;
+    /** The room's search (InboxList): its words, what an edit does, and its labels. */
+    room?: {
+      value: string;
+      onedit: (words: string) => void;
+      label: string;
+      placeholder: string;
+      clear: string;
+    };
+  } = $props();
+  const IDLE = readable({
+    open: false,
+    inline: false,
+    query: "",
+    loading: false,
+  });
+  const view = $derived(search?.state ?? IDLE);
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
   const WORDS = "vbHomeSearch",
     SCROLL = "vbHomeScroll";
@@ -32,13 +55,15 @@
     return typeof words === "string" ? words : null;
   };
   let input = $state<HTMLInputElement | null>(null);
-  const searching = $derived($view.open && $view.inline);
+  const searching = $derived(!room && $view.open && $view.inline);
+  const words = $derived(room ? room.value : searching ? $view.query : "");
   /** The entry's words on screen: the search in place with them, or the list. */
   let shown = false;
   async function sync() {
+    if (!search) return;
     const words = kept();
     if (words === null) {
-      if (searching) search.close();
+      if (searching) search?.close();
       if (!shown) return;
       shown = false;
       const top = fields()[SCROLL];
@@ -47,10 +72,11 @@
       return;
     }
     shown = true;
-    if (!searching) search.open(true);
-    if ($view.query !== words) search.edit(words);
+    if (!searching) search?.open(true);
+    if ($view.query !== words) search?.edit(words);
   }
   onMount(() => {
+    if (!search) return;
     // Back from a result's room lands on the search's entry: its results come back.
     void sync();
     const pop = () => void sync();
@@ -58,12 +84,14 @@
     return () => {
       removeEventListener("popstate", pop);
       // The list again when the home leaves: Cmd+K opens empty, as before.
-      if (searching) search.close();
+      if (searching) search?.close();
     };
   });
   function edit(words: string) {
-    if (!searching) search.open(true);
-    search.edit(words);
+    if (room) return room.onedit(words);
+    if (!search) return;
+    if (!searching) search?.open(true);
+    search?.edit(words);
     const url = location.pathname + location.search + location.hash;
     if (kept() !== null) {
       history.replaceState({ ...fields(), [WORDS]: words }, "", url);
@@ -78,8 +106,9 @@
   }
   /** × and Esc: back to the list (Back pops the search's entry; with none, the search just closes). */
   function leave() {
+    if (room) return room.onedit("");
     if (kept() !== null) history.back();
-    else if (searching) search.close();
+    else if (searching) search?.close();
   }
 </script>
 
@@ -95,13 +124,13 @@
     />{:else}<Icon icon="search-md" class="size-5 shrink-0" />{/if}<input
     bind:this={input}
     type="text"
-    aria-label={text("search")}
+    aria-label={room?.label ?? text("search")}
     autocomplete="off"
     spellcheck="false"
     enterkeyhint="search"
     data-1p-ignore
-    placeholder={text("searchPlaceholder")}
-    value={searching ? $view.query : ""}
+    placeholder={room?.placeholder ?? text("searchPlaceholder")}
+    value={words}
     class="h-full min-w-0 flex-1 bg-transparent text-lg text-foreground outline-hidden placeholder:text-muted-foreground"
     oninput={(event) => edit(event.currentTarget.value)}
     onkeydown={(event) => {
@@ -115,8 +144,8 @@
         event.currentTarget.blur();
       }
     }}
-  />{#if searching && $view.query}<IconButton
-      label={text("searchClear")}
+  />{#if words}<IconButton
+      label={room?.clear ?? text("searchClear")}
       size="icon"
       data-home-search-clear
       class="shrink-0 rounded-full text-muted-foreground"

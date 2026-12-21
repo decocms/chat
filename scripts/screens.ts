@@ -4458,6 +4458,57 @@ try {
         clip: { x: 0, y: 0, width: 390, height: 420 },
       });
       shots.push(`phone-threads-panel-top-${scheme}-390.png`);
+      // The phone home's search field and floating + (Gimenes, df22340d msg 5184): the same components (HomeSearch,
+      // the home's + shapes), not the computer's bar. The field filters this room's threads; × clears it; the + opens
+      // Nova thread with the room fixed.
+      assert.equal(
+        await panel.locator("[data-home-search]").count(),
+        1,
+        "threads panel: not the home's search field",
+      );
+      assert.equal(
+        await panel.locator("[data-list-top-bar]").count(),
+        0,
+        "threads panel: the computer's top bar shows on a phone",
+      );
+      const search = panel.locator("[data-home-search] input");
+      await search.fill("Figma");
+      const hit = panel.locator("[data-inbox-hit-thread]", {
+        hasText: "Ícones do design system no Figma",
+      });
+      await hit.first().waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-search-${scheme}-390.png`),
+      });
+      shots.push(`phone-threads-panel-search-${scheme}-390.png`);
+      await panel.locator("[data-home-search-clear]").click();
+      await panel.locator("[data-list-pill]").first().waitFor();
+      assert.equal(
+        await search.inputValue(),
+        "",
+        "threads panel: × kept the words",
+      );
+      const fab = page.locator("[data-room-fab] [data-room-new-thread-open]");
+      const fabBox = (await fab.boundingBox())!;
+      const barBox = (await bar.boundingBox())!;
+      assert.ok(
+        fabBox.width === 56 &&
+          fabBox.x + fabBox.width <= 390 - 12 &&
+          fabBox.y + fabBox.height <= barBox.y,
+        `threads panel: the + is not the home's floating + over the bar (${JSON.stringify(fabBox)})`,
+      );
+      await fab.click();
+      const launcher = page.locator("[data-new-thread-launcher=drawer]");
+      await launcher.waitFor();
+      await page.waitForTimeout(500);
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-new-${scheme}-390.png`),
+      });
+      shots.push(`phone-threads-panel-new-${scheme}-390.png`);
+      await page.keyboard.press("Escape");
+      await launcher.waitFor({ state: "detached" });
+      await page.waitForTimeout(300);
       // Pra você's foot loads the next page with no click (msg 3381): the oldest thread comes in as it scrolls.
       for (let step = 0; step < 10; step++) {
         if (await panel.locator(`[data-inbox-row="${ids[13]}"]`).count()) break;

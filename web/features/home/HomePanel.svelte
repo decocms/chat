@@ -51,6 +51,7 @@
     HOME_BAR,
     HOME_FAB,
     HOME_FAB_ALONE,
+    HOME_FAB_BUTTON,
     HOME_FAB_OVER_TABS,
     HOME_SEARCH,
   } from "./shape";
@@ -548,8 +549,7 @@
             {...props}
             data-home-new
             aria-label={text("newMessage")}
-            class="size-14 shrink-0 rounded-full p-0 shadow-lg"
-            ><Icon icon="plus" class="size-6" /></Button
+            class={HOME_FAB_BUTTON}><Icon icon="plus" class="size-6" /></Button
           >{/snippet}</NewMessage
       >{#if !smartTab}<AccountRow me={$account.me} row={false} />{/if}
     </div>
