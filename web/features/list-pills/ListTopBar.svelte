@@ -37,7 +37,9 @@
       event.ctrlKey ||
       event.altKey ||
       !field?.isConnected ||
-      !field.offsetParent
+      !field.offsetParent ||
+      // A loading screen's copy of the bar (RoomSkeleton) is inert: "/" is not for it.
+      !!field.closest("[inert]")
     )
       return;
     if (

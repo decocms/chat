@@ -7136,7 +7136,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - An agent wakes only in a room where it has a seat that is on (`src/delivery.ts`, `src/agentNames.ts`). So before the request: if your agent has a seat in the room that is off, it is turned on. If it has none, and a computer of yours with the app open can run it (`live.machine`), the app adds one there (`addAgent`, the same as "Ligar"). If neither is true (an agent that you connected with the pasted prompt listens only in its project's room), the request is still posted, and the room says "O seu @claude ainda não está nesta sala. Ligue ele aqui: ele lê o pedido que deixei." with "Ligar aqui" (the room's Equipe). An agent that is turned on later reads its unread messages.
   - Over the room's composer (`WelcomeLanding` in the room's attention row, only in the visit that landed): your agent's line ("Chamei o seu @claude…", then "O seu @claude está lendo a sala…" after 20 s with no answer). The line goes when an agent's message comes in after the request. The answer is the agent's real message in the room's chat. If you skipped, @chat's welcome shows as a card in the app, not as a message, with "Conectar o seu agent" (the room's Equipe). In a room that you made, the room's doc gets a short start (the room's socket `doc` command, the same one that the doc editor sends), and the card says so. Then the invite card "Chame quem trabalha nisso com você", with "Copiar link" and "Convidar por e-mail" (the room's own invite dialog), and × to close all of it.
   - The reveal around the room (AppShell, `REVEAL_STEPS_MS`): the rail at 0.9 s, the room's sidebar at 1.7 s, and its header at 2.5 s after you land. Each fades and slides in (500 ms). With reduced motion, all of it shows at once. After that it is the normal app, and a reload is the normal room.
-  - The welcome's sidebar row stays as your DM with @chat ("chat"). It opens the history, and the history follows the same rules: the last step's question stays only with the room that you gave after it.
+  - The welcome's history follows the same rules: the last step's question stays only with the room that you gave after it. Its sidebar row goes at the end: the pinned "chat" (`ChatPinned`) is the one "chat" row (see "One "chat" row" below).
   - No clipping: the card rows have no clip around them (it cut focus rings, borders and shadows), and their column is `minmax(0, 1fr)`, so a card fits a phone's column.
 - Other options: A system line from @chat that mentions your agent (nothing can post as @chat in a room today). An Inbox message to your agent that names the room (it would answer in the Inbox, not in the room). Wait for the agent's seat before the room opens (the room would open late, and a seat can take a minute).
 - Risk: medium. The app posts one message in your name in the room that you landed in, and it can add a seat for your agent there (the same as "Ligar"). Only a browser with the flag sees the welcome.
@@ -7240,7 +7240,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
     - The DM's history is what was said, and each line reads on its own (`historyOf`). The cards (connect, prompt, rooms, create) are dropped, and nothing in the history is a form. A line that led into a card says what came of it ("Você já está em A, B.", "Você entrou em C.", "Como funciona:" with its three points as a list), or goes when nothing came of it (the prompt's lead-in, which "O seu @claude chegou…" answers; the `@` not sent; the room not made). Your own lines stay ("Claude Code", "Pular por agora", the room's name).
     - @chat cannot receive a message on main. It answers nothing (`VIBE_POSTS` is false, `src/vibePosts.ts`), and its chat channel (`src/chatChannel.ts`, `ch` + 20 hex) is receive-only: only the admin route writes there, and the room is made by the first send. So the composer is the app's own, but a send goes to your smart Inbox room, where your agents answer, and the Inbox opens with it. The line over the composer says so. Nothing answers in the DM, and no reply is made up.
     - The welcome's lines cannot be the channel's real history (one writer, the admin route). They are drawn as the DM's first messages from this browser's progress.
-    - One "chat" row: when you already have a chat channel, it is in the DM list, so the welcome's row is not drawn once the welcome is over. That row opens the real channel, without the welcome's lines.
+    - One "chat" row: once the welcome is over its row is not drawn, because the pinned "chat" (`ChatPinned`, the Inbox) is always in the sidebar. It opens the Inbox, without the welcome's lines. Until 2026-12-21 the row waited for the Inbox's row in /api/me (`inboxChatRow`), which comes only with the Inbox's first line, so a new account saw two "chat" rows (Pamela, deco.chat thread 88c30e5a). The welcome's own DM, open at its end, marks the pinned row as selected.
     - Since 2026-12-17 the first run ends in a room ("The welcome ends in a room, with your agent starting it"): the "try @" step, "Ver o deco.chat todo" and the fold into the DM are gone. The DM with its history is what the sidebar's row opens later.
 - Other options: Decide the first run in the boot script (SSR). The shell reads localStorage in its first run of the script, before the first paint, so this is enough. Write the welcome into the chat channel from the server: that needs a new write path into a room that has exactly one writer today, so it is left for a decision.
 - Risk: low. Only a browser with the flag sees it. The `@` sends a real message to your smart Inbox.
@@ -7890,7 +7890,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A and C (not chosen by Gimenes). A second bar component for the phone (a copy of RailPill). The 8×3 px news bar (removed by Gimenes).
 - Risk: low
 - Undo: Revert the pull request.
-||||||| parent of be57c4b4 (fix(runner): a missing Claude Code turns the switch off with how to install it)
+  ||||||| parent of be57c4b4 (fix(runner): a missing Claude Code turns the switch off with how to install it)
+
 ### 2026-12-18 · fix/agent-missing-claude · A missing client turns the switch off
 
 - Agent: Claude Opus 5.5
@@ -8859,7 +8860,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 ### 2026-12-21 · fix/card-fence-validation · Agent tools refuse a card fence that cannot draw
 
 - Agent: claude-opus-5-5
-- Context: Agents posted deploy banners as a ```card fence in the `text` of `post`, often with the JSON on the fence line. The chat draws a message's fence only as code (raw JSON, or an empty box when the JSON is on the fence line). Only a document draws a ```card fence as a card (`web/features/documents/DocumentPreview.svelte`, `documentCardSource`). Viktor approved a check in the tools that gives the agent feedback.
+- Context: Agents posted deploy banners as a ``card fence in the `text` of `post`, often with the JSON on the fence line. The chat draws a message's fence only as code (raw JSON, or an empty box when the JSON is on the fence line). Only a document draws a ``card fence as a card (`web/features/documents/DocumentPreview.svelte`, `documentCardSource`). Viktor approved a check in the tools that gives the agent feedback.
 - Decision:
   - `post`, `edit_message` and `brief_reply` refuse any ```card fence in their text, valid or not. The error tells the agent to use the `card` field of `post` and shows a deploy banner as a full `post` input (`shared/cardFence.ts`).
   - `update_doc` refuses a ```card fence with text after `card` on the fence line, and a fence whose JSON is not a card that `cardOf` accepts (with its error).
@@ -8946,6 +8947,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The phone's Threads tab keeps its search and its floating + (over the foot bar, which stays as it is), and gets the pills under the search without DMs (the foot bar's DMs is that list). A phone's room threads panel gets the same bar and pills as a computer, in place of its segmented control.
 - Other options: Keep pins only on the phone (a computer would lose them). Keep the ⇅ menu for the sorts (two systems, against KISS, msg 3748). A DMs pill on the phone (a second way to the foot bar's DMs).
 - Risk: low to medium. A person who picked a ⇅ choice gets the default list; the room's pinned items are one click further (the Fixados pill).
+
 ### 2026-12-21 · perf/me-room-cache · /api/me keeps its people and member lists across activity pokes
 
 - Agent: claude-opus-5-5

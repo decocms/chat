@@ -24,6 +24,9 @@
   import type { ComposerDrafts } from "../composer/drafts";
   import InboxNav from "./InboxNav.svelte";
   import NewMessage from "../app-navigation/NewMessage.svelte";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import { homeText } from "../home/copy";
   import {
     broadcastComposerOpen,
     openBroadcastComposer,
@@ -43,12 +46,7 @@
   import SmartSidebar, {
     type SmartSidebarTab,
   } from "../smart-inbox/SmartSidebar.svelte";
-  import {
-    inboxChatRow,
-    isConversationRoom,
-    personName,
-    personVersion,
-  } from "../home/model";
+  import { isConversationRoom, personName, personVersion } from "../home/model";
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
   import { isSmartInboxId } from "../../../shared/dm";
@@ -699,7 +697,8 @@
         )
       : "connect",
   );
-  const hasChannel = $derived(!!inboxChatRow($personal.me));
+  // The welcome ended as your DM with @chat, open now: the pinned "chat" (ChatPinned) is its row.
+  const welcomeDmHere = $derived(welcomeShown && welcomeRow === "dm");
   const welcomeFirstRun = $derived(
     welcomeFirst &&
       $application.route.kind === "home" &&
@@ -860,9 +859,10 @@
   });
 </script>
 
-<!-- One "chat" row: once the welcome is your DM with @chat, a chat channel you already have (src/chatChannel.ts, in
-     the DM list) is that row, and this one goes. -->
-{#snippet welcomeTop()}{#if $welcomeView && !(welcomeRow === "dm" && hasChannel)}<WelcomeRow
+<!-- One "chat" row: once the welcome is your DM with @chat, the pinned "chat" (ChatPinned, always drawn since #1379,
+     with a stand-in before the Inbox has a line) is that row, and this one goes. It used to wait for the Inbox's row in
+     /api/me, so a new account (an Inbox with no line yet) had two "chat" rows. -->
+{#snippet welcomeTop()}{#if $welcomeView && welcomeRow !== "dm"}<WelcomeRow
       lang={services.language}
       state={welcomeRow}
       current={welcomeShown}
@@ -1053,7 +1053,7 @@
             >{#snippet pinned()}<ChatPinned
                 me={$personal.me}
                 facts={$facts}
-                selected={smartRoomDesk}
+                selected={smartRoomDesk || welcomeDmHere}
                 lang={services.language === "en" ? "en" : "pt"}
                 now={$personal.now}
                 onopen={() => {
@@ -1139,18 +1139,37 @@
         >
       </aside>{/if}
     {#if deskListLoading}<!-- A computer before your account answers: the list's skeleton where the list will be, the one
-      loading state of the load (Gimenes, df22340d msg 4121). The rail and the page stay empty until then. -->
+      loading state of the load (Gimenes, df22340d msg 4121). The rail and the page stay empty until then. The sidebar
+      around it is the loaded one (SmartSidebar: the top bar, the pills and the pinned "chat"), inert, so the skeleton
+      never shows an older sidebar than the one that lands (Pamela, deco.chat thread 88c30e5a). -->
       <aside
         data-home-dms-loading
-        class="hidden md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
+        class="hidden md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overflow-hidden md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2"
       >
-        <!-- pt-29: where InboxNav's list starts, under SmartSidebar's pills and the pinned "chat" (116 px). -->
-        <div class="-mx-2 pt-29">
-          <ThreadInboxSkeleton
-            label={services.language === "en" ? "Loading…" : "Carregando…"}
-          />
+        <div inert class="flex min-h-0 flex-1 flex-col">
+          <SmartSidebar mode={smartMode} t={services.t} onpick={() => {}}
+            >{#snippet pinned()}<ChatPinned
+                me={null}
+                facts={$facts}
+                selected={false}
+                lang={services.language === "en" ? "en" : "pt"}
+                now={$personal.now}
+                onopen={() => {}}
+              />{/snippet}{#snippet action()}<IconButton
+                size="icon-xs"
+                label={homeText(
+                  services.language === "en" ? "en" : "pt",
+                  "newMessage",
+                )}><Icon icon="plus" /></IconButton
+              >{/snippet}{#snippet chats()}{@render listLoading()}{/snippet}{#snippet dms()}{@render listLoading()}{/snippet}</SmartSidebar
+          >
         </div>
       </aside>{/if}
+    {#snippet listLoading()}<div class="-mx-2">
+        <ThreadInboxSkeleton
+          label={services.language === "en" ? "Loading…" : "Carregando…"}
+        />
+      </div>{/snippet}
     <div
       data-application-route
       class={roomPage
