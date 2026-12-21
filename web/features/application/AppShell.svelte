@@ -404,6 +404,9 @@
       !welcomeShown &&
       !welcomeFirstRun &&
       !$application.sessionDenied &&
+      // Once the session runs (services.start, after this effect's first run): the account's saved copy draws `me`
+      // before it, and the landing opened then would find the session idle and fail (#1538).
+      $application.lifecycle === "started" &&
       $personal.me &&
       !phone.current
     ) {
