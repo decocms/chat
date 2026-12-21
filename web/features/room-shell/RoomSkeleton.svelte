@@ -122,6 +122,12 @@
   // Phone: the foot bar Doc · Chat · Threads · Chamada, in a room's threads and its main chat (RoomHeader's
   // footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes leave the top bar.
   const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
+  // The foot bar's panes after Threads (RoomHeader's FOOT_PANES); the smart Inbox has no Equipe.
+  const FOOT_SKELETON = $derived(
+    solo
+      ? (["apps", "files"] as const)
+      : (["apps", "files", "people"] as const),
+  );
 </script>
 
 {#snippet mark(size: string, square = "")}
@@ -467,7 +473,7 @@
               </div>
             </div>
           </div>{/if}
-        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its four items. -->
+        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items: Doc · Chat · Threads · Apps · Arquivos · Equipe. -->
         {#if phoneFoot}<div class={["md:hidden", PHONE_THREAD_BAR_SPACE]}></div>
           <PhoneBar aria-hidden="true" inert
             ><PhoneBarItem
@@ -483,7 +489,11 @@
               label={t("Threads")}
               icon="layers-two-01"
               {t}
-            /><PhoneBarItem label={t("Chamada")} icon="phone" {t} /></PhoneBar
+            />{#each FOOT_SKELETON as pane (pane)}<PhoneBarItem
+                label={paneLabel(pane, en)}
+                icon={paneIcons[pane]}
+                {t}
+              />{/each}</PhoneBar
           >{/if}
       </div>
     </main>
