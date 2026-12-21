@@ -112,6 +112,7 @@ import {
 } from "./roomAgents";
 import { AGENTS_CONN_INDEX, AGENTS_NONCE_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
 import { USERS_DOMAIN_INDEX } from "./orgDomains";
+import { AGENTS_KILLING_INDEX } from "./desiredState";
 import { RELEASE } from "../shared/release";
 import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
 import guideMd from "../docs/guide.md";
@@ -498,6 +499,8 @@ const POST_ALTERS = [
   AGENTS_NONCE_INDEX,
   // /api/me's colleagues and the domain rules read a company's people by their email domain (src/orgDomains.ts).
   USERS_DOMAIN_INDEX,
+  // Each runner check-in reads its machine's kill list (src/desiredState.ts KILL_SQL).
+  AGENTS_KILLING_INDEX,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
