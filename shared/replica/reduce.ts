@@ -240,6 +240,9 @@ export function reduceRoom(
           ...(event.title ? { title: event.title } : {}),
           ...(event.folder ? { folder: event.folder } : {}),
           ...(event.summary ? { summary: event.summary } : {}),
+          ...(event.archived !== undefined
+            ? { archived: event.archived ?? undefined }
+            : {}),
         },
       };
     case "suggestions":
@@ -276,6 +279,9 @@ export function reduceRoom(
         filesN:
           (s.filesN ?? s.files?.length ?? 0) +
           ((s.files ?? []).some((f) => f.id === event.file.id) ? 0 : 1),
+        ...(event.msg
+          ? { fileMsgs: { ...s.fileMsgs, [event.file.id]: event.msg } }
+          : {}),
       };
     case "filesPatch":
       // Never sets filesAll: a short list gets the changed files and stays short.

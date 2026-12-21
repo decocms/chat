@@ -17,13 +17,16 @@ export function createDeferredModule<T>(
     timeoutMs?: number;
     /** A chunk of an older deploy did not load: true when it reloads the page. */
     onStale?: () => boolean;
+    /** The view, when its code is already here (preloaded.ts): the module starts ready. */
+    ready?: T;
   },
 ) {
   const onStale = options.onStale ?? (() => reloadForNewBuild());
-  const state = writable<DeferredModuleState<T>>({
-    phase: "idle",
-    component: null,
-  });
+  const state = writable<DeferredModuleState<T>>(
+    options.ready !== undefined
+      ? { phase: "ready", component: options.ready }
+      : { phase: "idle", component: null },
+  );
   const clock = options.clock ?? clientClock,
     timeoutMs = options.timeoutMs ?? 20_000;
   let current = options.current,

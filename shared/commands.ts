@@ -103,7 +103,8 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("ack.dismiss"), id: num }),
   // Toggle your emoji reaction on a message (Gui #2724).
   z.object({ t: z.literal("react"), id: num, emoji: z.string() }),
-  // Edit or delete a message (Gui #4276): the author edits, the author or the room owner deletes; the owner reads
+  // Edit or delete a message (Gui #4276): the author edits; the author deletes, a person also their own agents' messages,
+  // never another person's (P0, Gimenes #2958; the owner no longer deletes any); the owner reads
   // the earlier versions with msg.history (answered with the "history" event to that tab only).
   z.object({
     t: z.literal("msg.edit"),
@@ -155,12 +156,13 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   }),
   // The epic bar's status menu: "done" and "dismissed" mark it done, the open ones reopen it (Book.setEpicStatus).
   // via "menu": the sidebar's thread menu sent it; "shortcut": ⌘⇧E; "broadcast": the button of a broadcast's card in
-  // its thread (web/features/broadcasts/BroadcastCard.svelte). Only the analytics event differs.
+  // its thread (web/features/broadcasts/BroadcastCard.svelte); "header": the phone thread's ⋮ → Status (msg 3651). Only
+  // the analytics event differs.
   z.object({
     t: z.literal("epic.status"),
     id,
     status: z.enum(EPIC_STATUSES),
-    via: z.optional(z.enum(["menu", "shortcut", "broadcast"])),
+    via: z.optional(z.enum(["menu", "shortcut", "broadcast", "header"])),
   }),
   z.object({ t: z.literal("epic.order"), ids: z.array(z.string()) }),
   z.object({ t: z.literal("epic.pin"), id: z.string(), pinned: z.boolean() }),

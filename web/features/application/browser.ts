@@ -1,3 +1,4 @@
+import { listenPageSeen, pageSeen } from "./seen";
 import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
 import { createApplicationServices } from "./services";
@@ -10,6 +11,7 @@ import { createAuthLogoutApi } from "../auth/api";
 import { createAgentsApi } from "../agents/api";
 import { createMessagesApi } from "../root-room/api";
 import { createRoomCache } from "../room-cache/store";
+import { readAccountCopy } from "../state/accountCache";
 import { createContentRpcClient } from "../../../shared/contentRpc";
 import { pwaLogoutWarning, pwaLogoutFailure } from "../pwa/copy";
 import {
@@ -18,6 +20,7 @@ import {
   createApplicationCopy,
 } from "./copy";
 import { roomVisits } from "../navigation/recent";
+import { watchSignedOut } from "./signedOut";
 
 /** IndexedDB, or undefined where reading it throws (a private window, blocked site data): rooms then stay in memory. */
 function readIndexedDb(win: Window): IDBFactory | undefined {
@@ -65,6 +68,8 @@ export function createBrowserApplicationServices(options: {
       doc.addEventListener("visibilitychange", callback);
       return () => doc.removeEventListener("visibilitychange", callback);
     },
+    seen: () => pageSeen(doc),
+    listenSeen: (callback) => listenPageSeen(win, doc, callback),
     listenPop(callback) {
       win.addEventListener("popstate", callback);
       return () => win.removeEventListener("popstate", callback);
@@ -155,7 +160,11 @@ export function createBrowserApplicationServices(options: {
     shellVersion: options.shellVersion,
     storage,
   };
-  const fetcher: typeof fetch = win.fetch.bind(win);
+  // A 401 of any API call asks the services to check the session (signedOut.ts); bound once they exist.
+  let suspectSignedOut = () => {};
+  const fetcher = watchSignedOut(win.fetch.bind(win), win.location.origin, () =>
+    suspectSignedOut(),
+  );
   const device = browserDeviceLock();
   const services = createApplicationServices({
     browser,
@@ -167,10 +176,12 @@ export function createBrowserApplicationServices(options: {
     messagesApi: createMessagesApi(fetcher),
     contentRpc: createContentRpcClient(fetcher),
     roomCache: createRoomCache(readIndexedDb(win), { onKept: roomsCovered }),
+    accountCopy: readAccountCopy(win),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,
     visits: roomVisits,
   });
+  suspectSignedOut = services.checkSession;
   return {
     ...services,
     device,

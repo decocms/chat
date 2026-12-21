@@ -46,20 +46,15 @@
   // The thread's other waits on you (b, m, t, r: waits/doneAction.ts) are the same bar, with their own actions. One
   // resolved here leaves at once; ✓ Feito waits UNDO_MS for Desfazer before it reaches the server.
   const UNDO_MS = 5000;
-  // Keys are room/ref: a ref (m12) is only unique in its room.
-  let doneHere = $state<string[]>([]);
+  // What you resolved here leaves every list at once, also while Desfazer can take it back (`hideWait`, the state
+  // module's `resolve`): the bar reads the waits as drawn.
   let undo = $state<{
     key: string;
+    hold: { settle(outcome: "ok" | "refused" | "lost"): void } | undefined;
     commit: () => void;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
-  const waits = $derived(
-    props.hidden
-      ? []
-      : (props.waits ?? []).filter(
-          (wait) => !doneHere.includes(`${props.room.id}/${wait.ref}`),
-        ),
-  );
+  const waits = $derived(props.hidden ? [] : (props.waits ?? []));
   const waitHere = $derived(
     asks.length ? undefined : firstDone(waits, ["b", "m", "t"]),
   );
@@ -71,23 +66,28 @@
   }
   function resolved(wait: DoneWait, how: "undo" | "now" | "done") {
     settleUndo();
-    const key = `${props.room.id}/${wait.ref}`;
-    doneHere = [...doneHere, key];
-    if (how === "done") return;
+    const hold = props.hideWait?.(wait.ref);
+    // A command did it (Aprovar, Marcar feito): the wait stays hidden until /api/me has it gone.
+    if (how === "done") return hold?.settle("ok");
     // The room's resolve now: the composer may show another room when Desfazer's time is up.
     const resolveWait = props.resolveWait;
     const commit = () =>
-      void Promise.resolve(resolveWait?.(wait.ref)).then((ok) => {
-        if (ok === false) doneHere = doneHere.filter((item) => item !== key);
-      });
+      void Promise.resolve(resolveWait?.(wait.ref)).then((ok) =>
+        hold?.settle(ok ? "ok" : "refused"),
+      );
     if (how === "now") commit();
-    else undo = { key, commit, timer: setTimeout(settleUndo, UNDO_MS) };
+    else
+      undo = {
+        key: `${props.room.id}/${wait.ref}`,
+        hold,
+        commit,
+        timer: setTimeout(settleUndo, UNDO_MS),
+      };
   }
   function undoDone() {
     if (!undo) return;
     clearTimeout(undo.timer);
-    const key = undo.key;
-    doneHere = doneHere.filter((item) => item !== key);
+    undo.hold?.settle("refused");
     undo = null;
   }
   // Leaving the thread sends what Desfazer still held.

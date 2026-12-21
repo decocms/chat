@@ -90,14 +90,15 @@ type Row = {
 /** How recent a listener's call must be to count (src/person.ts LISTEN_FRESH; that file needs the Workers runtime). */
 const LISTEN_FRESH = 12 * 60_000;
 
-/** The desired agents of `machine` (binds: email, machine, listening since). Rooms that the person archived are left out, as before. */
+/** The desired agents of `machine` (binds: email, machine, listening since). Rooms that the person archived are left out, as before, and rooms archived for
+ *  everyone (books.archived_at): the runner closes their agents. */
 export const DESIRED_SQL = `SELECT e.id AS agent_id, ra.book_id AS room_id, b.title, ra.name, coalesce(e.kind, ra.kind) AS kind,
     coalesce(e.machine_id, ra.machine_id) AS machine, e.nonce, coalesce(e.launch_epoch, 0) AS epoch, e.claude_session_id AS session,
     ${agentListens("e", "ra.book_id", "?3")} AS listening
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id AND ${LIVE_SEAT("ra")} JOIN books b ON b.id = ra.book_id
     JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email
   WHERE ra.email = ?1 AND coalesce(e.machine_id, ra.machine_id) = ?2 AND ra.on_ = 1 AND e.managed = 1
-    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
+    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND b.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
   ORDER BY ra.book_id, e.id`;
 
 /** The rows as the runner gets them: only runner kinds, only this machine, only with a token. Pure (tested). */
@@ -170,7 +171,7 @@ export type RunnerAgentReport = {
   epoch: number;
   terminal?: string;
   state: "opening" | "running" | "asking" | "booting" | "closing" | "failed" | "gave_up" | "killed" | "kill_failed";
-  /** With gave_up: `missing` when its machine does not have the agent's client (CLI 1.10.172); `error` is then the
+  /** With gave_up: `missing` when its machine does not have the agent's client (CLI 1.10.180); `error` is then the
    *  machine's platform (`win32`, `darwin`, `linux`), so the app shows the install command for it. */
   reason?: "missing";
   error?: string;

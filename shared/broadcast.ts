@@ -76,6 +76,19 @@ export function broadcastWaitLine(
     : `Comunicado de ${from}: ${what}${due}`;
 }
 
+/** A due day (YYYY-MM-DD) as the app shows it: "sex., 19/12" (pt) or "Fri, 12/19" (en). Any other text stays as it is. */
+export function broadcastDueLabel(due: string, en: boolean) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(due);
+  if (!m) return due;
+  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return date.toLocaleDateString(en ? "en-US" : "pt-BR", {
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  });
+}
+
 /** The line that opens a recipient's thread, in the DM's main, by the sender: the title in bold, the body, the due
  *  date and what to do. One person's line in a DM: it alerts the recipient once (the DM rule). */
 export function broadcastLine(input: {
@@ -87,7 +100,9 @@ export function broadcastLine(input: {
 }) {
   const { en } = input;
   const head = `**${en ? "Announcement" : "Comunicado"}: ${input.title}**`;
-  const due = input.due ? `\n\n${en ? "Due" : "Prazo"}: ${input.due}` : "";
+  const due = input.due
+    ? `\n\n${en ? "Due" : "Prazo"}: ${broadcastDueLabel(input.due, en)}`
+    : "";
   const ask = en
     ? input.mode === "ack"
       ? "Mark this thread's task when you have read it."
@@ -129,13 +144,22 @@ export const broadcastTrackLine = (
 
 /** A recipient's state as the sender sees it. "queued": not delivered yet. "cancelled": the broadcast was closed
  *  before delivery. "failed": not delivered (out of reach at send time, or the room failed 3 times). "pending":
- *  delivered, not done. "done": the task (or its thread) is done. */
-export type BroadcastStatus =
-  "queued" | "cancelled" | "failed" | "pending" | "done";
+ *  delivered, not done. "done": the task (or its thread) is done. "dismissed": the sender took them out of the count
+ *  ("Dispensar"): no wait, no reminder, and no delivery when it was still queued. */
+export const BROADCAST_STATUSES = [
+  "queued",
+  "cancelled",
+  "failed",
+  "pending",
+  "done",
+  "dismissed",
+] as const;
+export type BroadcastStatus = (typeof BROADCAST_STATUSES)[number];
 export function broadcastStatus(
   row: { state: string; done_at: number | null },
   closed: boolean,
 ): BroadcastStatus {
+  if (row.state === "dismissed") return "dismissed";
   if (row.state === "queued") return closed ? "cancelled" : "queued";
   if (row.state === "failed") return "failed";
   return row.done_at ? "done" : "pending";
@@ -146,3 +170,142 @@ export const nudgeNextAt = (nudgedAt: number | null, now: number) =>
   nudgedAt && now - nudgedAt < BROADCAST_NUDGE_MS
     ? nudgedAt + BROADCAST_NUDGE_MS
     : null;
+
+/** The tracking card's key in its message's card state (shared/card.ts): the sender's smart Inbox draws it as
+ *  BroadcastTracker; other clients draw the plain card. */
+export const BROADCAST_TRACK_KEY = "broadcast_track";
+/** The most pending people the tracking card names. */
+export const BROADCAST_TRACK_NAMES = 3;
+/** The counts of one broadcast (src/broadcasts.ts COUNTS_SQL). `pending` and `done` count only delivered people who
+ *  were not dismissed. `read` and `replied` count everyone. */
+export type BroadcastCounts = Record<
+  "queued" | "failed" | "pending" | "done" | "read" | "replied" | "dismissed",
+  number
+>;
+/** The tracking card's state: what the sender's smart Inbox shows of one broadcast, changed in place when a person's
+ *  state changes (Book.broadcastCard). `rev` grows on each change, so an open "Ver todos" knows to read again. */
+export type BroadcastTrack = {
+  v: 1;
+  id: string;
+  title: string;
+  mode: BroadcastMode;
+  due: string | null;
+  total: number;
+  created_at: number;
+  sent_at: number | null;
+  closed_at: number | null;
+  nudged_at: number | null;
+  counts: BroadcastCounts;
+  /** Up to BROADCAST_TRACK_NAMES pending people, by name. */
+  pending: { email: string; name: string | null; avatar: number | null }[];
+  rev: number;
+};
+
+/** The tracking card of a message's card (its state), or null: not one. */
+export function trackOf(
+  card: string | null | undefined,
+): BroadcastTrack | null {
+  if (!card || !card.includes(`"${BROADCAST_TRACK_KEY}"`)) return null;
+  try {
+    const value = (JSON.parse(card) as { state?: Record<string, unknown> })
+      .state?.[BROADCAST_TRACK_KEY] as Partial<BroadcastTrack> | undefined;
+    if (
+      !value ||
+      typeof value !== "object" ||
+      value.v !== 1 ||
+      typeof value.id !== "string" ||
+      typeof value.total !== "number" ||
+      !value.counts ||
+      typeof value.counts !== "object" ||
+      !Array.isArray(value.pending)
+    )
+      return null;
+    return value as BroadcastTrack;
+  } catch {
+    return null;
+  }
+}
+
+/** The people still counted: delivered or on the way, not dismissed and not failed. */
+export const trackActive = (c: BroadcastCounts) =>
+  c.done + c.pending + c.queued;
+
+const TRACK_T = {
+  pt: {
+    head: "Comunicado",
+    people: (n: number) => `${n} ${n === 1 ? "pessoa" : "pessoas"}`,
+    due: (d: string) => `prazo ${d}`,
+    closed: "encerrado",
+    done: (mode: BroadcastMode) => (mode === "ack" ? "Ciente" : "Feito"),
+    pending: "Pendentes",
+    read: "Leram",
+    replied: "Responderam",
+    waiting: "Faltam",
+    all: "Ver todos",
+  },
+  en: {
+    head: "Announcement",
+    people: (n: number) => `${n} ${n === 1 ? "person" : "people"}`,
+    due: (d: string) => `due ${d}`,
+    closed: "closed",
+    done: (mode: BroadcastMode) => (mode === "ack" ? "Got it" : "Done"),
+    pending: "Pending",
+    read: "Read",
+    replied: "Replied",
+    waiting: "Still to do",
+    all: "See all",
+  },
+};
+
+/** The tracking card's raw spec (the server runs it through cardOf): a plain native card for the clients that do not
+ *  draw the tracker (title, counts, the first pending names, a link to the thread), with the track in its state. */
+export function trackCardSpec(track: BroadcastTrack, url: string, en: boolean) {
+  const t = TRACK_T[en ? "en" : "pt"];
+  const c = track.counts;
+  const subtitle = [
+    t.people(trackActive(c)),
+    track.due ? t.due(track.due) : "",
+    track.closed_at ? t.closed : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const field = (label: string, value: number) => ({
+    type: "Field",
+    props: { label, value: String(value) },
+    children: [] as string[],
+  });
+  const names = track.pending
+    .map((p) => p.name?.trim() || p.email.split("@")[0]!)
+    .join(", ");
+  const more = c.pending - track.pending.length;
+  const elements: Record<
+    string,
+    { type: string; props: Record<string, unknown>; children: string[] }
+  > = {
+    card: {
+      type: "Card",
+      props: { title: `${t.head}: ${track.title}`.slice(0, 200), subtitle },
+      children: ["f", ...(names ? ["w"] : []), "a"],
+    },
+    f: { type: "Fields", props: {}, children: ["f0", "f1", "f2", "f3"] },
+    f0: field(t.done(track.mode), c.done),
+    f1: field(t.pending, c.pending + c.queued),
+    f2: field(t.read, c.read),
+    f3: field(t.replied, c.replied),
+    a: { type: "LinkButton", props: { label: t.all, url }, children: [] },
+  };
+  if (names)
+    elements.w = {
+      type: "Text",
+      props: {
+        content: `${t.waiting}: ${names}${more > 0 ? ` +${more}` : ""}`,
+        style: "muted",
+      },
+      children: [],
+    };
+  return {
+    root: "card",
+    elements,
+    state: { [BROADCAST_TRACK_KEY]: track },
+  };
+}

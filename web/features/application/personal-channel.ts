@@ -47,6 +47,8 @@ export function createApplicationPersonalChannel(options: {
   live?: ConnectionOptions["onLive"];
   /** The app came back to the screen (after the usual refresh). */
   onScreen?: () => void;
+  /** The socket was refused or closed for an ended session: check the session (signedOut.ts). */
+  onRefused?: () => void;
   url: ConnectionOptions["url"];
   visible: ConnectionOptions["visible"];
   listenVisibility: ConnectionOptions["listenVisibility"];
@@ -172,12 +174,18 @@ export function createApplicationPersonalChannel(options: {
         if (unread !== undefined) options.personal.alerted(book, unread);
         options.alert?.(book);
       },
-      onConnected: () => {
-        refresh(true);
+      onConnected: (again) => {
+        // A reconnect (a deploy reconnects every client at once): /api/me and the agents' reads after a random 0-10 s,
+        // so they do not all reach D1 in the same second. The first connect reads at once.
+        if (again) clock.schedule(() => refresh(true), Math.random() * 10_000);
+        else refresh(true);
         if (owns()) options.personal.setPushed(true);
       },
       onDisconnected: () => {
         if (owns()) options.personal.setPushed(false);
+      },
+      onRefused: () => {
+        if (owns()) options.onRefused?.();
       },
       onVisible: () => {
         refresh(false);

@@ -98,13 +98,16 @@ export async function openRoomPane(
       (await layout.getAttribute("data-sheet")) !== "doc" ||
       (await layout.getAttribute("data-pane")) !== pane
     ) {
-      // Doc and Pessoas are buttons in the bar (Gui #6295); the other panes are in ⋮.
+      // A room (its main and its threads) has the foot bar with Doc, and ⋮ in the top bar with the other panes
+      // (Gimenes df22340d msgs 3325, 3328); a DM, a group and the Inbox's main have Doc and Pessoas in the top bar
+      // (Gui #6295) and the rest in ⋮.
+      const bars = ":is([data-room-bar], [data-phone-thread-bar])";
       const bar = page.locator(
-        `[data-room-bar] [data-room-pane-button="${pane}"]:visible`,
+        `${bars} [data-room-pane-button="${pane}"]:visible`,
       );
       if (await bar.isVisible()) await bar.click();
       else {
-        await page.locator("[data-room-bar] [data-phone-more]").click();
+        await page.locator(`${bars} [data-phone-more]:visible`).click();
         await page.locator(`[data-phone-more-item="${pane}"]`).click();
       }
     }
@@ -132,13 +135,18 @@ export async function pickDesktopPane(
   page: Page,
   pane: Exclude<DocumentPane, "view">,
 ) {
-  const toggle = page.locator("[data-room-panel-toggle]");
+  // The panel open has ✕ in its header; shut, the card or, in a narrow room, the bar's ◫ opens it on its list (Gimenes).
+  const close = page.locator(
+    "[data-side-panel-header] [data-side-panel-close]",
+  );
   const layout = page.locator("[data-room-layout]");
   if (
-    (await toggle.getAttribute("aria-pressed")) === "true" &&
+    (await close.count()) &&
     (await layout.getAttribute("data-pane")) === pane
   ) {
-    await toggle.click();
+    await close.click();
+    // The top bar takes no hover until the pointer moves after ✕ (RoomScene's closePanel): move it.
+    await page.mouse.move(600, 400, { steps: 2 });
     return;
   }
   const card = page.locator(
@@ -148,9 +156,16 @@ export async function pickDesktopPane(
     await card.click();
     return;
   }
-  // A narrow window has no card: the panel's button opens the panel and its chips.
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await toggle.click();
+  if (!(await close.count())) {
+    // A narrow room: ◫ opens the panel on its list (Gimenes, msg 3032), then the pick.
+    await page.locator("[data-room-bar] [data-room-panel-toggle]").click();
+    await page
+      .locator(
+        `[data-side-panel-launcher] [data-side-panel-launcher-item="${pane}"]`,
+      )
+      .click();
+    return;
+  }
   const tab = page.locator(
     `[data-side-panel-tabs] [data-room-pane-button="${pane}"]:visible`,
   );
@@ -194,16 +209,13 @@ export async function startThreadFromMessage(page: Page, text: string) {
   return row;
 }
 
-/** Header disclosure on phones; the actual rail disclosure on desktop. */
+/** The rail disclosure on desktop. Phones have no room sidebar (Gimenes, df22340d msg 3135). */
 export async function openRoomSidebar(page: Page) {
   const book = page.locator(".book:not(.skel)");
   await expect(book).toBeAttached({ timeout: 60_000 });
-  if ((page.viewportSize()?.width ?? 1440) <= 900) {
-    if ((await book.getAttribute("data-sheet")) !== "side")
-      // Phones: the header's title button (room · thread ▾) opens the list.
-      await page.locator("[data-room-bar] [data-phone-title]").click();
-    await expect(book).toHaveAttribute("data-sheet", "side");
-  } else {
+  if ((page.viewportSize()?.width ?? 1440) <= 900)
+    throw new Error("phones have no room sidebar: open threads by link or ←");
+  else {
     const expand = page
       .locator("[data-room-sidebar-panel]")
       .getByRole("button", { name: /^(Open menu|Abrir menu)$/ });

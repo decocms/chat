@@ -11,6 +11,7 @@
 import { AiSpend, SendRecord, type GrowthMetrics, type GrowthSegment, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
 import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
 import { fitDims } from "./track";
+import { ROUTER, sharedReport, spendRows } from "./aiSpendStore";
 import { rumLine } from "./rum";
 import { retention } from "./analytics";
 import type { Env } from "./index";
@@ -446,56 +447,72 @@ export const COST_EVENTS: Record<string, "jev" | "llm"> = {
   mention_mail_preview: "llm",
   // ai_run (the old @vibe chat, removed Nov 2026) is left out; its rows go after EVENTS_KEEP_DAYS like the others.
 };
-export async function aiSpend(env: Env, now = Date.now()): Promise<AiSpend> {
+// The AI spend (room app apps/gastos-ia.html, MCP ai_spend). It read every cost event of all time with json_extract and
+// all of router_log (~300k rows and ~1.6 s of D1 time per run on 2026-12-20), enough to push D1 into "overloaded" when
+// a few isolates read it at once. Now (src/aiSpendStore.ts) it reads a rollup per UTC day and the rows since its end,
+// and the result is stored in D1 for 10 minutes and recomputed by one isolate at a time (a lease). In front of that:
+// one read per isolate at a time, and the colo's Cache API.
+const spendInflight = new Map<string, Promise<AiSpend>>();
+const spendTtl = (env: Env, r: AiSpend) =>
+  // A failed OpenRouter read (openrouter_key null) is kept briefly, as infraMonitor keeps a Cloudflare failure.
+  env.OPENROUTER_API_KEY && !r.openrouter_key ? 60_000 : 600_000;
+export function aiSpend(env: Env, waitUntil?: (p: Promise<unknown>) => void): Promise<AiSpend> {
+  const running = spendInflight.get("v2");
+  if (running) return running;
+  const p = cachedSpend(env, waitUntil).finally(() => spendInflight.delete("v2"));
+  spendInflight.set("v2", p);
+  return p;
+}
+async function cachedSpend(env: Env, waitUntil?: (p: Promise<unknown>) => void): Promise<AiSpend> {
+  const key = new Request("https://ai-spend.internal/v2");
+  const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+  const hit = await cache?.match(key);
+  if (hit) return (await hit.json()) as AiSpend;
+  const result = await sharedReport(env.DB, "ai_spend", () => aiSpendFresh(env, Date.now()), (r) => spendTtl(env, r), { waitUntil });
+  await cache?.put(key, new Response(JSON.stringify(result), { headers: { "cache-control": `max-age=${spendTtl(env, result) / 1000}` } }));
+  return result;
+}
+async function aiSpendFresh(env: Env, now: number): Promise<AiSpend> {
   const names = Object.keys(COST_EVENTS);
-  const marks = names.map(() => "?").join(",");
-  // name IN (…) and ts: the (name, ts) index covers both.
-  const byEvent = await env.DB.prepare(
-    // All time: the rows the cron deleted are in event_totals (src/eventRetention.ts).
-    `SELECT name, model, sum(n) AS n, sum(cost) AS cost, min(first) AS first FROM (
-       SELECT name, coalesce(json_extract(dims, '$.model'), '') AS model, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost, min(ts) AS first FROM events WHERE name IN (${marks}) GROUP BY name, model
-       UNION ALL SELECT name, k AS model, n, cost, first FROM event_totals WHERE user = '' AND name IN (${marks})
-     ) GROUP BY name, model ORDER BY cost DESC`,
-  )
-    .bind(...names, ...names)
-    .all<{ name: string; model: string; n: number; cost: number; first: number }>();
-  const from = now - 30 * DAY;
-  const daily = await env.DB.prepare(
-    `SELECT CAST((ts - ?) / ${DAY} AS INTEGER) AS d, name, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost FROM events WHERE name IN (${marks}) AND ts >= ? GROUP BY d, name`,
-  )
-    .bind(from, ...names, from)
-    .all<{ d: number; name: string; cost: number }>();
-  const router = await env.DB.prepare(
-    `SELECT arm, CASE WHEN ts >= ?1 AND ts < ?2 THEN CAST((ts - ?1) / ${DAY} AS INTEGER) ELSE -1 END AS d,
-       count(*) AS n, sum(coalesce(cost, 0)) AS cost
-     FROM router_log GROUP BY arm, d ORDER BY arm, d`,
-  )
-    .bind(from, now)
-    .all<{ arm: string; d: number; n: number; cost: number }>()
-    .catch(() => ({ results: [] }));
+  const rows = await spendRows(env.DB, names, now);
+  // The last 30 UTC days, today included (today so far).
+  const today = Math.floor(now / DAY);
+  const first = today - 29;
+  const days = Array.from({ length: 30 }, (_, d) => ({ day: new Date((first + d) * DAY).toISOString().slice(0, 10), jev: 0, llm: 0, router: 0 }));
+  const kind = (name: string) => COST_EVENTS[name] ?? "llm";
+  const byEvent = new Map<string, { name: string; model: string; n: number; cost: number; first: number | null }>();
+  const routerByArm = new Map<string, AiSpend["router"][number]>();
+  for (const r of rows) {
+    const day = r.day >= first ? days[r.day - first] : undefined;
+    if (r.name === ROUTER) {
+      const arm = routerByArm.get(r.k) ?? { arm: r.k, n: 0, cost: 0 };
+      arm.n += r.n;
+      arm.cost += r.cost;
+      routerByArm.set(r.k, arm);
+      if (day) day.router += r.cost;
+      continue;
+    }
+    const k = `${r.name}\u0000${r.k}`;
+    const e = byEvent.get(k) ?? { name: r.name, model: r.k, n: 0, cost: 0, first: null };
+    e.n += r.n;
+    e.cost += r.cost;
+    if (r.first != null) e.first = e.first == null ? r.first : Math.min(e.first, r.first);
+    byEvent.set(k, e);
+    if (day) day[kind(r.name)] += r.cost;
+  }
+  const events = [...byEvent.values()].sort((a, b) => b.cost - a.cost);
+  const routerArms = [...routerByArm.values()].sort((a, b) => (a.arm < b.arm ? -1 : a.arm > b.arm ? 1 : 0));
   let key: { usage: number; limit: number | null; daily: number | null; weekly: number | null; monthly: number | null } | null = null;
   try {
     const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, signal: AbortSignal.timeout(5000) });
     if (r.ok) key = parseSpendKey(await r.json());
   } catch {}
-  const kind = (name: string) => COST_EVENTS[name] ?? "llm";
-  const days = Array.from({ length: 30 }, (_, d) => ({ day: new Date(from + d * DAY).toISOString().slice(0, 10), jev: 0, llm: 0, router: 0 }));
-  for (const r of daily.results) if (days[r.d]) days[r.d][kind(r.name)] += r.cost;
-  const routerByArm = new Map<string, AiSpend["router"][number]>();
-  for (const r of router.results) {
-    const arm = routerByArm.get(r.arm) ?? { arm: r.arm, n: 0, cost: 0 };
-    arm.n += r.n;
-    arm.cost += r.cost;
-    routerByArm.set(r.arm, arm);
-    const day = days[r.d];
-    if (day) day.router += r.cost;
-  }
-  const routerArms = [...routerByArm.values()];
   const routerTotal = routerArms.reduce((s, r) => s + r.cost, 0);
-  const total = (k: "jev" | "llm") => byEvent.results.filter((r) => kind(r.name) === k).reduce((s, r) => s + r.cost, 0);
+  const total = (k: "jev" | "llm") => events.filter((r) => kind(r.name) === k).reduce((s, r) => s + r.cost, 0);
+  const firsts = events.flatMap((r) => (r.first == null ? [] : [r.first]));
   return AiSpend.parse({
-    recorded: { jev: total("jev"), llm: total("llm"), router: routerTotal, since: byEvent.results.length ? new Date(Math.min(...byEvent.results.map((r) => r.first))).toISOString() : null },
-    by_event: byEvent.results.map((r) => ({ event: r.name, kind: kind(r.name), model: r.model || (kind(r.name) === "jev" ? "jev" : ""), calls: r.n, cost: r.cost })),
+    recorded: { jev: total("jev"), llm: total("llm"), router: routerTotal, since: firsts.length ? new Date(Math.min(...firsts)).toISOString() : null },
+    by_event: events.map((r) => ({ event: r.name, kind: kind(r.name), model: r.model || (kind(r.name) === "jev" ? "jev" : ""), calls: r.n, cost: r.cost })),
     router: routerArms,
     days,
     openrouter_key: key,

@@ -10,15 +10,15 @@
   import HomeDesk from "./HomeDesk.svelte";
   import ThreadInbox from "./ThreadInbox.svelte";
   import Requests from "../app-navigation/Requests.svelte";
-  import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
-  import { personVersion, roomIcon } from "../home/model";
-  import { inboxTarget, threadInboxRows } from "./threadInbox";
+  import { personVersion, roomIconById } from "../home/model";
+  import { inboxTarget, inboxThreadRows, threadKey } from "./threadInbox";
+  import { rowAgo } from "../room-sidebar/inbox";
   import { homeText } from "../home/copy";
   import { mountCube } from "../home/cube";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
-  import { countsOf, totalNeedsYou } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
   /**
    * The home's page (`/` and `/?inbox` on a desktop, `/?inbox` on a phone): your Inbox for all rooms, the threads
    * that are for you (ThreadInbox: the room sidebar's rows, with the room's name). It has no room, so it has no
@@ -41,15 +41,15 @@
     idle?: Snippet;
   } = $props();
   const inbox = untrack(() => owner.state),
-    dismissals = untrack(() => owner.dismissals),
     t = untrack(() => services.t),
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const mobile = new MediaQuery(MOBILE_QUERY);
   // The window's name and the tab's dot carry what waits for you, as on a room (RoomHeader) and the phone's Home.
   const installed = new MediaQuery(INSTALLED_QUERY, false);
-  const waiting = $derived(totalNeedsYou(countsOf($personal.me)));
+  const waiting = $derived(badge($facts, "all"));
   $effect(() => setFaviconBadge(waiting > 0));
   onDestroy(() => setFaviconBadge(false));
   // Zero: no thread for you and no invite or message request, once this
@@ -59,28 +59,18 @@
     if ($inbox.phase === "ready" && $inbox.binding) loaded = $inbox.binding;
   });
   const rows = $derived(
-    threadInboxRows(
-      $inbox.threads,
-      $personal.me,
-      $personal.activity,
-      $dismissals,
+    inboxThreadRows(
+      $facts,
+      "threads",
+      new Set($inbox.threads.map((thread) => threadKey(thread))),
+      $personal.me?.notification_level,
     ),
   );
   const invites = $derived($personal.me?.invites ?? []),
     requests = $derived($personal.me?.requests ?? []);
   const left = $derived(rows.length + invites.length + requests.length);
   const nameOf = (email: string) => email.split("@")[0] ?? email;
-  const ago = (ts: number) => {
-    const minutes = Math.floor((Date.now() - ts) / 60_000);
-    if (minutes < 1) return t("agora");
-    if (minutes < 60) return `${minutes} min`;
-    if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
-    if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / 60 / 24)}d`;
-    return new Intl.DateTimeFormat(services.locale, {
-      day: "numeric",
-      month: "short",
-    }).format(ts);
-  };
+  const ago = (ts: number) => rowAgo(ts, Date.now(), t("agora"));
   const zero = $derived(
     !!$inbox.binding &&
       loaded === $inbox.binding &&
@@ -117,9 +107,9 @@
             />{/snippet}</Snapshot
         >{/key}
     {:else if $application.route.kind === "home" && !$personal.me}
-      {#if $personal.loading}
-        <PaneLoading label={homeText(lang, "loading")} />
-      {:else if $personal.error}
+      <!-- While your account loads, the shell draws the list's skeleton beside this page (AppShell `deskListLoading`):
+           no spinner here. -->
+      {#if $personal.error}
         <div class="m-auto max-w-md p-4">
           <ErrorState
             title={homeText(lang, "deskLoadFailed")}
@@ -176,16 +166,14 @@
         />{:else}<ThreadInbox
           {rows}
           me={$personal.me?.email ?? ""}
-          loading={$inbox.phase !== "ready"}
+          loading={!$inbox.loaded}
+          holding={$inbox.phase === "loading"}
           {t}
           {ago}
           name={nameOf}
           avatarVersion={(email) => personVersion($personal.me ?? null, email)}
           {lang}
-          roomIcon={(id) => {
-            const book = $personal.me?.books.find((room) => room.id === id);
-            return (book && roomIcon(book)) || null;
-          }}
+          roomIcon={roomIconById($personal.me)}
           onopen={(row) => services.actions.navigate(inboxTarget(row))}
           more={!!$inbox.next}
           onmore={() => {

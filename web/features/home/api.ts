@@ -121,18 +121,37 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"].snooze
         .$post({ json: { book_id, thread, until } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
-    startRoom: (text: string, signal?: AbortSignal) =>
+    /** "Não fechar" on a "parece concluída" row of your smart Inbox's summary: not offered as done again until a
+     *  newer line (POST /api/smart-inbox/keep). */
+    smartKeep: (book_id: string, thread: string, signal?: AbortSignal) =>
+      api["smart-inbox"].keep
+        .$post({ json: { book_id, thread } }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
+    /** `org`: one of your deco organizations (DecoOrg.id); the room starts private inside it. */
+    startRoom: (text: string, signal?: AbortSignal, org?: string) =>
       api.books.start
-        .$post({ json: { text } }, { init: { signal } })
+        .$post(
+          { json: org ? { text, org_id: org } : { text } },
+          { init: { signal } },
+        )
         .then((response) => read(response, StartRoomResult)),
     /** One file into a room, as the room's composer uploads it (POST /api/books/:id/files). */
     upload: (id: string, file: File, signal?: AbortSignal) =>
       createRoomApi(id, (url, init) =>
         (fetcher ?? fetch)(url, { ...init, signal }),
       ).uploadFile({ name: file.name, type: mediaType(file.type), body: file }),
-    archive: (id: string, archived: boolean, signal?: AbortSignal) =>
+    /** scope "room": for everyone (shared/roomArchive.ts); none: only for you (a DM, a group, an old archive). */
+    archive: (
+      id: string,
+      archived: boolean,
+      signal?: AbortSignal,
+      scope?: "room" | "me",
+    ) =>
       room.archive
-        .$post({ param: param(id), json: { archived } }, { init: { signal } })
+        .$post(
+          { param: param(id), json: { archived, ...(scope ? { scope } : {}) } },
+          { init: { signal } },
+        )
         .then((response) => read(response, OkResult)),
     /** "Sair da sala": you take yourself out of the room (POST /api/books/:id/leave). */
     leave: (id: string, signal?: AbortSignal) =>

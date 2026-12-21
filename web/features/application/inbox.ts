@@ -7,9 +7,8 @@ import { HomeFailure } from "../home/api";
 import { AUTH_REQUEST_TIMEOUT, type AuthClock } from "../auth/owner";
 import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
-import type { ThreadDismissal } from "../home/personal";
+import { dismissThread, threadDone } from "../state/threads";
 import { threadKey } from "./threadInbox";
-import { dismissThreadNotification } from "../room-sidebar/threadActions";
 export type InboxBinding = {
   account: string;
   revision: number;
@@ -24,13 +23,19 @@ export type InboxBinding = {
 };
 export type InboxSnapshot = {
   binding: InboxBinding | null;
-  /** The Inbox's threads (GET /api/inbox/threads, src/forYou.ts): every thread that is for you, across your rooms. */
+  /** The Inbox's threads (GET /api/inbox/threads, src/forYou.ts) as its pages listed them: which threads the list has,
+   *  in the pages' order. Every page also goes to the state module's one thread map (`setThreads`), and every list
+   *  draws a thread from there (threadInbox.ts `inboxThreadRows`). */
   threads: InboxThread[];
   /** The next page's cursor (null: the list is whole). */
   next: string | null;
   /** A next page is on its way. */
   more: boolean;
+  /** "loading": a page is on its way. The list keeps the order it drew until it comes (ThreadInbox `holding`). */
   phase: "idle" | "loading" | "ready" | "error";
+  /** This binding's first page came. Before it the list draws no row (ThreadInbox `loading`): /api/me's waits alone
+   *  are not the list, and a row drawn from them would move when the page comes. */
+  loaded: boolean;
   error: string | null;
   /** The server has reconciled the room projection. Its page cursor is independent. */
   scopeComplete: boolean;
@@ -38,7 +43,8 @@ export type InboxSnapshot = {
 /** The Inbox reads about this many threads at a time, and the next ones as you scroll (Gimenes: "load about 10
  *  and do infinite scroll"). */
 export const INBOX_PAGE = 10;
-/** After /api/me's waits change, the Inbox's threads read again once this quiet time passed (a burst = one read). */
+/** After a room wrote a thread for you (`followingProjected`) or a change from the Home's open thread, the Inbox's
+ *  threads read again once this quiet time passed (a burst = one read). A change of /api/me's waits reads at once. */
 export const THREADS_AGAIN_MS = 2000;
 /** The same thread keeps its object when nothing in it changed (the list keeps its rows). */
 function reuseThreads(previous: readonly InboxThread[], next: InboxThread[]) {
@@ -58,20 +64,17 @@ export function createApplicationInbox(
     BrowserApplicationServices,
     | "active"
     | "state"
+    | "stateModule"
     | "personal"
     | "actions"
     | "rootRoom"
     | "roomScope"
     | "ownsRoom"
+    | "accountCopy"
   >,
   clock?: AuthClock,
   room?: string,
 ) {
-  // Threads marked done from the open thread (`markDone`): out of the list at once, before the server's next read
-  // has them done too (for_you done = 1), so a read that lands before the room wrote it does not bring them back.
-  // The sidebar's list (InboxNav) and the page beside it (HomeDesk) read the same set. A new binding clears it.
-  const done = writable<ReadonlySet<string>>(new Set());
-  const dismissals = services.personal.threadDismissals;
   const state = writable<InboxSnapshot>({
     binding: null,
     threads: [],
@@ -79,6 +82,7 @@ export function createApplicationInbox(
     more: false,
     phase: "idle",
     error: null,
+    loaded: false,
     scopeComplete: false,
   });
   const timers = clock ?? clientClock;
@@ -122,6 +126,7 @@ export function createApplicationInbox(
       more: false,
       phase: "idle",
       error: null,
+      loaded: false,
       scopeComplete: false,
     }));
   }
@@ -139,8 +144,6 @@ export function createApplicationInbox(
           wait.thread_dismissed,
         ]),
     );
-  let waitsRef = services.personal.peek()?.waits;
-  let lastWaits = signature(waitsRef ?? []);
   function refreshSoon(binding: InboxBinding) {
     timers.cancel(again);
     again = timers.schedule(() => {
@@ -149,11 +152,6 @@ export function createApplicationInbox(
     }, THREADS_AGAIN_MS);
   }
   const stopPersonal = services.personal.state.subscribe((value) => {
-    const waits = value.me?.waits;
-    const nextWaits = waits === waitsRef ? lastWaits : signature(waits ?? []);
-    waitsRef = waits;
-    const changed = nextWaits !== lastWaits;
-    lastWaits = nextWaits;
     const binding = get(state).binding;
     if (
       binding &&
@@ -161,10 +159,21 @@ export function createApplicationInbox(
         value.me?.email !== binding.account)
     )
       close(binding);
-    else if (binding && changed && owns(binding)) {
-      // What waits on you changed (a new thread may be for you now): the list reads again, once per burst.
-      refreshSoon(binding);
-    }
+  });
+  // The server's /api/me (before the intents draw over it: a read you did here moves its row at once). When what
+  // waits on you changed (a new thread may be for you now, or a thread has new activity), the list reads its page at
+  // once and keeps its order until the page comes (`phase`, ThreadInbox `holding`). Else the waits move a row by the
+  // page's old `ts`, and the page moves it again with the new one (Gimenes, df22340d msgs 3992-4043).
+  let waitsRef = get(services.personal.server)?.waits;
+  let lastWaits = signature(waitsRef ?? []);
+  const stopServer = services.personal.server.subscribe((me) => {
+    const waits = me?.waits;
+    const nextWaits = waits === waitsRef ? lastWaits : signature(waits ?? []);
+    waitsRef = waits;
+    const changed = nextWaits !== lastWaits;
+    lastWaits = nextWaits;
+    const binding = get(state).binding;
+    if (binding && changed && owns(binding)) void refresh(binding);
   });
   const stopFollowing = services.personal.followingProjected.subscribe(
     (notice) => {
@@ -214,6 +223,7 @@ export function createApplicationInbox(
         AUTH_REQUEST_TIMEOUT,
       );
       if (!owns(binding) || ticket !== readRevision) return;
+      services.stateModule.setThreads(read.threads);
       const matchesScope =
         !room || read.threads.every((row) => row.book_id === room);
       state.update((value) => ({
@@ -227,9 +237,11 @@ export function createApplicationInbox(
         next: matchesScope ? (read.next ?? null) : null,
         phase: "ready",
         error: null,
+        loaded: true,
         scopeComplete: !!room && matchesScope && read.scope_complete === true,
       }));
-      confirmFollowing(read.threads);
+      if (!room)
+        services.accountCopy?.inbox(binding.account, get(state).threads);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -264,6 +276,7 @@ export function createApplicationInbox(
         AUTH_REQUEST_TIMEOUT,
       );
       if (!owns(binding) || ticket !== readRevision) return;
+      services.stateModule.setThreads(read.threads);
       state.update((value) => {
         const rows = new Map(value.threads.map((row) => [threadKey(row), row]));
         const matchesScope =
@@ -282,30 +295,14 @@ export function createApplicationInbox(
           scopeComplete: !!room && matchesScope && read.scope_complete === true,
         };
       });
-      confirmFollowing(read.threads);
+      if (!room)
+        services.accountCopy?.inbox(binding.account, get(state).threads);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
         services.actions.sessionLost();
       else state.update((value) => ({ ...value, more: false }));
     }
-  }
-  function confirmFollowing(rows: readonly InboxThread[]) {
-    const current = get(dismissals);
-    let next: Map<string, ThreadDismissal> | undefined;
-    for (const row of rows) {
-      const key = threadKey(row),
-        action = current.get(key);
-      if (
-        action?.confirmed &&
-        action.revision !== undefined &&
-        (row.follow_revision ?? 0) > action.revision
-      ) {
-        next ??= new Map(current);
-        next.delete(key);
-      }
-    }
-    if (next) dismissals.set(next);
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
   function changed(binding: InboxBinding) {
@@ -315,8 +312,6 @@ export function createApplicationInbox(
   }
   return {
     state,
-    done,
-    dismissals,
     owns,
     refresh,
     refreshSoon,
@@ -350,15 +345,20 @@ export function createApplicationInbox(
         ...context,
         generation: ++generation,
       };
-      done.set(new Set());
+      // After a reload, the global Inbox draws its saved first page at once (state/accountCache.ts), and keeps its
+      // order while its first page is on its way (`phase` "loading": ThreadInbox `holding`).
+      const saved = room
+        ? null
+        : (services.accountCopy?.takeInbox(person.email) ?? null);
       state.update((value) => ({
         ...value,
         binding,
-        threads: [],
+        threads: saved ?? [],
         next: null,
         more: false,
-        phase: "idle",
+        phase: saved ? "loading" : "idle",
         error: null,
+        loaded: !!saved,
         scopeComplete: false,
       }));
       if (owns(binding)) void refresh(binding);
@@ -375,13 +375,15 @@ export function createApplicationInbox(
       )
         trigger.focus();
     },
-    /** The open thread was marked done (`${book_id}/${thread}`): its row leaves the list now, then the list reads
-     *  again. */
+    /** The open thread was marked done (`${book_id}/${thread}`, `threadDone` sent it): its row leaves every list now
+     *  (the state module's `done`), then the list reads again. */
     markDone(binding: InboxBinding, key: string) {
       if (!owns(binding)) return;
-      done.set(new Set([...get(done), key]));
+      const cut = key.indexOf("/");
+      threadDone(services.stateModule, key.slice(0, cut), key.slice(cut + 1));
       changed(binding);
     },
+    /** "Dispensar notificações": out of every list at once (the state module's `dismiss`), the server keeps it. */
     async dismiss(
       binding: InboxBinding,
       row: Pick<InboxThread, "book_id" | "thread" | "ts">,
@@ -390,44 +392,18 @@ export function createApplicationInbox(
       t: (text: string) => string,
     ) {
       if (!owns(binding)) return;
-      const key = threadKey(row);
-      if (get(dismissals).has(key)) return;
-      const pending: ThreadDismissal = { confirmed: false, seenId, at: row.ts };
-      const sameAccount = () =>
-        services.active() &&
-        get(services.personal.state).identityRevision === binding.revision &&
-        services.personal.peek()?.email === binding.account;
-      dismissals.set(new Map(get(dismissals)).set(key, pending));
-      try {
-        const result = await dismissThreadNotification(
-          (command) => services.actions.dismissThread(row.book_id, command),
-          row.thread,
-          seenId,
-          (text) => {
-            if (owns(binding)) say(text);
-          },
-          t,
-        );
-        if (!sameAccount() || get(dismissals).get(key) !== pending) return;
-        if (result.ok)
-          dismissals.set(
-            new Map(get(dismissals)).set(key, {
-              confirmed: true,
-              revision: result.dismiss_revision,
-            }),
-          );
-        if (result.ok && owns(binding)) confirmFollowing(get(state).threads);
-        if (result.ok || result.error === "thread changed") changed(binding);
-      } catch {
-        if (owns(binding))
-          say(t("Não deu pra dispensar as notificações. Tente de novo."));
-      } finally {
-        if (sameAccount() && get(dismissals).get(key) === pending) {
-          const rest = new Map(get(dismissals));
-          rest.delete(key);
-          dismissals.set(rest);
-        }
-      }
+      const result = await dismissThread(
+        services.stateModule,
+        (command) => services.actions.dismissThread(row.book_id, command),
+        row,
+        seenId,
+        (text) => {
+          if (owns(binding)) say(text);
+        },
+        t,
+      );
+      if (result && (result.ok || result.error === "thread changed"))
+        changed(binding);
     },
     changed,
     dispose() {
@@ -435,6 +411,7 @@ export function createApplicationInbox(
       active = false;
       readRevision++;
       stopPersonal();
+      stopServer();
       stopFollowing();
       stopRoute();
       stopRoom();
@@ -448,6 +425,7 @@ export function createApplicationInbox(
         more: false,
         phase: "idle",
         error: null,
+        loaded: false,
         scopeComplete: false,
       }));
     },

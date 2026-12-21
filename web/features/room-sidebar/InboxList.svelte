@@ -24,6 +24,11 @@
   import type { RoomSearchResult } from "../../../shared/schemas";
   import { NO_SEARCH, type SearchFilter } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
+  import { MediaQuery } from "svelte/reactivity";
+  import Tabs from "../../lib/studio/Tabs.svelte";
+  import TabsList from "../../lib/studio/TabsList.svelte";
+  import TabsTrigger from "../../lib/studio/TabsTrigger.svelte";
+  import Spinner from "../../lib/studio/Spinner.svelte";
   import {
     DIGIT_ROWS,
     INBOX_ROW_HEIGHT,
@@ -42,6 +47,9 @@
     nextTask,
     waitKinds,
     withLeaving,
+    heldPlace,
+    heldRow,
+    type HeldRow,
     type InboxRow as InboxRowData,
     inboxRows,
     inboxTaskCount,
@@ -106,16 +114,44 @@
       cache = inboxCache();
     }
     return keepForYou(
-      inboxRows(room, (id) => vb.waitsIn(id).length > 0, sending, cache),
+      inboxRows(
+        room,
+        (id) => vb.waitsIn(id).length > 0,
+        sending,
+        cache,
+        vb.readPoint?.(),
+      ),
       kept,
     );
   });
   // Sort once. The server page and the bounded preview share the room's display order.
   const all = $derived(inboxView(allRows, "all"));
+  // Pra você's next page (Gimenes, df22340d msg 3381: no click, the list's foot asks for it): first more of the
+  // room's threads from its local copy (the bounded preview grows by a page), then the server's next page.
+  let localPages = $state(0);
+  let pagedRoom = "";
+  $effect(() => {
+    const id = room.id;
+    untrack(() => {
+      if (pagedRoom !== id) localPages = 0;
+      pagedRoom = id;
+    });
+  });
   const preview = $derived(
     scopedForYou
-      ? scopedForYouPreview(all.rows, scopedForYou)
+      ? scopedForYouPreview(all.rows, {
+          ...scopedForYou,
+          previewLimit: scopedForYou.previewLimit * (1 + localPages),
+        })
       : new Set<string>(),
+  );
+  // The local copy has more threads for you than the preview draws.
+  const localMore = $derived(
+    !!scopedForYou &&
+      !scopedForYou.complete &&
+      all.rows.filter(
+        (row) => row.forYou && !row.need && !row.done && !row.dismissed,
+      ).length > preview.size,
   );
   const whole = $derived.by(() => {
     const scope = scopedForYou;
@@ -134,7 +170,7 @@
     if (scope && !scope.replicaChanged) return;
     const missing = scope
       ? [...preview]
-          .filter((id) => !scope.ids.has(id) && !scope.dismissals?.has(id))
+          .filter((id) => !scope.ids.has(id) && !scope.dismissed?.has(id))
           .sort()
           .join(",")
       : "";
@@ -196,11 +232,23 @@
       /* Disabled storage: the toggle lasts this page. */
     }
   }
-  const view = $derived({
-    rows: inboxUnreadOnly(
+  // A phone's threads panel (Gimenes, df22340d msgs 3381, 3427): no Fixados and no "Não lidas" (unread threads already
+  // come first, conversationOrder), and Pra você | Todas is a full-width segmented control, a finger's height.
+  const phone = new MediaQuery(MOBILE_QUERY, false);
+  // The open thread stays where it was drawn when it opened (heldPlace), read or not, in the chip or not, until another
+  // one opens (Gui, thread 000df478). `drawn` is the list as last drawn (the effect below).
+  let held: HeldRow = null;
+  const view = $derived.by(() => {
+    const rows = inboxUnreadOnly(
       whole.rows.filter((row) => passes(row, active)),
-      unreadOnly,
-    ),
+      unreadOnly && !phone.current,
+    );
+    held = heldPlace(
+      held,
+      thread,
+      drawn?.room === room.id && drawn.filter === active ? drawn.rows : [],
+    );
+    return { rows: heldRow(rows, whole.rows, held) };
   });
 
   // The pinned items at the top, on or off per room (this browser).
@@ -300,6 +348,38 @@
     openSearch();
   }
   const loading = $derived(inboxLoading(room));
+  function nextPage() {
+    if (scopedForYou?.paging) return;
+    if (localMore) localPages++;
+    else scopedForYou?.more?.();
+  }
+  /** Calls `ask` when the node comes into view (or near it). A new `key` (a page landed, the paging ended) looks
+   *  again, so a short list fills the screen; with no next page the node is gone, so it never asks in a loop. */
+  function nearEnd(
+    node: HTMLElement,
+    params: { ask: () => void; key: string },
+  ) {
+    let current = params;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) current.ask();
+      },
+      { rootMargin: "0px 0px 240px 0px" },
+    );
+    observer.observe(node);
+    return {
+      update(next: { ask: () => void; key: string }) {
+        const again = next.key !== current.key;
+        current = next;
+        if (!again) return;
+        observer.unobserve(node);
+        observer.observe(node);
+      },
+      destroy() {
+        observer.disconnect();
+      },
+    };
+  }
   const REASON = {
     need: "precisa de você",
     mentioned: "você foi mencionado",
@@ -579,75 +659,90 @@
   data-sidebar-inbox
   class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col"
 >
-  <SidebarHeader class="@container relative mx-0! px-3! max-md:h-8">
-    <div
-      class={cn(
-        "flex min-w-0 gap-1 overflow-x-auto transition-[opacity,translate] duration-[180ms] ease-out [scrollbar-width:none] motion-reduce:transition-none",
-        searching && "pointer-events-none -translate-x-3 opacity-0",
-      )}
-      inert={searching}
-      role="tablist"
-    >
-      {#each chips as [key, label, tip] (key)}<FilterChip
-          active={active === key}
-          tooltip={tip}
-          data-inbox-chip={key}
-          onclick={() => pick(key)}>{label}</FilterChip
-        >{/each}
-    </div>
-    <div
-      class={cn(
-        "ml-auto flex shrink-0 gap-0.5 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none",
-        searching && "pointer-events-none opacity-0",
-      )}
-      inert={searching}
-    >
-      <!-- The filter toggle (inboxUnreadOnly), a toggle like the pins. A narrow sidebar keeps the chips whole: its
+  {#if phone.current}<div data-inbox-segments class="shrink-0 px-1 pb-2">
+      <Tabs
+        value={active}
+        onValueChange={(value) => {
+          if (value === "you" || value === "all") pick(value);
+        }}
+      >
+        <TabsList class="h-touch w-full"
+          >{#each chips as [key, label] (key)}<TabsTrigger
+              value={key}
+              data-inbox-chip={key}
+              class="h-9 text-sm">{label}</TabsTrigger
+            >{/each}</TabsList
+        >
+      </Tabs>
+    </div>{:else}<SidebarHeader class="@container relative mx-0! px-3!">
+      <div
+        class={cn(
+          "flex min-w-0 gap-1 overflow-x-auto transition-[opacity,translate] duration-[180ms] ease-out [scrollbar-width:none] motion-reduce:transition-none",
+          searching && "pointer-events-none -translate-x-3 opacity-0",
+        )}
+        inert={searching}
+        role="tablist"
+      >
+        {#each chips as [key, label, tip] (key)}<FilterChip
+            active={active === key}
+            tooltip={tip}
+            data-inbox-chip={key}
+            onclick={() => pick(key)}>{label}</FilterChip
+          >{/each}
+      </div>
+      <div
+        class={cn(
+          "ml-auto flex shrink-0 gap-0.5 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none",
+          searching && "pointer-events-none opacity-0",
+        )}
+        inert={searching}
+      >
+        <!-- The filter toggle (inboxUnreadOnly), a toggle like the pins. A narrow sidebar keeps the chips whole: its
            label goes to screen readers only there, and the tooltip stays. Search is always the last button, as in
            the Inbox's bar (SmartSidebar; Gimenes). -->
-      <SidebarBarButton
-        data-inbox-unread-only
-        pressed={unreadOnly}
-        label={vb.t("Não lidas")}
-        tooltip={vb.t("Só não lidas")}
-        onclick={toggleUnread}
-        ><Icon icon="mail-01" size={15} /><span class="@max-[20rem]:sr-only"
-          >{vb.t("Não lidas")}</span
-        ></SidebarBarButton
-      >{#if pinned}<SidebarBarButton
-          data-inbox-pins
-          pressed={pinsOpen}
-          label={vb.t("Mostrar fixados")}
-          tooltip={vb.t("Fixados")}
-          onclick={togglePins}
-          ><Icon icon="pin-02" size={15} /></SidebarBarButton
-        >{/if}<SidebarBarButton
-        bind:ref={searchTrigger}
-        data-inbox-search-open
-        aria-expanded={searching}
-        label={vb.t("Buscar")}
-        tooltip={vb.t("Buscar na sala (/)")}
-        class="max-md:hidden"
-        onclick={openSearch}
-        ><Icon icon="search-md" size={15} /></SidebarBarButton
-      >
-    </div>
-    <InboxSearchField
-      open={searching}
-      surface={searchSurface}
-      bind:value={searchValue}
-      members={room.members}
-      me={room.me}
-      {vb}
-      placeholder={vb.t("Buscar threads e mensagens")}
-      onclose={closeSearch}
-    />
-  </SidebarHeader>
+        <SidebarBarButton
+          data-inbox-unread-only
+          pressed={unreadOnly}
+          label={vb.t("Não lidas")}
+          tooltip={vb.t("Só não lidas")}
+          onclick={toggleUnread}
+          ><Icon icon="mail-01" size={15} /><span class="@max-[20rem]:sr-only"
+            >{vb.t("Não lidas")}</span
+          ></SidebarBarButton
+        >{#if pinned && !phone.current}<SidebarBarButton
+            data-inbox-pins
+            pressed={pinsOpen}
+            label={vb.t("Mostrar fixados")}
+            tooltip={vb.t("Fixados")}
+            onclick={togglePins}
+            ><Icon icon="pin-02" size={15} /></SidebarBarButton
+          >{/if}<SidebarBarButton
+          bind:ref={searchTrigger}
+          data-inbox-search-open
+          aria-expanded={searching}
+          label={vb.t("Buscar")}
+          tooltip={vb.t("Buscar na sala (/)")}
+          class="max-md:hidden"
+          onclick={openSearch}
+          ><Icon icon="search-md" size={15} /></SidebarBarButton
+        >
+      </div>
+      <InboxSearchField
+        open={searching}
+        surface={searchSurface}
+        bind:value={searchValue}
+        members={room.members}
+        me={room.me}
+        {vb}
+        placeholder={vb.t("Buscar threads e mensagens")}
+        onclose={closeSearch}
+      />
+    </SidebarHeader>{/if}
   {@render beforeRows?.()}
   <!-- Its own scroller (#869): "Fixados" sticks at its top, 0px. The sidebar's --sidebar-sticky-top (2.75rem, for a
        sidebar that scrolls under the room's name) would hold it 44px down here, and the rows scrolled up showed in
        that gap above it (Gimenes #8683). -->
-  {#if pinned}{@const shown =
+  {#if pinned && !phone.current}{@const shown =
       pinsOpen &&
       !searching}<!-- Always mounted: the pin button slides it open and shut
       (height 0fr ↔ 1fr, a fade and 4px of travel, 200ms; Gimenes #8702), pushing the list smoothly. -->
@@ -676,17 +771,6 @@
   <div
     data-inbox-scroll
     bind:this={scroller}
-    onscroll={(event) => {
-      if (
-        active !== "you" ||
-        searching ||
-        !scopedForYou?.more ||
-        scopedForYou.paging
-      )
-        return;
-      const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-      if (scrollHeight - scrollTop - clientHeight < 120) scopedForYou.more();
-    }}
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 [overflow-anchor:none]"
   >
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
@@ -786,7 +870,7 @@
                     selected={thread === row.epic.id}
                     title={row.epic.title}
                     time={row.at ? vb.ago(row.at) : null}
-                    strong={!!row.unread}
+                    strong={vb.boldIn(row.epic.id)}
                     muted={row.done}
                     done={row.done}
                     draft={draft
@@ -884,14 +968,19 @@
         class="my-2 self-center"
         onclick={scopedForYou.retry}>{vb.t("Tentar de novo")}</Button
       >
-    {:else if !searching && active === "you" && scopedForYou?.more}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="my-2 self-center"
-        disabled={scopedForYou.paging}
-        onclick={scopedForYou.more}>{vb.t("Mostrar mais")}</Button
+    {:else if !searching && active === "you" && !loading && !scopeLoading && (localMore || scopedForYou?.more)}
+      <!-- The list's foot: in view, it loads the next page (no click, msg 3381). -->
+      <div
+        data-inbox-more
+        role="status"
+        use:nearEnd={{
+          ask: nextPage,
+          key: `${room.id}/${scopedForYou?.paging}/${view.rows.length}`,
+        }}
+        class="my-2 flex h-8 items-center justify-center gap-2 text-xs text-muted-foreground"
       >
+        {#if scopedForYou?.paging}<Spinner />{/if}{vb.t("Mostrar mais")}
+      </div>
     {/if}
   </div>
 </div>

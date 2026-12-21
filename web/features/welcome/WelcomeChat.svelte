@@ -29,12 +29,13 @@
   import { continues } from "../chat/model";
   import { createHomeApi } from "../home/api";
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
-  import { setupPrompt } from "../smart-inbox/agents";
   import { welcomeText, type WelcomeCopyKey } from "./copy";
   import ConnectCard from "./ConnectCard.svelte";
   import { welcomeLanding } from "./landing";
+  import { welcomePrompt } from "./prompt";
   import {
     AGENT_NAME,
+    AI_NAME,
     ORG_SEARCH_AT,
     historyOf,
     SECTION_KEYS,
@@ -96,7 +97,10 @@
   const first = $derived((me.name || me.email).split(/\s+/)[0] ?? "");
   const progress = $derived($view.progress),
     live = $derived($view.live);
-  const client = $derived(progress.pick ? AGENT_NAME[progress.pick] : "");
+  // The AI you said you use (Claude, ChatGPT) in what the guide says; the tool it opens (Claude Code, Codex) on the card
+  // of a computer that has it.
+  const client = $derived(progress.pick ? AI_NAME[progress.pick] : ""),
+    tool = $derived(progress.pick ? AGENT_NAME[progress.pick] : "");
   // The rooms open to your company that you did not join: a list that scrolls, with a search past six.
   const account = createAccountApi(),
     home = createHomeApi();
@@ -152,7 +156,7 @@
         return item.text;
       case "machine":
         return live.machine
-          ? say("found", { client, machine: live.machine.name })
+          ? say("found", { client: tool, machine: live.machine.name })
           : "";
       case "connect":
       case "prompt":
@@ -314,7 +318,14 @@
       .filter((r) => joined.has(r.id) && !rooms.some((o) => o.id === r.id))
       .map((r) => ({ id: r.id, title: r.title })),
   ]);
-  const prompt = setupPrompt(location.origin);
+  // The complete prompt for the AI you picked (prompt.ts): it does everything for you, in your language.
+  const prompt = $derived(
+    welcomePrompt(progress.pick ?? "claude", lang, {
+      origin: location.origin,
+      name: me.name ?? "",
+      email: me.email,
+    }),
+  );
   let copied = $state<"idle" | "done" | "failed">("idle");
   // How the wait for your agent looks (Rafael, msg 427): `?waiting=a|b|c`; the mix by default.
   const style = waitingStyle(location.search);
@@ -744,7 +755,7 @@
       <div class="flex items-center gap-3">
         <Avatar subject={{ kind: "agent", via: progress.pick }} size="base" />
         <div class="flex min-w-0 flex-1 flex-col">
-          <span class="text-sm font-medium">{client}</span>
+          <span class="text-sm font-medium">{tool}</span>
           <span class="truncate text-xs text-muted-foreground"
             >{live.machine?.name}</span
           >

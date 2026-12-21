@@ -74,7 +74,7 @@ const FIX: Record<AgentStageLang, Record<AgentStageReason, string>> = {
 
 /** How to install a client, for the reason `missing`: the command for its machine's platform (off_detail), or for each
  *  platform when it is not known. Windows: Claude Code's installer needs Git for Windows, and it often leaves
- *  %USERPROFILE%\.local\bin out of PATH (the runner finds it there anyway from CLI 1.10.172). */
+ *  %USERPROFILE%\.local\bin out of PATH (the runner finds it there anyway from CLI 1.10.180). */
 const CLAUDE_INSTALL = {
   unix: "curl -fsSL https://claude.ai/install.sh | bash",
   win32: "irm https://claude.ai/install.ps1 | iex",

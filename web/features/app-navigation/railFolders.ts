@@ -2,14 +2,14 @@
 // its rooms) and the changes a drop or a menu item makes. Pure: the rail draws a layout, a change gives the next
 // one, and POST /api/rail saves it (src/railFolders.ts).
 import { TINTS, type MeFolder, type RailItem } from "../../../shared/schemas";
+import { roomRow } from "../../../shared/state/select";
+import type { Facts } from "../../../shared/state/types";
 import {
   callNames,
   orderedRooms,
   roomsOnly,
-  unread,
   type RoomSummary,
 } from "../home/model";
-import { totalNeedsYou, type NeedsYouCounts } from "../waits/model";
 
 export type RailFolder = MeFolder;
 export type RailEntry =
@@ -287,20 +287,16 @@ export function canStep(shape: RailShape, id: string, delta: -1 | 1) {
 export const sameShape = (a: RailShape, b: RailShape) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** A closed folder's signals: the red number is what waits on you in all its rooms (each room's StateBadge, summed),
- *  the edge dot says new messages in any (a person wrote: strong; only agents: muted). */
+/** A closed folder's signals: `count` is its red number (the state module's `badge` of its rooms), the edge dot says
+ *  new messages in any (a person wrote: strong; only agents: muted). */
 export function folderSignals(
   rooms: readonly RoomSummary[],
-  seen: Readonly<Record<string, number>>,
-  counts: NeedsYouCounts,
+  facts: Facts,
+  count: number,
 ) {
-  const count = totalNeedsYou(
-    counts,
-    rooms.map((room) => room.id),
-  );
   let news: "human" | "agent" | null = null;
   for (const room of rooms) {
-    const kind = unread(room, seen[room.id] ?? 0);
+    const kind = roomRow(facts, room.id)?.news ?? null;
     if (kind === "human") {
       news = "human";
       break;

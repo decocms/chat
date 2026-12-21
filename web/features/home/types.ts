@@ -1,5 +1,5 @@
 import type { Readable } from "svelte/store";
-import type { OrgRoom } from "../../../shared/schemas";
+import type { DecoOrg, OrgRoom } from "../../../shared/schemas";
 import type { PwaService } from "../pwa/service";
 import type { PersonalSession } from "./personal";
 import type { RoomsSession } from "../rooms/session";
@@ -8,6 +8,7 @@ import type { RoomTarget } from "./model";
 import type { AccountSession } from "../account/session";
 import type { NewRoomSession } from "./session";
 import type { ApplicationInbox } from "../application/inbox";
+import type { SearchSession } from "../app-navigation/search";
 export type HomeBridge = {
   pwa: PwaService;
   personal: PersonalSession;
@@ -27,6 +28,8 @@ export type HomeBridge = {
     point?: { x: number; y: number },
   ) => void;
   onsearch: () => void;
+  /** Search, as Cmd+K: the phone home's field searches in place with it (HomeSearch), with no dialog. */
+  search?: SearchSession;
   /** The application's Inbox, held open by the page on a phone's `/`: its tabs are the list's chips. */
   inbox?: ApplicationInbox;
   /** Answers a room invite: the phone's home shows invites over its list. */
@@ -40,15 +43,20 @@ export type HomeBridge = {
   ongroup?: (emails: string[]) => Promise<string>;
   /** Rooms open to your company domain that you did not join: the phone's bar opens them (2×2 grid), never in the list. */
   company?: Readable<readonly OrgRoom[]>;
+  /** Your deco organizations and their main rooms (the same read), and whether this session can read them. */
+  orgs?: Readable<{
+    list: readonly DecoOrg[];
+    state: "fresh" | "stale" | "none";
+  }>;
+  /** Opens an organization's main room. */
+  onorg?: (main: string) => void;
   /** Joins a room open to your company and opens it. */
   oncompany?: (room: string) => Promise<void>;
   /** Reads the company's rooms again when their dialog opens, and marks what it shows as seen. */
   oncompanyopen?: () => void;
   /** Their dialog closed: nothing in it is new anymore. */
   oncompanyclose?: () => void;
-  /** The smart Inbox on a phone: the foot bar's tab (PhoneTabs, drawn by the shell). Threads: the threads for you;
-   *  Salas (and no tab): every room, group and DM. */
-  smartTab?: "threads" | "rooms";
-  /** Opens the smart Inbox: the user center's "N precisam de você · Abrir Inbox" (InboxShortcut). */
-  onsmartinbox?: () => void;
+  /** A phone's foot bar tab (PhoneTabs, drawn by the shell). Threads: the threads for you; Salas: your rooms; DMs: your
+   *  DMs and groups. No tab (no foot bar): every room, group and DM. */
+  smartTab?: "threads" | "rooms" | "dms";
 };

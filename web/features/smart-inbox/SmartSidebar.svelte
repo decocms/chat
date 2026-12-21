@@ -26,11 +26,14 @@
     top,
     chats,
     dms,
+    pinned,
     search,
     searchPeople,
     searchLabel = t("Buscar no Inbox"),
     searchTooltip = t("Buscar no Inbox (/)"),
   }: {
+    /** "chat", the Inbox, pinned on top of both tabs (ChatPinned; mock chat-inbox-v3, item 4). */
+    pinned?: Snippet;
     mode: SmartSidebarTab;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
@@ -53,7 +56,7 @@
     searchTooltip?: string;
   } = $props();
   // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM and the search, always the last button
-  // (#12887; Pra você is always unread first, then by time). The buttons are the room sidebar's (SidebarBarButton, 26px),
+  // (#12887; Pra você is by time alone, thread 000df478). The buttons are the room sidebar's (SidebarBarButton, 26px),
   // in the same place (Gimenes, 2026-12-18). The tabs are the room sidebar's filter pills (FilterChip,
   // as InboxList's), with no summed unread number (Pamela, as the desktop app, chat-desktop#210): the rows keep their
   // own numbers and the rail's cube its badge. Each pill is as wide as its label, never squeezed (#12792); the + is a
@@ -186,6 +189,6 @@
             enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
           ]}
         >
-          {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
+          {@render pinned?.()}{#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
         </div>{/if}{/each}{/if}
 </div>

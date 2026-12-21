@@ -11,6 +11,7 @@
   import { createAppConsent, type AppQuestion } from "./consent";
   import { createAppRequests } from "./requests";
   import { appDocumentAction } from "./documentAction";
+  import { uploadMessage } from "./uploadMessage";
   import {
     createRoomAppTools,
     roomRead,
@@ -222,6 +223,13 @@
       const app = isRoom
         ? roomApps(props.room).find((app) => app.tool === selected.tool)
         : null;
+      // An agent's upload: its message first, so the app's first read of the room has it (uploadMessage).
+      if (app) {
+        await uploadMessage(props.owner.state, app.file, (msg) =>
+          props.request({ t: "older", thread: msg.thread, before: msg.id + 1 }),
+        );
+        if (!current()) return;
+      }
       const ui = isRoom
         ? null
         : await requests.run((signal) =>

@@ -5,7 +5,8 @@ export type PeopleRequest = (
   action: PeopleAction,
   email: string,
 ) => Promise<void>;
-/** "Aberta pra @<domain>": read and set whether the room is open to your company email domain. */
+/** "Aberta pra @<domain>" and "Aberta para membros da organização": read and set whether the room is open to your
+ *  company email domain, and to the members of its deco organization. */
 export function createRoomOrgApi(
   roomId: string,
   fetcher?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
@@ -30,6 +31,11 @@ export function createRoomOrgApi(
     get: (signal?: AbortSignal) =>
       room.$get({ param }, { init: { signal, cache: "no-store" } }).then(read),
     set: (open: boolean) => room.$post({ param, json: { open } }).then(read),
+    /** "Aberta para membros da organização" (POST /api/books/:id/org-open). */
+    setOrgOpen: (open: boolean) =>
+      client("/", fetcher)
+        .api.books[":id"]["org-open"].$post({ param, json: { open } })
+        .then(read),
   };
 }
 /** Request and response shapes come from the validated Worker routes; the server owns authorization. */

@@ -7,7 +7,8 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import ThreadMenu from "./ThreadMenu.svelte";
   import { canKillThread } from "../../../shared/threadKill";
-  import { broadcastCardState, dueLabel } from "../broadcasts/model";
+  import { broadcastCardState, doneLabel, dueLabel } from "../broadcasts/model";
+  import { cn } from "../../lib/studio/utils";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -19,10 +20,18 @@
     vb,
   }: { room: Room; messageId: number; actions: ChatActions; vb: ChatBridge } =
     $props();
+  /** A broadcast's thread as its card shows it: done once the room says so, or at once after its recipient's click
+   *  here (drawn until the room's copy confirms it). */
+  const broadcastCard = (epic: Room["epics"][number]) => {
+    const card = broadcastCardState(epic, room.me);
+    return card && !card.done && drawnDone.has(epic.id)
+      ? { ...card, done: true }
+      : card;
+  };
   /** A broadcast's thread (shared/broadcast.ts) says so on its card, with its due day and whether it is done: in a
    *  DM, this card under its first line is the way into the thread (a DM's sidebar lists no threads). */
   const broadcastLine = (epic: Room["epics"][number]) => {
-    const card = broadcastCardState(epic, room.me);
+    const card = broadcastCard(epic);
     if (!card) return "";
     const lang = vb.locale?.startsWith("en") ? "en" : "pt";
     return [
@@ -41,6 +50,19 @@
       .filter(Boolean)
       .join(" · ");
   };
+  // "Marcar como feito" (or "Ciente") on the card, for its recipient: the same command as the button in the thread
+  // (BroadcastCard.svelte), drawn done at once in every list (the room's thread edit and the state module's `done`). A
+  // refused one rolls back with an error.
+  const doneStore = $derived(actions.threadDone?.done);
+  const drawnDone = $derived(
+    ($doneStore ?? new Set<string>()) as ReadonlySet<string>,
+  );
+  let failed = $state<string | null>(null);
+  async function markDone(id: string) {
+    if (drawnDone.has(id) || !actions.threadDone) return;
+    failed = null;
+    if (!(await actions.threadDone.mark(id))) failed = id;
+  }
   const epics = $derived(room.epics),
     messages = $derived(room.messages),
     counts = $derived(room.counts),
@@ -82,8 +104,10 @@
 </script>
 
 {#each cards as { epic, face, files, last, count } (epic.id)}
+  {@const card = epic.broadcast ? broadcastCard(epic) : null}
+  {@const doneButton = !!card?.mine && !card.done}
   <div
-    class="contents"
+    class="relative mt-2 w-full"
     use:roomMenuTrigger={actions.threadMenu
       ? openMenu(epic.id, last?.id ?? 0)
       : undefined}
@@ -91,7 +115,11 @@
     <Button
       variant="outline"
       data-thread-card={epic.id}
-      class="mt-2 h-auto w-full justify-start gap-3 rounded-xl p-3 text-left font-normal whitespace-normal select-none"
+      data-thread-card-state={card ? (card.done ? "done" : "open") : undefined}
+      class={cn(
+        "h-auto w-full justify-start gap-3 rounded-xl p-3 text-left font-normal whitespace-normal select-none",
+        doneButton && "pb-12",
+      )}
       onclick={(event) => {
         if (
           event.currentTarget.isConnected &&
@@ -127,7 +155,21 @@
         ></span
       ><Icon icon="arrow-right" class="text-muted-foreground" />
     </Button>
+    <!-- Beside the card's button, not in it (a button holds no button), over the room it leaves at its foot. -->
+    {#if card && doneButton}<Button
+        size="sm"
+        data-thread-card-done={epic.id}
+        class="absolute bottom-3 left-14"
+        onclick={() => markDone(epic.id)}
+        ><Icon icon="check" />{doneLabel(card.mode, vb.t)}</Button
+      >{/if}
   </div>
+  {#if failed === epic.id}<p
+      role="alert"
+      class="m-0 mt-1 text-xs text-destructive"
+    >
+      {vb.t("Não deu certo. Tente de novo.")}
+    </p>{/if}
   {#if files.length}<div class="flex flex-wrap gap-2 py-2">
       {#each files.slice(0, 6) as file (file.name)}<a
           href={`/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(file.id)}`}

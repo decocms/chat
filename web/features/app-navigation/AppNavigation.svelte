@@ -39,9 +39,10 @@
   import RailCube from "../home/RailCube.svelte";
   import AccountRow from "./AccountRow.svelte";
   import CompanyRooms from "./CompanyRooms.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import {
+    conversationEntries,
     switcherDms,
-    unreadDms,
     dmIds,
     isGroupRoom,
     roomsOnly,
@@ -54,7 +55,7 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
-  import { inboxNeedsYou, needsYouHere } from "../waits/model";
+  import { badge, roomRows } from "../../../shared/state/select";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
@@ -91,11 +92,13 @@
     >;
   } = $props();
   const personal = $derived(controller.personal.state),
+    facts = $derived(controller.personal.facts),
     draft = $derived(controller.personal.draft),
     nav = $derived(controller.state),
     mutations = $derived(controller.rooms.state),
     search = $derived(controller.search.state),
-    company = $derived(controller.company);
+    company = $derived(controller.company),
+    orgs = $derived(controller.orgs);
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const text = (
     key: Parameters<typeof homeText>[1],
@@ -170,26 +173,21 @@
   });
   const focusBack = () => controller.returnFocus(homeButton);
   // Neighbours of one colour stand as a group on a tinted backdrop; everything else stands alone.
-  // Your rail: rooms and your folders (railFolders.ts). A change shows at
-  // once; the saved rail takes over when it arrives (or after the save gives
-  // up, 10 s). While a tile is dragged, the rail shows where it would go in
-  // its own list (dragShape); a drop on a room, into a folder or out of one
-  // shows when it lands.
+  // Your rail: rooms and your folders (railFolders.ts), as drawn: a drop shows
+  // at once everywhere (the state module's `rail` intent, until /api/me has
+  // it). While a tile is dragged, the rail shows where it would go in its own
+  // list (dragShape); a drop on a room, into a folder or out of one shows when
+  // it lands.
   const books = $derived($personal.me?.books ?? []);
   const folders = $derived($personal.me?.folders ?? []);
   const serverShape = $derived(shapeOf(railEntries(books, folders)));
-  let localShape = $state<RailShape | null>(null),
-    dragShape = $state<RailShape | null>(null),
+  let dragShape = $state<RailShape | null>(null),
     intent = $state<RailIntent | null>(null),
     dragging = $state<string | null>(null),
     pointer = $state<{ x: number; y: number } | null>(null),
-    localTimer: ReturnType<typeof setTimeout> | undefined,
     railList = $state<HTMLElement | null>(null),
     base: RailShape | null = null;
-  const shape = $derived(dragShape ?? localShape ?? serverShape);
-  $effect(() => {
-    if (localShape && sameShape(serverShape, localShape)) localShape = null;
-  });
+  const shape = $derived(dragShape ?? serverShape);
   const roomById = $derived(new Map(books.map((room) => [room.id, room])));
   const folderById = $derived(
     new Map(folders.map((folder) => [folder.id, folder])),
@@ -316,9 +314,6 @@
       if (canceled || !from || !last) return;
       const next = applyIntent(from, id, last, newFolderId());
       if (sameShape(next, from)) return;
-      localShape = next;
-      clearTimeout(localTimer);
-      localTimer = setTimeout(() => (localShape = null), 10_000);
       controller.rail(next);
     },
   };
@@ -393,7 +388,6 @@
       };
     return null;
   });
-  onDestroy(() => clearTimeout(localTimer));
   // A DM belongs to your home: there the home logo is the current one.
   // The smart Inbox (everyone, 2026-12-15): the cube opens it, and it is the cube's place.
   const smart = $derived(!!controller.callbacks.smartInbox);
@@ -405,10 +399,22 @@
       isGroupRoom($personal.me, $nav.roomId),
   );
   const talkedDms = $derived(switcherDms($personal.me));
-  // Desktop: DMs with something new sit under Home, a picture with a count each (like Discord).
-  const freshDms = $derived(
-    unreadDms($personal.me, $personal.seen, $nav.roomId ?? null),
+  // The rail's rooms: their red number and news (the state module's `roomRows`, the rows of Salas); the rail keeps your
+  // order (railFolders.ts).
+  const roomRowById = $derived(
+    new Map(roomRows($facts, "rooms").map((row) => [row.room.id, row])),
   );
+  // Desktop: DMs with something new sit under Home, a picture with its red number each (like Discord): the unread rows
+  // of the DM list, in its order, but the open one.
+  const freshDms = $derived.by(() => {
+    const entries = conversationEntries($personal.me);
+    return roomRows($facts, "dms").flatMap((row) => {
+      const entry = entries.get(row.room.id);
+      return row.unread && row.room.id !== $nav.roomId && entry && "dm" in entry
+        ? [{ row, entry: entry.dm }]
+        : [];
+    });
+  });
   // The home cube turns while an agent works in any of your rooms: the rooms' busy_until, the same
   // signal as each room tile's turning ✻ (personal's clock ticks `now` when the earliest one ends).
   const working = $derived(
@@ -455,7 +461,7 @@
           else controller.callbacks.home();
         }}><RailCube {working} /></RailButton
       ><StateBadge
-        input={inboxNeedsYou($personal.me)}
+        input={{ count: badge($facts, "threads") }}
         {lang}
         size="tray"
         class={cn("pointer-events-none", RAIL_COUNT_AT)}
@@ -477,9 +483,9 @@
         aria-label={text("dms")}
         class="flex flex-col items-center gap-2.5"
       >
-        {#each freshDms as entry (entry.room.id)}<RailDm
+        {#each freshDms as { row, entry } (row.room.id)}<RailDm
             {entry}
-            count={entry.count}
+            {row}
             {lang}
             onnavigate={controller.callbacks.navigate}
             onmenu={controller.openMenu}
@@ -544,8 +550,8 @@
                 {lang}
                 now={$personal.now}
                 selected={$nav.roomId === tile.entry.room.id}
-                seen={$personal.seen[tile.entry.room.id] ?? 0}
-                waiting={needsYouHere($personal.me, tile.entry.room.id)}
+                news={roomRowById.get(tile.entry.room.id)?.news ?? null}
+                waiting={roomRowById.get(tile.entry.room.id)?.red ?? 0}
                 onnavigate={controller.callbacks.navigate}
                 onmenu={controller.openMenu}
               />
@@ -555,8 +561,7 @@
               rooms={tile.entry.rooms}
               {open}
               {lang}
-              seen={$personal.seen}
-              me={$personal.me}
+              facts={$facts}
               selected={tile.entry.rooms.some(
                 (room) => room.id === $nav.roomId,
               )}
@@ -586,8 +591,8 @@
                     {lang}
                     now={$personal.now}
                     selected={$nav.roomId === room.id}
-                    seen={$personal.seen[room.id] ?? 0}
-                    waiting={needsYouHere($personal.me, room.id)}
+                    news={roomRowById.get(room.id)?.news ?? null}
+                    waiting={roomRowById.get(room.id)?.red ?? 0}
                     onnavigate={controller.callbacks.navigate}
                     onmenu={controller.openMenu}
                   />
@@ -625,11 +630,15 @@
       onback && "max-md:hidden",
     )}
   >
-    <!-- Rooms open to your company that you did not join (2×2 grid): they stay out of the list, join one from here. -->
-    {#if $personal.me && corporateDomain($personal.me.email)}<CompanyRooms
+    <!-- Rooms open to your company that you did not join (2×2 grid): they stay out of the list, join one from here.
+      Your deco organizations are on top of it, only with ?preview=orgs (web/features/orgs/flag.ts). -->
+    {#if $personal.me && (corporateDomain($personal.me.email) || (ORGS_PREVIEW && $orgs.list.length))}<CompanyRooms
         rooms={$company}
+        orgs={$orgs.list}
+        orgsState={$orgs.state}
         {lang}
         onjoin={controller.joinCompany}
+        onopenorg={controller.openOrg}
         onopen={controller.openCompany}
         onclose={controller.closeCompany}
       />{/if}
@@ -706,8 +715,7 @@
       bind:open={switcher}
       rooms={roomsOnly($personal.me.books)}
       dms={talkedDms}
-      me={$personal.me}
-      seen={$personal.seen}
+      facts={$facts}
       now={$personal.now}
       current={$nav.roomId ?? null}
       {lang}

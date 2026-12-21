@@ -18,9 +18,12 @@ import {
   BROADCAST_NUDGE_MS,
   broadcastStatus,
   broadcastWaitRef,
+  BROADCAST_TRACK_NAMES,
   nudgeNextAt,
+  type BroadcastCounts,
   type BroadcastExcluded,
   type BroadcastMode,
+  type BroadcastTrack,
 } from "../shared/broadcast";
 import type {
   BroadcastAudience,
@@ -35,6 +38,7 @@ import { orgDomain, orgDomainsOf } from "./orgDomains";
 import { openDmWith } from "./dm";
 import { bookStub } from "./rooms";
 import { poke } from "./person";
+import { messageLang } from "./lang";
 import { findSecret } from "./secrets";
 
 export const BROADCAST_SCHEMA = [
@@ -410,11 +414,8 @@ type BroadcastRow = {
 };
 const COUNTS_SQL = `sum(r.state = 'queued') AS queued, sum(r.state = 'failed') AS failed,
   sum(r.state = 'sent' AND r.done_at IS NULL) AS pending, sum(r.state = 'sent' AND r.done_at IS NOT NULL) AS done,
-  sum(r.read_at IS NOT NULL) AS read, sum(r.replied_at IS NOT NULL) AS replied`;
-type Counts = Record<
-  "queued" | "failed" | "pending" | "done" | "read" | "replied",
-  number | null
->;
+  sum(r.read_at IS NOT NULL) AS read, sum(r.replied_at IS NOT NULL) AS replied, sum(r.state = 'dismissed') AS dismissed`;
+type Counts = Record<keyof BroadcastCounts, number | null>;
 const summary = (b: BroadcastRow & Counts, now: number): BroadcastSummary => ({
   id: b.id,
   title: b.title,
@@ -437,6 +438,7 @@ const summary = (b: BroadcastRow & Counts, now: number): BroadcastSummary => ({
     done: Number(b.done ?? 0),
     read: Number(b.read ?? 0),
     replied: Number(b.replied ?? 0),
+    dismissed: Number(b.dismissed ?? 0),
   },
 });
 
@@ -604,6 +606,145 @@ export async function closeBroadcast(
   return "ok";
 }
 
+/** POST /api/broadcasts/:id/dismiss ("Dispensar"): one person leaves the count. A delivered person loses the wait (c)
+ *  and gets no reminder; the DM room never writes the wait again (its insert reads the state). A queued person gets
+ *  nothing. Their thread stays. `undo` brings them back: delivered, their room writes the wait again (`rewait`);
+ *  queued, the delivery goes on (`kick`). Not on a closed broadcast. */
+export async function dismissRecipient(
+  env: Env,
+  sender: string,
+  id: string,
+  email: string,
+  undo: boolean,
+  ports: {
+    /** The DM room writes its broadcast waits again (Book.broadcastRewait). */
+    rewait(bookId: string): Promise<void>;
+    /** The sender's smart Inbox delivers what is queued (Book.broadcastWake). */
+    kick(trackerId: string): Promise<void>;
+  },
+): Promise<"ok" | "not_found" | "closed" | "no_person"> {
+  const db = env.DB;
+  const who = email.trim().toLowerCase();
+  const b = await db
+    .prepare(
+      `SELECT closed_at, tracker_book FROM broadcasts WHERE id = ? AND sender = ?`,
+    )
+    .bind(id, sender.toLowerCase())
+    .first<{ closed_at: number | null; tracker_book: string | null }>();
+  if (!b) return "not_found";
+  if (b.closed_at) return "closed";
+  const row = await db
+    .prepare(
+      `SELECT state, book_id, task_id FROM broadcast_recipients WHERE broadcast_id = ? AND email = ?`,
+    )
+    .bind(id, who)
+    .first<{ state: string; book_id: string | null; task_id: string | null }>();
+  if (!row) return "no_person";
+  if (!undo) {
+    const r = await db
+      .prepare(
+        `UPDATE broadcast_recipients SET state = 'dismissed', nudge_q = NULL
+         WHERE broadcast_id = ? AND email = ? AND state IN ('queued', 'sent')`,
+      )
+      .bind(id, who)
+      .run();
+    if (!r.meta.changes) return row.state === "dismissed" ? "ok" : "no_person";
+    if (row.book_id && row.task_id) {
+      await db
+        .prepare(
+          `DELETE FROM waits WHERE book_id = ? AND ref = ? AND email = ?`,
+        )
+        .bind(row.book_id, broadcastWaitRef(row.task_id), who)
+        .run();
+      await poke(env, [who], { t: "me" });
+    }
+    return "ok";
+  }
+  const r = await db
+    .prepare(
+      `UPDATE broadcast_recipients SET state = CASE WHEN book_id IS NOT NULL THEN 'sent' ELSE 'queued' END
+       WHERE broadcast_id = ? AND email = ? AND state = 'dismissed'`,
+    )
+    .bind(id, who)
+    .run();
+  if (!r.meta.changes) return "ok"; // not dismissed: nothing to bring back
+  if (row.book_id) await ports.rewait(row.book_id);
+  else if (b.tracker_book) {
+    // Still to deliver: the delivery reads only broadcasts not marked as sent.
+    await db
+      .prepare(`UPDATE broadcasts SET sent_at = NULL WHERE id = ?`)
+      .bind(id)
+      .run();
+    await ports.kick(b.tracker_book);
+  }
+  return "ok";
+}
+
+/** The tracking card's state of one broadcast (shared/broadcast.ts BroadcastTrack), from D1: its counts and its first
+ *  pending people by name. null: no such broadcast. */
+export async function broadcastTrack(
+  db: D1Database,
+  id: string,
+  rev: number,
+): Promise<BroadcastTrack | null> {
+  const b = await db
+    .prepare(
+      `SELECT b.*, ${COUNTS_SQL} FROM broadcasts b LEFT JOIN broadcast_recipients r ON r.broadcast_id = b.id
+       WHERE b.id = ? GROUP BY b.id`,
+    )
+    .bind(id)
+    .first<BroadcastRow & Counts>();
+  if (!b) return null;
+  const pending = (
+    await db
+      .prepare(
+        `SELECT r.email, u.name, u.avatar FROM broadcast_recipients r LEFT JOIN users u ON u.email = r.email
+         WHERE r.broadcast_id = ? AND r.state = 'sent' AND r.done_at IS NULL
+         ORDER BY coalesce(u.name, r.email) LIMIT ?`,
+      )
+      .bind(id, BROADCAST_TRACK_NAMES)
+      .all<{ email: string; name: string | null; avatar: number | null }>()
+  ).results;
+  const s = summary(b, Date.now());
+  return {
+    v: 1,
+    id: s.id,
+    title: s.title,
+    mode: s.mode,
+    due: s.due,
+    total: s.total,
+    created_at: s.created_at,
+    sent_at: s.sent_at,
+    closed_at: s.closed_at,
+    nudged_at: s.nudged_at,
+    counts: s.counts,
+    pending: pending.map((p) => ({
+      email: p.email,
+      name: p.name ?? null,
+      avatar: p.avatar ?? null,
+    })),
+    rev,
+  };
+}
+
+/** Something about a broadcast changed in D1 (a nudge, a close, a dismiss): its sender's smart Inbox changes the
+ *  tracking card (Book.broadcastTouched). Never fails. */
+export async function touchTracker(env: Env, id: string) {
+  try {
+    const b = await env.DB.prepare(
+      `SELECT tracker_book FROM broadcasts WHERE id = ?`,
+    )
+      .bind(id)
+      .first<{ tracker_book: string | null }>();
+    if (b?.tracker_book)
+      await bookStub(env, b.tracker_book).broadcastTouched(b.tracker_book, [
+        id,
+      ]);
+  } catch (e) {
+    console.error("broadcast touch", String(e));
+  }
+}
+
 /** What the DM room needs to deliver one person's thread (Book.broadcastDeliver). */
 export type BroadcastDelivery = {
   id: string;
@@ -615,7 +756,7 @@ export type BroadcastDelivery = {
   due: string | null;
   total: number;
   tracker: string;
-  /** The recipient reads English (users.lang). */
+  /** The line is in English (src/lang.ts messageLang: the recipient's picked language, else the sender's, else pt). */
   en: boolean;
 };
 
@@ -627,14 +768,17 @@ export async function broadcastFanout(
   env: Env,
   trackerId: string,
   now = Date.now(),
+  /** The broadcasts this run delivered or reminded: their tracking cards change. */
+  touched: (ids: string[]) => void = () => {},
 ): Promise<boolean> {
   const db = env.DB;
   const sends = (
     await db
       .prepare(
         `SELECT r.broadcast_id, r.email, coalesce(r.attempts, 0) AS attempts, b.sender, b.title, b.body, b.mode, b.due,
-           b.total, coalesce(u.lang, '') AS lang
+           b.total, u.lang, u.lang_set, s.lang AS sender_lang, s.lang_set AS sender_lang_set
          FROM broadcasts b JOIN broadcast_recipients r ON r.broadcast_id = b.id LEFT JOIN users u ON u.email = r.email
+           LEFT JOIN users s ON s.email = b.sender
          WHERE b.tracker_book = ?1 AND b.sent_at IS NULL AND b.closed_at IS NULL AND r.state = 'queued'
          ORDER BY b.created_at, r.email LIMIT ?2`,
       )
@@ -649,7 +793,10 @@ export async function broadcastFanout(
         mode: BroadcastMode;
         due: string | null;
         total: number;
-        lang: string;
+        lang: string | null;
+        lang_set: number | null;
+        sender_lang: string | null;
+        sender_lang_set: number | null;
       }>()
   ).results;
   await Promise.all(
@@ -676,7 +823,11 @@ export async function broadcastFanout(
           due: r.due,
           total: r.total,
           tracker: trackerId,
-          en: r.lang === "en",
+          en:
+            messageLang(r, {
+              lang: r.sender_lang,
+              lang_set: r.sender_lang_set,
+            }) === "en",
         });
       } catch (e) {
         console.error("broadcast delivery", String(e));
@@ -719,5 +870,7 @@ export async function broadcastFanout(
         .run();
     }),
   );
+  const ids = [...new Set([...sends, ...nudges].map((r) => r.broadcast_id))];
+  if (ids.length) touched(ids);
   return sends.length === BROADCAST_BATCH || nudges.length === BROADCAST_BATCH;
 }

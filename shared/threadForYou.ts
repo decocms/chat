@@ -129,7 +129,7 @@ export function forYou(row: {
 
 /** The u<thread> wait's ref: one per conversation (a thread, or a room's main) and person, whatever the number of new
  *  messages. It is the one "unread for you" row (Gimenes, 04/12: notification = unread): the red number counts these
- *  rows, 1 per conversation (shared/needsYou.ts). */
+ *  rows, 1 per conversation (shared/state/facts.ts). */
 export const unreadWaitRef = (thread: string) => `u${thread}`;
 export const isUnreadWait = (wait: { ref: string }) => wait.ref.startsWith("u");
 

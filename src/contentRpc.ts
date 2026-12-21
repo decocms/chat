@@ -36,10 +36,10 @@ export type ContentPorts = {
     command: RoomCommand,
   ): Promise<
     | { ok: true; events: unknown[]; dismiss_revision?: number }
-    | { ok: false; error: string }
+    | { ok: false; error: string; status?: number }
   >;
   /** Book.roomHere: the app shows the room (or left it). peek: only a look from the Home. */
-  here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean): Promise<{ online: string[] }>;
+  here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean, visible?: boolean): Promise<{ online: string[] }>;
   /** Book.callState: the room's `call` event. */
   call(room: string): Promise<unknown>;
   /** Not a member: your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom, as
@@ -100,10 +100,18 @@ const handlers: Handlers = {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
     const out = await ports.command(p.room, p.command);
     if (!out.ok)
-      throw new ContentRpcError(ContentErrorCode.REFUSED, out.error, {
-        room: p.room,
-        command: p.command.t,
-      });
+      throw new ContentRpcError(
+        out.status === 403
+          ? ContentErrorCode.FORBIDDEN
+          : out.status === 404
+            ? ContentErrorCode.NOT_FOUND
+            : ContentErrorCode.REFUSED,
+        out.error,
+        {
+          room: p.room,
+          command: p.command.t,
+        },
+      );
     return {
       events: out.events,
       ...(out.dismiss_revision !== undefined
@@ -113,7 +121,7 @@ const handlers: Handlers = {
   },
   async "room.here"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
-    return ports.here(p.room, p.thread, p.here, p.peek ?? false, (p.peek && p.reads) ?? false);
+    return ports.here(p.room, p.thread, p.here, p.peek ?? false, (p.peek && p.reads) ?? false, p.visible ?? true);
   },
   async "call.get"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);

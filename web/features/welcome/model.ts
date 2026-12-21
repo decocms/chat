@@ -83,6 +83,12 @@ export const AGENT_NAME: Record<WelcomeAgent, string> = {
   claude: "Claude Code",
   codex: "Codex",
 };
+/** What the guide asks is the AI you use (Pamela, Dec 2026: "Qual IA você usa?"), not the tool: Claude opens Claude
+ *  Code, ChatGPT opens Codex. Its button and your answer in the conversation say this name. */
+export const AI_NAME: Record<WelcomeAgent, string> = {
+  claude: "Claude",
+  codex: "ChatGPT",
+};
 
 /** What you did in the conversation, kept in this browser per person. */
 export type WelcomeProgress = {
@@ -213,7 +219,7 @@ export function script(
     { kind: "connect" },
   ];
   if (progress.pick) {
-    lines.push({ kind: "you", text: AGENT_NAME[progress.pick] });
+    lines.push({ kind: "you", text: AI_NAME[progress.pick] });
     if (live.machine && !live.online) lines.push({ kind: "machine" });
     else {
       // Help when it takes long is the card's (Rafael, msg 427), not one more line of the guide.

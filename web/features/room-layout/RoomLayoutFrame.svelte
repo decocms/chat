@@ -1,11 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import Drawer from "../../lib/studio/Drawer.svelte";
-  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
-  import { teamWide } from "./teamWide";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
   let props: RoomLayoutProps = $props();
   const owner = untrack(() => props.controller),
@@ -60,9 +57,6 @@
   );
   // Expand: the pane fills the room and the composer floats over its foot.
   const focus = $derived($paneFocus && columned);
-  // Preview option A (the default, `?team=a`): Equipe narrows the column (geometry.ts slides its width); the stored
-  // width stays, so the Doc gets it back. No resize handle meanwhile.
-  const teamNarrow = $derived($teamWide === "a" && $view.pane === "people");
   // The call's stage takes the left of the chat column; the chat cells keep a fixed column at its right.
   const staged = $derived(!$view.mobile && !!props.stage);
   const beside = $derived(
@@ -158,7 +152,7 @@
   <div
     bind:this={viewport}
     class={[
-      "relative grid w-full min-w-0 animate-room-viewport grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden [container-type:size]",
+      "relative grid w-full min-w-0 animate-room-viewport grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden [container-type:size] [container-name:room-layout]",
       tabs && "grid-rows-[auto_auto_auto_minmax(0,1fr)_auto_auto]!",
       $view.mobile
         ? "grid-cols-[0_minmax(0,1fr)_0] [&_input]:text-[16px] [&_textarea]:text-[17px] [&_select]:text-[16px]"
@@ -167,33 +161,26 @@
     ]}
   >
     {#if $view.mobile}
-      <!-- Phones: the threads are a drawer from the top, the same Drawer as every phone drawer (Gimenes #6221).
-           Closing it goes through the room's history, so Back closes it too. -->
-      <Drawer
-        open={$view.active && $view.sheet === "side"}
-        onOpenChange={(open) => {
-          if (!open) owner.closeSheet();
-        }}
-      >
-        <DrawerContent
-          side="top"
-          fill
-          closeLabel={props.labels.closeSidebar}
-          aria-label={props.labels.closeSidebar}
+      <!-- Phones: the room's threads are a panel, as the doc and the other panes (Gimenes, df22340d msg 3364): it takes
+           the chat's place under the top bar, the foot bar stays, and the top bar names it ("Threads", the room under
+           it) with ← to close. The foot bar's Threads opens it. Closing it goes through the room's history, so Back
+           closes it too. -->
+      {#if $view.active && $view.sheet === "side"}<section
           data-room-sidebar
-          overlayProps={{
-            "data-room-scrim": "",
-            "aria-label": props.labels.closeSheet,
-          }}
-          surfaceClass="bg-sidebar text-sidebar-foreground"
+          data-room-threads-panel
+          aria-label={props.labels.threads}
+          class={[
+            "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 animate-in flex-col overflow-hidden bg-background duration-150 fade-in motion-reduce:animate-none",
+            tabs ? "row-end-6" : "row-end-6 pb-[env(safe-area-inset-bottom)]",
+          ]}
         >
+          <!-- The rows sit 16 px in from the edges, as the home's Threads list (HomePanel). -->
           <div
-            class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+            class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4"
           >
             {@render props.sidebar()}
           </div>
-        </DrawerContent>
-      </Drawer>
+        </section>{/if}
     {:else if !props.noSidebar}
       <aside
         data-room-sidebar
@@ -224,10 +211,10 @@
       ></div>{/if}
     <div
       bind:this={header}
-      inert={$view.mobile && $view.sheet === "side"}
       data-room-header
       class={[
-        "relative z-30 col-start-2 row-start-1 min-w-0",
+        // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
+        "relative z-30 col-start-2 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
@@ -405,8 +392,7 @@
     </section>
     {#if tabs}<div
         data-room-tabbar
-        inert={$view.sheet === "side"}
-        class="z-30 col-start-2 row-start-6 min-w-0 [[data-room-layout]:has([data-room-composer]:focus-within)_&]:hidden"
+        class="pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden"
       >
         {@render props.tabbar?.()}
       </div>{/if}
@@ -433,11 +419,7 @@
       disabled={!$view.active || props.overlayOpen}
       aria-label={props.labels.documentWidth}
       data-room-width
-      class={!props.overlayOpen &&
-      !teamNarrow &&
-      !focus &&
-      !$view.mobile &&
-      rightVisible
+      class={!props.overlayOpen && !focus && !$view.mobile && rightVisible
         ? "z-30 col-start-3 row-start-1 row-end-6 my-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
         : "hidden"}
     />

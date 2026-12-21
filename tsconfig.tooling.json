@@ -37,6 +37,8 @@
     "scripts/tasks-browser.ts",
     "scripts/board-browser.ts",
     "scripts/navigation.test.ts",
+    "scripts/needs-you.test.ts",
+    "scripts/state-facts.test.ts",
     "scripts/test-mcp.ts",
     "scripts/navigation-browser.ts",
     "scripts/pins-browser.ts",

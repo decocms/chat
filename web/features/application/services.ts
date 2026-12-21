@@ -2,7 +2,10 @@ import { smartInboxId } from "../smart-inbox/inboxId";
 import { restingPane } from "../room-layout/restingPane";
 import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
-import { createPersonalSession } from "../home/personal";
+import { createPersonalSession } from "../state/account";
+import { createState } from "../state";
+import * as intents from "../state/intents";
+import { optimisticWaits } from "../waits/optimistic";
 import { createRoomsSession } from "../rooms/session";
 import { createAccountApi, type AccountApi } from "../account/api";
 import { createAccountSession } from "../account/session";
@@ -12,6 +15,8 @@ import { createAgentsService } from "../agents/service";
 import type { AgentsApi } from "../agents/api";
 import type { MessagesApi } from "../root-room/api";
 import type { RoomCache } from "../room-cache/store";
+import type { AccountCopy, AccountCopyRead } from "../state/accountCache";
+import type { InboxThread, MeResult } from "../../../shared/schemas";
 import type { PwaService } from "../pwa/service";
 import { createAppNavigationSession } from "../app-navigation/controller";
 import {
@@ -52,10 +57,12 @@ import type { RoomConnectionOptions } from "../../app/roomConnection";
 import type { createPersonalConnection } from "../home/connection";
 import {
   copyRoomTarget,
+  isConversationRoom,
   markGroup,
   titleOwnDm,
   type RoomTarget,
 } from "../home/model";
+import { isSmartInboxId } from "../../../shared/dm";
 import { settingsHref, type SettingsSection } from "../account/settings";
 import type { DocumentPane } from "../documents/types";
 import type {
@@ -66,6 +73,7 @@ import type {
   ApplicationRoomIntent,
 } from "./types";
 import type { FetchLike } from "../../app/transport";
+import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
 import { optimisticReactions } from "../chat/optimisticReactions";
@@ -88,6 +96,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   messagesApi?: MessagesApi;
   /** Rooms saved in IndexedDB (cache plan PR 3); without it, rooms live in memory only. */
   roomCache?: RoomCache;
+  /** The account's copy saved in IndexedDB, read as the page started (state/accountCache.ts); without it, the account
+   *  lives in memory only. */
+  accountCopy?: AccountCopyRead;
   runnerFetch?: FetchLike;
   device?: Pick<DeviceLock, "cancel" | "dispose" | "visibility">;
   roomConnection?: Parameters<typeof createRootRoomSession>[0]["connection"];
@@ -141,8 +152,54 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   } | null = null;
   const pwa = options.pwa();
   let identityRevision = 0;
+  // The state module (web/features/state/): the server's copies and the intents over them. Every optimistic change of
+  // account facts is one of its intents (state/intents.ts); every red number and list reads its facts
+  // (`personal.facts`), and the personal session's `me` draws them for the views that read it.
+  const stateModule = createState({
+    clock: browser.clock,
+    reread: () => personal.invalidate(),
+    waits: optimisticWaits,
+  });
+  // The account's saved copy (state/accountCache.ts): drawn before /api/me answers, saved after each answer and each
+  // page of the global Inbox, cleared at sign-out and on another account.
+  const copyRead = options.accountCopy;
+  let copyKey = copyRead?.key ?? null;
+  const copySaved: { me: MeResult | null; inbox: InboxThread[] | null } = {
+    me: null,
+    inbox: null,
+  };
+  let copyInbox: { account: string; threads: InboxThread[] } | null = null;
+  function saveCopy() {
+    if (copyRead && copyKey && copySaved.me)
+      copyRead.cache.save(copyKey, {
+        me: copySaved.me,
+        inbox: copySaved.inbox,
+      });
+  }
+  function clearCopy() {
+    copyKey = null;
+    copyInbox = null;
+    copyRead?.cache.clear();
+  }
   const personal = createPersonalSession(options.homeApi ?? createHomeApi(), {
     clock: browser.clock,
+    changes: stateModule.changes,
+    facts: stateModule.drawn,
+    activity(kind, room, thread) {
+      const { at, since } = stateModule.activity(room, thread);
+      void stateModule.act(
+        (kind === "sent" ? intents.sent : intents.arrived)(
+          room,
+          thread,
+          at,
+          since,
+        ),
+      );
+    },
+    onMe(me) {
+      copySaved.me = me;
+      saveCopy();
+    },
     onVersion(version) {
       if (!active) return;
       const mine = browser.shellVersion;
@@ -162,7 +219,29 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onUnauthorized: denySession,
     onIdentityChange: resetIdentity,
   });
-  const rooms = createRoomsSession(personal, browser.clock);
+  // It keeps /api/me as it came: an intent is confirmed by the server's copy, never by what is drawn.
+  const stopFacts = [
+    personal.server.subscribe((me) =>
+      stateModule.setMe(me, personal.fromCopy()),
+    ),
+    personal.state.subscribe((value) => stateModule.setOnline(value.online)),
+  ];
+  // The saved copy draws now when it was read in time (the first frame has it), else when it comes, if /api/me has
+  // not answered yet. The global Inbox takes its threads as its first page (inbox.ts `open`).
+  const drawCopy = (copy: AccountCopy | null) => {
+    if (!copy || !active || !personal.seed(copy.me)) return;
+    copySaved.inbox = copy.inbox;
+    if (copy.inbox) {
+      stateModule.setThreads(copy.inbox);
+      copyInbox = { account: copy.me.email, threads: copy.inbox };
+    }
+  };
+  if (copyRead) {
+    const now = copyRead.value();
+    if (now !== undefined) drawCopy(now);
+    else void copyRead.ready.then(drawCopy);
+  }
+  const rooms = createRoomsSession(personal, stateModule, browser.clock);
   const accountApi = options.accountApi ?? createAccountApi();
   const account = createAccountSession(personal, accountApi, browser.clock);
   const agents = createAgentsService({
@@ -270,6 +349,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 ...linkOptions,
                 hub: dataflow,
                 api: dataflowApi,
+                seen: browser.seen,
+                listenSeen: browser.listenSeen,
                 ...(rootLook ? { peek: true, reads: true } : {}),
               })
             : legacyRoom(linkOptions),
@@ -281,8 +362,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? {
           persist: options.roomCache,
           whenAccount: (found: (email: string) => void) =>
+            // Only an /api/me answer: a saved room draws for the account that the server named, as before the
+            // account's saved copy (a saved /api/me also has an older read point).
             personal.state.subscribe((value) => {
-              if (value.me) found(value.me.email);
+              if (value.me && !value.fromCopy) found(value.me.email);
             }),
         }
       : {}),
@@ -307,6 +390,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           ) => options.messagesApi!.room(roomId, { thread, resume }),
         }
       : {}),
+    // The one read (docs/architecture.md, "The state module"): only when the page is seen, as room.here `visible`.
+    seen: browser.seen,
+    listenSeen: browser.listenSeen,
+    onRead: (roomId, thread, upto) => {
+      // An alert's guess for it goes; the Inbox's look reads the thread, not the room's read point (Book peek + reads).
+      optimisticWaits.forget(roomId, thread);
+      void stateModule.act(intents.read(roomId, thread, rootLook ? 0 : upto));
+    },
     present: (room) =>
       markGroup(
         titleOwnDm(room, browser.language ?? "pt"),
@@ -324,6 +415,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         authority.owner.denied()
       ),
     onOpen(snapshot) {
+      if (snapshot.roomId) stateModule.opened(snapshot.roomId);
       if (pending?.target.roomId === snapshot.roomId) {
         pending.roomGeneration = snapshot.generation;
         pending.account = snapshot.room?.me ?? null;
@@ -335,18 +427,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         room = snapshot.room;
       if (!room || !ownsSnapshot(snapshot)) return;
       pwa.account(room.me);
-      if (!ownsSnapshot(snapshot)) return;
-      if (transition.event.t === "state" || transition.event.t === "meta")
-        personal.roomMeta(room.id, {
-          title: room.book.title,
-          folder: room.book.folder,
-          summary: room.book.summary,
-        });
-      if (!ownsSnapshot(snapshot)) return;
-      if (transition.event.t === "state" && room.messages.length)
-        personal.seen(room.id, room.messages.at(-1)!.id);
-      if (transition.event.t === "msg")
-        personal.seen(room.id, transition.event.m.id);
       if (!ownsSnapshot(snapshot)) return;
       const current = currentLease();
       current?.adapter.onTransition(transition);
@@ -363,6 +443,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         prior?.adapter.onTerminal(snapshot);
     },
   });
+  const stopRoomFacts = root.state.subscribe((snapshot) =>
+    stateModule.setRoom(snapshot.room),
+  );
   const navigation = createAppNavigationSession(
     personal,
     rooms,
@@ -578,6 +661,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     onScreen: () => {
       if (dataflow && dataflowOn()) void dataflow.catchUp();
     },
+    // The socket closed for an ended session (4401), or its upgrade was refused (a 401 the browser does not show).
+    onRefused: () => checkSession(),
     visible: browser.visible,
     listenVisibility: browser.listenVisibility,
   });
@@ -596,6 +681,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       browserOutbox().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
       options.roomCache?.clear();
+      clearCopy();
       browser.navigateDocument("/login?out=1");
     },
   });
@@ -798,15 +884,32 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       };
       return;
     }
-    value = keepListFlag(get(state).route, resumeRoom(value));
+    value = keepListFlag(get(state).route, roomHome(value));
     const to =
       typeof value === "string"
         ? applicationRoute(new URL(value, browser.href()).href)
         : ({ kind: "room", target: value } as const);
     animated(to, () => router.go(value, replace, presentationThread));
   }
-  /** Opening another room by itself (the rail, the home, search) goes back to the thread you left there. A link to
-   *  a thread, a message, a file or a pane goes where it says. */
+  /** A room opened by itself (Salas, the rail, the room grid, the switcher, search) opens on its threads list
+   *  (`?threads=1`), on a phone and on a computer alike (Gimenes, deco.chat msg 4096; Gui #1512). A target that names a
+   *  place (a thread, `thread: "main"` too, a message, a file, a pane) goes there. A DM, a group, a chat channel and
+   *  the smart Inbox have no threads list. */
+  function roomHome(value: string | RoomTarget): string | RoomTarget {
+    if (
+      typeof value === "string" ||
+      value.thread !== undefined ||
+      value.messageId !== undefined ||
+      value.fileId !== undefined ||
+      value.document ||
+      value.app ||
+      value.threads ||
+      isSmartInboxId(value.roomId) ||
+      isConversationRoom(get(personal.state).me ?? null, value.roomId)
+    )
+      return value;
+    return { ...value, threads: true };
+  }
   function keepListFlag(
     from: ApplicationRoute,
     value: string | RoomTarget,
@@ -817,26 +920,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const kept = keepRoomListFlag(from, route.target);
     return kept === route.target ? value : kept;
   }
-  function resumeRoom(value: string | RoomTarget) {
-    if (
-      typeof value === "string" ||
-      value.thread !== undefined ||
-      value.messageId !== undefined ||
-      value.fileId !== undefined ||
-      value.document ||
-      value.app ||
-      value.roomId === currentRoomId()
-    )
-      return value;
-    const me = get(personal.state).me?.email,
-      thread = me ? visits.last(me, value.roomId) : null;
-    return thread && thread !== "main" ? { ...value, thread } : value;
-  }
   function resetIdentity() {
     const revision = get(personal.state).identityRevision;
     if (!active || revision === identityRevision) return;
     identityRevision = revision;
     resettingIdentity = true;
+    // Another account: the saved copy was not this one's, and this page does not save the new one.
+    clearCopy();
     const intent = ++epoch;
     pending = null;
     channel.resetIdentity();
@@ -892,12 +982,20 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       pwa.dispose();
     }
   }
+  /** A call got 401 (signedOut.ts): /api/me says if the session ended. Its 401 runs denySession. A route's own 401
+   *  (an MCP server's sign-in) gets a 200 there and changes nothing. */
+  const checkSession = createSessionCheck({
+    confirm: () => {
+      if (active && !sessionDenied) return personal.refresh();
+    },
+  });
   /** Called only for an already-classified global unauthenticated response;
    * membership/report/MCP sign-in errors must not invoke this document boundary. */
   function denySession() {
     if (!active || sessionDenied) return;
     sessionDenied = true;
     options.roomCache?.clear();
+    clearCopy();
     // Clear canonical private data and synchronously run the ordinary identity
     // reset before redirecting. These document owners cannot recover from old
     // Room/member projections or controls that remain connected until a flush.
@@ -918,8 +1016,29 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   }
   return {
     active: () => active && started && !sessionDenied,
+    checkSession,
     state: readonly(state),
     personal,
+    /** The state module (web/features/state/). The views read its facts through `personal.facts`. */
+    stateModule,
+    /** The account's saved copy for the global Inbox (inbox.ts): its first page once, and each page it reads. */
+    accountCopy: {
+      /** The saved Inbox's threads for this account, once (the first open after the page started). */
+      takeInbox(account: string) {
+        const found = copyInbox?.account === account ? copyInbox.threads : null;
+        copyInbox = null;
+        return found;
+      },
+      inbox(account: string, threads: InboxThread[]) {
+        if (
+          copySaved.me?.email !== account &&
+          get(personal.server)?.email !== account
+        )
+          return;
+        copySaved.inbox = threads;
+        saveCopy();
+      },
+    },
     rooms,
     navigation,
     account,
@@ -1067,6 +1186,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       channel.dispose();
       logout.dispose();
       stopRoomPrune();
+      for (const stop of stopFacts) stop();
+      stopRoomFacts();
+      stateModule.dispose();
       stopDataflowFlag();
       if (callChannel) releaseCallChannel(callChannel);
       router.dispose();

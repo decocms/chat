@@ -84,7 +84,7 @@ export async function shareRoomApp(
     label: t("Desativar link"),
     run: () =>
       void api.revoke(link.token).then(
-        () => say(t("Link desativado")),
+        () => (setShareLink(fileId, null), say(t("Link desativado"))),
         () => say(t("Não consegui desativar o link.")),
       ),
   };
@@ -138,7 +138,18 @@ export function createAppShare(
 }
 
 /** Each app's public link as last seen in this tab, by file id: the card's and the top bar's link buttons read and
- *  write it, so switching one updates the other. `undefined`: not asked yet. */
+ *  write it, so switching one updates the other. `undefined`: not known yet. */
 export const shareLinks = writable<Record<string, ShareResult | null>>({});
 export const setShareLink = (fileId: string, link: ShareResult | null) =>
   shareLinks.update((all) => ({ ...all, [fileId]: link }));
+
+/** The files whose link this tab asked for, also while the answer is on its way. */
+const asked = new Set<string>();
+/** The one way a link button reads its app's state: one GET /api/share per file in a tab, however many cards show the
+ *  file and however often they draw. After that only a share action (setShareLink) changes it. Before, each button
+ *  asked again on each change of `shareLinks` while its own answer was out: 10 cards sent 85 requests, 20 sent 290. */
+export function askShareLink(share: AppShare, fileId: string) {
+  if (asked.has(fileId)) return;
+  asked.add(fileId);
+  void share.state(fileId).then((found) => setShareLink(fileId, found));
+}

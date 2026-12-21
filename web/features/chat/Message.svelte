@@ -34,7 +34,12 @@
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
   import { isCallNote } from "../../../shared/call";
-  import { CHANNEL_NAME, isChatChannelId } from "../../../shared/dm";
+  import {
+    CHANNEL_NAME,
+    isChatChannelId,
+    isChatNotice,
+    isSmartInboxId,
+  } from "../../../shared/dm";
   import { channelBotId } from "../../../shared/channelBot";
   import { sentViaText } from "../../../shared/sentVia";
   import {
@@ -365,6 +370,15 @@
     return said.length > 0 && said.every((word) => inTitle.has(word));
   });
   const channel = $derived(isChatChannelId(room.id));
+  /** In the Inbox ("chat", the smart Inbox): chat's copy of a notice of the chat channel is an "Aviso oficial"; chat's
+   *  other lines there (the summary of the day) are the person's own, "só você vê" (mock chat-inbox-v3). */
+  const chatMark = $derived(
+    isSmartInboxId(room.id) && m.author === "ai" && !isCallNote(m)
+      ? isChatNotice(m)
+        ? ("notice" as const)
+        : ("private" as const)
+      : null,
+  );
   const author = (message: ChatMessage) =>
     channel && message.author === "ai"
       ? CHANNEL_NAME
@@ -695,7 +709,19 @@
                 "transcrição",
               )}</Badge
             >{/if}<time title={timestamp}>{vb.hhmm(m.ts)}</time
-          >{#if sentVia}<!-- Next to the time, and cut when that line is too short (whole in its tooltip). On a phone it is
+          >{#if chatMark === "notice"}<Badge
+              size="sm"
+              class="select-none"
+              variant="lime"
+              data-chat-notice
+              ><Icon icon="bell-01" size={12} />{vb.t("Aviso oficial")}</Badge
+            >{:else if chatMark === "private"}<Badge
+              size="sm"
+              class="select-none"
+              variant="muted"
+              data-chat-private
+              ><Icon icon="lock-01" size={12} />{vb.t("só você vê")}</Badge
+            >{/if}{#if sentVia}<!-- Next to the time, and cut when that line is too short (whole in its tooltip). On a phone it is
                its own line under the name, without the dot: next to the time, an agent's app and model did not fit at
                390 px and wrapped with the dot first. --><span
               data-sent-via
@@ -936,10 +962,7 @@
           : undefined}
       threadOpen={!threadable && !!hasThread}
       canEdit={editable}
-      canDelete={!m.deleted &&
-        !startsThread(room, m) &&
-        ((m.author === room.me && m.kind !== "agent") ||
-          room.book.owner === room.me)}
+      canDelete={!m.deleted && !startsThread(room, m) && m.author === room.me}
       history={room.book.owner === room.me && (m.edited || m.deleted)
         ? (room.history?.[m.id] ?? null)
         : undefined}

@@ -14,8 +14,8 @@
   import { createApplicationCopy } from "../application/copy";
   import { homeText, type HomeLanguage } from "../home/copy";
   import { roomIcon, type RoomSummary } from "../home/model";
-  import type { MeResult } from "../../../shared/schemas";
-  import { countsOf, needsYouHere, NOTHING_HERE } from "../waits/model";
+  import { badge } from "../../../shared/state/select";
+  import type { Facts } from "../../../shared/state/types";
   import StateBadge from "../waits/StateBadge.svelte";
   import CallBadge from "../rooms/CallBadge.svelte";
   import { RAIL_COUNT_AT } from "../rooms/railBadges";
@@ -42,8 +42,7 @@
     rooms,
     open,
     lang,
-    seen,
-    me,
+    facts,
     selected = false,
     target = false,
     ontoggle,
@@ -58,9 +57,8 @@
     rooms: readonly RoomSummary[];
     open: boolean;
     lang: HomeLanguage;
-    seen: Readonly<Record<string, number>>;
-    /** Your waits and their counts (/api/me): the folder's StateBadge sums its rooms. */
-    me: Pick<MeResult, "waits" | "counts"> | null;
+    /** The state module's facts: the closed folder's red number is the `badge` of its rooms, its mark their news. */
+    facts: Facts;
     /** The open room is in this folder: a closed folder shows the current bar. */
     selected?: boolean;
     /** A dragged room is over it: let go to put it in. */
@@ -88,15 +86,10 @@
   $effect(() => {
     if (naming) typed = naming.made ? "" : (folder.name ?? "");
   });
-  const signals = $derived(folderSignals(rooms, seen, countsOf(me)));
   const waiting = $derived(
-    me
-      ? needsYouHere(
-          me,
-          rooms.map((room) => room.id),
-        )
-      : NOTHING_HERE,
+    badge(facts, { rooms: rooms.map((room) => room.id) }),
   );
+  const signals = $derived(folderSignals(rooms, facts, waiting));
   const pill = $derived(
     open ? "idle" : selected ? "selected" : (signals.unread ?? "idle"),
   );
@@ -189,7 +182,7 @@
                   />{/each}</span
               >{/if}
             {#if !open}<StateBadge
-                input={waiting}
+                input={{ count: waiting }}
                 {lang}
                 size="tray"
                 class={RAIL_COUNT_AT}

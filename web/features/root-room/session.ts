@@ -12,7 +12,6 @@ import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { RoomCache } from "../room-cache/store";
 import { resumeOf } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
-import { optimisticWaits } from "../waits/optimistic";
 import { roomOpened, roomRead, roomSynced } from "../rum/browser";
 import {
   pruneTypers,
@@ -79,6 +78,15 @@ export function createRootRoomSession(options: {
   /** The signed-in person before any state arrives (a reload): which account's saved rooms to read. */
   whenAccount?: (found: (email: string) => void) => () => void;
   schedule?: (fn: () => void, ms: number) => unknown;
+  /** The page is seen (application/seen.ts pageSeen: the tab shows and its window has focus). Only then is the thread
+   *  on screen read, as the room reads it (room.here `visible`, #1502). Without it, the page is always seen. */
+  seen?: () => boolean;
+  /** Calls back when `seen` changes. */
+  listenSeen?: (callback: () => void) => () => void;
+  /** The one read of the app (docs/architecture.md, "The state module"): the thread on screen of the open room is
+   *  read, and the room up to `upto` (its newest message here, 0 when none is loaded yet). Only when the page is seen:
+   *  on open, on a thread selected, on a message in it, and when the page is seen again. */
+  onRead?: (roomId: string, thread: string, upto: number) => void;
   /** Scroll-back over HTTP (GET /messages, cache plan PR 1): "older" goes here instead of the socket; null = send it
    *  on the socket as before. */
   older?: (
@@ -120,6 +128,28 @@ export function createRootRoomSession(options: {
     generation = 0,
     account: string | null = null;
   const read = () => get(state);
+  const seen = () => options.seen?.() ?? true;
+  /** The thread on screen is read: the state module's `read` (onRead). Nothing while the page is not seen. */
+  function readShown() {
+    const { roomId, room, thread } = read();
+    if (!active || !roomId || thread.startsWith("pre:") || !seen()) return;
+    options.onRead?.(
+      roomId,
+      thread,
+      room?.messages.reduce((top, m) => Math.max(top, m.id), 0) ?? 0,
+    );
+  }
+  // The page is seen again: what came in the thread on screen while it was hidden is read now (the room reads it too).
+  const stopSeen = options.listenSeen?.(() => {
+    if (!seen()) return;
+    const { room, thread } = read();
+    if (room) {
+      const next = readThread(room, thread);
+      if (next !== room)
+        state.update((current) => ({ ...current, room: next }));
+    }
+    readShown();
+  });
   // A thread you create (`epic` with its id) shows in the room at once and can be opened (optimistic/index.ts): its
   // pending epic is drawn over the server's copy until that copy has it, and goes if the create is refused. It is view
   // state only: never reduced, cached or saved. The create's answer (HTTP) and its epic (/realtime) come on different
@@ -250,8 +280,10 @@ export function createRootRoomSession(options: {
     const reduced = reduceRoom(previous, event, roomId);
     const presented =
       reduced && options.present ? options.present(reduced) : reduced;
-    // The thread on screen is read: what arrives in it is not new to you (the Book reads it for this tab too).
-    const room = presented && readThread(presented, shown);
+    // The thread on screen is read when the page is seen: what arrives in it is not new to you (the Book reads it for
+    // this tab too). A hidden tab reads nothing: the thread stays bold.
+    const room =
+      presented && (seen() ? readThread(presented, shown) : presented);
     if (!room) {
       if (event.t === "error")
         options.onTransition({ event, previous, snapshot: before });
@@ -325,6 +357,8 @@ export function createRootRoomSession(options: {
     }
     state.set(next);
     pendingEpics.sync();
+    if (event.t === "state" || (event.t === "msg" && event.m.thread === shown))
+      readShown();
     if (!dataOnly && owns(ticket, connection))
       options.onTransition({
         event,
@@ -493,6 +527,9 @@ export function createRootRoomSession(options: {
       };
       state.set(next);
       if (owns(ticket, connection)) options.onOpen(next);
+      // The socket's open reads the thread it shows (src/book.ts, `t`): its news goes at once, as selectThread's, so
+      // the list you go back to draws it read in its place on the first frame (Gimenes, df22340d msg 3922).
+      if (owns(ticket, connection)) readShown();
       // Not in memory: the room saved in IndexedDB draws first and the socket resumes from it (cache plan PR 3).
       // The read waits at most 300 ms, then the socket starts anyway. After a reload the account is not known
       // yet: it waits for it in the same 300 ms, and a saved room never draws for an account that is not known.
@@ -552,14 +589,14 @@ export function createRootRoomSession(options: {
       state.update((current) => ({
         ...current,
         thread,
-        room: current.room && readThread(current.room, thread),
+        room:
+          current.room &&
+          (seen() ? readThread(current.room, thread) : current.room),
       }));
-      // The Book reads the thread for this tab, and what arrives in it while it shows (a suggestion is no thread).
-      // Its news (u<thread>, src/book.ts readThread) goes at once, before /api/me says so.
+      // The Book reads the thread for this tab, and what arrives in it while it shows.
       if (before.thread !== thread && !thread.startsWith("pre:")) {
         before.connection?.send({ t: "thread.open", thread });
-        const roomId = before.roomId;
-        if (roomId) optimisticWaits.hideUnread(roomId, thread).settle("ok");
+        readShown();
       }
     },
     send(command: RoomCommand): boolean {
@@ -677,6 +714,7 @@ export function createRootRoomSession(options: {
     dispose() {
       if (!active) return;
       active = false;
+      stopSeen?.();
       leave();
       cache.clear();
       account = null;

@@ -73,7 +73,7 @@ export function createNavigationPresentation<T>(
       creator = get(controller.creator.state),
       nav = get(controller.state);
     const open = {
-      search: search.open,
+      search: search.open && !search.inline,
       create: creator.open && !creator.inline && !!creator.binding,
       archive: !!nav.archiveId,
       leave: !!nav.leaveId,
