@@ -8872,3 +8872,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A person who liked #1545's order on a computer must pick "Notificações primeiro" once per list.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · perf/me-refetch-coalesce · /api/me after pokes waits 1.5 s after the last answer
+
+- Agent: claude-opus-5-5
+- Context: Second D1 overload of 2026-12-21 (15:11 UTC, 94 HTTP 500s). Each "me" poke is a new cache generation in the Person DO, so each read after a poke is an uncached `meFor` run (#1548 shares only one generation's misses). A tab read /api/me 600 ms after the first poke and, when more pokes came during the read, again as soon as the answer came: in a busy room, one read per round trip per tab.
+- Decision:
+  - `web/features/state/account.ts`: after an answer, pokes only mark the read due for `ME_GAP_MS` (1.5 s); the timer then reads once. The first poke after a quiet moment still reads after 600 ms. An explicit refresh (start, back on screen, reconnect) does not wait.
+  - chat-desktop does the same (most /api/me calls had no User-Agent: the desktop app read 300 ms after each poke, and at once after a reconnect).
+- Other options: A per-person TTL on the server (#1548 refused it: a poke must never be served an older answer). One read per browser for all tabs (BroadcastChannel; the Person DO already shares a generation's misses between tabs).
+- Risk: low. An unread number or a room list change can show up to ~1 s later in a busy moment (the alert's optimistic number is unchanged).
+- Undo: Revert the pull request.
+- Status: open
