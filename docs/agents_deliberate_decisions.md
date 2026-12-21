@@ -8782,4 +8782,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Match the full form in SQL in `bindAgent` (the handle comes from `users`, and the fold is in TypeScript). Keep the old fallthrough for an unknown name.
 - Risk: low. An unknown name now fails instead of a "não deu para pegar" line. Each unlinked answer reads the person's seats in the room once more.
 - Undo: Revert the pull request.
+
+### 2026-12-21 · feat/sidebar-plus-n · The rail folds the quiet rooms into "+N"
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the design "C+Gui (mescla)" (24 h): the rail shows the active rooms, and the others fold into a "+N" per folder and one "+N" at the end of the rooms outside folders. The design did not say some details.
+- Decision:
+  - `agent_on` counts any live seat of yours that is on in the room (`room_agents.on_`), also a sandbox's and a channel bot's, not only "Ligar Claude"'s seats (`claude_on`).
+  - "Unread" is the row's `unread`, its red number, or any `news` on its edge (also when only agents wrote): a room that shows a signal is never folded.
+  - `posted_at` is a new column (`members.posted_at`), written in the same D1 batch as the room's row in `Book.touch`, and checked before the schema is marked (`CHECKED_COLUMNS`), because every `/api/me` reads it.
+  - A new component, `RailQuiet.svelte`, for the chip: `RailButton` draws a round icon or a room tile, not a dashed "+N". The open chip shows `chevron-up` (there is no `minus` icon in the sprite).
+  - Which "+N" is open is kept in the tab only (not saved).
+- Other options: `agent_on` from "Ligar Claude"'s seats only. Count only a person's news. Read the last message of each person from the Book (one DO call per room). Save the open "+N" with the rail.
+- Risk: low. An older server sends neither field: then only the star, unread and the open room keep a room on the rail.
+- Undo: Revert the pull request. The column `members.posted_at` stays unused.
 - Status: open

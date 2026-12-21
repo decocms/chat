@@ -1,0 +1,58 @@
+<script lang="ts">
+  import Icon from "../../lib/studio/Icon.svelte";
+  import Tooltip from "../../lib/studio/Tooltip.svelte";
+  import TooltipContent from "../../lib/studio/TooltipContent.svelte";
+  import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
+  import { cn } from "../../lib/studio/utils";
+  import { createApplicationCopy } from "../application/copy";
+  import type { HomeLanguage } from "../home/copy";
+  /**
+   * The "+N" at the end of a folder, or of the rooms outside folders (railActivity.ts): the rooms with no activity for
+   * you, folded. A click shows them in their places; the chip then folds them again.
+   */
+  let {
+    count,
+    open,
+    lang,
+    ontoggle,
+  }: {
+    count: number;
+    open: boolean;
+    lang: HomeLanguage;
+    ontoggle: () => void;
+  } = $props();
+  const t = $derived(createApplicationCopy(lang));
+  const label = $derived(
+    t(count === 1 ? "{n} sala sem atividade" : "{n} salas sem atividade", {
+      n: count,
+    }),
+  );
+</script>
+
+<Tooltip>
+  <TooltipTrigger>
+    {#snippet child({ props })}
+      <button
+        {...props}
+        type="button"
+        data-rail-quiet
+        aria-expanded={open}
+        aria-label={open ? t("Recolher salas sem atividade") : label}
+        class={cn(
+          "flex h-7 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border p-0 text-xs font-semibold outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+          open
+            ? "border-solid border-sidebar-border bg-sidebar-accent text-sidebar-foreground"
+            : "border-dashed border-muted-foreground/50 bg-transparent text-muted-foreground hover:border-sidebar-foreground hover:text-sidebar-foreground",
+        )}
+        onclick={(event) => {
+          if (event.currentTarget.isConnected) ontoggle();
+        }}
+      >
+        {#if open}<Icon icon="chevron-up" class="size-4" />{:else}+{count}{/if}
+      </button>
+    {/snippet}
+  </TooltipTrigger>
+  <TooltipContent side="right" sideOffset={8}
+    >{open ? t("Recolher salas sem atividade") : label}</TooltipContent
+  >
+</Tooltip>

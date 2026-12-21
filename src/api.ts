@@ -1700,6 +1700,8 @@ export const roomApi = accountApi
     // Your main agents' seats and your sessions' here (src/seatSwitch.ts.mine).
     await svc.seats.mine(id, on, false);
     svc.pokeAgents(id);
+    // Your rail's active rooms read /api/me's agent_on (src/railActivity.ts): this tab, your other tabs and devices.
+    await svc.pokeMe();
     if (on) svc.pokeListeners(id);
     svc.track(on ? "claude_on" : "claude_off", { book: id });
     return c.json(
@@ -1772,6 +1774,7 @@ export const roomApi = accountApi
       );
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
+    await svc.pokeMe(); // agent_on on your rail (src/railActivity.ts)
     svc.track(on ? "delivery_on" : "delivery_off", {
       book: id,
       which: all ? "all" : machine ? "machine" : "agent",

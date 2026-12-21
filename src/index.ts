@@ -115,6 +115,7 @@ import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
 import guideMd from "../docs/guide.md";
 import { ACCOUNT_HINT_COOKIE, accountHint } from "../shared/accountHint";
 import { guideRoom, parseGuide } from "./guide";
+import { POSTED_AT_ALTER, POSTED_AT_PROBE } from "./railActivity";
 // Parsed once per isolate: the guide is part of this deploy.
 const GUIDE = parseGuide(guideMd);
 export { DocRoom } from "./docroom";
@@ -344,6 +345,8 @@ const ARCHIVED_BY_ALTER = `ALTER TABLE books ADD COLUMN archived_by TEXT`;
 const FOR_YOU_READ_ALTER = `ALTER TABLE for_you ADD COLUMN read_id INTEGER`;
 const CHECKED_COLUMNS = [
   { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
+  // When you last wrote in the room (src/railActivity.ts): /api/me reads it for every room.
+  { probe: POSTED_AT_PROBE, alter: POSTED_AT_ALTER },
   { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
   { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
 ];
@@ -473,6 +476,9 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN org_open INTEGER`,
   `ALTER TABLE books ADD COLUMN org_open_by TEXT`,
   `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
+  // When the person last wrote in the room: the rail keeps it among the active rooms for 24 h (src/railActivity.ts,
+  // CHECKED_COLUMNS).
+  POSTED_AT_ALTER,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
