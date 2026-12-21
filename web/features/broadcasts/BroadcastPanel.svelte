@@ -160,7 +160,7 @@
     <div
       role="tablist"
       aria-label={t("Filtrar pessoas")}
-      class="flex flex-wrap items-center gap-1"
+      class="flex flex-wrap items-center gap-1 max-md:gap-2"
     >
       {#each ["pending", "done", "replied", "out"] as const as f (f)}{#if f !== "out" || counts.out}<FilterChip
             active={shown === f}
