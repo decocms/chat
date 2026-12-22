@@ -343,14 +343,13 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     pass.head ??= answer.head;
     if (first) pass.mine = pass.after === 0 ? answer.rooms : pass.whole;
     for (const row of answer.rows) pass.seen?.add(row.key);
-    // Rows that moved up while the pages came have a seq over the first page's head: one more, short reading.
-    const last = answer.next === null && answer.head === pass.head;
     const end =
       answer.next === null
         ? {
             cursor: pass.head,
             whole: pass.mine,
-            drop: last ? unseen(pass) : [],
+            // A live row that no page had moved up on the way. The next, short reading has it, and its notice came.
+            drop: unseen(pass),
           }
         : null;
     tx(
@@ -360,7 +359,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         rows: answer.rows,
         next: answer.next,
         head: answer.head,
-        whole: last,
+        whole: answer.next === null,
       },
       {
         op: "list",
@@ -424,13 +423,14 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     if (what.next === null) covered = Math.max(covered, pass.head!);
     if (what.next !== null) pass.before = what.next;
     else if (what.head > pass.head!)
+      // Rows that moved up while the pages came have a seq over the first page's head: one more, short reading.
       pass = {
         after: pass.head!,
         before: null,
         head: null,
         whole: [],
         mine: [],
-        seen: pass.seen,
+        seen: null,
       };
     else {
       pass = null;
@@ -444,9 +444,14 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
   // ---- windows ----
   const behind = (row: Row) => {
     if (row.removed) return false;
-    // The open thread is on screen even when it could not be saved, or another tab evicted it. Scroll-back needs it saved.
+    // The open thread is on screen even when it is not saved. It is downloaded again to be saved when the store can
+    // take it: the list has its row, and writes do not fail all the time.
+    const unsaved =
+      !row.have &&
+      (wantsOlder || (row.seq > 0 && saveFails < 5)) &&
+      !held.has(row.key);
     const shown =
-      open === row.key && view.status === "ready" && !(wantsOlder && !row.have)
+      open === row.key && view.status === "ready" && !unsaved
         ? view.version
         : 0;
     const have = Math.max(row.have, row.writing, shown);
