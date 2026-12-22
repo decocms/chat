@@ -3593,10 +3593,10 @@ function noTerminals(why: string): never {
       `deco-chat watch: ${why}.`,
       win
         ? "Instale o app deco.chat (https://chat.decocms.com/download), que já traz o que precisa."
-        : `O \`deco-chat watch\` precisa do Bun para abrir os terminais dos agents. Para instalar:\n  ${bun}\nOu use o herdr-core (hc):\n  ${hc}`,
+        : `O \`deco-chat watch\` precisa do Bun para abrir os terminais dos agents. Para instalar:\n  ${bun}\nDepois rode de novo (sem instalar o deco-chat: bunx --bun @decocms/chat watch). Ou use o herdr-core (hc):\n  ${hc}`,
       win
         ? "Install the deco.chat app (https://chat.decocms.com/download): it has what it needs."
-        : `\`deco-chat watch\` needs Bun to open the agents' terminals (the first command), or herdr-core (hc, the second).`,
+        : `\`deco-chat watch\` needs Bun to open the agents' terminals (the first command; then run it again, or bunx --bun @decocms/chat watch), or herdr-core (hc, the last command).`,
     ].join("\n"),
   );
   process.exit(1);
