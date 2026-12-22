@@ -11,7 +11,7 @@ Most people who paste the deco.chat prompt never opened a terminal. Then:
 - Talk in their language, in plain words, one or two lines per step. Ask only for what only they can do (click Allow on a page, sign in to an account, type the computer's password in a system window) and say exactly where to click.
 - No sudo or administrator when there is another way. When a step fails, read the error and try the next path here before you explain anything.
 - No shell here (claude.ai, a plain chat in the Claude or ChatGPT app)? Don't try the steps. Walk them, one click at a time, to a place that has one: the Claude desktop app (https://claude.ai/download) → "Code" tab → any folder → paste the same prompt; or the Codex app (https://openai.com/codex) with their ChatGPT account. Without either: the deco.chat app, https://chat.decocms.com/download.
-- They have no project yet: don't make a room, a repo or a commit. Sign in, connect (`deco-chat call inbox` makes you show online for them), listen, and tell them to go back to the deco.chat tab.
+- They have no project yet: don't make a room, a repo or a commit. Sign in, connect right away (`deco-chat call inbox` makes you show online for them: run it just after the sign-in, before `deco-chat doctor` and its fixes, so they see you arrive sooner), listen, and tell them to go back to the deco.chat tab.
 
 ## Windows
 
