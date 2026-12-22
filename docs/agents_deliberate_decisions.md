@@ -9141,3 +9141,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Every red text in dark is a bit lighter.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · codex/inbox-unread-pagination-5992 · Bound automatic Inbox paging
+
+- Agent: Codex
+- Context: The Inbox could stop on a loading placeholder when a page advanced the cursor without adding rows under the filter.
+- Decision: Use the cursor to request the next page. Pause automatic requests after two pages with no change in the visible list and offer **Mostrar mais**.
+- Other options: Follow every cursor automatically, which can read the whole Inbox under a selective filter. Apply the filter on the server in a separate change with a cursor for that filter.
+- Risk: low
+- Undo: Revert the change or replace the limit with server-side paging for the active filter.
+- Status: open

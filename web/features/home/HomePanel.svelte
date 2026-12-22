@@ -596,7 +596,9 @@
           roomIcon={roomIconById($account.me)}
           {lang}
           onopen={(row) => onnavigate(inboxTarget(row))}
-          more={!!$inboxView?.next}
+          next={$inboxView?.next}
+          paging={$inboxView?.more}
+          pageFailed={$inboxView?.pageFailed}
           onmore={() => {
             const binding = $inboxView?.binding;
             if (inbox && binding && inbox.owns(binding))

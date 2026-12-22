@@ -181,7 +181,9 @@
             if (owns())
               services.actions.navigate({ ...inboxTarget(row), inbox: true });
           }}
-          more={!!$inbox.next}
+          next={$inbox.next}
+          paging={$inbox.more}
+          pageFailed={$inbox.pageFailed}
           onmore={() => {
             const binding = owns();
             if (binding) void owner.loadMore(binding);

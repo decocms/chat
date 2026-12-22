@@ -9,6 +9,7 @@
   // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
   // (threadInbox.ts inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import Skeleton from "../../lib/studio/Skeleton.svelte";
+  import Button from "../../lib/studio/Button.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
@@ -51,7 +52,9 @@
     avatarVersion,
     onopen,
     empty,
-    more = false,
+    next = null,
+    paging = false,
+    pageFailed = false,
     onmore,
     roomIcon,
     lang,
@@ -78,8 +81,10 @@
     onopen: (row: ThreadInboxRow, event: MouseEvent) => void;
     /** The text when there is no row. */
     empty: string;
-    /** More rows wait on the server: the foot of the list asks for them (onmore). */
-    more?: boolean;
+    /** Cursor for the next server page, even if the filter hides every row from the current page. */
+    next?: string | null;
+    paging?: boolean;
+    pageFailed?: boolean;
     onmore?: () => void;
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. Required, as `lang`: a
      *  list that left it out drew every room's marble on a phone where the computer drew its icon (Gimenes, df22340d
@@ -253,6 +258,31 @@
   });
   let list = $state<HTMLElement | null>(null);
   const order = $derived(lines.map((line) => line.key).join());
+  const AUTO_PAGE_LIMIT = 2;
+  let automaticPages = $state(0);
+  let manualPaging = $state(false);
+  const showPageButton = $derived(
+    pageFailed || manualPaging || automaticPages >= AUTO_PAGE_LIMIT,
+  );
+  $effect.pre(() => {
+    void order;
+    void filter;
+    automaticPages = 0;
+  });
+  $effect.pre(() => {
+    void filter;
+    manualPaging = false;
+  });
+  function requestPage(automatic: boolean) {
+    if (!onmore || !next || holding || paging) return;
+    if (automatic) {
+      if (showPageButton) return;
+      automaticPages++;
+    } else {
+      manualPaging = true;
+    }
+    onmore();
+  }
   const flip = createFlipList(() =>
     list
       ? list.querySelectorAll<HTMLElement>(":scope > [data-thread-inbox-wrap]")
@@ -397,7 +427,7 @@
 
 {#if loading}<ThreadInboxSkeleton
     label={t("Carregando…")}
-  />{:else if !lines.length}<p
+  />{:else if !lines.length && !next}<p
     data-thread-inbox-empty
     role="status"
     class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
@@ -427,11 +457,32 @@
         </div>
       </div>
     {/each}
-    <!-- One loading row per page: the next page's rows take its place and a new row follows them, so the row
-         never moves down (a moved row counts as a layout shift; Gimenes, df22340d msg 3296). -->
-    {#if more && onmore}{#key lines.length}<div
-          data-thread-inbox-more
-          use:nearEnd={onmore}
+    {#if next && onmore}
+      {#if showPageButton}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="my-2 self-center"
+          aria-disabled={paging || holding || undefined}
+          onclick={() => requestPage(false)}
+        >
+          {paging
+            ? t("Carregando…")
+            : pageFailed
+              ? t("Tentar de novo")
+              : t("Mostrar mais")}
+        </Button>
+      {:else if !holding}
+        <!-- Rearm on the cursor. A page can advance it without adding visible rows. -->
+        {#key next}<div
+            data-thread-inbox-more
+            use:nearEnd={() => requestPage(true)}
+            aria-hidden="true"
+            class="h-px"
+          ></div>{/key}
+      {/if}
+      {#if paging && !showPageButton}<div
+          data-thread-inbox-paging
           role="status"
           aria-label={t("Carregando…")}
           class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
@@ -439,7 +490,8 @@
           <Skeleton class="size-8 rounded-full" />
           <Skeleton class="h-3.5 w-2/5 self-center" />
           <Skeleton class="col-start-2 h-3 w-3/4" />
-        </div>{/key}{/if}
+        </div>{/if}
+    {/if}
   </div>{/if}
 
 {#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const {

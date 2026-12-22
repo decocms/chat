@@ -175,7 +175,9 @@
           {lang}
           roomIcon={roomIconById($personal.me)}
           onopen={(row) => services.actions.navigate(inboxTarget(row))}
-          more={!!$inbox.next}
+          next={$inbox.next}
+          paging={$inbox.more}
+          pageFailed={$inbox.pageFailed}
           onmore={() => {
             const binding = $inbox.binding;
             if (binding && owner.owns(binding)) void owner.loadMore(binding);

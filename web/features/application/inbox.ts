@@ -31,6 +31,8 @@ export type InboxSnapshot = {
   next: string | null;
   /** A next page is on its way. */
   more: boolean;
+  /** The next page failed. Keep the cursor so the user can retry it. */
+  pageFailed: boolean;
   /** "loading": a page is on its way. The list keeps the order it drew until it comes (ThreadInbox `holding`). */
   phase: "idle" | "loading" | "ready" | "error";
   /** This binding's first page came. Before it the list draws no row (ThreadInbox `loading`): /api/me's waits alone
@@ -80,6 +82,7 @@ export function createApplicationInbox(
     threads: [],
     next: null,
     more: false,
+    pageFailed: false,
     phase: "idle",
     error: null,
     loaded: false,
@@ -124,6 +127,7 @@ export function createApplicationInbox(
       threads: [],
       next: null,
       more: false,
+      pageFailed: false,
       phase: "idle",
       error: null,
       loaded: false,
@@ -208,6 +212,7 @@ export function createApplicationInbox(
       phase: "loading",
       error: null,
       more: false,
+      pageFailed: false,
     }));
     if (!owns(binding) || ticket !== readRevision) return;
     try {
@@ -264,7 +269,7 @@ export function createApplicationInbox(
       return;
     const cursor = now.next,
       ticket = readRevision;
-    state.update((value) => ({ ...value, more: true }));
+    state.update((value) => ({ ...value, more: true, pageFailed: false }));
     try {
       const read = await reader.run(
         (signal) =>
@@ -301,7 +306,8 @@ export function createApplicationInbox(
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
         services.actions.sessionLost();
-      else state.update((value) => ({ ...value, more: false }));
+      else
+        state.update((value) => ({ ...value, more: false, pageFailed: true }));
     }
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
@@ -356,6 +362,7 @@ export function createApplicationInbox(
         threads: saved ?? [],
         next: null,
         more: false,
+        pageFailed: false,
         phase: saved ? "loading" : "idle",
         error: null,
         loaded: !!saved,
@@ -423,6 +430,7 @@ export function createApplicationInbox(
         threads: [],
         next: null,
         more: false,
+        pageFailed: false,
         phase: "idle",
         error: null,
         loaded: false,
