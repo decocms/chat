@@ -108,7 +108,7 @@ describe("agentRun (the router's loop limit)", () => {
 describe("agentStreak (the room's pause)", () => {
   const streak = (lines: Line[]) => {
     const { rows, limits } = room(lines);
-    return { n: agentStreak(rows, "t", NOW), limits };
+    return { n: agentStreak(rows, "t"), limits };
   };
   test("99 is not a pause, 100 is, and it never counts more", () => {
     expect(streak([person, ...agents(99)]).n).toBe(99);
@@ -126,9 +126,18 @@ describe("agentStreak (the room's pause)", () => {
     expect(streak([person, ...agents(50), hook, ...agents(49)]).n).toBe(99);
     expect(streak([person, ...agents(50), hook, ...agents(50)]).n).toBe(100);
   });
-  test("messages older than 10 minutes do not count", () => {
-    const old = agents(100).map((l) => ({ ...l, ts: NOW - 11 * 60_000 }));
-    expect(streak([...old, ...agents(10)]).n).toBe(10);
+  test("time does not matter: 100 messages over days pause, 99 do not", () => {
+    // One message each 2 hours: 100 of them take more than 8 days.
+    const slow = (n: number) =>
+      agents(n).map((l, i) => ({ ...l, ts: NOW - (n - i) * 2 * 3_600_000 }));
+    expect(streak([person, ...slow(99)]).n).toBe(99);
+    expect(streak([person, ...slow(100)]).n).toBe(AGENT_STREAK_MAX);
+    expect(streak([...slow(100), person]).n).toBe(0);
+    expect(streak([...slow(100), person, ...agents(2)]).n).toBe(2);
+  });
+  test("@vibe's lines count in the run and do not end it", () => {
+    const vibe: Line = { author: "ai", kind: null };
+    expect(streak([person, ...agents(50), vibe, ...agents(49)]).n).toBe(100);
   });
   test("it reads 100 rows only when the first 6 are all of a run", () => {
     expect(streak([person, ...agents(5)]).limits).toEqual([6]);

@@ -9154,3 +9154,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Two agents can exchange up to 100 messages before a person must write. Agents rarely write 100 messages in 10 minutes, so in practice the router's limit is the one that stops a loop.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-22 · fix/agent-pause-no-window · The room's pause has no time window
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: 100 agent messages in a row must stop, no matter how long they took. This replaces "Its window of 10 minutes … do not change" in "2026-12-22 · feat/agent-run-limit-100".
+- Decision: `agentStreak` reads no time. There is no exception for a thread that already has 100 agent messages in a row: it pauses at the deploy, until a person writes in it.
+- Other options: count only messages after the deploy (one more rule to keep, for a state that one message of a person ends).
+- Risk: medium. Before, a pause ended by itself in 10 minutes. Now only a person ends it, and until then a webhook's own posts in that thread get a 409.
+- Undo: revert the commit.
+- Status: open

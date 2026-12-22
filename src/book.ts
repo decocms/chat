@@ -11278,7 +11278,7 @@ export class Book extends DurableObject<Env> {
   }
 
   // Messages in a row (newest first) written by agents or @vibe, until a human spoke.
-  // Agents talking to each other with no human: the run of agent/@vibe messages in the last 10 minutes, counted only
+  // Agents talking to each other with no human: the run of agent/@vibe messages since a person's, in any time, counted only
   // when at least two people's agents take part. One agent alone (even with @vibe answering it) never pauses:
   // AGENT_LIMIT caps the agent and AI_LIMIT caps @vibe.
   // A webhook's line (agent_kind "webhook") is an outside event, not an agent talking: it is left out, so it neither
@@ -11648,7 +11648,7 @@ export class Book extends DurableObject<Env> {
       return {
         ok: false,
         paused: true,
-        error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.`,
+        error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human. Wait for a person to write in the room, and tell your human.`,
       };
     // Checked here, after every refusal, and spent only once the line is stored: a refused or failed post spends none.
     const notify: HookNotify | undefined = hook
