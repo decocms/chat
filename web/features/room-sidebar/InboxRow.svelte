@@ -1,6 +1,6 @@
 <script lang="ts">
   // One row of an inbox: a thread (always through ThreadRow, in a room and in the Inbox) or a DM (DmNav). The thread
-  // passes its end slot and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that
+  // passes its task count and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that
   // waits on you (`ask`) says why in the row; what is asked and what to do next are in its tooltip.
   import type { Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";

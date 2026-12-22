@@ -1,7 +1,7 @@
 <script lang="ts">
   // A thread's row, the one component of every list of threads: a room's (InboxList) and the Inbox's (ThreadInbox:
   // the sidebar, a phone's Threads, a pinned room's). It draws InboxRow (the row's box, which a DM uses too) with what
-  // a thread has: who opened it, its last line, its one end slot (RowEnd), its tooltip and its keys (⌘1, on hover).
+  // a thread has: who opened it, its last line, its tasks as "3/7", its tooltip and its keys (⌘1, on hover).
   // A list changes only small parts: `room` (the Inbox: the room's name before the last line, and its tile in the
   // avatar's corner in place of the person's face) and `ask` (the Inbox: what waits on you, in the last line's place).
   import type { ComponentProps } from "svelte";
@@ -82,10 +82,10 @@
 
 <InboxRow
   {...rest}
+  badge={done ? null : badge}
   {title}
   {time}
   {done}
-  badge={done ? null : badge}
   muted={done}
   place={room?.title}
   draft={draft ? { label: t("Rascunho"), text: draft } : null}
