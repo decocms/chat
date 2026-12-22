@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import { onDestroy, untrack } from "svelte";
   import AppFrame from "../apps/AppFrame.svelte";
   import { createAppsSession } from "../apps/session";
@@ -143,10 +144,9 @@
       </p>
     {:else}<div class="p-3">
         <p role="alert">
-          {$view.error ||
-            props.t(
-              "Esse app não está nas conexões que você pode usar nesta sala.",
-            )}
+          {($view.error &&
+            props.t(errorText($view.error, "Não deu para abrir o app."))) ||
+            props.t("Você não tem acesso a esse app.")}
         </p>
         <Button
           onclick={(event) => {

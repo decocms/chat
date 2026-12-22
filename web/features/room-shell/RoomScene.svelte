@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import FocusPeek from "./FocusPeek.svelte";
+  import { PHONE_THREAD_BAR_SPACE } from "./shape";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { provideRichFileIndex } from "../rich-text/fileContext";
   import { agentLive, provideAgentRoom } from "../profile/agentLive";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import type { ApplicationRoomScope } from "../application/types";
+  import { createApplicationInbox, INBOX_PAGE } from "../application/inbox";
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScope, RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
@@ -20,6 +23,7 @@
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
   import Composer from "../composer/Composer.svelte";
+  import SmartComposer from "../smart-inbox/SmartComposer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import RoomSearch from "../chat/RoomSearch.svelte";
@@ -29,14 +33,17 @@
   import { isConversationRoom } from "../home/model";
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
+  import WelcomeLanding from "../welcome/WelcomeLanding.svelte";
+  import { welcomeLanding } from "../welcome/landing";
   import AgentTrigger from "../agents/AgentTrigger.svelte";
   import AccountRow from "../app-navigation/AccountRow.svelte";
   import AgentFoot from "../agents/AgentFoot.svelte";
+  import AgentQueue from "../agents/AgentQueue.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import ThreadFiles from "../file-viewer/ThreadFiles.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
-  import AskRow from "../user-center/AskRow.svelte";
+  import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import { roomAvatarVersion } from "../room-scope/model";
   import CallControls from "../call/CallControls.svelte";
@@ -47,14 +54,29 @@
   import CallPanel from "../call/CallPanel.svelte";
   import { callHub } from "../call/hub";
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
-  import WaitsForYou from "../smart-inbox/WaitsForYou.svelte";
   import SmartAgents from "../smart-inbox/SmartAgents.svelte";
   import SmartUsage from "../smart-inbox/SmartUsage.svelte";
-  import SmartReviewHint from "../smart-inbox/SmartReviewHint.svelte";
   import { homeText } from "../home/copy";
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
+  import RoomSnackbar from "../snackbar/RoomSnackbar.svelte";
+  import { holdNotice } from "../snackbar/store";
+  import SidePanelCard from "./SidePanelCard.svelte";
+  import SidePanelHeader from "./SidePanelHeader.svelte";
+  import {
+    closeTab,
+    nextAfterClose,
+    openFromCard,
+    openTab,
+    sidePanelExtra,
+    sidePanelItems,
+    launcherShows,
+    sidePanelLauncher,
+    sidePanelOpened,
+    sidePanelTabs,
+  } from "./sidePanel";
+  import SidePanelLauncher from "./SidePanelLauncher.svelte";
   import PhoneRoomSection from "./PhoneRoomSection.svelte";
   import InviteDialog from "../people/InviteDialog.svelte";
   import type { DocumentPane } from "../documents/types";
@@ -66,11 +88,8 @@
   import DialogTitle from "../../lib/studio/DialogTitle.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Spinner from "../../lib/studio/Spinner.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import Collapsible from "../../lib/studio/Collapsible.svelte";
-  import CollapsibleContent from "../../lib/studio/CollapsibleContent.svelte";
-  import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
-  import { roomAgentText } from "../agents/roomCopy";
   import Snapshot from "../../lib/components/Snapshot.svelte";
   import { viewerText } from "../file-viewer/copy";
   import { createDeferredModule } from "../deferred-view/module";
@@ -157,9 +176,156 @@
     ),
     view = owner.state,
     geometry = layout.state;
+  // A room archived for everyone (shared/roomArchive.ts): read-only, with who and when on top and "Restaurar" (any
+  // member) in the banner and in the composer's place. The room's meta carries it (Book.roomSnapshot, the meta event).
+  const archived = $derived($view?.header.room.book.archived ?? null);
+  const archivedBy = $derived.by(() => {
+    if (!archived) return "";
+    const name = $view?.header.room.names?.[archived.by] ?? "";
+    return archived.by === $personal.me?.email
+      ? services.t("Você")
+      : name.split(" ")[0] || archived.by.split("@")[0] || "";
+  });
+  const archivedWhen = $derived(
+    archived
+      ? new Date(archived.at).toLocaleDateString(
+          services.language === "en" ? "en" : "pt-BR",
+          { day: "numeric", month: "short" },
+        )
+      : "",
+  );
+  let restoring = $state(false),
+    restoreIssue = $state("");
+  async function restoreRoom() {
+    if (restoring) return;
+    restoring = true;
+    restoreIssue = "";
+    try {
+      await services.personal.api.archive(
+        captured.roomId,
+        false,
+        undefined,
+        "room",
+      );
+      services.personal.invalidate();
+      void services.personal.refresh();
+    } catch (error) {
+      // Never the server's text (snackbar/errors.ts): a known code's line, else the action's.
+      restoreIssue = services.t(
+        errorText(error, "Não deu para restaurar a sala."),
+      );
+    } finally {
+      restoring = false;
+    }
+  }
   scoped = owner;
+  // Phone, a room's thread: RoomHeader draws the thread's bar at the foot (A, Gimenes df22340d msg 2985); the layout's
+  // tab-bar row keeps its place, so the composer sits right on it (the row hides while the keyboard is open, watchKeyboard).
+  // A room's main chat has the bar too (Gimenes, df22340d msg 3328), not the smart Inbox's main or the chat channel's.
+  const threadBarSpace = $derived(
+    !!$view &&
+      !conversation &&
+      ($view.header.thread !== "main" || (!smartRoom && !channelRoom)),
+  );
   const beside = $derived(
     !!presentation.list && opened($application.route) && !$geometry.mobile,
+  );
+  const roomInbox = untrack(() =>
+    createApplicationInbox(services, undefined, captured.roomId),
+  );
+  const roomInboxView = roomInbox.state;
+  /** The threads of this room dismissed as drawn: a dismissal a moment ago, from any list, too. */
+  const roomFacts = untrack(() => services.personal.facts);
+  const roomDismissed = $derived.by(() => {
+    const out = new Set<string>();
+    for (const one of $roomFacts.conversations.values())
+      if (one.room === captured.roomId && one.dismissed) out.add(one.thread);
+    return out;
+  });
+  const canShowRoomInbox = $derived(
+    !conversation &&
+      !smartRoom &&
+      !beside &&
+      !channelRoom &&
+      $application.route.kind === "room" &&
+      $application.route.target.roomId === captured.roomId &&
+      (!$geometry.mobile ||
+        $geometry.sheet === "side" ||
+        !!$roomInboxView.binding) &&
+      !!$view &&
+      $view.sidebar.room.members.includes($view.sidebar.room.me) &&
+      !$view.sidebar.collapsed &&
+      !!$personal.me &&
+      current(),
+  );
+  $effect(() => {
+    if (canShowRoomInbox && !$roomInboxView.binding) {
+      untrack(() =>
+        roomInbox.open(
+          undefined,
+          (route) =>
+            current() &&
+            route.kind === "room" &&
+            route.target.roomId === captured.roomId &&
+            (!route.target.inbox || layout.read().mobile),
+        ),
+      );
+    } else if (!canShowRoomInbox && $roomInboxView.binding) {
+      untrack(() => roomInbox.close());
+    }
+  });
+  const scopedForYou = $derived(
+    canShowRoomInbox
+      ? {
+          ids: new Set($roomInboxView.threads.map((row) => row.thread)),
+          complete: $roomInboxView.scopeComplete,
+          previewLimit: INBOX_PAGE,
+          loading:
+            $roomInboxView.phase === "idle" ||
+            ($roomInboxView.phase === "loading" &&
+              !$roomInboxView.threads.length),
+          paging: $roomInboxView.more,
+          dismissed: roomDismissed,
+          dismiss: (
+            thread: string,
+            seenId: number,
+            at: number,
+            say: (text: string) => void,
+          ) => {
+            const binding = get(roomInboxView).binding;
+            if (!binding || !roomInbox.owns(binding)) return false;
+            void roomInbox.dismiss(
+              binding,
+              { book_id: captured.roomId, thread, ts: at },
+              seenId,
+              say,
+              services.t,
+            );
+            return true;
+          },
+          replicaChanged:
+            $roomInboxView.phase === "ready"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) roomInbox.refreshSoon(binding);
+                }
+              : undefined,
+          retry:
+            $roomInboxView.phase === "error"
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.refresh(binding);
+                }
+              : undefined,
+          more:
+            $roomInboxView.phase === "ready" && $roomInboxView.next
+              ? () => {
+                  const binding = get(roomInboxView).binding;
+                  if (binding) void roomInbox.loadMore(binding);
+                }
+              : undefined,
+        }
+      : undefined,
   );
   // Selection mode of "Encaminhar" in this thread: its bar takes the composer's place, as in WhatsApp.
   const forwarding = $derived(
@@ -200,6 +366,14 @@
   /** The top bar's "Convidar pessoas": the invite modal, also while People is closed. */
   let inviteOpen = $state(false),
     inviteTrigger = $state<HTMLElement | null>(null);
+  // The welcome landed here: its dialog says what "Começando a sala" said, so that banner is dismissed for good (stored
+  // per room), and closing the dialog does not bring it back.
+  const landedOwner = $derived(
+    $welcomeLanding?.room === captured.roomId ? $view?.banners?.owner : null,
+  );
+  $effect(() => {
+    landedOwner?.dismissBanner("start");
+  });
   const staged = $derived(inCall && stageOpen);
   // The chat column beside the stage: the person can hide it, so the call has all the width.
   let chatHidden = $state(false);
@@ -316,6 +490,9 @@
       /\s+/,
     )[0] ?? "";
   provideRichFileIndex(owner.richFiles);
+  /** Equipe: your agents with their switches, opened from your row (a popover there, a bottom sheet on a phone). */
+  let selfOpen = $state(false),
+    selfAnchor = $state<HTMLElement | null>(null);
   // Every agent card in this room reads the room's own roster, presence and acks (no request of its own).
   provideAgentRoom({
     get me() {
@@ -366,8 +543,17 @@
       layout.closeSheet();
       return;
     }
-    if (expectedThread !== "main") owner.actions.setThread("main");
-    else services.actions.home();
+    // The page before, when it is in the app (the threads list you came from, the Inbox); else the parent: from a
+    // thread, the room's threads list in this entry's place (Gui #1512, Gimenes msg 4096); from the main chat, the Home
+    // (navigation/back.ts, Gimenes df22340d).
+    services.actions.back(() => {
+      if (expectedThread === "main") services.actions.home();
+      else
+        services.actions.navigate(
+          { roomId: value.header.room.id, threads: true },
+          true,
+        );
+    });
   }
   /** From the line over the composer while a pane hides the chat: the chat of the thread that the composer writes to. */
   function showChat() {
@@ -426,16 +612,6 @@
       ),
     ),
     appsView = appsModule.state;
-  const agentsModule = untrack(() =>
-      createDeferredModule(
-        () =>
-          import("../agents/AgentsPane.svelte").then(
-            (module) => module.default,
-          ),
-        { current },
-      ),
-    ),
-    agentsView = agentsModule.state;
   const sideModule = untrack(() =>
     createDeferredModule(
       () =>
@@ -461,7 +637,6 @@
     Decisions = $derived($decisionsView.component),
     Reminders = $derived($remindersView.component),
     AppsPanel = $derived($appsView.component),
-    AgentsPane = $derived($agentsView.component),
     FileViewer = $derived($viewerView.component);
   const viewerState = owner.viewer.state;
   const documentShown = $derived(
@@ -477,7 +652,6 @@
       if ($geometry.pane === "doc" && $docDecisionsOpen)
         void decisionsModule.ensure();
       if ($geometry.pane === "reminders") void remindersModule.ensure();
-      if ($geometry.pane === "people") void agentsModule.ensure();
     }
     if ($viewerState.open) void viewerModule.ensure();
   });
@@ -497,6 +671,20 @@
   /** The loading dialog shows only when the viewer is slow (400 ms) or failed: a fast load opens the viewer at once. */
   let viewerSlow = $state(false);
   const viewerWaiting = $derived($viewerState.open && !FileViewer);
+  // One snackbar on screen (features/snackbar/): over the composer, else at the foot of the screen (a phone's sheet).
+  const snackbarOverComposer = $derived(!!$view?.composer && !$geometry.sheet);
+  // FileViewer not loaded yet: the room says "O arquivo não fechou." (catalogue C22) until it is solved.
+  $effect(() => {
+    if (FileViewer || !$viewerState.closingUnconfirmed) return;
+    return untrack(() =>
+      holdNotice(viewerText(services.language, "closing"), {
+        label: viewerText(services.language, "reload"),
+        run: () => {
+          if (current()) services.actions.reload();
+        },
+      }),
+    );
+  });
   $effect(() => {
     viewerSlow = false;
     if (!viewerWaiting) return;
@@ -518,9 +706,9 @@
     decisionsModule.dispose();
     remindersModule.dispose();
     appsModule.dispose();
-    agentsModule.dispose();
     viewerModule.dispose();
     sideModule.dispose();
+    roomInbox.dispose();
     owner.dispose();
     layout.dispose();
     scoped = undefined;
@@ -537,22 +725,206 @@
     closeDocument:
       services.language === "en" ? "Close document" : "Fechar documento",
     closeSidebar: services.language === "en" ? "Close sidebar" : "Fechar menu",
+    threads: "Threads",
     closeSheet: services.t("Fechar"),
-    historyUnconfirmed:
-      services.language === "en"
-        ? "Navigation is not confirmed. Review the current page before continuing."
-        : "A navegação ainda não foi confirmada. Confira a página atual antes de continuar.",
+    historyUnconfirmed: services.t("Não deu para mudar de página."),
     historyRetry: services.t("Tentar de novo"),
-    animationUnavailable:
-      services.language === "en"
-        ? "Room layout could not initialize. Reload the page to try again."
-        : "Não foi possível iniciar o layout da sala. Recarregue a página para tentar novamente.",
+    animationUnavailable: services.t("Não deu para abrir a sala."),
+    reload: services.t("Recarregar"),
   };
   // A group that /api/me listed after the layout started (a first load): its room document column closes, as a DM's
   // is never open on its own (Thales, after #1098).
   $effect(() => {
     if (conversation) untrack(() => layout.concealDocument());
   });
+  // Desktop: the right panel's items, for the card beside the chat (no pane open) and the panel's tabs (Valls, side
+  // panel preview). The same list in a DM, without the Doc and Equipe.
+  const panelItems = $derived.by(() => {
+    if (!$view) return [];
+    const epic = $view.header.room.epics.find(
+      (item) => item.id === $view?.header.thread,
+    );
+    const reminders = Number($view.toolbar.counts?.reminders ?? 0);
+    return sidePanelItems({
+      conversation,
+      solo: smartRoom,
+      en: services.language === "en",
+      channel: channelRoom,
+      sideFileName: $view.toolbar.sideFileName,
+      tasks: epic
+        ? {
+            done: epic.tasks.filter((task) => task.done).length,
+            total: epic.tasks.length,
+          }
+        : undefined,
+      reminders: Number.isFinite(reminders) ? reminders : 0,
+    });
+  });
+  // No tab open (⌥⌘B with no tab yet): the column shows the launcher; the last tab's × closes the panel instead. With
+  // tabs, the panel shows the open pane as the active tab, never tabs with none active (Valls, msg 217).
+  const launching = $derived(
+    launcherShows($sidePanelLauncher, panelItems, $sidePanelOpened) &&
+      !$geometry.mobile &&
+      $geometry.documentVisible &&
+      panelItems.length > 0,
+  );
+  const shownPane = $derived($geometry.pane);
+  const panelShown = $derived($geometry.documentVisible);
+  // Keep the launcher and its empty tab bar together until the column has closed.
+  let launcherBeforeClose = $state(false);
+  $effect.pre(() => {
+    if (panelShown) launcherBeforeClose = launching;
+  });
+  const showLauncher = $derived(
+    launching || ($geometry.columnSliding === "close" && launcherBeforeClose),
+  );
+  // Full screen belongs to an open pane: the panel closing (◫, ⌥⌘B) or the launcher taking the column ends it, so a
+  // pane opened later comes back beside the chat, not over it.
+  $effect(() => {
+    if ($geometry.mobile || (panelShown && !launching)) return;
+    if (untrack(() => get(paneFocus))) paneFocus.set(false);
+  });
+  // Another pane (a link, the search) or the panel closing ends the launcher.
+  let launcherPane: DocumentPane | null = null;
+  let wasShown = false;
+  $effect(() => {
+    const pane = shownPane;
+    const shown = panelShown;
+    const on = $sidePanelLauncher;
+    const closed = wasShown && !shown;
+    wasShown = shown;
+    if (!on) launcherPane = null;
+    else if (closed || (launcherPane !== null && launcherPane !== pane)) {
+      launcherPane = null;
+      untrack(() => sidePanelLauncher.set(false));
+    } else if (shown) launcherPane = pane;
+  });
+  const panelTabs = $derived(
+    showLauncher
+      ? []
+      : sidePanelTabs(panelItems, $sidePanelOpened, $geometry.pane),
+  );
+  const panelExtra = $derived(sidePanelExtra(panelItems, panelTabs));
+  // The panel's ✕ (or Esc on the launcher). Only a keyboard close moves the focus: to the bar's ◫ (it opens the panel's
+  // list) where the room is too narrow for the card, else to the composer. A pointer close moves no focus. After a mouse close the top bar,
+  // whose buttons now run under the pointer, takes no hover until the mouse moves, so no tooltip opens on its own
+  // (Gimenes, 2026-12-18). Not after a touch: a tap has no move, so the bar would miss the next tap. `card`: the last
+  // tab's × (its button is gone), whose keyboard close goes to what opens the panel again, the card's first row, where
+  // the room has the card.
+  function closePanel(
+    from: HTMLElement,
+    by: "keyboard" | "mouse" | "pointer" = "keyboard",
+    card = false,
+  ) {
+    if (!current() || !layout.read().documentVisible) return;
+    const room = from.closest("[data-room-layout]");
+    layout.toggleDocument();
+    if (by === "pointer") return;
+    if (by === "mouse") {
+      const win = room?.ownerDocument.defaultView;
+      if (!room || !win) return;
+      room.setAttribute("data-quiet-bar", "");
+      // The browser's own hover check after a layout change moves nothing (movement 0); a real move wakes the bar.
+      const wake = (event: PointerEvent) => {
+        if (!event.movementX && !event.movementY) return;
+        room.removeAttribute("data-quiet-bar");
+        win.removeEventListener("pointermove", wake, true);
+      };
+      win.addEventListener("pointermove", wake, true);
+      return;
+    }
+    void tick().then(() => {
+      if (!current() || !room) return;
+      const toggle = room.querySelector<HTMLElement>(
+        "[data-room-bar] [data-room-panel-toggle]",
+      );
+      if (toggle?.getClientRects().length) return toggle.focus();
+      const composer = () =>
+        room
+          .querySelector<HTMLElement>(
+            '[data-room-composer] [contenteditable="true"], [data-room-composer] textarea',
+          )
+          ?.focus();
+      if (!card) return composer();
+      // The card comes back once the column has slid shut (RoomLayoutFrame): wait for its first row, a second at most.
+      const until = performance.now() + 1_000;
+      const seek = () => {
+        if (!current() || layout.read().documentVisible) return;
+        const row = room.querySelector<HTMLElement>(
+          "[data-side-panel-card] [data-room-pane-button]",
+        );
+        // Drawn before it is shown (`invisible` until the column is gone): only a focus that took ends the wait.
+        row?.focus();
+        if (row && document.activeElement === row) return;
+        if (performance.now() < until) requestAnimationFrame(seek);
+        else composer();
+      };
+      seek();
+    });
+  }
+  // A pane that opens (a click, a link, a bot's row, the panel button) stays a tab. Not the search: it goes away when
+  // its words are cleared.
+  $effect(() => {
+    const pane = $geometry.pane;
+    if (
+      $geometry.mobile ||
+      !$geometry.documentVisible ||
+      pane === "search" ||
+      launching
+    )
+      return;
+    untrack(() => sidePanelOpened.update((opened) => openTab(opened, pane)));
+  });
+  function pickPanel(pane: DocumentPane) {
+    if (!current()) return;
+    sidePanelLauncher.set(false);
+    sidePanelOpened.update((opened) => openTab(opened, pane));
+    owner.actions.setPane(pane, { open: true });
+  }
+  // The card: that pane, with Equipe as the second chip (Valls).
+  // ◫ where the card does not show: the panel opens on its list (the launcher), the card's items inside the panel
+  // (Gimenes msg 3032). It starts from no tabs, as the card does, so the list is always the panel's home here.
+  function openPanelList() {
+    if (!current() || layout.read().documentVisible) return;
+    sidePanelOpened.set([]);
+    sidePanelLauncher.set(true);
+    layout.toggleDocument();
+  }
+  function pickFromCard(pane: DocumentPane) {
+    if (!current()) return;
+    sidePanelLauncher.set(false);
+    sidePanelOpened.set(openFromCard(panelItems, pane));
+    owner.actions.setPane(pane, { open: true });
+  }
+  // The launcher: with no chip yet it acts as the card (that pane, then Equipe); else the pane becomes one more chip.
+  function pickFromLauncher(pane: DocumentPane) {
+    if ($sidePanelOpened.length) pickPanel(pane);
+    else pickFromCard(pane);
+  }
+  function closePanelTab(
+    pane: DocumentPane,
+    from: HTMLElement,
+    by: "keyboard" | "mouse" | "pointer",
+  ) {
+    if (!current()) return;
+    const next =
+      $geometry.pane === pane ? nextAfterClose(panelTabs, pane) : undefined;
+    const last = panelTabs.every((tab) => tab.pane === pane);
+    sidePanelOpened.update((opened) => closeTab(opened, pane));
+    // The file's tab is its only × on a computer: it closes the file for real, so it leaves the card, "+" and the
+    // chat's attachments (the session, not `sideFile.close`, which would also switch to the Doc).
+    if (pane === "view") {
+      if ($geometry.pane === "view") paneFocus.set(false);
+      $view?.sideFile.owner.close();
+    }
+    // The last tab's ×: the panel closes and the card beside the chat comes back (the narrow room's panel icon where
+    // it has no card), as on the desktop (Valls, Dec 18, chat-desktop#268; before, the column stayed open on the
+    // launcher). ⌥⌘B with no tab still opens the launcher.
+    if (last) {
+      sidePanelLauncher.set(false);
+      closePanel(from, by, true);
+    } else if (next) owner.actions.setPane(next, { open: true });
+  }
   // A thread the Inbox opened beside its list (`?inbox=1`) has no room sidebar either: its room's agents go to the
   // shell's user center the same way, from this view's own connection (no second socket).
   $effect(() => {
@@ -605,52 +977,26 @@
       onclose={fill ? closeStage : undefined}
       t={services.t}
     />{/if}{/snippet}
-{#snippet mine()}{#if $view?.trigger}<div data-team-mine>
-      <div class="ml-9">
-        <AgentFoot
-          owner={$view.trigger.owner}
-          onopen={$view.trigger.onopen}
-          origin={$view.trigger.origin ?? ""}
-          lang={$view.trigger.lang}
-          queue={$view.trigger.queue}
-          ago={$view.sidebar.vb.ago}
-          phone={$geometry.mobile}
-          inline
-        />
-      </div>
-      {#if $view.agents}<Collapsible>
-          <CollapsibleTrigger>
-            {#snippet child({ props })}<Button
-                {...props}
-                variant="ghost"
-                size="sm"
-                data-team-more
-                class="group ml-9 w-[calc(100%-2.25rem)] justify-start px-2.5 font-normal text-muted-foreground"
-                ><Icon
-                  icon="chevron-right"
-                  class="size-4 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-                />{roomAgentText(
-                  services.language === "en" ? "en" : "pt",
-                  "moreAgent",
-                )}</Button
-              >{/snippet}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            {#if AgentsPane}<AgentsPane
-                {...$view.agents}
-                embedded
-              />{:else}<DeferredViewStatus
-                phase={$agentsView.phase}
-                lang={services.language}
-                label="Agents"
-                retry={() => {
-                  void agentsModule.retry();
-                }}
-                {current}
-              />{/if}
-          </CollapsibleContent>
-        </Collapsible>{/if}
+{#snippet mine()}{#if $view?.trigger}<div data-team-mine class="ml-11">
+      <AgentFoot
+        owner={$view.trigger.owner}
+        onopen={$view.trigger.onopen}
+        origin={$view.trigger.origin ?? ""}
+        lang={$view.trigger.lang}
+        queue={$view.trigger.queue}
+        ago={$view.sidebar.vb.ago}
+        phone={$geometry.mobile}
+        {queuePanel}
+        connect
+        bind:mine={selfOpen}
+        anchor={selfAnchor}
+        room={$view.sidebar.room.book.title}
+      />
     </div>{/if}{/snippet}
+<!-- "Fila e status" at the foot of "Conectar agent": what you asked here that no agent closed, and your rules. -->
+{#snippet queuePanel()}{#if $view?.agents}<AgentQueue
+      {...$view.agents}
+    />{/if}{/snippet}
 {#snippet callBeside()}{@render callStage(true)}{/snippet}
 <!-- A DM on a computer: the shell's user center draws this room's agents (dmFoot.ts), as the room sidebar's foot did. -->
 {#snippet dmAgents()}{#if $view?.trigger}<div
@@ -665,6 +1011,7 @@
         queue={$view.trigger.queue}
         ago={$view.sidebar.vb.ago}
         phone={$geometry.mobile}
+        {queuePanel}
         onsummary={smartRoom ? () => openAgents("agents") : undefined}
       />
     </div>{:else if $view}<div class="px-1.5 empty:hidden">
@@ -692,17 +1039,60 @@
         }}
         {current}
       />{/if}{/if}{/snippet}
+{#snippet idle()}<SidePanelCard
+    items={panelItems}
+    label={services.t("Abrir nesta sala")}
+    onpick={pickFromCard}
+  />{/snippet}
+{#snippet launcher()}<SidePanelLauncher
+    items={panelItems}
+    label={services.t("Abrir nesta sala")}
+    active={panelShown}
+    onpick={pickFromLauncher}
+    onclose={closePanel}
+  />{/snippet}
+{#snippet panelHeader()}<SidePanelHeader
+    panel={{
+      chips: panelTabs,
+      extra: panelExtra,
+      current: showLauncher ? null : $geometry.pane,
+      onpick: pickPanel,
+      onclose: closePanelTab,
+      onclosepanel: closePanel,
+      back: $view
+        ? {
+            label:
+              threadTitle($view.header.room, $view.header.thread) ??
+              $view.header.room.book.title,
+            onback: () => {
+              if (current()) paneFocus.set(false);
+            },
+          }
+        : undefined,
+    }}
+    t={services.t}
+  />{/snippet}
+{#snippet threadBarRow()}<div
+    aria-hidden="true"
+    data-phone-thread-bar-space
+    class={PHONE_THREAD_BAR_SPACE}
+  ></div>{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
   stageOnly={chatHidden}
   {labels}
   noSidebar={conversation || beside || smartRoom}
+  idle={$view && panelItems.length ? idle : undefined}
+  panelHeader={$view && panelItems.length ? panelHeader : undefined}
+  launcher={$view && showLauncher ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
+  tabbar={threadBarSpace ? threadBarRow : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
+        {scopedForYou}
         search={(filter, signal) =>
           services.personal.api.roomSearch(
             $view!.sidebar.room.id,
@@ -710,7 +1100,6 @@
             signal,
           )}
         onjump={(id, thread) => $view?.chat?.actions.navigate(id, thread)}
-        hideSheetHandle
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >
@@ -731,13 +1120,14 @@
                 lang={services.language === "en" ? "en" : "pt"}
                 onjoin={services.navigation.callbacks.answerInvite}
                 onanswer={services.navigation.callbacks.answerRequest}
-              /><AskRow
+              /><InboxShortcut
                 waits={$personal.me.waits}
                 lang={services.language === "en" ? "en" : "pt"}
-                onopen={(target) => services.actions.navigate(target)}
-                onanswered={() => {
-                  services.personal.invalidate();
-                  void services.personal.refresh();
+                onopen={() => {
+                  if (current())
+                    void services.navigation.callbacks
+                      .smartInbox?.()
+                      .catch(() => {});
                 }}
               />{/if}{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one (collapsed rail: the ✻ alone). -->
             <div
@@ -755,6 +1145,7 @@
                   queue={$view.trigger.queue}
                   ago={$view.sidebar.vb.ago}
                   phone={$geometry.mobile}
+                  {queuePanel}
                 />{/if}
             </div>{:else}{@render rows?.()}{/if}{#if $personal.me && !collapsed}<AccountRow
               me={$personal.me}
@@ -764,6 +1155,7 @@
         {presentation}
         header={$view.header}
         appNavigation={$view.sidebar.appNavigation}
+        drafts={$view.sidebar.drafts}
         {layout}
         {current}
         {back}
@@ -773,6 +1165,9 @@
         agentsOnline={$view.sidebar.presence?.agents.filter(
           (agent) => agent.listening,
         ).length ?? 0}
+        onthreads={() => {
+          if (current()) services.actions.home();
+        }}
         onstartcall={callIdle ? () => call.join() : undefined}
         onstartcallplain={callIdle && $view?.header.room.callRecorded
           ? () => call.join(false, false)
@@ -783,6 +1178,10 @@
             owner.actions.setPane(pane, { open: true, toggle: true });
         }}
         solo={isSmartInboxId(captured.roomId)}
+        cardOpens={!staged && panelItems.length > 0}
+        panes={panelItems}
+        hasPanel={panelItems.length > 0}
+        onopenlist={openPanelList}
         agents={smartRoom && $view.trigger ? smartAgentsButton : undefined}
         oninvite={!conversation &&
         !isSmartInboxId(captured.roomId) &&
@@ -804,6 +1203,53 @@
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
         {#if $geometry.mobile || !staged}{@render callStage(false)}{/if}
+        {#if archived}<!-- "Sala arquivada": who and when, and Restaurar (approved mock, thread a84eeb49). -->
+          <div
+            data-room-archived
+            class="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted px-4 py-3"
+          >
+            <Icon icon="archive" class="shrink-0 text-muted-foreground" />
+            <div class="min-w-0 flex-1">
+              <p class="m-0 font-medium">{services.t("Sala arquivada")}</p>
+              <p class="m-0 text-sm text-muted-foreground">
+                {services.t(
+                  "{who} arquivou em {when}. Fora da busca geral e do Inbox; agents e lembretes pausados.",
+                  { who: archivedBy, when: archivedWhen },
+                )}
+              </p>
+              {#if restoreIssue}<p
+                  role="alert"
+                  class="m-0 text-sm break-words text-destructive-text"
+                >
+                  {restoreIssue}
+                </p>{/if}
+            </div>
+            <Button
+              data-room-restore
+              disabled={restoring}
+              aria-busy={restoring || undefined}
+              onclick={() => void restoreRoom()}
+              >{#if restoring}<Spinner size="xs" />{:else}<Icon
+                  icon="reverse-left"
+                />{/if}{services.t("Restaurar")}</Button
+            >
+          </div>{/if}
+        <!-- The welcome turned into this room (web/features/welcome/landing.ts): one dialog, "Sua sala está pronta", with
+             your agent's call (or @chat's welcome) and who to bring in. Only for the visit that landed. -->
+        {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && $view.chat}{@const actions =
+            $view.chat.actions}<WelcomeLanding
+            landing={$welcomeLanding}
+            lang={services.language}
+            messages={$view.chat.room.messages}
+            name={($personal.me?.name || $personal.me?.email || "").split(
+              /\s+/,
+            )[0] ?? ""}
+            link={`${location.origin}/b/${captured.roomId}`}
+            room={$view.sidebar.room}
+            onconnect={() => pickPanel("people")}
+            writeDoc={async (text) =>
+              (await actions.request({ t: "doc", text })).ok}
+          />{/if}
         <div>
           {#if $view.banners}<AgentBanners
               {...$view.banners}
@@ -831,7 +1277,15 @@
         }).outbox}
         onopen={showChat}
       />{/if}{/snippet}
-  {#snippet composer()}{#if $view?.composer}{#if forwarding}<ForwardBar
+  {#snippet composer()}{#if $view?.composer}<!-- The room's snackbar (features/snackbar/): over the chat, centered, 16 px above the composer. -->
+      {#if snackbarOverComposer}<div class="relative h-0">
+          <RoomSnackbar
+            t={services.t}
+            class="pointer-events-auto absolute bottom-4 left-1/2 z-40 -translate-x-1/2"
+            chipClass="pointer-events-auto absolute bottom-2 left-1/2 z-40"
+          />
+        </div>{/if}
+      {#if forwarding}<ForwardBar
           count={$forwardSelection?.ids.length ?? 0}
           vb={$view.composer.vb}
           oncancel={stopForward}
@@ -845,12 +1299,39 @@
             class="px-4 py-3 text-center text-sm text-muted-foreground"
           >
             {services.t("Esta conversa é só para receber.")}
-          </p>{/if}{:else}<Composer
+          </p>{/if}{:else if archived}{#if !forwarding}<div
+            data-archived-composer
+            class="m-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border px-4 py-2"
+          >
+            <Icon icon="archive" class="shrink-0 text-muted-foreground" />
+            <span class="min-w-0 flex-1 text-sm text-muted-foreground"
+              >{services.t("Sala arquivada: só leitura.")}</span
+            ><Button
+              variant="outline"
+              disabled={restoring}
+              aria-busy={restoring || undefined}
+              onclick={() => void restoreRoom()}
+              >{services.t("Restaurar para escrever")}</Button
+            >
+          </div>{/if}{:else if smartRoom && $view.trigger}<SmartComposer
+          owner={$view.trigger.owner}
+          origin={$view.trigger.origin ?? ""}
+          lang={services.language === "en" ? "en" : "pt"}
+          phone={$geometry.mobile}
+          ago={$view.sidebar.vb.ago}
+          t={services.t}
+          >{#snippet composer(placeholder)}{#if $view?.composer}<Composer
+                {...$view.composer}
+                {placeholder}
+                hidden={$view.composer.hidden || forwarding}
+                onsend={() => services.pwa.offerOnSend()}
+              />{/if}{/snippet}</SmartComposer
+        >{:else}<Composer
           {...$view.composer}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
         />{/if}{/if}{/snippet}
-  <!-- Desktop pane tabs live in the room header now (one top bar). -->
+  <!-- Desktop: the panel is a column with its own header (SidePanelHeader: chips, "+", expand, ◫). -->
   {#snippet documentToolbar()}{/snippet}
   {#snippet document()}{#if $view}
       <div
@@ -860,28 +1341,17 @@
           : "hidden"}
         hidden={$geometry.pane !== "doc"}
       >
-        {#if smartRoom && $view.header.thread === "main"}<!-- The doc "Hoje" (approved mock v5): the week's usage (desktop), what needs you, then the
-             doc the agent keeps ("Andando sem você", "O que ele leu"). -->
+        {#if smartRoom && $view.header.thread === "main" && !$geometry.mobile && $view.trigger}<!-- The doc "Hoje" (approved mock v5): the week's usage on a
+             computer, then the doc the agent keeps. No "Precisa de você" here: chat's summary in the chat has it (Pamela,
+             2026-12-17, "Tira os repetidos"). -->
           <div
             data-smart-today
             class="flex max-h-[55%] shrink-0 flex-col gap-4 overflow-y-auto border-b border-border p-4"
           >
-            {#if $view.trigger}<SmartReviewHint
-                owner={$view.trigger.owner}
-                lang={services.language === "en" ? "en" : "pt"}
-                onopen={() => openAgents("agents")}
-              />{/if}
-            {#if !$geometry.mobile && $view.trigger}<SmartUsage
-                owner={$view.trigger.owner}
-                lang={services.language === "en" ? "en" : "pt"}
-                onopen={() => openAgents("usage")}
-              />{/if}<WaitsForYou
-              personal={services.personal}
-              lang={services.language}
-              ago={$view.sidebar.vb.ago}
-              onnavigate={(target) => {
-                if (current()) services.actions.navigate(target);
-              }}
+            <SmartUsage
+              owner={$view.trigger.owner}
+              lang={services.language === "en" ? "en" : "pt"}
+              onopen={() => openAgents("usage")}
             />
           </div>{/if}
         <DocumentPanel {...$view.document} decisions={decisionLog} />
@@ -956,14 +1426,21 @@
           />{/if}
       </div>
       <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
-           their agents under the name. Under your own name: your agents with their switches, "Conectar agent", and
-           what the Agents pane had (queue, setup, cloud), so that pane is gone (Gui, thread 8590b528). -->
+           their agents as marks on the right of the row, and only "Conectar agent" under yours. A click on your row opens
+           your agents with their switches (mock v4); the queue is in "Conectar agent" (Pamela, mock v3). -->
       {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
           <PhoneRoomSection
             part="people"
             sidebar={$view.sidebar}
             members
+            phone={$geometry.mobile}
             mine={$view.trigger ? mine : undefined}
+            onself={$view.trigger
+              ? (anchor) => {
+                  selfAnchor = anchor;
+                  selfOpen = true;
+                }
+              : undefined}
           />
         </div>{/if}
       {#if $geometry.pane === "search"}<RoomSearch
@@ -1043,18 +1520,6 @@
             </DialogContent>
           </Dialog>{/snippet}</Snapshot
       >{/key}{/if}
-  {#if !FileViewer && $viewerState.closingUnconfirmed}<aside
-      role="alert"
-      class="fixed inset-x-4 top-4 z-50 flex flex-wrap items-center gap-3 rounded-surface border border-border bg-card p-4 font-sans text-sm text-card-foreground shadow-lg"
-    >
-      <p>{viewerText(services.language, "closing")}</p>
-      <Button
-        onclick={(event) => {
-          if (event.currentTarget.isConnected && current())
-            services.actions.reload();
-        }}>{viewerText(services.language, "reload")}</Button
-      >
-    </aside>{/if}
   {#key $view.sidebar.room.id}<InviteDialog
       bind:open={inviteOpen}
       room={$view.sidebar.room}
@@ -1067,25 +1532,13 @@
       }}
       returnFocus={() => inviteTrigger}
     />{/key}
-  <!-- Above the phone's drawer (z-50) and its backdrop: a thread menu in the drawer says "Copiado" here too. -->
-  {#if $view.notice}{@const action = $view.noticeAction}
-    <aside
-      role="status"
-      data-room-notice
-      class={[
-        "fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-control border border-border bg-popover font-sans text-sm text-popover-foreground shadow-md",
-        action ? "py-1.5 pr-1.5 pl-3" : "p-3",
-      ]}
-    >
-      <span>{$view.notice}</span>{#if action}<Button
-          size="sm"
-          variant="ghost"
-          data-room-notice-action
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) action.run();
-          }}>{action.label}</Button
-        >{/if}
-    </aside>{/if}
+  <!-- No composer on screen, or the phone's drawer over it (z-50): the snackbar at the foot of the screen, so a thread
+    menu in the drawer says "Copiado" here too. -->
+  {#if !snackbarOverComposer}<RoomSnackbar
+      t={services.t}
+      class="pointer-events-auto fixed bottom-4 left-1/2 z-50 -translate-x-1/2"
+      chipClass="pointer-events-auto fixed bottom-4 left-1/2 z-50"
+    />{/if}
 {/if}
 
 <!-- The smart Inbox's "Seus agents": one dialog, opened from the agents' box, the phone bar or the usage card. -->

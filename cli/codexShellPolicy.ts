@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { agentCmd } from "./winShim";
 
 /** Ask Codex for the effective config in the launch directory, including project overrides. */
 export function readCodexIncludeOnly(binary: string, cwd: string): Promise<string[]> {
@@ -67,7 +68,8 @@ export const codexDaemonArgs = (help: string): string[] => (/(^|\s)--no-daemon\b
 /** `codex resume --help` of this binary, "" when it does not answer. */
 export function codexResumeHelp(binary: string): string {
   try {
-    return execFileSync(binary, ["resume", "--help"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, windowsHide: true });
+    const a = agentCmd(binary, ["resume", "--help"]);
+    return execFileSync(a.file, a.args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, windowsHide: true, shell: a.shell });
   } catch {
     return "";
   }

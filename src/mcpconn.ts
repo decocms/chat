@@ -1,7 +1,7 @@
-import { studioSignIn } from "./studioSandbox";
 import { DEFAULT_ORIGIN } from "./host";
 import { ConnectionDeleteIdentity, connectionRow, type StoredConnection } from "./connectionRows";
 import { Connection, ConnectionsResult } from "../shared/schemas";
+import type { ErrorCode } from "../shared/errorCodes";
 // MCP connections and apps (Nov 2026, F1 of "MCP apps no deco.chat"): a room links remote MCP servers (Rituals,
 // anjo.chat's admin, anything speaking Streamable HTTP) and opens their MCP Apps (tools with `_meta.ui.resourceUri`)
 // as a tab of the doc panel.
@@ -267,15 +267,6 @@ export function mountConnections(app: Hono<Ctx>, deps: { isMember: (db: D1Databa
       return c.redirect(await startAuth(c.env, w.origin, { email: w.email, book: x.book_id, cid: x.id, resource: x.url, back: `/b/${x.book_id}#app:${x.id}` }));
     } catch { return authPage(c.env, c.req.raw, "connection-error", { status: 400, connectionFailure: "failed" }); }
   });
-  // Connect deco Studio (Studio agents, src/studioSandbox.ts): the same per-person OAuth, for Studio itself. `back`
-  // is a path of ours (the Cloud settings); the callback below finds no connection for it and only redirects.
-  app.get("/api/studio/signin", async (c) => {
-    if (!(await c.env.LOGIN_LIMIT.limit({ key: `mcpauth:${c.get("email")}` })).success) return authPage(c.env, c.req.raw, "connection-error", { status: 429, connectionFailure: "rate" });
-    const back = c.req.query("back") ?? "";
-    try {
-      return c.redirect(await studioSignIn(c.env, new URL(c.req.url).origin, c.get("email"), /^\/(?!\/)[\w\-./#?=&:%]*$/.test(back) ? back : "/"));
-    } catch { return authPage(c.env, c.req.raw, "connection-error", { status: 400, connectionFailure: "failed" }); }
-  });
   app.get("/api/mcp-oauth/callback", async (c) => {
     const q = c.req.query();
     try {
@@ -288,7 +279,7 @@ export function mountConnections(app: Hono<Ctx>, deps: { isMember: (db: D1Databa
         const tools = await listTools(c.env, x, { email: w.email, room: s.book_id, origin: w.origin }).catch(() => null);
         if (tools) { await c.env.DB.prepare(`UPDATE mcp_connections SET tools = ? WHERE id = ?`).bind(JSON.stringify(tools), x.id).run(); await bookStub(c.env, s.book_id).connsChanged(); }
       }
-      c.executionCtx.waitUntil(deps.track(c.env, s.conn_id === "studio" ? "studio_connected" : "mcp_signed_in", { user: w.email, dims: { book: s.book_id, host: new URL(s.resource).host } }));
+      c.executionCtx.waitUntil(deps.track(c.env, "mcp_signed_in", { user: w.email, dims: { book: s.book_id, host: new URL(s.resource).host } }));
       return c.redirect(s.back);
     } catch { return authPage(c.env, c.req.raw, "connection-error", { status: 400, connectionFailure: "failed" }); }
   });
@@ -296,7 +287,7 @@ export function mountConnections(app: Hono<Ctx>, deps: { isMember: (db: D1Databa
 
 /** The typed routes' side (src/api.ts): the signed-in person's view of a room's connections. Room membership
  *  is checked by the route; a failure is { error, status } (401 + sign_in = sign in on that server first). */
-export type ConnFail = { error: string; status: 400 | 401 | 403 | 404 | 429 | 502; sign_in?: true };
+export type ConnFail = { error: string; status: 400 | 401 | 403 | 404 | 429 | 502; sign_in?: true; code?: ErrorCode };
 export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, origin: string, track: (env: Env, name: string, o: object) => Promise<unknown>) {
   const who = (room: string): Who => ({ email, room, origin });
   const fail = (e: unknown, status: 400 | 502 = 502): ConnFail =>
@@ -357,7 +348,7 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
     /** ui/update-model-context: what the open app says about itself, kept per tool so every Claude in the room reads it. */
     async context(room: string, cid: string, tool: string, text: string) {
       const x = await getConn(env, room, cid, email); if (!x) return missing;
-      if (findSecret(text)) return { error: "parece um segredo; não guardei", status: 400 } satisfies ConnFail;
+      if (findSecret(text)) return { error: "parece um segredo; não guardei", status: 400, code: "secret" } satisfies ConnFail;
       const c = ctxOf(x);
       c[tool] = { text, by: email, at: Date.now() };
       await env.DB.prepare(`UPDATE mcp_connections SET ctx = ? WHERE id = ?`).bind(JSON.stringify(c), x.id).run();

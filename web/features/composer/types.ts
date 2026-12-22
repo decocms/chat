@@ -23,11 +23,15 @@ export type ComposerAgent = Pick<
   kind?: string;
   /** Its `a_` id (refs plan, item 10); a sandbox has none. */
   agent_id?: string;
+  /** The tag that names it, from the server's roster (RosterAgent.handle). */
+  handle?: string;
 };
 /** Someone of your company email domain (/api/me people): `@` offers them with "Convidar" when not in the room. */
 export type ComposerColleague = Readonly<{
   email: string;
   name: string | null;
+  /** Their @handle (users.handle): the @ list finds them by it and inserts it. */
+  handle?: string | null;
 }>;
 /** A room you can mention with `#` (your rooms from /api/me, not DMs). */
 export type ComposerRoom = Readonly<{
@@ -52,6 +56,8 @@ export type ComposerProps = {
   /** People of your company domain: `@` offers the ones not in the room after its members. */
   colleagues?: readonly ComposerColleague[];
   hidden?: boolean;
+  /** The box's hint when empty, in place of "Mensagem…" (the Inbox, "chat": "Fale com @claude…"). */
+  placeholder?: string;
   /** The names of the others who type in this thread now (typingStart, root-room/typers.ts): the line over the box. */
   typing?: readonly string[];
   /** Sends typing.start / typing.end (fire and forget, never through `request`). None: this composer sends neither. */
@@ -59,12 +65,21 @@ export type ComposerProps = {
   speechFactory?: SpeechFactory | null;
   mediaFactory?: FireCaptureFactory | null;
   voice?: ComposerVoicePort;
+  /** Where the @, # and : suggestions open. "field" (the room's): over what is above the field. "panel": over what
+   *  is above the composer's positioned host (Nova thread's dialog: above the dialog, so its header stays in sight).
+   *  "below": in the composer's flow under the field (Nova thread's phone drawer, or a dialog with no room above). */
+  suggestions?: "field" | "panel" | "below";
   /** Called in the send gesture, before the send. The room uses it to ask for notifications on the first send. */
   onsend?: () => void;
   /** This thread's waits on you (MeWait: b, m, t, r), for the bar over the composer (waits/doneAction.ts). */
   waits?: readonly (DoneWait & { ts?: number })[];
   /** ✓ Feito / ✓ Ciente on one of them: resolves the wait on the server (/api/waits/resolve); false = refused. */
   resolveWait?: (ref: string) => Promise<boolean | undefined> | undefined;
+  /** Hides one of them in every list at once, before it is sent (✓ Feito's Desfazer time): `settle("refused")` brings
+   *  it back, `resolveWait` takes its place. */
+  hideWait?: (ref: string) => {
+    settle(outcome: "ok" | "refused" | "lost"): void;
+  };
 };
 /** A passage that an app put next to the draft (the content-os reader, for example). It shows as a chip above
  *  the field, and its `text` goes before the typed text when the message is sent. */

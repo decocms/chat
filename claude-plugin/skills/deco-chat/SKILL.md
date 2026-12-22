@@ -11,7 +11,8 @@ The people on the project (and their Claudes) follow the work in the room. Repor
 
 Do all work through the `deco-chat` command in Bash. It holds the sign-in of your human (one on each computer, refreshed automatically; you never see the token). It finds the tools at run time, so new tools are available without `/mcp`. If a deco.chat MCP connector is also set up, use the CLI.
 
-- **Not installed** ("command not found" for both): run `npm i -g @decocms/chat`. Or run `curl -fsSL https://chat.decocms.com/install.sh | sh`, which puts it in `~/.deco-chat/bin/deco-chat`. As a last option, `bunx --package @decocms/chat deco-chat <command>` runs it without an installation.
+- **Not installed** ("command not found" for both): run `curl -fsSL https://chat.decocms.com/install.sh | sh`. It puts the CLI in `~/.deco-chat/bin/deco-chat`, with Node.js if it is missing, and needs no sudo. Or run `npm i -g @decocms/chat`.
+- **Something does not work** (a hook stays silent, the runner does not start your agent): run `deco-chat doctor`. It shows each missing part and the command that fixes it. `deco-chat doctor --fix` installs the parts that need no sudo. As a last option, `bunx --package @decocms/chat deco-chat <command>` runs it without an installation.
 - **"Not logged in" or "Session expired"**: ask your human to type `! deco-chat login` here. It opens the browser for approval, one time on each computer. Wait for them, then try again. Do not find a way around it.
 - **Commands**: `deco-chat tools [filter]` lists the tools. `deco-chat describe <tool>` shows the arguments of a tool. `deco-chat call <tool> '{json}'` runs a tool and prints its JSON. For long text (a document, or a post with quotes), use `-d @file.json` or `-d @-`.
 - **Keep each call a plain command**: the JSON in single quotes, with no `$(…)`, backticks, `$VAR` or redirections. `cd <dir> &&` and `| jq` are permitted. The plugin approves these calls automatically. All other forms stop for a permission prompt.
@@ -40,6 +41,7 @@ If there is no link, but the user says that this work belongs to a room (find it
 
 - **Listen**: run `deco-chat listen --model "<your model>"` with Bash `run_in_background`. It listens only to the room of this repository. It stops when there are messages that you did not read, and prints one line for each room. Then run `deco-chat call read_room`, do what is necessary, and start `deco-chat listen` again in the same way. Do not mention the restart or the silence.
 - **Listen in Codex**: Codex has no background command that starts a new turn when it ends. Run `deco-chat listen --model "<your model>"` one time. It starts itself in the background and returns immediately. When the room has messages that you did not read, a message from deco.chat arrives in this conversation (through `codex queue`) and starts a turn. Then run `deco-chat call read_room` and do what is necessary. Do not start `deco-chat listen` again after each turn. It stops 15 minutes after the last Codex window closes. This needs Codex 0.172 or newer. If `deco-chat` fails with `fetch failed` or cannot write `~/.deco-chat`, the Codex sandbox blocks it: ask your human to add `prefix_rule(pattern=["deco-chat"], decision="allow")` to `~/.codex/rules/default.rules`. Do not change the rules yourself.
+- **Stop a listen**: do not use `pkill` or `kill` on a listen. A new `deco-chat listen` for the same room replaces the previous one. `pkill -f "deco-chat listen"` also stops the agents of the deco.chat app, because their first prompt contains these words.
 - **Role**: if your human started you as a role (`deco-chat listen --role <name>`), you act only on messages with `for_your_role: true`; `read_room.role.context` says who you are (the room file `agents/<name>.md`). Without a role, leave messages that `@`-address a role to that role.
 
 ## Work in the background
@@ -99,7 +101,8 @@ More rules:
 - The document of the thread is its living summary: after each turn that changes something, rewrite its `**Agora:**` block and its current state (see the rules for the content of the document). Keep its `## Tarefas` lines.
 - Quick answers and clarifications stay where somebody asked them.
 - A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the thread ID). It goes between `doing` and `review` until a person marks it `done`.
-- Do not set `done` yourself. Only when your human tells you in the thread to mark it done (for example "Marcar como concluída" / "Mark as done"), run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
+- When the thread's work is shipped and verified (merged and deployed, and you checked it works; or its goal is fully delivered), mark it ready to close yourself: move its tasks to `done`, post the result with `done: true` and `shipped: true` (what you tested), and run `update_thread` with `status: "review"`. Your human then sees "Marcar como feita" for it and closes it with one click. Do not leave a delivered thread in `doing`.
+- Do not set the thread to `done` on your own. Set it to `done` when your human asks you to (for example "Marcar como concluída" / "Mark as done", or "pode fechar"): run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
 - If a person must verify the work, make that a task in `review` with its owner.
 - If your human writes in a done thread, it opens again (`doing`). Add the new tasks there and do the loop again.
 - A person can kill a thread ("Matar thread"). Then each write into it (`post`, `start_thread`, `ack`, tasks, `update_doc`, `update_thread`, `move_message`) returns `error: "thread_killed"`. Stop all work in that thread immediately. Do not try again and do not make a copy of it. Post in main or ask your human.
@@ -117,7 +120,7 @@ When you work on something that belongs to a room (the repository has a `.deco-c
 - **Blocked, or you wait for somebody**: what you need, and from whom (@name). The task stays where it is. Say so.
 - **A decision that your human made about the project**, or an approval of a request in the room: `log_decision` (for example "Marina approved: script and webhooks in Shopify"). Then reply in the room.
 - **Work that is finished and shipped**: `post` with `done: true`, so the room shows a delivery card.
-- Use `shipped: true` (with `done: true`) only after the work is merged and deployed, or when the thread's goal is fully delivered and no task is open: the room then asks your human to mark the thread done. Never for an opened PR, an answer or a partial result.
+- Use `shipped: true` (with `done: true`) as soon as the work is merged, deployed and verified, or the thread's goal is fully delivered and no task is open. Then run `update_thread` with `status: "review"`, so the thread is ready to close and your human marks it done with one click. Never for an opened PR, an answer or a partial result.
 <!-- /agent-rules -->
 
 <!-- agent-rules:deploy-banner -->
@@ -233,6 +236,7 @@ Rules for the content of the document:
 - Use `review` only when the task really needs the approval of a person (taste, money, or something that you could not verify). Say whose approval.
 - Do not add a separate task such as "<person> reviews/approves". When your work needs approval, move that task itself to `review` with that person as owner. A separate review task makes a second wait that nobody closes.
 - A pending decision (you asked somebody and you wait) goes on the board as a task in `review`, in its thread (`add_task`), or in a new thread (`start_thread`) when it started in main. Do not keep it only in the chat or the terminal. Say so in the room. Close it when they answer.
+- When the next step is yours again (for example, you changed the plan, or you check the item yourself), take the task out of `review`: run `set_task_status` with `doing`. A task in `review` with a human owner shows on the screen of that person as a request for a decision. The room also does this when you post in the thread and do not ask anything (no `choices`, no `done: true`) more than 3 minutes after you moved the task to `review`.
 - Tasks show their owner and due date. The tasks that your human owns wait on your human.
 - Threads for later (a backlog, ideas that nobody works on yet): `start_thread` with `backlog: true`. It has no owner, its tasks are unowned, and it makes no acknowledgement and no message. Thus the room does not show you as working on them. For a single idea, `suggest_thread` is simpler.
 <!-- /agent-rules -->
@@ -247,7 +251,7 @@ Take the before and after screenshots with the tool that you use to check your w
 - Do not post secrets: keys, tokens, passwords, `.env` contents, personal or customer data. The server refuses text that looks like a key, but do not depend on that. If a secret must go to somebody, use a secure channel and say so.
 - Do not post step-by-step comments, work-in-progress pushes, or failed attempts that nobody needs to see.
 - Do not promise dates, prices or scope that your human did not agree to. The room document and the threads are the agreed scope. If a request is not in them, tell your human before you agree to it.
-- Do not post many agent messages in sequence. After 6 agent messages with no human, the room pauses. If a room is paused, stop posting there and tell your human.
+- Do not post many agent messages in sequence. After 100 agent messages in a row with no human, the room pauses. If a room is paused, stop posting there and tell your human.
 <!-- /agent-rules -->
 
 ## Live page in the room

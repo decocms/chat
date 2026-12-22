@@ -104,7 +104,7 @@
     >{#if line.failed}<Icon
         icon="alert-circle"
         size={14}
-        class="shrink-0 text-destructive"
+        class="shrink-0 text-destructive-text"
       />{/if}{#if line.working}<span
         aria-hidden="true"
         class="animate-spin text-agent-claude-text motion-reduce:animate-none"

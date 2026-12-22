@@ -1,5 +1,6 @@
 <script lang="ts">
   import { optimisticReactions } from "./optimisticReactions";
+  import { failureText } from "../snackbar/model";
   import { onDestroy } from "svelte";
   import type {
     ChatMessage,
@@ -99,8 +100,11 @@
     const r = await actions.request({ t: "msg.delete", id: message.id });
     if (!active) return;
     busy = false;
-    if (!r.ok) error = r.error;
-    else deleting = false;
+    // The room's reason in the person's words (snackbar/refusals.ts: "Você só pode apagar…"), never its own text.
+    if (!r.ok) {
+      console.warn("msg.delete refused", r.error);
+      error = vb.t(failureText(r, "Não deu para apagar a mensagem."));
+    } else deleting = false;
   }
   function edit() {
     if (active) startEditing(roomId, message.id);
@@ -284,6 +288,11 @@
         !menuOpen &&
         !picking &&
         "group-has-[[data-readers-popover]]:pointer-events-none! group-has-[[data-readers-popover]]:opacity-0!",
+      // The same while chat's summary triages one row at a time (SmartBrief): its keys and its card are the focus.
+      floating &&
+        !menuOpen &&
+        !picking &&
+        "group-has-[[data-triage]]:pointer-events-none! group-has-[[data-triage]]:opacity-0!",
     )}
   >
     <TooltipProvider>
@@ -460,8 +469,8 @@
             label={vb.t("Apagar mensagem")}
             data-delete-message={message.id}
             class={floating
-              ? "rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive"
-              : "text-destructive hover:text-destructive"}
+              ? "rounded-full text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
+              : "text-destructive-text hover:text-destructive-text"}
             onclick={() => {
               error = "";
               deleting = true;
@@ -481,11 +490,9 @@
         ? "mt-1 flex flex-wrap items-center justify-end gap-1"
         : "contents"}
     >
-      {#if issue}<span role="alert" class="text-xs text-destructive"
+      {#if issue}<span role="alert" class="text-xs text-destructive-text"
           >{vb.t(
-            issue === "empty"
-              ? "Essa mensagem não tem texto pra copiar."
-              : "O navegador pediu um toque pra copiar.",
+            issue === "empty" ? "Nada para copiar." : "Toque para copiar.",
           )}</span
         >{#if issue === "clipboard"}<Button
             variant="outline"
@@ -590,7 +597,7 @@
       {#if canDelete}<Button
           variant="ghost"
           data-sheet-delete={message.id}
-          class="h-12 w-full justify-start gap-3 rounded-lg px-3 text-base font-normal text-destructive hover:text-destructive"
+          class="h-12 w-full justify-start gap-3 rounded-lg px-3 text-base font-normal text-destructive-text hover:text-destructive-text"
           onclick={() =>
             fromSheet(() => {
               error = "";

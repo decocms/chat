@@ -10,6 +10,10 @@ import type { ForwardPort } from "../features/forward/types";
 import type { OutboxItem } from "../features/composer/outbox";
 import type { ComposerAgent } from "../features/composer/types";
 import type { Readable } from "svelte/store";
+import type {
+  ChatBelow,
+  ChatUnread,
+} from "../features/chat-viewport/controller";
 export type ChatMessage = Message & {
   runs?: number[];
   group?: ChatMessage[];
@@ -75,6 +79,8 @@ export type ChatActions = {
     text: string;
   }) => void;
   openApp?: (target: import("../features/apps/model").AppTarget) => void;
+  /** The link button on a room app's card: who sees it (web/features/apps/share.ts). None: the card has no button. */
+  appShare?: import("../features/apps/share").AppShare;
   /** Iframe geometry/consent/lifetime are component-owned. */
   mountEmbed?: (
     frame: HTMLIFrameElement,
@@ -93,13 +99,28 @@ export type ChatActions = {
   openThread?: (id: string) => void;
   /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Matar thread" for the people
    *  who can (shared/threadKill.ts). None: the card has no menu. */
-  threadMenu?: { copy: (id: string) => void; kill: (id: string) => void };
+  threadMenu?: {
+    copy: (id: string) => void;
+    dismiss: (id: string, seenId: number) => void;
+    kill: (id: string) => void;
+  };
+  /** A thread marked done from its card under its message (a broadcast's "Marcar como feito"): `done` is the room's
+   *  threads done as drawn; `mark` answers false when it was refused. None: no such button. */
+  threadDone?: {
+    done: Readable<ReadonlySet<string>>;
+    mark: (id: string) => Promise<boolean>;
+  };
   navigate: (id: number, thread?: string) => void;
   openFile: (file: Attachment) => void;
   openSideFile?: (file: Attachment) => void;
   sideFileName?: string;
   /** "Encaminhar" (forward): none where messages cannot be forwarded. */
   forward?: ForwardPort;
+  /** chat's summary of the day, only in your smart Inbox (web/features/smart-inbox/SmartBrief): what it does in your
+   *  other rooms. None: the summary is drawn as its plain card. */
+  inboxBrief?: import("../features/smart-inbox/brief").InboxBriefPort & {
+    icon?: (book: string) => string | null;
+  };
 };
 
 /** Real Chat props are also used by source-only tooling tests, which do not compile Svelte declarations. */
@@ -120,4 +141,12 @@ export type ChatProps = {
   outbox?: ChatOutbox;
   /** Browser RUM times this chat's switches (web/features/rum/nav.ts). Default: true. */
   rum?: boolean;
+  /** The ↓ button over the composer: shown while you are away from the newest message, with the new ones' count. */
+  below?: Readable<ChatBelow>;
+  /** The ↓ button's press: to the newest message, and the chat follows it again. */
+  onlatest?: () => void;
+  /** The @ button's press: to your next unread mention, lit. */
+  onmention?: () => void;
+  /** The "N mensagens não lidas" line: over the first unread message of the thread when it opened. */
+  unread?: ChatUnread | null;
 };

@@ -84,7 +84,7 @@
         <Spinner size="xs" />{text("enabling")}
       </p>{:else if failed}<div
         role="alert"
-        class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1 text-xs leading-4 text-destructive"
+        class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1 text-xs leading-4 text-destructive-text"
       >
         <span>{text("enableFailed")}</span><Button
           variant="outline"

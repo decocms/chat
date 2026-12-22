@@ -22,6 +22,7 @@
     t,
     onclose,
     oncopy,
+    ondismiss,
     onstatus,
     onhooks,
     onkill,
@@ -32,6 +33,7 @@
     /** The menu closed (Escape, a click outside, or an item). */
     onclose: () => void;
     oncopy: () => void;
+    ondismiss?: () => void;
     /** Done, or open again. None: no status item (the thread's card in the chat). */
     onstatus?: () => void;
     /** Open the thread's webhooks (HooksDialog). None: no Webhooks item. */
@@ -80,6 +82,12 @@
     <DropdownMenuItem class={itemClass} data-thread-menu-link onSelect={oncopy}
       ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
     >
+    {#if ondismiss}<DropdownMenuItem
+        class={itemClass}
+        data-thread-menu-dismiss
+        onSelect={ondismiss}
+        ><Icon icon="bell-off-01" />{t("Não tenho interesse")}</DropdownMenuItem
+      >{/if}
     {#if onstatus}<DropdownMenuItem
         class={itemClass}
         data-thread-menu-status={epic.done ? "reopen" : "done"}

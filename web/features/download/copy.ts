@@ -4,8 +4,7 @@ const pt = {
   title: "Baixe o app do deco.chat",
   lead: "Suas salas num app no seu computador. Na barra de menu, ele mantém seus agents ligados, sem terminal aberto.",
   loading: "Procurando a versão mais nova…",
-  failed:
-    "Não deu pra ler a versão mais nova agora. Os arquivos estão na página da versão no GitHub.",
+  failed: "Não deu para achar a versão mais nova.",
   github: "Abrir no GitHub",
   version: "Versão {version}",
   "macos-aarch64.dmg": "Mac (Apple Silicon)",
@@ -18,6 +17,9 @@ const pt = {
     "Qual é o seu Mac? Menu Apple › Sobre este Mac: “Chip Apple M1” (ou M2, M3…) é Apple Silicon, “Processador Intel” é Intel.",
   phone:
     "O app é para computador: macOS, Windows ou Linux. Abra esta página no computador.",
+  play: "Baixar no Google Play",
+  android:
+    "No celular, o app do deco.chat é para Android. No computador, abra esta página para baixar o app para macOS, Windows ou Linux.",
   other: "Outros sistemas",
   all: "Todos os sistemas",
   first: "Na primeira vez",
@@ -36,7 +38,7 @@ const pt = {
     "Instala o app, a CLI deco-chat e o plugin do Claude Code, e faz o login. Também atualiza o que já está instalado.",
   copy: "Copiar",
   copied: "Copiado",
-  copyFailed: "Não deu pra copiar. Selecione o comando acima.",
+  copyFailed: "Não deu para copiar. Selecione o comando.",
   open: "Abrir o deco.chat no navegador",
 } as const;
 export type DownloadCopyKey = keyof typeof pt;
@@ -44,8 +46,7 @@ const en: Record<DownloadCopyKey, string> = {
   title: "Download the deco.chat app",
   lead: "Your rooms in an app on your computer. From the menu bar, it keeps your agents running, with no terminal open.",
   loading: "Looking for the newest version…",
-  failed:
-    "Could not read the newest version now. The files are on the release page on GitHub.",
+  failed: "Couldn't find the newest version.",
   github: "Open on GitHub",
   version: "Version {version}",
   "macos-aarch64.dmg": "Mac (Apple Silicon)",
@@ -58,6 +59,9 @@ const en: Record<DownloadCopyKey, string> = {
     "Which Mac do you have? Apple menu › About This Mac: “Chip Apple M1” (or M2, M3…) is Apple Silicon, “Processor Intel” is Intel.",
   phone:
     "The app is for computers: macOS, Windows or Linux. Open this page on your computer.",
+  play: "Get it on Google Play",
+  android:
+    "On phones, the deco.chat app is for Android. On a computer, open this page to download the app for macOS, Windows or Linux.",
   other: "Other systems",
   all: "All systems",
   first: "The first time",
@@ -76,7 +80,7 @@ const en: Record<DownloadCopyKey, string> = {
     "Installs the app, the deco-chat CLI and the Claude Code plugin, and signs you in. It also updates what is already installed.",
   copy: "Copy",
   copied: "Copied",
-  copyFailed: "Could not copy. Select the command above.",
+  copyFailed: "Couldn't copy. Select the command.",
   open: "Open deco.chat in the browser",
 };
 export type DownloadLang = "pt" | "en";

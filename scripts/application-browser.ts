@@ -451,8 +451,19 @@ async function post(
   return result.id;
 }
 /** A thread's row in the room sidebar's inbox (InboxList, GA in #863; the old EpicTree's [data-epic-thread] is gone).
- *  "Pra você" may hide a thread that does not wait on you: then "Todas" shows every thread. */
+ *  "Pra você" may hide a thread that does not wait on you: then "Todas" shows every thread. Phones have no room
+ *  sidebar (msg 3135): the app goes to the thread as a link in the room does (a history entry, no reload). */
 export async function openSidebarThread(page: Page, thread: string) {
+  if ((page.viewportSize()?.width ?? 1440) <= 900) {
+    await page.evaluate((thread) => {
+      const url = new URL(location.href);
+      url.searchParams.set("t", thread);
+      url.hash = "";
+      history.pushState(null, "", url);
+      dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    }, thread);
+    return;
+  }
   const row = page.locator(`[data-inbox-row="${thread}"]`).first();
   if (!(await row.isVisible()))
     await page
@@ -465,10 +476,21 @@ export async function openIntegratedSidebar(page: Page) {
   const layout = page.locator("[data-room-layout]");
   await expect(layout).toBeVisible();
   if ((page.viewportSize()?.width ?? 1440) <= 900) {
-    if ((await layout.getAttribute("data-sheet")) !== "side")
-      // Phones: the header's title button (room · thread ▾) opens the list.
-      await page.locator("[data-room-bar] [data-phone-title]").click();
-    await expect(layout).toHaveAttribute("data-sheet", "side");
+    // A room opened by itself lands on its threads list (`?threads=1`, Gimenes msg 4096), which a phone draws as its
+    // threads panel: the foot bar's Chat swaps it for the main chat in place, as a person does.
+    const list = page.locator("[data-room-threads-panel]");
+    if (await list.isVisible()) {
+      await page
+        .locator('[data-phone-thread-bar] [data-phone-thread-item="chat"]')
+        .click();
+      await expect(list).toHaveCount(0);
+    }
+    // Phones have no threads drawer (Gimenes, df22340d msg 3135): a tap on the title opens nothing.
+    const sheet = await layout.getAttribute("data-sheet");
+    await page.locator("[data-room-bar] [data-phone-title]").click();
+    await page.waitForTimeout(300);
+    await expect.poll(() => layout.getAttribute("data-sheet")).toBe(sheet);
+    await expect(page.locator("[data-room-sidebar]")).toHaveCount(0);
   } else {
     const expand = page
       .locator("[data-room-sidebar-panel]")
@@ -586,6 +608,9 @@ try {
       assert(joined.ok(), `Join status ${joined.status()}`);
       // Agents start off in a room (#658): the owner switches the fixture agent on.
       await agent.switchOn(roomA);
+      // The rail draws only the rooms where your agent is on, starred, unread or open (#1592, railActivity.ts); the
+      // rest fold into "Outras salas (N)". The second room needs its own tile on the rail for the navigation below.
+      await agent.switchOn(roomB);
       epic = z.object({ epic_id: z.string() }).parse(
         await agent("start_thread", {
           room_id: roomA,
@@ -689,8 +714,13 @@ try {
   await step(
     "Home → room/thread/Back with app-owned room and thread drafts",
     async () => {
+      // A computer's `/` lands in the smart Inbox's room, in place of `/` in the history (#1352, Pamela 2026-12-17).
+      const smartInbox = /\/b\/si[0-9a-f]{20}(?:[?#]|$)/;
       await a.goto(`${base}/`);
-      await expect(a.locator('[data-view="home"]')).toBeVisible();
+      await a.waitForURL(smartInbox);
+      await expect(
+        a.locator("[data-home-sidebar] [data-list-pills]"),
+      ).toBeVisible();
       const freshVersion = MeResult.parse(
         await (await owner.context.request.get(`${base}/api/me`)).json(),
       ).v;
@@ -718,14 +748,15 @@ try {
       await expectThread(a, roomA);
       await expect(composer).toHaveValue(`Root draft ${token}`);
       // The rail's cube is your smart Inbox (everyone since 2026-12-15): "Inbox", or "Inbox · an agent is working"
-      // while a room's agent is busy (#502). It opens your own room, made on the first open, beside Conversas | DMs.
-      const smartInbox = /\/b\/si[0-9a-f]{20}(?:[?#]|$)/;
+      // while a room's agent is busy (#502). It opens your own room, made on the first open, beside its pills (Pra você, DMs, ...).
       await a
         .locator('[data-view="room-navigation"]')
         .getByRole("button", { name: /^Inbox(?: · an agent is working)?$/ })
         .click();
       await a.waitForURL(smartInbox);
-      await expect(a.locator("[data-home-tabs]")).toBeVisible();
+      await expect(
+        a.locator("[data-home-sidebar] [data-list-pills]"),
+      ).toBeVisible();
       await a
         .locator(`[data-view="room-navigation"] [data-room-id="${roomB}"] a`)
         .click();
@@ -1197,10 +1228,16 @@ try {
           .click();
         await expect.poll(() => new URL(a.url()).pathname).toBe("/b/" + id);
         await expect(a.locator("[data-room-layout]")).toBeVisible();
-        // A room opened from the rail reopens the thread you left there (#473); the room's name goes to main.
+        // A room opened from the rail opens on its threads list (`?threads=1`, Gimenes msg 4096): on a computer the main
+        // chat with the list beside it. An older build reopened the thread you left (#473): the room's name goes to main.
         if (!thread && new URL(a.url()).searchParams.has("t")) {
-          await openIntegratedSidebar(a);
-          await a.locator("[data-room-home]").first().click();
+          // Phones: ← in a thread goes to the room's main (no room sidebar there, msg 3135).
+          if ((a.viewportSize()?.width ?? 1440) <= 900)
+            await a.locator("[data-room-bar] [data-phone-back]").click();
+          else {
+            await openIntegratedSidebar(a);
+            await a.locator("[data-room-home]").first().click();
+          }
         }
         await expectThread(a, id);
         await expect(a.locator("[data-composer] #input")).toBeVisible();

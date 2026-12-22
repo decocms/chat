@@ -1,5 +1,6 @@
 import { writable, type Readable } from "svelte/store";
 import { CALL_THREAD } from "../../../shared/call";
+import type { RoomTarget } from "../home/model";
 
 /** How many threads you opened last go to the top of the sidebar's list. */
 export const RECENT_THREADS = 3;
@@ -31,6 +32,10 @@ type Visits = Record<string, RoomVisit>;
 
 const key = (account: string) => `vb.visits.${account}`;
 const placesKey = (account: string) => `vb.places.${account}`;
+const conversationKey = (account: string) => `vb.conversation.${account}`;
+
+/** The DM, group or smart Inbox you had on screen last, and its thread. */
+export type LastConversation = { roomId: string; thread: string };
 
 function browserStorage(): Storage | null {
   try {
@@ -100,10 +105,78 @@ export function recordRecent(recent: readonly string[], thread: string) {
   return [thread, ...recent].slice(0, RECENT_THREADS);
 }
 
+function parseConversation(raw: string | null): LastConversation | null {
+  try {
+    const value = JSON.parse(raw ?? "null") as Partial<LastConversation> | null;
+    return typeof value?.roomId === "string" && typeof value.thread === "string"
+      ? { roomId: value.roomId, thread: value.thread }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The thread to reopen in a room: a thread you left there, not main, the call chat or a suggestion. */
+export const resumableThread = (last: string | null | undefined) =>
+  last && last !== "main" && last !== CALL_THREAD && !last.startsWith("pre:")
+    ? last
+    : null;
+
+/** A room target that names no place in the room: no thread (`main` is one), message, file, pane or threads list. */
+export const namesNoPlace = (target: RoomTarget) =>
+  target.thread === undefined &&
+  target.messageId === undefined &&
+  target.fileId === undefined &&
+  !target.document &&
+  !target.app &&
+  !target.threads &&
+  target.inbox !== true;
+
+/** On a computer, a room opened by itself (the rail, Salas, the room grid, the switcher, search) reopens the thread
+ *  you left there (Viktor, 2026-12-21; #473 did this on both, #1514 and #1522 removed it). A phone keeps the threads
+ *  list. null: the room opens as before (a phone, a target that names a place, the room already open, no thread). */
+export function resumeRoomThread(
+  target: RoomTarget,
+  input: { phone: boolean; openRoomId: string | null; last: string | null },
+): RoomTarget | null {
+  if (
+    input.phone ||
+    !namesNoPlace(target) ||
+    target.roomId === input.openRoomId
+  )
+    return null;
+  const thread = resumableThread(input.last);
+  return thread ? { ...target, thread } : null;
+}
+
+/** On a computer, the rail's cube out of your DMs reopens the DM or group you had open last, and its thread (Viktor,
+ *  2026-12-21). null: the cube opens the smart Inbox as before (a phone, already in a DM or the Inbox, the smart Inbox
+ *  was the last one, or that DM or group is not yours any more). */
+export function resumeConversation(
+  last: LastConversation | null,
+  input: {
+    phone: boolean;
+    inConversation: boolean;
+    exists: (roomId: string) => boolean;
+  },
+): RoomTarget | null {
+  if (
+    input.phone ||
+    input.inConversation ||
+    !last ||
+    !input.exists(last.roomId)
+  )
+    return null;
+  const thread = resumableThread(last.thread);
+  return thread ? { roomId: last.roomId, thread } : { roomId: last.roomId };
+}
+
 /**
- * Where you were in each room on this device, so coming back to a room opens
- * the thread you left and the sidebar lists your last threads first. Device
- * storage only: it is a convenience, and it reads empty when storage is off.
+ * Where you were in each room on this device: the search's recent places, and
+ * on a computer the thread a room reopens and the DM the rail's cube reopens
+ * (Viktor, 2026-12-21). On a phone a room opened by itself opens on its threads
+ * list (Gimenes, deco.chat msgs 4047, 4096). Device storage only: it is a
+ * convenience, and it reads empty when storage is off.
  */
 export function createRoomVisits(
   storage: Storage | null = browserStorage(),
@@ -112,6 +185,7 @@ export function createRoomVisits(
   let account: string | null = null;
   let visits: Visits = {};
   let places: RecentPlace[] = [];
+  let conversation: LastConversation | null = null;
   const state = writable<{ account: string | null; visits: Visits }>({
     account,
     visits,
@@ -128,6 +202,13 @@ export function createRoomVisits(
       places = parsePlaces(storage?.getItem(placesKey(next)) ?? null);
     } catch {
       places = [];
+    }
+    try {
+      conversation = parseConversation(
+        storage?.getItem(conversationKey(next)) ?? null,
+      );
+    } catch {
+      conversation = null;
     }
     state.set({ account, visits });
   }
@@ -198,11 +279,28 @@ export function createRoomVisits(
       };
       save();
     },
-    /** The thread to reopen when you come back to the room without a link to one. */
+    /** The thread you were in when you left the room, if it is one to reopen (`resumableThread`). */
     last(owner: string, roomId: string) {
       load(owner);
-      const last = visits[roomId]?.last ?? null;
-      return last === CALL_THREAD ? null : last;
+      return resumableThread(visits[roomId]?.last);
+    },
+    /** A DM, a group or the smart Inbox is on screen: the rail's cube on a computer comes back to it. */
+    enterConversation(owner: string, roomId: string, thread: string) {
+      if (thread.startsWith("pre:") || thread === CALL_THREAD) return;
+      load(owner);
+      if (conversation?.roomId === roomId && conversation.thread === thread)
+        return;
+      conversation = { roomId, thread };
+      try {
+        storage?.setItem(conversationKey(owner), JSON.stringify(conversation));
+      } catch {
+        // Without device storage it lasts until the tab closes.
+      }
+    },
+    /** The DM, group or smart Inbox you had on screen last on this device. */
+    lastConversation(owner: string): LastConversation | null {
+      load(owner);
+      return conversation;
     },
     recent(owner: string, roomId: string): readonly string[] {
       load(owner);

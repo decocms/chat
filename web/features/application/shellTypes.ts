@@ -4,14 +4,14 @@ export type ApplicationTheme = "auto" | "light" | "dark";
 /** A room has no Inbox of its own: the Inbox is global (`/?inbox`). */
 export type ApplicationRoomPresentation = {
   services: BrowserApplicationServices;
-  /** A room drawn beside the Home's list (`?inbox=1` on a computer): its header gets the room's name and ✕, its
+  /** A room drawn beside the Home's list (`?inbox=1` on a computer): its header gets the room's name (no ✕: Esc closes it, Gimenes msg 3100), its
    *  title links to the thread in the room, and marking its thread done here moves the list on (HomeDesk). */
   list?: ApplicationRoomList;
 };
 export type ApplicationRoomList = {
   /** A click on the thread's title: the thread in the room, without the list. */
   onroom(): void;
-  /** ✕: back to the list with nothing open. */
+  /** Esc (HomeDesk): back to the list with nothing open. */
   onclose(): void;
   /** The open thread was marked done here (its status control, ⌘⇧E): its row goes and the next one opens. */
   ondone(thread: string): void;

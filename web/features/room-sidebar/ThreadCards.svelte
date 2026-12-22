@@ -7,6 +7,8 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import ThreadMenu from "./ThreadMenu.svelte";
   import { canKillThread } from "../../../shared/threadKill";
+  import { broadcastCardState, doneLabel, dueLabel } from "../broadcasts/model";
+  import { cn } from "../../lib/studio/utils";
   import {
     roomMenuTrigger,
     type MenuPoint,
@@ -18,6 +20,49 @@
     vb,
   }: { room: Room; messageId: number; actions: ChatActions; vb: ChatBridge } =
     $props();
+  /** A broadcast's thread as its card shows it: done once the room says so, or at once after its recipient's click
+   *  here (drawn until the room's copy confirms it). */
+  const broadcastCard = (epic: Room["epics"][number]) => {
+    const card = broadcastCardState(epic, room.me);
+    return card && !card.done && drawnDone.has(epic.id)
+      ? { ...card, done: true }
+      : card;
+  };
+  /** A broadcast's thread (shared/broadcast.ts) says so on its card, with its due day and whether it is done: in a
+   *  DM, this card under its first line is the way into the thread (a DM's sidebar lists no threads). */
+  const broadcastLine = (epic: Room["epics"][number]) => {
+    const card = broadcastCard(epic);
+    if (!card) return "";
+    const lang = vb.locale?.startsWith("en") ? "en" : "pt";
+    return [
+      vb.t("Comunicado"),
+      card.due ? vb.t("prazo {date}", { date: dueLabel(card.due, lang) }) : "",
+      card.done
+        ? card.mode === "ack"
+          ? vb.t("ciente")
+          : vb.t("feito")
+        : card.mine
+          ? card.mode === "ack"
+            ? vb.t("confirme que leu")
+            : vb.t("marque quando terminar")
+          : vb.t("pendente"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+  // "Marcar como feito" (or "Ciente") on the card, for its recipient: the same command as the button in the thread
+  // (BroadcastCard.svelte), drawn done at once in every list (the room's thread edit and the state module's `done`). A
+  // refused one rolls back with an error.
+  const doneStore = $derived(actions.threadDone?.done);
+  const drawnDone = $derived(
+    ($doneStore ?? new Set<string>()) as ReadonlySet<string>,
+  );
+  let failed = $state<string | null>(null);
+  async function markDone(id: string) {
+    if (drawnDone.has(id) || !actions.threadDone) return;
+    failed = null;
+    if (!(await actions.threadDone.mark(id))) failed = id;
+  }
   const epics = $derived(room.epics),
     messages = $derived(room.messages),
     counts = $derived(room.counts),
@@ -31,6 +76,8 @@
         );
         return {
           epic,
+          // A broadcast's thread has no owner: its sender's face.
+          face: epic.broadcast?.sender ?? epic.owner,
           files: treeFiles({ epics, messages }, epic.id),
           last: replies[replies.length - 1],
           count: messageCount({ messages, counts, countsAt }, epic.id),
@@ -38,26 +85,41 @@
       }),
   );
   // A card's menu (ThreadMenu): a right-click, a long press or Shift+F10 on the card, like a thread row in the sidebar.
-  let menu = $state<{ id: string; point: MenuPoint } | null>(null);
+  let menu = $state<{ id: string; point: MenuPoint; seenId: number } | null>(
+    null,
+  );
   const menuEpic = $derived(
     menu ? epics.find((epic) => epic.id === menu!.id) : undefined,
   );
   const openMenu =
-    (id: string) => (trigger: HTMLElement, point?: MenuPoint) => {
+    (id: string, seenId: number) =>
+    (trigger: HTMLElement, point?: MenuPoint) => {
       const box = trigger.getBoundingClientRect();
-      menu = { id, point: point ?? { x: box.left + 12, y: box.bottom } };
+      menu = {
+        id,
+        seenId,
+        point: point ?? { x: box.left + 12, y: box.bottom },
+      };
     };
 </script>
 
-{#each cards as { epic, files, last, count } (epic.id)}
+{#each cards as { epic, face, files, last, count } (epic.id)}
+  {@const card = epic.broadcast ? broadcastCard(epic) : null}
+  {@const doneButton = !!card?.mine && !card.done}
   <div
-    class="contents"
-    use:roomMenuTrigger={actions.threadMenu ? openMenu(epic.id) : undefined}
+    class="relative mt-2 w-full"
+    use:roomMenuTrigger={actions.threadMenu
+      ? openMenu(epic.id, last?.id ?? 0)
+      : undefined}
   >
     <Button
       variant="outline"
       data-thread-card={epic.id}
-      class="mt-2 h-auto w-full justify-start gap-3 rounded-xl p-3 text-left font-normal whitespace-normal select-none"
+      data-thread-card-state={card ? (card.done ? "done" : "open") : undefined}
+      class={cn(
+        "h-auto w-full justify-start gap-3 rounded-xl p-3 text-left font-normal whitespace-normal select-none",
+        doneButton && "pb-12",
+      )}
       onclick={(event) => {
         if (
           event.currentTarget.isConnected &&
@@ -69,15 +131,21 @@
       <Avatar
         subject={{
           kind: "person",
-          email: epic.owner,
-          version: epic.owner ? vb.avatarVersion(epic.owner) : undefined,
+          email: face,
+          version: face ? vb.avatarVersion(face) : undefined,
         }}
         size="sm"
       />
       <span class="min-w-0 flex-1"
         ><strong class="block font-medium wrap-anywhere">{epic.title}</strong
-        ><small class="block text-xs text-muted-foreground"
-          >{epic.done ? `✓ ${vb.t("concluído")} · ` : ""}{epic.tasks.length
+        >{#if epic.broadcast}<small
+            data-thread-card-broadcast
+            class="block text-xs text-muted-foreground"
+            >{broadcastLine(epic)}</small
+          >{/if}<small class="block text-xs text-muted-foreground"
+          >{epic.done && !epic.broadcast
+            ? `✓ ${vb.t("concluído")} · `
+            : ""}{epic.tasks.length && !epic.broadcast
             ? `${vb.t("{d}/{n} tarefas", { d: epic.tasks.filter((task) => task.status === "done").length, n: epic.tasks.length })} · `
             : ""}{count === 1
             ? vb.t("1 resposta")
@@ -87,7 +155,21 @@
         ></span
       ><Icon icon="arrow-right" class="text-muted-foreground" />
     </Button>
+    <!-- Beside the card's button, not in it (a button holds no button), over the room it leaves at its foot. -->
+    {#if card && doneButton}<Button
+        size="sm"
+        data-thread-card-done={epic.id}
+        class="absolute bottom-3 left-14"
+        onclick={() => markDone(epic.id)}
+        ><Icon icon="check" />{doneLabel(card.mode, vb.t)}</Button
+      >{/if}
   </div>
+  {#if failed === epic.id}<p
+      role="alert"
+      class="m-0 mt-1 text-xs text-destructive-text"
+    >
+      {vb.t("Não deu para marcar como feita.")}
+    </p>{/if}
   {#if files.length}<div class="flex flex-wrap gap-2 py-2">
       {#each files.slice(0, 6) as file (file.name)}<a
           href={`/api/books/${encodeURIComponent(room.id)}/files/${encodeURIComponent(file.id)}`}
@@ -122,7 +204,8 @@
     </div>{/if}
 {/each}
 {#key menu}{#if menu && menuEpic && actions.threadMenu}{@const epic =
-      menuEpic}{@const port = actions.threadMenu}<ThreadMenu
+      menuEpic}{@const port = actions.threadMenu}{@const seenId =
+      menu.seenId}<ThreadMenu
       {epic}
       point={menu.point}
       t={vb.t}
@@ -131,6 +214,11 @@
         const id = epic.id;
         port.copy(id);
       }}
+      ondismiss={!epic.done &&
+      room.members.includes(room.me) &&
+      !room.dismissedThreads?.includes(epic.id)
+        ? () => port.dismiss(epic.id, seenId)
+        : undefined}
       onkill={canKillThread(epic, room.me)
         ? () => {
             const id = epic.id;

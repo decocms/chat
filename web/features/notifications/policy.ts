@@ -31,7 +31,12 @@ export function notificationPolicy(
         typeof location !== "undefined" ? location.href : undefined,
       ).some((link) => link.kind === "person" && link.id === uid)) ||
     mentionTags(message.text ?? "").some((tag) => target(tag) === room.me);
-  if ((message.author === room.me && !bot) || message.quiet)
+  // A reminder's recipient takes precedence over mentions in its text.
+  if (
+    (message.author === room.me && !bot) ||
+    message.quiet ||
+    (message.for_who && message.for_who !== room.me)
+  )
     return { chime: false, browser: false, mentioned };
   const replied = message.reply_to
     ? room.messages.find((value) => value.id === message.reply_to)

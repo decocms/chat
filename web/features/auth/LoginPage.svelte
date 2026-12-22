@@ -108,9 +108,9 @@
           <Icon
             icon="alert-triangle"
             size={22}
-            class="shrink-0 self-start text-destructive"
+            class="shrink-0 self-start text-destructive-text"
           />
-          <p class="m-0 min-w-0 flex-1 text-destructive">
+          <p class="m-0 min-w-0 flex-1 text-destructive-text">
             {loginIssue(lang, $view.error, step)}
           </p>
           {#if $view.context}<a
@@ -127,19 +127,19 @@
               onclick={() => session.load()}>{text("tryAgain")}</Button
             >{/if}
         </div>
-        <button
-          type="button"
-          aria-expanded={details}
-          class="mt-1 ml-8 cursor-pointer self-start border-0 bg-transparent p-0 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={() => (details = !details)}
-          >{details ? text("hideDetails") : text("details")}</button
-        >
-        {#if details}<pre
-            title={text("detailsHelp")}
-            class="m-0 mt-2 ml-8 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">{loginDetails(
-              $view.error,
-              step,
-            )}</pre>{/if}
+        {#if loginDetails($view.error, step)}<button
+            type="button"
+            aria-expanded={details}
+            class="mt-1 ml-8 cursor-pointer self-start border-0 bg-transparent p-0 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            onclick={() => (details = !details)}
+            >{details ? text("hideDetails") : text("details")}</button
+          >
+          {#if details}<pre
+              title={text("detailsHelp")}
+              class="m-0 mt-2 ml-8 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">{loginDetails(
+                $view.error,
+                step,
+              )}</pre>{/if}{/if}
       </div>{/if}
   </div>
 </main>

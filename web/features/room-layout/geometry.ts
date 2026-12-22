@@ -6,6 +6,7 @@ import {
   documentProgress,
   documentWidth,
   preferredDocumentWidth,
+  DOCUMENT_MIN,
   DOCUMENT_WIDTH_KEY,
   sheetEasing,
   SHEET_OPEN_MS,
@@ -157,6 +158,88 @@ export function createRoomGeometry(options: {
   function resizeEnd(event: PointerEvent) {
     if (resize?.id === event.pointerId) releaseResize();
   }
+  // One width for every pane (Gimenes msg 3035): the Doc, Equipe, the apps and the call. It changes only with a drag
+  // of the column's border or the room's width.
+  function placeWidth(width: number, value: RoomLayoutState) {
+    const progress = documentProgress(width, rootWidth, value.sidebarCollapsed);
+    // A column that slides shut is still drawn: it keeps its width until it is gone.
+    const drawn =
+      !value.mobile && (value.documentVisible || columnSliding === "close");
+    if (drawn) docWidth.set(progress);
+    else docWidth.suspend();
+    for (const [node, player] of extraWidths) {
+      if (value.mobile || !node.isConnected) player.suspend();
+      else player.set(progress);
+    }
+  }
+  // Desktop, ◫ (Gimenes, 2026-12-18): the column has its full width at once when it opens and until it is gone when it
+  // shuts, so the chat changes its width once per toggle, not on each frame. The column itself fades and slides a little
+  // with a CSS transition of translate and opacity only (RoomLayoutFrame.svelte), which the compositor runs: it opens
+  // from @starting-style, and it shuts with `columnSliding: "close"`, which keeps it drawn until its transitionend.
+  let columnOpen: boolean | null = null,
+    columnSliding: "close" | null = null,
+    columnCheck: number | null = null;
+  function stopColumnMotion() {
+    if (columnCheck !== null) win.cancelAnimationFrame(columnCheck);
+    columnCheck = null;
+  }
+  function setSliding(value: "close" | null) {
+    columnSliding = value;
+    if (options.read().columnSliding !== value)
+      options.changed({ columnSliding: value });
+  }
+  function columnShut() {
+    stopColumnMotion();
+    if (columnSliding !== "close") return;
+    setSliding(null);
+    docWidth.suspend();
+  }
+  const columnEnded = (event: TransitionEvent) => {
+    if (event.target === cells.document && event.propertyName === "opacity")
+      columnShut();
+  };
+  cells.document.addEventListener("transitionend", columnEnded);
+  cells.document.addEventListener("transitioncancel", columnEnded);
+  function slideColumn(open: boolean) {
+    stopColumnMotion();
+    if (open) {
+      // A column that was shutting turns back: its transition reverses from where it is.
+      if (columnSliding) setSliding(null);
+      return;
+    }
+    setSliding("close");
+    // No transition started (the column was not drawn, or the browser has none): no transitionend will come.
+    columnCheck = win.requestAnimationFrame(() => {
+      columnCheck = null;
+      if (
+        columnSliding === "close" &&
+        !cells.document
+          .getAnimations()
+          .some((animation) => animation instanceof CSSTransition)
+      )
+        columnShut();
+    });
+  }
+  /** ◫ opened or shut the column: it slides, except on the first draw, on a phone and with reduced motion. */
+  function followColumn(value: RoomLayoutState) {
+    const open = value.documentVisible;
+    if (value.mobile) {
+      stopColumnMotion();
+      // A phone has a sheet, so the next desktop layout starts at its resting width.
+      columnOpen = null;
+      if (columnSliding) setSliding(null);
+      return;
+    }
+    if (columnOpen === open) return;
+    const first = columnOpen === null;
+    columnOpen = open;
+    if (first || reduced.matches) {
+      stopColumnMotion();
+      if (columnSliding) setSliding(null);
+      return;
+    }
+    slideColumn(open);
+  }
   function measure() {
     if (!current()) return;
     rootWidth = cells.root.clientWidth;
@@ -176,20 +259,14 @@ export function createRoomGeometry(options: {
         )
       : available;
     viewport.set(available > 0 ? visible / available : 1);
-    if (!value.mobile && value.documentVisible)
-      docWidth.set(documentProgress(width, rootWidth, value.sidebarCollapsed));
-    else docWidth.suspend();
     if (value.mobile && win.scrollY) win.scrollTo(0, 0);
-    for (const [node, player] of extraWidths) {
-      if (value.mobile || !node.isConnected) player.suspend();
-      else
-        player.set(documentProgress(width, rootWidth, value.sidebarCollapsed));
-    }
+    placeWidth(width, value);
   }
   function sync(value: RoomLayoutState) {
     if (!current()) return;
     const target =
       value.mobile && value.sheet === "doc" && value.documentVisible;
+    followColumn(value);
     if (!value.mobile) {
       cancelMotion();
       releaseResize();
@@ -238,15 +315,23 @@ export function createRoomGeometry(options: {
     sync(options.read());
   };
   const motionChanged = () => {
-    if (current() && reduced.matches && shown)
-      settle(options.read().sheet === "doc" ? 1 : 0);
+    if (!current() || !reduced.matches) return;
+    const value = options.read();
+    if (shown) settle(value.sheet === "doc" ? 1 : 0);
+    if (columnSliding) {
+      columnOpen = null;
+      followColumn(value);
+      measure();
+    }
   };
   const escape = (event: KeyboardEvent) => {
     if (
       event.key !== "Escape" ||
       event.defaultPrevented ||
       !current() ||
-      options.read().sheet !== "doc" ||
+      // Only a phone draws a sheet: a computer's Escape is not a sheet's (the threads list of `?threads=1`).
+      !options.read().mobile ||
+      !options.read().sheet ||
       cells.root.ownerDocument.querySelector(
         // An open context menu (e.g. a pinned row's) owns Escape: it closes the menu, not the sheet.
         "dialog[open], [data-dialog-content], [data-alert-dialog-content], [data-context-menu-content]",
@@ -353,8 +438,11 @@ export function createRoomGeometry(options: {
       active = false;
       syncRevision++;
       cancelMotion();
+      stopColumnMotion();
       releaseResize();
       observer.disconnect();
+      cells.document.removeEventListener("transitionend", columnEnded);
+      cells.document.removeEventListener("transitioncancel", columnEnded);
       for (const stop of [...stops]) stop();
       for (const owner of all) owner.dispose();
       for (const owner of extraWidths.values()) owner.dispose();

@@ -1,3 +1,4 @@
+import { listenPageSeen, pageSeen } from "./seen";
 import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
 import { createApplicationServices } from "./services";
@@ -10,14 +11,20 @@ import { createAuthLogoutApi } from "../auth/api";
 import { createAgentsApi } from "../agents/api";
 import { createMessagesApi } from "../root-room/api";
 import { createRoomCache } from "../room-cache/store";
+import { readAccountCopy } from "../state/accountCache";
 import { createContentRpcClient } from "../../../shared/contentRpc";
-import { pwaLogoutWarning, pwaLogoutFailure } from "../pwa/copy";
+import { pwaLogoutWarning, pwaLogoutFailure, pwaReload } from "../pwa/copy";
+import { snackbar } from "../snackbar/store";
+/** How long "Não deu para sair." stays before the page reloads to check the session. */
+const LOGOUT_RELOAD_MS = 4_000;
 import {
   resolveApplicationLanguage,
   applicationLocale,
   createApplicationCopy,
 } from "./copy";
 import { roomVisits } from "../navigation/recent";
+import { MOBILE_QUERY } from "../../lib/breakpoints";
+import { watchSignedOut } from "./signedOut";
 
 /** IndexedDB, or undefined where reading it throws (a private window, blocked site data): rooms then stay in memory. */
 function readIndexedDb(win: Window): IDBFactory | undefined {
@@ -61,10 +68,13 @@ export function createBrowserApplicationServices(options: {
       return url.href;
     },
     visible: () => doc.visibilityState === "visible",
+    phone: () => win.matchMedia?.(MOBILE_QUERY).matches ?? true,
     listenVisibility(callback) {
       doc.addEventListener("visibilitychange", callback);
       return () => doc.removeEventListener("visibilitychange", callback);
     },
+    seen: () => pageSeen(doc),
+    listenSeen: (callback) => listenPageSeen(win, doc, callback),
     listenPop(callback) {
       win.addEventListener("popstate", callback);
       return () => win.removeEventListener("popstate", callback);
@@ -150,12 +160,26 @@ export function createBrowserApplicationServices(options: {
     },
     reload: () => win.location.reload(),
     logoutPost: createAuthLogoutApi(win.fetch.bind(win)),
-    logoutWarning: () => win.alert(pwaLogoutWarning(language)),
-    logoutFailure: () => win.alert(pwaLogoutFailure(language)),
+    // The app's snackbar, not a blocking `alert()` (warnings pass 2). A sign-out that was not confirmed still reloads
+    // to check the session (account/logout.ts), a few seconds later so the line can be read; "Recarregar" does it now.
+    logoutWarning: () => {
+      snackbar.notice(pwaLogoutWarning(language), 8_000);
+    },
+    logoutFailure: (reload) => {
+      snackbar.notice(pwaLogoutFailure(language), null, {
+        label: pwaReload(language),
+        run: reload,
+      });
+      setTimeout(reload, LOGOUT_RELOAD_MS);
+    },
     shellVersion: options.shellVersion,
     storage,
   };
-  const fetcher: typeof fetch = win.fetch.bind(win);
+  // A 401 of any API call asks the services to check the session (signedOut.ts); bound once they exist.
+  let suspectSignedOut = () => {};
+  const fetcher = watchSignedOut(win.fetch.bind(win), win.location.origin, () =>
+    suspectSignedOut(),
+  );
   const device = browserDeviceLock();
   const services = createApplicationServices({
     browser,
@@ -167,10 +191,12 @@ export function createBrowserApplicationServices(options: {
     messagesApi: createMessagesApi(fetcher),
     contentRpc: createContentRpcClient(fetcher),
     roomCache: createRoomCache(readIndexedDb(win), { onKept: roomsCovered }),
+    accountCopy: readAccountCopy(win),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,
     visits: roomVisits,
   });
+  suspectSignedOut = services.checkSession;
   return {
     ...services,
     device,

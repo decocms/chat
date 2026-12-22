@@ -10,14 +10,29 @@ import type { InboxThread, InboxThreadReason } from "../shared/schemas";
 export const FOR_YOU_SCHEMA = [
   // One row per thread and person it is for. why: JSON array of reasons (wrote | mentioned | agent | need), only grows.
   // done: 0 open, 1 done, 2 killed (hidden). ts: the thread's last interaction (ms). The head columns are the same in
-  // every row of a thread; last_text is flattened and cut like waits.text, from a public line only.
+  // every row of a thread; last_text is flattened and cut like waits.text, from a public line only. read_id: the person's
+  // read point in the thread (the room's thread_reads, its "*" start counted), so the Inbox draws a thread bold when
+  // last_id is past it (shared/state/select.ts threadBold). The room writes it when it matters there: when the row is
+  // made, and when the Inbox would draw the thread wrong without a newer one (Book.forYouFlush). It may lag behind a
+  // read that changes no bold; it is never ahead. NULL: not known yet (a row from before it), drawn as read.
   `CREATE TABLE IF NOT EXISTS for_you (book_id TEXT, thread TEXT, email TEXT, why TEXT, topic TEXT, creator TEXT,
     creator_agent INTEGER, creator_via TEXT, last_id INTEGER, last_author TEXT, last_kind TEXT, last_name TEXT,
     last_via TEXT, last_text TEXT, ts INTEGER, -- raw-text: a column, flattened where written (Book.forYouHead)
-    done INTEGER, status TEXT, tasks_done INTEGER, tasks_total INTEGER,
+    done INTEGER, status TEXT, tasks_done INTEGER, tasks_total INTEGER, read_id INTEGER,
     PRIMARY KEY (book_id, thread, email))`,
   `CREATE INDEX IF NOT EXISTS for_you_email ON for_you (email, done, ts)`,
+  `CREATE INDEX IF NOT EXISTS for_you_room_page ON for_you (email, book_id, done, ts DESC, thread DESC)`,
+  `CREATE TABLE IF NOT EXISTS thread_dismissals (book_id TEXT, thread TEXT, email TEXT, marker INTEGER,
+    dismissed INTEGER, revision INTEGER, PRIMARY KEY (book_id, thread, email))`,
 ];
+
+const FOLLOW_JOIN_SQL = (
+  alias: "f" | "w",
+) => `LEFT JOIN thread_dismissals follow
+    ON follow.book_id = ${alias}.book_id AND follow.thread = ${alias}.thread AND follow.email = ${alias}.email`;
+const FOLLOWING_SQL = "coalesce(follow.dismissed, 0) = 0";
+const FOLLOW_REVISION_SQL =
+  "coalesce(follow.revision, follow.marker) AS follow_revision";
 
 /** The reasons in their one order, so a set compares as a string. */
 export const REASONS: readonly InboxThreadReason[] = [
@@ -77,13 +92,17 @@ export const HEAD_COLUMNS = [
 const headValues = (head: ForYouHead) => HEAD_COLUMNS.map((c) => head[c]);
 
 /** The D1 statements of one thread's change: the head of every row it has (when the head changed), then the people
- *  that are new or have a new reason (with the head). The UPDATE runs first, so a new row is written once. */
+ *  that are new or have a new reason (with the head, and their read point: `read`, null when the room has none). The
+ *  UPDATE runs first, so a new row is written once. A row's read point never goes back. */
 export function forYouStatements(
   db: D1Database,
   bookId: string,
   thread: string,
   head: ForYouHead,
-  opts: { headChanged: boolean; people: { email: string; why: string }[] },
+  opts: {
+    headChanged: boolean;
+    people: { email: string; why: string; read: number | null }[];
+  },
 ) {
   const out: D1PreparedStatement[] = [];
   const values = headValues(head);
@@ -91,7 +110,10 @@ export function forYouStatements(
     out.push(
       db
         .prepare(
-          `UPDATE for_you SET ${HEAD_COLUMNS.map((c, i) => `${c} = ?${i + 3}`).join(", ")} WHERE book_id = ?1 AND thread = ?2`,
+          `UPDATE for_you SET ${HEAD_COLUMNS.map((c, i) => `${c} = ?${i + 3}`).join(", ")}
+           WHERE book_id = ?1 AND thread = ?2 AND EXISTS (
+             SELECT 1 FROM members m WHERE m.book_id = ?1 AND m.email = for_you.email
+           )`,
         )
         .bind(bookId, thread, ...values),
     );
@@ -100,16 +122,37 @@ export function forYouStatements(
       db
         .prepare(
           // raw-text: last_text is flattened where the head is made (Book.forYouHead)
-          `INSERT INTO for_you (book_id, thread, email, why, ${HEAD_COLUMNS.join(", ")})
-           SELECT ?1, ?2, json_extract(value, '$.email'), json_extract(value, '$.why'), ${HEAD_COLUMNS.map((_, i) => `?${i + 4}`).join(", ")}
-           FROM json_each(?3) WHERE true
+          `INSERT INTO for_you (book_id, thread, email, why, read_id, ${HEAD_COLUMNS.join(", ")})
+           SELECT ?1, ?2, m.email, json_extract(j.value, '$.why'), json_extract(j.value, '$.read'),
+             ${HEAD_COLUMNS.map((_, i) => `?${i + 4}`).join(", ")}
+           FROM json_each(?3) j
+           CROSS JOIN members m ON m.book_id = ?1 AND m.email = json_extract(j.value, '$.email')
+           WHERE true
            ON CONFLICT (book_id, thread, email) DO UPDATE SET why = excluded.why,
-             ${HEAD_COLUMNS.map((c) => `${c} = excluded.${c}`).join(", ")}`,
+             read_id = CASE WHEN excluded.read_id IS NULL THEN for_you.read_id
+               ELSE max(coalesce(for_you.read_id, 0), excluded.read_id) END,
+             ${HEAD_COLUMNS.map((c) => `${c} = excluded.${c}`).join(", ")}
+           RETURNING email`,
         )
         .bind(bookId, thread, JSON.stringify(opts.people), ...values),
     );
   return out;
 }
+
+/** A person's read point in a thread moved past what their row has (Book.forYouReads): one row by its key, never back.
+ *  Nothing changes when the row is gone or already has it (meta.changes 0). */
+export const forYouReadStatement = (
+  db: D1Database,
+  bookId: string,
+  thread: string,
+  email: string,
+  read: number,
+) =>
+  db
+    .prepare(
+      `UPDATE for_you SET read_id = ?4 WHERE book_id = ?1 AND thread = ?2 AND email = ?3 AND coalesce(read_id, 0) < ?4`,
+    )
+    .bind(bookId, thread, email, read);
 
 /** One line of a thread as the scan reads it: the for-you rule's fields, who it is private to, and the people it
  *  names (refs, or `mentioned(email)` for a line stored without refs). */
@@ -147,12 +190,14 @@ export function scanReasons(
   return out;
 }
 
-/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive. */
-export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
+/** The read: the open threads (done = 0) or the done ones (1), newest first, in rooms you did not archive and that
+ *  nobody archived for everyone (books.archived_at). */
+export const FOR_YOU_READ_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  ${FOLLOW_JOIN_SQL("f")}
+  WHERE f.email = ?1 AND f.done = ?2 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
   ORDER BY f.ts DESC LIMIT ?3`;
 export const FOR_YOU_OPEN_MAX = 200,
   FOR_YOU_DONE_MAX = 20;
@@ -166,6 +211,8 @@ export type ForYouRow = ForYouHead & {
   why: string | null;
   room: string | null;
   last_author_name?: string | null;
+  follow_revision?: number | null;
+  read_id?: number | null;
 };
 /** A D1 row as the API sends it. */
 export const inboxThread = (row: ForYouRow): InboxThread => ({
@@ -174,6 +221,10 @@ export const inboxThread = (row: ForYouRow): InboxThread => ({
   thread: row.thread,
   title: row.topic ?? "",
   why: whyOf(row.why),
+  ...(row.follow_revision != null
+    ? { follow_revision: row.follow_revision }
+    : {}),
+  ...(row.read_id != null ? { read_id: row.read_id } : {}),
   creator: row.creator,
   creator_agent: row.creator_agent ? { via: row.creator_via } : null,
   last:
@@ -231,21 +282,29 @@ export function forYouEpicSig(
   ]);
 }
 
-/** What waits on a person in a thread (u unread for you, t a task in review, a/b your agent asks, e a thread you own)
+/** What waits on a person in a thread (u unread for you, t a task in review, a/b your agent asks, e a thread you own,
+ *  c a broadcast to mark done)
  *  that has no for_you row yet: a room that wrote no row for it (a wait older than the projection, in a room the fill
  *  did not reach and the person has not opened since). The Inbox shows it from the wait's own data and the room
  *  writes its row (Book.forYouNeed), so no thread counts in the Inbox number without a row (Gimenes: "the numbers
  *  don't match"). Never main: main and DMs are the rail's and the DM rows'. An agent's question older than 15
  *  minutes is gone, as in waitsFor. */
-export const FOR_YOU_GAPS_SQL = `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author,
-    u.name AS author_name, w.text, w.ts, w.last_id -- raw-text: waits.text, flattened when written
+const gapsSql = (
+  room = false,
+) => `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author,
+    u.name AS author_name, w.text, w.ts, w.last_id, ${FOLLOW_REVISION_SQL} -- raw-text: waits.text, flattened when written
   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
   LEFT JOIN users u ON u.email = w.author
-  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
-    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%')
+  ${FOLLOW_JOIN_SQL("w")}
+  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND w.thread IS NOT NULL AND w.thread != 'main'
+    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'e%' OR w.ref LIKE 'c%')
     AND NOT (w.ref LIKE 'a%' AND w.ts < ?2)
+    ${room ? "AND w.book_id = ?3" : ""}
+    AND ${FOLLOWING_SQL}
     AND NOT EXISTS (SELECT 1 FROM for_you f WHERE f.book_id = w.book_id AND f.thread = w.thread AND f.email = w.email)
   ORDER BY w.ts DESC LIMIT 100`;
+export const FOR_YOU_GAPS_SQL = gapsSql();
+export const FOR_YOU_ROOM_GAPS_SQL = gapsSql(true);
 export type ForYouGap = {
   book_id: string;
   room: string | null;
@@ -257,9 +316,10 @@ export type ForYouGap = {
   text: string | null; // raw-text: waits.text, flattened when written
   ts: number | null;
   last_id: number | null;
+  follow_revision?: number | null;
 };
 /** One row per thread from its waits (the newest first): its title and, from a message wait (u, a, b), who said
- *  what. A task in review (t) or a thread you own (e) carry no message: no preview. */
+ *  what. A task in review (t), a thread you own (e) or a broadcast (c) carry no message: no preview. */
 export function gapThreads(gaps: readonly ForYouGap[]): InboxThread[] {
   const out = new Map<string, InboxThread>();
   for (const g of gaps) {
@@ -286,6 +346,9 @@ export function gapThreads(gaps: readonly ForYouGap[]): InboxThread[] {
       thread: g.thread,
       title: g.topic ?? "",
       why: ["need"],
+      ...(g.follow_revision != null
+        ? { follow_revision: g.follow_revision }
+        : {}),
       creator: null,
       creator_agent: null,
       last: said
@@ -311,24 +374,39 @@ export function gapThreads(gaps: readonly ForYouGap[]): InboxThread[] {
 /** The web's Inbox in pages (GET /api/inbox/threads?limit=10&cursor=…, Gimenes: "load about 10 and scroll for
  *  more"): open threads only (no done section), newest first, keyset on (ts, book_id, thread) so a page never skips
  *  or repeats a row while new ones arrive on top. */
-export const FOR_YOU_PAGE_SQL = `SELECT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
+const pageSql = (
+  room = false,
+) => `SELECT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+  ${FOLLOW_JOIN_SQL("f")}
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
+    ${room ? "AND f.book_id = ?6" : ""}
     AND (?2 IS NULL OR f.ts < ?2 OR (f.ts = ?2 AND (f.book_id < ?3 OR (f.book_id = ?3 AND f.thread < ?4))))
   ORDER BY f.ts DESC, f.book_id DESC, f.thread DESC LIMIT ?5`;
+export const FOR_YOU_PAGE_SQL = pageSql();
+export const FOR_YOU_ROOM_PAGE_SQL = pageSql(true);
 /** The open threads where something waits on the person (their red number, or a task, a question, a thread of
- *  theirs): on the first page whatever their age, so every row with a badge is in the list from the start and the
- *  Inbox number always has its rows. */
-export const FOR_YOU_WAITING_SQL = `SELECT DISTINCT f.*, b.title AS room, u.name AS last_author_name FROM for_you f
+ *  theirs, a broadcast to mark done): on the first page whatever their age, so every row with a badge is in the list from the start and the
+ *  Inbox number always has its rows.
+ *  The person's waits are read once (IN with a list subquery), not once per open row: a JOIN on waits read all the
+ *  person's waits (waits_email) for each open row and needed DISTINCT, ~160k rows per call in production
+ *  (scripts/for-you-waiting.test.ts). */
+const waitingSql = (
+  room = false,
+) => `SELECT f.*, b.title AS room, u.name AS last_author_name, ${FOLLOW_REVISION_SQL} FROM for_you f
   JOIN members m ON m.book_id = f.book_id AND m.email = f.email
   JOIN books b ON b.id = f.book_id
-  JOIN waits w ON w.book_id = f.book_id AND w.thread = f.thread AND w.email = f.email
   LEFT JOIN users u ON u.email = f.last_author
-  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.deleted_at IS NULL
-    AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%')
+  ${FOLLOW_JOIN_SQL("f")}
+  WHERE f.email = ?1 AND f.done = 0 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL AND ${FOLLOWING_SQL}
+    ${room ? "AND f.book_id = ?2" : ""}
+    AND (f.book_id, f.thread) IN (SELECT w.book_id, w.thread FROM waits w WHERE w.email = ?1
+      AND (w.ref LIKE 'u%' OR w.ref LIKE 't%' OR w.ref LIKE 'a%' OR w.ref LIKE 'b%' OR w.ref LIKE 'c%'))
   ORDER BY f.ts DESC LIMIT 100`;
+export const FOR_YOU_WAITING_SQL = waitingSql();
+export const FOR_YOU_ROOM_WAITING_SQL = waitingSql(true);
 export const FOR_YOU_PAGE_MAX = 50;
 /** A page's position: the last row's (ts, book_id, thread), opaque to clients. */
 export type ForYouCursor = { ts: number; book: string; thread: string };

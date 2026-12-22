@@ -1,6 +1,7 @@
 <script lang="ts">
   import { client } from "../../lib/client/api";
   import {
+    HandleTaken,
     ProfileSettingsResult,
     SetHandleResult,
   } from "../../../shared/schemas";
@@ -18,9 +19,16 @@
     title = $state(""),
     busy = $state(false),
     draft = $state(""),
-    handleNote = $state<"" | "handleTaken" | "handleInvalid" | "handleSaved">(
-      "",
-    );
+    handleNote = $state<
+      | ""
+      | "handleTaken"
+      | "handleReserved"
+      | "handleInvalid"
+      | "handleFailed"
+      | "handleSaved"
+    >(""),
+    /** The @ the last refusal was for (the note names it). */
+    refused = $state("");
   $effect(() => {
     void fetchProfile(email).then((p) => {
       if (!p) return;
@@ -49,12 +57,25 @@
       const r = await client("/").api.me.handle.$post({
         json: { handle: draft },
       });
-      const v = SetHandleResult.safeParse(await r.json());
+      const body: unknown = await r.json().catch(() => null);
+      const v = SetHandleResult.safeParse(body);
       if (r.ok && v.success) {
         handle = draft = v.data.handle;
         handleNote = "handleSaved";
         forgetProfile(email);
-      } else handleNote = r.status === 409 ? "handleTaken" : "handleInvalid";
+      } else if (r.status === 409) {
+        // 409 handle_taken: a person or a bot has it, or deco.chat reserves it (shared/mention.ts RESERVED_HANDLES).
+        const taken = HandleTaken.safeParse(body);
+        refused = draft.trim().replace(/^@/, "").toLowerCase();
+        handleNote =
+          taken.success && taken.data.taken_by === "reserved"
+            ? "handleReserved"
+            : "handleTaken";
+      } else
+        // A bad handle is a 400; anything else (a 5xx, a rate limit) is a failed save, not the person's input.
+        handleNote = r.status === 400 ? "handleInvalid" : "handleFailed";
+    } catch {
+      handleNote = "handleFailed";
     } finally {
       busy = false;
     }
@@ -98,10 +119,15 @@
   </div>
   <span
     role="status"
-    class={handleNote === "handleTaken" || handleNote === "handleInvalid"
-      ? "text-xs text-destructive"
+    class={handleNote === "handleTaken" ||
+    handleNote === "handleReserved" ||
+    handleNote === "handleInvalid" ||
+    handleNote === "handleFailed"
+      ? "text-xs text-destructive-text"
       : "text-xs text-muted-foreground"}
-    >{profileText(lang, handleNote || "handleHelp")}</span
+    >{profileText(lang, handleNote || "handleHelp", {
+      handle: refused,
+    })}</span
   >
 </form>
 

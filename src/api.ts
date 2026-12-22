@@ -9,10 +9,9 @@ import {
   APP_SQL,
   MACHINE_FRESH,
   sandboxMachine,
-  seatJoin,
-  seatOn,
 } from "./delivery";
-import { agentListens, agentWorking, roomListenAt } from "./agentEntity";
+import { agentListens, agentWorking } from "./agentEntity";
+import { ROOM_SESSIONS_SQL } from "./roomAgents";
 import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
 import { machineUsage } from "../shared/subscriptionUsage";
@@ -35,6 +34,7 @@ import { uploadType } from "../shared/composition";
 import {
   SttQuery,
   SttResult,
+  TtsBody,
   CallJoinResult,
   CallTracksBody,
   CallAnswerBody,
@@ -48,11 +48,12 @@ import {
 } from "../shared/schemas";
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
-import { closedRoom } from "../shared/dm";
+import { closedRoom, isOrgMainId } from "../shared/dm";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
-import { ARCHIVED_SQL } from "./archived";
+import { ARCHIVED_FOR_ALL_SQL, ARCHIVED_SQL } from "./archived";
 import { FAVORITE_SQL } from "./favorite";
 import { resolvedReads, resolveStatements } from "./resolveWaits";
+import { BROADCAST_DAY_MAX, BROADCAST_MAX_PEOPLE } from "../shared/broadcast";
 // Typed application routes: validated Hono handlers chained into one app whose type (AppType) the browser client
 // consumes through hc<AppType> (web/lib/client/api.ts, import type only: no backend code reaches the browser).
 // index.ts mounts this app after its auth middleware.
@@ -93,7 +94,6 @@ import {
   type RefreshConnectionResult,
   type CreateSandboxResult,
   type SandboxesResult,
-  type StudioProjectsResult,
   type SandboxSetupResult,
   type SandboxTerminalResult,
   AgentLimits,
@@ -107,9 +107,15 @@ import {
   AutoApproveResult,
   MessageViaBody,
   MessageViaResult,
+  VibeStaleAlertsBody,
+  SettingsUsageBody,
+  NotificationLevelBody,
+  type NotificationLevelResult,
+  type NotificationLevel,
   ReadReceiptsResult,
   SetHandleBody,
   type SetHandleResult,
+  type HandleTaken,
   type ProfileSettingsResult,
   ClaudeTokenBody,
   type ConnectedResult,
@@ -123,6 +129,7 @@ import {
   type SetNameResult,
   StartRoomResult,
   TextBody,
+  StartRoomBody,
   type AccessRequestResult,
   type AccessResult,
   MessagesQuery,
@@ -140,6 +147,7 @@ import {
   DecideRequestBody,
   ArchiveBody,
   ArchivedRoom,
+  ArchivedForAll,
   type ArchivedResult,
   EmailBody,
   ConnectBody,
@@ -178,9 +186,25 @@ import {
   FavoriteBody,
   ForwardedBody,
   FileSourceBody,
+  ShareBody,
+  ShareResult,
+  ShareState,
   RoomOrgBody,
   OrgRoomsSeenBody,
   type SmartInboxResult,
+  BriefKeepBody,
+  BriefSnoozeBody,
+  BroadcastPreviewBody,
+  type BroadcastPreviewResult,
+  BroadcastCreateBody,
+  BroadcastDismissBody,
+  type BroadcastCreateResult,
+  type BroadcastsResult,
+  type BroadcastResult,
+  type BroadcastNudgeResult,
+  type BroadcastAudience,
+  type BroadcastDomainsResult,
+  type BroadcastPeopleResult,
   type RoomOrgResult,
   type OrgRoomsResult,
   type UploadFileResult,
@@ -198,16 +222,29 @@ import {
   type InfraMonitor,
   type CostsReport,
   type GrowthMetrics,
+  GrowthSegment,
+  type ExternalPeople,
   InfraWindow,
   SendReportBody,
   type SendRecord,
 } from "../shared/schemas";
+import {
+  CodedError,
+  statusErrorCode,
+  type ErrorCode,
+} from "../shared/errorCodes";
 import type { RoomStateEvent } from "../shared/events";
 import { LOGINS_SQL } from "./eventTotals";
+import { parseSince } from "../shared/internalPeople";
 import { RUM_BODY_MAX, RumReportBody } from "../shared/rum";
 import { LIVE_SEAT } from "./liveSeat";
 
 export type Bind = string | number | null;
+/** Why a broadcast cannot be previewed or sent (src/broadcasts.ts): `items` names the domains or rooms refused. */
+export type BroadcastFail = {
+  error: "bad_domain" | "bad_room" | "empty" | "over" | "daily" | "secret";
+  items?: string[];
+};
 /** What the typed routes may do, bound to the signed-in person. Authorization stays in each route (isMember). */
 export interface ApiServices {
   /** The signed-in person reads English (reqLang): the error texts below follow it. */
@@ -218,6 +255,9 @@ export interface ApiServices {
   isMember(roomId: string): Promise<boolean>;
   allowStt(): Promise<boolean>;
   transcribe(audio: Uint8Array, query: SttQueryType): Promise<unknown>;
+  allowTts(): Promise<boolean>;
+  /** The model's raw answer: a WAV stream (TTS_MODEL). */
+  speak(text: string): Promise<Response>;
   /** The room's call (src/calls.ts). Each one checks that the session is the signed-in person's. */
   callsOn: boolean;
   allowCall(): Promise<boolean>;
@@ -254,7 +294,7 @@ export interface ApiServices {
       routed?: boolean;
       files?: string[];
       poll?: PostMessageBody["poll"];
-      /** The app it was sent from (shared/sentVia.ts); the room keeps it only when you show it. */
+      /** The sender's app (shared/sentVia.ts). The room stores it when known. */
       sentVia?: SentVia | null;
     },
   ): Promise<PostMessageResult>;
@@ -334,6 +374,7 @@ export interface ApiServices {
   inboxThreads(page?: {
     limit: number;
     cursor?: string;
+    room?: string;
   }): Promise<InboxThreadsResult>;
   /** Mark an open thread done from the Inbox; false = no such open thread. */
   threadDone(roomId: string, epicId: string): Promise<boolean>;
@@ -343,7 +384,7 @@ export interface ApiServices {
   connect(
     email: string,
     text?: string,
-  ): Promise<{ id?: string; error?: string }>;
+  ): Promise<{ id?: string; error?: string; code?: ErrorCode }>;
   /** Decline their message request, or cancel yours. */
   dismiss(email: string): Promise<void>;
   /** Your answer to a room invite; false = no invite waiting. */
@@ -353,6 +394,12 @@ export interface ApiServices {
   deleteRoom(
     roomId: string,
   ): Promise<{ ok: true } | { error: string; status: 400 | 403 | 404 }>;
+  /** "Arquivar sala" for everyone, or "Restaurar" (src/rooms.ts archiveRoom): any member; the room's people's apps
+   *  and runners refetch. */
+  archiveRoom(
+    roomId: string,
+    archived: boolean,
+  ): Promise<{ ok: true } | { error: string; status: 400 | 404 }>;
   /** Remove someone from a room: any member removes anyone but the owner. */
   removeMember(
     roomId: string,
@@ -426,6 +473,12 @@ export interface ApiServices {
   ): Promise<"not_found" | "member" | "limited" | "asked">;
   /** Your company domain and the domain the room is open to (src/orgRooms.ts); the route checks membership. */
   roomOrg(roomId: string): Promise<RoomOrgResult>;
+  /** "Compartilhar" on a room app (src/share.ts): its public link (the same one again for the same person), or why not. */
+  shareApp(roomId: string, fileId: string): Promise<ShareResult | ShareFail>;
+  /** Turns a public app link off for good: its maker or the room's owner only (src/share.ts). */
+  unshareApp(token: string): Promise<{ book: string } | ShareFail>;
+  /** Your live link to a room app, or null: the "Privado / Público" select of the app's top bar (src/share.ts). */
+  sharedApp(roomId: string, fileId: string): Promise<ShareResult | null>;
   /** Your whole rail in order (rooms and your folders, src/railFolders.ts); "bad" = a room not yours, or twice. */
   saveRail(items: readonly RailItem[]): Promise<"ok" | "bad">;
   /** A folder of yours: its name and color. False = no such folder of yours. */
@@ -433,6 +486,11 @@ export interface ApiServices {
     id: string,
     patch: { name?: string | null; tint?: string | null },
   ): Promise<boolean>;
+  /** "Aberta para membros da organização" on or off (src/orgRooms.ts setRoomOrgOpen); the route checks membership. */
+  setRoomOrgOpen(
+    roomId: string,
+    open: boolean,
+  ): Promise<"dm" | "main" | "no_org" | "not_in_org" | { org_open: boolean }>;
   /** Open the room to your company domain, or close it; the route checks membership. */
   setRoomOrg(
     roomId: string,
@@ -440,17 +498,55 @@ export interface ApiServices {
   ): Promise<"dm" | "no_domain" | { org: string | null }>;
   /** The rooms open to your company domain where you are not a member yet (the home's "Da sua empresa"). */
   orgRooms(): Promise<OrgRoomsResult>;
+  /** Your company email domain (src/orgDomains.ts), or null for a free provider. */
+  orgDomain(): Promise<string | null>;
   /** You looked at the company rooms: the ones opened up to `until` are no longer new. */
   seeOrgRooms(until: number): Promise<void>;
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
   decideRequest(roomId: string, email: string, ok: boolean): Promise<boolean>;
-  createRoom(title?: string): Promise<string>;
+  /** A new room; with `orgId`, in that deco organization of yours ("not_in_org": Studio does not list it for you). */
+  createRoom(title?: string, orgId?: string): Promise<string | "not_in_org">;
   /** Your smart Inbox's room, made the first time (src/smartInbox.ts). */
   openSmartInbox(): Promise<string>;
+  /** "Adiar" in your smart Inbox's summary: hide one row (book/thread) until then (Book.briefSnooze). */
+  snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
+  /** "Não fechar" in your smart Inbox's summary: that thread is not offered as done again (Book.briefKeep). */
+  keepBrief(book: string, thread: string): Promise<boolean>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
+  /** The broadcasts you send ("Comunicados", src/broadcasts.ts). Each one is only yours: another person's id is
+   *  not found. */
+  broadcasts: {
+    preview(
+      audience: BroadcastAudience,
+    ): Promise<BroadcastPreviewResult | BroadcastFail>;
+    create(
+      body: z.infer<typeof BroadcastCreateBody>,
+    ): Promise<BroadcastCreateResult | BroadcastFail>;
+    list(): Promise<BroadcastsResult>;
+    get(id: string): Promise<BroadcastResult | null>;
+    nudge(
+      id: string,
+    ): Promise<
+      | BroadcastNudgeResult
+      | { error: "not_found" | "closed" | "too_soon"; next_at?: number }
+    >;
+    close(id: string): Promise<"ok" | "not_found" | "closed">;
+    /** "Dispensar" one person (or, with `undo`, bring them back): src/broadcasts.ts dismissRecipient. */
+    dismiss(
+      id: string,
+      email: string,
+      undo: boolean,
+    ): Promise<"ok" | "not_found" | "closed" | "no_person">;
+    /** ✓ on a broadcast's wait (c<task>) in your Inbox: its room marks it done (Book.broadcastCheck). */
+    check(roomId: string, task: string): Promise<boolean>;
+    /** Your own company's domains, for the create screen's chips (src/broadcasts.ts ownDomains). */
+    domains(): Promise<string[]>;
+    /** People you can DM without a request whose name, handle or email has `q` (src/broadcasts.ts searchPeople). */
+    people(q: string): Promise<BroadcastPeopleResult["people"]>;
+  };
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
-  startRoom(text: string): Promise<unknown | false>;
+  startRoom(text: string, orgId?: string): Promise<unknown | false | "not_in_org">;
   /** The request came from our own pages (no Origin, or ours). */
   sameOrigin: boolean;
   /** Per-person rate limit for pasting secrets (LOGIN_LIMIT): false = over it. */
@@ -462,12 +558,6 @@ export interface ApiServices {
   ): Promise<void>;
   /** Ask freestyle whether this API key works: null = it does, else freestyle's reason. */
   checkFreestyleKey(key: string): Promise<string | null>;
-  /** The person's deco Studio connection (Studio agents, src/studioSandbox.ts). */
-  studio: {
-    disconnect(): Promise<void>;
-    /** The projects of one of the person's Studio organizations. null = Studio is not connected. Throws Studio's error. */
-    projects(org: string): Promise<StudioProjectsResult["projects"] | null>;
-  };
   /** How recent a listener's last call must be to count as listening (ms). */
   listenFresh: number;
   /** The signed-in person's own sandboxes (by id + email); room membership is checked by the route. */
@@ -477,7 +567,6 @@ export interface ApiServices {
     create(
       roomId: string,
       name: string,
-      studio?: { org: string; project?: string },
     ): Promise<{ id: string; vm_id: string; name: string }>;
     /** null = done; "not_found"; else freestyle's error. */
     power(sid: string, act: "pause" | "start"): Promise<string | null>;
@@ -616,16 +705,20 @@ export interface ApiServices {
   routerStats(roomId?: string): Promise<RouterStats>;
   /** Turn your public profile page (/u/<handle>) on or off (src/profile.ts). */
   setProfilePublic(on: boolean): Promise<ProfileSettingsResult>;
-  /** Read receipts in your DMs (reciprocal); rooms always show them. */
-  setReadReceipts(on: boolean): Promise<ReadReceiptsResult>;
   /** "Aprovar tudo" for your account (src/agent.ts permission_wait), on or off. */
   setAutoApprove(on: boolean): Promise<AutoApproveResult>;
-  /** "Mostrar de onde envio minhas mensagens" for your account (shared/sentVia.ts), on or off. */
-  setMessageVia(on: boolean): Promise<MessageViaResult>;
-  /** Change your @handle (unique); "taken" when someone has it. */
+  setNotificationLevel(
+    level: NotificationLevel,
+  ): Promise<NotificationLevelResult>;
+  setVibeStaleAlerts(on: boolean): Promise<{ on: boolean }>;
+  /** Change your @handle (unique among people and bots); "taken" when someone has it, or it is reserved. */
   setHandle(
     handle: string,
-  ): Promise<{ handle: string } | { error: "invalid" | "taken" }>;
+  ): Promise<
+    | { handle: string }
+    | { error: "invalid" }
+    | { error: "taken"; taken_by: HandleTaken["taken_by"]; handle: string }
+  >;
   /** deco.chat's model spend (src/reports.ts aiSpend), only for members of the report rooms (METRICS_ROOMS). */
   reportRoom(roomId: string): boolean;
   aiSpend(): Promise<AiSpend>;
@@ -635,8 +728,12 @@ export interface ApiServices {
   recordSends(sends: SendRecord[]): void;
   /** Browser RUM (src/rum.ts): false = over the person's rate limit; else the report is rolled up in the background. */
   recordRum(report: RumReportBody): Promise<boolean>;
-  /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. */
-  growthMetrics(window: InfraWindow): Promise<GrowthMetrics>;
+  allowSettingsUsage(): Promise<boolean>;
+  /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. segment and since
+   *  (ms) keep only the external people and the accounts made from then on. */
+  growthMetrics(window: InfraWindow, segment?: GrowthSegment, since?: number | null): Promise<GrowthMetrics>;
+  /** The external people one by one, with their e-mails (src/externalPeople.ts), same rooms and people as aiSpend. */
+  externalPeople(since: number | null): Promise<ExternalPeople>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
   costs(window: InfraWindow): Promise<CostsReport>;
   consentContext(): Promise<
@@ -649,6 +746,7 @@ export type ConnFail = {
   error: string;
   status: 400 | 401 | 403 | 404 | 429 | 502;
   sign_in?: true;
+  code?: ErrorCode;
 };
 export type ApiCtx = { Variables: { email: string; svc: ApiServices } };
 
@@ -674,6 +772,7 @@ export interface AuthServices {
   appLatest(): Promise<AppRelease | null>;
 }
 export type AuthFail = { error: string; status: 400 | 401 | 403 | 429 | 502 };
+export type ShareFail = { error: string; status: 400 | 403 | 404 | 429 };
 export type AuthCtx = { Variables: { auth: AuthServices } };
 
 /** A JSON body checked against its shared schema; anything else is a 400 { error } before the handler runs. */
@@ -740,6 +839,53 @@ const reviewsDismissed = async (
     [...rooms].map(([room, ids]) => svc.reviewsDismissed(room, ids)),
   );
 };
+/** The broadcasts (c<task>) among what a ✓ cleared: their rooms mark them done (Book.broadcastCheck). */
+const broadcastsChecked = (
+  svc: ApiServices,
+  items: readonly { book_id: string; ref: string }[],
+) =>
+  Promise.all(
+    items
+      .filter((item) => item.ref.startsWith("c"))
+      .map((item) => svc.broadcasts.check(item.book_id, item.ref.slice(1))),
+  );
+/** Which entry asked (?from=), for a broadcast screen's event: one value, or none. */
+const broadcastFrom = (v: string | string[] | undefined) =>
+  (Array.isArray(v) ? v[0] : v)?.slice(0, 16) || undefined;
+/** A broadcast refusal: its stable code and its old text, in the person's language. */
+const broadcastFail = (f: BroadcastFail, en: boolean) =>
+  ({
+    error: broadcastError(f, en),
+    code: f.error === "secret" ? "secret" : `broadcast_${f.error}`,
+  }) satisfies ErrorBody;
+/** The text of a broadcast refusal, in the person's language. */
+const broadcastError = (f: BroadcastFail, en: boolean) => {
+  const items = f.items?.length ? ` (${f.items.join(", ")})` : "";
+  switch (f.error) {
+    case "bad_domain":
+      return en
+        ? `Only your own company's domains${items}.`
+        : `Só os domínios da sua empresa${items}.`;
+    case "bad_room":
+      return en
+        ? `Only rooms you are a member of${items}.`
+        : `Só salas de que você é membro${items}.`;
+    case "empty":
+      return en ? "Nobody to send it to." : "Ninguém para receber.";
+    case "over":
+      return en
+        ? `At most ${BROADCAST_MAX_PEOPLE} people in one announcement.`
+        : `No máximo ${BROADCAST_MAX_PEOPLE} pessoas num comunicado.`;
+    case "daily":
+      return en
+        ? `At most ${BROADCAST_DAY_MAX} announcements in 24 hours.`
+        : `No máximo ${BROADCAST_DAY_MAX} comunicados em 24 horas.`;
+    case "secret":
+      return en
+        ? "Not sent: it looks like a secret."
+        : "Não enviei: parece um segredo.";
+  }
+};
 /** The conversations a ✓ read (src/resolveWaits.ts resolvedReads), read by their rooms. */
 const readResolved = (
   svc: ApiServices,
@@ -758,6 +904,15 @@ const sfuDown = (error: unknown) =>
     ),
   }) satisfies ErrorBody;
 
+/** A refused post: its text and, when known, its stable code (shared/errorCodes.ts). */
+const postFail = (
+  error: string,
+  code?: ErrorCode,
+): Extract<PostMessageResult, { ok: false }> => ({
+  ok: false,
+  error,
+  ...(code ? { code } : {}),
+});
 const roomPosts = new Hono<ApiCtx>()
   .post(
     "/api/books/:id/post",
@@ -766,10 +921,7 @@ const roomPosts = new Hono<ApiCtx>()
       return r.success
         ? r.data
         : c.json(
-            {
-              ok: false as const,
-              error: "invalid message payload",
-            } satisfies PostMessageResult,
+            postFail("invalid message payload"),
             400,
           );
     }),
@@ -778,10 +930,7 @@ const roomPosts = new Hono<ApiCtx>()
         id = c.req.param("id");
       if (!(await svc.isMember(id)))
         return c.json(
-          {
-            ok: false as const,
-            error: "forbidden",
-          } satisfies PostMessageResult,
+          postFail("forbidden", "forbidden"),
           403,
         );
       const { text, thread, client_id, routed, files, poll, sent_via, via } =
@@ -794,7 +943,7 @@ const roomPosts = new Hono<ApiCtx>()
       });
       if (!out.ok)
         return c.json(
-          { ok: false as const, error: out.error } satisfies PostMessageResult,
+          postFail(out.error, out.code),
           400,
         );
       svc.track("home_route_sent", { book: id, epic: out.thread !== "main" });
@@ -841,12 +990,16 @@ const roomPosts = new Hono<ApiCtx>()
         if (!(await svc.isMember(id))) return c.json(forbidden, 403);
         if (e instanceof RequestBytesError)
           return c.json(
-            { error: svc.sizeError(type) } satisfies ErrorBody,
+            {
+              error: svc.sizeError(type),
+              code: "file_too_big",
+            } satisfies ErrorBody,
             e.reason === "limit" ? 413 : 400,
           );
         return c.json(
           {
             error: e instanceof Error ? e.message : String(e),
+            ...(e instanceof CodedError ? { code: e.code } : {}),
           } satisfies ErrorBody,
           400,
         );
@@ -968,6 +1121,7 @@ export const api = roomPosts
     await svc.sqlEach(resolveStatements(c.get("email"), item));
     await readResolved(svc, [item]);
     await reviewsDismissed(svc, [item]);
+    await broadcastsChecked(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
     if (!item.ref.startsWith("d")) svc.waitCleared(item.book_id, item.ref);
     // kind: t, a, b are "Pra fazer"'s ✓ Feito (RoomInbox), m/r/d the other rows'.
@@ -982,6 +1136,7 @@ export const api = roomPosts
     await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
     await readResolved(svc, items);
     await reviewsDismissed(svc, items);
+    await broadcastsChecked(svc, items);
     await svc.pokeMe();
     svc.track("wait_resolved", { n: items.length, many: 1 });
     return c.json(ok, 200);
@@ -1081,6 +1236,39 @@ export const api = roomPosts
     svc.track("file_source_mode", { book: id, mode: c.req.valid("json").mode });
     return c.json(ok, 200);
   })
+  // "Compartilhar" on a room app's card (src/share.ts): a public, read-only link to the app. Not under
+  // /api/books/<room>/, so the owner of a receive-only chat channel shares its apps too (src/chatChannel.ts).
+  .post("/api/share", body(ShareBody), async (c) => {
+    const svc = c.get("svc"),
+      { book, fid } = c.req.valid("json");
+    const r = await svc.shareApp(book, fid);
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.track("app_shared", { book, file: fid });
+    return c.json(r satisfies ShareResult, 200);
+  })
+  .get(
+    "/api/share",
+    validator("query", (value, c) => {
+      const r = ShareBody.safeParse(value);
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const { book, fid } = c.req.valid("query");
+      const link = await c.get("svc").sharedApp(book, fid);
+      return c.json({ link } satisfies ShareState, 200);
+    },
+  )
+  .delete("/api/share/:token", async (c) => {
+    const svc = c.get("svc"),
+      r = await svc.unshareApp(c.req.param("token"));
+    if ("error" in r)
+      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+    svc.track("app_unshared", { book: r.book });
+    return c.json(ok, 200);
+  })
   // "Aberta pra @<domain>" in People: a member opens the room to their company email domain, or closes it.
   .get("/api/books/:id/org", async (c) => {
     const svc = c.get("svc"),
@@ -1115,12 +1303,54 @@ export const api = roomPosts
     svc.track("room_org", { book: id, open });
     return c.json((await svc.roomOrg(id)) satisfies RoomOrgResult, 200);
   })
-  // The home's "Da sua empresa": rooms open to your domain that you did not join. Not in /api/me (cached per person).
+  // "Aberta para membros da organização" in People: a member of the room's deco organization opens the room to the
+  // organization's members, or closes it (src/orgRooms.ts setRoomOrgOpen).
+  .post("/api/books/:id/org-open", body(RoomOrgBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const { open } = c.req.valid("json");
+    const r = await svc.setRoomOrgOpen(id, open);
+    if (r === "dm")
+      return c.json(
+        {
+          error: svc.en
+            ? "A direct message can't open."
+            : "Uma conversa direta não abre.",
+        } satisfies ErrorBody,
+        400,
+      );
+    if (r === "main")
+      return c.json(
+        {
+          error: svc.en
+            ? "An organization's main room is always open to its members."
+            : "A sala principal fica sempre aberta pra organização.",
+        } satisfies ErrorBody,
+        400,
+      );
+    if (r === "no_org")
+      return c.json(
+        {
+          error: svc.en
+            ? "This room is not in an organization."
+            : "Esta sala não é de uma organização.",
+        } satisfies ErrorBody,
+        400,
+      );
+    if (r === "not_in_org") return c.json(notInOrg(svc.en), 403);
+    svc.track("room_org_open", { book: id, open });
+    return c.json((await svc.roomOrg(id)) satisfies RoomOrgResult, 200);
+  })
+  // The home's "Da sua empresa": rooms open to your domain or to your deco organizations that you did not join, and
+  // your organizations with their main rooms (made on the first read, src/orgMain.ts). Not in /api/me (cached per
+  // person); the app reads it at most every 5 minutes.
   .get("/api/org/rooms", async (c) => {
     const svc = c.get("svc"),
       out = await svc.orgRooms();
     if (out.rooms.length)
       svc.track("org_rooms_listed", { n: out.rooms.length });
+    if (out.orgs?.length) svc.track("deco_orgs_listed", { n: out.orgs.length });
     return c.json(out satisfies OrgRoomsResult, 200);
   })
   // The grid button's dot: you opened the list, so what it showed is no longer new (per person, every device).
@@ -1137,18 +1367,49 @@ export const api = roomPosts
     svc.track("smart_inbox_opened");
     return c.json({ id } satisfies SmartInboxResult, 200);
   })
-  // Archive is per person; archived: false restores.
+  // "Adiar" (S) in the summary of your smart Inbox (shared/inboxBrief.ts): the row comes back after `until`.
+  .post("/api/smart-inbox/snooze", body(BriefSnoozeBody), async (c) => {
+    const svc = c.get("svc"),
+      { book_id, thread, until } = c.req.valid("json");
+    if (!(await svc.snoozeBrief(book_id, thread, until)))
+      return c.json(forbidden, 403);
+    svc.track("inbox_brief_snooze", {});
+    return c.json(ok, 200);
+  })
+  // "Não fechar" (M) on a "parece concluída" row of your smart Inbox's summary: kept open until a newer line.
+  .post("/api/smart-inbox/keep", body(BriefKeepBody), async (c) => {
+    const svc = c.get("svc"),
+      { book_id, thread } = c.req.valid("json");
+    if (!(await svc.keepBrief(book_id, thread))) return c.json(forbidden, 403);
+    svc.track("inbox_brief_keep", {});
+    return c.json(ok, 200);
+  })
+  // "Arquivar": scope "room" archives a room for everyone (any member, src/rooms.ts archiveRoom); no scope or "me" is
+  // the personal archive (members.archived_at), as the released desktop and iOS apps send it. archived: false restores.
   .post("/api/books/:id/archive", body(ArchiveBody), async (c) => {
     const svc = c.get("svc"),
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    const { archived } = c.req.valid("json");
+    const { archived, scope } = c.req.valid("json");
+    if (scope === "room") {
+      const r = await svc.archiveRoom(id, archived !== false);
+      if ("error" in r)
+        return c.json({ error: r.error } satisfies ErrorBody, r.status);
+      svc.track(archived === false ? "room_restored" : "room_archived", {
+        book: id,
+      });
+      return c.json(ok, 200);
+    }
     await svc.sql(
       `UPDATE members SET archived_at = ? WHERE book_id = ? AND email = ?`,
       archived === false ? null : Date.now(),
       id,
       c.get("email"),
     );
+    // Their listens of this room end (src/rooms.ts listenEnd) and their runners drop its agents, or open them again
+    // on a restore (src/desiredState.ts leaves out a room that its person archived).
+    svc.pokeListeners(id);
+    svc.pokeAgents(id);
     svc.track(archived === false ? "book_restored" : "book_archived", {
       book: id,
     });
@@ -1162,6 +1423,16 @@ export const api = roomPosts
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const closed = closedRoom(id);
     if (closed) return c.json({ error: closed } satisfies ErrorBody, 400);
+    // The organization's members are put back in its main room (src/orgMain.ts): archive it instead.
+    if (isOrgMainId(id))
+      return c.json(
+        {
+          error: svc.en
+            ? "Everyone in the organization stays in its main room. Archive it to hide it."
+            : "Quem é da organização fica na sala principal. Arquive a sala pra esconder.",
+        } satisfies ErrorBody,
+        400,
+      );
     const no = await svc.removeMember(id, c.get("email"));
     if (no?.status === 400)
       return c.json({ error: no.error } satisfies ErrorBody, 400);
@@ -1205,16 +1476,32 @@ export const api = roomPosts
 export const accountApi = api
   .get("/api/archived", async (c) => {
     const svc = c.get("svc");
-    const rows = (await svc.sqlAll(
-      ARCHIVED_SQL,
-      c.get("email"),
-      svc.en ? "You" : "Você",
-    )) as Record<string, unknown>[];
+    const domain = await svc.orgDomain();
+    const [rows, forAll] = (await Promise.all([
+      svc.sqlAll(ARCHIVED_SQL, c.get("email"), svc.en ? "You" : "Você"),
+      svc.sqlAll(ARCHIVED_FOR_ALL_SQL, c.get("email"), domain),
+    ])) as Record<string, unknown>[][];
+    const all = zm.array(ArchivedForAll).parse(
+      (forAll ?? []).map((r) => ({
+        ...r,
+        member: !!r.member,
+        dm: false,
+        group: false,
+      })),
+    );
+    // A company room goes under "Salas arquivadas · <domain>" for the whole domain; any other under "Minhas".
+    const isOrg = (id: string) =>
+      !!domain && (forAll ?? []).some((r) => r.id === id && r.org === domain);
     return c.json(
       {
         books: zm
           .array(ArchivedRoom)
-          .parse(rows.map((r) => ({ ...r, dm: !!r.dm, group: !!r.group }))),
+          .parse(
+            (rows ?? []).map((r) => ({ ...r, dm: !!r.dm, group: !!r.group })),
+          ),
+        org: all.filter((r) => isOrg(r.id)),
+        rooms: all.filter((r) => !isOrg(r.id)),
+        domain,
       } satisfies ArchivedResult,
       200,
     );
@@ -1314,6 +1601,7 @@ export const accountApi = api
         limit: one(value.limit) || undefined,
         cursor: one(value.cursor) || undefined,
         via: one(value.via) || undefined,
+        room: one(value.room) || undefined,
       };
     }),
     async (c) => {
@@ -1329,8 +1617,12 @@ export const accountApi = api
         (await c
           .get("svc")
           .inboxThreads(
-            Number.isFinite(limit) && limit > 0
-              ? { limit, cursor: q.cursor }
+            q.room || (Number.isFinite(limit) && limit > 0)
+              ? {
+                  limit: Number.isFinite(limit) && limit > 0 ? limit : 10,
+                  cursor: q.cursor,
+                  room: q.room,
+                }
               : undefined,
           )) satisfies InboxThreadsResult,
         200,
@@ -1357,11 +1649,18 @@ export const accountApi = api
       { email, text } = c.req.valid("json"),
       who = email.trim().toLowerCase();
     if (!svc.isEmail(who))
-      return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
+      return c.json(
+        { error: "invalid email", code: "invalid_email" } satisfies ErrorBody,
+        400,
+      );
     const r = await svc.connect(who, text);
     if (r.error === "rate")
-      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
-    if (r.error) return c.json({ error: r.error } satisfies ErrorBody, 400);
+      return c.json(
+        { error: "rate limited", code: "rate_limited" } satisfies ErrorBody,
+        429,
+      );
+    if (r.error)
+      return c.json({ error: r.error, code: r.code } satisfies ErrorBody, 400);
     return c.json(
       (r.id
         ? { ok: true as const, id: r.id }
@@ -1381,7 +1680,10 @@ export const accountApi = api
         .get("svc")
         .answerInvite(c.req.param("id"), c.req.valid("json").yes))
     )
-      return c.json({ error: "no invite" } satisfies ErrorBody, 404);
+      return c.json(
+        { error: "no invite", code: "no_invite" } satisfies ErrorBody,
+        404,
+      );
     return c.json(ok, 200);
   })
   .post(
@@ -1396,7 +1698,10 @@ export const accountApi = api
       if (closed) return c.json({ error: closed } satisfies ErrorBody, 400);
       const who = c.req.valid("json").email.trim().toLowerCase();
       if (!svc.isEmail(who))
-        return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
+        return c.json(
+          { error: "invalid email", code: "invalid_email" } satisfies ErrorBody,
+          400,
+        );
       await svc.invite(id, who);
       return c.json(ok, 200);
     },
@@ -1427,6 +1732,8 @@ export const roomApi = accountApi
     // Your main agents' seats and your sessions' here (src/seatSwitch.ts.mine).
     await svc.seats.mine(id, on, false);
     svc.pokeAgents(id);
+    // Your rail's active rooms read /api/me's agent_on (src/railActivity.ts): this tab, your other tabs and devices.
+    await svc.pokeMe();
     if (on) svc.pokeListeners(id);
     svc.track(on ? "claude_on" : "claude_off", { book: id });
     return c.json(
@@ -1447,7 +1754,7 @@ export const roomApi = accountApi
     else if (machine) {
       const sandbox = (
         await svc.sqlAll(
-          `SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ?`,
+          `SELECT id, name FROM sandboxes WHERE book_id = ? AND email = ? AND provider IS NULL`,
           id,
           email,
         )
@@ -1499,6 +1806,7 @@ export const roomApi = accountApi
       );
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
+    await svc.pokeMe(); // agent_on on your rail (src/railActivity.ts)
     svc.track(on ? "delivery_on" : "delivery_off", {
       book: id,
       which: all ? "all" : machine ? "machine" : "agent",
@@ -1750,6 +2058,35 @@ export const roomApi = accountApi
       }
     },
   )
+  .post("/api/books/:id/tts", body(TtsBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id)))
+      return c.json({ ok: false as const, error: "forbidden" }, 403);
+    if (!(await svc.allowTts()))
+      return c.json(
+        { ok: false as const, error: "rate limited: wait a few seconds" },
+        429,
+      );
+    const { text } = c.req.valid("json");
+    try {
+      const res = await svc.speak(text);
+      if (!res.ok || !res.body)
+        return c.json({ ok: false as const, error: `tts ${res.status}` }, 502);
+      svc.track("tts", { book: id, chars: text.length });
+      return new Response(res.body, {
+        headers: { "Content-Type": "audio/wav", "Cache-Control": "no-store" },
+      });
+    } catch (error) {
+      return c.json(
+        {
+          ok: false as const,
+          error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+        },
+        502,
+      );
+    }
+  })
   // ↗ through the person's channel to their CLI hub, which asks the local herdr runner: the page never talks to
   // 127.0.0.1 itself, so the browser's Local Network Access permission isn't needed (Gui, 14/11).
   .post("/api/books/:id/focus", async (c) => {
@@ -1920,6 +2257,15 @@ const tooManyAsks = (en: boolean) =>
     error: en
       ? "Too many requests in a row. Wait a minute."
       : "Muitos pedidos seguidos. Espera um minuto.",
+    code: "rate_limited",
+  }) satisfies ErrorBody;
+/** A deco organization that Studio does not list for you (or Studio could not answer). */
+const notInOrg = (en: boolean) =>
+  ({
+    error: en
+      ? "You are not in that organization, or deco Studio did not answer. Try again."
+      : "Você não está nessa organização, ou o deco Studio não respondeu. Tente de novo.",
+    code: "org_unavailable",
   }) satisfies ErrorBody;
 // Your name, new rooms and the home's router. Model answers are parsed with their schema before they leave.
 export const homeApi = roomApi
@@ -1946,8 +2292,10 @@ export const homeApi = roomApi
   })
   .post("/api/books", body(CreateRoomBody), async (c) => {
     const svc = c.get("svc"),
-      id = await svc.createRoom(c.req.valid("json").title);
-    svc.track("book_created", { book: id });
+      { title, org_id } = c.req.valid("json"),
+      id = await svc.createRoom(title, org_id);
+    if (id === "not_in_org") return c.json(notInOrg(svc.en), 403);
+    svc.track("book_created", { book: id, ...(org_id ? { org: true } : {}) });
     return c.json({ id } satisfies CreateRoomResult, 200);
   })
   .post("/api/groups", body(GroupBody), async (c) => {
@@ -1964,8 +2312,148 @@ export const homeApi = roomApi
       );
     return c.json(out satisfies GroupResult, 200);
   })
-  .post("/api/books/start", body(TextBody), async (c) => {
+  // Broadcasts ("Comunicados", src/broadcasts.ts). The list of people, as the create screen shows it before the send.
+  .post("/api/broadcasts/preview", body(BroadcastPreviewBody), async (c) => {
     const svc = c.get("svc"),
+      out = await svc.broadcasts.preview(c.req.valid("json").audience);
+    if ("error" in out)
+      return c.json(
+        broadcastFail(out, svc.en),
+        400,
+      );
+    return c.json(out satisfies BroadcastPreviewResult, 200);
+  })
+  // Send: each person gets a thread in their DM with you, in batches. A retry with the same client_id sends nothing new.
+  .post("/api/broadcasts", body(BroadcastCreateBody), async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.broadcasts.create(c.req.valid("json"));
+    if ("error" in out)
+      return c.json(
+        broadcastFail(out, svc.en),
+        out.error === "daily" ? 429 : 400,
+      );
+    if (!out.repeat) svc.track("broadcast_sent", { count: out.total });
+    return c.json(out satisfies BroadcastCreateResult, 200);
+  })
+  // The create screen opens: your company's domains for its chips. Its event says the screen was opened.
+  // from=room: "Comunicado para a sala" in a room's menu; else the + of a new DM.
+  .get(
+    "/api/broadcasts/domains",
+    validator("query", (value) => ({ from: broadcastFrom(value.from) })),
+    async (c) => {
+      const svc = c.get("svc"),
+        domains = await svc.broadcasts.domains();
+      svc.track("broadcast_compose", {
+        domains: domains.length,
+        from: c.req.valid("query").from === "room" ? "room" : "plus",
+      });
+      return c.json({ domains } satisfies BroadcastDomainsResult, 200);
+    },
+  )
+  // The create screen's people search: only people you can DM without a request, past the 200 of /api/me.
+  .get(
+    "/api/broadcasts/people",
+    validator("query", (value, c) => {
+      const r = SearchQuery.safeParse({
+        q: Array.isArray(value.q) ? value.q[0] : value.q,
+      });
+      return r.success
+        ? r.data
+        : c.json({ error: "bad request" } satisfies ErrorBody, 400);
+    }),
+    async (c) => {
+      const q = (c.req.valid("query").q ?? "").trim().slice(0, 120);
+      const people =
+        q.length < 2 ? [] : await c.get("svc").broadcasts.people(q);
+      return c.json({ people } satisfies BroadcastPeopleResult, 200);
+    },
+  )
+  .get("/api/broadcasts", async (c) =>
+    c.json(
+      (await c.get("svc").broadcasts.list()) satisfies BroadcastsResult,
+      200,
+    ),
+  )
+  .get(
+    "/api/broadcasts/:id",
+    validator("query", (value) => ({ from: broadcastFrom(value.from) })),
+    async (c) => {
+      const svc = c.get("svc"),
+        out = await svc.broadcasts.get(c.req.param("id"));
+      if (!out) return c.json({ error: "not found" } satisfies ErrorBody, 404);
+      // "Ver todos" asks with from=panel when it opens (not on its live reads): the panel's event.
+      if (c.req.valid("query").from === "panel")
+        svc.track("broadcast_panel", {
+          total: out.broadcast.total,
+          closed: out.broadcast.closed_at ? 1 : 0,
+        });
+      return c.json(out satisfies BroadcastResult, 200);
+    },
+  )
+  // "Lembrar pendentes": an @mention in each pending thread, at most once in 24 hours.
+  .post("/api/broadcasts/:id/nudge", async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.broadcasts.nudge(c.req.param("id"));
+    if ("error" in out) {
+      if (out.error === "too_soon")
+        return c.json(
+          {
+            nudged: 0,
+            next_at: out.next_at ?? null,
+          } satisfies BroadcastNudgeResult,
+          429,
+        );
+      return c.json(
+        {
+          error:
+            out.error === "closed"
+              ? svc.en
+                ? "This announcement is closed."
+                : "Este comunicado foi encerrado."
+              : "not found",
+        } satisfies ErrorBody,
+        out.error === "closed" ? 409 : 404,
+      );
+    }
+    svc.track("broadcast_nudged", { count: out.nudged });
+    return c.json(out satisfies BroadcastNudgeResult, 200);
+  })
+  // "Dispensar": one person leaves the count (no wait, no reminder); `undo` brings them back.
+  .post(
+    "/api/broadcasts/:id/dismiss",
+    body(BroadcastDismissBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        { email, undo } = c.req.valid("json"),
+        out = await svc.broadcasts.dismiss(c.req.param("id"), email, !!undo);
+      if (out === "ok") {
+        svc.track("broadcast_dismissed", { undo: undo ? 1 : 0 });
+        return c.json(ok, 200);
+      }
+      if (out === "closed")
+        return c.json(
+          {
+            error: svc.en
+              ? "This announcement is closed."
+              : "Este comunicado foi encerrado.",
+          } satisfies ErrorBody,
+          409,
+        );
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    },
+  )
+  // "Encerrar": no more deliveries or reminders, and the pending people lose its wait. The threads stay.
+  .post("/api/broadcasts/:id/close", async (c) => {
+    const svc = c.get("svc"),
+      out = await svc.broadcasts.close(c.req.param("id"));
+    if (out === "not_found")
+      return c.json({ error: "not found" } satisfies ErrorBody, 404);
+    if (out === "ok") svc.track("broadcast_closed", {});
+    return c.json(ok, 200);
+  })
+  .post("/api/books/start", body(StartRoomBody), async (c) => {
+    const svc = c.get("svc"),
+      org = c.req.valid("json").org_id,
       text = (c.req.valid("json").text ?? "").trim(); // raw-text: a new room's first text, from the request (stored as sent)
     if (!text)
       return c.json(
@@ -1976,8 +2464,9 @@ export const homeApi = roomApi
         } satisfies ErrorBody,
         400,
       );
-    const out = await svc.startRoom(text);
+    const out = await svc.startRoom(text, org);
     if (out === false) return c.json(tooManyAsks(svc.en), 429);
+    if (out === "not_in_org") return c.json(notInOrg(svc.en), 403);
     return c.json(StartRoomResult.parse(out) satisfies StartRoomResult, 200);
   })
   // TEMPORARY (docs/housekeeping.md): the Home ask box is gone from the web (#1163), iOS (decocms/chat-ios#52) and
@@ -2016,6 +2505,7 @@ const tooMany = (en: boolean) =>
     error: en
       ? "Too many tries. Wait a minute."
       : "Muitas tentativas. Espera um minuto.",
+    code: "rate_limited",
   }) satisfies ErrorBody;
 export const keysApi = homeApi
   .get("/api/freestyle", async (c) => {
@@ -2038,6 +2528,7 @@ export const keysApi = homeApi
           error: svc.en
             ? "That doesn't look like a freestyle API key."
             : "Essa não parece uma API key do freestyle.",
+          code: "key_invalid",
         } satisfies ErrorBody,
         400,
       );
@@ -2048,6 +2539,7 @@ export const keysApi = homeApi
           error: svc.en
             ? `freestyle refused the key: ${refused}`
             : `O freestyle recusou a key: ${refused}`,
+          code: "key_refused",
         } satisfies ErrorBody,
         400,
       );
@@ -2060,48 +2552,6 @@ export const keysApi = homeApi
       .get("svc")
       .sql(`DELETE FROM freestyle_keys WHERE email = ?`, c.get("email"));
     return c.json(ok, 200);
-  })
-  // The person's deco Studio connection (Studio agents). Connecting is a browser sign-in: GET /api/studio/signin.
-  .delete("/api/studio", async (c) => {
-    await c.get("svc").studio.disconnect();
-    return c.json(ok, 200);
-  })
-  // The projects of one Studio organization: the picker lists them, so nobody types a project id.
-  .get("/api/studio/orgs/:org/projects", async (c) => {
-    const svc = c.get("svc"),
-      org = c.req.param("org");
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(org))
-      return c.json(
-        {
-          error: svc.en
-            ? "Pick a Studio organization."
-            : "Escolha uma organização do Studio.",
-        } satisfies ErrorBody,
-        400,
-      );
-    try {
-      const projects = await svc.studio.projects(org);
-      if (projects === null)
-        return c.json(
-          {
-            error: svc.en
-              ? "Connect your deco Studio account first."
-              : "Conecte sua conta do deco Studio primeiro.",
-          } satisfies ErrorBody,
-          409,
-        );
-      svc.track("studio_projects_listed");
-      return c.json({ projects } satisfies StudioProjectsResult, 200);
-    } catch {
-      return c.json(
-        {
-          error: svc.en
-            ? "Studio did not answer with the projects. Try again."
-            : "O Studio não respondeu com os projetos. Tente de novo.",
-        } satisfies ErrorBody,
-        502,
-      );
-    }
   })
   // The person's Claude subscription token (from `claude setup-token` in their own terminal): sandboxes start logged in.
   .post("/api/claude-token", body(ClaudeTokenBody), async (c) => {
@@ -2116,6 +2566,7 @@ export const keysApi = homeApi
           error: svc.en
             ? "That doesn't look like a token from claude setup-token (it starts with sk-ant-)."
             : "Isso não parece um token do claude setup-token (começa com sk-ant-).",
+          code: "key_invalid",
         } satisfies ErrorBody,
         400,
       );
@@ -2153,26 +2604,11 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
   await svc.seats
     ?.settle?.(id, (m) => machineDownSince(hubs, m, now))
     .catch((e) => console.error("settle", String(e)));
-  // listen_room = NULL is global only while the legacy global heartbeat is fresh. The hub clears both legacy fields
-  // when one room stops; another room can still have a fresh agent_listeners row, which must keep its own room label.
-  const listenRoom = `CASE WHEN ag.listen_room IS NULL AND coalesce(ag.listening_at, 0) > ?2 THEN NULL
-    WHEN ${roomListenAt("ag", "?1")} > ?2 THEN ?1 ELSE ag.listen_room END`;
   const [rows, machines, mine, sbx, own, removing, roster, gone] =
     await Promise.all([
-      // The sessions connected to this room: listening to it (or to all their rooms), or that read/posted here in the
-      // last hour. Yours also when they were here in the last 14 days: a Claude of yours that stopped (or now listens in
-      // another room) shows as "seen …", not as "no agent here yet" with the setup. Not every Claude of yours listening
-      // anywhere: with herdr that's one per room, and every room listed all of them (Gui #3100, 17 rows).
+      // The sessions connected to this room (src/roomAgents.ts ROOM_SESSIONS_SQL).
       svc.sqlAll(
-        `SELECT ag.id, ag.client, ag.machine_id, ra_d.agent_id, ag.role, ra_d.name, ag.email, coalesce(ag.model, ag.client) AS who, ag.repo, ag.seen_at, ${roomListenAt("ag", "?1")} AS listening_at,
-         ${listenRoom} AS listen_room, ag.ctx_tokens, ag.ctx_window, ag.ctx_at, ag.ctx_limits, r.seen_at AS here_at, lb.title AS listen_title, ${seatOn("?1")} AS delivers
-       FROM agents ag JOIN members m ON m.email = ag.email AND m.book_id = ?1
-       LEFT JOIN agent_reads r ON r.agent = ag.id AND r.book_id = ?1
-       LEFT JOIN books lb ON lb.id = ${listenRoom}
-       ${seatJoin("?1")}
-       WHERE substr(ag.id, 1, 2) != 'n_' AND ((${roomListenAt("ag", "?1")} > ?2) OR r.seen_at > ?3
-         OR (ag.email = ?4 AND r.seen_at > ?5))
-       ORDER BY ag.seen_at DESC LIMIT 40`,
+        ROOM_SESSIONS_SQL,
         id,
         now - svc.listenFresh,
         now - 3600_000,
@@ -2199,7 +2635,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Everyone's cloud sandboxes in this room, as last seen by their owner's list (src/sandbox.ts): they cost money.
       // Its switch: its seat (none = on, src/delivery.ts).
       svc.sqlAll(
-        `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? ORDER BY s.created_at`,
+        `SELECT s.id, s.email, s.name, s.state, s.run_s, s.rate, s.disk_rate, s.checked_at, s.created_at, coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = s.book_id AND ra.machine_id = 'sb_' || s.id AND ${LIVE_SEAT("ra")}), 1) AS on_ FROM sandboxes s WHERE s.book_id = ? AND s.provider IS NULL ORDER BY s.created_at`,
         id,
       ),
       // Your agents in this room (src/agentEntity.ts), one row each: the runner's (managed) and the ones a session opened
@@ -2233,13 +2669,13 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Every agent of the room, of every member (its @name for its person here): the app shows only these (an ack, a
       // "visto" face). A removed agent has no room row any more, so its old acks do not show "working" forever.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar, u.handle AS owner_handle FROM room_agents ra LEFT JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id LEFT JOIN users u ON u.email = ra.email WHERE ra.book_id = ?1 AND ${LIVE_SEAT("ra")} AND (m.email IS NOT NULL OR ra.kind = '${CHANNEL_KIND}')`, // a channel bot is in no room's members: its live seat is in the roster so the @ list offers it
         id,
       ),
       // The room's other agents by id, removed or of a past member (roster_removed): only so their old messages and acks
       // show their name by id. The newest row of each id first.
       svc.sqlAll(
-        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar FROM room_agents ra WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
+        `SELECT ra.email, ra.name, ra.agent_id, ra.kind, ra.avatar, u.handle AS owner_handle FROM room_agents ra LEFT JOIN users u ON u.email = ra.email WHERE ra.book_id = ?1 AND ra.agent_id IS NOT NULL /* removed seats too: names of old rows */
          ORDER BY ra.removed_at IS NULL DESC, ra.removed_at DESC LIMIT 500`,
         id,
       ),
@@ -2412,7 +2848,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           bound: p.bound === 1,
           process: p.conn_id,
           // Its stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages. The same inputs as
-          // the server's settleSwitches (src/switchSettle.ts), which turned a failed one off before this read.
+          // the server's settleSwitches (src/switchSettle.ts), which opened a failed one again before this read.
           ran: !!p.bound_at && p.bound_at >= (p.switched_at ?? 0),
           ended: p.state === "ended" || (p.state === "idle" && !!p.ended_at),
           down_at: p.state === "down" ? (p.ended_at ?? now) : downSince,
@@ -2521,7 +2957,7 @@ export const sandboxApi = agentsApi
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     try {
       const input = c.req.valid("json");
-      const r = await svc.sandboxes.create(id, input.name ?? "", input.studio);
+      const r = await svc.sandboxes.create(id, input.name ?? "");
       return c.json(
         { ok: true as const, ...r } satisfies CreateSandboxResult,
         200,
@@ -2565,6 +3001,11 @@ const connFail = (r: ConnFail) =>
   ({
     error: r.error,
     ...(r.sign_in ? { sign_in: true as const } : {}),
+    code:
+      r.code ??
+      (r.sign_in
+        ? "mcp_sign_in"
+        : (statusErrorCode(r.status) ?? "mcp_failed")),
   }) satisfies ConnectionError;
 const uiQuery = validator("query", (value, c) => {
   const r = ConnectionUiQuery.safeParse(value);
@@ -2807,7 +3248,15 @@ export const hooksApi = connectionsApi
 
 // A room's channel bots (src/channelBot.ts): any member lists, installs and uninstalls them. The token and the signing
 // secret come once, in the answer to the install: no cache keeps them.
-const botFail = (r: BotFail) => ({ error: r.error }) satisfies ErrorBody;
+const botFail = (r: BotFail) =>
+  r.taken_by
+    ? ({
+        error: "handle_taken",
+        taken_by: r.taken_by,
+        ...(r.handle ? { handle: r.handle } : {}),
+        ...(r.suggestion ? { suggestion: r.suggestion } : {}),
+      } satisfies HandleTaken)
+    : ({ error: r.error } satisfies ErrorBody);
 export const botsApi = hooksApi
   .get("/api/books/:id/bots", async (c) => {
     const svc = c.get("svc"),
@@ -2957,33 +3406,58 @@ export const meApi = botsApi
       200,
     );
   })
-  // "Mostrar de onde envio minhas mensagens" (Settings → Account): your new messages, and your agents', keep the app
-  // they were sent from, shown as "· via Decochat for iOS" next to their time (shared/sentVia.ts). On by default.
-  .post("/api/me/message-via", body(MessageViaBody), async (c) => {
-    const svc = c.get("svc"),
-      on = c.req.valid("json").on;
-    svc.track(on ? "message_via_on" : "message_via_off", {});
-    return c.json(
-      (await svc.setMessageVia(on)) satisfies MessageViaResult,
-      200,
-    );
+  // Released clients still call these settings routes. They return the effective state without changing it.
+  .post("/api/me/message-via", body(MessageViaBody), (c) =>
+    c.json({ on: true } satisfies MessageViaResult, 200, noStore),
+  )
+  .post("/api/me/settings-usage", body(SettingsUsageBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.allowSettingsUsage()))
+      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
+    const { section, kind } = c.req.valid("json");
+    svc.track("settings_usage", { section, kind });
+    return c.body(null, 204, noStore);
   })
-  .post("/api/me/read-receipts", body(ReadReceiptsBody), async (c) => {
-    const svc = c.get("svc"),
-      on = c.req.valid("json").on;
-    svc.track(on ? "read_receipts_on" : "read_receipts_off", {});
-    return c.json(
-      (await svc.setReadReceipts(on)) satisfies ReadReceiptsResult,
-      200,
-    );
+  .post(
+    "/api/me/notification-level",
+    body(NotificationLevelBody),
+    async (c) => {
+      const svc = c.get("svc");
+      if (!svc.sameOrigin)
+        return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+      const { level } = c.req.valid("json");
+      const result = await svc.setNotificationLevel(level);
+      svc.track("notification_level", { level });
+      return c.json(result satisfies NotificationLevelResult, 200, noStore);
+    },
+  )
+  .post("/api/me/vibe-stale-alerts", body(VibeStaleAlertsBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const { on } = c.req.valid("json");
+    const result = await svc.setVibeStaleAlerts(on);
+    svc.track(on ? "vibe_stale_alerts_on" : "vibe_stale_alerts_off", {});
+    return c.json(result, 200, noStore);
   })
+  .post("/api/me/read-receipts", body(ReadReceiptsBody), (c) =>
+    c.json({ on: true } satisfies ReadReceiptsResult, 200, noStore),
+  )
   .post("/api/me/handle", body(SetHandleBody), async (c) => {
     const r = await c.get("svc").setHandle(c.req.valid("json").handle);
     if ("error" in r)
-      return c.json(
-        { error: r.error } satisfies ErrorBody,
-        r.error === "taken" ? 409 : 400,
-      );
+      return r.error === "taken"
+        ? c.json(
+            {
+              error: "handle_taken",
+              taken_by: r.taken_by,
+              handle: r.handle,
+            } satisfies HandleTaken,
+            409,
+          )
+        : c.json({ error: r.error } satisfies ErrorBody, 400);
     return c.json(r satisfies SetHandleResult, 200);
   });
 
@@ -3001,6 +3475,7 @@ const slowDown = (en: boolean) =>
     error: en
       ? "Too many uploads. Wait a minute."
       : "Muitos uploads. Espera um minuto.",
+    code: "rate_limited",
   }) satisfies ErrorBody;
 export const uploadsApi = meApi
   .post("/api/me/avatar", imageHeaders, async (c) => {
@@ -3014,6 +3489,7 @@ export const uploadsApi = meApi
           error: svc.en
             ? "Use a PNG, JPEG or WebP image."
             : "Use uma imagem PNG, JPEG ou WebP.",
+          code: "image_invalid",
         } satisfies ErrorBody,
         415,
       );
@@ -3027,6 +3503,7 @@ export const uploadsApi = meApi
             error: svc.en
               ? "Image empty or over 1MB."
               : "Imagem vazia ou maior que 1MB.",
+            code: "image_invalid",
           } satisfies ErrorBody,
           413,
         );
@@ -3040,6 +3517,7 @@ export const uploadsApi = meApi
           error: svc.en
             ? "The image does not match its type."
             : "A imagem não corresponde ao tipo.",
+          code: "image_invalid",
         } satisfies ErrorBody,
         415,
       );
@@ -3070,6 +3548,7 @@ export const uploadsApi = meApi
                 error: svc.en
                   ? "Icon empty or over 256KB."
                   : "Ícone vazio ou maior que 256KB.",
+                code: "image_invalid",
               } satisfies ErrorBody,
               400,
             );
@@ -3169,6 +3648,7 @@ export const uploadsApi = meApi
     );
   })
   // deco.chat's growth (counts only), for the report rooms' app apps/growth.html (deco_chat_growth).
+  // segment=external: only the people from outside deco (shared/internalPeople.ts); since=YYYY-MM-DD: a signup cohort.
   .get("/api/metrics/growth", async (c) => {
     const svc = c.get("svc"),
       room = c.req.query("room") ?? "";
@@ -3180,8 +3660,42 @@ export const uploadsApi = meApi
         { error: "days must be 7, 14 or 30" } satisfies ErrorBody,
         400,
       );
+    const segment = GrowthSegment.safeParse(c.req.query("segment") || "all");
+    if (!segment.success)
+      return c.json(
+        { error: "segment must be all or external" } satisfies ErrorBody,
+        400,
+      );
+    const since = parseSince(c.req.query("since"));
+    if (since === undefined)
+      return c.json(
+        { error: "since must be a date (YYYY-MM-DD)" } satisfies ErrorBody,
+        400,
+      );
     return c.json(
-      (await svc.growthMetrics(days.data)) satisfies GrowthMetrics,
+      (await svc.growthMetrics(
+        days.data,
+        segment.data,
+        since,
+      )) satisfies GrowthMetrics,
+      200,
+    );
+  })
+  // The external people one by one, with e-mails, for the same app (deco_chat_external_people). Only the report rooms
+  // (Cecilia, 2026-12-16; see docs/agents_deliberate_decisions.md).
+  .get("/api/metrics/external-people", async (c) => {
+    const svc = c.get("svc"),
+      room = c.req.query("room") ?? "";
+    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+      return c.json(forbidden, 403);
+    const since = parseSince(c.req.query("since"));
+    if (since === undefined)
+      return c.json(
+        { error: "since must be a date (YYYY-MM-DD)" } satisfies ErrorBody,
+        400,
+      );
+    return c.json(
+      (await svc.externalPeople(since)) satisfies ExternalPeople,
       200,
     );
   })

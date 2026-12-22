@@ -118,11 +118,25 @@ export function reduceRoom(
   const updateMessage = (msgId: number, patch: Partial<Message>) =>
     s.messages.map((m) => (m.id === msgId ? { ...m, ...patch } : m));
   switch (event.t) {
+    case "threadFollow": {
+      const unread = (s.unread ?? []).filter(
+        (thread) => !event.dismissed.includes(thread),
+      );
+      if (event.unread && !unread.includes(event.unread))
+        unread.push(event.unread);
+      return {
+        ...s,
+        dismissedThreads: event.dismissed,
+        unread,
+      };
+    }
     case "msg": {
       if (s.messages.some((m) => m.id === event.m.id)) return s;
       // A new line in a thread makes it unread (Book.unreadThreads); the session drops the thread you look at.
       const unread =
-        countsAsUnread(event.m, s.me) && !s.unread?.includes(event.m.thread)
+        countsAsUnread(event.m, s.me) &&
+        !s.dismissedThreads?.includes(event.m.thread) &&
+        !s.unread?.includes(event.m.thread)
           ? { unread: [...(s.unread ?? []), event.m.thread] }
           : {};
       return { ...s, messages: [...s.messages, event.m], ...unread };
@@ -226,6 +240,9 @@ export function reduceRoom(
           ...(event.title ? { title: event.title } : {}),
           ...(event.folder ? { folder: event.folder } : {}),
           ...(event.summary ? { summary: event.summary } : {}),
+          ...(event.archived !== undefined
+            ? { archived: event.archived ?? undefined }
+            : {}),
         },
       };
     case "suggestions":
@@ -262,6 +279,9 @@ export function reduceRoom(
         filesN:
           (s.filesN ?? s.files?.length ?? 0) +
           ((s.files ?? []).some((f) => f.id === event.file.id) ? 0 : 1),
+        ...(event.msg
+          ? { fileMsgs: { ...s.fileMsgs, [event.file.id]: event.msg } }
+          : {}),
       };
     case "filesPatch":
       // Never sets filesAll: a short list gets the changed files and stays short.

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
@@ -10,11 +9,11 @@
     roomIcon,
     roomStatus,
     targetHref,
-    unread,
     type RoomSummary,
     type RoomTarget,
   } from "../home/model";
   import RailPill from "./RailPill.svelte";
+  import type { RoomRow } from "../../../shared/state/select";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
   /** One room in the rail: its icon or marbled tile, the edge mark (the bar when current, a dot when new), and what waits there. */
@@ -22,8 +21,8 @@
     room,
     lang,
     now,
-    seen = 0,
-    waiting = NOTHING_HERE,
+    news = null,
+    waiting = 0,
     selected = false,
     tip = true,
     onnavigate,
@@ -32,9 +31,10 @@
     room: RoomSummary;
     lang: HomeLanguage;
     now: number;
-    seen?: number;
-    /** What waits on you here (waits/model.ts needsYouHere). */
-    waiting?: NeedsYouHere;
+    /** Who wrote since you read it (the state module's `roomRow`). */
+    news?: RoomRow["news"];
+    /** The red number here (the state module's `badge`, shared/state/select.ts). */
+    waiting?: number;
     selected?: boolean;
     /** false: a hover opens something else beside it (the pinned rooms' list, PinnedRooms). */
     tip?: boolean;
@@ -43,11 +43,10 @@
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
   // New messages are the rail's edge mark (like Discord), not a number: the open room shows its bar instead.
-  const news = $derived(unread(room, seen));
   const pill = $derived(selected ? "selected" : (news ?? "idle"));
   const title = $derived(room.title ?? "deco.chat");
   const busy = $derived((room.busy_until ?? 0) > now);
-  const details = $derived(roomStatus(room, seen, waiting.count, now, lang));
+  const details = $derived(roomStatus(room, news, waiting, now, lang));
   const icon = $derived(roomIcon(room));
   const call = $derived(callText(room, lang) || null);
 </script>

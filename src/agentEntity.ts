@@ -20,7 +20,7 @@
 //   its folder or an explicit --take, it is not linked: no @name, no "ouvindo", no delivery.
 
 import { freeName } from "../shared/agentNames";
-import { agentClashes, agentLabel } from "../shared/refs";
+import { agentClashes, agentFullName, agentLabel, ownerHandle } from "../shared/refs";
 import { namesRoom, type NamesDb } from "./refsNames";
 import { LIVE_SEAT } from "./liveSeat";
 
@@ -69,6 +69,8 @@ export const AGENT_ENTITY_ALTERS = [
 ];
 /** Made after the ALTERs above add conn_id (src/index.ts POST_ALTERS). */
 export const AGENTS_CONN_INDEX = `CREATE INDEX IF NOT EXISTS agents_conn ON agents (conn_id)`;
+/** removedIn finds a removed agent by its launch token's nonce (src/index.ts POST_ALTERS). Partial: most rows have none. */
+export const AGENTS_NONCE_INDEX = `CREATE INDEX IF NOT EXISTS agents_nonce ON agents (nonce) WHERE nonce IS NOT NULL`;
 
 export type AgentState = "idle" | "live" | "down" | "ended";
 
@@ -331,9 +333,43 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
   return null;
 }
 
-/** The words for a session that no agent of the room runs (bindAgent returned null). */
-export const unlinkedWords = (cli = "deco-chat") =>
-  `this session is not linked to an agent in this room (não vinculada): it has no @name and does not listen here. To link it, add the agent in the room's agents list in the app (the deco.chat app opens it), or run \`${cli} listen --take @name\` here to run an agent that the room already lists.`;
+/** One of a person's agents in a room: its @name there and its full form (`<handle>-<name>`, how people mention it). */
+export type PersonAgent = { name: string; full: string };
+
+/** The person's live agents in room `book` (no sandbox), by name, with their full form: what `--take` can take. */
+export async function personAgents(db: AgentDb, email: string, book: string): Promise<PersonAgent[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ra.name, u.handle FROM room_agents ra JOIN agents e ON e.id = ra.agent_id LEFT JOIN users u ON u.email = ra.email
+       WHERE ra.email = ?1 AND ra.book_id = ?2 AND coalesce(e.kind, ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
+    )
+    .bind(email, book)
+    .all<{ name: string; handle: string | null }>();
+  return results.map((r) => ({ name: r.name, full: agentFullName(r.name, ownerHandle(email, r.handle)) }));
+}
+
+/** The @name of the agent that `want` names (with no @): its name, else its full form (`ana-claude` is `claude`). */
+export const takeName = (want: string, agents: readonly PersonAgent[]) =>
+  (agents.find((a) => a.name === want) ?? agents.find((a) => a.full === want))?.name ?? null;
+
+/** `@claude (@ana-claude), @reviewer (@ana-reviewer)`. */
+const agentList = (agents: readonly PersonAgent[]) => agents.map((a) => `${agentLabel(a.name)} (${agentLabel(a.full)})`).join(", ");
+
+/** take_seat's error when `want` names none of the person's agents in the room: which ones they have and the command,
+ *  else how to make one. */
+export const noAgentWords = (want: string, agents: readonly PersonAgent[], cli = "deco-chat") =>
+  agents.length
+    ? `no agent @${want} in this room. Your agents here: ${agentList(agents)}. Run: ${cli} listen --take ${agentLabel(agents[0]!.name)}`
+    : `no agent @${want} in this room: add it in the room's agents list in the app first`;
+
+/** The words for a session that no agent of the room runs (bindAgent returned null). `agents`: the person's agents in
+ *  the room (personAgents), so the words name the one to take. */
+export const unlinkedWords = (agents: readonly PersonAgent[] = [], cli = "deco-chat") =>
+  `this session is not linked to an agent in this room (não vinculada): it has no @name and does not listen here. ${
+    agents.length
+      ? `To link it, run ${agents.map((a) => `\`${cli} listen --take ${agentLabel(a.name)}\``).join(" or ")} here (your agents in this room: ${agentList(agents)}), or add another agent in the room's agents list in the app (the deco.chat app opens it).`
+      : `To link it, add an agent in the room's agents list in the app (the deco.chat app opens it), then run \`${cli} listen --take @name\` here, or let the app open it.`
+  }`;
 
 /** The words for a Claude opened with the token of an older launch of its agent. */
 export const staleTokenWords = (name: string) =>
@@ -342,15 +378,22 @@ export const staleTokenWords = (name: string) =>
 /** The words for a session whose agent its human removed in the app. */
 export const removedWords = (name: string) => `${agentLabel(name)} was removed by your human in the app; this session stops here. Do not act in this room.`;
 
+/** Connection ?3 runs no live seat in room ?2. From the connection's agents (agents_conn, a few rows) to their seat
+ *  (room_agents_agent_one): CROSS JOIN keeps that order. From the room's seats (room_agents_book) it read every seat
+ *  of the room, removed ones included. */
+const CONN_SEATLESS = `NOT EXISTS (SELECT 1 FROM agents y CROSS JOIN room_agents x ON x.agent_id = y.id WHERE y.conn_id = ?3 AND x.book_id = ?2 AND ${LIVE_SEAT("x")})`;
+/** removedIn's read (?1 email, ?2 room, ?3 connection, ?4 token nonce or null). The candidates are the connection's
+ *  agents (agents_conn) and the token's (agents_nonce), by id. `+e.email` stops SQLite from reading them by
+ *  agents_email instead: every session the person ever had (up to ~4.4k rows, ~340 a call on average, the largest
+ *  D1 read by count in Dec 2026). The nonce part is skipped when there is no token. */
+export const REMOVED_IN_SQL = `SELECT coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name FROM agents e
+   WHERE e.id IN (SELECT c.id FROM agents c WHERE c.conn_id = ?3 UNION ALL SELECT n.id FROM agents n WHERE ?4 IS NOT NULL AND n.nonce = ?4)
+     AND +e.email = ?1 AND e.book_id = ?2 AND e.state = 'removed' AND ${CONN_SEATLESS} LIMIT 1`;
+
 /** The name of this connection's agent in the room when its human removed it (src/agentAdmin.ts removeAgent), and the
  *  connection runs no other agent there. `nonce`: of the token its runner gave it (either form of it). */
 export async function removedIn(db: AgentDb, me: { agent: string; email: string; nonce?: string | null }, book: string): Promise<string | null> {
-  const r = await db
-    .prepare(
-      `SELECT coalesce((SELECT ra.name FROM room_agents ra WHERE ra.agent_id = e.id), e.name) AS name FROM agents e WHERE e.email = ?1 AND e.book_id = ?2 AND e.state = 'removed' AND (e.conn_id = ?3 OR e.nonce = ?4)
-         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3 AND ${LIVE_SEAT("x")}) LIMIT 1`,
-    )
-    .bind(me.email, book, me.agent, me.nonce ?? null)
+  const r = await db.prepare(REMOVED_IN_SQL).bind(me.email, book, me.agent, me.nonce ?? null)
     .first<{ name: string | null }>();
   return r ? (r.name ?? "agent") : null;
 }
@@ -361,7 +404,7 @@ export async function evictedIn(db: AgentDb, me: { agent: string; email: string 
     .prepare(
       `SELECT ra.name FROM room_agents ra JOIN agents e ON e.id = ra.agent_id WHERE ra.email = ?1 AND ra.book_id = ?2 AND e.prev_conn_id = ?3 AND ${LIVE_SEAT("ra")}
          AND e.state = 'live' AND e.conn_id IS NOT ?3
-         AND NOT EXISTS (SELECT 1 FROM room_agents x JOIN agents y ON y.id = x.agent_id WHERE x.book_id = ?2 AND y.conn_id = ?3 AND ${LIVE_SEAT("x")}) LIMIT 1`,
+         AND ${CONN_SEATLESS} LIMIT 1`,
     )
     .bind(me.email, book, me.agent)
     .first<{ name: string }>();

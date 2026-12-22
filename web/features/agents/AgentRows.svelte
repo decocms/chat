@@ -115,7 +115,7 @@
     // The warning colour as small text on the sidebar fails WCAG AA (axe color-contrast): its dot carries the tone.
     warn: "font-medium text-foreground",
     off: "text-muted-foreground",
-    bad: "font-medium text-destructive",
+    bad: "font-medium text-destructive-text",
   };
   const DOT_TONE: Record<Tone, string> = {
     on: "bg-brand",
@@ -124,8 +124,8 @@
     bad: "bg-destructive",
   };
   /** How the agent is here: off (with the reason when the server turned it off), listening, working, or where it is in
-   *  its stages (shared/agentStage.ts), and why it stopped when a stage took too long. A failed stage shows the switch
-   *  off (switchShown): the server turns it off at its next read (src/switchSettle.ts). */
+   *  its stages (shared/agentStage.ts), and why it stopped when a stage took too long. A failed stage keeps the switch
+   *  on (switchShown): only its person turns it off, and the server opens a runner's agent again (src/switchSettle.ts). */
   const agentStatus = (
     p: RoomAgentRow & { taken: boolean },
   ): {
@@ -146,7 +146,7 @@
     const who = { ...vars, kind: p.kind, managed: p.managed };
     // Opened by hand and its session does not run: it fell, and only its terminal brings it back. No switch to turn it
     // on (owner, msg 7481): it can only be removed.
-    if (!p.managed && !on && !p.bound)
+    if (!p.managed && (!on || s.stage === "failed") && !p.bound)
       return {
         label: text("rowHandDown"),
         tone: "bad",
@@ -178,7 +178,7 @@
       case "failed": {
         const why = agentStageText(lang, s.reason ?? "runner", who);
         return {
-          label: text("rowOffBecause", { reason: why.message }),
+          label: text("rowDownBecause", { reason: why.message }),
           tone: s.reason === "offline" ? "off" : "bad",
           stage: s.stage,
           on,
@@ -232,7 +232,7 @@
     const status = await owner.removeAgent(p.id);
     if (!active) return;
     busy = false;
-    if (status !== null) error = text("agentFailed");
+    if (status !== null) error = text("agentRemoveFailed");
   }
   const deliver = (
     target: { agent: string } | { machine: string },
@@ -417,7 +417,7 @@
               label={`${text("agentRemove")} @${p.name}`}
               data-agent-remove={p.id}
               disabled={busy}
-              class="hover:text-destructive"
+              class="hover:text-destructive-text"
               onclick={() => void remove(p)}
               ><Icon icon="trash-01" /></IconButton
             >
@@ -435,7 +435,7 @@
           >
             <Icon
               icon="alert-circle"
-              class="size-3.5 shrink-0 text-destructive"
+              class="size-3.5 shrink-0 text-destructive-text"
             /><span data-agent-fix class="min-w-0 flex-1 break-words"
               >{s.fix ??
                 text(p.online ? "rowFailedOnline" : "rowFailedOffline", {
@@ -525,12 +525,11 @@
           >
             <Icon
               icon="alert-circle"
-              class="size-3.5 shrink-0 text-destructive"
+              class="size-3.5 shrink-0 text-destructive-text"
             /><span class="min-w-0 flex-1 break-words"
               >{text("stopKillDetail", {
                 agent: `@${r.name}`,
                 machine: name(r.machine_name),
-                reason: r.error,
               })}</span
             >
           </div>{/if}
@@ -575,7 +574,7 @@
     </div>
   {/each}
 
-  {#if error}<p class="m-0 px-2 text-xs text-destructive" role="alert">
+  {#if error}<p class="m-0 px-2 text-xs text-destructive-text" role="alert">
       {error}
     </p>{/if}
   {#if notice}<p

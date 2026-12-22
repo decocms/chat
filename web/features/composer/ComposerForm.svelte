@@ -16,6 +16,7 @@
   import { browserFireCapture } from "./fireAudio";
   import { onDestroy, onMount, untrack } from "svelte";
   import { get } from "svelte/store";
+  import { snackbar } from "../snackbar/store";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
@@ -32,6 +33,7 @@
     appLinksIn,
     quoteSnippet,
     composerError,
+    composerLine,
     composedText,
     goesAsFile,
   } from "./model";
@@ -63,12 +65,14 @@
     rooms = [],
     colleagues = [],
     hidden = false,
+    placeholder,
     typing = [],
     sendTyping,
     speechFactory,
     mediaFactory,
     voice: voicePort,
     onsend,
+    suggestions = "field",
   }: ComposerProps = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
@@ -84,6 +88,36 @@
     refining = $state(false),
     voiceWaiting = $state(false),
     voiceIssue = $state("");
+  // Nothing under the composer (warnings pass 2): a draft's error and the mic's are the room's snackbar, once each
+  // time they change. The send that failed stays in the thread ("Não enviada").
+  let shownError = "";
+  $effect(() => {
+    const error = $draft.error;
+    if (error === shownError) return;
+    shownError = error;
+    if (!composerLine(error)) return;
+    untrack(() =>
+      snackbar.show("generic", undefined, composerError(error, vb.t)),
+    );
+  });
+  $effect(() => {
+    const issue = voiceIssue;
+    if (!issue) return;
+    untrack(() =>
+      snackbar.show(
+        "generic",
+        undefined,
+        vb.t(
+          issue === "not-allowed"
+            ? "Sem acesso ao microfone."
+            : issue === "invalid-result"
+              ? "O ditado parou."
+              : "Não deu para ditar.",
+        ),
+        { ms: issue === "invalid-result" ? 4_000 : undefined },
+      ),
+    );
+  });
   let active = true,
     field = $state<ChatField | null>(null),
     textarea = $state<HTMLTextAreaElement | null>(null),
@@ -459,7 +493,9 @@
   class={hidden
     ? "hidden"
     : [
-        "relative flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
+        // "panel": not positioned, so the suggestions hang from the host's box (Nova thread's dialog), not this one.
+        suggestions !== "panel" && "relative",
+        "flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
         COMPOSER_FRAME,
       ]}
 >
@@ -478,7 +514,12 @@
         : places
           ? vb.t("Mencionar sala")
           : vb.t("Mencionar")}
-      class="absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+      data-composer-suggestions={suggestions}
+      class={suggestions === "below"
+        ? "order-last max-h-48 w-full overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+        : suggestions === "panel"
+          ? "absolute bottom-full left-3 z-20 mb-2 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
+          : "absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"}
     >
       {#if emojis}{#each emojis.items as item, index}<button
             id={`${uid}-mention-${index}`}
@@ -620,7 +661,7 @@
     locale={vb.locale || "pt-BR"}
     id="input"
     label={vb.t("Mensagem…")}
-    placeholder={vb.t("Mensagem…")}
+    placeholder={placeholder ?? vb.t("Mensagem…")}
     disabled={!allowed || hidden}
     enabled={() => canInteract()}
     ready={/\S/.test($draft.text) ||
@@ -672,7 +713,7 @@
                   : quoteSnippet(reply)}</span
               ></span
             >{:else}<span class="min-w-0 flex-1 truncate"
-              >{vb.t("A mensagem não está mais disponível.")}</span
+              >{vb.t("Essa mensagem não existe mais.")}</span
             >{/if}
           <IconButton
             label={vb.t("Cancelar resposta")}
@@ -756,12 +797,6 @@
         "Vai como arquivo .md",
       )}
     </p>{/if}
-  {#if $draft.error}<p
-      role="alert"
-      class="m-0 break-words text-xs text-destructive"
-    >
-      {composerError($draft.error, vb.t)}
-    </p>{/if}
   <!-- A plain send needs no line under the chat (the message showing up says it): "Sent" is for screen readers only. -->
   {#if $draft.notice}<p
       role="status"
@@ -778,16 +813,9 @@
   {#if dictating}<p
       role="status"
       data-composer-dictating
-      class="m-0 text-xs text-destructive"
+      class="m-0 text-xs text-destructive-text"
     >
       {vb.t("Ouvindo… Escape para parar.")}
-    </p>{/if}
-  {#if voiceIssue}<p role="status" class="m-0 text-xs text-destructive">
-      {voiceIssue === "not-allowed"
-        ? vb.t("O navegador não deixou usar o microfone.")
-        : voiceIssue === "invalid-result"
-          ? vb.t("O ditado foi interrompido. Seu rascunho foi mantido.")
-          : vb.t("Não foi possível iniciar o ditado.")}
     </p>{/if}
   <OrphanDrafts {room} {drafts} {vb} />
   <PollCreateDialog form={entry} t={vb.t} bind:open={poll} />

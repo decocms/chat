@@ -3,12 +3,13 @@ import type {
   MeResult,
   SearchResult,
 } from "../../../shared/schemas";
+import { rowKind, type RoomRow } from "../../../shared/state/select";
 import { appRouteHash, type AppRouteTarget } from "../apps/model";
-import { countsOf, roomNeedsYou, waitText } from "../waits/model";
+import { waitText } from "../waits/model";
 import { createApplicationCopy } from "../application/copy";
 import { homeText, type HomeLanguage } from "./copy";
 import { stripLeadingMention } from "../../../shared/refs";
-import { isChatChannelId, isDmId } from "../../../shared/dm";
+import { isSmartInboxId } from "../../../shared/dm";
 import { roomIconUrl } from "../../../shared/avatar";
 import { isGroupBook } from "../room-scope/groupBook";
 export type RoomSummary = MeResult["books"][number];
@@ -24,6 +25,10 @@ export type RoomTarget = {
   /** Opened from the Home's list (`?inbox=1`): on a computer the room is drawn beside the list, as a DM is
    *  (AppShell `listRoute`). `false`: a move that leaves the list on purpose (the title of the open thread, to its room). */
   inbox?: boolean;
+  /** The room's threads list (`?threads=1`): where a room opened by itself lands, on a phone and on a computer (Gui
+   *  #1512; Gimenes, deco.chat msg 4096). A phone draws it as its threads panel; a computer's sidebar always lists
+   *  the threads. */
+  threads?: boolean;
 };
 export const copyRoomTarget = (target: RoomTarget): RoomTarget => ({
   ...target,
@@ -36,25 +41,16 @@ export const orderedRooms = (books: readonly RoomSummary[]) =>
       (a.created_at ?? 0) - (b.created_at ?? 0),
   );
 /** Your rooms without the DMs and the group conversations (those are listed with your DMs, `dmEntries`,
- *  `groupEntries`). */
+ *  `groupEntries`) and without the smart Inbox (the cube): the rows of Salas (shared/state/select.ts `rowKind`). */
 export const roomsOnly = (books: readonly RoomSummary[]) =>
-  books.filter((room) => !room.dm && !room.group);
-type Starred = Readonly<Record<string, number | null>>;
-function favoriteAt(room: RoomSummary, starred: Starred) {
-  const pending = starred[room.id];
-  return pending === undefined ? (room.favorite_at ?? 0) : (pending ?? 0);
-}
-/** A change on this screen wins until /api/me shows it. */
-export const isFavorite = (room: RoomSummary, starred: Starred = {}) =>
-  favoriteAt(room, starred) > 0;
+  books.filter((room) => rowKind(room) === "rooms");
+/** The room is in your Favoritos (its star as drawn: a star a moment ago is the state module's `star`). */
+export const isFavorite = (room: RoomSummary) => (room.favorite_at ?? 0) > 0;
 /** The desktop sidebar lists the starred rooms in the order of their stars. */
-export const favoriteRooms = (
-  books: readonly RoomSummary[],
-  starred: Starred = {},
-) =>
+export const favoriteRooms = (books: readonly RoomSummary[]) =>
   roomsOnly(books)
-    .filter((room) => isFavorite(room, starred))
-    .sort((a, b) => favoriteAt(a, starred) - favoriteAt(b, starred));
+    .filter(isFavorite)
+    .sort((a, b) => (a.favorite_at ?? 0) - (b.favorite_at ?? 0));
 /** One DM in your list: whom it's with, and its room (a stand-in with the same id until someone writes). */
 export type DmEntry = {
   /** The other person's email; yours for "Você". */
@@ -66,7 +62,8 @@ export type DmEntry = {
   room: RoomSummary;
   self: boolean;
 };
-const standIn = (id: string, members: string[]): RoomSummary => ({
+/** A DM's room before the server lists it (nothing written yet): its id and members, nothing else. */
+export const standIn = (id: string, members: string[]): RoomSummary => ({
   id,
   title: null,
   folder: null,
@@ -151,20 +148,17 @@ export function markGroup<R extends { id: string; book: object }>(
 }
 /** A room drawn as a conversation (a DM's layout): a DM, or one of your group conversations. */
 export const isConversationRoom = (me: MeResult | null, roomId: string) =>
-  isDmId(roomId) || isChatChannelId(roomId) || isGroupRoom(me, roomId);
+  rowKind(me?.books.find((room) => room.id === roomId) ?? { id: roomId }) ===
+  "dms";
 /** The DMs a room switcher lists: "Você" and the ones you've talked in. */
 export function switcherDms(me: MeResult | null) {
   const dms = dmEntries(me);
   return dms ? [dms.self, ...dms.talked] : [];
 }
-/** The DMs the Inbox's All lists among the threads (InboxNav): every DM you talked in, and your own ("Você") once
- *  something was written there, as the phone's chat list (chatList) has it. The never-written stand-in stays out. */
-export function inboxDms(me: MeResult | null) {
-  const dms = dmEntries(me);
-  if (!dms) return [];
-  const self = me?.books.find((room) => room.id === me.dm && room.dm);
-  return [...(self?.last_text ? [dms.self] : []), ...dms.talked];
-}
+/** Your Inbox's row in /api/me (src/services.ts), once it has a line (chat's notices are written there,
+ *  src/chatChannel.ts): the pinned "chat" reads its last line and unread from it. */
+export const inboxChatRow = (me: MeResult | null | undefined) =>
+  me?.books.find((room) => isSmartInboxId(room.id)) ?? null;
 /** The DM this room id is, when it's one of yours: whom it's with (its face and name stand for it). */
 export const dmEntry = (me: MeResult | null, roomId: string) =>
   switcherDms(me).find((entry) => entry.room.id === roomId);
@@ -178,42 +172,6 @@ export function roomLabel(
 ) {
   const dm = dmEntry(me, roomId);
   return dm ? (dm.self ? homeText(lang, "you") : dm.name) : title;
-}
-/** The DMs someone wrote in that you haven't read (not the open one), newest first, each with about how many messages
- *  are new (message ids are per room, so the gap counts them): the rail shows them under Home. A DM the counts have as
- *  unread for you shows too: an alert draws it with the chime, before /api/me has the message. Your own DM ("Você")
- *  shows only for news from your agents (a done post, or a reply to your message: books.last_news_id), not for every
- *  routine line of theirs. */
-export function unreadDms(
-  me: MeResult | null,
-  seen: Readonly<Record<string, number>>,
-  current: string | null,
-) {
-  const dms = dmEntries(me);
-  if (!dms) return [];
-  const counts = countsOf(me);
-  const readTo = (entry: DmEntry) =>
-    Math.max(entry.room.read_id, seen[entry.room.id] ?? 0);
-  const self =
-    (dms.self.room.last_news_id ?? 0) > readTo(dms.self) ? [dms.self] : [];
-  return [
-    ...self,
-    ...dms.talked.filter(
-      (entry) =>
-        unread(entry.room, seen[entry.room.id] ?? 0) ||
-        roomNeedsYou(counts, entry.room.id) > 0,
-    ),
-  ]
-    .filter((entry) => entry.room.id !== current)
-    .map((entry) => ({
-      ...entry,
-      count: Math.max(
-        1,
-        Math.max(entry.room.last_human_id, entry.room.last_agent_id) -
-          readTo(entry),
-      ),
-    }))
-    .sort((a, b) => (b.room.updated_at ?? 0) - (a.room.updated_at ?? 0));
 }
 /** One group conversation in your DM list (src/rooms.ts openGroup, MeBook.group): its room, and the other people
  *  in it, for its names and its stacked faces. */
@@ -265,12 +223,11 @@ export function waitsByRoom<W extends { book_id: string }>(
  */
 export function roomStatus(
   room: RoomSummary,
-  seen: number,
+  news: RoomRow["news"],
   waiting: number,
   now: number,
   lang: HomeLanguage,
 ) {
-  const news = unread(room, seen);
   return [
     callText(room, lang),
     waiting ? homeText(lang, "waiting", { n: waiting }) : "",
@@ -306,45 +263,42 @@ export function callText(
         : shown,
   });
 }
-export const recentRooms = (books: readonly RoomSummary[]) =>
-  [...books].sort(
-    (a, b) =>
-      (b.opened_at ?? 0) - (a.opened_at ?? 0) ||
-      (b.updated_at ?? 0) - (a.updated_at ?? 0),
-  );
-export const unread = (room: RoomSummary, seen = 0) =>
-  room.last_human_id > Math.max(room.read_id, seen)
-    ? "human"
-    : room.last_agent_id > Math.max(room.read_id, seen)
-      ? "agent"
-      : null;
-/** How many messages came since you read the room, for a phone's chat row: room ids count up, so the newest
- *  person's message less the last one you read (agent lines in between count too). "dot": only an agent wrote. */
-export const unreadCount = (
-  room: RoomSummary,
-  seen = 0,
-): number | "dot" | null => {
-  const kind = unread(room, seen);
-  return kind === "human"
-    ? Math.max(1, room.last_human_id - Math.max(room.read_id, seen))
-    : kind === "agent"
-      ? "dot"
-      : null;
-};
 /** An ask of you by a person (m<msg>): it @s you, or a person asked you something. */
 export const asksYou = (wait: Wait) => wait.ref.startsWith("m");
-/** What your home knows about someone: a person from your rooms, a connection, who wrote to you, or a DM's other side. */
-const known = (me: MeResult | null, email: string) => [
-  ...(me?.people ?? []).filter((person) => person.email === email),
-  ...(me?.friends ?? []).filter((friend) => friend.email === email),
-  ...(me?.requests ?? []).filter((request) => request.email === email),
-  ...(me?.books ?? [])
-    .filter(
-      (room) =>
-        room.dm && email !== me?.email && roomMembers(room).includes(email),
-    )
-    .map((room) => ({ name: room.peer_name, avatar: room.peer_avatar })),
-];
+type PersonInfo = { name?: string | null; avatar?: number | null };
+// The account session replaces its snapshot when person data changes.
+const peopleBySnapshot = new WeakMap<MeResult, Map<string, PersonInfo>>();
+
+/** The home, Inbox and room views share these lookups for the same account snapshot. */
+function knownPerson(
+  me: MeResult | null,
+  email: string,
+): PersonInfo | undefined {
+  if (!me) return;
+  let people = peopleBySnapshot.get(me);
+  if (!people) {
+    const indexed = new Map<string, PersonInfo>();
+    const add = (email: string, source: PersonInfo) => {
+      const person = indexed.get(email) ?? {};
+      if (!person.name && source.name) person.name = source.name;
+      if (source.avatar && (!person.avatar || source.avatar > person.avatar))
+        person.avatar = source.avatar;
+      indexed.set(email, person);
+    };
+    // Names take the first source that has one. Picture versions take the newest.
+    for (const sources of [me.people, me.friends, me.requests])
+      for (const source of sources ?? []) add(source.email, source);
+    for (const room of me.books ?? []) {
+      if (!room.dm) continue;
+      const source = { name: room.peer_name, avatar: room.peer_avatar };
+      for (const member of roomMembers(room))
+        if (member !== me.email) add(member, source);
+    }
+    peopleBySnapshot.set(me, indexed);
+    people = indexed;
+  }
+  return people.get(email);
+}
 /** The newest of picture versions (they are timestamps): every source agrees on the newest one it has seen. */
 export const newestVersion = (
   versions: readonly (number | null | undefined)[],
@@ -358,15 +312,24 @@ export const newestVersion = (
 export const personVersion = (me: MeResult | null, email: string) =>
   me?.email === email
     ? me.avatar
-    : newestVersion(known(me, email).map((who) => who.avatar));
+    : (knownPerson(me, email)?.avatar ?? undefined);
 /** Their name when your home knows it, else their email. */
 export const personName = (me: MeResult | null, email: string) =>
-  (me?.email === email
-    ? me.name
-    : known(me, email).find((who) => who.name)?.name) || email;
+  (me?.email === email ? me.name : knownPerson(me, email)?.name) || email;
 export const roomMembers = (room: RoomSummary) =>
   (room.members ?? "").split(",").filter(Boolean);
 export const roomIcon = (room: RoomSummary) => roomIconUrl(room.id, room.icon);
+/** The room tile in the corner of a thread's row (ThreadInbox `roomIcon`), by room id: its icon, else null (the
+ *  marble its title draws). One function for every list of threads, on a computer and on a phone (Gimenes, df22340d
+ *  msg 3484: the phone's Threads drew the marble where the computer drew the icon). */
+export const roomIconById = (
+  me: Pick<MeResult, "books"> | null | undefined,
+) => {
+  const icons = new Map(
+    (me?.books ?? []).map((room) => [room.id, roomIcon(room)]),
+  );
+  return (id: string) => icons.get(id) || null;
+};
 export const fold = (value: string) =>
   value
     .normalize("NFD")
@@ -398,15 +361,13 @@ export function targetHref(target: RoomTarget) {
   const query = new URLSearchParams();
   if (target.thread && target.thread !== "main") query.set("t", target.thread);
   if (target.inbox) query.set("inbox", "1");
+  if (target.threads) query.set("threads", "1");
   return `/b/${encodeURIComponent(target.roomId)}${query.size ? `?${query}` : ""}${target.fileId ? "#f" + encodeURIComponent(target.fileId) : target.messageId ? "#m" + target.messageId : target.document ? "#doc" : target.app ? (appRouteHash(target.app) ?? "") : ""}`;
 }
+/** A wait opens its thread by the one open rule (chat-viewport): at what you last read, else the end, never at the
+ *  message that asks (Gimenes, deco.chat df22340d msg 3748). */
 export function waitTarget(wait: Wait): RoomTarget {
-  const id = /^[mab](\d+)$/.exec(wait.ref)?.[1];
-  return {
-    roomId: wait.book_id,
-    thread: wait.thread,
-    messageId: messageIdentity(id),
-  };
+  return { roomId: wait.book_id, thread: wait.thread };
 }
 export const messageTarget = (
   message: SearchResult["messages"][number],
@@ -517,23 +478,55 @@ export function plainWaitText(value: string) {
 }
 /** A wait's line for the home, plain: an open thread of yours reads as its state ("Pronta pra fechar · 3/3 tarefas"). */
 export const homeWaitText = (wait: Wait, lang: HomeLanguage) =>
-  plainWaitText(waitText(wait, createApplicationCopy(lang)));
-/**
- * The phone's list of rooms, like a chat app: every room and DM you talked in,
- * the one with the newest message first. Your own DM ("Você") only once you
- * wrote there.
- */
-export function chatList(me: MeResult | null) {
-  if (!me) return [];
-  const dms = new Map(switcherDms(me).map((entry) => [entry.room.id, entry]));
-  return [...me.books]
-    .filter(
-      (room) =>
-        !room.dm ||
-        (dms.has(room.id) && (!dms.get(room.id)?.self || room.last_text)),
-    )
-    .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
-    .map((room) => ({ room, dm: dms.get(room.id) }));
+  plainWaitText(
+    waitText(wait, createApplicationCopy(lang), lang === "en" ? "en" : "pt"),
+  );
+/** A phone's foot bar splits the list (Dex, 05315d44; Gimenes, df22340d msg 3438): Salas is your rooms, DMs your DMs
+ *  and groups (and the old "chat" channel), each newest first (shared/state/select.ts `roomRows`). The smart Inbox is
+ *  in neither: it is the bar's Inbox. "all" is the one list of a home with no foot bar. */
+export type ChatListKind = "all" | "rooms" | "dms";
+/** A DM or a group of your lists: whom it is with (its name and faces). */
+export type ConversationEntry = { dm: DmEntry } | { group: GroupEntry };
+const conversationsBySnapshot = new WeakMap<
+  MeResult,
+  ReadonlyMap<string, ConversationEntry>
+>();
+/** Your DMs ("Você" too, a stand-in until someone writes) and groups by room id: one lookup for every list's names and
+ *  faces. */
+export function conversationEntries(
+  me: MeResult | null,
+): ReadonlyMap<string, ConversationEntry> {
+  if (!me) return new Map();
+  let found = conversationsBySnapshot.get(me);
+  if (!found) {
+    found = new Map<string, ConversationEntry>([
+      ...switcherDms(me).map(
+        (dm) => [dm.room.id, { dm }] as [string, ConversationEntry],
+      ),
+      ...groupEntries(me).map(
+        (group) => [group.room.id, { group }] as [string, ConversationEntry],
+      ),
+    ]);
+    conversationsBySnapshot.set(me, found);
+  }
+  return found;
+}
+/** A row's name, the same in every list: a DM's person ("Você" for your own), a group's title or its people's names, a
+ *  room's title. */
+export function rowTitle(
+  room: Pick<RoomSummary, "title">,
+  conversation: ConversationEntry | null | undefined,
+  lang: HomeLanguage,
+) {
+  if (conversation && "dm" in conversation)
+    return conversation.dm.self ? homeText(lang, "you") : conversation.dm.name;
+  if (conversation)
+    return (
+      room.title ||
+      conversation.group.others.map((person) => person.name).join(", ") ||
+      "deco.chat"
+    );
+  return room.title ?? "deco.chat";
 }
 /**
  * A room's newest message as one line under its name: "Você: …", "Ana: …",

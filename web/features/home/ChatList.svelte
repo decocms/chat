@@ -11,17 +11,18 @@
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
   import { homeText, type HomeLanguage } from "./copy";
-  import { needsYouHere } from "../waits/model";
+  import { roomRows } from "../../../shared/state/select";
+  import type { Facts } from "../../../shared/state/types";
   import {
-    chatList,
     callText,
-    groupEntries,
+    conversationEntries,
     lastLine,
     roomIcon,
+    rowTitle,
     targetHref,
     asksYou,
-    unreadCount,
     waitsByRoom,
+    type ChatListKind,
     type RoomTarget,
   } from "./model";
   /**
@@ -39,16 +40,21 @@
    */
   let {
     me,
-    seen,
+    facts,
     now,
     lang,
     ago,
     onnavigate,
     onmenu,
     mentioned,
+    kind = "all",
+    only,
+    label,
+    hidden = false,
   }: {
     me: MeResult;
-    seen: Record<string, number>;
+    /** The state module's facts: the rows, their order, bold and red number (`roomRows`). */
+    facts: Facts;
     now: number;
     lang: HomeLanguage;
     ago: (time: number) => string;
@@ -57,30 +63,27 @@
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
     /** Rooms with an @ of you not yet seen (the Inbox's mentions); asks waiting on you count without it. */
     mentioned?: ReadonlySet<string>;
+    /** The foot bar's Salas (rooms) or DMs (DMs and groups); "all" with no foot bar. */
+    kind?: ChatListKind;
+    /** Only these rooms and DMs, in the list's own order: the phone home's search in place (HomeSearchResults). */
+    only?: readonly string[];
+    /** The list's name for a screen reader, when it is not the home's list ("Conversas"). */
+    label?: string;
+    /** Out of sight but kept, with its rows and scroll: the home while its search shows results. */
+    hidden?: boolean;
   } = $props();
   const mentionsYou = (roomId: string) =>
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
-  const rows = $derived(chatList(me));
-  // A group conversation's row shows two of its people's faces (a group's Avatar), not the room's.
-  const groups = $derived(
-    new Map(groupEntries(me).map((entry) => [entry.room.id, entry])),
-  );
+  const rows = $derived(roomRows(facts, only ? { rooms: only } : kind));
+  // A DM's row shows its person, a group's two of its people's faces (a group's Avatar), not the room's.
+  const conversations = $derived(conversationEntries(me));
   const byRoom = $derived(waitsByRoom(me.waits));
   const t = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
-  const titleOf = (
-    room: (typeof rows)[number]["room"],
-    dm: (typeof rows)[number]["dm"],
-  ) =>
-    dm
-      ? dm.self
-        ? homeText(lang, "you")
-        : dm.name
-      : (room.title ?? "deco.chat");
   const href = (id: string) => targetHref({ roomId: id });
   // A chat with a new message goes to the top, and the rows slide there (flipList.ts).
   let list = $state<HTMLElement | null>(null);
-  const order = $derived(rows.map(({ room }) => room.id).join());
+  const order = $derived(rows.map((row) => row.room.id).join());
   const flip = createFlipList(() =>
     list ? list.querySelectorAll<HTMLElement>(":scope > li") : [],
   );
@@ -94,13 +97,20 @@
   });
 </script>
 
-<nav data-home-chats aria-label={homeText(lang, "chats")} class="w-full px-2">
+<nav
+  {hidden}
+  data-home-chats={only ? undefined : kind}
+  aria-label={label ?? homeText(lang, "chats")}
+  class="w-full px-2"
+>
   <ul bind:this={list} class="m-0 list-none p-0">
-    {#each rows as { room, dm } (room.id)}{@const here = needsYouHere(
-        me,
-        room.id,
-      )}{@const news = unreadCount(room, seen[room.id] ?? 0)}{@const group =
-        groups.get(room.id)}
+    {#each rows as row (row.room.id)}{@const room = row.room}{@const here = {
+        count: row.red,
+        waits: byRoom.get(room.id) ?? [],
+      }}{@const entry = conversations.get(room.id)}{@const dm =
+        entry && "dm" in entry ? entry.dm : undefined}{@const group =
+        entry && "group" in entry ? entry.group : undefined}{@const title =
+        rowTitle(room, entry, lang)}
       <li
         use:roomMenuTrigger={onmenu
           ? (trigger, point) => onmenu(room.id, trigger, point)
@@ -109,9 +119,9 @@
         <InboxRow
           data-home-chat={room.id}
           href={href(room.id)}
-          title={titleOf(room, dm)}
-          time={room.updated_at ? ago(room.updated_at) : null}
-          strong={here.count > 0 || !!news}
+          {title}
+          time={row.at ? ago(row.at) : null}
+          strong={row.unread}
           preview={{
             text:
               callText(room, lang) ||
@@ -126,7 +136,7 @@
                 ? here.waits
                 : [{ ref: "m", text: "", author: "" }],
             count: here.count,
-            unread: news,
+            unread: row.newCount,
           }}
           {t}
           labels={{ you: t("Você") }}
@@ -144,7 +154,7 @@
                 surface="background"
               />{:else}<RoomAvatar
                 size="base"
-                title={titleOf(room, dm)}
+                {title}
                 icon={roomIcon(room)}
                 person={dm}
                 {lang}

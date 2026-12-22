@@ -117,8 +117,8 @@
         }}
       />
     </div>
-  {:else}<p role="alert" class="m-0 break-words text-destructive">
-      {authIssue(lang, $view.error)}
+  {:else}<p role="alert" class="m-0 break-words text-destructive-text">
+      {authIssue(lang, $view.error, "Não deu para conectar o app.")}
     </p>
     {#if $view.signedOut}<a
         class={buttonVariants()}

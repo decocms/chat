@@ -4,7 +4,6 @@
   import type { AvatarSize } from "../../lib/studio/avatar";
   import { cn } from "../../lib/studio/utils";
   import StateBadge from "../waits/StateBadge.svelte";
-  import { NOTHING_HERE, type NeedsYouHere } from "../waits/model";
   import CallBadge from "./CallBadge.svelte";
   import { RAIL_COUNT_AT } from "./railBadges";
   import { homeText, type HomeLanguage } from "../home/copy";
@@ -29,7 +28,7 @@
     surface = "sidebar",
     unread = null,
     busy = false,
-    waiting = NOTHING_HERE,
+    waiting = 0,
     person = null,
     presence = null,
     call = null,
@@ -46,8 +45,8 @@
     unread?: "human" | "agent" | null;
     /** An agent is working in the room. */
     busy?: boolean;
-    /** What waits on you here (waits/model.ts needsYouHere): its StateBadge. */
-    waiting?: NeedsYouHere;
+    /** The red number here (the state module's `badge`, shared/state/select.ts). */
+    waiting?: number;
     /** A DM: the other person (you in "Você") drawn as a person's Avatar, not a room's tile. */
     person?: { email: string; version?: number | null } | null;
     /** A DM's person: their online dot, and what it says ("Name · Online"). */
@@ -113,7 +112,7 @@
       class={ring}
     />{/if}
   <StateBadge
-    input={waiting}
+    input={{ count: waiting }}
     {lang}
     size="tray"
     {surface}

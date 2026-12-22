@@ -42,10 +42,12 @@
     documentWidth: "Document width",
     closeDocument: "Close document",
     closeSidebar: "Close sidebar",
+    threads: "Threads",
     closeSheet: "Close panel",
     historyUnconfirmed: "Panel Back is unconfirmed.",
     historyRetry: "Retry panel Back",
     animationUnavailable: "Declared stylesheet animation unavailable.",
+    reload: "Reload",
   };
   onMount(() => {
     const pop = () => owner.consumePop();

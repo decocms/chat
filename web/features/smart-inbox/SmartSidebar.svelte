@@ -1,88 +1,147 @@
 <script lang="ts" module>
-  /** The two lists of the smart Inbox's sidebar on a computer (approved mock v5, item 3). */
-  export type SmartSidebarTab = "all" | "dms";
+  /** The pills of the smart Inbox's sidebar on a computer (version B, list-pills/model.ts InboxPill). */
+  import type { InboxPill } from "../list-pills/model";
+  export type SmartSidebarTab = InboxPill;
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
-  import SidebarHeader from "../../lib/components/SidebarHeader.svelte";
-  import FilterChip from "../../lib/components/FilterChip.svelte";
+  import type { ComponentProps, Snippet } from "svelte";
+  import {
+    NO_SEARCH,
+    searchActive,
+    type SearchFilter,
+  } from "../chat/roomSearch";
+  import ListTopBar from "../list-pills/ListTopBar.svelte";
+  import ListPills from "../list-pills/ListPills.svelte";
+  import { INBOX_PILLS } from "../list-pills/model";
   /**
-   * The home's sidebar on a computer with the smart Inbox (approved mock v5): one row of filter pills at its
-   * top, Pra você | DMs (Gimenes #12814, #12842; it was Conversas | DMs and a +). The rail's cube is the Inbox (the smart Inbox's room), so the
-   * sidebar has no Inbox row. Conversas is one flat list, newest first: the threads for you and your rooms
-   * (InboxNav `rooms`). DMs is the DM list (DmNav `flat`: Pra você's pattern, one list by time). From the selector of Pamela's "uma navegação" (#1225), with two
-   * tabs. Only the chosen list is drawn: the other has no row in the page (no focus, no j/k, no screen reader).
+   * The home's sidebar on a computer with the smart Inbox, version B (Gimenes, deco.chat df22340d msgs 4726, 4745):
+   * the top bar (ListTopBar: the search, always open, and the +), then one row of pills (ListPills): Pra você, DMs,
+   * Não lidas, Esperando você and Abertas. Pra você is one flat list, newest first: the threads for you and your DMs
+   * (InboxNav); Não lidas, Esperando você and Abertas filter it (list-pills/model.ts, in place of #1554's ⇅ menu). DMs
+   * is the DM list (DmNav `flat`). The rail's cube is the Inbox (the smart Inbox's room), so the sidebar has no Inbox
+   * row. Only the chosen list is drawn: the other has no row in the page (no focus, no j/k, no screen reader).
    */
   let {
     mode,
     t,
     onpick,
     action,
+    top,
     chats,
     dms,
+    pinned,
+    search,
+    searchPeople,
+    searchLabel = t("Buscar no Inbox"),
+    counts,
   }: {
+    /** "chat", the Inbox, pinned on top of every pill (ChatPinned; mock chat-inbox-v3, item 4). */
+    pinned?: Snippet;
     mode: SmartSidebarTab;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     onpick: (tab: SmartSidebarTab) => void;
-    /** The + of a new DM (NewMessage), at the row's end on both tabs, never squeezed (Gimenes #12887). */
+    /** The + (NewMessage: the Inbox's menu), after the search, never squeezed. */
     action?: Snippet;
-    /** The threads you follow and your DMs (InboxNav). */
+    /** A row above the lists (the welcome preview's "Boas-vindas", web/features/welcome). */
+    top?: Snippet;
+    /** Pra você and its filters: the threads you follow and your DMs (InboxNav, with the pill's filter). */
     chats: Snippet;
     /** The DM list (DmNav). */
     dms: Snippet;
+    /** The search's results, always passed on a computer (AppShell): the open DM, else the smart Inbox. */
+    search?: Snippet<[SearchFilter]>;
+    searchPeople?: Pick<
+      ComponentProps<typeof ListTopBar>,
+      "me" | "members" | "vb"
+    >;
+    /** What the search searches, for a screen reader: the Inbox's, or the open DM's ("Buscar na conversa"). */
+    searchLabel?: string;
+    /** The numbers of Não lidas and Esperando você (list-pills/model.ts listCounts over Pra você's rows). */
+    counts?: { unread: number; waiting: number };
   } = $props();
-  // Pra você | DMs (Gimenes #12842: no Não lidas tab), then the + of a new DM
-  // (#12887; Pra você is always unread first, then by time). The tabs are the room sidebar's filter pills (FilterChip,
-  // as InboxList's), with no summed unread number (Pamela, as the desktop app, chat-desktop#210): the rows keep their
-  // own numbers and the rail's cube its badge. Each pill is as wide as its label, never squeezed (#12792); the + is a
-  // 32px square at the row's end, never shrinking (#12873).
-  // Where the list comes in from when the tab changes: from the right going to a tab on the right, else the left.
+  // Where the list comes in from when the pill changes: from the right going to a pill on the right, else the left.
   let enter = $state<"left" | "right" | null>(null);
   let shown: SmartSidebarTab | null = null;
   $effect.pre(() => {
     const next = mode;
-    if (shown && shown !== next) {
-      const order = ["all", "dms"];
-      enter = order.indexOf(next) > order.indexOf(shown) ? "right" : "left";
-    }
+    if (shown && shown !== next)
+      enter =
+        INBOX_PILLS.indexOf(next) > INBOX_PILLS.indexOf(shown)
+          ? "right"
+          : "left";
     shown = next;
   });
-  const tabs = $derived([
-    { id: "all" as const, label: t("Pra você") },
-    { id: "dms" as const, label: t("DMs") },
+  let searchValue = $state(NO_SEARCH);
+  $effect(() => {
+    if (!search) searchValue = NO_SEARCH;
+  });
+  const searching = $derived(!!search && searchActive(searchValue));
+  const pills = $derived([
+    {
+      id: "all" as const,
+      label: t("Pra você"),
+      tooltip: t("Threads e conversas para você, de todas as salas"),
+    },
+    {
+      id: "dms" as const,
+      label: t("DMs"),
+      tooltip: t("Suas mensagens diretas e grupos"),
+    },
+    {
+      id: "unread" as const,
+      label: t("Não lidas"),
+      tooltip: t("Só o que tem novidade para você"),
+      count: counts?.unread,
+    },
+    {
+      id: "waiting" as const,
+      label: t("Esperando você"),
+      tooltip: t("Pedem algo a você"),
+      count: counts?.waiting,
+    },
+    {
+      id: "open" as const,
+      label: t("Abertas"),
+      tooltip: t("Threads abertas, sem as DMs"),
+    },
   ]);
 </script>
 
 <div data-home-sidebar={mode} class="flex min-h-0 flex-1 flex-col">
-  <SidebarHeader class="md:pr-2 md:pl-2"
-    ><div
-      role="tablist"
-      aria-label={t("Lista da barra lateral")}
-      data-home-tabs
-      class="flex w-fit shrink-0 gap-1"
+  <ListTopBar
+    bind:value={searchValue}
+    label={searchLabel}
+    members={searchPeople?.members ?? []}
+    me={searchPeople?.me ?? ""}
+    vb={searchPeople?.vb ?? {
+      t,
+      name: (email) => email,
+      avatarVersion: () => null,
+    }}
+    {action}
+  />
+  {#if !searching}<ListPills
+      {pills}
+      active={mode}
+      {onpick}
+      label={t("Lista da barra lateral")}
+      class="-mx-2 px-3 pt-2"
+    />{/if}
+  {#if top && !searching}{@render top()}{/if}
+  {#if searching && search}<div
+      data-smart-search-results
+      class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3"
     >
-      {#each tabs as tab (tab.id)}<FilterChip
-          active={mode === tab.id}
-          data-home-tab={tab.id}
-          onclick={() => {
-            if (tab.id !== mode) onpick(tab.id);
-          }}>{tab.label}</FilterChip
-        >{/each}
+      {@render search(searchValue)}
     </div>
-    <span class="min-w-0 flex-1" aria-hidden="true"></span>{#if action}<span
-        data-home-tabs-action
-        class="flex size-8 shrink-0 items-center justify-center [&_button]:size-8"
-        >{@render action()}</span
-      >{/if}</SidebarHeader
-  >
-  {#each tabs as tab (tab.id)}{#if mode === tab.id}<div
-        data-home-pane={tab.id}
+  {:else}{#key mode}<div
+        data-home-pane={mode === "dms" ? "dms" : "all"}
         data-active
         data-enter={enter ?? undefined}
         class={[
           "flex min-h-0 flex-1 flex-col pt-3",
-          // The list comes in from the side of the tab you went to, fading in (Gimenes #12852). No motion with
+          // The list comes in from the side of the pill you went to, fading in (Gimenes #12852). No motion with
           // prefers-reduced-motion, nor on the first draw.
           enter &&
             "animate-in duration-200 ease-out [--tw-enter-opacity:0] motion-reduce:animate-none",
@@ -90,6 +149,6 @@
           enter === "left" && "[--tw-enter-translate-x:-0.75rem]",
         ]}
       >
-        {#if tab.id === "dms"}{@render dms()}{:else}{@render chats()}{/if}
-      </div>{/if}{/each}
+        {@render pinned?.()}{#if mode === "dms"}{@render dms()}{:else}{@render chats()}{/if}
+      </div>{/key}{/if}
 </div>

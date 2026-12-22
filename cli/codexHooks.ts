@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { nodeBin } from "./doctor";
 import { olderVersion } from "./versionOrder";
 
 // Codex trusts a plugin's hooks by the hash of the plugin's contents: each deco-chat release asked the person to review
@@ -186,13 +187,19 @@ export function hookScript(name: string): string | undefined {
   return best;
 }
 
-/** `deco-chat hook <name>`: runs the plugin's hook script with this stdin, stdout and exit code. Without the plugin
- *  (or node, for the .mjs hooks) it does nothing, like the plugin's own guards. */
+/** `deco-chat hook <name>`: runs the plugin's hook script with this stdin, stdout and exit code. Without the plugin it
+ *  does nothing. The .mjs hooks run on the Node.js on PATH, else ~/.deco-chat/node's (install.sh); without one, a line
+ *  on stderr and exit 0, like the plugin's node.sh. */
 export function runHook(name: string): Promise<never> {
   return new Promise(() => {
     const script = hookScript(name);
     if (!script) process.exit(0);
-    const child = spawn(script.endsWith(".mjs") ? "node" : "sh", [script], {
+    const node = script.endsWith(".mjs") ? nodeBin() : "";
+    if (script.endsWith(".mjs") && !node) {
+      process.stderr.write(`deco-chat: the plugin's hook ${name} needs Node.js 18+, and there is none here. Run: deco-chat doctor --fix\n`);
+      process.exit(0);
+    }
+    const child = spawn(node || "sh", [script], {
       stdio: "inherit",
     });
     // permission.sh and question.sh close their room question when Codex ends them.

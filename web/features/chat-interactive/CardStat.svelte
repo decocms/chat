@@ -29,7 +29,7 @@
           ? "text-muted-foreground"
           : good
             ? "text-success"
-            : "text-destructive",
+            : "text-destructive-text",
       ]}
       >{#if stat.delta !== 0}<Icon
           icon={stat.delta > 0 ? "arrow-up" : "arrow-down"}

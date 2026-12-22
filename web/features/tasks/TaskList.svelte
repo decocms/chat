@@ -111,7 +111,7 @@
     } catch {
       /* Keep form data when a socket closes during dispatch. */
     }
-    error = vb.t("Não deu pra enviar agora. Tente de novo.");
+    error = vb.t("Não deu para enviar.");
     return false;
   }
   function save(task: Task, accept = true) {

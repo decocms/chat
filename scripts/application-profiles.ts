@@ -272,15 +272,14 @@ async function renderedFonts(page: Page) {
     const evidence = [];
     // Phones (≤900px) show the header's title button; the desktop thread
     // header is hidden there and renders no glyphs.
+    // On desktop the title link, rename button or plain span is the first child of the title group.
     const phone = (page.viewportSize()?.width ?? 1440) <= 900;
     for (const [role, selector, family] of [
       [
         "Room title",
         phone
           ? "[data-room-bar] [data-phone-title] [data-phone-thread]"
-          : // The desktop main thread's bar holds the search, so the room's
-            // name in the sidebar's header carries the title glyphs.
-            "[data-room-home] h2",
+          : "[data-room-bar] [data-thread-title-group] > :first-child",
         "Inter",
       ],
       ["Canonical code", "[data-chat-message] pre code", "CommitMono"],
@@ -368,13 +367,13 @@ async function keyboardOverlays(
   evidence: ApplicationProfileEvidence,
 ) {
   const t = createApplicationCopy(profile.lang);
-  // Phones have no Search shortcut in the title's menu (#4075): with a
-  // keyboard, Ctrl+K opens Search from the title, and focus comes back to the
-  // title. Desktop keeps it in the sidebar.
+  // Phones have no Search shortcut in the top bar (#4075): with a keyboard,
+  // Ctrl+K opens Search from ← (the title is not a button, msg 3135), and focus
+  // comes back to ←. Desktop keeps it in the sidebar.
   const phone = profile.width <= 900;
   if (!phone) await fixture.openSidebar(page);
   const search = phone
-    ? page.locator("[data-room-bar] [data-phone-title]")
+    ? page.locator("[data-room-bar] [data-phone-back]")
     : page
         .getByRole("button", {
           name: homeText(profile.lang, "search"),
@@ -426,32 +425,9 @@ async function keyboardOverlays(
     "keyboard search open; combobox autofocus; Tab/Shift+Tab contained; Escape closes; exact trigger focus restored",
   );
   if (phone) {
-    const layout = page.locator("[data-room-layout]");
+    // No threads drawer on phones (Gimenes, df22340d msg 3135): a tap on the title opens nothing.
     await fixture.openSidebar(page);
-    await expect(layout).toHaveAttribute("data-sheet", "side");
-    await page.keyboard.press("Escape");
-    await expect
-      .poll(() => layout.getAttribute("data-sheet"), {
-        message: "Escape closes the underlying mobile side sheet",
-      })
-      .toBe(null);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const state: unknown = history.state;
-            return (
-              state !== null &&
-              typeof state === "object" &&
-              "vbRoomSheet" in state
-            );
-          }),
-        { message: "Mobile sheet Back must leave its history entry" },
-      )
-      .toBe(false);
-    evidence.keyboard.push(
-      "Escape closes the mobile side sheet with confirmed history departure",
-    );
+    evidence.keyboard.push("phone title opens no threads drawer");
   }
   // A room has no Inbox of its own: the Inbox is global. Desktop opens it
   // from the rail's logo, as the Home (`/`, Gimenes #3967); phones by `/?inbox`.
@@ -470,12 +446,22 @@ async function keyboardOverlays(
   if (byRail) {
     await railInbox.focus();
     await page.keyboard.press("Enter");
-    await page.waitForURL((url) => url.pathname === "/");
+    await page.waitForURL((url) =>
+      /^\/(?:b\/si[0-9a-f]{20})?$/.test(url.pathname),
+    );
   } else {
     await page.goto(new URL("/?inbox", roomUrl).href);
-    await page.waitForURL((url) => url.searchParams.has("inbox"));
+    // A computer's `/?inbox` with no thread open lands in the smart Inbox's room (Pamela, 2026-12-17), in place of
+    // that page; a phone keeps the Inbox's page.
+    await page.waitForURL((url) =>
+      phone
+        ? url.searchParams.has("inbox")
+        : /^\/b\/si[0-9a-f]{20}$/.test(url.pathname),
+    );
   }
-  const homeInbox = page.locator("[data-home-inbox]");
+  const homeInbox = page.locator(
+    phone ? "[data-home-inbox]" : "[data-home-dms]",
+  );
   await expect(homeInbox).toBeVisible();
   // Phones at inbox zero get the reward instead of an empty list (#502): the
   // cube, "All caught up" and the home's ask box. Earlier profiles read the
@@ -483,7 +469,7 @@ async function keyboardOverlays(
   // settled (zero, or the list once loaded) and check the one it shows.
   const zeroState = homeInbox.locator("[data-home-inbox-zero]"),
     list = homeInbox.locator(
-      phone ? "[data-home-phone-inbox]" : "[data-home-desk]",
+      phone ? "[data-home-phone-inbox]" : "[data-home-sidebar]",
     );
   let atZero = false;
   if (phone) {
@@ -513,8 +499,8 @@ async function keyboardOverlays(
     }),
   ).toHaveCount(0);
   // The Inbox is one list of threads with no row action (Gimenes, mock inbox-ux): no "Resolve all". No ask box
-  // anywhere (Gimenes, 2026-12-11). On a desktop the list is the smart Inbox's sidebar (Todas at `/?inbox`) and
-  // Pamela's notice is beside it.
+  // anywhere (Gimenes, 2026-12-11). On a desktop the list is the smart Inbox's sidebar (Pra você), beside the smart
+  // Inbox's room: no old landing (HomeNotice).
   await expect(page.locator("[data-inbox-controls]")).toHaveCount(0);
   await expect(homeInbox.locator("[data-home-ask]")).toHaveCount(0);
   if (!phone) {
@@ -523,7 +509,7 @@ async function keyboardOverlays(
         "data-home-sidebar",
         "all",
       );
-    await expect(homeInbox.locator("[data-home-notice]")).toBeVisible();
+    await expect(page.locator("[data-home-notice]")).toHaveCount(0);
   }
   await axe(page, "global Inbox open", evidence);
   await page.goBack();
@@ -566,6 +552,8 @@ async function applicationGeometry(page: Page) {
       navigation: read("[data-app-navigation]"),
       // Phones: a Home with conversations draws its own bar (data-home-bar) instead.
       homeBar: read("[data-home-bar]"),
+      // The Threads list's pills ride in that sticky bar, under its search (#1574).
+      homePills: read("[data-home-bar] [data-list-pills]"),
       route: read("[data-application-route]"),
       room: read("[data-room-layout]"),
       chat: read("[data-room-chat]"),
@@ -620,7 +608,15 @@ export async function auditApplicationProfiles(
               waitUntil: "domcontentloaded",
               timeout: 120_000,
             });
-            await expect(page.locator('[data-view="home"]')).toBeVisible();
+            // A computer's `/` lands in the smart Inbox's room, beside Pra você | DMs (#1352, Pamela 2026-12-17);
+            // a phone keeps its Home.
+            const homeView =
+              profile.width > 900 ? "[data-home-dms]" : '[data-view="home"]';
+            if (profile.width > 900)
+              await page.waitForURL((url) =>
+                /^\/b\/si[0-9a-f]{20}$/.test(url.pathname),
+              );
+            await expect(page.locator(homeView)).toBeVisible();
             // Phones: a Home with conversations hides the global bar and draws its own.
             const homeBar =
               profile.width <= 900 &&
@@ -639,10 +635,28 @@ export async function auditApplicationProfiles(
               const bar = homeBar
                 ? homeGeometry.homeBar
                 : homeGeometry.navigation;
+              // The pills row is part of the sticky bar (#1574, df22340d msg 4928): the compact header is what sits
+              // above it, and the pills are one horizontal row that stays inside the bar.
+              const pills = homeBar ? homeGeometry.homePills : null;
+              const controls =
+                bar && pills && pills.height > 0
+                  ? pills.top - bar.top
+                  : bar?.height;
               assert(
-                bar && bar.height > 0 && bar.height <= 80,
+                bar &&
+                  bar.height > 0 &&
+                  controls &&
+                  controls > 0 &&
+                  controls <= 80,
                 "Mobile Home keeps reachable navigation controls in a compact horizontal header",
               );
+              if (pills && pills.height > 0)
+                assert(
+                  pills.height <= 52 &&
+                    pills.top >= bar.top &&
+                    pills.bottom <= bar.bottom + 0.5,
+                  "Mobile Home's list pills are one row inside the sticky header",
+                );
             } else
               assert.equal(
                 homeGeometry.navigation?.width,
@@ -651,7 +665,7 @@ export async function auditApplicationProfiles(
               );
             evidence.paneFonts.push({
               surface: "Home",
-              evidence: await typography(page, '[data-view="home"]', false),
+              evidence: await typography(page, homeView, false),
             });
             evidence.palettes.push({
               surface: "Home",

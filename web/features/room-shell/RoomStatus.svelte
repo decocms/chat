@@ -34,6 +34,10 @@
   const home = (event: MouseEvent) => {
     if (current(event)) services.actions.home();
   };
+  // The loading room's ←: the same back as the room's top bar (navigation/back.ts).
+  const back = (event: MouseEvent) => {
+    if (current(event)) services.actions.back(services.actions.home);
+  };
 </script>
 
 {#if snapshot.phase === "removed" || snapshot.phase === "unavailable"}<main
@@ -45,14 +49,14 @@
       title={services.t(
         snapshot.phase === "removed"
           ? "Você foi removido desta sala."
-          : "Sem acesso a esta sala. Peça para alguém de dentro te convidar.",
+          : "Você não tem acesso a esta sala.",
       )}
     />
     {#if snapshot.phase === "unavailable"}<Button
         variant="outline"
         onclick={(event) => {
           if (current(event)) services.actions.retryRoom();
-        }}>{services.t("Verificar acesso novamente")}</Button
+        }}>{services.t("Tentar de novo")}</Button
       >{/if}
     <Button variant="ghost" onclick={home}>{services.t("suas salas")}</Button>
   </main>{:else}<div
@@ -64,7 +68,7 @@
       {roomId}
       {thread}
       {services}
-      onhome={home}
+      onhome={back}
       beside={$application.route.kind === "room" &&
         $application.route.target.inbox === true}
     />

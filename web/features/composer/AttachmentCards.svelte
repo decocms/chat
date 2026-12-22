@@ -45,7 +45,7 @@
             size="sm"
             variant="outline"
             onclick={(event) => onretry(item.id, event)}
-            >{t("Tentar novamente")}</Button
+            >{t("Tentar de novo")}</Button
           >{/if}<IconButton
           label={t("Remover anexo")}
           size="icon-xs"

@@ -12,5 +12,9 @@ export const COMPOSER_FRAME = "px-3 pt-1 pb-3 md:px-2 md:pb-2";
 /** The box: its corners and its fill. */
 export const COMPOSER_BOX = "rounded-3xl bg-muted md:rounded-xl";
 
+/** The field's one line in the box (ChatField's textarea: py-1.5 and leading-5, leading-6 on a phone): 32px, 36px on a
+ *  phone. The loading box (RoomSkeleton) holds a line this tall, so the box is as tall as the composer's. */
+export const COMPOSER_LINE = "h-8 max-md:h-9";
+
 /** The box's row of controls: 56px tall with one line (12px + a 32px control + 12px). */
 export const COMPOSER_ROW = "min-h-14 px-1.5 py-3";

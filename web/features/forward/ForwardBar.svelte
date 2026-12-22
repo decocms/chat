@@ -81,8 +81,8 @@
     {#if failed}<span
         role="alert"
         data-forward-copy-error
-        class="min-w-0 truncate text-xs text-destructive"
-        >{vb.t("Não deu pra copiar. Tente de novo.")}</span
+        class="min-w-0 truncate text-xs text-destructive-text"
+        >{vb.t("Não deu para copiar.")}</span
       >{:else}<span
         class="min-w-0 truncate text-xs text-muted-foreground max-md:hidden @max-3xl:hidden"
         >{vb.t("Shift+clique seleciona um intervalo")}</span

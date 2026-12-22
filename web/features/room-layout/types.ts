@@ -12,6 +12,8 @@ export type RoomLayoutState = {
   closingUnconfirmed: boolean;
   /** The phone doc pane while it is shown or fading out (the threads drawer is a Drawer, not here). */
   presentedSheet: "doc" | null;
+  /** Desktop: the column shutting (◫); it stays drawn until its transition ends. */
+  columnSliding: "close" | null;
   documentWidth: number;
   documentMaximum: number;
   resizing: boolean;
@@ -29,6 +31,8 @@ export type RoomLayoutCells = {
   composer: HTMLElement;
   documentToolbar: HTMLElement;
   document: HTMLElement;
+  /** The desktop column's content: kept at the column's width and faded while the column slides. */
+  documentContent?: HTMLElement;
 };
 export type RoomLayoutController = {
   readonly state: Readable<RoomLayoutState>;
@@ -47,6 +51,9 @@ export type RoomLayoutController = {
   concealDocument(): void;
   toggleSidebar(): void;
   openSheet(which: RoomSheet): void;
+  /** The room's threads list as the page's own view (its address says `?threads=1`), with no history entry of its own,
+   *  so Back leaves it as it leaves the page. A phone draws it as its threads panel; a computer's sidebar is the list. */
+  showThreads(): void;
   closeSheet(pick?: boolean): void;
   /** Close without Back; true requires the caller's route write to replace. */
   takeSheetEntry(): boolean;
@@ -88,6 +95,12 @@ export type RoomLayoutProps = {
   tabbar?: Snippet;
   documentToolbar: Snippet;
   document: Snippet;
+  /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */
+  idle?: Snippet;
+  /** Desktop, the panel open: the column's own header (its chips, expand, ◫), at its top. */
+  panelHeader?: Snippet;
+  /** Desktop, the panel opened with no item picked: the launcher, in the column's place of the pane. */
+  launcher?: Snippet;
   overlay?: Snippet;
   overlayOpen?: boolean;
   /** Exact scroller attachment; cleanup must detach only this same node. */
@@ -97,10 +110,14 @@ export type RoomLayoutProps = {
     documentWidth: string;
     closeDocument: string;
     closeSidebar: string;
+    /** The phone's threads panel (the foot bar's Threads). */
+    threads: string;
     closeSheet: string;
     historyUnconfirmed: string;
     historyRetry: string;
     animationUnavailable: string;
+    /** "Recarregar": the snackbar's button when the room's layout did not start. */
+    reload: string;
   };
 };
 export type RoomLayoutOptions = {

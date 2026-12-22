@@ -100,6 +100,7 @@ export function createRoomLayout(
     mobile: false,
     closingUnconfirmed: false,
     presentedSheet: null,
+    columnSliding: null,
     documentWidth: 380,
     documentMaximum: 380,
     resizing: false,
@@ -240,6 +241,11 @@ export function createRoomLayout(
           history.open(which);
         }
       });
+    },
+    showThreads() {
+      if (!current()) return;
+      publish({ sheet: "side" });
+      geometry?.sync(value);
     },
     closeSheet(pick = false) {
       intent(() => {

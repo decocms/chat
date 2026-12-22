@@ -22,7 +22,7 @@ export const emptyStateIconVariants = tv(
     variants: {
       tone: {
         default: "bg-muted text-muted-foreground",
-        error: "bg-destructive/10 text-destructive",
+        error: "bg-destructive/10 text-destructive-text",
       },
     },
     defaultVariants: { tone: "default" },

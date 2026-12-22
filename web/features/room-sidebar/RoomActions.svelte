@@ -8,18 +8,20 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   /**
-   * The room's actions, always in the sidebar's top row right after the room's name, in every thread and in the
-   * main thread (Gimenes, thread 9111186c, msg 10161): the star (FavoriteStar), "Copiar link da sala" and
-   * "Webhooks". The room's menus have the same actions in the same order and icons (ThreadMenu on the room's name,
+   * The room's actions in the central bar, in every thread and in the main thread: the star (FavoriteStar), the link
+   * ("Copiar link da sala" in the main thread, "Copiar link da thread" in a thread: Gimenes msg 3140) and "Webhooks". The room's menus have the same actions in the same order and icons (ThreadMenu on the room's name,
    * RoomMenu in the rail): the same link (copyThreadLink) and the same dialog (HooksDialog of the main thread).
    */
   let {
     roomId,
+    thread = "main",
     vb,
     appNavigation,
     current = () => true,
   }: {
     roomId: string;
+    /** The open thread: its link is the thread's (the same as ThreadMenu's "Copiar link da thread"). */
+    thread?: string;
     vb: SidebarBridge;
     appNavigation?: SidebarProps["appNavigation"];
     /** False while the room's view leaves the screen: a late click does nothing. */
@@ -28,6 +30,7 @@
   let active = true;
   onDestroy(() => (active = false));
   let hooksOpen = $state(false);
+  const inThread = $derived(thread !== "main");
   let announcement = $state("");
   // The room's notice at the foot of the screen ("Copiado"), as the thread menu says it.
   function say(text: string) {
@@ -37,32 +40,33 @@
   }
 </script>
 
-<div data-room-actions class="flex shrink-0 items-center gap-0.5">
+<div data-room-actions class="flex shrink-0 items-center gap-1">
   {#if appNavigation}<FavoriteStar
       controller={appNavigation.controller}
       lang={appNavigation.lang}
       {roomId}
-      size="icon-sm"
+      size="icon"
       iconSize={16}
     />{/if}
   <IconButton
-    label={vb.t("Copiar link da sala")}
+    label={vb.t(inThread ? "Copiar link da thread" : "Copiar link da sala")}
     tooltipSide="bottom"
-    data-main-copy-link
-    size="icon-sm"
-    class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
+    data-main-copy-link={inThread ? undefined : ""}
+    data-thread-copy-link={inThread ? "" : undefined}
+    size="icon"
+    class="shrink-0 text-muted-foreground hover:text-foreground"
     onclick={() => {
-      if (current()) void copyThreadLink(roomId, "main", say, vb.t);
+      if (current()) void copyThreadLink(roomId, thread, say, vb.t);
     }}><Icon icon="link-01" size={16} /></IconButton
   >
   {#if !isSmartInboxId(roomId)}<IconButton
       label={vb.t("Webhooks")}
       tooltipSide="bottom"
       data-main-hooks
-      size="icon-sm"
+      size="icon"
       aria-haspopup="dialog"
       aria-expanded={hooksOpen}
-      class="shrink-0 text-muted-foreground hover:text-sidebar-foreground"
+      class="shrink-0 text-muted-foreground hover:text-foreground"
       onclick={() => {
         if (current()) hooksOpen = true;
       }}><Icon icon="zap" size={16} /></IconButton

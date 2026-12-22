@@ -117,8 +117,11 @@
       ✓ {text("asked")}
     </p>
     <p class="m-0 text-muted-foreground">{text("askedBody")}</p>{/if}
-  {#if $view.error}<p role="alert" class="m-0 break-words text-destructive">
-      {authIssue(lang, $view.error)}
+  {#if $view.error}<p
+      role="alert"
+      class="m-0 break-words text-destructive-text"
+    >
+      {authIssue(lang, $view.error, "Não deu para abrir o convite.")}
     </p>
     {#if $view.context?.state !== "ask" && $view.context?.state !== "invited"}<Button
         variant="outline"

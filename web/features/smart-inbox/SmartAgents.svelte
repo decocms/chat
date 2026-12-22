@@ -157,7 +157,7 @@
                 >
               </li>{/each}
           </ul>{/if}
-        {#if failed}<p role="alert" class="m-0 text-sm text-destructive">
+        {#if failed}<p role="alert" class="m-0 text-sm text-destructive-text">
             {text("smartAgentFailed")}
           </p>{/if}
       </TabsContent>

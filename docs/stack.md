@@ -2,26 +2,27 @@
 
 ## Runtime
 
-| Item | Use |
-|---|---|
-| Cloudflare Workers | All server code. Configuration in `wrangler.jsonc`. |
-| Durable Objects (SQLite) | `Book` (room), `DocRoom` (document), `Person` (person). |
-| D1, R2, KV | Shared index, files, OAuth. See [architecture.md](architecture.md). |
-| Workers AI | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`). |
-| Realtime SFU | Voice, camera and screen share in a room's call (`src/calls.ts`). No SDK: the Worker calls its HTTPS API. |
-| Email Sending | Invites and mention emails. |
-| OpenRouter | Text models and Jev (`MODEL_*` variables). |
+| Item                     | Use                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Cloudflare Workers       | All server code. Configuration in `wrangler.jsonc`.                                                       |
+| Durable Objects (SQLite) | `Book` (room), `DocRoom` (document), `Person` (person).                                                   |
+| D1, R2, KV               | Shared index, files, OAuth. See [architecture.md](architecture.md).                                       |
+| Workers AI               | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`). Text to speech for the deco pager (`@cf/deepgram/aura-2-en`). |
+| Realtime SFU             | Voice, camera and screen share in a room's call (`src/calls.ts`). No SDK: the Worker calls its HTTPS API. |
+| Email Sending            | Invites and mention emails.                                                                               |
+| OpenRouter               | Text models and Jev (`MODEL_*` variables).                                                                |
 
 ## Languages and libraries
 
-| Area | Libraries |
-|---|---|
-| Server | TypeScript, Hono, zod, `@cloudflare/workers-oauth-provider`, `y-durableobjects`, Vercel AI SDK |
-| Browser | Svelte 5, TypeScript, Vite, Tailwind CSS 4, bits-ui, tailwind-variants, @dnd-kit/svelte (drag to sort) |
-| Document editor | CodeMirror 6, Yjs, y-codemirror.next, y-websocket (`web/features/documents/`) |
-| Call | `@sapphi-red/web-noise-suppressor` 0.4.2 (MIT): RNNoise in an AudioWorklet, takes the noise around the person out of the microphone before it goes to the call. It loads when a person joins a call with the noise suppression on (300 KB of WebAssembly). |
-| Call | `@mediapipe/tasks-vision` 1.2.3 (Apache 2.0): finds the person in the camera's picture for the background blur. It loads only when a person turns the blur on. |
-| Terminal | xterm.js 5.5.0 and addon-fit 0.10.0 (licenses in `public/licenses/`) |
+| Area              | Libraries                                                                                                                                                                                                                                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server            | TypeScript, Hono, zod, `@cloudflare/workers-oauth-provider`, `y-durableobjects`, Vercel AI SDK                                                                                                                                                                                                                                               |
+| Browser           | Svelte 5, TypeScript, Vite, Tailwind CSS 4, bits-ui, tailwind-variants, @dnd-kit/svelte (drag to sort)                                                                                                                                                                                                                                       |
+| Document editor   | CodeMirror 6, Yjs, y-codemirror.next, y-websocket (`web/features/documents/`)                                                                                                                                                                                                                                                                |
+| Call              | `@sapphi-red/web-noise-suppressor` 0.4.2 (MIT): RNNoise in an AudioWorklet, takes the noise around the person out of the microphone before it goes to the call. It loads when a person joins a call with the noise suppression on (300 KB of WebAssembly).                                                                                   |
+| Call              | `@mediapipe/tasks-vision` 1.2.3 (Apache 2.0): finds the person in the camera's picture for the background blur. It loads only when a person turns the blur on.                                                                                                                                                                               |
+| Terminal          | xterm.js 5.5.0 and addon-fit 0.10.0 (licenses in `public/licenses/`)                                                                                                                                                                                                                                                                         |
+| CLI terminals     | `@xterm/headless` 5.5.0 and `@xterm/addon-serialize` 0.13.0 (MIT), bundled in the CLI: the screen of each agent terminal that the runner hosts itself (`cli/nativeTerminals.ts`, opt-in `deco-chat watch --terminals native`).
 | The deco.chat app | [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (Rust, eframe/egui; its own `Cargo.lock`), built and released there (its `release.yml`). Packaging there: WiX 5.0.2 (`dotnet tool`) for the `.msi`, appimagetool 1.9.1 (SHA-256 pinned) for the AppImage, `dpkg-deb` for the `.deb`. None is a dependency in `package.json`. |
 
 ## Type safety and RPC
@@ -85,14 +86,14 @@
 
 ## Third-party assets
 
-| Asset | Source and license |
-|---|---|
-| `public/fonts/studio/InterVariable*.woff2` | Inter, SIL Open Font License 1.1. Keep `Inter-LICENSE.txt`. |
-| `public/fonts/studio/CommitMono-*.woff2` | Commit Mono, SIL Open Font License 1.1. Keep `CommitMono-LICENSE.txt`. |
-| `web/lib/studio/icons.ts` | Untitled UI icons, MIT, from `@untitledui/icons` 0.0.23 (`d` of each path, copied, not a dependency). Names that start with `app-` are our own drawings. |
-| `public/vendor/mediapipe/selfie_multiclass_256x256.tflite` | MediaPipe selfie multiclass (float32), Apache 2.0, from https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite (2026-11-25, 16371837 bytes, SHA-256 `c6748b12…e0e0`). License in `public/licenses/`. |
-| `web/lib/studio/icons.ts`: `microphone-off-01`, `monitor-01`, `video-recorder`, `video-recorder-off` | Untitled UI icons 0.0.23, MIT, copied as the other icons. |
-| `web/features/composer/emojiData.json` | emojibase-data 18.0.0, MIT (names from Unicode CLDR), from https://cdn.jsdelivr.net/npm/emojibase-data@18.0.0/ (`en/data.json`, `pt/compact.json`, `en/shortcodes/iamcal.json`, SHA-256 in `scripts/emoji-catalog.ts`). `bun scripts/emoji-catalog.ts` writes it. Not a dependency. License in `public/licenses/`. |
-| `scripts/data/font-assets.json` | Source URL, size and SHA-256 of each font. The file names contain a digest prefix. Do not change a font without a new name. |
-| `scripts/fixtures/entities/whatwg-entities.json` | WHATWG HTML named character references, from https://html.spec.whatwg.org/entities.json (2026-11-14, 145897 bytes, SHA-256 `d741d877…62e6`). Test data only. Do not reformat it. A test checks its digest. |
-| herdr-core (`hc`) 0.1.22 in the deco.chat app (decocms/chat-desktop) | herdr-core, Apache 2.0, from https://releases.herdr.dev/core/0.1.22/. chat-desktop's `scripts/bins.ts` downloads it and checks the SHA-256 of each archive (from the release's `manifest.json`). Its LICENSE and THIRD-PARTY-NOTICES come from the same archive; the bundle has them in `licenses/herdr-core/`. |
+| Asset                                                                                                | Source and license                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `public/fonts/studio/InterVariable*.woff2`                                                           | Inter, SIL Open Font License 1.1. Keep `Inter-LICENSE.txt`.                                                                                                                                                                                                                                                        |
+| `public/fonts/studio/CommitMono-*.woff2`                                                             | Commit Mono, SIL Open Font License 1.1. Keep `CommitMono-LICENSE.txt`.                                                                                                                                                                                                                                             |
+| `web/lib/studio/icons.ts`                                                                            | Untitled UI icons, MIT, from `@untitledui/icons` 0.0.23 (`d` of each path, copied, not a dependency). Names that start with `app-` are our own drawings.                                                                                                                                                           |
+| `public/vendor/mediapipe/selfie_multiclass_256x256.tflite`                                           | MediaPipe selfie multiclass (float32), Apache 2.0, from https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite (2026-11-25, 16371837 bytes, SHA-256 `c6748b12…e0e0`). License in `public/licenses/`.                            |
+| `web/lib/studio/icons.ts`: `microphone-off-01`, `monitor-01`, `video-recorder`, `video-recorder-off` | Untitled UI icons 0.0.23, MIT, copied as the other icons.                                                                                                                                                                                                                                                          |
+| `web/features/composer/emojiData.json`                                                               | emojibase-data 18.0.0, MIT (names from Unicode CLDR), from https://cdn.jsdelivr.net/npm/emojibase-data@18.0.0/ (`en/data.json`, `pt/compact.json`, `en/shortcodes/iamcal.json`, SHA-256 in `scripts/emoji-catalog.ts`). `bun scripts/emoji-catalog.ts` writes it. Not a dependency. License in `public/licenses/`. |
+| `scripts/data/font-assets.json`                                                                      | Source URL, size and SHA-256 of each font. The file names contain a digest prefix. Do not change a font without a new name.                                                                                                                                                                                        |
+| `scripts/fixtures/entities/whatwg-entities.json`                                                     | WHATWG HTML named character references, from https://html.spec.whatwg.org/entities.json (2026-11-14, 145897 bytes, SHA-256 `d741d877…62e6`). Test data only. Do not reformat it. A test checks its digest.                                                                                                         |
+| herdr-core (`hc`) 0.1.22 in the deco.chat app (decocms/chat-desktop)                                 | herdr-core, Apache 2.0, from https://releases.herdr.dev/core/0.1.22/. chat-desktop's `scripts/bins.ts` downloads it and checks the SHA-256 of each archive (from the release's `manifest.json`). Its LICENSE and THIRD-PARTY-NOTICES come from the same archive; the bundle has them in `licenses/herdr-core/`.    |

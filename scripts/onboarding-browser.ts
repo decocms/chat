@@ -113,16 +113,12 @@ try {
   await page.goto(`${base}/login?error=studio&step=denied&next=/`, {
     waitUntil: "networkidle",
   });
-  await expect(
-    page.getByText("Você cancelou o login no navegador."),
-  ).toBeVisible();
+  await expect(page.getByText("Login cancelado.")).toBeVisible();
   await page.goto(`${base}/login?error=studio&step=token&next=/`, {
     waitUntil: "networkidle",
   });
   const issue = page.locator("[data-login-error]");
-  await expect(issue).toContainText(
-    "O deco.chat está com problema agora. Tente daqui a pouco.",
-  );
+  await expect(issue).toContainText("Não deu para entrar agora.");
   await expect(
     issue.getByRole("link", { name: "Tentar de novo" }),
   ).toBeVisible();
@@ -145,7 +141,11 @@ try {
   );
   assert.equal(fresh.books.length, 0, "a new person has no room");
   page = await context.newPage();
-  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  // The welcome conversation is the onboarding now (scripts/welcome-browser.ts): the old dialog is its fallback, with
+  // the welcome turned off in this browser.
+  await page.goto(`${base}/?preview=welcome-off`, {
+    waitUntil: "networkidle",
+  });
   const wizard = page.locator('[role="dialog"][data-onboarding]');
   await expect(wizard).toHaveAttribute("data-onboarding-step", "welcome");
   await expect(wizard).toContainText("Passo 1 de 2");

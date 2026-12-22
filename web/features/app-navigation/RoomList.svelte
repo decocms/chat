@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { MeResult } from "../../../shared/schemas";
-  import { needsYouHere } from "../waits/model";
+  import type { Facts } from "../../../shared/state/types";
+  import { badge, roomRow } from "../../../shared/state/select";
   import SectionHeader from "../room-sidebar/SectionHeader.svelte";
   import {
     orderedRooms,
@@ -19,8 +19,7 @@
   let {
     rooms,
     dms = [],
-    me,
-    seen,
+    facts,
     now,
     current = null,
     lang,
@@ -29,9 +28,8 @@
   }: {
     rooms: readonly RoomSummary[];
     dms?: readonly DmEntry[];
-    /** Your waits and their counts (/api/me): each room's StateBadge. */
-    me: Pick<MeResult, "waits" | "counts">;
-    seen: Record<string, number>;
+    /** The state module's facts: each row's red number and news (`roomRow`). */
+    facts: Facts;
     now: number;
     /** The open room's id; null on Home. */
     current?: string | null;
@@ -41,13 +39,17 @@
   } = $props();
 </script>
 
-{#snippet link(room: RoomSummary, dm?: DmEntry)}<li>
+{#snippet link(room: RoomSummary, dm?: DmEntry)}{@const row = roomRow(
+    facts,
+    room.id,
+  )}
+  <li>
     <RoomLink
       {room}
       {dm}
       selfLabel={homeText(lang, "you")}
-      seen={seen[room.id] ?? 0}
-      waiting={needsYouHere(me, room.id)}
+      news={row?.news ?? null}
+      waiting={row?.red ?? 0}
       {now}
       {lang}
       variant="list"
@@ -62,7 +64,7 @@
       <HomeRow
         variant="list"
         selected={!current}
-        waiting={needsYouHere(me)}
+        waiting={badge(facts, "all")}
         {lang}
         {onhome}
       />

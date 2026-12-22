@@ -10,6 +10,7 @@ export {
   maxBytes,
 } from "../shared/composition";
 import type { UploadFileResponse } from "../shared/rpc";
+import { CodedError } from "../shared/errorCodes";
 import { checkEmbed } from "./embed";
 import { poke } from "./person";
 import { seatJoin, seatOn } from "./delivery";
@@ -20,6 +21,8 @@ import type { Env } from "./index";
 import { findSecret, secretName } from "./secrets";
 import { track } from "./track";
 import { roomClashCount } from "./refsNames";
+import { LIVE_SEAT } from "./liveSeat";
+import { CHANNEL_KIND } from "../shared/channelBot";
 import { INBOX_MENTIONS_SQL } from "./digestItems";
 import {
   FOR_YOU_DONE_MAX,
@@ -30,6 +33,9 @@ import {
   FOR_YOU_PAGE_MAX,
   FOR_YOU_PAGE_SQL,
   FOR_YOU_WAITING_SQL,
+  FOR_YOU_ROOM_GAPS_SQL,
+  FOR_YOU_ROOM_PAGE_SQL,
+  FOR_YOU_ROOM_WAITING_SQL,
   decodeCursor,
   encodeCursor,
   gapThreads,
@@ -39,8 +45,9 @@ import {
 } from "./forYou";
 import type { InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
-import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
-import { splitGroup } from "./dm";
+import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOrgMainId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
+import { openDm, splitGroup } from "./dm";
+import { openToMe, type MyOrgs } from "./orgRooms";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -58,6 +65,37 @@ export const isMember = async (db: D1Database, bookId: string, email: string) =>
         .prepare(`SELECT 1 FROM members WHERE book_id = ? AND email = ?`)
         .bind(bookId, email)
         .first());
+
+/** Why a listen in this room ends (wait_for_messages), or null: the person is no longer a member (they left, someone
+ *  removed them, the room was deleted), the room is archived for everyone (books.archived_at), or they archived it
+ *  for themselves (members.archived_at). One read, in place of isMember, so the listen loop reads nothing more. */
+export type ListenEnd = "not_member" | "archived" | "archived_me";
+export const listenEnd = async (
+  db: D1Database,
+  bookId: string,
+  email: string,
+): Promise<ListenEnd | null> => {
+  if (isRecorderOf(email, bookId)) return null;
+  const r = await db
+    .prepare(
+      `SELECT b.owner, b.archived_at AS room, m.archived_at AS mine FROM members m JOIN books b ON b.id = m.book_id
+       WHERE m.book_id = ? AND m.email = ?`,
+    )
+    .bind(bookId, email)
+    .first<{ owner: string | null; room: number | null; mine: number | null }>();
+  if (!r || (isOwnerOnlyId(bookId) && r.owner !== email)) return "not_member";
+  if (r.room != null) return "archived";
+  if (r.mine != null) return "archived_me";
+  return null;
+};
+
+/** The words for a listen that ends (listenEnd). No final period: the CLI adds its own sentence. */
+export const listenEndWords = (why: ListenEnd) =>
+  why === "archived"
+    ? "this room is archived for everyone; this listen stops here until a member restores it. Do not act in this room"
+    : why === "archived_me"
+      ? "your human archived this room; this listen stops here until they restore it. Do not act in this room"
+      : "you are not a member of this room now (you left, someone removed you, or the room was deleted); this listen stops here. Do not act in this room";
 
 /** `a` accepts `b` (a row a→b). A connection = both rows, and it lets the two DM without sharing a room (src/dm.ts).
  *  A lone row b→a is b's message request to a; a accepting writes a→b. */
@@ -99,6 +137,20 @@ export async function joinRoom(env: Env, bookId: string, who: string) {
       user: who,
       dims: { at: "join", book: bookId, clashes },
     });
+}
+
+/** Someone not in `id` opens it (the /b/* page, the room socket, room.get): their DM is made (src/dm.ts openDm), and a
+ *  room open to their company or to their deco organization lets them in, as "Entrar" and "Pedir acesso" do
+ *  (src/orgRooms.ts). True when they are a member now. */
+export async function openRoom(env: Env, id: string, email: string, myOrgs?: MyOrgs) {
+  if (await openDm(env, id, email)) return true;
+  if (!(await openToMe(env.DB, id, email, myOrgs))) return false;
+  await joinRoom(env, id, email);
+  await Promise.all([
+    poke(env, [email], { t: "me" }),
+    track(env, "org_room_joined", { user: email, dims: { book: id, at: "open" } }),
+  ]);
+  return true;
 }
 
 /** The invitee's answer: yes joins the room, no is kept (People shows "recusou") so the room can't ask again for a week. */
@@ -183,19 +235,41 @@ function timed<T extends object>(stub: T): T {
 }
 export const bookStub = (env: Env, id: string) =>
   timed(env.BOOK.get(env.BOOK.idFromName(id)));
+/** Calls a Durable Object RPC method that the DO may not have yet. Workers and DOs roll out separately, so
+ *  for a while after a deploy the new Worker calls DOs that still run the old code, and a new method throws
+ *  "The RPC receiver does not implement the method …" (Book.announceFiles, Dec 2026: ~5 min of failed
+ *  uploads whose file and message were saved). Logs the failure with the room and returns undefined; the
+ *  caller keeps the old behaviour then (docs/workflow.md, "A new Durable Object RPC method"). */
+export async function rolloutRpc<T>(
+  method: string,
+  roomId: string,
+  call: () => Promise<T>,
+): Promise<T | undefined> {
+  try {
+    return await call();
+  } catch (error) {
+    console.error(`${method} failed`, {
+      room: roomId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+}
 /** The co-editing relay for a room's doc (epic = "" for the room's own doc). */
 export const docRoomName = (id: string, epic?: string) =>
   epic ? `${id}~${epic}` : id;
 export const docRoomStub = (env: Env, id: string, epic?: string) =>
   env.DOC_ROOMS.get(env.DOC_ROOMS.idFromName(docRoomName(id, epic)));
 
-export async function createBook(env: Env, email: string, title?: string) {
+/** A new room. `orgId`: one of the person's deco organizations (the caller checks it with Studio); the room starts
+ *  private inside it (`org_open` 0: "Aberta para membros da organização" turns it on). */
+export async function createBook(env: Env, email: string, title?: string, orgId?: string) {
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO books (id, title, folder, summary, owner, created_at, updated_at) VALUES (?, ?, NULL, '', ?, ?, ?)`,
-    ).bind(id, (title || "Nova sala").slice(0, 120), email, now, now),
+      `INSERT INTO books (id, title, folder, summary, owner, created_at, updated_at, org_id) VALUES (?, ?, NULL, '', ?, ?, ?, ?)`,
+    ).bind(id, (title || "Nova sala").slice(0, 120), email, now, now, orgId ?? null),
     env.DB.prepare(`INSERT INTO members (book_id, email) VALUES (?, ?)`).bind(
       id,
       email,
@@ -385,13 +459,16 @@ export async function storeFile(
   rawName: string,
   authority?: { requireMember: true },
   en = false,
-  /** Only the chat channel's own route (src/chatChannel.ts) puts files there. */
-  fromChannel = false,
+  // false: the caller posts the file's message and then calls the Book's announceFiles, so a tab gets the
+  // message before the file (a room app opened by its fileAdd reads a room that already has its message).
+  announce = true,
 ): Promise<StoredFile> {
-  if (isChatChannelId(bookId) && !fromChannel) throw new Error(CHANNEL_REFUSED);
+  // A legacy chat channel is read-only (src/chatChannel.ts).
+  if (isChatChannelId(bookId))
+    throw new CodedError(CHANNEL_REFUSED, "receive_only");
   type = uploadType(type, rawName);
   if (!body.byteLength || body.byteLength > maxBytes(type))
-    throw new Error(sizeError(type, en));
+    throw new CodedError(sizeError(type, en), "file_too_big");
   // Text, and a download that is valid UTF-8 (.env, .pem, an SVG…), passes the secret filter.
   const text = type.startsWith("text/")
     ? new TextDecoder().decode(body)
@@ -401,17 +478,19 @@ export async function storeFile(
   if (text) {
     const secret = findSecret(text);
     if (secret)
-      throw new Error(
+      throw new CodedError(
         en
           ? `Not uploaded: the file seems to contain a secret (${secretName(secret)}). Secrets don't go in the room.`
           : `Não subi: o arquivo parece ter ${secret}. Segredo não entra na sala.`,
+        "secret",
       );
   }
   if (!(await env.UPLOAD_LIMIT.limit({ key: email })).success)
-    throw new Error(
+    throw new CodedError(
       en
         ? "Too many uploads. Wait a minute."
         : "Muitos uploads. Espera um minuto.",
+      "rate_limited",
     );
   const rem =
     type === "text/markdown" ? REMINDER_FILE.exec(rawName.trim()) : null;
@@ -465,7 +544,7 @@ export async function storeFile(
       body: JSON.stringify(meta),
       headers: {
         ...(authority ? { "x-require-member": "true" } : {}),
-        ...(fromChannel ? { "x-chat-channel": "true" } : {}),
+        ...(announce ? {} : { "x-file-announce": "false" }),
       },
     },
   );
@@ -496,7 +575,8 @@ export async function storeFile(
 
 export { fileHeaders } from "./fileHeaders";
 
-/** "Esperando você": what people are waiting on this person for, newest first, in rooms they haven't archived.
+/** "Esperando você": what people are waiting on this person for, newest first, in rooms they haven't archived (for
+ * themselves, members.archived_at) and that nobody archived for everyone (books.archived_at, "Arquivar sala").
  * ref m<id> = a message Jev read as an ask to them; t<id> = a task of theirs in review. */
 // An open thread of yours that is neither ready to close nor called about by @vibe (shared/threadWait.ts): only the
 // Inbox's "Suas threads" lists it (threadWaitsFor), not the waits of the home, the rail, the digest or MCP pending.
@@ -509,7 +589,7 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
         // raw-text: waits.text, flattened when written
         `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, NULL AS author_name, w.text, w.ts
          FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
-         WHERE w.email = ? AND m.archived_at IS NULL AND w.ref LIKE 'e%' ORDER BY w.ts DESC LIMIT 200`,
+         WHERE w.email = ? AND m.archived_at IS NULL AND b.archived_at IS NULL AND w.ref LIKE 'e%' ORDER BY w.ts DESC LIMIT 200`,
       )
       .bind(email)
       .all<{
@@ -527,8 +607,22 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
 /** A hook question lives at most 630 s. The row it leaves behind expires after ASK_LIFE_MS (15 min). */
 export const hookWaitCutoff = (now = Date.now()) => now - ASK_LIFE_MS;
 
+/** One half of waitsFor: the news (u) or the rest, newest first, ≤60. ORDER BY ts alone walks waits_email (email, ts)
+ *  from the newest row and stops at 60 rows. */
+const waitsHalf = (news: boolean) =>
+  // raw-text: waits.text, flattened when written
+  `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
+    (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
+      AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
+   FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
+   LEFT JOIN users u ON u.email = w.author
+   WHERE w.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
+     AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) AND w.ref ${news ? "" : "NOT "}LIKE 'u%'
+   ORDER BY w.ts DESC LIMIT 60`;
 /** The waits on you, newest first, capped at 60. A thread's news (u<thread>, shared/threadForYou.ts) comes after the
- *  rest, so many busy threads never push an ask or a task past the cap. */
+ *  rest, so many busy threads never push an ask or a task past the cap. Two capped halves, not one sort of all your
+ *  waits: one ORDER BY on `ref LIKE 'u%'` read and joined every wait of the person (3.6k rows a call for the person
+ *  with the most waits, 0.8k now). */
 export const waitsFor = async (
   db: D1Database,
   email: string,
@@ -537,12 +631,8 @@ export const waitsFor = async (
   (
     await db
       .prepare(
-        // raw-text: waits.text, flattened when written
-        `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via
-         FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
-         LEFT JOIN users u ON u.email = w.author
-         WHERE w.email = ? AND m.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
-           AND NOT (w.ref LIKE 'a%' AND w.ts < ?3) AND NOT (${QUIET_THREAD_SQL}) ORDER BY w.ref LIKE 'u%', w.ts DESC LIMIT 60`,
+        `SELECT * FROM (SELECT * FROM (${waitsHalf(false)}) UNION ALL SELECT * FROM (${waitsHalf(true)}))
+         ORDER BY ref LIKE 'u%', ts DESC LIMIT 60`,
       )
       .bind(email, bookId ?? null, hookWaitCutoff())
       .all<{
@@ -557,15 +647,16 @@ export const waitsFor = async (
         ts: number;
         about: string | null;
         via: string | null;
+        thread_dismissed: 1 | null;
       }>()
   ).results;
 
-/** "Precisa de você" per room, per conversation (shared/needsYou.ts): the conversations unread for you (u rows, 1
+/** "Precisa de você" per room, per conversation (shared/state/facts.ts): the conversations unread for you (u rows, 1
  *  each, Gimenes 04/12: notification = unread), with no cap, in the rooms you have not archived. O(U) on waits_email;
  *  no GROUP BY (one u row per conversation and person). */
 export const NEEDS_YOU_SQL = `SELECT w.book_id, coalesce(w.thread, 'main') AS thread, 1 AS n
-  FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email
-  WHERE w.email = ?1 AND m.archived_at IS NULL AND w.ref LIKE 'u%'`;
+  FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
+  WHERE w.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND w.ref LIKE 'u%'`;
 export async function waitCountsFor(db: D1Database, email: string) {
   const rows = (
     await db
@@ -581,7 +672,9 @@ export async function waitCountsFor(db: D1Database, email: string) {
 }
 
 // Search across the person's rooms (⌘K and MCP search): the newest-opened 30 rooms, each asked in parallel
-// (Book.search), merged newest first. Worst case per call: 30 DO calls, no network or model call behind them.
+// (Book.search), merged newest first. A room archived for everyone (books.archived_at) is left out, except when the
+// search names it (`room`): the search inside an archived room still works. Worst case per call: 30 DO calls, no
+// network or model call behind them.
 // ponytail: fan-out over rooms; a D1 index of messages if people get hundreds of rooms.
 /** `agent`: an agent's search, only in the rooms where it is on (src/delivery.ts). */
 export async function searchRooms(
@@ -595,7 +688,7 @@ export async function searchRooms(
     await env.DB.prepare(
       `SELECT b.id, b.title FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN agents ag ON ag.id = ?3 ${seatJoin("b.id")}
-       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${seatOn("b.id")} = 1)
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NOT NULL OR b.archived_at IS NULL) AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${seatOn("b.id")} = 1)
        ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
     )
       .bind(email, room ?? null, agent ?? null)
@@ -660,7 +753,7 @@ export async function inbox(env: Env, email: string) {
     db
       .prepare(
         `SELECT b.id, b.title FROM books b JOIN members m ON m.book_id = b.id
-         WHERE m.email = ?1 AND m.archived_at IS NULL ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
+         WHERE m.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
       )
       .bind(email)
       .all<{ id: string; title: string }>()
@@ -689,7 +782,7 @@ export async function inboxThreads(
   env: Env,
   email: string,
   ctx?: { waitUntil(p: Promise<unknown>): void },
-  page?: { limit: number; cursor?: string },
+  page?: { limit: number; cursor?: string; room?: string },
 ): Promise<InboxThreadsResult> {
   if (page) return inboxThreadsPage(env, email, page, ctx);
   const filled = await fillForYou(env, email);
@@ -727,33 +820,44 @@ export async function inboxThreads(
 async function inboxThreadsPage(
   env: Env,
   email: string,
-  page: { limit: number; cursor?: string },
+  page: { limit: number; cursor?: string; room?: string },
   ctx?: { waitUntil(p: Promise<unknown>): void },
 ): Promise<InboxThreadsResult> {
   const limit = Math.max(1, Math.min(FOR_YOU_PAGE_MAX, Math.floor(page.limit)));
+  const { room } = page;
+  const scope = room ? { scope_complete: false } : {};
   const after = decodeCursor(page.cursor);
-  const read = env.DB.prepare(FOR_YOU_PAGE_SQL).bind(
+  if (room && after && room !== after.book)
+    return { threads: [], next: null, ...scope };
+  const read = env.DB.prepare(
+    room ? FOR_YOU_ROOM_PAGE_SQL : FOR_YOU_PAGE_SQL,
+  ).bind(
     email,
     after?.ts ?? null,
     after?.book ?? "",
     after?.thread ?? "",
     limit,
+    ...(room ? [room] : []),
   );
   if (after) {
     const rows = (await read.all<ForYouRow>()).results;
     return {
       threads: rows.map(inboxThread),
       next: pageNext(rows, limit),
+      ...scope,
     };
   }
-  const filled = await fillForYou(env, email);
+  const filled = room ? false : await fillForYou(env, email);
   const [pageRows, waiting] = await env.DB.batch<ForYouRow>([
     read,
-    env.DB.prepare(FOR_YOU_WAITING_SQL).bind(email),
+    env.DB.prepare(room ? FOR_YOU_ROOM_WAITING_SQL : FOR_YOU_WAITING_SQL).bind(
+      email,
+      ...(room ? [room] : []),
+    ),
   ]);
   const gaps = (
-    await env.DB.prepare(FOR_YOU_GAPS_SQL)
-      .bind(email, Date.now() - 15 * 60e3)
+    await env.DB.prepare(room ? FOR_YOU_ROOM_GAPS_SQL : FOR_YOU_GAPS_SQL)
+      .bind(email, Date.now() - 15 * 60e3, ...(room ? [room] : []))
       .all<ForYouGap>()
       .catch(() => ({ results: [] as ForYouGap[] }))
   ).results;
@@ -777,7 +881,7 @@ async function inboxThreadsPage(
     ctx.waitUntil(repair);
     ctx.waitUntil(tracked);
   } else await Promise.all([repair, tracked]);
-  return { threads, next: pageNext(rows, limit) };
+  return { threads, next: pageNext(rows, limit), ...scope };
 }
 const pageNext = (rows: readonly ForYouRow[], limit: number) => {
   const last = rows.at(-1);
@@ -812,7 +916,7 @@ async function fillForYou(env: Env, email: string) {
   const rooms = (
     await env.DB.prepare(
       `SELECT b.id FROM books b JOIN members m ON m.book_id = b.id
-       WHERE m.email = ?1 AND m.archived_at IS NULL AND b.deleted_at IS NULL
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL
        ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
     )
       .bind(email)
@@ -865,6 +969,12 @@ export async function removeMember(
       roomId,
       who,
     ),
+    // Their agents here go off as if they switched them off (src/seatSwitch.ts, off_reason NULL): the runner drops
+    // them on the caller's poke, and an invite back does not start them again.
+    env.DB.prepare(
+      `UPDATE room_agents SET on_ = 0, off_reason = NULL, off_at = NULL, off_detail = NULL
+       WHERE book_id = ? AND email = ? AND on_ = 1 AND ${LIVE_SEAT()}`,
+    ).bind(roomId, who),
   ]);
   await bookStub(env, roomId).fetch("https://book/members-changed", {
     method: "POST",
@@ -902,6 +1012,8 @@ export async function deleteRoom(
   roomId: string,
   email: string,
   en = false,
+  /** A legacy chat channel, deleted by its move (src/smartInbox.ts deleteChannels), not by a person: it is closed. */
+  legacyChannel = false,
 ): Promise<
   { ok: true; people: string[] } | { error: string; status: 400 | 403 | 404 }
 > {
@@ -927,11 +1039,23 @@ export async function deleteRoom(
         : "Só o dono da sala pode apagar a sala.",
       status: 403,
     };
-  if (book.dm != null || book.grp != null || closedRoom(roomId))
+  if (
+    book.dm != null ||
+    book.grp != null ||
+    (closedRoom(roomId) && !(legacyChannel && isChatChannelId(roomId)))
+  )
     return {
       error: en
         ? "A conversation can't be deleted, only archived."
         : "Uma conversa não pode ser apagada, só arquivada.",
+      status: 400,
+    };
+  // Every member of the organization is put back in its main room (src/orgMain.ts): it is archived, not deleted.
+  if (isOrgMainId(roomId))
+    return {
+      error: en
+        ? "An organization's main room can't be deleted, only archived."
+        : "A sala principal de uma organização não pode ser apagada, só arquivada.",
       status: 400,
     };
   const people = (
@@ -961,7 +1085,15 @@ export async function deleteRoom(
     each(`DELETE FROM waits WHERE book_id = ?1`),
     each(`DELETE FROM digest_items WHERE book_id = ?1`),
     each(`DELETE FROM for_you WHERE book_id = ?1`),
+    each(`DELETE FROM thread_dismissals WHERE book_id = ?1`),
     each(`DELETE FROM upload_links WHERE book_id = ?1`),
+    // A channel bot whose last live seat is here frees its @handle (src/handles.ts), as its last uninstall does.
+    // Before the seats below are removed, so "its other seats" is read while this room's are still live.
+    each(
+      `DELETE FROM handles WHERE kind = 'bot'
+         AND owner IN (SELECT ra.email FROM room_agents ra WHERE ra.book_id = ?1 AND ra.kind = '${CHANNEL_KIND}' AND ${LIVE_SEAT("ra")})
+         AND NOT EXISTS (SELECT 1 FROM room_agents o WHERE o.email = handles.owner AND o.book_id != ?1 AND ${LIVE_SEAT("o")})`,
+    ),
     each(
       `UPDATE room_agents SET removed_at = ?2 WHERE book_id = ?1 AND removed_at IS NULL`,
     ),
@@ -975,4 +1107,61 @@ export async function deleteRoom(
     .fetch("https://book/deleted", { method: "POST" })
     .catch((e) => console.error("room deleted", roomId, String(e)));
   return { ok: true, people };
+}
+
+/** "Arquivar sala" for everyone (Gui, thread a84eeb49): any member archives or restores a room, and the room says who
+ *  ("X arquivou a sala"). books.archived_at/archived_by is the authority for the lists (rooms, search, Inbox, waits,
+ *  the agents' desired state, mention mail); the Book keeps a copy, so it refuses writes (409), pauses its reminders
+ *  and sends no push while archived. Nothing is deleted or revoked: a restore brings everything back. A DM or a group
+ *  is archived per person (members.archived_at, scope "me"), never here. `changed` is false when the room was already
+ *  in that state (a second click, another member first): no line, no poke. */
+export async function archiveRoom(
+  env: Env,
+  roomId: string,
+  email: string,
+  archived: boolean,
+  en = false,
+): Promise<
+  { ok: true; changed: boolean } | { error: string; status: 400 | 404 }
+> {
+  const book = await env.DB.prepare(
+    `SELECT dm, grp, deleted_at FROM books WHERE id = ?`,
+  )
+    .bind(roomId)
+    .first<{
+      dm: string | null;
+      grp: number | null;
+      deleted_at: number | null;
+    }>();
+  if (!book || book.deleted_at != null)
+    return {
+      error: en ? "Room not found." : "Sala não encontrada.",
+      status: 404,
+    };
+  if (book.dm != null || book.grp != null || closedRoom(roomId))
+    return {
+      error: en
+        ? "A conversation is archived only for you."
+        : "Uma conversa é arquivada só para você.",
+      status: 400,
+    };
+  const now = Date.now();
+  const r = archived
+    ? await env.DB.prepare(
+        `UPDATE books SET archived_at = ?2, archived_by = ?3 WHERE id = ?1 AND archived_at IS NULL`,
+      )
+        .bind(roomId, now, email)
+        .run()
+    : await env.DB.prepare(
+        `UPDATE books SET archived_at = NULL, archived_by = NULL WHERE id = ?1 AND archived_at IS NOT NULL`,
+      )
+        .bind(roomId)
+        .run();
+  if (!r.meta.changes) return { ok: true, changed: false };
+  // D1 already took the room out of every list. The Book's copy (its gate, the line, the open tabs' banner) follows;
+  // if it fails, the next open of the room reads D1 again (Book.roomSnapshot).
+  await bookStub(env, roomId)
+    .roomArchived(roomId, archived ? { at: now, by: email } : null, email)
+    .catch((e: unknown) => console.error("room archived", roomId, String(e)));
+  return { ok: true, changed: true };
 }

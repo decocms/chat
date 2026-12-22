@@ -1,6 +1,5 @@
 <script lang="ts">
   import StateBadge from "../waits/StateBadge.svelte";
-  import type { NeedsYouHere } from "../waits/model";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { NavRowVariant } from "../../lib/components/navRow";
   import { homeText, type HomeLanguage } from "../home/copy";
@@ -14,8 +13,8 @@
     onhome,
   }: {
     selected: boolean;
-    /** Everything that waits on you (waits/model.ts needsYouHere): the tray's StateBadge. */
-    waiting: NeedsYouHere;
+    /** The Inbox's red number (the state module's `badge(facts, "threads")`): the tray's StateBadge. */
+    waiting: number;
     lang: HomeLanguage;
     variant?: NavRowVariant;
     onhome: () => void;
@@ -38,5 +37,8 @@
         class="grid size-9 shrink-0 place-items-center rounded-[0.6875rem] bg-muted"
         ><Icon icon="home-02" /></span
       >{/if}{/snippet}
-  {#snippet trailing()}<StateBadge input={waiting} {lang} />{/snippet}
+  {#snippet trailing()}<StateBadge
+      input={{ count: waiting }}
+      {lang}
+    />{/snippet}
 </RoomRow>

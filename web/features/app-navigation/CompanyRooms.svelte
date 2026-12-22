@@ -13,8 +13,10 @@
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import RailButton from "./RailButton.svelte";
   import CompanyRoomRow from "./CompanyRoomRow.svelte";
+  import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import { homeText, type HomeLanguage } from "../home/copy";
-  import type { OrgRoom } from "../../../shared/schemas";
+  import type { DecoOrg, OrgRoom } from "../../../shared/schemas";
   /**
    * "Salas da empresa": a 2×2 grid button that opens the rooms open to your
    * company email domain that you did not join (GET /api/org/rooms), each with
@@ -25,19 +27,35 @@
    * A room opened to the company after you last looked (`new`) puts a dot on
    * the button and a "Nova" pill on its row, first in the list; closing the
    * list makes them seen.
+   * With ?preview=orgs only (web/features/orgs/flag.ts): your deco organizations (Studio) come first, each with
+   * "Abrir" for its main room when main rooms are on (src/orgMain.ts ORG_MAIN_ROOMS). A session with no access to
+   * them (signed in before 2026-12-18) gets "Entrar de novo". Without the flag the list is as before.
    */
   let {
     rooms,
+    orgs: orgsIn = [],
+    orgsState: orgsStateIn = "fresh",
     lang,
     phone = false,
+    row = false,
     onjoin,
+    onopenorg,
     onopen,
     onclose,
   }: {
     rooms: readonly OrgRoom[];
+    /** Your deco organizations and their main rooms (GET /api/org/rooms). */
+    orgs?: readonly DecoOrg[];
+    /** "none": this session can't read your organizations (sign in again). */
+    orgsState?: "fresh" | "stale" | "none";
     lang: HomeLanguage;
+    /** Opens an organization's main room. */
+    onopenorg?: (main: string) => void;
     /** The phone bar's round button instead of the rail's. */
     phone?: boolean;
+    /** A row of the phone home's announcements (UserCenter phone) in place of a button: "Ver todas (N)", under the
+     *  first rooms drawn there as cards (Requests `company`; Gimenes, df22340d msgs 3388, 3404, 3405). */
+    row?: boolean;
     /** Joins a room open to your company and opens it. */
     onjoin?: (room: string) => Promise<void>;
     /** Called each time the list opens: reads it again and marks what it shows as seen. */
@@ -45,6 +63,9 @@
     /** Called when the list closes: nothing in it is new anymore. */
     onclose?: () => void;
   } = $props();
+  // Hidden without ?preview=orgs: no org list, no "Entrar de novo".
+  const orgs = $derived(ORGS_PREVIEW ? orgsIn : []);
+  const orgsState = $derived(ORGS_PREVIEW ? orgsStateIn : "fresh");
   const mobile = new MediaQuery(MOBILE_QUERY);
   let open = $state(false),
     busy = $state<string | null>(null),
@@ -106,7 +127,28 @@
       class="pointer-events-none absolute top-0.5 right-0.5 size-2.5 rounded-full bg-destructive ring-2 {ring}"
     ></span>{/if}{/snippet}
 
-{#snippet trigger(props: Record<string, unknown>)}{#if phone}<Button
+{#snippet trigger(props: Record<string, unknown>)}{#if row}<button
+      {...props}
+      type="button"
+      data-company-rooms-button
+      data-new={fresh || undefined}
+      aria-label={label}
+      class="flex min-h-12 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left font-sans text-sm text-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      ><span
+        class="relative flex size-10 shrink-0 items-center justify-center rounded-lg bg-background"
+        ><Icon icon="grid-01" class="size-5" />{@render dot(
+          "ring-background",
+        )}</span
+      ><span class="flex min-w-0 flex-1 flex-col"
+        ><span class="truncate font-medium">{title}</span><span
+          class="truncate text-xs leading-4 text-muted-foreground"
+          >{homeText(lang, "companyRoomsAll", { n: rooms.length })}</span
+        ></span
+      ><Icon
+        icon="chevron-right"
+        class="size-4 shrink-0 text-muted-foreground"
+      /></button
+    >{:else if phone}<Button
       {...props}
       variant="secondary"
       data-company-rooms-button
@@ -126,7 +168,56 @@
       {#snippet badge()}{@render dot("ring-sidebar")}{/snippet}
     </RailButton>{/if}{/snippet}
 
-{#snippet list()}{#if rooms.length === 0}<p
+{#snippet orgList()}{#if orgs.length}<p
+      class="m-0 px-2 pt-1 text-xs font-medium text-muted-foreground"
+    >
+      {homeText(lang, "yourOrgs")}
+    </p>
+    <ul data-deco-orgs class="m-0 flex list-none flex-col gap-0.5 p-0">
+      {#each orgs as org (org.id)}<li
+          data-deco-org={org.id}
+          class="flex min-h-12 min-w-0 items-center gap-3 rounded-lg px-2 py-1.5"
+        >
+          <RoomAvatar size="sm" title={org.name} {lang} surface="background" />
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-sm font-medium">{org.name}</span>
+            {#if org.main}<span
+                class="truncate text-xs leading-4 text-muted-foreground"
+                >{homeText(lang, "orgMainRoom")}</span
+              >{/if}
+          </span>
+          {#if org.main}{@const main = org.main}<Button
+              size="xs"
+              variant="secondary"
+              class="shrink-0"
+              disabled={!onopenorg}
+              onclick={() => {
+                open = false;
+                onopenorg?.(main);
+              }}>{homeText(lang, "open")}</Button
+            >{/if}
+        </li>{/each}
+    </ul>{:else if orgsState === "none"}<div
+      data-deco-orgs-signin
+      class="flex items-center gap-3 px-2 py-2"
+    >
+      <p class="m-0 min-w-0 flex-1 text-xs text-muted-foreground">
+        {homeText(lang, "orgsSignIn")}
+      </p>
+      <Button
+        size="xs"
+        variant="outline"
+        class="shrink-0"
+        href="/auth/studio/start?next=%2F"
+        >{homeText(lang, "signInAgain")}</Button
+      >
+    </div>{/if}{/snippet}
+
+{#snippet list()}{@render orgList()}{#if orgs.length}<p
+      class="m-0 px-2 pt-2 text-xs font-medium text-muted-foreground"
+    >
+      {title}
+    </p>{/if}{#if rooms.length === 0}<p
       data-company-rooms-empty
       class="m-0 px-2 py-6 text-center text-sm text-muted-foreground"
     >
@@ -143,7 +234,7 @@
             who,
             n: room.people,
           })}
-          failed={failed === room.id ? homeText(lang, "requestFailed") : ""}
+          failed={failed === room.id ? homeText(lang, "joinFailed") : ""}
         >
           {#snippet badge()}{#if isNew(room)}<Badge
                 variant="default"

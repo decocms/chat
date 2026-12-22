@@ -23,8 +23,10 @@ const pt = {
   handle: "Seu @",
   handleHelp:
     "É como te chamam numa mensagem. Seu nome pode repetir; o @ é só seu.",
-  handleTaken: "Alguém já usa esse @.",
+  handleTaken: "@{handle} já está em uso.",
+  handleReserved: "@{handle} é reservado pelo deco.chat.",
   handleInvalid: "Use 2 a 24 letras, números, ponto, _ ou -.",
+  handleFailed: "Não deu para salvar.",
   handleSave: "Salvar",
   handleSaved: "Salvo",
   how: "Os números vêm dos seus Claudes: tokens que a CLI lê do Claude Code, mensagens, deploys (🚀) e limites batidos.",
@@ -89,8 +91,10 @@ const en: Record<keyof typeof pt, string> = {
   handle: "Your @",
   handleHelp:
     "How people call you in a message. Your name can repeat; your @ is yours alone.",
-  handleTaken: "Someone already uses that @.",
+  handleTaken: "@{handle} is already taken.",
+  handleReserved: "@{handle} is reserved by deco.chat.",
   handleInvalid: "Use 2 to 24 letters, numbers, dot, _ or -.",
+  handleFailed: "Couldn't save.",
   handleSave: "Save",
   handleSaved: "Saved",
   how: "The numbers come from your Claudes: tokens the CLI reads from Claude Code, messages, deploys (🚀) and limits hit.",

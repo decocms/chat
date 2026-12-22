@@ -153,9 +153,10 @@ const num = (v: unknown) => Number(v) || 0;
 const WEEK_MS = 7 * DAY_MS;
 
 /** Active = any event of a signed-in person except asking for a login code. One row per person per day (ts index). */
-async function activeDays(env: Pick<Env, "DB">, since: number) {
+async function activeDays(env: Pick<Env, "DB">, since: number, person = "1") {
   const { results } = await env.DB.prepare(
     `SELECT user, min(ts) AS ts FROM events WHERE ts >= ? AND user IS NOT NULL AND user != '' AND name != 'login_code_sent'
+       AND ${person}
      GROUP BY user, date(ts / 1000, 'unixepoch')`,
   )
     .bind(since)
@@ -163,13 +164,13 @@ async function activeDays(env: Pick<Env, "DB">, since: number) {
   return results;
 }
 
-/** Week-over-week return plus signup cohorts (last 6 weeks): % of each cohort active 1–4 weeks after signing up. */
-export async function retention(env: Pick<Env, "DB">) {
-  const now = Date.now();
+/** Week-over-week return plus signup cohorts (last 6 weeks): % of each cohort active 1–4 weeks after signing up.
+ *  person: SQL over a column that keeps only some people (src/reports.ts personFilter); everyone by default. */
+export async function retention(env: Pick<Env, "DB">, person: (column: string) => string = () => "1", now = Date.now()) {
   const since = now - 10 * WEEK_MS;
   const [days, signups] = await Promise.all([
-    activeDays(env, since),
-    env.DB.prepare(`SELECT email, created_at FROM users WHERE created_at >= ?`).bind(now - 6 * WEEK_MS).all<{ email: string; created_at: number }>(),
+    activeDays(env, since, person("user")),
+    env.DB.prepare(`SELECT email, created_at FROM users WHERE created_at >= ? AND ${person("email")}`).bind(now - 6 * WEEK_MS).all<{ email: string; created_at: number }>(),
   ]);
   const activeIn = (from: number, to: number) => new Set(days.filter((d) => d.ts >= from && d.ts < to).map((d) => d.user));
   const lastWeek = activeIn(now - 2 * WEEK_MS, now - WEEK_MS);

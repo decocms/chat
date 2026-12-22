@@ -3,12 +3,13 @@
   import { AutoApproveResult } from "../../../shared/schemas";
   import { untrack } from "svelte";
   import Switch from "../../lib/studio/Switch.svelte";
+  import { settingsText } from "./settings";
 
   /**
    * Settings → Account: "Aprovar tudo" (Gimenes, Dec 2026), on by default (only an explicit off here
    * stores 0; src/privateAsk.ts autoApproveOn). On, the server approves every
    * permission question of all your agents (src/agent.ts permission_wait). It is turned on and off only here: the
-   * user center's card no longer has it (PO, Dec 2026: it approved blindly). Same row as ReadReceiptsSetting.
+   * user center's card no longer has it (PO, Dec 2026: it approved blindly).
    */
   let {
     on: initial,
@@ -63,10 +64,8 @@
         ? "Your agents' permission requests are approved on their own, with no question."
         : "Os pedidos de permissão dos seus agents são aprovados sozinhos, sem perguntar."}</span
     >
-    {#if failed}<span role="alert" class="text-xs text-destructive"
-        >{en
-          ? "Could not save. Try again."
-          : "Não deu para salvar. Tente de novo."}</span
+    {#if failed}<span role="alert" class="text-xs text-destructive-text"
+        >{settingsText(lang, "saveFailed")}</span
       >{/if}
   </span>
   <Switch

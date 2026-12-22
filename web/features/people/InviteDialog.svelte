@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
@@ -18,6 +19,8 @@
   import { studioType } from "../../lib/components/type";
   import { closedRoom, corporateDomain } from "../../../shared/dm";
   import OpenToCompany from "./OpenToCompany.svelte";
+  import OpenToOrg from "./OpenToOrg.svelte";
+  import { ORGS_PREVIEW } from "../orgs/flag";
   import { createPeopleRequest, type PeopleRequest } from "./api";
   import {
     canRemove,
@@ -82,6 +85,11 @@
       ? null
       : corporateDomain(room.me),
   );
+  /** A member of an open-able room: "Aberta para membros da organização" shows when the room has an organization.
+   *  Only with ?preview=orgs (web/features/orgs/flag.ts). */
+  const inRoom = $derived(
+    ORGS_PREVIEW && !closedRoom(room.id) && room.members.includes(room.me),
+  );
   const origin = typeof location === "undefined" ? "" : location.origin;
   const link = $derived(`${origin}/b/${room.id}`);
   const invited = $derived(peopleModel(room, []).invited);
@@ -117,16 +125,15 @@
         ? t("Já está na sala")
         : null;
   };
+  /** Never the server's text (snackbar/errors.ts): a known issue, else "Convite não enviado.". */
   const issueText = (issue: string) =>
     issue === "invalid-email"
       ? t("Email inválido.")
       : issue === "already-member"
         ? t("Esta pessoa já está na sala.")
         : issue === "unconfirmed"
-          ? t(
-              "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-            )
-          : issue;
+          ? t("Não sabemos se deu certo. Confira.")
+          : t(errorText(issue, "Convite não enviado."));
   const bad = $derived(picked.filter((email) => issueOf(email)));
   const ready = $derived(picked.filter((email) => !issueOf(email)));
 
@@ -234,10 +241,7 @@
       return;
     }
     failures = Object.fromEntries(
-      failed.map((email) => [
-        email,
-        issueText(issues[email] ?? t("Não consegui enviar.")),
-      ]),
+      failed.map((email) => [email, issueText(issues[email] ?? "")]),
     );
     picked = picked.filter((email) => failed.includes(email));
     if (sent.length)
@@ -254,7 +258,7 @@
     bad.length === 1
       ? {
           error: true,
-          text: t("{email}: {issue}. Corrija ou remova para enviar.", {
+          text: t("{email}: {issue}.", {
             email: bad[0]!,
             issue: (issueOf(bad[0]!) ?? "").toLowerCase(),
           }),
@@ -262,10 +266,7 @@
       : bad.length > 1
         ? {
             error: true,
-            text: t(
-              "{n} itens com problema (em vermelho). Corrija ou remova para enviar.",
-              { n: bad.length },
-            ),
+            text: t("{n} emails com problema.", { n: bad.length }),
           }
         : picked.some((email) => !friends.includes(email))
           ? {
@@ -350,14 +351,14 @@
       {#if failedCount}<div
           role="alert"
           data-invite-failures
-          class="flex gap-2.5 rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive"
+          class="flex gap-2.5 rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive-text"
         >
           <Icon icon="alert-circle" size={16} class="mt-0.5 shrink-0" />
           <div class="min-w-0">
             <p class="m-0 font-medium">
               {failedCount === 1
-                ? t("Não consegui enviar 1 convite.")
-                : t("Não consegui enviar {n} convites.", { n: failedCount })}
+                ? t("Convite não enviado.")
+                : t("{n} convites não enviados.", { n: failedCount })}
             </p>
             {#each Object.entries(failures) as [email, reason] (email)}<p
                 class="m-0 break-words"
@@ -393,7 +394,7 @@
                 title={issue || email}
                 class={cn(
                   "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-muted pr-1 pl-0.5 text-[0.8125rem]",
-                  issue && "bg-destructive/10 text-destructive",
+                  issue && "bg-destructive/10 text-destructive-text",
                 )}
                 ><Avatar
                   subject={{
@@ -512,7 +513,7 @@
           data-invite-hint
           class={cn(
             "m-0 mt-1.5 text-xs",
-            hint.error ? "text-destructive" : "text-muted-foreground",
+            hint.error ? "text-destructive-text" : "text-muted-foreground",
           )}
         >
           {hint.text}
@@ -548,6 +549,12 @@
         {#if domain}<OpenToCompany
             roomId={room.id}
             {domain}
+            {t}
+            explain
+            class="mt-2 px-0.5"
+          />{/if}
+        {#if inRoom}<OpenToOrg
+            roomId={room.id}
             {t}
             explain
             class="mt-2 px-0.5"
@@ -605,7 +612,7 @@
               <Badge
                 variant="muted"
                 data-invite-state={declined ? "declined" : "waiting"}
-                class={declined ? "text-destructive" : undefined}
+                class={declined ? "text-destructive-text" : undefined}
                 >{declined ? t("recusou") : t("aguardando")}</Badge
               >
               <span
@@ -652,15 +659,15 @@
           </div>
           {#if $view.issues[email]}<p
               role="alert"
-              class="m-0 px-1 pb-1 text-xs break-words text-destructive"
+              class="m-0 px-1 pb-1 text-xs break-words text-destructive-text"
             >
               {issueText($view.issues[email])}
             </p>{/if}
           {#if $view.clipboard?.email === email && $view.clipboard.status === "failed"}<p
               role="alert"
-              class="m-0 px-1 pb-1 text-xs text-destructive"
+              class="m-0 px-1 pb-1 text-xs text-destructive-text"
             >
-              {t("Não consegui copiar.")}
+              {t("Não deu para copiar.")}
             </p>{/if}
         {:else}<div
             data-invite-pending-empty

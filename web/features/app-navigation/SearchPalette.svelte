@@ -14,18 +14,12 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
   import type { MeResult } from "../../../shared/schemas";
-  import {
-    dmEntry,
-    epicTarget,
-    messageTarget,
-    roomIcon,
-    searchRooms,
-    targetHref,
-    type RoomTarget,
-  } from "../home/model";
+  import { roomIcon, targetHref } from "../home/model";
+  import { searchGroups, searchRows } from "./searchRows";
   import type { SearchSession } from "./search";
   import type { AppNavigationSession } from "./controller";
   import FavoriteStar from "./FavoriteStar.svelte";
+  import { createApplicationCopy } from "../application/copy";
   /**
    * Cmd+K: one field, the results in groups (rooms, DMs, epics, what was said),
    * a hint row for the keys. The session owns the query, the highlighted row and
@@ -50,126 +44,27 @@
   } = $props();
   const view = $derived(search.state);
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
-  type Row = {
-    key: string;
-    group: "link" | "recent" | "rooms" | "dms" | "epics" | "messages";
-    target: RoomTarget;
-    title: string;
-    detail: string;
-    room?: MeResult["books"][number];
-    person?: { email: string; version?: number | null };
-  };
-  /** A pasted link to a room of this app: its one row, named by what this device knows about the place. */
-  function linkRow(target: RoomTarget): Row {
-    const room = me?.books.find((book) => book.id === target.roomId),
-      dm = room?.dm ? dmEntry(me, room.id) : undefined,
-      topic =
-        target.thread && target.thread !== "main"
-          ? me?.waits.find(
-              (wait) =>
-                wait.book_id === target.roomId && wait.thread === target.thread,
-            )?.topic
-          : undefined;
-    return {
-      key: "link:" + targetHref(target),
-      group: "link",
-      target,
-      title: dm
-        ? dm.self
-          ? text("you")
-          : dm.name
-        : (room?.title ?? text("searchOpenLink")),
-      detail: topic || (room ? text("searchOpenLink") : targetHref(target)),
-      room,
-      person: dm ? { email: dm.email, version: dm.version } : undefined,
-    };
-  }
-  /** A place you had on screen: the room's name as you know it now, and the thread's as it was when you were there. */
-  function recentRow(place: (typeof $view.recent)[number]): Row {
-    const dm = dmEntry(me, place.roomId),
-      room = me?.books.find((book) => book.id === place.roomId) ?? dm?.room,
-      target = { roomId: place.roomId, thread: place.thread };
-    return {
-      key: "recent:" + targetHref(target),
-      group: "recent",
-      target,
-      title: dm
-        ? dm.self
-          ? text("you")
-          : dm.name
-        : room?.title || place.room || "deco.chat",
-      detail:
-        place.thread === "main"
-          ? dm
-            ? ""
-            : text("main")
-          : place.title || text("searchThread"),
-      room,
-      person: dm ? { email: dm.email, version: dm.version } : undefined,
-    };
-  }
+  const t = $derived(createApplicationCopy(lang));
   const link = $derived(search.link($view.query));
-  const found = $derived<Row[]>([
-    ...searchRooms(me?.books ?? [], $view.query).map((room): Row => {
-      const dm = room.dm ? dmEntry(me, room.id) : undefined;
-      return {
-        key: "room:" + room.id,
-        group: room.dm ? "dms" : "rooms",
-        target: { roomId: room.id },
-        title: dm
-          ? dm.self
-            ? homeText(lang, "you")
-            : dm.name
-          : (room.title ?? "deco.chat"),
-        detail: dm ? "" : (room.folder ?? ""),
-        room,
-        person: dm ? { email: dm.email, version: dm.version } : undefined,
-      };
-    }),
-    ...($view.result?.epics ?? []).map((epic): Row => ({
-      key: "epic:" + epic.room_id + ":" + epic.id,
-      group: "epics",
-      target: epicTarget(epic),
-      title: epic.title,
-      detail: epic.room + (epic.done ? " · " + text("doneThread") : ""),
-    })),
-    ...($view.result?.messages ?? []).map((message): Row => ({
-      key: "msg:" + message.room_id + ":" + message.id,
-      group: "messages",
-      target: messageTarget(message),
-      title:
-        message.snippet || message.files.map((file) => file.name).join(", "),
-      detail: message.room + (message.topic ? " › " + message.topic : ""),
-    })),
-  ]);
-  // The same rows, in the same order, as the session's targets.
+  // The same rows, in the same order, as the session's targets (searchRows.ts, shared with the phone home's search).
   const rows = $derived(
-    link
-      ? [linkRow(link)]
-      : [...($view.query.trim() ? [] : $view.recent.map(recentRow)), ...found],
+    searchRows({
+      me,
+      lang,
+      query: $view.query,
+      recent: $view.recent,
+      result: $view.result,
+      link,
+      only: $view.only,
+    }),
   );
+  // "Outras salas (N)" (the rail's): one group, named like the chip.
   const groups = $derived(
-    (["link", "recent", "rooms", "dms", "epics", "messages"] as const)
-      .map((group) => ({
-        group,
-        label: text(
-          group === "link"
-            ? "searchLink"
-            : group === "recent"
-              ? "searchRecent"
-              : group === "rooms"
-                ? "searchRooms"
-                : group === "dms"
-                  ? "searchDms"
-                  : group === "epics"
-                    ? "epics"
-                    : "conversations",
-        ),
-        rows: rows
-          .map((row, index) => ({ row, index }))
-          .filter(({ row }) => row.group === group),
-      }))
-      .filter(({ rows }) => rows.length),
+    searchGroups(rows, lang).map((group) =>
+      $view.only
+        ? { ...group, label: t("Outras salas ({n})", { n: rows.length }) }
+        : group,
+    ),
   );
   let input = $state<HTMLInputElement | null>(null),
     list = $state<HTMLElement | null>(null);
@@ -265,7 +160,9 @@
     )}
   >
     <DialogPrimitive.Title class="sr-only"
-      >{text("search")}</DialogPrimitive.Title
+      >{$view.only
+        ? t("Outras salas ({n})", { n: $view.only.length })
+        : text("search")}</DialogPrimitive.Title
     >
     <div
       class="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4"
@@ -398,8 +295,9 @@
                             >{piece.text}</mark
                           >{:else}{piece.text}{/if}{/each}</span
                     >
-                    {#if row.detail}<span
-                        class="truncate text-xs text-muted-foreground"
+                    {#if row.detail}<!-- On the selected row's accent fill, muted-foreground is under 4.5:1 in dark (axe). -->
+                      <span
+                        class="truncate text-xs text-muted-foreground in-data-selected:text-accent-foreground/75"
                         >{row.detail}</span
                       >{/if}
                   </span>
@@ -407,23 +305,50 @@
                     aria-hidden="true"
                     class="hidden text-muted-foreground in-data-selected:inline-flex"
                     >↵</span
-                  >{#if controller && row.room && !row.room.dm}<!-- Room for the star, which sits over the row's end. -->
-                    <span aria-hidden="true" class="w-6 shrink-0 max-md:hidden"
+                  >{#if controller && row.room && !row.room.dm}<!-- Room for the star (and "Ligar agent"), which sit over the row's end. -->
+                    <span
+                      aria-hidden="true"
+                      class={cn(
+                        "shrink-0",
+                        $view.only ? "w-36" : "w-6 max-md:hidden",
+                      )}
                     ></span>{/if}
                 </a>
               </div>
               {#if controller && row.room && !row.room.dm}<!-- Desktop: the star puts the room in your Favoritos (Pedro, #8225). -->
                 <div
                   role="gridcell"
-                  class="absolute inset-y-0 right-2.5 z-10 flex items-center max-md:hidden"
+                  class={cn(
+                    "absolute inset-y-0 right-2.5 z-10 flex items-center gap-2",
+                    !$view.only && "max-md:hidden",
+                  )}
                 >
-                  <FavoriteStar
-                    {controller}
-                    {lang}
-                    roomId={row.room.id}
-                    tooltipSide="left"
-                    ontoggle={() => input?.focus()}
-                  />
+                  {#if $view.only}<!-- "Outras salas (N)": your agent on here, and the room joins the rail (Gui, thread ee29f46e). -->
+                    {#if row.room.agent_on === 1}<span
+                        data-agent-on={row.room.id}
+                        class="flex items-center gap-1 text-xs text-muted-foreground in-data-selected:text-accent-foreground/75"
+                        ><Icon icon="check" class="size-3.5" />{t(
+                          "Ligado",
+                        )}</span
+                      >{:else}<Button
+                        variant="outline"
+                        size="sm"
+                        data-agent-switch={row.room.id}
+                        onclick={() => {
+                          if (row.room) controller.agentOn(row.room.id);
+                          input?.focus();
+                        }}>{t("Ligar agent")}</Button
+                      >{/if}
+                  {/if}
+                  <span class="contents max-md:hidden"
+                    ><FavoriteStar
+                      {controller}
+                      {lang}
+                      roomId={row.room.id}
+                      tooltipSide="left"
+                      ontoggle={() => input?.focus()}
+                    /></span
+                  >
                 </div>{/if}
             </div>{/each}
         </div>{/each}
@@ -454,8 +379,8 @@
           >
         </div>{/if}
       {#if $view.error}<div class="flex items-center gap-3 px-2.5 py-2">
-          <p role="alert" class="m-0 flex-1 break-words text-destructive">
-            {homeIssue(lang, $view.error)}
+          <p role="alert" class="m-0 flex-1 break-words text-destructive-text">
+            {homeIssue(lang, $view.error, "Não deu para buscar.")}
           </p>
           <Button variant="outline" size="sm" onclick={retry}
             >{text("retry")}</Button

@@ -27,7 +27,7 @@ import { agentListens } from "./agentEntity";
 import { cliTooOld } from "./minCli";
 import { LIVE_SEAT } from "./liveSeat";
 import { parseUsage, type SubscriptionUsage } from "../shared/subscriptionUsage";
-import { BOOT_HOLD } from "../shared/agentStage";
+import { BOOT_HOLD, RELAUNCH_MAX, relaunchDelaySql } from "../shared/agentStage";
 import { track } from "./track";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
@@ -90,14 +90,16 @@ type Row = {
 /** How recent a listener's call must be to count (src/person.ts LISTEN_FRESH; that file needs the Workers runtime). */
 const LISTEN_FRESH = 12 * 60_000;
 
-/** The desired agents of `machine` (binds: email, machine, listening since). Rooms that the person archived are left out, as before. */
+/** The desired agents of `machine` (binds: email, machine, listening since). Rooms that the person archived are left out, as before, and rooms archived for
+ *  everyone (books.archived_at): the runner closes their agents. */
 export const DESIRED_SQL = `SELECT e.id AS agent_id, ra.book_id AS room_id, b.title, ra.name, coalesce(e.kind, ra.kind) AS kind,
     coalesce(e.machine_id, ra.machine_id) AS machine, e.nonce, coalesce(e.launch_epoch, 0) AS epoch, e.claude_session_id AS session,
     ${agentListens("e", "ra.book_id", "?3")} AS listening
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id AND ${LIVE_SEAT("ra")} JOIN books b ON b.id = ra.book_id
     JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email
   WHERE ra.email = ?1 AND coalesce(e.machine_id, ra.machine_id) = ?2 AND ra.on_ = 1 AND e.managed = 1
-    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
+    AND coalesce(ra.switched_at, 0) <= ?4 AND coalesce(ra.retries, 0) <= ${RELAUNCH_MAX}
+    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND b.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
   ORDER BY ra.book_id, e.id`;
 
 /** The rows as the runner gets them: only runner kinds, only this machine, only with a token. Pure (tested). */
@@ -130,9 +132,20 @@ export type KillAgent = { agent_id: string; epoch: number };
 export const killing = (alias: string, n: number) =>
   `${alias}managed = 1 AND ${alias}state = 'removed' AND ((${alias}end_reason = 'removed' AND ${alias}ended_at > ?${n}) OR (${alias}end_reason = 'kill_failed' AND ${alias}ended_at > ?${n + 1}))`;
 
-/** The kill list of a machine (binds: email, machine, removed since, failed since). */
+/** The kill list of a machine (binds: email, machine, removed since, failed since). Read by AGENTS_KILLING_INDEX: by
+ *  agents_email it read every session of the person (production, Dec 21 2026: ~2.8k rows per call, one per runner check-in). */
 export const KILL_SQL = `SELECT id AS agent_id, coalesce(launch_epoch, 0) AS epoch FROM agents
   WHERE email = ?1 AND machine_id = ?2 AND ${killing("", 3)} ORDER BY id LIMIT 50`;
+
+/** KILL_SQL's candidates: a person's removed managed agents per machine, a handful of rows (src/index.ts POST_ALTERS).
+ *  Partial on KILL_SQL's own terms (`managed = 1 AND state = 'removed'`), so the planner picks it. */
+export const AGENTS_KILLING_INDEX = `CREATE INDEX IF NOT EXISTS agents_killing ON agents (email, machine_id) WHERE managed = 1 AND state = 'removed'`;
+
+/** A runner's check-in records the machine of the agents it reports (binds: machine, email, then the n agent ids).
+ *  `+email` keeps the planner on the ids' primary key: by agents_email it read every session of the person (production,
+ *  Dec 21 2026: ~4.4k rows per check-in). Rows already on this machine are not written again. */
+export const SET_AGENTS_MACHINE_SQL = (n: number) =>
+  `UPDATE agents SET machine_id = ?1 WHERE id IN (${Array.from({ length: n }, (_, i) => `?${i + 3}`).join(",")}) AND +email = ?2 AND machine_id IS NOT ?1`;
 
 /** The kill list of a machine. */
 export async function killFor(db: DesiredDb, email: string, machine: string, now = Date.now()): Promise<KillAgent[]> {
@@ -145,7 +158,7 @@ export const NEW_NONCE_SQL = `lower(hex(randomblob(16)))`;
 
 /** The desired list of a machine. An agent with no token yet gets one first. */
 export async function desiredFor(db: DesiredDb, email: string, machine: string, now = Date.now()): Promise<DesiredAgent[]> {
-  const read = async () => (await db.prepare(DESIRED_SQL).bind(email, machine, now - LISTEN_FRESH).all<Row>()).results;
+  const read = async () => (await db.prepare(DESIRED_SQL).bind(email, machine, now - LISTEN_FRESH, now).all<Row>()).results;
   let rows = await read();
   const missing = rows.filter((r) => !r.nonce);
   if (missing.length) {
@@ -163,13 +176,16 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
  *  fail while a person answers; the runner sends it each pass, for at most ASK_HOLD in cli/deco-chat.ts), `booting` (a
  *  new Codex whose process runs and that has no listener yet: the start counts from now too, but only for BOOT_HOLD
  *  from the switch, shared/agentStage.ts), `gave_up` (its client did not start, twice: the runner stopped opening this
- *  launch, and `error` is the last lines of its screen; the server turns the switch off with them, room_agents.off_detail,
- *  so the app says why instead of "opening…" forever). */
+ *  launch, and `error` is the last lines of its screen; the server keeps the switch on with them, room_agents.off_detail,
+ *  so the app says why, and opens it again as a new launch after a wait). */
 export type RunnerAgentReport = {
   agent_id: string;
   epoch: number;
   terminal?: string;
   state: "opening" | "running" | "asking" | "booting" | "closing" | "failed" | "gave_up" | "killed" | "kill_failed";
+  /** With gave_up: `missing` when its machine does not have the agent's client (CLI 1.10.180); `error` is then the
+   *  machine's platform (`win32`, `darwin`, `linux`), so the app shows the install command for it. */
+  reason?: "missing";
   error?: string;
 };
 const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "asking", "booting", "closing", "failed", "gave_up", "killed", "kill_failed"]);
@@ -177,6 +193,8 @@ const STATES = new Set<RunnerAgentReport["state"]>(["opening", "running", "askin
 export type RunnerReport = { v: string; agents: RunnerAgentReport[]; usage?: SubscriptionUsage };
 
 const AGENT = /^a_[a-f0-9]{32}$/;
+/** The platforms a `missing` report may name (shared/agentStageText.ts has an install command for each). */
+const MISSING_PLATFORMS: ReadonlySet<string> = new Set(["win32", "darwin", "linux"]);
 /** The report as the server takes it (from the socket or claude_rooms): anything odd is dropped. */
 export function parseReport(raw: unknown): RunnerReport | null {
   if (!raw || typeof raw !== "object") return null;
@@ -194,6 +212,7 @@ export function parseReport(raw: unknown): RunnerReport | null {
         epoch: Number.isInteger(a.epoch) ? Number(a.epoch) : 0,
         state,
         ...(typeof a.terminal === "string" ? { terminal: a.terminal.slice(0, 40) } : {}),
+        ...(state === "gave_up" && a.reason === "missing" ? { reason: "missing" as const } : {}),
         ...(typeof a.error === "string" ? { error: a.error.slice(0, 300) } : {}),
       },
     ];
@@ -217,7 +236,7 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       .map((a) =>
         track({ DB: db }, "runner_agent", {
           user: email,
-          dims: { machine, runner_v: report.v, agent: a.agent_id, epoch: a.epoch, state: a.state, terminal: a.terminal, error: a.state === "gave_up" ? undefined : a.error },
+          dims: { machine, runner_v: report.v, agent: a.agent_id, epoch: a.epoch, state: a.state, terminal: a.terminal, reason: a.reason, error: a.state === "gave_up" ? undefined : a.error },
         }),
       ),
   );
@@ -253,20 +272,47 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     // Only the agent's current epoch on this machine: a report about an older launch changes nothing.
     const mine = `agent_id = ?2 AND email = ?3 AND on_ = 1 AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(launch_epoch, 0) = ?4 AND coalesce(machine_id, ?5) = ?5)`;
     if (a.state === "gave_up") {
-      // Its client did not start: the switch goes off now with the screen's last lines. The reason is the stage it
+      // Its client did not start: the switch stays on (only its person turns it off) with the screen's last lines, and
+      // the agent is opened again as a new launch after relaunchDelay (src/switchSettle.ts). The reason is the stage it
       // failed in: its terminal opened (started_at of this turn on) and its client did not take the agent, else the runner.
       // Not while a live session runs it (bound): a client that herdr does not know but that took its agent is not stuck.
+      // `missing`: its machine does not have the client (the runner opened nothing), with the machine's platform: parked
+      // at once (opening it again cannot help) until its person turns it on again or its machine comes back.
+      const missing = a.reason === "missing";
+      const detail = missing ? (a.error && MISSING_PLATFORMS.has(a.error) ? a.error : null) : (a.error ?? null);
       writes.push(
         db
           .prepare(
-            `UPDATE room_agents SET on_ = 0, off_at = ?1, off_detail = ?6,
-             off_reason = CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END
+            `UPDATE room_agents SET off_at = ?1, off_detail = ?6, switched_at = ?1 + ${relaunchDelaySql("retries")}, runner_at = NULL, started_at = NULL,
+             retries = ${missing ? RELAUNCH_MAX + 1 : "coalesce(retries, 0) + 1"},
+             off_reason = ${missing ? "'missing'" : "CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END"}
              WHERE ${mine} AND agent_id NOT IN (SELECT id FROM agents WHERE id = ?2 AND state = 'live' AND conn_id IS NOT NULL)`,
           )
-          .bind(now, a.agent_id, email, a.epoch, machine, a.error ?? null),
+          .bind(now, a.agent_id, email, a.epoch, machine, detail),
+        // A new launch, so the runner's count of failed starts (per epoch) starts over.
+        db
+          .prepare(
+            `UPDATE agents SET launch_epoch = coalesce(launch_epoch, 0) + 1, nonce = ${NEW_NONCE_SQL}
+             WHERE id = ?1 AND managed = 1 AND coalesce(launch_epoch, 0) = ?2 AND EXISTS (SELECT 1 FROM room_agents WHERE agent_id = ?1 AND on_ = 1 AND off_at = ?3)`,
+          )
+          .bind(a.agent_id, a.epoch, now),
       );
       continue;
     }
+    // opening a second time in the same turn on: its client exited and the runner opened it again. That is a relaunch
+    // (src/switchSettle.ts), with its count and its growing wait: before, each one only moved the start, so settleSwitches
+    // never saw a failed stage and a runner whose Claudes exited at once reopened them every pass (~17 s) without end,
+    // each report poking the person's apps and machines (22 Dec 2026: 25 agents of one Mac, D1 reads x15).
+    if (a.state === "opening")
+      writes.push(
+        db
+          .prepare(
+            `UPDATE room_agents SET switched_at = ?1 + ${relaunchDelaySql("retries")}, runner_at = NULL, started_at = NULL,
+               off_reason = 'ended', off_at = ?1, off_detail = NULL, retries = coalesce(retries, 0) + 1
+             WHERE ${mine} AND started_at >= coalesce(switched_at, 0) AND coalesce(retries, 0) <= ${RELAUNCH_MAX}`,
+          )
+          .bind(now, a.agent_id, email, a.epoch, machine),
+      );
     writes.push(db.prepare(`UPDATE room_agents SET runner_at = ?1 WHERE ${mine} AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`).bind(now, a.agent_id, email, a.epoch, machine));
     // opening: a terminal it just opened (also a reopen after its Claude exited): the start is now. asking: its menu
     // waits for an answer in the room: the start is now too. running: a terminal it opened before (a report after a
@@ -282,7 +328,8 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       writes.push(
         db
           .prepare(
-            `UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE ${mine}${a.state === "running" ? " AND (started_at IS NULL OR started_at < coalesce(switched_at, 0))" : ""}`,
+            // Not while it waits for its relaunch (switched_at ahead): its next start is the one after the wait.
+            `UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE ${mine} AND coalesce(switched_at, 0) <= ?1${a.state === "running" ? " AND (started_at IS NULL OR started_at < coalesce(switched_at, 0))" : ""}`,
           )
           .bind(now, a.agent_id, email, a.epoch, machine),
       );

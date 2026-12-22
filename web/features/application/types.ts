@@ -46,10 +46,13 @@ export type ApplicationState = {
 export type ApplicationBrowser = {
   origin: string;
   href(): string;
-  history: Pick<History, "pushState" | "replaceState">;
+  history: Pick<History, "pushState" | "replaceState" | "back" | "state">;
   socketUrl(path: string): string;
   visible(): boolean;
   listenVisibility(callback: () => void): () => void;
+  /** The tab shows and its window has focus (application/seen.ts): only then does the open room read. */
+  seen(): boolean;
+  listenSeen(callback: () => void): () => void;
   listenPop(callback: () => void): () => void;
   enqueue(callback: () => void): void;
   /** Runs `update` inside a view transition when the browser has them (and
@@ -60,10 +63,13 @@ export type ApplicationBrowser = {
   reload(): void;
   logoutPost(all: boolean): Promise<{ ok: boolean }>;
   logoutWarning(): void;
-  logoutFailure(): void;
+  /** A sign-out that was not confirmed: says so, then `reload` (the page checks the session). */
+  logoutFailure(reload: () => void): void;
   shellVersion: string | null;
   /** The language the app shows (pt when absent). */
   language?: "pt" | "en";
   storage?: Pick<Storage, "getItem" | "setItem"> | null;
   clock?: AgentClock;
+  /** The phone layout (MOBILE_QUERY), read when a room or the rail's cube opens. Absent: a phone. */
+  phone?(): boolean;
 };

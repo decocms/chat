@@ -2,7 +2,7 @@ import { writable } from "svelte/store";
 import type { Epic, Room, Suggestion } from "../../../shared/room";
 import type { RoomCommand } from "../../../shared/commands";
 import type { RequestRoomCommand } from "../../app/roomConnection";
-import { attempt, createOverlay } from "../optimistic";
+import { attempt, createOverlay, type Child } from "../optimistic";
 import { suggestionIdentity } from "./model";
 /** The changes drawn at once (optimistic): a thread's state and title. */
 export type EpicEdit = Extract<
@@ -62,6 +62,9 @@ export function createRoomMutations(
     cancel: (timer: unknown) =>
       clearTimeout(timer as ReturnType<typeof setTimeout>),
   },
+  /** A change's effect on your account facts, drawn by the state module with it (a thread marked done leaves every
+   *  list of threads at once: state/intents.ts `done`). Settled with the change. */
+  accountEffect?: (command: RoomCommand) => Child | undefined,
 ) {
   const state = writable<MutationState>({ phase: "idle", error: "" });
   let active = true,
@@ -86,10 +89,13 @@ export function createRoomMutations(
     if (!active || !room || !request) return false;
     const go = request;
     state.set({ phase: "idle", error: "" });
-    const child = edits.add(draw);
+    const child = edits.add(draw),
+      effect = accountEffect?.(command);
     const { outcome, answer, error } = await attempt(() => go(command));
     child.settle(outcome);
+    effect?.settle(outcome);
     if (outcome !== "refused") return true;
+    if (active) console.warn("room change refused", answer ?? error);
     if (active)
       state.set({
         phase: "error",

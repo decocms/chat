@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import { untrack } from "svelte";
-  import { get, readable } from "svelte/store";
+  import { readable } from "svelte/store";
   import { formatAppArgs } from "../../../shared/appArgs";
   import type { ConnectionMode } from "./directTypes";
   import Badge from "../../lib/studio/Badge.svelte";
@@ -13,7 +14,10 @@
     type AppTarget,
   } from "./model";
   import AppFrame from "./AppFrame.svelte";
-  import { externalFileURL } from "../file-viewer/model";
+  import ShareButton from "./ShareButton.svelte";
+  import { externalFileURL, fileURL } from "../file-viewer/model";
+  import { stageTone } from "../file-viewer/stage";
+  import StageDialog from "../file-viewer/StageDialog.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
@@ -28,7 +32,7 @@
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
-  import { appFocusRequest, paneFocus } from "../room-layout/focus";
+  import { appFocusRequest } from "../room-layout/focus";
   let { props }: { props: AppsProps } = $props();
   const owner = untrack(() => props.owner),
     view = untrack(() => owner.state),
@@ -80,35 +84,22 @@
       (item) =>
         item.id === intent.id && item.mine && item.owner === intent.owner,
     );
-  // Expand ends with the app: Esc, going back to the list, or leaving the pane.
-  $effect(() => {
-    if (!target) paneFocus.set(false);
-  });
-  $effect(() => () => paneFocus.set(false));
-  // The chat's app card asked for this app expanded: turn Expand on after this frame's pane switch.
-  // No cleanup: clearing the request re-runs this effect, and that must not cancel the frame.
+  /** Full screen: the open app in the same StageDialog an image, a PDF or an HTML file opens in. It holds the
+   *  app's only frame while open, and ends with the app: Esc, close, or another app. */
+  let expandedFor = $state<string | null>(null);
+  const expanded = $derived(!!identity && expandedFor === identity);
+  const expand = (on: boolean) => (expandedFor = on ? identity : null);
+  // The chat's app card asked for this app full screen: open it once that app is the target.
   $effect(() => {
     const wanted = $appFocusRequest,
       opened = target;
     if (!wanted || !opened) return;
     appFocusRequest.set(null);
-    if (opened.connection !== "room" || opened.tool !== wanted) return;
-    requestAnimationFrame(() => {
-      const now = get(view).target;
-      if (current() && now?.connection === "room" && now.tool === wanted)
-        paneFocus.set(true);
-    });
+    if (opened.connection === "room" && opened.tool === wanted && current())
+      untrack(() => expand(true));
   });
-  const escape = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && $paneFocus && !event.defaultPrevented) {
-      // Handled: the same Esc must not also close what is under it (the Home's list closes its room on Esc).
-      event.preventDefault();
-      paneFocus.set(false);
-    }
-  };
 </script>
 
-<svelte:window onkeydown={escape} />
 {#if $view.room}
   <section
     data-apps
@@ -128,15 +119,13 @@
         class="space-y-2 text-sm"
       >
         <p>
-          {props.t(
-            "Ainda sem confirmação. Confira os itens fixados antes de tentar novamente.",
-          )}
+          {props.t("Não sabemos se fixou. Confira.")}
         </p>
         <Button
           variant="outline"
           onclick={(event) => {
             if (live(event)) owner.pin.review();
-          }}>{props.t("Revisar e tentar de novo")}</Button
+          }}>{props.t("Tentar de novo")}</Button
         >
       </div>{/if}
     {#if target}
@@ -157,7 +146,6 @@
                     live(event) &&
                     owner.ownsTarget(rendered.target, rendered.revision)
                   ) {
-                    paneFocus.set(false);
                     owner.back();
                   }
                 }}><Icon icon="chevron-left" size={18} /></IconButton
@@ -168,6 +156,11 @@
               >
                 {app?.title || target.tool}
               </h2>
+              {#if props.share && app && "file" in app}<ShareButton
+                  share={props.share}
+                  fileId={app.file.id}
+                  t={props.t}
+                />{/if}
               <IconButton
                 label={pin ? props.t("Desafixar") : props.t("Fixar na lateral")}
                 tooltipSide="bottom"
@@ -225,29 +218,22 @@
                 >{/if}
               <span aria-hidden="true" class="mx-1 h-5 w-px bg-border"></span>
               <IconButton
-                label={$paneFocus
-                  ? props.t("Sair da tela cheia")
-                  : props.t("Expandir")}
+                label={props.t("Expandir")}
                 tooltipSide="bottom"
                 size="icon"
-                aria-pressed={$paneFocus}
                 data-app-expand
                 onclick={(event) => {
-                  if (live(event)) paneFocus.update((on) => !on);
-                }}
-                ><Icon
-                  icon={$paneFocus ? "minimize-01" : "expand-01"}
-                  size={18}
-                /></IconButton
+                  if (live(event)) expand(true);
+                }}><Icon icon="expand-01" size={18} /></IconButton
               >
             </header>
           {/snippet}</Snapshot
         >{/key}
       {#if $view.error}<p
           role="alert"
-          class="break-words text-sm text-destructive"
+          class="break-words text-sm text-destructive-text"
         >
-          {$view.error}
+          {props.t(errorText($view.error, "Não deu para carregar os apps."))}
         </p>
         <Button
           variant="outline"
@@ -258,18 +244,51 @@
             }
           }}>{props.t("Atualizar")}</Button
         >{/if}
-      {#if identity && $view.connections !== null}{#key identity + ":" + $view.frameRevision}<AppFrame
-            {props}
-            requireOpeningConsent={$view.requireOpeningConsent}
-          />{/key}
+      {#if identity && $view.connections !== null}{#key identity + ":" + $view.frameRevision}{#if expanded}<StageDialog
+              open
+              data-app-stage
+              title={app?.title || target.tool}
+              closeLabel={props.t("Fechar")}
+              onclose={() => expand(false)}
+            >
+              {#snippet actions()}
+                {#if app && "file" in app}<IconButton
+                    label={props.t("Abrir em outra aba")}
+                    tooltipSide="bottom"
+                    size="icon"
+                    class={stageTone}
+                    href={externalFileURL(
+                      { roomId: props.room.id, id: app.file.id },
+                      location.origin,
+                      false,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    ><Icon icon="link-external-01" size={18} /></IconButton
+                  ><IconButton
+                    label={props.t("Baixar")}
+                    tooltipSide="bottom"
+                    size="icon"
+                    class={stageTone}
+                    href={fileURL({ roomId: props.room.id, id: app.file.id })}
+                    download={app.file.name.slice(5)}
+                    ><Icon icon="download-01" size={18} /></IconButton
+                  >{/if}
+              {/snippet}
+              <AppFrame
+                {props}
+                requireOpeningConsent={$view.requireOpeningConsent}
+              />
+            </StageDialog>{:else}<AppFrame
+              {props}
+              requireOpeningConsent={$view.requireOpeningConsent}
+            />{/if}{/key}
       {:else if $view.loading || (!$view.error && ($view.connections === null || !props.room.filesAll))}<PaneLoading
           label={props.t("Carregando…")}
         />
       {:else}<div class="space-y-2">
           <p role="alert">
-            {props.t(
-              "Esse app não está nas conexões que você pode usar nesta sala.",
-            )}
+            {props.t("Você não tem acesso a esse app.")}
           </p>
           <Button
             onclick={(event) => {
@@ -360,9 +379,9 @@
       {#if $view.loading}<LoadingState label={props.t("Carregando…")} />{/if}
       {#if $view.error}<p
           role="alert"
-          class="break-words text-sm text-destructive"
+          class="break-words text-sm text-destructive-text"
         >
-          {$view.error}
+          {props.t(errorText($view.error, "Não deu para conectar o app."))}
         </p>
         <Button
           variant="outline"
@@ -374,15 +393,13 @@
           }}>{props.t("Atualizar")}</Button
         >{/if}
       {#if $view.unconfirmed}<p role="alert" class="text-sm">
-          {props.t(
-            "Mudança não confirmada. Ela pode ter sido salva. Confira antes de tentar de novo.",
-          )}
+          {props.t("Não sabemos se salvou. Confira.")}
         </p>
         <Button
           variant="outline"
           onclick={(event) => {
             if (live(event)) owner.review();
-          }}>{props.t("Revisar e tentar de novo")}</Button
+          }}>{props.t("Tentar de novo")}</Button
         >{/if}
       {#if apps.length}
         <!-- A plain list, not a box of pills: a label, then one row per app (tile, name, who and when, ›). -->

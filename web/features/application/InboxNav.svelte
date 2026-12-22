@@ -6,55 +6,50 @@
   // HomeDesk). No header of its own (SmartSidebar's). A right-click,
   // a long press or Shift+F10 on a row opens the room's thread menu (ThreadMenu, as in a room's sidebar; Gimenes
   // #12622): copy its link, mark it done (POST /api/books/:id/threads/:epic/done, then the row leaves the list).
-  // Under the list, its keys (HomeDesk handles them), always in view: the list is worked from the keyboard too.
   import { onMount, untrack } from "svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { homeText } from "../home/copy";
-  import { personVersion, roomIcon } from "../home/model";
-  import {
-    altShortcut as ALT_KEY,
-    KBD_CLASS as KBD,
-  } from "../app-navigation/shortcut";
+  import { personVersion, roomIconById } from "../home/model";
   import ThreadInbox from "./ThreadInbox.svelte";
-  import ConversationRow, {
-    conversationRow,
-  } from "../app-navigation/ConversationRow.svelte";
-  import {
-    groupEntries,
-    inboxDms,
-    type DmEntry,
-    type GroupEntry,
-  } from "../home/model";
-  import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
-  import { copyThreadLink } from "../room-sidebar/threadActions";
-  import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
+  import { roomRows } from "../../../shared/state/select";
+  import ConversationRow from "../app-navigation/ConversationRow.svelte";
+  import { conversationEntries } from "../home/model";
   import type { BrowserApplicationServices } from "./browser";
   import type { ComposerDrafts } from "../composer/drafts";
-  import type { ApplicationInbox } from "./inbox";
+  import type { ApplicationInbox, InboxBinding } from "./inbox";
   import {
     inboxTarget,
-    threadInboxRows,
+    inboxThreadRows,
+    threadKey,
     type ThreadInboxRow,
   } from "./threadInbox";
+  import { rowAgo } from "../room-sidebar/inbox";
+  import { conversationFacts, type ListFilter } from "../list-pills/model";
   let {
     owner,
     services,
     drafts,
+    filter = "all",
   }: {
+    /** The pill's filter (SmartSidebar: Não lidas, Esperando você, Abertas); Pra você: every row. */
+    filter?: ListFilter;
     owner: ApplicationInbox;
     services: BrowserApplicationServices;
     /** The rooms' composer drafts: a row with an unsent draft shows it, as the room's list does (Gimenes #12809). */
     drafts?: ComposerDrafts;
   } = $props();
   const inbox = untrack(() => owner.state),
-    done = untrack(() => owner.done),
     personal = untrack(() => services.personal.state),
+    facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const followed = $derived(
-    threadInboxRows($inbox.threads, $personal.me, $personal.activity).filter(
-      (row) => !$done.has(row.key),
+    inboxThreadRows(
+      $facts,
+      "threads",
+      new Set($inbox.threads.map((thread) => threadKey(thread))),
+      $personal.me?.notification_level,
     ),
   );
   // The conversation open beside the list (a DM is drawn in the home's frame): no number on its row while you read.
@@ -63,64 +58,43 @@
       ? $application.route.target.roomId
       : null,
   );
-  // Todas (Gimenes #12814): the threads you follow and your DMs, by time.
+  // Todas: the threads you follow, DMs and groups in one list.
   const rows = $derived(followed);
-  // Your DMs and group conversations (the DM list's, home/model.ts), each with its row (ConversationRow).
+  // Your DMs and group conversations, the DM list's rows (the state module's `roomRows`: "Você" too, like any other,
+  // once something was written there), each drawn by ConversationRow.
   const conversationItems = $derived.by(() => {
-    const me = $personal.me ?? null;
-    // Your own DM ("Você") too, like any other (Gimenes), once something was written there.
-    const all: ({ dm: DmEntry } | { group: GroupEntry })[] = [
-      ...inboxDms(me).map((dm) => ({ dm })),
-      ...groupEntries(me).map((group) => ({ group })),
-    ];
-    return all.map((conversation) => {
-      const room =
-        "dm" in conversation ? conversation.dm.room : conversation.group.room;
-      const open = openRoom === room.id;
-      return {
-        key: `dm:${room.id}`,
-        ts: room.updated_at ?? 0,
-        conversation,
-        open,
-        strong: conversationRow(
-          me,
-          $personal.seen,
-          conversation,
-          open,
-          room.title ?? "",
-        ).strong,
-      };
+    const entries = conversationEntries($personal.me ?? null);
+    return roomRows($facts, "dms", openRoom).flatMap((row) => {
+      const conversation = entries.get(row.room.id);
+      return conversation
+        ? [
+            {
+              key: `dm:${row.room.id}`,
+              at: row.at,
+              conversation,
+              open: openRoom === row.room.id,
+              unread: row.unread,
+              red: row.red,
+              facts: conversationFacts(row),
+            },
+          ]
+        : [];
     });
   });
   const conversationByKey = $derived(
     new Map(conversationItems.map((item) => [item.key, item])),
   );
-  const loading = $derived(
-    !rows.length && ($inbox.phase === "loading" || $inbox.phase === "idle"),
-  );
-  // Relative time, as the DM list's: "agora", "5 min", "2h", "3d", then the date.
+  // No row before the binding's first page: /api/me's waits and DMs alone would draw rows that the page then moves.
+  const loading = $derived(!$inbox.loaded && !$inbox.error);
+  // Relative time, as every list of threads: "agora", "5 min", "3 h", "2 d" (rowAgo).
   let now = $state(Date.now());
   onMount(() => {
     const timer = setInterval(() => (now = Date.now()), 60_000);
     return () => clearInterval(timer);
   });
-  const ago = (ts: number) => {
-    const minutes = Math.floor((now - ts) / 60_000);
-    if (minutes < 1) return t("agora");
-    if (minutes < 60) return `${minutes} min`;
-    if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
-    if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / 60 / 24)}d`;
-    return new Intl.DateTimeFormat(services.locale, {
-      day: "numeric",
-      month: "short",
-    }).format(ts);
-  };
+  const ago = (ts: number) => rowAgo(ts, now, t("agora"));
   const nameOf = (email: string) => email.split("@")[0] ?? email;
-  const icons = $derived(
-    new Map(
-      ($personal.me?.books ?? []).map((room) => [room.id, roomIcon(room)]),
-    ),
-  );
+  const icons = $derived(roomIconById($personal.me));
   // The row open beside the list: the route's (`?inbox=1`).
   const selected = $derived.by(() => {
     const route = $application.route;
@@ -151,31 +125,17 @@
     const binding = $inbox.binding;
     return binding && owner.owns(binding) ? binding : null;
   };
-  // A thread row's menu (ThreadMenu): one for the whole list, at the pointer (or under the row from the keyboard).
-  let menu = $state<{
-    row: ThreadInboxRow;
-    trigger: HTMLElement;
-    point: MenuPoint;
-    keyboard: boolean;
-  } | null>(null);
-  let announcement = $state("");
-  const say = (text: string) => (announcement = text);
-  function closeMenu() {
-    // From the keyboard the focus goes back to the row; after a pointer it does not (as in a room's sidebar).
-    const trigger = menu?.keyboard ? menu.trigger : null;
-    menu = null;
-    requestAnimationFrame(() => {
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    });
-  }
   /** "Marcar como feita": done in its room, then out of the list; the thread open beside the list closes with it. */
-  async function markDone(row: ThreadInboxRow) {
-    const binding = owns();
-    if (!binding) return;
+  async function markDone(
+    binding: InboxBinding,
+    row: ThreadInboxRow,
+    say: (text: string) => void,
+  ) {
+    if (!owner.owns(binding)) return;
     try {
       await services.personal.api.threadDone(row.item.book_id, row.item.thread);
     } catch {
-      say(t("Não deu pra marcar como feita. Tente de novo."));
+      if (owner.owns(binding)) say(t("Não deu para marcar como feita."));
       return;
     }
     if (!owner.owns(binding)) return;
@@ -196,25 +156,27 @@
       class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
       {#if $inbox.error}<ErrorState
-          title={t("Não foi possível carregar a caixa de entrada.")}
+          title={t("Não deu para carregar a caixa de entrada.")}
           compact
           onretry={() => {
             const binding = owns();
             if (binding) void owner.refresh(binding);
           }}
           retryLabel={t("Tentar de novo")}
-        />{:else}<ThreadInbox
+        />{/if}
+      {#if !$inbox.error || rows.length}<ThreadInbox
           {rows}
           conversations={conversationItems}
           me={$personal.me?.email ?? ""}
           {loading}
+          holding={$inbox.phase === "loading"}
           {selected}
           {t}
           {ago}
           {lang}
           name={nameOf}
           avatarVersion={(email) => personVersion($personal.me ?? null, email)}
-          roomIcon={(id) => icons.get(id) || null}
+          roomIcon={icons}
           onopen={(row) => {
             if (owns())
               services.actions.navigate({ ...inboxTarget(row), inbox: true });
@@ -224,19 +186,17 @@
             const binding = owns();
             if (binding) void owner.loadMore(binding);
           }}
-          empty={t("Nada pra você agora.")}
+          empty={filter === "unread"
+            ? t("Nada novo agora.")
+            : filter === "waiting"
+              ? t("Nada esperando você agora.")
+              : filter === "open"
+                ? t("Nenhuma thread aberta.")
+                : t("Nada pra você agora.")}
+          {filter}
           drafts={unsent}
-          menuKey={menu?.row.key ?? null}
-          onmenu={(row) => (trigger, point) => {
-            if (!owns()) return;
-            const box = trigger.getBoundingClientRect();
-            menu = {
-              row,
-              trigger,
-              point: point ?? { x: box.left + 12, y: box.bottom },
-              keyboard: !point,
-            };
-          }}
+          menuOwner={owner}
+          onstatus={markDone}
           >{#snippet conversation(key)}{@const item =
               conversationByKey.get(key)}{#if item}<div
                 data-inbox-conversation={key.slice(3)}
@@ -244,7 +204,7 @@
                 <ConversationRow
                   conversation={item.conversation}
                   me={$personal.me}
-                  seen={$personal.seen}
+                  facts={$facts}
                   online={$personal.online}
                   now={$personal.now}
                   selected={item.open}
@@ -257,30 +217,4 @@
               </div>{/if}{/snippet}</ThreadInbox
         >{/if}
     </div>{/key}
-  <p
-    data-inbox-keys
-    class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1 text-xs text-muted-foreground max-md:hidden"
-  >
-    <span class="flex items-center gap-1"
-      ><kbd class={KBD}>J</kbd><kbd class={KBD}>K</kbd>{t(
-        "anda na lista",
-      )}</span
-    ><span class="flex items-center gap-1"
-      ><kbd class={KBD}>↵</kbd>{t("abre")}</span
-    ><span class="flex items-center gap-1"
-      ><kbd class={KBD}>{ALT_KEY}↓</kbd><kbd class={KBD}>{ALT_KEY}↑</kbd>{t(
-        "próxima/anterior",
-      )}</span
-    >
-  </p>
-  {#key menu}{#if menu}{@const row = menu.row}<ThreadMenu
-        epic={{ id: row.item.thread, title: row.item.title, done: row.done }}
-        point={menu.point}
-        {t}
-        onclose={closeMenu}
-        oncopy={() =>
-          void copyThreadLink(row.item.book_id, row.item.thread, say, t)}
-        onstatus={() => void markDone(row)}
-      />{/if}{/key}
-  <p role="status" aria-live="polite" class="sr-only">{announcement}</p>
 </nav>

@@ -83,6 +83,8 @@
   --vb-studio-secondary-hover-foreground: var(--vb-secondary-foreground);
   --vb-studio-secondary-shadow: none;
   --vb-destructive: #df2225;
+  /* Destructive as text (ds-aviso v4): the same red in light; a lighter red in dark, 4.5:1 on a card. */
+  --vb-destructive-text: #df2225;
   --vb-destructive-foreground: #fff;
   --vb-success: #009a41;
   --vb-success-foreground: #fff;
@@ -303,6 +305,7 @@
   --vb-studio-input-background: var(--vb-input);
   --vb-studio-outline-hover-background: var(--vb-input);
   --vb-destructive: oklch(62% 0.22 27);
+  --vb-destructive-text: #f2524f;
   --vb-destructive-foreground: oklch(97% 0.01 17);
   --vb-success: oklch(45% 0.15 149);
   --vb-success-foreground: oklch(97% 0.02 156);
@@ -388,6 +391,7 @@
     --vb-studio-input-background: var(--vb-input);
     --vb-studio-outline-hover-background: var(--vb-input);
     --vb-destructive: oklch(62% 0.22 27);
+    --vb-destructive-text: #f2524f;
     --vb-destructive-foreground: oklch(97% 0.01 17);
     --vb-success: oklch(45% 0.15 149);
     --vb-success-foreground: oklch(97% 0.02 156);
@@ -550,6 +554,7 @@
   );
   --color-destructive: var(--vb-destructive);
   --color-destructive-foreground: var(--vb-destructive-foreground);
+  --color-destructive-text: var(--vb-destructive-text);
   --color-success: var(--vb-success);
   --color-success-foreground: var(--vb-success-foreground);
   --color-warning: var(--vb-warning);
@@ -661,6 +666,10 @@
   --spacing: 0.25rem;
   --spacing-room-sidebar: 272px;
   --spacing-room-sidebar-rail: 68px;
+  /* The room's top bar and the side panel's header: one height, so their bottom borders line up (Valls, msg 444). */
+  --spacing-room-header: 52px;
+  /* A finger's target on a phone: a menu item is at least this tall (Apple HIG 44 pt; Gimenes, df22340d msg 3266). */
+  --spacing-touch: 44px;
   --spacing-room-document-sheet: calc(100% - max(96px, 20cqh));
   --spacing-room-sheet-expanded: calc(
     var(--vvh, 100dvh) - var(--headH, 60px) - var(--peekH, 44px)

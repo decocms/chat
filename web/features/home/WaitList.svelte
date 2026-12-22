@@ -124,9 +124,9 @@
         >{/if}
       {#if $actions.issues[key]}<p
           role="alert"
-          class="m-0 break-words text-destructive"
+          class="m-0 break-words text-destructive-text"
         >
-          {homeIssue(lang, $actions.issues[key]!)}
+          {homeIssue(lang, $actions.issues[key]!, "Resposta não enviada.")}
         </p>{/if}
     </li>{/each}
 </ul>
