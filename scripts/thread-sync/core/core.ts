@@ -58,11 +58,15 @@ type Pass = {
   after: number;
   before: number | null;
   head: number | null;
+  /** It completes the reading before it. */
+  goesOn?: boolean;
   whole: string[];
   /** The rooms whose rows this reading has from the start. */
   mine: string[];
-  /** Listing everything: a saved row that no page had does not exist any more. */
-  seen: Set<Key> | null;
+  /** The access to the rooms when its first page was written. */
+  epochs?: Record<string, number>;
+  /** The threads that its pages had. */
+  seen: Set<Key>;
 };
 type Pending<M> =
   | { t: "open-session"; account: string }
@@ -86,8 +90,8 @@ type Pending<M> =
       rows: ListRow[];
       next: number | null;
       head: number;
-      /** The end of a reading of everything. */
-      whole: boolean;
+      /** The reading is complete, and its cursor is written. */
+      ended: boolean;
     }
   | { t: "revoke"; room: string; op: TxOp<M> }
   | { t: "remove"; key: Key; op: TxOp<M> }
@@ -291,6 +295,9 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
   function listMore() {
     if (!access || !wantsList) return;
     if (listNotBefore > clock) return wakeAt(listNotBefore);
+    // The list goes on after its first page only when no open waits, if the background gives way to opens.
+    if (pass?.before && config.whileOpening !== "continue" && lanes("demand"))
+      return;
     if ([...requests.values()].some((r) => r.lane === "list")) return;
     if ([...pending.values()].some((p) => p.t === "list")) return;
     if (!pass) listAgain = false;
@@ -300,7 +307,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       head: null,
       whole: covered ? [...access.partial] : [],
       mine: [],
-      seen: covered ? null : new Set(),
+      seen: new Set(),
     };
     http(
       {
@@ -341,16 +348,23 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     listFails = 0;
     const first = pass.head === null;
     pass.head ??= answer.head;
-    if (first) pass.mine = pass.after === 0 ? answer.rooms : pass.whole;
-    for (const row of answer.rows) pass.seen?.add(row.key);
+    if (first && !pass.goesOn)
+      pass.mine = pass.after === 0 ? answer.rooms : pass.whole;
+    // A room that was away for one of the pages, or whose access is not the one of the first page, can miss rows.
+    const { epochs } = pass;
+    pass.mine = pass.mine.filter(
+      (room) =>
+        answer.rooms.includes(room) &&
+        (!epochs || epochs[room] === access?.rooms[room]),
+    );
+    for (const row of answer.rows) pass.seen.add(row.key);
+    // A row of these rooms that no page had is of a thread that went away, or it moved up on the way, over the head
+    // of the first page. While that can be, the reading is not complete: it goes on from that head, and writes no
+    // cursor yet.
+    const goesOn = pass.mine.length > 0 && answer.head > pass.head;
     const end =
-      answer.next === null
-        ? {
-            cursor: pass.head,
-            whole: pass.mine,
-            // A live row that no page had moved up on the way. The next, short reading has it, and its notice came.
-            drop: unseen(pass),
-          }
+      answer.next === null && !goesOn
+        ? { cursor: pass.head, whole: pass.mine, seen: pass.seen }
         : null;
     tx(
       {
@@ -359,7 +373,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         rows: answer.rows,
         next: answer.next,
         head: answer.head,
-        whole: answer.next === null,
+        ended: end !== null,
       },
       {
         op: "list",
@@ -372,12 +386,17 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       },
     );
   }
-  const unseen = ({ seen, head }: Pass) =>
-    seen
-      ? [...rows.values()]
-          .filter((r) => r.seq > 0 && r.seq <= head! && !seen.has(r.key))
-          .map((r) => r.key)
-      : [];
+  /** The rows of the rooms that this reading had whole, and that no page had. */
+  const unseen = ({ seen, head, mine }: Pass) =>
+    [...rows.values()]
+      .filter(
+        (r) =>
+          r.seq > 0 &&
+          r.seq <= head! &&
+          !seen.has(r.key) &&
+          mine.includes(roomOf(r.key)),
+      )
+      .map((r) => r.key);
   function listSaved(
     what: Extract<Pending<M>, { t: "list" }>,
     result: TxResult<M> | null,
@@ -414,13 +433,14 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         continue;
       putRow(row);
     }
-    if (what.whole)
+    if (what.ended)
       for (const key of unseen(what.pass)) {
         forget(key);
         rows.delete(key);
       }
+    what.pass.epochs ??= access.rooms;
     if (pass !== what.pass) return;
-    if (what.next === null) covered = Math.max(covered, pass.head!);
+    if (what.ended) covered = Math.max(covered, pass.head!);
     if (what.next !== null) pass.before = what.next;
     else if (what.head > pass.head!)
       // Rows that moved up while the pages came have a seq over the first page's head: one more, short reading.
@@ -429,8 +449,9 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         before: null,
         head: null,
         whole: [],
-        mine: [],
-        seen: null,
+        mine: what.ended ? [] : pass.mine,
+        seen: what.ended ? new Set() : pass.seen,
+        ...(what.ended ? {} : { goesOn: true, epochs: pass.epochs }),
       };
     else {
       pass = null;
@@ -456,6 +477,10 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         : 0;
     const have = Math.max(row.have, row.writing, shown);
     return have === 0 || row.version > have;
+  };
+  const behindKey = (key: Key) => {
+    const row = rows.get(key);
+    return !row || behind(row);
   };
   function ask(row: Row, lane: "demand" | "background") {
     return http(
@@ -767,6 +792,8 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     }
     wantsLoad = false;
     adopt(result.access, () => true);
+    // The rows are the store's again: a thread that is still here can be saved now.
+    for (const what of held.values()) what.sent = 0;
     if (!access) return;
     covered = Math.max(covered, access.cursor);
     // The tab that let the room in may stop before it lists it.
@@ -854,7 +881,8 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
             (r) =>
               r.lane === "demand" && r.call.t !== "list" && r.call.key === left,
           );
-        if (config.whileOpening === "abort")
+        // From here on an open waits. Only what it needs stays on the network.
+        if (config.whileOpening === "abort" && behindKey(open))
           abort(
             (r) =>
               r.lane === "background" &&

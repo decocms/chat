@@ -319,7 +319,7 @@ export function runSequence(
         end: {
           cursor: (listOps.get(asked)!.answer as { head: number }).head,
           whole: [],
-          drop: [],
+          seen: new Set(),
         },
       };
     const result = db.run(op);

@@ -136,7 +136,12 @@ export type TxOp<M> =
       rows: ListRow[];
       /** The first page of a list of everything: over an empty copy, a new room needs no mark. */
       covers: boolean;
-      end: { cursor: number; whole: string[]; drop: Key[] } | null;
+      /** whole: the rooms that were read from the start. A saved row of theirs that is not in `seen` goes. */
+      end: {
+        cursor: number;
+        whole: string[];
+        seen: ReadonlySet<Key>;
+      } | null;
     }
   /** epoch null: whatever access the store has now. */
   | { op: "revoke"; session: number; room: string; epoch: number | null }

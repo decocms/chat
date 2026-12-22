@@ -256,10 +256,12 @@ export function plan<M extends { id: number }>(
       if (op.end) {
         cursor = Math.max(cursor, op.end.cursor);
         for (const room of op.end.whole) partial.delete(room);
-        for (const key of op.end.drop) {
-          const row = db.row(key);
-          if (!row || lost.has(roomOf(key)) || row.seq > op.end.cursor)
+        const whole = new Set(op.end.whole);
+        for (const { key, seq } of db.rows()) {
+          const room = roomOf(key);
+          if (seq > op.end.cursor || !whole.has(room) || op.end.seen.has(key))
             continue;
+          if (lost.has(room)) continue;
           writes.push({ t: "row", key, row: null });
           drop(key);
         }
