@@ -42,7 +42,14 @@ export type Call =
       limit: number;
     }
   | { t: "window"; key: Key; since: number; limit: number }
-  | { t: "page"; key: Key; before: number; limit: number };
+  | {
+      t: "page";
+      key: Key;
+      before: number;
+      /** What the server gave with the oldest message, as it gave it. */
+      cursor?: string;
+      limit: number;
+    };
 
 export type ListAnswer = {
   t: "list";
@@ -65,6 +72,8 @@ export type WindowAnswer<M> = {
       kind: "whole";
       messages: M[];
       more: boolean;
+      /** The server's place under the first message, for the next page. Opaque. */
+      cursor?: string;
       /** What changed after `since` below the first message. null = the server does not know. */
       older: { changed: M[]; removed: number[] } | null;
     }
@@ -81,11 +90,15 @@ export type PageAnswer<M> = {
   before: number;
   messages: M[];
   more: boolean;
+  cursor?: string;
+  /** The search stopped before it found the place: no messages is not the end. `cursor` is where to go on. */
+  partial?: boolean;
 };
 export type Failure = {
   t: "fail";
-  /** forbidden: you cannot read the room. gone: no such thread. */
-  reason: "network" | "forbidden" | "gone";
+  /** forbidden: you cannot read the room. gone: no such thread. credential: the server does not know who asks (the
+   *  sign-in ended or was revoked): nothing can be confirmed until a new one. */
+  reason: "network" | "forbidden" | "gone" | "credential";
 };
 export type Answer<M> = ListAnswer | WindowAnswer<M> | PageAnswer<M> | Failure;
 
@@ -94,6 +107,7 @@ export type SavedWindow<M> = {
   version: number;
   messages: M[];
   more: boolean;
+  cursor?: string;
   bytes: number;
 };
 /** The access record. It is read and checked in the same transaction as each write. */
@@ -162,11 +176,16 @@ export type TxResult<M> = {
 export type View<M> = {
   key: Key | null;
   /** loading: nothing confirmed for this thread yet. ready: `messages` is the thread at `version` (empty = really
-   *  empty). unavailable: no access, or no such thread. */
-  status: "none" | "loading" | "ready" | "unavailable";
+   *  empty). unavailable: no access, or no such thread. offline: the server did not answer, and nothing can be shown
+   *  without it. credential: the sign-in ended. */
+  status:
+    "none" | "loading" | "ready" | "unavailable" | "offline" | "credential";
   version: number;
   messages: readonly M[];
   more: boolean;
+  cursor?: string;
+  /** The last look for older messages did not find its place yet: ask again. */
+  partial?: boolean;
 };
 
 export type Lane = "demand" | "background" | "list";
@@ -220,6 +239,10 @@ export type Config<M> = {
   abortOnLeave: boolean;
   /** The device: bytes of saved windows. */
   storageBytes: number;
+  /** null: a saved thread shows at once, and a lost room goes when the list or a notice says so. A number: a saved
+   *  thread shows only after the server confirmed the room since the sign-in, the last wake-up and the last reset, and
+   *  at most this many ms before the open. */
+  confirmMs: number | null;
   /** The session: bytes that the background may download. */
   trafficBytes: number;
   retryMs: number;

@@ -26,10 +26,11 @@ export const DEFAULTS = {
   listPage: 200,
   background: true,
   whileOpening: "continue",
-  sameWindow: "join",
+  sameWindow: "own",
   hedgeMs: 0,
   abortOnLeave: true,
   storageBytes: 50_000_000,
+  confirmMs: null,
   trafficBytes: 5_000_000,
   retryMs: 1000,
   retryMaxMs: 30_000,
@@ -51,6 +52,7 @@ type Request = {
   lane: "demand" | "background" | "list";
   epoch: number;
   rev: number;
+  at: number;
   pass?: Pass;
 };
 /** One reading of the list, from its newest row down to `after`. */
@@ -77,13 +79,18 @@ type Pending<M> =
       t: "save";
       key: Key;
       version: number;
-      shown: { version: number; messages: M[]; more: boolean } | null;
+      shown: {
+        version: number;
+        messages: M[];
+        more: boolean;
+        cursor?: string;
+      } | null;
       grant: Grant;
       answer: WindowAnswer<M>;
       /** The seq of the row that went with it. 0 = this tab had none. */
       sent?: number;
     }
-  | { t: "page"; key: Key }
+  | { t: "page"; key: Key; partial: boolean }
   | {
       t: "list";
       pass: Pass;
@@ -136,12 +143,57 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     backgroundNotBefore = 0;
   const counters = { joined: 0, hedged: 0, denied: 0, stale: 0 };
 
+  /** The newest request that named the room as yours, and when it was asked. */
+  const confirmed = new Map<string, { id: number; at: number }>();
+  /** Only a request after this one confirms: the others were asked before the sign-in, the wake-up or the reset. */
+  let confirmFrom = 0,
+    trouble: "offline" | "credential" | null = null,
+    drawn: View<M> | null = null;
+
   function blank(key: Key | null, status: View<M>["status"]): View<M> {
     return { key, status, version: 0, messages: [], more: false };
   }
   function show(next: View<M>) {
     view = next;
-    out.push({ t: "view", view });
+  }
+  /** What the screen gets: `view`, or why it cannot be shown now. */
+  function screen(): View<M> {
+    if (!view.key || view.status === "none" || view.status === "unavailable")
+      return view;
+    if (trouble === "credential") return blank(view.key, "credential");
+    if (
+      view.status === "ready" &&
+      (config.confirmMs === null ||
+        (confirmed.get(roomOf(view.key))?.id ?? -1) >= confirmFrom)
+    )
+      return view;
+    return blank(view.key, trouble === "offline" ? "offline" : "loading");
+  }
+  function draw() {
+    const next = screen();
+    const same =
+      drawn &&
+      (next.status === "ready"
+        ? next === drawn
+        : next.key === drawn.key && next.status === drawn.status);
+    if (same) return;
+    drawn = next;
+    out.push({ t: "view", view: next });
+  }
+  /** What was confirmed until now does not count any more. */
+  function confirmAgain() {
+    confirmFrom = ids + 1;
+  }
+  function confirm(id: number, room: string, at: number) {
+    if (id >= (confirmed.get(room)?.id ?? -1)) confirmed.set(room, { id, at });
+  }
+  /** The server does not know who asks. Nothing more goes out until a new sign-in or a wake-up. */
+  function credentialEnded() {
+    trouble = "credential";
+    confirmAgain();
+    abort(() => true);
+    dropPass();
+    wantsList = true;
   }
   const backoff = (fails: number) =>
     Math.min(config.retryMaxMs, config.retryMs * 2 ** Math.min(fails, 10));
@@ -170,6 +222,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       lane,
       epoch: call.t === "list" ? 0 : epochOf(call.key)!,
       rev: access!.rev,
+      at: clock,
       ...(more ? { pass: more } : {}),
     });
     out.push({ t: "http", id, lane, call });
@@ -280,6 +333,9 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     covered = 0;
     wantsList = listAgain = wantsLoad = false;
     listFails = listNotBefore = saveFails = savesNotBefore = 0;
+    trouble = null;
+    confirmed.clear();
+    confirmAgain();
     backgroundFails = backgroundNotBefore = 0;
     hedges.clear();
     wake = null;
@@ -293,7 +349,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     wantsList = true;
   };
   function listMore() {
-    if (!access || !wantsList) return;
+    if (!access || !wantsList || trouble === "credential") return;
     if (listNotBefore > clock) return wakeAt(listNotBefore);
     // The list goes on after its first page only when no open waits, if the background gives way to opens.
     if (pass?.before && config.whileOpening !== "continue" && lanes("demand"))
@@ -335,6 +391,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     if (answer.t !== "list") return listFailed();
     if (request.pass !== pass || !pass || !access) return;
     if (answer.reset) {
+      confirmAgain();
       pass = {
         after: 0,
         before: null,
@@ -496,7 +553,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     if (open && rows.get(open)?.seq === 0) rows.delete(open);
   }
   function demand() {
-    if (!open || !access) return;
+    if (!open || !access || trouble === "credential") return;
     if (epochOf(open) === undefined) {
       // A link to a room that is not in the list (yet): only the list can say that you may read it.
       return;
@@ -538,7 +595,16 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       if (!view.more || before === undefined) wantsOlder = false;
       else if (row.notBefore > clock) wakeAt(row.notBefore);
       else
-        http({ t: "page", key: open, before, limit: config.window }, "demand");
+        http(
+          {
+            t: "page",
+            key: open,
+            before,
+            ...(view.cursor ? { cursor: view.cursor } : {}),
+            limit: config.window,
+          },
+          "demand",
+        );
     }
   }
   function hedge(key: Key) {
@@ -550,6 +616,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
   const opening = () => lanes("demand") > 0 || (open !== null && asking(open));
   function background() {
     if (!access || !leader || !config.background) return;
+    if (trouble === "credential") return;
     if (lanes("background")) return;
     if (savesNotBefore > clock) return wakeAt(savesNotBefore);
     if (backgroundNotBefore > clock) return wakeAt(backgroundNotBefore);
@@ -636,7 +703,14 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     const grant = { session: access!.session, epoch: request.epoch };
     if (answer.t === "page") {
       if (answer.version > row.version) row.version = answer.version;
-      return tx({ t: "page", key }, { op: "page", key, grant, answer });
+      return tx(
+        {
+          t: "page",
+          key,
+          partial: !!answer.partial && !answer.messages.length,
+        },
+        { op: "page", key, grant, answer },
+      );
     }
     if (answer.t !== "window") return;
     // The first answer wins; the other request for the same window has nothing to add.
@@ -659,6 +733,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
               version: answer.version,
               messages: answer.messages,
               more: answer.more,
+              ...(answer.cursor ? { cursor: answer.cursor } : {}),
             }
           : null,
     });
@@ -763,6 +838,8 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
           version: window.version,
           messages: window.messages,
           more: window.more,
+          ...(window.cursor ? { cursor: window.cursor } : {}),
+          ...(what.t === "page" && what.partial ? { partial: true } : {}),
         });
     }
     if (what.t === "page" && result.status === "ok") wantsOlder = false;
@@ -896,6 +973,14 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         show(blank(open, row?.removed ? "unavailable" : "loading"));
         if (!row) list();
         if (row) row.notBefore = 0;
+        if (config.confirmMs !== null) {
+          const last = confirmed.get(roomOf(open));
+          if (!last || last.id < confirmFrom) list();
+          else if (clock - last.at > config.confirmMs) {
+            confirmed.delete(roomOf(open));
+            list();
+          }
+        }
         if (asking(open)) counters.joined++;
         readOpen();
         return;
@@ -915,6 +1000,8 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         // The copy may belong to an access that ended while this tab slept: hide it until the store says.
         if (open) show(blank(open, "loading"));
         tx({ t: "load" }, { op: "load", session: access.session });
+        trouble = null;
+        confirmAgain();
         pass = null;
         abort((r) => r.lane === "list");
         listNotBefore = 0;
@@ -959,6 +1046,17 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         if (input.lane === "background") spent += input.bytes;
         if (!request || !access) return;
         requests.delete(input.id);
+        const { answer } = input;
+        if (answer.t === "fail") {
+          if (answer.reason === "credential") return credentialEnded();
+          if (answer.reason === "network") trouble = "offline";
+        } else {
+          trouble = null;
+          for (const room of answer.t === "list"
+            ? answer.rooms
+            : [roomOf(answer.key)])
+            confirm(input.id, room, request.at);
+        }
         if (request.call.t === "list") listed(request, input.answer);
         else windowAnswered(input.id, request, input.answer);
         return;
@@ -1083,9 +1181,12 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       demand();
       background();
       evict();
+      draw();
       return out;
     },
-    view: () => view,
+    view: () => screen(),
+    /** The server said, since the last wake-up, that you can read the room. */
+    confirmed: (room: string) => (confirmed.get(room)?.id ?? -1) >= confirmFrom,
     /** For tests and measures: never for the screen. */
     inspect: () => ({
       access,

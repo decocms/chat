@@ -9179,7 +9179,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The version that a person sees counts the public changes and the changes private to that person. A private message for one person does not move the version, the order or the notices of another.
   - Access (account, session, rooms and an epoch for each room) is checked inside each write to the saved copy, not before it.
   - A list writes its cursor only when no thread can be missing from it. If the server changed while the pages came, one more short reading completes it.
-  - An open that finds its window on its way in the background waits for it, as the document says. The benchmark also has the other choice (its own request), which is faster on an unstable network.
+  - An open that finds its window on its way in the background makes its own request (`sameWindow: "own"` in `core/core.ts`; `"join"` waits for the background, as the document said). In the simulation, half of the opens that waited took over 1 s, because they took the bad luck of a request that had already stopped.
+  - With a real account, a saved thread shows only after the server confirmed the room (`confirmMs`): since the page opened, the last wake-up and the last reset, and at most 60 s before the open. The app of today shows the saved copy at once. An ended sign-in, a refused room and no network have their own screens; an ended sign-in hides the copy and does not delete it.
   - The simulated network, the storage costs and the size of a list row are assumptions. They are in one place each (`bench/net.ts`, `bench/data.ts`) and were set before the first measure.
 - Other options: one version for the room (in the benchmark, each change then reads all its threads again); a cursor written after each page (a crash loses threads without a trace).
 - Risk: low. Nothing of the app changes. The numbers are simulated: they compare two models, and do not say what a browser measures.

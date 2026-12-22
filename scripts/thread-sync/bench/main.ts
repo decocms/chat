@@ -35,16 +35,14 @@ const shards = arg("shards", 2),
 const hard = ["unstable", "busy", "walk"].includes(what);
 const range = (n: number) => Array.from({ length: n }, (_, i) => from + i);
 
+/** The candidate gives an open its own request (`sameWindow: "own"`, the default). */
 const UNSTABLE: [string, CandidateConfig | null][] = [
   ["today", null],
   ["demand only", { background: false }],
   ["paused while opening", { whileOpening: "pause" }],
   ["candidate", {}],
-  ["candidate, own request", { sameWindow: "own" }],
-  [
-    "candidate, aborts background",
-    { whileOpening: "abort", sameWindow: "own" },
-  ],
+  ["candidate, joins the background", { sameWindow: "join" }],
+  ["candidate, aborts background", { whileOpening: "abort" }],
   ["candidate, 2nd try at 0.4 s", { hedgeMs: 400 }],
   ["candidate, 2nd try at 1 s", { hedgeMs: 1000 }],
   ["demand only + 2nd try", { background: false, hedgeMs: 1000 }],

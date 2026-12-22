@@ -8,6 +8,7 @@
 // - createThreadSource answers the core's two calls. The server has no version for a thread yet, so the versions are
 //   made here, from events.since.
 // - createPageHandler is what a page can reach. It knows the rooms by alias (c1, c2…), never the bearer or the upstream.
+// - Success of events.since says who asks, not what they can read. Each list asks each chosen room too (checkRooms).
 // Reports have only times, sizes, counts and codes.
 import {
   CONTENT_MAX_BATCH,
@@ -15,6 +16,8 @@ import {
   ContentErrorCode,
   ContentMethods,
   createContentRpcClient,
+  type ContentError,
+  type ContentResult,
 } from "../../../shared/contentRpc";
 import type { Message } from "../../../shared/room";
 import {
@@ -155,7 +158,54 @@ export function createReadOnlyFetch(options: {
 }
 export type ReadOnlyFetch = ReturnType<typeof createReadOnlyFetch>;
 
+/** Why a call failed, for the screen: the sign-in ended, the room is not yours, or no answer. */
+export type Failed = "network" | "credential" | "forbidden";
+export function whyFailed(error: ContentError): Failed {
+  if (error.code === ContentErrorCode.FORBIDDEN) return "forbidden";
+  // 401: no such token, or an old one. 403: a token of another kind (a sandbox).
+  return error.message === "http 401" || error.message === "http 403"
+    ? "credential"
+    : "network";
+}
+/** No message has it, so the answer is only "you are a member" (nothing found) or "forbidden". It is a read: it marks
+ *  nothing as read, and does not join a room (src/contentRpc.ts: isMember, then the messages by id). */
+const NO_MESSAGE = 2_147_483_647;
+type Client = ReturnType<typeof createContentRpcClient>;
+/** What each room says now, with events.since in the first request. */
+export async function checkRooms(
+  client: Client,
+  rooms: readonly string[],
+  since: number,
+) {
+  const mine = new Set<string>();
+  let events: ContentResult<"events.since"> | null = null;
+  const size = CONTENT_MAX_BATCH - 1;
+  for (let i = 0; i < rooms.length; i += size) {
+    const some = rooms.slice(i, i + size);
+    const [log, ...answers] = await client.batch([
+      { method: "events.since", params: { seq: since } },
+      ...some.map((room) => ({
+        method: "messages.getMany" as const,
+        params: { room, ids: [NO_MESSAGE] },
+      })),
+    ]);
+    if (!log!.ok) return { t: "fail" as const, reason: whyFailed(log!.error) };
+    events ??= log!.result as ContentResult<"events.since">;
+    for (const [j, answer] of answers.entries()) {
+      if (answer.ok) mine.add(some[j]!);
+      else {
+        const reason = whyFailed(answer.error);
+        if (reason !== "forbidden") return { t: "fail" as const, reason };
+      }
+    }
+  }
+  return { t: "ok" as const, mine, events: events! };
+}
+
 export type Link = { room: string; thread: string };
+type Read = "ok" | "network" | "credential";
+/** The most pages that one look for older messages reads. */
+const SEARCH_PAGES = 10;
 /** The core's server, over the content RPC, for the chosen threads. */
 export function createThreadSource(
   upstream: ReadOnlyFetch,
@@ -187,14 +237,12 @@ export function createThreadSource(
       },
     });
   }
-  /** Rooms that the server refused. */
-  const denied = new Set<string>();
+  /** The rooms that the server refused the last time. Each list asks again. */
+  let denied = new Set<string>();
   /** Which thread a message is in, as far as it was seen here. */
   const threadOf = new Map<string, string>();
-  /** The server's cursor for the page before a message. The cursor is the server's: it is never made here. */
-  const cursors = new Map<string, string>();
   let events: number | null = null,
-    reading: Promise<boolean> | null = null;
+    reading: Promise<Read> = Promise.resolve("ok");
 
   const moved = (thread: Thread) => {
     seq++;
@@ -212,19 +260,21 @@ export function createThreadSource(
     found.row.activity = Math.max(found.row.activity, ts);
   }
   /** What changed since the last time. An event has the ids, not the thread: the messages say it. */
-  async function readEvents(): Promise<boolean> {
-    const got = await client.call("events.since", { seq: events ?? 0 });
-    if (!got.ok) return false;
-    const { result } = got;
+  async function readEvents(): Promise<Read> {
+    const got = await checkRooms(client, names, events ?? 0);
+    if (got.t === "fail")
+      return got.reason === "credential" ? "credential" : "network";
+    denied = new Set(names.filter((room) => !got.mine.has(room)));
+    const result = got.events;
     if (events === null) {
       // The first read only says where the log is: every version is new here.
       events = result.seq;
-      return true;
+      return "ok";
     }
     if (result.reset) {
       for (const t of threads.values()) moved(t);
       events = result.seq;
-      return true;
+      return "ok";
     }
     const ids = new Map<string, Set<number>>();
     for (const event of result.events) {
@@ -243,7 +293,8 @@ export function createThreadSource(
           ids: all.slice(i, i + CONTENT_MAX_IDS),
         });
         if (!part.ok) {
-          if (part.error.code !== ContentErrorCode.FORBIDDEN) return false;
+          const reason = whyFailed(part.error);
+          if (reason !== "forbidden") return reason;
           denied.add(room);
           break;
         }
@@ -268,10 +319,10 @@ export function createThreadSource(
     }
     // Only now: a read that failed in the middle is made again from the same place.
     events = result.seq;
-    return true;
+    return "ok";
   }
-  const refresh = () =>
-    (reading ??= readEvents().finally(() => (reading = null)));
+  /** One after the other. A read on its way may have asked before the caller did, so it does not count for them. */
+  const refresh = () => (reading = reading.then(readEvents, readEvents));
 
   async function page(t: Thread, cursor: string | undefined, limit: number) {
     const got = await client.call("messages.list", {
@@ -281,48 +332,61 @@ export function createThreadSource(
       ...(cursor ? { cursor } : {}),
     });
     if (!got.ok) {
-      const forbidden = got.error.code === ContentErrorCode.FORBIDDEN;
-      if (forbidden) denied.add(t.room);
+      const reason = whyFailed(got.error);
+      if (reason === "forbidden") denied.add(t.room);
       return {
         t: "fail" as const,
-        reason: forbidden ? ("forbidden" as const) : ("network" as const),
+        reason,
+        lost: got.error.code === ContentErrorCode.BAD_CURSOR,
       };
     }
     const { items, nextCursor, hasMore } = got.result;
     learn(t.room, items);
-    if (items[0] && nextCursor)
-      cursors.set(`${t.row.key} ${items[0].id}`, nextCursor);
-    return { t: "ok" as const, items, more: hasMore, next: nextCursor };
+    return {
+      t: "ok" as const,
+      items,
+      more: hasMore,
+      cursor: nextCursor ?? undefined,
+    };
   }
-  /** The cursor before a message. After a restart it is not known: read down to it. */
-  async function cursorBefore(t: Thread, before: number) {
-    let cursor = cursors.get(`${t.row.key} ${before}`);
-    for (let i = 0, from: string | undefined; !cursor && i < 10; i++) {
-      const got = await page(t, from, CONTENT_MAX_IDS);
-      if (got.t === "fail") return got;
-      const at = got.items.findIndex((m) => m.id >= before);
-      // The message is inside this page: what is over it goes with the answer, and the caller cuts it.
-      if (at >= 0 && got.items[0]!.id < before)
-        return {
-          t: "found" as const,
-          items: got.items.slice(0, at),
-          more: got.more,
-        };
-      cursor =
-        got.items[0]?.id === before ? (got.next ?? undefined) : undefined;
-      if (!got.more || !got.next) break;
-      from = got.next;
+  /** The messages before one. With the cursor of the window it is one page. Without it (the copy was cut), or when the
+   *  message of reference is not in the thread any more, the pages are read down until one has older messages. It says
+   *  "no more" only at the end of the thread: when it stops before, the answer is partial, with the place to go on. */
+  async function older(t: Thread, call: Extract<Call, { t: "page" }>) {
+    let cursor = call.cursor;
+    for (let i = 0; i < SEARCH_PAGES; i++) {
+      const got = await page(
+        t,
+        cursor,
+        cursor && !i ? call.limit : CONTENT_MAX_IDS,
+      );
+      if (got.t === "fail") {
+        // Not a cursor of this server any more: from the newest message.
+        if (!got.lost || !cursor) return got;
+        cursor = undefined;
+        continue;
+      }
+      const messages = got.items.filter((m) => m.id < call.before);
+      const end = !got.more || !got.cursor;
+      if (messages.length || end)
+        return { ...got, messages, more: !end, partial: false };
+      cursor = got.cursor;
     }
-    return cursor
-      ? { t: "cursor" as const, cursor }
-      : { t: "found" as const, items: [], more: false };
+    return {
+      t: "ok" as const,
+      messages: [],
+      more: true,
+      cursor,
+      partial: true,
+    };
   }
   return {
     /** For the local process only: the alias of a chosen room. */
     aliasOf: (room: string) => alias.get(room),
     async answer(call: Call): Promise<Answer<Message>> {
       if (call.t === "list") {
-        if (!(await refresh())) return { t: "fail", reason: "network" };
+        const read = await refresh();
+        if (read !== "ok") return { t: "fail", reason: read };
         const reset = call.after > 0 && (call.after < base || call.after > seq);
         const rows = [...threads.values()]
           .filter((t) => !denied.has(t.room))
@@ -347,13 +411,13 @@ export function createThreadSource(
       const t = threads.get(call.key);
       if (!t) return { t: "fail", reason: "gone" };
       // A change between a read and the first look at the log would be lost.
-      if (events === null && !(await refresh()))
-        return { t: "fail", reason: "network" };
+      const read = events === null ? await refresh() : "ok";
+      if (read !== "ok") return { t: "fail", reason: read };
       // The version from before the read: a change that comes meanwhile gives a higher one, and is read again.
       const { version } = t.row;
       if (call.t === "window") {
         const got = await page(t, undefined, call.limit);
-        if (got.t === "fail") return got;
+        if (got.t === "fail") return { t: "fail", reason: got.reason };
         return {
           t: "window",
           key: call.key,
@@ -362,26 +426,22 @@ export function createThreadSource(
           kind: "whole",
           messages: got.items,
           more: got.more,
+          ...(got.cursor ? { cursor: got.cursor } : {}),
           older: null,
         };
       }
-      const answer = {
-        t: "page" as const,
+      const got = await older(t, call);
+      if (got.t === "fail") return { t: "fail", reason: got.reason };
+      return {
+        t: "page",
         key: call.key,
         version,
         before: call.before,
+        messages: got.messages,
+        more: got.more,
+        ...(got.cursor && got.more ? { cursor: got.cursor } : {}),
+        ...(got.partial ? { partial: true } : {}),
       };
-      const at = await cursorBefore(t, call.before);
-      if (at.t === "fail") return at;
-      if (at.t === "found")
-        return {
-          ...answer,
-          messages: at.items.slice(-call.limit),
-          more: at.more || at.items.length > call.limit,
-        };
-      const got = await page(t, at.cursor, call.limit);
-      if (got.t === "fail") return got;
-      return { ...answer, messages: got.items, more: got.more };
     },
     isAlias: (name: string) => real.has(name),
   };
@@ -441,8 +501,16 @@ function parseCall(body: unknown): Call | null {
       ? { t: "window", key: c.key, since: c.since, limit }
       : null;
   if (c.t === "page")
-    return whole(c.before)
-      ? { t: "page", key: c.key, before: c.before, limit }
+    return whole(c.before) &&
+      (c.cursor === undefined ||
+        (typeof c.cursor === "string" && c.cursor.length <= 200))
+      ? {
+          t: "page",
+          key: c.key,
+          before: c.before,
+          ...(c.cursor ? { cursor: c.cursor } : {}),
+          limit,
+        }
       : null;
   return null;
 }

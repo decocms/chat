@@ -27,6 +27,8 @@ type Sent = {
   lane: Lane;
   call: Call;
   answer?: Answer<Read>;
+  /** Which request of the tab it is. */
+  asked: number;
   /** A list's answer: the rooms that this person had lost, and which access ended. */
   absent?: Map<string, number>;
   person?: string;
@@ -43,6 +45,14 @@ type Tab = {
   notes: PeerNote[];
   /** Room → the last access that this tab knows has ended. */
   lost: Map<string, number>;
+  /** How many requests it made. */
+  asked: number;
+  /** Only an answer to a request after this one says that a room can be read. */
+  floor: number;
+  /** The rooms that such an answer named. */
+  said: Set<string>;
+  /** The server did not know who asked. */
+  ended: boolean;
 };
 /** Bugs put in on purpose, to prove that the checks see them. */
 export const MUTANTS = [
@@ -52,6 +62,7 @@ export const MUTANTS = [
   "stale-list",
   "early-cursor",
   "no-retry",
+  "no-confirm",
 ] as const;
 export type Mutant = (typeof MUTANTS)[number];
 export type Outcome = {
@@ -92,11 +103,13 @@ export function runSequence(
     sameWindow: rng.pick(["join", "own"] as const),
     hedgeMs: rng.pick([0, 0, 500]),
     abortOnLeave: rng.chance(0.5),
+    confirmMs: rng.pick([null, 1e9, 500]),
     storageBytes: small ? 400 + rng.int(600) : 1e9,
     trafficBytes: 1e9,
     size: (messages) => messages.reduce((n, m) => n + 40 + m.text.length, 0),
     snippet: (m) => m.text.slice(0, 120),
   };
+  if (mutant === "no-confirm") config.confirmMs = 1e9;
   const server = createServer({
     people: PEOPLE,
     deltas: rng.chance(0.7),
@@ -160,7 +173,9 @@ export function runSequence(
   // ---- the browser ----
   function newTab() {
     const tab: Tab = {
-      core: createCore<Read>(config),
+      core: createCore<Read>(
+        mutant === "no-confirm" ? { ...config, confirmMs: null } : config,
+      ),
       account: null,
       frozen: false,
       leader: false,
@@ -170,12 +185,28 @@ export function runSequence(
       timers: [],
       notes: [],
       lost: new Map(),
+      asked: 0,
+      floor: 0,
+      said: new Set(),
+      ended: false,
     };
     tabs.push(tab);
     return tab;
   }
   const name = (tab: Tab) => `tab${tabs.indexOf(tab)}`;
+  const unsaid = (tab: Tab) => {
+    tab.floor = tab.asked;
+    tab.said.clear();
+  };
   function give(tab: Tab, input: Input<Read>) {
+    const { account } = tab.core.inspect();
+    if (
+      input.t === "resume" ||
+      (input.t === "login" && input.account !== account)
+    ) {
+      unsaid(tab);
+      tab.ended = false;
+    }
     for (const effect of tab.core.handle(input, now)) run(tab, effect);
     checkView(tab);
     const { requests } = tab.core.inspect();
@@ -199,6 +230,7 @@ export function runSequence(
         id: effect.id,
         lane: effect.lane,
         call: effect.call,
+        asked: ++tab.asked,
       });
     } else if (effect.t === "abort") tab.http.delete(effect.id);
     else if (effect.t === "tx") tab.txs.push({ id: effect.id, op: effect.op });
@@ -228,6 +260,9 @@ export function runSequence(
   function checkView(tab: Tab) {
     const view = tab.core.view();
     if (view.status !== "ready" || !view.key) return;
+    if (tab.ended) fail(`${name(tab)} shows ${view.key} with no credential`);
+    if (config.confirmMs !== null && !tab.said.has(roomOf(view.key)))
+      fail(`${name(tab)} shows ${view.key}, which nothing confirmed`);
     const ids = view.messages.map((m) => m.id);
     if (ids.some((id, i) => i && id <= ids[i - 1]!))
       fail(`${name(tab)}: a message twice or out of order in ${view.key}`);
@@ -277,6 +312,18 @@ export function runSequence(
   }
   function land(tab: Tab, sent: Sent, answered: Answer<Read>) {
     tab.http.delete(sent.id);
+    if (answered.t === "fail") {
+      if (answered.reason === "credential") {
+        count("credential ended");
+        unsaid(tab);
+        tab.ended = true;
+      }
+    } else if (answered.t === "list" && answered.reset) unsaid(tab);
+    else if (sent.asked > tab.floor)
+      for (const room of answered.t === "list"
+        ? answered.rooms
+        : [roomOf(answered.key)])
+        tab.said.add(room);
     const before = tab.txs.length;
     give(tab, {
       t: "answer",
@@ -541,7 +588,10 @@ export function runSequence(
         if (!sent.answer) {
           if (!healthy && rng.chance(0.12)) {
             count("requests failed");
-            return land(tab, sent, { t: "fail", reason: "network" });
+            return land(tab, sent, {
+              t: "fail",
+              reason: rng.chance(0.1) ? "credential" : "network",
+            });
           }
           answer(tab, sent);
           if (rng.chance(0.5)) return;

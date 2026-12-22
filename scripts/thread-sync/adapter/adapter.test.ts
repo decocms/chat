@@ -2,10 +2,15 @@
 // grant's rule, over invented messages. No network, no real account.
 import { expect, spyOn, test } from "bun:test";
 import {
-  CONTENT_READS,
-  handleContentRpc,
-  type ContentPorts,
-} from "../../../src/contentRpc";
+  BEARER,
+  fakeServer,
+  NOT_MINE,
+  ORIGIN,
+  OTHER,
+  ROOM,
+  SECRET_TEXT,
+  type Fake,
+} from "./fake";
 import { ContentMethods } from "../../../shared/contentRpc";
 import type { Message } from "../../../shared/room";
 import { createCore, DEFAULTS } from "../core/core";
@@ -19,121 +24,6 @@ import {
   Refused,
 } from "./read-only";
 
-const BEARER = "fake-bearer-for-tests";
-const ROOM = "aaaaaaaaaa01",
-  OTHER = "aaaaaaaaaa02",
-  NOT_MINE = "aaaaaaaaaa03";
-const ORIGIN = "http://localhost:9";
-const SECRET_TEXT = "invented private text";
-
-function fakeServer() {
-  const rooms = new Map<string, Message[]>(
-    [ROOM, OTHER, NOT_MINE].map((r) => [r, []]),
-  );
-  const members = new Set([ROOM, OTHER]);
-  const log: {
-    t: "room";
-    book: string;
-    ids: number[];
-    kind: "new" | "edit" | "delete" | "state";
-    seq: number;
-  }[] = [];
-  let ids = 0,
-    seq = 0,
-    dropped = 0;
-  const seen: { url: string; init: RequestInit; methods: string[] }[] = [];
-  const no = () => {
-    throw new Error("The fake must never get here.");
-  };
-  const ports: ContentPorts = {
-    isMember: async (room) => members.has(room),
-    byIds: async (room, wanted) => {
-      const messages = rooms.get(room)!.filter((m) => wanted.includes(m.id));
-      return {
-        messages,
-        acks: [],
-        missing: wanted.filter((id) => !messages.some((m) => m.id === id)),
-      };
-    },
-    page: async (room, q) => {
-      const all = rooms
-        .get(room)!
-        .filter((m) => m.thread === q.thread && m.id < (q.before ?? Infinity));
-      return {
-        messages: all.slice(-q.limit),
-        acks: [],
-        more: all.length > q.limit,
-      };
-    },
-    eventsSince: async (since) =>
-      since < dropped && since > 0
-        ? { events: [], seq, reset: true }
-        : { events: log.filter((e) => e.seq > since), seq, reset: false },
-    roomState: no,
-    agents: no,
-    command: no,
-    here: no,
-    call: no,
-  };
-  const tell = (
-    book: string,
-    kind: (typeof log)[number]["kind"],
-    list: number[],
-  ) => log.push({ t: "room", book, ids: list, kind, seq: ++seq });
-  let broken = 0;
-  return {
-    seen,
-    members,
-    rooms,
-    fail: (n: number) => (broken = n),
-    post(room: string, thread: string, text = SECRET_TEXT) {
-      const id = ++ids;
-      rooms
-        .get(room)!
-        .push({ id, thread, author: "bia@example.test", ts: id, text });
-      tell(room, "new", [id]);
-      return id;
-    },
-    edit(room: string, id: number, text: string) {
-      const list = rooms.get(room)!;
-      const at = list.findIndex((m) => m.id === id);
-      list[at] = { ...list[at]!, text, edited: 1 };
-      tell(room, "edit", [id]);
-    },
-    vanish(room: string, id: number) {
-      rooms.set(
-        room,
-        rooms.get(room)!.filter((m) => m.id !== id),
-      );
-      tell(room, "delete", [id]);
-    },
-    state: (room: string) => tell(room, "state", []),
-    loseLog() {
-      dropped = seq + 1;
-      seq += 2;
-    },
-    fetch: async (url: string, init?: RequestInit) => {
-      const body = String(init!.body);
-      seen.push({
-        url,
-        init: init!,
-        methods: (JSON.parse(body) as { method: string }[]).map(
-          (c) => c.method,
-        ),
-      });
-      if (broken-- > 0) throw new Error(`connect failed ${url}`);
-      if (
-        new Headers(init!.headers).get("authorization") !== `Bearer ${BEARER}`
-      )
-        return new Response("", { status: 401 });
-      return new Response(
-        await handleContentRpc(body, ports, () => {}, CONTENT_READS),
-        { status: 200, headers: { "set-cookie": "s=1" } },
-      );
-    },
-  };
-}
-type Fake = ReturnType<typeof fakeServer>;
 const connect = (fake: Fake, rooms = [ROOM, OTHER, NOT_MINE]) =>
   createReadOnlyFetch({
     origin: ORIGIN,
@@ -351,31 +241,51 @@ test("versions move for a new message, an edit and a delete, only in their threa
   expect((await list(500)).reset).toBe(true);
 });
 
-test("the page before a message, also when the process does not have its cursor", async () => {
+test("the page before a message, with the cursor of the window and without one", async () => {
   const fake = fakeServer();
   for (let i = 0; i < 250; i++) fake.post(ROOM, "main");
-  const make = () =>
-    createThreadSource(connect(fake), [{ room: ROOM, thread: "main" }], 1000);
-  const warm = make();
-  const window = await warm.answer({
+  const up = connect(fake);
+  const source = createThreadSource(up, [{ room: ROOM, thread: "main" }], 1000);
+  const ask = async (before: number, cursor?: string) => {
+    const page = await source.answer({
+      t: "page",
+      key: "c1/main",
+      before,
+      limit: 50,
+      ...(cursor ? { cursor } : {}),
+    });
+    if (page.t !== "page") throw new Error(page.t);
+    return page;
+  };
+  const window = await source.answer({
     t: "window",
     key: "c1/main",
     since: 0,
     limit: 60,
   });
-  expect(window).toMatchObject({ more: true });
-  for (const source of [warm, make()])
+  let { cursor } = window as { cursor?: string };
+  for (const before of [191, 141, 91]) {
+    const requests = up.report().requests;
+    const page = await ask(before, cursor);
+    expect(page.messages.map((m) => m.id)).toEqual(
+      Array.from({ length: 50 }, (_, i) => before - 50 + i),
+    );
+    expect(page.more).toBe(true);
+    expect(up.report().requests).toBe(requests + 1);
+    cursor = page.cursor;
+  }
+  const last = await ask(41, cursor);
+  expect(last.messages.map((m) => m.id)).toEqual(
+    Array.from({ length: 40 }, (_, i) => i + 1),
+  );
+  expect(last).toMatchObject({ more: false });
+  expect((await ask(1, last.cursor)).messages).toEqual([]);
+  // Without a cursor, or with one that is not of this thread: no hole, and never a false end.
+  for (const cursor of [undefined, "bm90IGEgY3Vyc29y"])
     for (const before of [191, 101, 51]) {
-      const page = await source.answer({
-        t: "page",
-        key: "c1/main",
-        before,
-        limit: 50,
-      });
-      if (page.t !== "page") throw new Error(page.t);
-      // After a restart the page can be shorter, never with a hole.
+      const page = await ask(before, cursor);
       const ids = page.messages.map((m) => m.id);
-      const n = source === warm ? 50 : ids.length;
+      const n = ids.length;
       expect(n).toBeGreaterThan(0);
       expect(ids).toEqual(Array.from({ length: n }, (_, i) => before - n + i));
       expect(page.more).toBe(before - n > 1);
@@ -533,4 +443,85 @@ test("the bearer, texts, URLs and room ids are in no report, error, log or answe
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   }
+});
+
+// The two findings of the review of 7d44bf72.
+const chosen = [
+  { room: ROOM, thread: "main" },
+  { room: OTHER, thread: "main" },
+];
+const listAll = (source: ReturnType<typeof createThreadSource>) =>
+  source.answer({ t: "list", after: 0, before: null, whole: [], limit: 50 });
+
+test("P1: a quiet room that was lost is not in the list, though its log says nothing", async () => {
+  const fake = fakeServer();
+  fake.post(ROOM, "main");
+  const source = createThreadSource(connect(fake), chosen, 1000);
+  expect(await listAll(source)).toMatchObject({ rooms: ["c1", "c2"] });
+  fake.members.delete(ROOM);
+  expect(await listAll(source)).toMatchObject({ rooms: ["c2"] });
+  // Given back: only the server's answer brings it back.
+  fake.members.add(ROOM);
+  expect(await listAll(source)).toMatchObject({ rooms: ["c1", "c2"] });
+});
+
+test("P1: an ended credential, a refused room and no network are three answers", async () => {
+  const fake = fakeServer();
+  fake.post(ROOM, "main");
+  const source = createThreadSource(connect(fake), chosen, 1000);
+  const window = () =>
+    source.answer({ t: "window", key: "c1/main", since: 0, limit: 60 });
+  await listAll(source);
+  fake.fail(1);
+  expect(await window()).toEqual({ t: "fail", reason: "network" });
+  fake.fail(1);
+  expect(await listAll(source)).toEqual({ t: "fail", reason: "network" });
+  fake.expire();
+  expect(await window()).toEqual({ t: "fail", reason: "credential" });
+  expect(await listAll(source)).toEqual({ t: "fail", reason: "credential" });
+  fake.renew();
+  fake.members.delete(ROOM);
+  expect(await window()).toEqual({ t: "fail", reason: "forbidden" });
+});
+
+test("P2: a search that stops at its limit is partial, and goes on from there", async () => {
+  const fake = fakeServer();
+  for (let i = 0; i < 1300; i++) fake.post(ROOM, "main");
+  const source = createThreadSource(connect(fake), chosen, 1000);
+  let cursor: string | undefined;
+  for (let i = 0; ; i++) {
+    const page = await source.answer({
+      t: "page",
+      key: "c1/main",
+      before: 120,
+      limit: 50,
+      ...(cursor ? { cursor } : {}),
+    });
+    if (page.t !== "page") throw new Error(page.t);
+    expect(page.more).toBe(true);
+    if (page.messages.length) {
+      expect(page.messages.at(-1)!.id).toBe(119);
+      expect(i).toBe(1);
+      break;
+    }
+    expect(page.partial).toBe(true);
+    cursor = page.cursor!;
+    expect(i).toBeLessThan(3);
+  }
+});
+
+test("P2: the message of reference went to another thread, at the edge of two pages", async () => {
+  const fake = fakeServer();
+  for (let i = 0; i < 301; i++) fake.post(ROOM, "main");
+  // Pages of 100 from 301: 202 to 301. Without 201, the next one is 101 to 200.
+  fake.moveSilently(ROOM, 201, "t9");
+  const source = createThreadSource(connect(fake), chosen, 1000);
+  const page = await source.answer({
+    t: "page",
+    key: "c1/main",
+    before: 201,
+    limit: 50,
+  });
+  expect(page).toMatchObject({ t: "page", more: true });
+  expect((page as { messages: Message[] }).messages.at(-1)?.id).toBe(200);
 });

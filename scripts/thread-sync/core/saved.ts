@@ -44,7 +44,7 @@ export function mergeWindow<M extends { id: number }>(
   rules: Rules<M>,
 ): SavedWindow<M> | null {
   if (saved && answer.version <= saved.version) return null;
-  let messages: M[], more: boolean;
+  let messages: M[], more: boolean, cursor: string | undefined;
   if (answer.kind === "delta") {
     // Each change is a message as it is now, so changes that the saved copy already has are harmless. A gap is not.
     if (!saved || saved.version < answer.since) return null;
@@ -54,10 +54,12 @@ export function mergeWindow<M extends { id: number }>(
       if (!saved.more || m.id >= first) byId.set(m.id, m);
     messages = [...byId.values()].sort((a, b) => a.id - b.id);
     more = saved.more;
+    cursor = saved.cursor;
   } else {
     const first = answer.messages[0]?.id ?? 0;
     messages = answer.messages;
     more = answer.more;
+    cursor = answer.cursor;
     const last = saved?.messages.at(-1)?.id ?? 0;
     // Older messages stay only when they still touch the new window and the server said what changed in them.
     if (
@@ -76,15 +78,17 @@ export function mergeWindow<M extends { id: number }>(
       if (saved.messages[0]!.id < first) {
         messages = [...older, ...answer.messages];
         more = saved.more;
+        cursor = saved.cursor;
       }
     }
   }
-  return sized(answer.version, messages, more, rules);
+  return sized(answer.version, messages, more, cursor, rules);
 }
 function sized<M extends { id: number }>(
   version: number,
   all: M[],
   more: boolean,
+  cursor: string | undefined,
   rules: Rules<M>,
 ): SavedWindow<M> {
   const messages = all.length > rules.keep ? all.slice(-rules.keep) : all;
@@ -92,6 +96,8 @@ function sized<M extends { id: number }>(
     version,
     messages,
     more: more || messages.length < all.length,
+    // The cursor is the place under the first message: with another first message it is not.
+    ...(cursor && messages.length === all.length ? { cursor } : {}),
     bytes: rules.size(messages),
   };
 }
@@ -110,6 +116,7 @@ export function mergePage<M extends { id: number }>(
     version: saved.version,
     messages,
     more: answer.more,
+    ...(answer.cursor ? { cursor: answer.cursor } : {}),
     bytes: rules.size(messages),
   };
 }

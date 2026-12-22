@@ -449,6 +449,70 @@ test("a downloaded thread opens with no request", () => {
   expect(tab.requests).toHaveLength(before);
 });
 
+test("with a confirmation: the saved copy waits for the server's yes, and each no has its own screen", () => {
+  const { server, post } = start({ r: ["a"], q: ["a"] });
+  post("r/a", "one");
+  post("q/a", "two");
+  const config = testConfig({ confirmMs: 60_000 });
+  const db = newDb(config);
+  const first = signIn(createTab(server, db, config));
+  first.send({ t: "leader", on: true });
+  first.settle();
+  // The page opens again: everything is saved, and nothing shows before an answer.
+  const tab = createTab(server, db, config);
+  tab.send({ t: "login", account: "ana" });
+  tab.commitAll();
+  tab.open("r/a");
+  tab.commitAll();
+  expect(tab.view()).toMatchObject({ status: "loading", messages: [] });
+  tab.land(tab.inFlight("list")[0]!, { t: "fail", reason: "network" });
+  expect(tab.view()).toMatchObject({ status: "offline", messages: [] });
+  tab.wait(2000);
+  tab.land(tab.inFlight("list")[0]!);
+  expect(texts(tab)).toEqual(["one"]);
+  tab.settle();
+  // Confirmed a moment ago: the other room opens with no request.
+  const before = tab.requests.length;
+  tab.open("q/a");
+  tab.commitAll();
+  expect(texts(tab)).toEqual(["two"]);
+  expect(tab.requests).toHaveLength(before);
+  // Too long ago: it asks first.
+  tab.wait(61_000);
+  tab.open("r/a");
+  tab.commitAll();
+  expect(tab.view()).toMatchObject({ status: "loading", messages: [] });
+  tab.settle();
+  expect(texts(tab)).toEqual(["one"]);
+  // The tab sleeps, the room is lost, and no notice comes. An answer asked before the wake-up is not a yes.
+  tab.notice({ t: "access", room: "q", allowed: true });
+  const old = tab.inFlight("list")[0]!;
+  tab.serve(old);
+  server.deny("r", "ana");
+  tab.send({ t: "resume" });
+  expect(tab.view()).toMatchObject({ status: "loading", messages: [] });
+  tab.land(old);
+  tab.commitAll();
+  expect(tab.view().messages).toEqual([]);
+  tab.settle();
+  expect(tab.view()).toMatchObject({ status: "unavailable", messages: [] });
+  expect([...db.windows.keys()]).toEqual(["q/a"]);
+  // The sign-in ended: hidden, not deleted, and nothing more goes out.
+  tab.open("q/a");
+  tab.settle();
+  expect(texts(tab)).toEqual(["two"]);
+  tab.send({ t: "resume" });
+  tab.land(tab.inFlight("list")[0]!, { t: "fail", reason: "credential" });
+  tab.commitAll();
+  tab.wait(100_000);
+  expect(tab.view()).toMatchObject({ status: "credential", messages: [] });
+  expect(tab.inFlight()).toEqual([]);
+  expect([...db.windows.keys()]).toEqual(["q/a"]);
+  tab.send({ t: "resume" });
+  tab.settle();
+  expect(texts(tab)).toEqual(["two"]);
+});
+
 test("random sequences end with the server's copy, and each planted bug is found", () => {
   for (let seed = 1; seed <= 1500; seed++)
     expect(runSequence(seed).failure).toBeUndefined();
