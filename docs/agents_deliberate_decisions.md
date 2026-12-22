@@ -9151,3 +9151,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. One small file for each room stays in the folder.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · feat/native-terminals-default · Native terminals by default, and what happens without them
+
+- Agent: claude-opus-5-6
+- Context: Gimenes decided that native terminals become the default and that an `hc` on PATH stays as an option (deco.chat thread 44271470). He did not define the fallbacks or the upgrade.
+- Decision:
+  - `hc` asked for but not installed: native, with a warning in the log. The agents run, and the log says why.
+  - `hc` is there but does not answer: the runner stops, as before. It does not go native, because its agents can still run in herdr-core.
+  - No Bun with a PTY: herdr-core when it is there. Else `watch` stops and names the two installs.
+  - An unknown value of `--terminals` is a warning, not an error.
+  - Before native terminals open an agent, the runner also ends a Claude or Codex with an agent's launch token that still runs outside. This covers an update that takes `hc` away while its terminals run.
+  - doctor has one check, `terminals`, in place of `hc`.
+  - `setup.sh` still installs herdr (step 3) and says that it is optional. If it goes away is for wave 3.
+  - A new workflow, `terminals.yml`, runs the real `watch` on Linux and macOS for each pull request that changes `cli/`. It cannot run on the computer of a person, because the runner's failsafe ends the agents of the person's own runner.
+- Other options: stop when `hc` was asked for and is missing (a computer with no agents after a PATH change); a silent change from a dead `hc` to native (each agent could run twice).
+- Risk: high. It changes the terminal host of each macOS and Linux user. Their agents restart one time when the new version starts, and from then on they restart with each restart of the runner or update of the app.
+- Undo: Revert the pull request, or set `DECO_CHAT_TERMINALS=hc` on one computer.
+- Status: open

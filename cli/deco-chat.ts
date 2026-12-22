@@ -144,10 +144,11 @@ import {
 } from "./hcHolder";
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
+import { askedHost, bunUnsupported, chooseHost, retireHcTerminals } from "./terminalHost";
 import { attach, openAttachWindow, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.193" */
-const VERSION = "1.10.193";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.194" */
+const VERSION = "1.10.194";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1940,8 +1941,8 @@ const loggedInAs = (s: Session | null) =>
 // The server owns what runs here (src/desiredState.ts): the exact list of agents of this machine that are on, each with
 // its launch token and epoch. The runner gets it from its hub (the server pushes it on each change, and a full snapshot
 // when the hub's socket opens), else from its check-in (claude_rooms, the same list). It reconciles (cli/reconcile.ts):
-// it opens a Claude (or Codex) in a herdr-core terminal for each desired agent with no live terminal tagged with its id
-// and epoch, closes (/exit, then kill) the terminals of agents that are not desired, and reopens its terminals of an
+// it opens a Claude (or Codex) in a terminal (its own, or herdr-core's: cli/terminalHost.ts) for each desired agent with
+// no live terminal tagged with its id and epoch, closes (/exit, then kill) the terminals of agents that are not desired, and reopens its terminals of an
 // older launch or with no agent id. The terminal of an agent removed in the app (the server's `kill` list) is killed
 // now; every kill is SIGTERM, then SIGKILL after a grace, then confirmed (cli/killTree.ts), and a failsafe sweep kills
 // the processes with an agent's launch token that outlived their terminal. A kill that even SIGKILL did not finish is
@@ -1991,61 +1992,62 @@ function forget(address: string) {
 }
 /** hc as this runner's own client: without the HC_* variables of a terminal that it may run in, so a send is not
  *  marked as from that terminal (Claude refused an `/exit` marked `<hc from=…>`) and a new terminal has no parent. */
-function hcExec(args: string[]): string {
+function hcExec(args: string[], timeout?: number): string {
   const env = { ...process.env };
   for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"])
     delete env[k];
   return execFileSync(process.env.DECO_CHAT_HC || "hc", args, {
     stdio: ["ignore", "pipe", "pipe"],
     env,
+    timeout,
     windowsHide: true,
   }).toString();
 }
-/** The runner's terminal host (cli/terminals.ts): herdr-core's hc, or the runner's own PTYs (cli/nativeTerminals.ts)
- *  with `watch --terminals native` / DECO_CHAT_TERMINALS=native. */
+/** The runner's terminal host (cli/terminals.ts): its own PTYs (cli/nativeTerminals.ts), or herdr-core's hc
+ *  (cli/terminalHost.ts says which). The runner sets it at its start. */
 let terms: Terminals = hcTerminals(hcExec);
-/** The terminal host asked for: `native` from `--terminals native` or DECO_CHAT_TERMINALS=native, else `hc`. */
-const askedTerminals = (): "hc" | "native" =>
-  (typeof flags.terminals === "string" ? flags.terminals : process.env.DECO_CHAT_TERMINALS) === "native" ? "native" : "hc";
-/** Native mode: the runner's own terminals close herdr-core's terminals of the runner first (/exit, so each keeps its
- *  conversation; killed after 20 s), else each agent would run twice. Only when an hc answers. */
-async function retireHcTerminals(): Promise<void> {
-  if (!findHc()) return;
-  process.env.DECO_CHAT_HC ||= findHc();
-  const hct = hcTerminals(hcExec);
-  const own = () => {
-    try {
-      return hct.ls().filter((t) => t.state === "live" && ownTerminal(t));
-    } catch {
-      return [];
-    }
-  };
-  let left = own();
-  if (!left.length) return;
-  log(
-    "info",
-    "reconcile",
-    `native terminals: closing ${left.length} terminal(s) of herdr-core first (${left.map((t) => t.address).join(", ")}); this runner opens them again with their conversation`,
-  );
-  for (const t of left)
-    try {
-      if (t.agent === "claude-code" || t.agent === "codex") hct.send(t.address, "/exit");
-      else hct.kill(t.address);
-    } catch {}
-  const t0 = Date.now();
-  while ((left = own()).length && Date.now() - t0 < 20_000) {
-    for (const t of left)
-      try {
-        // "Background work is running" (its listener) asks to confirm the exit.
-        if (/Background work is running/.test(hct.read(t.address, 15))) hct.keys(t.address, "enter");
-      } catch {}
-    await new Promise((r) => setTimeout(r, 2_000));
+/** The host asked for (`--terminals`, DECO_CHAT_TERMINALS), with a log line for a value that is neither. */
+function askedTerminals() {
+  const { asked, unknown } = askedHost(flags.terminals, process.env.DECO_CHAT_TERMINALS);
+  if (unknown !== undefined) log("warn", "start", `--terminals takes native or hc, not "${unknown}": using the default`);
+  return asked;
+}
+/** The program that can run the runner with native terminals: this one when it is Bun (the deco.chat app's is), else
+ *  the `bun` of this computer. `why`: why none can, else null. */
+function nativeRuntime(): { bin: string; why: string | null } {
+  const here = nativeUnsupported();
+  if (!here) return { bin: process.execPath, why: null };
+  if (process.platform === "win32") return { bin: "", why: here };
+  const bun = findAgent("bun");
+  if (!bun) return { bin: "", why: "native terminals need Bun (https://bun.sh), which was not found" };
+  return { bin: bun, why: bunUnsupported(bun) };
+}
+/** Before native terminals open the agents: none of them may still run elsewhere. herdr-core's terminals of the runner
+ *  close first, when there is an hc. Then the Claude or Codex of an agent that still runs outside is ended (an hc that
+ *  did not answer, or one that is gone: the deco.chat app shipped it before and an update took it away). Only a process
+ *  with an agent's launch token counts, which the runner alone gives; the conversation stays on disk. */
+async function leaveHc(): Promise<void> {
+  const bin = findHc();
+  if (bin) {
+    process.env.DECO_CHAT_HC ||= bin;
+    await retireHcTerminals({
+      hc: hcTerminals((args) => hcExec(args, 10_000)),
+      own: ownTerminal,
+      log: (level, msg) => log(level, "reconcile", msg),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    });
   }
-  for (const t of left)
-    try {
-      hct.kill(t.address);
-      log("warn", "reconcile", `native terminals: herdr-core terminal ${t.address} did not exit in 20 s, killed it`);
-    } catch {}
+  const table = psTable();
+  const marked = markedProcesses(table);
+  for (const o of orphanRoots(table, marked, [process.pid], { running: new Set(marked.values()) })) {
+    const r = await killTree([o.pid], killDeps([o.pid]), { spare: new Set([process.pid]) });
+    log(
+      r.ok ? "info" : "error",
+      "kill",
+      `native terminals: agent ${short(o.agent_id, 10)} still ran outside (pid ${o.pid}), ended it first: ${killWords(r)}`,
+      { agent: short(o.agent_id, 10) },
+    );
+  }
 }
 /** hc's name for an agent's program. */
 const hcApp = (kind: Kind) => (kind === "codex" ? "codex" : "claude-code");
@@ -3581,12 +3583,28 @@ function findHc(): string {
     : "";
   return shipped && existsSync(shipped) ? shipped : "";
 }
-/** No hc: a short notice (nothing is installed for you) and a non-zero exit. */
-function hcMissing(
-  why = "O `deco-chat watch` precisa do herdr-core (hc), que não está instalado.",
-): never {
+/** No terminal host: a short notice (nothing is installed for you) and a non-zero exit. */
+function noTerminals(why: string): never {
+  const bun = "curl -fsSL https://bun.sh/install | bash";
+  const hc = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
+  const win = process.platform === "win32";
   console.error(
-    `${why}\nPara instalar:\n  curl -fsSL https://releases.herdr.dev/core/install.sh | sh\nO app Herdr também traz o hc: com ele instalado, não precisa de mais nada.`,
+    [
+      `deco-chat watch: ${why}.`,
+      win
+        ? "Instale o app deco.chat (https://chat.decocms.com/download), que já traz o que precisa."
+        : `O \`deco-chat watch\` precisa do Bun para abrir os terminais dos agents. Para instalar:\n  ${bun}\nOu use o herdr-core (hc):\n  ${hc}`,
+      win
+        ? "Install the deco.chat app (https://chat.decocms.com/download): it has what it needs."
+        : `\`deco-chat watch\` needs Bun to open the agents' terminals (the first command), or herdr-core (hc, the second).`,
+    ].join("\n"),
+  );
+  process.exit(1);
+}
+/** An hc that is there and does not answer. Not a reason to go native: its agents may still run in it. */
+function hcSilent(bin: string): never {
+  console.error(
+    `herdr-core (${bin}) não respondeu. Tente: hc server restart\nherdr-core (${bin}) did not answer. Try: hc server restart`,
   );
   process.exit(1);
 }
@@ -3763,28 +3781,30 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  link an MCP server to this folder's room (its apps show in the Apps tab); no token:
                                  a server that needs a login has each person sign in from the Apps tab
   deco-chat upload <file> [--message ".."] [--thread <epic>] [--room <id>] ['{"thread":"<epic>"}']
-  deco-chat watch [--verbose] [--json] [--app] [--terminals native]
-                                 everything this computer needs in one process: the hub and the runner (needs
-                                 herdr-core, hc). The runner runs, in herdr-core terminals, exactly the agents the
-                                 server lists for this machine (switched on in the app), and closes the others; never
-                                 touches a Claude you opened by hand. With the Herdr app open, each one shows there,
-                                 in a space named after its room. Prints who, where and what runs,
-                                 and logs the runner to ~/.deco-chat/runner.log. --verbose also shows the runner's
-                                 log here (each pass, what the hub hears); --json prints NDJSON. With --app (what
-                                 the deco.chat app runs; --menu is its old name) it prints nothing on stdout and
-                                 ends when its stdin ends (the app quit) or reads {"click":"quit"}. With
-                                 --terminals native (or DECO_CHAT_TERMINALS=native; test, macOS and Linux, needs
-                                 Bun) the runner hosts the agents' terminals itself instead of herdr-core: they end
-                                 with the runner and open again with their conversation
-  deco-chat attach [room]        with native terminals (watch --terminals native): this terminal shows the room's
-                                 agent and types into it; Ctrl-] leaves it running
+  deco-chat watch [--verbose] [--json] [--app] [--terminals hc]
+                                 everything this computer needs in one process: the hub and the runner. The runner
+                                 runs, each in a terminal that it hosts, exactly the agents the server lists for this
+                                 machine (switched on in the app), and closes the others; never touches a Claude you
+                                 opened by hand. To see one: deco-chat attach. The agents end with the runner and open
+                                 again with their conversation. The terminals need Bun 1.3.5 or newer (the deco.chat
+                                 app has its own); without it, and on Windows, they are herdr-core's (hc).
+                                 --terminals hc (or DECO_CHAT_TERMINALS=hc) uses the hc on PATH instead: its terminals
+                                 stay when the runner stops, and the Herdr app shows them.
+                                 Prints who, where and what runs, and logs the runner to ~/.deco-chat/runner.log.
+                                 --verbose also shows the runner's log here (each pass, what the hub hears); --json
+                                 prints NDJSON. With --app (what the deco.chat app runs; --menu is its old name) it
+                                 prints nothing on stdout and ends when its stdin ends (the app quit) or reads
+                                 {"click":"quit"}
+  deco-chat attach [room]        this terminal shows the room's agent (or this folder's room's) and types into it;
+                                 Ctrl-] leaves it running. With --terminals hc: hc attach
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input;
                                  the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
   deco-chat hook <name>          Codex runs this (~/.codex/hooks.json): the plugin's hook of that name, from its newest copy
   deco-chat doctor [--json] [--fix]
-                                 check this computer: the CLI, Node.js, git, the deco.chat login, the hub, hc, Claude
-                                 Code and Codex (found, logged in, the plugin) and the network, with a fix for each gap;
+                                 check this computer: the CLI, Node.js, git, the deco.chat login, the hub, the agents'
+                                 terminals, Claude Code and Codex (found, logged in, the plugin) and the network, with a
+                                 fix for each gap;
                                  --fix installs what needs no sudo (Node.js, Claude Code, the plugin)
 
 To install or update: curl -fsSL https://chat.decocms.com/install.sh | sh (or npm i -g @decocms/chat@latest).
@@ -4637,8 +4657,12 @@ function runDoctor(): Promise<never> {
   const s = readJson<Session | null>(SESSION, null);
   const appVersion = process.env.DECO_CHAT_TRAY_VERSION?.match(/^\d+\.\d+\.\d+$/)?.[0] ?? "";
   const mode = COMPILED || appVersion ? "app" : OWN_INSTALL ? "install.sh" : SELF_FILE.endsWith(".ts") ? "source" : /[\\/]\.bun[\\/]/.test(SELF_FILE) ? "bun" : "npm";
-  // The app ships hc beside its deco-chat; `watch` gets it in DECO_CHAT_HERDR_DIR, a terminal does not.
+  // An app from before the native default ships hc beside its deco-chat; `watch` gets it in DECO_CHAT_HERDR_DIR, a
+  // terminal does not.
   const shipped = COMPILED ? join(dirname(process.execPath), `hc${process.platform === "win32" ? ".exe" : ""}`) : "";
+  const hc = findHc() || (shipped && existsSync(shipped) ? shipped : "");
+  const native = nativeRuntime();
+  const host = chooseHost({ asked: askedHost(flags.terminals, process.env.DECO_CHAT_TERMINALS).asked, native: native.why, hc });
   return doctor(
     {
       version: VERSION,
@@ -4651,7 +4675,7 @@ function runDoctor(): Promise<never> {
         origin: s?.origin,
       },
       hubPort: hubPort(),
-      hc: findHc() || (shipped && existsSync(shipped) ? shipped : ""),
+      terminals: { kind: host.kind, why: host.why, at: host.kind === "hc" ? hc : native.bin },
       findAgent,
       claudePlugin: pluginVersion,
       codexPlugin: codexHasPluginCache,
@@ -5265,51 +5289,36 @@ async function main() {
       }
     }
     case "watch": {
-      // One process for this machine (Gimenes #5054, #5117; owner, Dec 2026: only herdr-core): the runner
+      // One process for this machine (Gimenes #5054, #5117): the runner
       // (`deco-chat herdr --core`, which reconciles the server's desired list) as a child; with --app (or
       // --menu, its old name) it ends with the deco.chat app that runs it (watchApp). herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one the person's Herdr
-      // app talks to), else the one the app ships (DECO_CHAT_HERDR_DIR). The runner child gets it in DECO_CHAT_HC.
-      // Native terminals (opt-in, thread 44271470): the runner hosts the PTYs itself, under Bun. Not on Windows, and
-      // not without a Bun: then herdr-core, as before.
-      let runnerExec = process.execPath;
-      if (askedTerminals() === "native") {
-        const bun = process.versions.bun || COMPILED ? process.execPath : findAgent("bun");
-        const why =
-          process.platform === "win32"
-            ? "native terminals are not supported on Windows yet"
-            : !bun
-              ? "native terminals need Bun (https://bun.sh), which was not found"
-              : "";
-        if (why) {
-          log("warn", "start", `${why}: the runner uses herdr-core (hc)`);
-          delete process.env.DECO_CHAT_TERMINALS;
-        } else {
-          runnerExec = bun!;
-          process.env.DECO_CHAT_TERMINALS = "native"; // the runner child reads it
-          log("info", "start", "terminals: native (the runner hosts its agents' terminals itself, under Bun)", {
-            bun: tilde(bun!),
-          });
-        }
-      } else delete process.env.DECO_CHAT_TERMINALS;
-      if (process.env.DECO_CHAT_TERMINALS !== "native") {
+      // app talks to), else the one an older app ships (DECO_CHAT_HERDR_DIR). The runner child gets it in DECO_CHAT_HC.
+      // The terminals (cli/terminalHost.ts, thread 44271470): the runner hosts them itself, under Bun, unless `hc` was
+      // asked for or native cannot run here.
+      // Its log lines (log()) go to stderr under --app (stdout is the app's pipe: it reads nothing there, and its end
+      // quits the app). --menu is the old name of --app (an app before 1.11.x ran `watch --menu` and drew the menu
+      // this CLI wrote; the app builds its menu itself now). Before the first line.
+      const appMode = flags.app !== undefined || flags.menu !== undefined;
+      if (appMode) logTo = process.stderr;
+      const native = nativeRuntime();
+      const host = chooseHost({ asked: askedTerminals(), native: native.why, hc: findHc() });
+      if (!host.kind) return noTerminals(host.why);
+      const runnerExec = host.kind === "native" ? native.bin : process.execPath;
+      process.env.DECO_CHAT_TERMINALS = host.kind; // the runner child reads it
+      if (host.kind === "hc") {
         const hcBin = findHc();
-        if (!hcBin) return hcMissing();
         process.env.DECO_CHAT_HC = hcBin; // the runner child reads it
         if (process.env.DECO_CHAT_HERDR_DIR)
           process.env.PATH = `${process.env.DECO_CHAT_HERDR_DIR}${delimiter}${process.env.PATH ?? ""}`;
         try {
           terms.ls();
         } catch {
-          return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
+          return hcSilent(hcBin);
         }
       }
+      log(host.level, "start", host.why, host.kind === "native" ? { bun: tilde(runnerExec) } : { hc: tilde(process.env.DECO_CHAT_HC) });
       process.env.DECO_CHAT_RUNNER = "1"; // the runner child: not a person running `deco-chat herdr` by hand
       if (ensureClaudeAllow()) process.stderr.write(ALLOW_NOTE);
-      // Its log lines (log()) go to stderr under --app (stdout is the app's pipe: it reads nothing there, and its end
-      // quits the app). --menu is the old name of --app (an app before 1.11.x ran `watch --menu` and drew the menu
-      // this CLI wrote; the app builds its menu itself now).
-      const appMode = flags.app !== undefined || flags.menu !== undefined;
-      if (appMode) logTo = process.stderr;
       process.on("exit", flushRepeats);
       const s = readJson<Session | null>(SESSION, null);
       const appVersion =
@@ -5461,7 +5470,7 @@ async function main() {
       void (async () => {
         const claude = findAgent("claude"),
           codex = findAgent("codex");
-        const hcBin = process.env.DECO_CHAT_TERMINALS === "native" ? "" : findHc();
+        const hcBin = host.kind === "native" ? "" : findHc();
         const [hcV, claudeV, codexV] = await Promise.all([
           hcBin ? agentVersion(hcBin) : "",
           claude ? agentVersion(claude) : "",
@@ -5524,21 +5533,21 @@ async function main() {
       return new Promise<void>(() => {});
     }
     case "herdr": {
-      // Internal: the machine's runner, that `deco-chat watch` starts (with DECO_CHAT_RUNNER=1). herdr-core only
-      // (owner, Dec 2026). `--core` is accepted. Run by hand it says so in one line and goes on.
+      // Internal: the machine's runner, that `deco-chat watch` starts (with DECO_CHAT_RUNNER=1). `--core` is accepted.
+      // Run by hand it says so in one line and goes on. `watch` chose the host and gives it in DECO_CHAT_TERMINALS; a
+      // `watch` from before the native default gives nothing and may run this under Node: then hc, until it restarts.
       if (process.env.DECO_CHAT_RUNNER !== "1")
         console.error("interno: use `deco-chat watch`");
-      const native = askedTerminals() === "native";
-      const unsupported = native ? nativeUnsupported() : null;
-      if (unsupported) log("warn", "start", `${unsupported}: using herdr-core (hc)`);
-      if (!native || unsupported) {
+      const host = chooseHost({ asked: askedTerminals(), native: nativeUnsupported(), hc: findHc() });
+      if (!host.kind) return noTerminals(host.why);
+      if (host.level === "warn" || !process.env.DECO_CHAT_TERMINALS) log(host.level, "start", host.why);
+      if (host.kind === "hc") {
         const hcBin = findHc();
-        if (!hcBin) return hcMissing();
         process.env.DECO_CHAT_HC = hcBin;
         try {
           terms.ls();
         } catch {
-          return hcMissing(`herdr-core (${hcBin}) não respondeu.`);
+          return hcSilent(hcBin);
         }
       }
       // One runner per machine: the pid file is released on exit; a stale one (dead pid) is taken over.
@@ -5568,7 +5577,7 @@ async function main() {
         process.on(sig, () => process.exit(0));
       process.on("exit", flushRepeats);
       const s = readJson<Session | null>(SESSION, null);
-      if (native && !unsupported) {
+      if (host.kind === "native") {
         const native = await nativeTerminals({
           dir: join(HOME, "terminals"),
           log: (msg) => log("info", "start", msg),
@@ -5584,7 +5593,7 @@ async function main() {
         `deco-chat herdr ${VERSION}, ${terms.kind === "native" ? "native terminals" : "herdr-core"}${flags.once ? ", one pass" : ""}: runs what the server's desired list says`,
         { pid: process.pid, verbose: !!flags.verbose || undefined },
       );
-      if (terms.kind === "native") await retireHcTerminals();
+      if (terms.kind === "native") await leaveHc();
       log("info", "start", `logged in as ${loggedInAs(s) ?? "?"}`, {
         origin: s?.origin.replace(/^https?:\/\//, ""),
       });
@@ -5723,7 +5732,7 @@ async function main() {
       }
     }
     case "attach": {
-      // The terminal of a room's agent that the runner hosts (watch --terminals native): Ctrl-] leaves it running.
+      // The terminal of a room's agent that the runner hosts: Ctrl-] leaves it running.
       const arg = pos[1] ?? roomHere(root);
       const room = arg?.match(/(?:\/b\/)?([a-z0-9]{6,40})\/?$/)?.[1];
       if (!arg || (!room && !/^pty-[0-9a-f]+$/.test(arg)))

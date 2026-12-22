@@ -1,7 +1,8 @@
 // The runner's terminal host behind one interface (deco.chat thread 44271470, "herdr: remover dependência"). The runner
 // (`deco-chat herdr --core`) opens each agent in a terminal, reads its screen, types into it and kills it. Up to now it
 // called herdr-core's `hc` for each of these. `Terminals` has the same operations, so the runner does not care who
-// hosts the terminals: `hcTerminals` (herdr-core, the default) or the runner itself (a later wave).
+// hosts the terminals: the runner itself (cli/nativeTerminals.ts, the default) or `hcTerminals` (herdr-core).
+// cli/terminalHost.ts chooses.
 
 /** A live terminal, as `ls` lists it (hc's own fields). */
 export type TerminalRow = {

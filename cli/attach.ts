@@ -88,7 +88,7 @@ export function serveAttach(
         }
         address = found;
         attached.set(found, (attached.get(found) ?? 0) + 1);
-        const tap = t.tap(found, (d) => sock.write(d));
+        const tap = t.tap(found, (d) => sock.write(d), () => sock.end());
         off = tap.off;
         sock.write(`${JSON.stringify({ ok: true, address: found, name: t.ls().find((r) => r.address === found)?.name ?? null } satisfies AttachReply)}\n`);
         sock.write(`\x1b[2J\x1b[H${tap.screen}`);
@@ -172,7 +172,7 @@ export function attach(path: string, hello: AttachHello, io: {
       finish(
         false,
         e.code === "ENOENT" || e.code === "ECONNREFUSED"
-          ? "no runner with native terminals here (deco-chat watch --terminals native)"
+          ? "no runner with native terminals here: is `deco-chat watch` running? (with --terminals hc, use hc attach)"
           : e.message,
       ),
     );

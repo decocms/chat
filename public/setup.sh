@@ -2,8 +2,8 @@
 # "This computer" in one line: curl -fsSL https://chat.decocms.com/setup.sh | sh
 # Everything a computer needs so "✻ Ligar Claude" in a room opens a Claude Code here, each step skipped when it's done:
 # the deco-chat CLI, the deco-chat plugin in Claude Code, herdr (herdr.dev), the login, and the deco.chat menu bar app
-# (decocms/chat-desktop, docs/app.md; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
-# in a herdr-core terminal with no window (owner, Dec 2026: herdr-core only; the old herdr plugin is removed).
+# (decocms/chat-desktop, docs/app.md; it runs `deco-chat watch`, and starts at login). The runner opens each agent in a
+# terminal of its own with no window (`deco-chat attach` shows it); the old herdr plugin is removed.
 # DECO_CHAT_NO_TRAY=1 skips the app.
 # No sudo anywhere. Claude Code or Codex: when neither is here, step 2 installs Claude Code with Anthropic's own installer
 # (https://claude.ai/install.sh, into ~/.local/bin); DECO_CHAT_NO_CLAUDE=1 skips that. The plugin's hooks need Node.js
@@ -252,20 +252,24 @@ if command -v claude >/dev/null 2>&1 || command -v codex >/dev/null 2>&1; then
   fi
 fi
 
-step "3/6 herdr (where your Claudes open, herdr.dev)"
+step "3/6 herdr (optional: a terminal app for your own Claudes, herdr.dev)"
 if command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
 # Optional: herdr.dev down must not stop the login and the app.
 elif curl -fsSL https://herdr.dev/install.sh | sh && command -v herdr >/dev/null 2>&1; then echo "ok: $(command -v herdr)"
 else echo "warning: herdr didn't install (https://herdr.dev). The rest goes on; to add it later: curl -fsSL https://herdr.dev/install.sh | sh"; fi
 
-step "4/6 herdr-core (the terminals your agents run in)"
+step "4/6 The terminals your agents run in"
 # The deco.chat plugin in herdr ran a second kind of runner in a herdr tab. Since 1.10.10 only `deco-chat watch` (the
-# app, or deco-chat.service) runs the runner, in herdr-core: the plugin is removed.
+# app, or deco-chat.service) runs the runner: the plugin is removed.
 for p in deco-chat; do
   if herdr plugin list --plugin "$p" 2>/dev/null | grep -q "^- $p "; then herdr plugin uninstall "$p" >/dev/null 2>&1 || true; fi
 done
-if command -v hc >/dev/null 2>&1; then echo "ok: $(command -v hc)"
-else echo "the deco.chat app ships herdr-core (hc). Without the app, install herdr-core from https://herdr.dev"; fi
+# The runner hosts them itself, with Bun: the app has its own. `deco-chat watch` without the app needs one, or hc (on
+# Linux with no tray, deco-chat.service runs that).
+if [ -z "${DECO_CHAT_NO_TRAY:-}" ] && [ "$(uname -s)" = Darwin ]; then echo "ok: the deco.chat app has what they need"
+elif command -v bun >/dev/null 2>&1 || [ -x "$HOME/.bun/bin/bun" ]; then echo "ok: Bun ($(command -v bun || echo "$HOME/.bun/bin/bun"))"
+elif command -v hc >/dev/null 2>&1; then echo "ok: herdr-core ($(command -v hc))"
+else echo "warning: \`deco-chat watch\` needs Bun for them (the deco.chat app in a desktop tray has its own). To install it: curl -fsSL https://bun.sh/install | bash"; fi
 
 step "5/6 Connect this computer"
 SESSION="$CLI_HOME/session.json"
@@ -357,7 +361,7 @@ PartOf=$TARGET
 ExecStart=$RUN
 Environment=PATH=$HOME/.deco-chat/bin:$LOCAL:/usr/local/bin:/usr/bin:/bin
 $FUSE
-# Stop only the app or deco-chat watch: herdr-core keeps the Claudes.
+# Stop only the app or deco-chat watch: it ends its own agents, and herdr-core (--terminals hc) keeps its ones.
 KillMode=process
 Restart=on-failure
 RestartSec=30
@@ -386,7 +390,7 @@ if [ -n "$TRAY" ]; then
   elif [ "$TRAY" = menu ]; then printf '\n\033[1mDone.\033[0m The deco.chat app is in the menu bar: it keeps your agents running, with no window.\n'
   else printf '\n\033[1mDone.\033[0m deco-chat.service keeps your agents running, with no window.\n'; fi
   printf 'In any room, add an agent for this computer in "Seus agents": it opens here, in the room'"'"'s folder.\n'
-  printf 'To see them: hc ls (hc attach <terminal>), or the Herdr app.\n\n'
+  printf 'To see one: deco-chat attach, in the room'"'"'s folder (Ctrl-] leaves it running).\n\n'
   exit 0
 fi
 printf '\n\033[1mDone.\033[0m Run the runner and leave it running: deco-chat watch\n'

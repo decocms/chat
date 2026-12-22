@@ -1,9 +1,9 @@
-// The runner hosts its agents' terminals itself (deco.chat thread 44271470, wave 1: opt-in with
-// `deco-chat watch --terminals native` or DECO_CHAT_TERMINALS=native). Each agent runs in a PTY of Bun
+// The runner hosts its agents' terminals itself (deco.chat thread 44271470): the default of `deco-chat watch` since wave 2
+// (cli/terminalHost.ts; `--terminals hc` is the other host). Each agent runs in a PTY of Bun
 // (`Bun.spawn({ terminal })`), and a headless xterm (`@xterm/headless`) keeps its screen, so the runner reads menus and
 // the trust question the way it read them from herdr-core. A file per terminal in ~/.deco-chat/terminals/ says what runs
 // (pid, room, folder, state), for people and for `deco-chat attach`.
-// Limits of this first version:
+// Limits:
 // - The PTYs live in the runner's process. When the runner ends (an update of the CLI, `watch` stopped), its agents end
 //   too, and its next start opens them again with --resume (the conversation is kept).
 // - Bun only (the PTY is Bun's), and not on Windows: the runner falls back to herdr-core there.
@@ -91,6 +91,9 @@ export type RegistryEntry = {
   runner_pid: number;
 };
 
+/** An attached terminal: it hears the bytes, and the end. */
+type Tap = { data: (d: Uint8Array) => void; end: () => void };
+
 type Entry = {
   address: string;
   spec: RunSpec;
@@ -99,8 +102,8 @@ type Entry = {
   screen: HeadlessTerminal;
   status: string;
   started_at: number;
-  /** Bytes from the PTY go to these too (an attached terminal). */
-  taps: Set<(d: Uint8Array) => void>;
+  /** Bytes from the PTY go to these too (an attached terminal), and the news of its end. */
+  taps: Set<Tap>;
 };
 
 /** The parts of @xterm/headless's Terminal that this file uses. */
@@ -126,8 +129,8 @@ export type NativeTerminals = Terminals & {
   readonly dir: string;
   /** Wait until every PTY byte read so far is on its screen (tests, and a read right after a write). */
   flush(address: string): Promise<void>;
-  /** Follow a terminal: its screen so far (ANSI, to repaint), then every new byte. Returns the unfollow. */
-  tap(address: string, f: (d: Uint8Array) => void): { screen: string; off: () => void };
+  /** Follow a terminal: its screen so far (ANSI, to repaint), then every new byte, then its end. Returns the unfollow. */
+  tap(address: string, data: (d: Uint8Array) => void, end?: () => void): { screen: string; off: () => void };
   /** Type raw bytes (an attached person's keys). */
   write(address: string, data: string | Uint8Array): void;
   /** Resize its PTY and screen. */
@@ -192,6 +195,7 @@ export async function nativeTerminals(o: {
     } catch {}
     e.screen.dispose();
     rmSync(file(address), { force: true });
+    for (const t of [...e.taps]) t.end();
   };
   const must = (address: string) => {
     const e = live.get(address);
@@ -229,7 +233,7 @@ export async function nativeTerminals(o: {
       const screen = new Terminal({ cols: COLS, rows: ROWS, scrollback: 2000, allowProposedApi: true });
       const serializer = new SerializeAddon();
       screen.loadAddon(serializer);
-      const taps = new Set<(d: Uint8Array) => void>();
+      const taps = new Set<Tap>();
       const proc = spawn(spec.argv, {
         cwd: spec.cwd,
         env: env(),
@@ -239,7 +243,7 @@ export async function nativeTerminals(o: {
           name: "xterm-256color",
           data: (_t, d) => {
             screen.write(d);
-            for (const f of taps) f(d);
+            for (const t of taps) t.data(d);
           },
         },
       });
@@ -297,10 +301,11 @@ export async function nativeTerminals(o: {
       drop(address);
     },
     flush: (address) => new Promise((r) => must(address).screen.write("", r)),
-    tap(address, f) {
+    tap(address, data, end = () => {}) {
       const e = must(address);
-      e.taps.add(f);
-      return { screen: serializers.get(address)?.serialize() ?? "", off: () => void e.taps.delete(f) };
+      const t: Tap = { data, end };
+      e.taps.add(t);
+      return { screen: serializers.get(address)?.serialize() ?? "", off: () => void e.taps.delete(t) };
     },
     write: (address, data) => void must(address).proc.terminal?.write(data),
     resize(address, cols, rows) {

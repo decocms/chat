@@ -59,6 +59,20 @@ describe.skipIf(!!nativeUnsupported())("attach", () => {
     server.close();
   });
 
+  test("the agent's end closes the attached terminal", async () => {
+    const t = await nativeTerminals({ dir });
+    const sock = join(dir, "attach3.sock");
+    const server = serveAttach(t, sock, { cols: 120, rows: 40 });
+    const { address } = t.run({ name: "dc-test-1", cwd: tmpdir(), labels: { "deco-chat.room": "room1" }, argv: ["sleep", "30"] });
+    await Bun.sleep(50);
+    const tty = fakeTty();
+    const done = attach(sock, { room: "room1" }, tty.io);
+    await until(() => tty.shown().length > 0);
+    t.kill(address);
+    expect(await done).toEqual({ ok: true, why: "the terminal ended" });
+    server.close();
+  });
+
   test("a room with no terminal here: the runner says so", async () => {
     const t = await nativeTerminals({ dir });
     const sock = join(dir, "attach2.sock");
@@ -72,7 +86,7 @@ describe.skipIf(!!nativeUnsupported())("attach", () => {
   test("no runner: a clear error", async () => {
     const r = await attach(join(dir, "missing.sock"), { room: "room1" }, fakeTty().io);
     expect(r.ok).toBe(false);
-    expect(r.why).toContain("--terminals native");
+    expect(r.why).toContain("deco-chat watch");
   });
 });
 

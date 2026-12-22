@@ -25,8 +25,8 @@ export type DoctorContext = {
   /** The deco.chat login: read from session.json by the CLI. Only the account's e-mail, never the token. */
   login: { state: "none" | "ok" | "expired" | "refused"; who?: string; origin?: string };
   hubPort: number | null;
-  /** herdr-core's hc, or "". */
-  hc: string;
+  /** What hosts the agents' terminals of `deco-chat watch` here (cli/terminalHost.ts), why, and its program. */
+  terminals: { kind: "native" | "hc" | null; why: string; at: string };
   findAgent: (cmd: string) => string | undefined;
   /** The deco-chat plugin's version in Claude Code, or "". */
   claudePlugin: () => string;
@@ -36,7 +36,7 @@ export type DoctorContext = {
 /** The minimum Codex for deco.chat (codex queue, plugin list --json). */
 export const MIN_CODEX = "0.172.0";
 const CLAUDE_INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
-const HC_INSTALL = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
+const BUN_INSTALL = "curl -fsSL https://bun.sh/install | bash";
 
 const exe = (cmd: string) => (process.platform === "win32" ? [`${cmd}.exe`, `${cmd}.cmd`] : [cmd]);
 /** The first `cmd` on PATH, or "". */
@@ -166,9 +166,9 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
   add(ctx.hubPort
     ? { id: "hub", status: "ok", title: "hub", detail: `running on 127.0.0.1:${ctx.hubPort}` }
     : { id: "hub", status: "skip", title: "hub", detail: "not running: it starts with the first call, listen or watch" });
-  add(ctx.hc
-    ? { id: "hc", status: "ok", title: "herdr-core (hc)", detail: tilde(ctx.hc) }
-    : { id: "hc", status: "warn", title: "herdr-core (hc)", detail: "not found: only `deco-chat watch` needs it (the deco.chat app has its own)", fix: HC_INSTALL });
+  add(ctx.terminals.kind
+    ? { id: "terminals", status: "ok", title: "agent terminals", detail: `${ctx.terminals.why.replace(/^terminals: /, "")}, ${tilde(ctx.terminals.at)}` }
+    : { id: "terminals", status: "warn", title: "agent terminals", detail: `${ctx.terminals.why}: only \`deco-chat watch\` needs one of them (the deco.chat app has its own)`, fix: win ? `install the deco.chat app: ${ctx.origin}/download` : BUN_INSTALL });
 
   // Claude Code: where it is, where a new terminal finds it (the runner opens it there), its login and the plugin.
   if (!claude) {
