@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { createAppPinOwner } from "./pin";
 import { get, writable } from "svelte/store";
 import type { RequestRoomCommand } from "../../app/roomConnection";
@@ -120,8 +121,7 @@ export function createAppsSession(
           state.update((s) => ({
             ...s,
             loading: false,
-            error:
-              error instanceof Error ? error.message : "Connection read failed",
+            error: issueOf(error, "read-failed"),
           }));
       },
     );
@@ -153,8 +153,7 @@ export function createAppsSession(
           ...s,
           pending: false,
           unconfirmed: uncertain,
-          error:
-            error instanceof Error ? error.message : "Connection change failed",
+          error: issueOf(error, "change-failed"),
         }));
       },
     );

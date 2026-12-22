@@ -127,19 +127,19 @@
               onclick={() => session.load()}>{text("tryAgain")}</Button
             >{/if}
         </div>
-        <button
-          type="button"
-          aria-expanded={details}
-          class="mt-1 ml-8 cursor-pointer self-start border-0 bg-transparent p-0 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={() => (details = !details)}
-          >{details ? text("hideDetails") : text("details")}</button
-        >
-        {#if details}<pre
-            title={text("detailsHelp")}
-            class="m-0 mt-2 ml-8 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">{loginDetails(
-              $view.error,
-              step,
-            )}</pre>{/if}
+        {#if loginDetails($view.error, step)}<button
+            type="button"
+            aria-expanded={details}
+            class="mt-1 ml-8 cursor-pointer self-start border-0 bg-transparent p-0 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            onclick={() => (details = !details)}
+            >{details ? text("hideDetails") : text("details")}</button
+          >
+          {#if details}<pre
+              title={text("detailsHelp")}
+              class="m-0 mt-2 ml-8 font-mono text-xs whitespace-pre-wrap break-words text-muted-foreground">{loginDetails(
+                $view.error,
+                step,
+              )}</pre>{/if}{/if}
       </div>{/if}
   </div>
 </main>

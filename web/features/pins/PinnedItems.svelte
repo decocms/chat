@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import Avatar from "../../lib/components/Avatar.svelte";
   import Dialog from "../../lib/studio/Dialog.svelte";
   import DialogContent from "../../lib/studio/DialogContent.svelte";
@@ -304,17 +305,19 @@
   let addButton: HTMLButtonElement | null = $state(null);
   const fieldId = $derived(`pin-url-${room.id}`);
   const hintId = $derived(`pins-hint-${room.id}`);
+  /** Never the server's text (snackbar/errors.ts): a refusal's own line, else the action's. */
   const issueTitle = (issue: PinIssue) =>
     t(
-      {
-        "invalid-link": "Use um link http ou https válido.",
-        offline: "Sem conexão. Reconectando…",
-        "send-failed": "Não deu certo.",
-        unconfirmed:
-          "Ainda não recebi confirmação. Confira os fixados antes de tentar de novo.",
-        "already-pinned": "Este link já está nos fixados.",
-        rejected: "Não deu pra atualizar os fixados. Tente de novo.",
-      }[issue.kind],
+      issue.kind === "rejected"
+        ? errorText(issue.detail, "Não deu para atualizar os fixados.")
+        : {
+            "invalid-link": "Use um link http ou https válido.",
+            offline: "Sem conexão. Reconectando…",
+            "send-failed": "Não deu para fixar.",
+            unconfirmed:
+              "Ainda não recebi confirmação. Confira os fixados antes de tentar de novo.",
+            "already-pinned": "Este link já está nos fixados.",
+          }[issue.kind],
     );
 
   $effect(() => {
@@ -535,7 +538,6 @@
   {:else if $pinState.issue}<ErrorState
       compact
       title={issueTitle($pinState.issue)}
-      description={$pinState.issue.detail}
     />{/if}
   {#if $pinState.fileIssue}<ErrorState
       compact

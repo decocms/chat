@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack } from "svelte";
   import type { Decision, PanelProps } from "../../app/panels";
@@ -85,13 +86,12 @@
   const issueText = (issue?: string) =>
     !issue
       ? ""
-      : ["offline", "disconnected"].includes(issue)
-        ? vb.t("sem conexão")
-        : ["timeout", "unconfirmed"].includes(issue)
-          ? vb.t(
-              "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-            )
-          : issue;
+      : ["timeout", "unconfirmed"].includes(issue)
+        ? vb.t(
+            "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
+          )
+        : // Never the server's text (snackbar/errors.ts); offline is the room's snackbar.
+          vb.t(errorText(issue, "Não deu para apagar a decisão."));
   $effect(() => {
     session.sync(list);
     if (deletion && !list.some((d) => d.id === deletion!.id)) {

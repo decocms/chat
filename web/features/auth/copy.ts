@@ -1,4 +1,6 @@
 import type { LoginStep } from "../../../shared/schemas";
+import { createApplicationCopy } from "../application/copy";
+import { errorText } from "../snackbar/errors";
 const pt = {
   login: "Entrar",
   hello: "Boas-vindas ao deco.chat",
@@ -149,16 +151,17 @@ export function authText(
     (_, name: string) => vars[name] ?? "",
   );
 }
-export function authIssue(lang: AuthLanguage, error: string) {
+/** An issue in the person's words (snackbar/errors.ts): a known one's sentence, else `action` ("Não deu para
+ *  <ação>.", a `t()` key). Never the server's text. */
+export function authIssue(lang: AuthLanguage, error: string, action: string) {
   const keys = {
     "consent-failed": "consentFailed",
     timeout: "timeout",
-    network: "network",
     studio: "studioError",
   } as const;
   return Object.hasOwn(keys, error)
     ? authText(lang, keys[error as keyof typeof keys])
-    : error;
+    : createApplicationCopy(lang)(errorText(error, action));
 }
 /** A failed sign-in in a person's words (the deco.chat app's login screen, decocms/chat-desktop src/login.rs `Issue`),
  * from the login page's error and the step where Studio's round trip failed. */
@@ -190,8 +193,9 @@ export function loginIssue(
     }
   }
 }
-/** The raw error under "Ver detalhes". */
+/** The detail under "Ver detalhes": only the step where Studio's sign-in stopped, never the server's text (it goes to
+ *  the console). */
 export const loginDetails = (
   error: string,
   step: LoginStep | null | undefined,
-) => (error === "studio" ? `studio login failed: ${step ?? "unknown"}` : error);
+) => (error === "studio" ? `studio: ${step ?? "unknown"}` : "");

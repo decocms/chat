@@ -16,6 +16,7 @@
   import { ORGS_PREVIEW } from "../orgs/flag";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
+  import { issueOf } from "../snackbar/errors";
   import { dmEntry, roomIcon, type RoomSummary } from "../home/model";
   import { roomIconPng } from "../rooms/images";
   import { archiveScopeOf } from "../../../shared/roomArchive";
@@ -149,7 +150,7 @@
         ticket === imageSequence &&
         identity === $personal.identityRevision
       )
-        imageError = error instanceof Error ? error.message : "network";
+        imageError = issueOf(error, "network");
     } finally {
       if (
         current(intent) &&
@@ -177,7 +178,11 @@
         role="alert"
         class="break-words text-destructive"
       >
-        {homeIssue(lang, $mutations.issues[`tint:${room.id}`]!)}
+        {homeIssue(
+          lang,
+          $mutations.issues[`tint:${room.id}`]!,
+          "Não deu para mudar a cor.",
+        )}
       </p>{/if}
   </fieldset>
 {/snippet}
@@ -218,12 +223,16 @@
         role="alert"
         class="break-words text-destructive"
       >
-        {homeIssue(lang, $mutations.issues[`icon:${room.id}`]!)}
+        {homeIssue(
+          lang,
+          $mutations.issues[`icon:${room.id}`]!,
+          "Não deu para trocar o ícone.",
+        )}
       </p>{/if}{#if imageError}<p
         role="alert"
         class="break-words text-destructive"
       >
-        {homeIssue(lang, imageError)}
+        {homeIssue(lang, imageError, "Não deu para usar essa imagem.")}
       </p>{/if}
   </div>
 {/snippet}
@@ -362,7 +371,11 @@
                         role="alert"
                         class="break-words text-destructive"
                       >
-                        {homeIssue(lang, $creator.error)}
+                        {homeIssue(
+                          lang,
+                          $creator.error,
+                          "Não deu para criar a sala.",
+                        )}
                       </p>{/if}
                   </form>
                 </TitledDialog>
@@ -431,6 +444,7 @@
                 {homeIssue(
                   lang,
                   $mutations.issues[`archive:${archiveRoom.id}`]!,
+                  "Não deu para arquivar a sala.",
                 )}
               </p>{/if}{/if}
         </TitledDialog>
@@ -472,7 +486,11 @@
                 role="alert"
                 class="break-words text-destructive"
               >
-                {homeIssue(lang, $mutations.issues[`leave:${leaveRoom.id}`]!)}
+                {homeIssue(
+                  lang,
+                  $mutations.issues[`leave:${leaveRoom.id}`]!,
+                  "Não deu para sair da sala.",
+                )}
               </p>{/if}{/if}
         </TitledDialog>
       {:else if intent.kind === "delete"}
@@ -513,7 +531,11 @@
                 role="alert"
                 class="break-words text-destructive"
               >
-                {homeIssue(lang, $mutations.issues[`delete:${deleteRoom.id}`]!)}
+                {homeIssue(
+                  lang,
+                  $mutations.issues[`delete:${deleteRoom.id}`]!,
+                  "Não deu para apagar a sala.",
+                )}
               </p>{/if}{/if}
         </TitledDialog>
       {:else if intent.kind === "rename"}
@@ -577,6 +599,7 @@
                   {homeIssue(
                     lang,
                     $mutations.issues[`rename:${renameRoom.id}`]!,
+                    "Não deu para renomear a sala.",
                   )}
                 </p>{/if}
             </form>{/if}

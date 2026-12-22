@@ -1,3 +1,5 @@
+import { createApplicationCopy } from "../application/copy";
+import { CODE_COPY, errorText, failureCode } from "../snackbar/errors";
 const pt = {
   inbox: "Caixa de entrada",
   smartInbox: "Inbox inteligente",
@@ -613,16 +615,29 @@ export const homeText = (
   (lang === "en" ? en[key] : pt[key]).replace(/\{(\w+)\}/g, (_, key: string) =>
     String(vars[key] ?? ""),
   );
-export function homeIssue(lang: HomeLanguage, error: string) {
+/** A known issue's own sentence (a slow answer, an empty field, a room that is gone, a code of the server), or
+ *  undefined. */
+export function homeIssueKnown(
+  lang: HomeLanguage,
+  error: string,
+): string | undefined {
   const keys = {
-    network: "network",
     timeout: "unconfirmed",
     unconfirmed: "unconfirmed",
     empty: "emptyText",
     unavailable: "unavailable",
-    "invalid-response": "invalidResponse",
   } as const;
-  return Object.hasOwn(keys, error)
-    ? homeText(lang, keys[error as keyof typeof keys])
-    : error;
+  if (Object.hasOwn(keys, error))
+    return homeText(lang, keys[error as keyof typeof keys]);
+  const code = failureCode(error);
+  const known = code ? CODE_COPY[code] : undefined;
+  return known ? createApplicationCopy(lang)(known) : undefined;
+}
+/** An issue in the person's words (snackbar/errors.ts): a known one's sentence, else `action` ("Não deu para
+ *  <ação>.", a `t()` key). Never the server's text. */
+export function homeIssue(lang: HomeLanguage, error: string, action: string) {
+  return (
+    homeIssueKnown(lang, error) ??
+    createApplicationCopy(lang)(errorText(error, action))
+  );
 }

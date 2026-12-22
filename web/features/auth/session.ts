@@ -1,4 +1,5 @@
 import { get, writable } from "svelte/store";
+import { issueOf } from "../snackbar/errors";
 import type {
   AccessContext,
   ConsentContext,
@@ -7,8 +8,7 @@ import type {
 import { AuthFailure, type AuthApi } from "./api";
 import { authClock, createAuthOwner, type AuthClock } from "./owner";
 import { consentReturn } from "./navigation";
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : "network";
+const errorText = (error: unknown) => issueOf(error, "network");
 export function createLoginSession(
   api: AuthApi,
   search: string,

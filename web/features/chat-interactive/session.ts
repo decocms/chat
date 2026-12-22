@@ -13,8 +13,6 @@ import {
 import { answers, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { createAction, type Phase } from "../optimistic";
-import { failureSnack } from "../snackbar/model";
-import { refusalText } from "../snackbar/refusals";
 import { snackbar } from "../snackbar/store";
 export type InteractiveState = { phase: Phase; error: string };
 export const idleState = (): InteractiveState => ({ phase: "idle", error: "" });
@@ -141,10 +139,12 @@ export function createInteractiveSession(
       // its dialog, which is over the snackbar.
       if (op.kind !== "close" && active) {
         console.warn("interactive answer refused", state.error);
-        snackbar.show(
-          failureSnack(state.error, op.kind === "reply" ? "answer" : "generic"),
+        snackbar.fail(
+          state.error,
+          op.kind === "reply"
+            ? "Resposta não enviada."
+            : "Não deu para registrar o voto.",
           again,
-          refusalText(state.error),
         );
         clear();
       }

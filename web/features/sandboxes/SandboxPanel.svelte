@@ -234,8 +234,9 @@
                 { style: "currency", currency: "USD" },
               ).format(card.rate)}/h
             </p>
+            <!-- The sandbox's own error stays in its log ("Ver log"), never on the card. -->
             {#if card.error}<p class="m-0 break-words text-xs text-destructive">
-                {sandboxLog(card.error)}
+                {text("cardFailed")}
               </p>{/if}
           </div>
           <span class="text-xs"
@@ -247,11 +248,14 @@
                 }).format(card.cost)}</span
           >
         </div>
-        {#if $view.logs[card.id] || (!card.ready && card.log)}<details>
+        {#if $view.logs[card.id] || card.error || (!card.ready && card.log)}<details
+          >
             <summary class="cursor-pointer">{text("log")}</summary>
             <pre
               class="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{sandboxLog(
-                $view.logs[card.id] || card.log,
+                [$view.logs[card.id] || card.log, card.error]
+                  .filter(Boolean)
+                  .join("\n"),
               )}</pre>
           </details>{/if}
         <div class="flex flex-wrap gap-2">

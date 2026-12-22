@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { get, writable } from "svelte/store";
 import type { OrgRoom } from "../../../shared/schemas";
 import { corporateDomain } from "../../../shared/dm";
@@ -246,7 +247,7 @@ export function createOnboardingSession(
         state.update((s) => ({
           ...s,
           busy: false,
-          error: error instanceof Error ? error.message : "network",
+          error: issueOf(error, "network"),
         }));
     }
   }

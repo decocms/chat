@@ -223,8 +223,7 @@ const pt = {
   stageOpening: "abrindo na {machine}…",
   stageStarting: "iniciando o {agent}…",
   stopKill: "não parou nem com kill -9",
-  stopKillDetail:
-    "O {agent} não parou em {machine}, nem com kill -9: {reason}. Encerre o processo à mão em {machine} ou reinicie o computador.",
+  stopKillDetail: "O {agent} não parou em {machine}. Reinicie o computador.",
   rowIdle: "não está ouvindo",
   stageWorking: "trabalhando",
   stageWaiting: "esperando a sessão do {agent}…",
@@ -459,8 +458,7 @@ const en: Record<RoomAgentCopyKey, string> = {
   stageOpening: "opening on {machine}…",
   stageStarting: "starting {agent}…",
   stopKill: "did not stop, even with kill -9",
-  stopKillDetail:
-    "{agent} did not stop on {machine}, even with kill -9: {reason}. End the process by hand on {machine} or restart the computer.",
+  stopKillDetail: "{agent} didn't stop on {machine}. Restart the computer.",
   rowIdle: "not listening",
   stageWorking: "working",
   stageWaiting: "waiting for the {agent} session…",

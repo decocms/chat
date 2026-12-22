@@ -22,6 +22,7 @@ import {
   type Resume,
 } from "../../../shared/replica/sync";
 import type { RoomNotice } from "../home/connection";
+import { errorCode, type ErrorCode } from "../../../shared/errorCodes";
 import { isRoomEventValue, type RoomStateEvent } from "../../../shared/events";
 import type { ReplicaStorage } from "../../../shared/replica/storage";
 
@@ -82,7 +83,7 @@ type CallEvent = Extract<RoomEvent, { t: "call" }>;
  *  "http 502", "no answer"); `error` is then "offline", as before. */
 export type CommandAnswer =
   | { ok: true; events: RoomEvent[] }
-  | { ok: false; error: string; transport?: string };
+  | { ok: false; error: string; transport?: string; code?: ErrorCode };
 export type DataflowApi = {
   byIds(roomId: string, ids: readonly number[]): Promise<MessagesByIds | null>;
   /** room.get: the room's state event, or null (it failed). */
@@ -125,7 +126,11 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
       // reason for the send metrics (composer/sendMetrics.ts).
       return out.error.code === -32603
         ? { ok: false, error: "offline", transport: out.error.message }
-        : { ok: false, error: out.error.message };
+        : {
+            ok: false,
+            error: out.error.message,
+            ...(errorCode(out.error) ? { code: errorCode(out.error) } : {}),
+          };
     },
     async here(roomId, thread, here, peek, reads, visible) {
       await client.call("room.here", {

@@ -215,7 +215,7 @@
             role="alert"
             class="m-0 mt-2 text-xs leading-4 text-destructive"
           >
-            {homeIssue(lang, $view.error)}
+            {homeIssue(lang, $view.error, "Não deu para salvar.")}
           </p>{/if}
       </form>
       <DialogFooter class="mt-6 flex-row justify-end gap-2">
@@ -321,7 +321,7 @@
           role="alert"
           class="m-0 mt-2 text-xs leading-4 text-destructive"
         >
-          {homeIssue(lang, $view.error)}
+          {homeIssue(lang, $view.error, "Não deu para salvar.")}
         </p>{/if}
       <DialogFooter class="mt-6 flex-row justify-end gap-2">
         <Button variant="ghost" disabled={$view.busy} onclick={act("back")}

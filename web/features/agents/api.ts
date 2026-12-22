@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import {
   UNAUTHENTICATED,
@@ -37,8 +37,12 @@ async function read<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new AgentsFailure(
-      error.success ? error.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new AgentsFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      value,
       response.status,
     );
   }

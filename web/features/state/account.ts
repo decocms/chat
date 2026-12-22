@@ -1,3 +1,4 @@
+import { issueOf } from "../snackbar/errors";
 import { get, readable, writable, type Readable } from "svelte/store";
 import type { AgentGrantsResult, MeResult } from "../../../shared/schemas";
 import type { HomeApi } from "../home/api";
@@ -341,7 +342,7 @@ export function createPersonalSession(
         state.update((s) => ({
           ...s,
           loading: false,
-          error: error instanceof Error ? error.message : "network",
+          error: issueOf(error, "network"),
         }));
         if (error instanceof HomeFailure && error.status === 401)
           options.onUnauthorized?.();

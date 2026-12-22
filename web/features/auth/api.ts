@@ -1,4 +1,4 @@
-import { authClient, client } from "../../lib/client/api";
+import { authClient, client, coded } from "../../lib/client/api";
 import {
   AccessContext,
   AccessRequestResult,
@@ -23,8 +23,12 @@ async function json(response: ResponseBody): Promise<unknown> {
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new AuthFailure(
-      error.success ? error.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new AuthFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      value,
       response.status,
     );
   }
@@ -105,10 +109,14 @@ export function createAuthApi(fetcher?: FetchLike) {
       const value: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const error = ConsentError.safeParse(value);
-        throw new AuthFailure(
-          error.success ? error.data.error : `HTTP ${response.status}`,
+        throw coded(
+          new AuthFailure(
+            error.success ? error.data.error : `HTTP ${response.status}`,
+            response.status,
+            error.success ? error.data.redirect_to : undefined,
+          ),
+          value,
           response.status,
-          error.success ? error.data.redirect_to : undefined,
         );
       }
       return ConsentContext.parse(value);

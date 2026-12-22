@@ -530,7 +530,6 @@
               >{text("stopKillDetail", {
                 agent: `@${r.name}`,
                 machine: name(r.machine_name),
-                reason: r.error,
               })}</span
             >
           </div>{/if}

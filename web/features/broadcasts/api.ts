@@ -1,5 +1,5 @@
 // The create screen's routes (src/api.ts, "Broadcasts"): preview, send, and what the screen reads to pick people.
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import {
   BroadcastCreateResult,
   BroadcastDomainsResult,
@@ -30,8 +30,12 @@ async function read<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new BroadcastFailure(
-      error.success ? error.data.error : "",
+    throw coded(
+      new BroadcastFailure(
+        error.success ? error.data.error : "",
+        response.status,
+      ),
+      value,
       response.status,
     );
   }

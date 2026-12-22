@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import type { ErrorCode } from "./errorCodes";
 import { EPIC_STATUSES, TASK_STATUSES, SuggestionSchema } from "./room";
 
 // Commands accepted by Book.webSocketMessage: the runtime schemas are the source, the TypeScript type is derived
@@ -192,5 +193,7 @@ export type SendRoomCommand = (command: RoomCommand) => boolean;
 
 /** What a room request resolves with. On the wire a command that wants an answer is a JSON-RPC request; the room
  *  answers with a result (ok) or an error (ok: false, the message says why). See shared/jsonRpc.ts. */
+/** A refusal's `code`: its stable reason (shared/errorCodes.ts), for the client's text. */
 export type CommandOutcome =
-  { ok: true; dismiss_revision?: number } | { ok: false; error: string };
+  | { ok: true; dismiss_revision?: number }
+  | { ok: false; error: string; code?: ErrorCode };

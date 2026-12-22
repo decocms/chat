@@ -126,7 +126,7 @@
           role="alert"
           class="m-0 break-words text-destructive"
         >
-          {homeIssue(lang, $actions.issues[key]!)}
+          {homeIssue(lang, $actions.issues[key]!, "Resposta não enviada.")}
         </p>{/if}
     </li>{/each}
 </ul>

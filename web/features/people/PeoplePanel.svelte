@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import {
@@ -130,7 +131,11 @@
   /** You are always online to yourself: the page you are looking at is connected. */
   const isOnline = (email: string) =>
     room.online.includes(email) || email === room.me;
-  const issueText = (issue: string) =>
+  /** Never the server's text (snackbar/errors.ts): a known issue, else the action's line. */
+  const issueText = (
+    issue: string,
+    action = "Não deu para atualizar a equipe.",
+  ) =>
     issue === "invalid-email"
       ? vb.t("Email inválido.")
       : issue === "already-member"
@@ -139,7 +144,7 @@
           ? vb.t(
               "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
             )
-          : issue;
+          : vb.t(errorText(issue, action));
   $effect(() => {
     session.sync(room);
     if (
@@ -619,7 +624,7 @@
   )}
   confirmDisabled={!!(deletion && $view.pending[deletion.email])}
   error={deletion && $view.issues[deletion.email]
-    ? issueText($view.issues[deletion.email])
+    ? issueText($view.issues[deletion.email], "Não deu para remover da sala.")
     : ""}
   onconfirm={() => {
     void remove();

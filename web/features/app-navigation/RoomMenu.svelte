@@ -105,10 +105,19 @@
     noticeTimer = setTimeout(() => (notice = ""), 2500);
   }
   $effect(() => {
-    const issue = watching ? $mutations.issues[watching] : undefined;
-    if (!issue) return;
+    const key = watching,
+      issue = key ? $mutations.issues[key] : undefined;
+    if (!key || !issue) return;
     watching = null;
-    say(homeIssue(lang, issue));
+    say(
+      homeIssue(
+        lang,
+        issue,
+        key.startsWith("read:")
+          ? "Não deu para marcar como lida."
+          : "Não deu para mover a sala.",
+      ),
+    );
   });
   onDestroy(() => clearTimeout(noticeTimer));
   // The room whose main-thread Webhooks dialog is open. The dialog is loaded on first use: the rail stays light.

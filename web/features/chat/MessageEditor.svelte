@@ -122,7 +122,7 @@
     // The room's reason in the person's words (snackbar/refusals.ts: "Você só pode editar…"), never its own text.
     if (!outcome.ok) {
       console.warn("msg.edit refused", outcome.error);
-      error = vb.t(failureText(outcome.error));
+      error = vb.t(failureText(outcome, "Não deu para editar a mensagem."));
     } else cancel();
   }
   function keydown(event: KeyboardEvent) {
