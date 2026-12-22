@@ -505,13 +505,10 @@
             {previewError}
           </p>{/if}
         {#if over}<p role="alert" class="m-0 text-xs text-destructive">
-            {t(
-              "São {n} pessoas: o máximo é {max}. Tire uma regra ou algumas pessoas.",
-              {
-                n: count,
-                max: BROADCAST_MAX_PEOPLE,
-              },
-            )}
+            {t("Máximo de {max} pessoas.", {
+              n: count,
+              max: BROADCAST_MAX_PEOPLE,
+            })}
           </p>{/if}
         {#if preview?.recipients.length}<ul
             data-broadcast-recipients

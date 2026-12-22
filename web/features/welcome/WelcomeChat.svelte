@@ -290,17 +290,17 @@
   );
   async function sendToInbox(command: RoomCommand): Promise<CommandOutcome> {
     if (command.t !== "msg" || !command.text?.trim())
-      return { ok: false, error: say("failed") };
+      return { ok: false, error: say("sendFailed") };
     try {
       await session.toInbox(command.text);
     } catch {
-      return { ok: false, error: say("failed") };
+      return { ok: false, error: say("sendFailed") };
     }
     oninbox();
     return { ok: true };
   }
   const noUpload: ComposerUpload = async () => {
-    throw new Error(say("failed"));
+    throw new Error(say("sendFailed"));
   };
   // Drawn `still`: the chat never asks these for anything.
   const chatActions = {

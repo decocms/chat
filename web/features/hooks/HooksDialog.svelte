@@ -107,7 +107,7 @@
       hooks = [made, ...(hooks ?? [])];
       expanded = made.id;
     } catch {
-      error = t("Não deu pra criar o webhook. Tente de novo.");
+      error = t("Não deu para criar o webhook.");
     } finally {
       creating = false;
     }
@@ -129,7 +129,7 @@
       // A newer edit typed while this saved is kept, and saves on its own blur.
       if (names[hook.id] === value) delete names[hook.id];
     } catch {
-      error = t("Não deu pra renomear o webhook. Tente de novo.");
+      error = t("Não deu para renomear o webhook.");
     }
   }
   function pickImage(id: string) {
@@ -158,14 +158,14 @@
       if (next.avatar_url) forgetPicture(next.avatar_url);
       replace(next);
     } catch {
-      error = t("Não deu pra enviar a imagem. Tente de novo.");
+      error = t("Não deu para enviar a imagem.");
     }
   }
   async function removeImage(hook: Hook) {
     try {
       replace(await api.clearAvatar(hook.id));
     } catch {
-      error = t("Não deu pra remover a imagem. Tente de novo.");
+      error = t("Não deu para remover a imagem.");
     }
   }
   async function copy(hook: Hook) {
@@ -176,7 +176,7 @@
         if (copied === hook.id) copied = "";
       }, 2000);
     } catch {
-      error = t("Não consegui copiar o link.");
+      error = t("Não deu para copiar o link.");
     }
   }
   function confirm(kind: "rotate" | "revoke", hook: Hook) {
@@ -196,8 +196,8 @@
     } catch {
       error =
         kind === "revoke"
-          ? t("Não deu pra revogar o webhook. Tente de novo.")
-          : t("Não deu pra girar o token. Tente de novo.");
+          ? t("Não deu para revogar o webhook.")
+          : t("Não deu para girar o token.");
     } finally {
       busy = false;
       confirmOpen = false;
@@ -228,7 +228,7 @@
       replace(await api.update(hook.id, { notify }));
       error = "";
     } catch {
-      error = t("Não deu pra salvar as notificações. Tente de novo.");
+      error = t("Não deu para salvar as notificações.");
     }
   }
   async function saveWake(hook: Hook, wake: boolean) {
@@ -237,7 +237,7 @@
       replace(await api.update(hook.id, { wake }));
       error = "";
     } catch {
-      error = t("Não deu pra salvar o despertar dos agents. Tente de novo.");
+      error = t("Não deu para salvar o despertar dos agents.");
     }
   }
   async function toggleMention(hook: Hook, email: string, on: boolean) {
@@ -248,7 +248,7 @@
       replace(await api.update(hook.id, { allowed_mentions: next }));
       error = "";
     } catch {
-      error = t("Não deu pra salvar quem pode ser mencionado. Tente de novo.");
+      error = t("Não deu para salvar quem pode ser mencionado.");
     }
   }
   const lastUsed = (hook: Hook) =>
@@ -308,7 +308,7 @@
       </p>{/if}
     {#if loadFailed}
       <p role="alert" class="m-0 text-sm text-destructive">
-        {t("Não deu pra carregar os webhooks.")}
+        {t("Não deu para carregar os webhooks.")}
         <Button variant="ghost" size="sm" onclick={() => void load()}
           >{t("Tentar de novo")}</Button
         >

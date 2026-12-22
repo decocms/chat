@@ -501,7 +501,7 @@
         role="alert"
         class="m-0 flex h-14 items-center px-3 text-sm text-destructive"
       >
-        {t("Não deu pra abrir esta sala agora.")}
+        {t("Não deu para abrir a sala.")}
       </p>{/if}
   </div>
   {#if failed}<p role="alert" class="m-0 px-3 pb-1 text-xs text-destructive">

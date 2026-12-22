@@ -20,7 +20,12 @@
     busy = $state(false),
     draft = $state(""),
     handleNote = $state<
-      "" | "handleTaken" | "handleReserved" | "handleInvalid" | "handleSaved"
+      | ""
+      | "handleTaken"
+      | "handleReserved"
+      | "handleInvalid"
+      | "handleFailed"
+      | "handleSaved"
     >(""),
     /** The @ the last refusal was for (the note names it). */
     refused = $state("");
@@ -66,7 +71,11 @@
           taken.success && taken.data.taken_by === "reserved"
             ? "handleReserved"
             : "handleTaken";
-      } else handleNote = "handleInvalid";
+      } else
+        // A bad handle is a 400; anything else (a 5xx, a rate limit) is a failed save, not the person's input.
+        handleNote = r.status === 400 ? "handleInvalid" : "handleFailed";
+    } catch {
+      handleNote = "handleFailed";
     } finally {
       busy = false;
     }
@@ -112,7 +121,8 @@
     role="status"
     class={handleNote === "handleTaken" ||
     handleNote === "handleReserved" ||
-    handleNote === "handleInvalid"
+    handleNote === "handleInvalid" ||
+    handleNote === "handleFailed"
       ? "text-xs text-destructive"
       : "text-xs text-muted-foreground"}
     >{profileText(lang, handleNote || "handleHelp", {

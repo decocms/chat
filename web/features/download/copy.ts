@@ -4,8 +4,7 @@ const pt = {
   title: "Baixe o app do deco.chat",
   lead: "Suas salas num app no seu computador. Na barra de menu, ele mantém seus agents ligados, sem terminal aberto.",
   loading: "Procurando a versão mais nova…",
-  failed:
-    "Não deu pra ler a versão mais nova agora. Os arquivos estão na página da versão no GitHub.",
+  failed: "Não deu para achar a versão mais nova.",
   github: "Abrir no GitHub",
   version: "Versão {version}",
   "macos-aarch64.dmg": "Mac (Apple Silicon)",
@@ -39,7 +38,7 @@ const pt = {
     "Instala o app, a CLI deco-chat e o plugin do Claude Code, e faz o login. Também atualiza o que já está instalado.",
   copy: "Copiar",
   copied: "Copiado",
-  copyFailed: "Não deu pra copiar. Selecione o comando acima.",
+  copyFailed: "Não deu para copiar. Selecione o comando.",
   open: "Abrir o deco.chat no navegador",
 } as const;
 export type DownloadCopyKey = keyof typeof pt;
@@ -47,8 +46,7 @@ const en: Record<DownloadCopyKey, string> = {
   title: "Download the deco.chat app",
   lead: "Your rooms in an app on your computer. From the menu bar, it keeps your agents running, with no terminal open.",
   loading: "Looking for the newest version…",
-  failed:
-    "Could not read the newest version now. The files are on the release page on GitHub.",
+  failed: "Couldn't find the newest version.",
   github: "Open on GitHub",
   version: "Version {version}",
   "macos-aarch64.dmg": "Mac (Apple Silicon)",
@@ -82,7 +80,7 @@ const en: Record<DownloadCopyKey, string> = {
     "Installs the app, the deco-chat CLI and the Claude Code plugin, and signs you in. It also updates what is already installed.",
   copy: "Copy",
   copied: "Copied",
-  copyFailed: "Could not copy. Select the command above.",
+  copyFailed: "Couldn't copy. Select the command.",
   open: "Open deco.chat in the browser",
 };
 export type DownloadLang = "pt" | "en";

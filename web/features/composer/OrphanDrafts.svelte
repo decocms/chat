@@ -70,9 +70,7 @@
         notice = vb.t("Copiado");
     } catch {
       if (active && own === ticket && selected === snapshot && open && current)
-        notice = vb.t(
-          "Não foi possível copiar. Selecione o texto abaixo e copie manualmente.",
-        );
+        notice = vb.t("Não deu para copiar. Selecione o texto.");
     }
   }
   function discard() {
@@ -123,7 +121,7 @@
       >
       <DialogDescription
         >{vb.t(
-          "A conversa original não está disponível. Copie ou descarte este rascunho local. Nada será enviado ou movido. Descartar não desfaz um upload ou uma mensagem já enviada.",
+          "A conversa não existe mais. Copie ou descarte o rascunho.",
         )}</DialogDescription
       >
     </DialogHeader>

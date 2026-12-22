@@ -234,7 +234,7 @@
             who,
             n: room.people,
           })}
-          failed={failed === room.id ? homeText(lang, "requestFailed") : ""}
+          failed={failed === room.id ? homeText(lang, "joinFailed") : ""}
         >
           {#snippet badge()}{#if isNew(room)}<Badge
                 variant="default"

@@ -146,9 +146,7 @@
         <p role="alert">
           {($view.error &&
             props.t(errorText($view.error, "Não deu para abrir o app."))) ||
-            props.t(
-              "Esse app não está nas conexões que você pode usar nesta sala.",
-            )}
+            props.t("Você não tem acesso a esse app.")}
         </p>
         <Button
           onclick={(event) => {

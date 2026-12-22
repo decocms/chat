@@ -156,7 +156,7 @@
         />
       </div>
       {#if $inbox.error}<ErrorState
-          title={t("Não foi possível carregar a caixa de entrada.")}
+          title={t("Não deu para carregar a caixa de entrada.")}
           compact
           onretry={() => {
             const binding = $inbox.binding;

@@ -132,14 +132,14 @@
     try {
       replace(await api.setAvatar(pickerFor, file));
     } catch (e) {
-      error = locked(e) ?? t("Não deu pra enviar a imagem. Tente de novo.");
+      error = locked(e) ?? t("Não deu para enviar a imagem.");
     }
   }
   async function removeImage(bot: Bot) {
     try {
       replace(await api.clearAvatar(bot.id));
     } catch (e) {
-      error = locked(e) ?? t("Não deu pra remover a imagem. Tente de novo.");
+      error = locked(e) ?? t("Não deu para remover a imagem.");
     }
   }
 
@@ -174,7 +174,7 @@
       mine = await myBots();
     } catch {
       mine = [];
-      formError = t("Não deu pra carregar seus bots.");
+      formError = t("Não deu para carregar seus bots.");
     }
   }
   function choose(bot: MyBot) {
@@ -206,9 +206,7 @@
     } catch (e) {
       formError =
         takenText(e) ??
-        (byToken
-          ? t("Não deu pra adicionar: confira o id e o token.")
-          : t("Não deu pra adicionar o bot. Tente de novo."));
+        (byToken ? t("Id ou token incorreto.") : t("Bot não adicionado."));
     } finally {
       busy = false;
     }
@@ -236,8 +234,7 @@
       made = result;
       bots = [result, ...(bots ?? [])];
     } catch (e) {
-      formError =
-        takenText(e) ?? t("Não deu pra adicionar o bot. Tente de novo.");
+      formError = takenText(e) ?? t("Bot não adicionado.");
     } finally {
       busy = false;
     }
@@ -250,7 +247,7 @@
         if (copied === key) copied = "";
       }, 2000);
     } catch {
-      formError = t("Não consegui copiar.");
+      formError = t("Não deu para copiar.");
     }
   }
   async function remove() {
@@ -262,7 +259,7 @@
       bots = (bots ?? []).filter((item) => item.id !== bot.id);
       error = "";
     } catch {
-      error = t("Não deu pra remover o bot. Tente de novo.");
+      error = t("Não deu para remover o bot.");
     } finally {
       busy = false;
       confirmOpen = false;
@@ -316,7 +313,7 @@
     </p>{/if}
   {#if loadFailed}
     <p role="status" class="m-0 px-2 text-xs text-destructive">
-      {t("Não deu pra carregar os bots.")}
+      {t("Não deu para carregar os bots.")}
       <Button variant="ghost" size="sm" onclick={() => void load()}
         >{t("Tentar de novo")}</Button
       >
@@ -396,9 +393,7 @@
             })}
           </p>{/if}
         {#if imageFailed}<p role="alert" class="m-0 text-xs text-destructive">
-            {t(
-              "O bot foi adicionado, mas a imagem não subiu. Troque a imagem na lista.",
-            )}
+            {t("Bot adicionado sem a imagem.")}
           </p>{/if}
         {#if made.token}{@render secret("token", t("Token"), made.token)}{/if}
         {#if made.signing_secret}{@render secret(

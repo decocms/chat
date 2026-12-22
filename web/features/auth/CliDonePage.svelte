@@ -8,8 +8,8 @@
       ok: "You're connected",
       okBody:
         "deco.chat is signed in on this computer. Close this tab and go back to the terminal: your Claude can now work in your rooms.",
-      fail: "Sign-in did not finish",
-      failBody: "Go back to the terminal and run deco-chat login again.",
+      fail: "Sign-in didn't finish",
+      failBody: "Run deco-chat login again in the terminal.",
       open: "Open deco.chat",
     },
     pt: {
@@ -17,7 +17,7 @@
       okBody:
         "O deco.chat está conectado neste computador. Pode fechar esta aba e voltar ao terminal: o seu Claude já pode trabalhar nas suas salas.",
       fail: "O login não terminou",
-      failBody: "Volte ao terminal e rode deco-chat login de novo.",
+      failBody: "Rode deco-chat login de novo no terminal.",
       open: "Abrir o deco.chat",
     },
   } as const;

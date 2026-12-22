@@ -97,26 +97,18 @@
   ];
   async function toggleCleanup(key: keyof MicCleanup) {
     if (!(await call.toggleCleanup(key)))
-      showToast(
-        t("Não consegui reabrir o microfone. A call segue como estava."),
-      );
+      showToast(t("Não deu para mudar o microfone."));
   }
   const devices = $derived(call.devices);
   const micLevel = $derived(call.micLevel);
   const hearingMe = $derived(call.hearingMe);
   async function chooseMic(id: string) {
     if (!(await call.chooseMic(id)))
-      showToast(
-        t("Não consegui usar esse microfone. A call segue com o anterior."),
-      );
+      showToast(t("Não deu para trocar o microfone."));
   }
   async function chooseSpeaker(id: string) {
     if (!(await call.chooseSpeaker(id)))
-      showToast(
-        t(
-          "Não consegui tocar o som nessa saída. A call segue no padrão do sistema.",
-        ),
-      );
+      showToast(t("Não deu para trocar a saída de som."));
   }
   const name = (email: string) =>
     (room.names?.[email] ?? email.split("@")[0] ?? "").split(/\s+/)[0];
@@ -129,18 +121,14 @@
   );
   const errors = $derived({
     "": "",
-    mic: t("Não consegui usar o microfone. Libere o acesso no navegador."),
-    failed: t("A call falhou."),
-    dropped: t(
-      "Você saiu da call (a conexão caiu ou você entrou por outra aba).",
-    ),
+    mic: t("Sem acesso ao microfone."),
+    failed: t("Não deu para entrar na call."),
+    dropped: t("Você saiu da call."),
   });
   const notices = $derived({
     "": "",
-    alone: t("Só você está na call: não há ninguém para ver a sua tela."),
-    idle: t(
-      "Sua tela parou de ser compartilhada: ela ficou 10 minutos sem mudar.",
-    ),
+    alone: t("Ninguém mais na call para ver sua tela."),
+    idle: t("Compartilhamento parado por inatividade."),
   });
   // Every problem or notice of the call is a toast for a few seconds, not a line in the room.
   let toast = $state<{ text: string; error: boolean; retry: boolean } | null>(
@@ -581,9 +569,7 @@
           class="mx-3 mt-2 space-y-2 rounded-xl bg-card p-3 text-card-foreground"
         >
           <p class="m-0 text-xs text-muted-foreground">
-            {t(
-              "O limite de tela deste mês acabou. Abra um Google Meet, cole o link aqui e todo mundo da call recebe.",
-            )}
+            {t("Limite de tela do mês atingido.")}
           </p>
           <div class="flex flex-wrap items-center gap-2">
             <Button

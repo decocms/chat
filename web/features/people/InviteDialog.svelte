@@ -132,9 +132,7 @@
       : issue === "already-member"
         ? t("Esta pessoa já está na sala.")
         : issue === "unconfirmed"
-          ? t(
-              "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-            )
+          ? t("Não sabemos se deu certo. Confira.")
           : t(errorText(issue, "Convite não enviado."));
   const bad = $derived(picked.filter((email) => issueOf(email)));
   const ready = $derived(picked.filter((email) => !issueOf(email)));
@@ -260,7 +258,7 @@
     bad.length === 1
       ? {
           error: true,
-          text: t("{email}: {issue}. Corrija ou remova para enviar.", {
+          text: t("{email}: {issue}.", {
             email: bad[0]!,
             issue: (issueOf(bad[0]!) ?? "").toLowerCase(),
           }),
@@ -268,10 +266,7 @@
       : bad.length > 1
         ? {
             error: true,
-            text: t(
-              "{n} itens com problema (em vermelho). Corrija ou remova para enviar.",
-              { n: bad.length },
-            ),
+            text: t("{n} emails com problema.", { n: bad.length }),
           }
         : picked.some((email) => !friends.includes(email))
           ? {
@@ -672,7 +667,7 @@
               role="alert"
               class="m-0 px-1 pb-1 text-xs text-destructive"
             >
-              {t("Não consegui copiar.")}
+              {t("Não deu para copiar.")}
             </p>{/if}
         {:else}<div
             data-invite-pending-empty

@@ -332,7 +332,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           kind === "searching"
             ? "Buscando a mensagem…"
             : kind === "missing"
-              ? "Não achei essa mensagem nesta sala."
+              ? "Essa mensagem não existe mais."
               : "Sem conexão. Reconectando…",
         ),
         kind === "searching" ? 1500 : 7000,
@@ -608,7 +608,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current() || defer(() => richNavigate(target))) return;
     const thread = target.id ?? selected();
     if (!roomHasThread(room()!, thread)) {
-      showNotice(t("Essa thread não existe mais nesta sala."));
+      showNotice(t("Esta thread não existe mais."));
       return;
     }
     if (thread !== selected()) pickThread(thread);
@@ -732,7 +732,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   function openAgentDocument(epic: string) {
     if (!current() || defer(() => openAgentDocument(epic))) return;
     if (epic && !room()!.epics.some((entry) => entry.id === epic)) {
-      showNotice(t("Essa thread não existe mais nesta sala."));
+      showNotice(t("Esta thread não existe mais."));
       return;
     }
     if (epic && selected() !== epic) pickThread(epic);
@@ -1889,7 +1889,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return;
     document.chooseRoom(false);
     if (intent.unavailableThread) {
-      showNotice(t("Essa thread não existe mais nesta sala."));
+      showNotice(t("Esta thread não existe mais."));
       if (intent.target.document) return;
     }
     if (intent.pane) setPane(intent.pane);

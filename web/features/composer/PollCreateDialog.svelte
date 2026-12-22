@@ -204,21 +204,19 @@
           {$draft.pollError === "poll-invalid"
             ? t("Coloque pelo menos 2 opções.")
             : $draft.pollPhase === "unconfirmed"
-              ? t(
-                  "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
-                )
+              ? t("Ainda sem confirmação.")
               : t(errorText($draft.pollError, "Votação não enviada."))}
         </p>{/if}
       {#if $draft.pollPhase === "unconfirmed"}<p
           class="m-0 text-xs text-muted-foreground"
         >
-          {t("Confira a votação na sala antes de tentar novamente.")}
+          {t("Confira a votação na sala.")}
         </p>
         <Button
           variant="outline"
           onclick={(event) => {
             if (allowed(event)) entry.reviewPoll();
-          }}>{t("Conferi a sala; manter rascunho")}</Button
+          }}>{t("Manter rascunho")}</Button
         >{/if}
       <div class="flex justify-end gap-2">
         <Button variant="outline" onclick={() => (open = false)}

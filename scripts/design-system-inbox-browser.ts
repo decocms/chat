@@ -253,7 +253,7 @@ export async function auditDesignSystemInbox(
     readFailures = 1;
     await openInbox();
     await expect(list.getByRole("alert")).toContainText(
-      "Could not load your inbox.",
+      "Couldn't load your inbox.",
     );
     await list.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(rows).toHaveCount(2);

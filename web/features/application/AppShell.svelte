@@ -899,7 +899,7 @@
     >
       <div class="max-w-md">
         <ErrorState
-          title={services.t("Não foi possível abrir o Inbox.")}
+          title={services.t("Não deu para abrir o Inbox.")}
           onretry={() => openSmartLanding()}
           retryLabel={services.t("Tentar de novo")}
         />

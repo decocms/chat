@@ -273,10 +273,7 @@
           openingConsent.cancel();
           consent.cancel();
           loading = false;
-          error =
-            props.lang === "en"
-              ? "This app was closed. Reopen it to continue."
-              : "O app foi fechado. Abra de novo para continuar.";
+          error = props.t("O app foi fechado.");
         },
         context: () => ({ ...context(), toolInfo: { tool } }),
         tools: isRoom ? roomTools : [],
