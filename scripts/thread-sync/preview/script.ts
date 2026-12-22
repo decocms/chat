@@ -19,6 +19,19 @@ export function stages(rounds: number): Stage[] {
     ),
   ).flat();
 }
+/** The page key is new for each run of the local process. A comparison is of one run: another one can have other
+ *  conversations in the same places, and its rows would mix with these. */
+export function startRun(
+  memory: {
+    get(name: string): string | null;
+    set(name: string, value: string): void;
+    drop(name: string): void;
+  },
+  key: string,
+) {
+  if (key !== memory.get("key")) memory.drop("plan");
+  memory.set("key", key);
+}
 export type Action = "first open" | "back" | "after reload";
 /** What a page load does: each conversation; then, with an empty copy at the start, each one again. */
 export const actionsOf = (phase: Phase, count: number) => {

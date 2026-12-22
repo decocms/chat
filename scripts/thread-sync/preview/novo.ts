@@ -8,7 +8,7 @@ import { dbName, openSaved } from "./store";
 export async function createNovo(options: {
   ask: Ask;
   draw: Draw;
-  account: string;
+  replica: string;
   sameWindow: "join" | "own";
   confirmMs: number;
 }): Promise<Client> {
@@ -20,7 +20,7 @@ export async function createNovo(options: {
     size: sizeOf,
     snippet: (m) => m.text.slice(0, 120),
   };
-  const name = dbName("novo", options.account);
+  const name = dbName("novo", options.replica);
   const store = await openSaved<Message>(name, config);
   const core = createCore<Message>(config);
   const flying = new Map<number, AbortController>();
@@ -82,7 +82,7 @@ export async function createNovo(options: {
       return new Promise<void>((resolve) => (release = resolve));
     });
   else give({ t: "leader", on: true });
-  give({ t: "login", account: options.account });
+  give({ t: "login", account: options.replica });
   return {
     open: (key) => give({ t: "open", key }),
     older: () => give({ t: "older" }),

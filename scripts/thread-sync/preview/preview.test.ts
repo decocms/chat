@@ -7,16 +7,20 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BEARER, NOT_MINE, OTHER, ROOM } from "../adapter/fake";
-import type { Mode } from "../adapter/page-types";
-import type { Report } from "../adapter/read-only";
+import type { Mode, PageConfig } from "../adapter/page-types";
+import type { Link, Report } from "../adapter/read-only";
 import { memoryIndexedDb } from "./memory-idb";
 import type { Ask, Client, Screen } from "./mode";
 import { createNovo } from "./novo";
-import { runStage, stages, summary, type Results } from "./script";
+import { runStage, startRun, stages, summary, type Results } from "./script";
 import {
-  accountTag,
   fakeAccount,
+  forgetLabelKey,
+  labelKey,
   linkOf,
   serveWipe,
   startPreview,
@@ -44,17 +48,28 @@ afterEach(async () => {
   delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;
 });
 
-async function start(latencyMs = 5) {
-  const { fake, links } = fakeAccount(latencyMs);
+type Run = {
+  account?: ReturnType<typeof fakeAccount>;
+  links?: Link[];
+  origin?: string;
+  bearer?: string;
+  labelKey?: Uint8Array;
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+};
+const KEY = new Uint8Array(32).fill(7);
+async function start(run: Run = {}) {
+  const { fake, links: all } = run.account ?? fakeAccount(5);
+  const links = run.links ?? all;
   const preview = await startPreview({
-    origin: "http://localhost:9",
-    bearer: BEARER,
+    origin: run.origin ?? "http://localhost:9",
+    bearer: run.bearer ?? BEARER,
+    labelKey: run.labelKey ?? KEY,
     links,
     port: ++port,
     sameWindow: "own",
     confirmMs: 60_000,
-    fake: true,
-    fetch: fake.fetch,
+    fake: false,
+    fetch: run.fetch ?? fake.fetch,
   });
   ends.push(() => void preview.stop());
   const base = `http://127.0.0.1:${port}`;
@@ -69,7 +84,7 @@ async function start(latencyMs = 5) {
     ).json();
   const config = (await (
     await fetch(`${base}/config`, { headers })
-  ).json()) as { keys: string[] };
+  ).json()) as PageConfig;
   const report = async () =>
     (await (await fetch(`${base}/report`, { headers })).json()) as Record<
       Mode,
@@ -86,7 +101,7 @@ async function start(latencyMs = 5) {
     let drawn: ((screen: Screen) => void) | null = null;
     const options = {
       ask,
-      account: "ana",
+      replica: config.replica,
       confirmMs: 60_000,
       draw: (s: Screen) => {
         screen = s;
@@ -201,6 +216,135 @@ for (const mode of ["hoje", "novo"] as const) {
   });
 }
 
+// The saved copies of one run and another run at the same address. No message can be read in the second run while
+// `held`, so what shows is what was saved, after the server said yes to the rooms.
+for (const mode of ["hoje", "novo"] as const) {
+  const A = { room: ROOM, thread: "main" },
+    A2 = { room: ROOM, thread: "abc123" },
+    B = { room: OTHER, thread: "main" };
+  const mark = (l: Link) => `mark ${l.room} ${l.thread}`;
+  const cases: [string, Run & { links: Link[] }, "warm" | "cold"][] = [
+    ["the same selection", { links: [A, B] }, "warm"],
+    [
+      "the same selection, a new sign-in",
+      { links: [A, B], bearer: "ana@x.co:g2:other" },
+      "warm",
+    ],
+    ["another order", { links: [B, A] }, "warm"],
+    ["another room in the same place", { links: [B] }, "cold"],
+    ["another thread in the same place", { links: [A2, B] }, "cold"],
+    [
+      "another account",
+      { links: [A, B], bearer: "bia@x.co:g1:secret" },
+      "cold",
+    ],
+    ["another origin", { links: [A, B], origin: "http://localhost:8" }, "cold"],
+    [
+      "another label key",
+      { links: [A, B], labelKey: new Uint8Array(32).fill(8) },
+      "cold",
+    ],
+  ];
+  for (const [name, second, expected] of cases)
+    test(`${mode}: a second run with ${name} is ${expected}, and never shows another conversation`, async () => {
+      const account = fakeAccount(2);
+      const { fake } = account;
+      for (const l of [A, A2, B]) fake.post(l.room, l.thread, mark(l));
+      let held = false;
+      const fetch: Run["fetch"] = async (input, init) =>
+        held && String(init?.body).includes("messages.list")
+          ? new Response("held", { status: 500 })
+          : fake.fetch(input, {
+              ...init,
+              headers: {
+                ...(init?.headers as object),
+                authorization: `Bearer ${BEARER}`,
+              },
+            });
+      const one = await start({
+        account,
+        fetch,
+        bearer: "ana@x.co:g1:secret",
+        links: [A, B],
+      });
+      const before = await one.load(mode);
+      for (const [i, l] of [A, B].entries()) {
+        before.client.open(one.config.keys[i]!);
+        await before.settle();
+        expect(last(before.screen())).toBe(mark(l));
+      }
+      before.close();
+      await one.preview.stop();
+      held = true;
+      const two = await start({
+        bearer: "ana@x.co:g1:secret",
+        ...second,
+        account,
+        fetch,
+      });
+      const after = await two.load(mode);
+      for (const [i, l] of second.links.entries()) {
+        const from = after.screens.length;
+        after.client.open(two.config.keys[i]!);
+        await sleep(80);
+        const shown = after.screens
+          .slice(from)
+          .filter((s) => s.messages.length);
+        expect(shown.map(last).filter((text) => text !== mark(l))).toEqual([]);
+        expect(shown.length > 0).toBe(expected === "warm");
+      }
+      after.close();
+      held = false;
+      const third = await two.load(mode);
+      for (const [i, l] of second.links.entries()) {
+        third.client.open(two.config.keys[i]!);
+        await third.settle();
+        expect(last(third.screen())).toBe(mark(l));
+      }
+      third.close();
+      await sleep(5);
+      // The wipe finds the copies of the earlier selection too.
+      expect((await indexedDB.databases()).length).toBe(
+        expected === "warm" ? 1 : 2,
+      );
+      await wipeAll();
+      expect(await indexedDB.databases()).toEqual([]);
+    });
+}
+
+test("a comparison goes on after a page load, and not in another run of the local process", () => {
+  const kept = new Map([
+    ["key", "one"],
+    ["plan", "rows"],
+  ]);
+  const memory = {
+    get: (name: string) => kept.get(name) ?? null,
+    set: (name: string, value: string) => void kept.set(name, value),
+    drop: (name: string) => void kept.delete(name),
+  };
+  startRun(memory, "one");
+  expect(kept.get("plan")).toBe("rows");
+  startRun(memory, "two");
+  expect([...kept]).toEqual([["key", "two"]]);
+});
+
+test("the page's names for the conversations do not say which ones they are, in the messages too", async () => {
+  const { config, load, links } = await start();
+  for (const mode of ["hoje", "novo"] as const) {
+    const page = await load(mode);
+    page.client.open(config.keys[1]!);
+    await page.settle();
+    expect(page.screen().messages.length).toBeGreaterThan(0);
+  }
+  const names =
+    JSON.stringify(config) + JSON.stringify(await indexedDB.databases());
+  for (const id of [ROOM, OTHER, "abc123"]) {
+    expect(names).not.toContain(id);
+    if (!other) expect(memory.raw()).not.toContain(id);
+  }
+  expect(new Set(config.keys).size).toBe(links.length);
+});
+
 test("the comparison: both modes, the same actions, one after the other, and only numbers in the result", async () => {
   const { config, load, report, preview, links } = await start();
   expect(stages(2).map((s) => `${s.mode} ${s.phase}`)).toEqual([
@@ -215,7 +359,8 @@ test("the comparison: both modes, the same actions, one after the other, and onl
   ]);
   const results: Results = { steps: [], loads: [] };
   for (const stage of stages(2)) {
-    if (stage.phase === "cold") await deleteDb(dbName(stage.mode, "ana"));
+    if (stage.phase === "cold")
+      await deleteDb(dbName(stage.mode, config.replica));
     const page = await load(stage.mode);
     const done = await runStage(
       stage,
@@ -325,7 +470,7 @@ test("the local process: 127.0.0.1 only, the key for every call, no secret in wh
   );
 });
 
-test("the links: only conversations of this origin; the account's tag stays after a new sign-in and does not say who", () => {
+test("the links: only conversations of this origin; the label key is made once, and the wipe deletes it", async () => {
   const origin = "https://chat.decocms.com";
   expect(linkOf(`${origin}/b/${ROOM}?t=abc123`, origin)).toEqual({
     room: ROOM,
@@ -342,9 +487,13 @@ test("the links: only conversations of this origin; the account's tag stays afte
     `${origin}/settings`,
   ])
     expect(linkOf(bad, origin)).toBeNull();
-  expect(accountTag("ana@x.co:g1:s1")).toBe(accountTag("ana@x.co:g2:s2"));
-  expect(accountTag("ana@x.co:g1:s1")).not.toBe(accountTag("bia@x.co:g1:s1"));
-  expect(accountTag("ana@x.co:g1:s1")).not.toContain("ana");
+  const dir = await mkdtemp(join(tmpdir(), "thread-sync-"));
+  const first = await labelKey(dir);
+  expect(await labelKey(dir)).toEqual(first);
+  expect((await stat(join(dir, "label-key"))).mode & 0o777).toBe(0o600);
+  await forgetLabelKey(dir);
+  expect(await labelKey(dir)).not.toEqual(first);
+  await rm(dir, { recursive: true });
 });
 
 test("the store: a write that was aborted leaves nothing, and the wipe deletes every database of the preview", async () => {

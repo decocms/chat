@@ -1,4 +1,5 @@
-// The saved copies in IndexedDB. One database for each mode and account: thread-sync-<mode>-<account>.
+// The saved copies in IndexedDB. One database for each mode and replica (upstream, account and chosen
+// threads: adapter/labels.ts): thread-sync-<mode>-<replica>. The locks and the notes between tabs have the same name.
 import { noAccess, plan, type SavedReader } from "../core/saved";
 import type {
   Access,
@@ -11,8 +12,8 @@ import type {
 } from "../core/types";
 
 export const PREFIX = "thread-sync-";
-export const dbName = (mode: string, account: string) =>
-  `${PREFIX}${mode}-${account}`;
+export const dbName = (mode: string, replica: string) =>
+  `${PREFIX}${mode}-${replica}`;
 
 const result = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -41,7 +42,7 @@ export function deleteDb(name: string) {
     request.onblocked = () => reject(new Error("Another tab has it open."));
   });
 }
-/** Every database of the preview, of each account. */
+/** Every database of the preview, of each account and selection, the ones of earlier runs too. */
 export async function wipeAll() {
   const names = (await indexedDB.databases())
     .map((d) => d.name ?? "")

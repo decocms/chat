@@ -7,13 +7,18 @@
 //
 // With a real account it asks on standard input, in this order: the access token (not shown), then one link of a
 // conversation on each line (/b/<room> or /b/<room>?t=<thread>), then an empty line. Nothing of it goes in the
-// command, the environment, a file or a log. The token stays in this process, and ends with it (Ctrl+C).
+// command, the environment, a file or a log. (A random key that only names the saved copies is kept in
+// ~/.local/state/deco-chat-thread-sync-preview, so a restart finds them; `wipe` deletes it.) The token stays in this process, and ends with it (Ctrl+C).
 // Take the token from a separate `deco-chat login` (DECO_CHAT_HOME), never from the login that you use. That grant can
 // only read on POST /api/rpc, but it can also post on /mcp: revoke it after the test.
 //
 // The browser on another machine: an SSH tunnel to the same port number, never the local network. On that machine:
 //   ssh -N -L 127.0.0.1:4790:127.0.0.1:4790 <user>@<this machine>
 // The database belongs to the address in the browser, so keep the same port, also for `wipe`.
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createLabels, labelKeyOf } from "../adapter/labels";
 import {
   createReadOnlyFetch,
   createThreadSource,
@@ -26,6 +31,7 @@ import { BEARER, fakeServer, OTHER, ROOM } from "../adapter/fake";
 type Options = {
   origin: string;
   bearer: string;
+  labelKey: Uint8Array;
   links: Link[];
   port: number;
   sameWindow: "join" | "own";
@@ -74,17 +80,31 @@ async function assetsOf() {
     },
   };
 }
-/** The databases of two accounts are never the same one. The name does not say whose it is. */
-export function accountTag(bearer: string) {
-  // <user>:<grant>:<secret>: the user part stays the same after a new login.
-  const user = bearer.includes(":")
-    ? bearer.slice(0, bearer.indexOf(":"))
-    : bearer;
-  return new Bun.CryptoHasher("sha256")
-    .update(`thread-sync ${user}`)
-    .digest("hex")
-    .slice(0, 16);
+/** <user>:<grant>:<secret>: the user part stays the same after a new login. */
+export const accountOf = (bearer: string) => bearer.split(":", 1)[0]!;
+const STATE = join(
+  process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
+  "deco-chat-thread-sync-preview",
+);
+/** A random key, only to name the saved copies: with it a restart finds them again. It opens nothing, and it is not
+ *  the credential. `wipe` deletes it. */
+export async function labelKey(dir = STATE): Promise<Uint8Array> {
+  const file = join(dir, "label-key");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const fresh = crypto.getRandomValues(new Uint8Array(32));
+  try {
+    await writeFile(file, fresh, { flag: "wx", mode: 0o600 });
+    return fresh;
+  } catch {
+    const kept = new Uint8Array(await readFile(file));
+    if (kept.length === 32) return kept;
+    // It was cut: the copies with the old names are only not found.
+    await writeFile(file, fresh, { mode: 0o600 });
+    return fresh;
+  }
 }
+export const forgetLabelKey = (dir = STATE) =>
+  rm(join(dir, "label-key"), { force: true });
 export async function startPreview(options: Options) {
   const pageKey = Buffer.from(
     crypto.getRandomValues(new Uint8Array(32)),
@@ -99,7 +119,10 @@ export async function startPreview(options: Options) {
     });
   const hoje = upstream(),
     novo = upstream();
-  const source = createThreadSource(novo, options.links);
+  const labels = createLabels(options.labelKey, {
+    origin: options.origin,
+    account: accountOf(options.bearer),
+  });
   const host = `127.0.0.1:${options.port}`;
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -108,11 +131,17 @@ export async function startPreview(options: Options) {
     fetch: createPageHandler({
       host,
       pageKey,
-      novo: { source, upstream: novo },
-      hoje: { source: createTodaySource(hoje, options.links), upstream: hoje },
+      novo: {
+        source: createThreadSource(novo, options.links, labels),
+        upstream: novo,
+      },
+      hoje: {
+        source: createTodaySource(hoje, options.links, labels),
+        upstream: hoje,
+      },
       config: {
-        keys: options.links.map((l) => `${source.aliasOf(l.room)}/${l.thread}`),
-        account: options.fake ? "fake" : accountTag(options.bearer),
+        keys: [...new Set(options.links.map((l) => labelKeyOf(labels, l)))],
+        replica: labels.replica(options.links),
         sameWindow: options.sameWindow,
         confirmMs: options.confirmMs,
         fake: options.fake,
@@ -243,6 +272,7 @@ async function main() {
       `Open this address in the browser that you used for the test:\n${wipe.url}`,
     );
     await wipe.done;
+    await forgetLabelKey();
     console.info("The browser deleted the local copies.");
     return;
   }
@@ -258,6 +288,8 @@ async function main() {
       ...settings,
       origin: "http://localhost:9",
       bearer: BEARER,
+      // Invented messages: the names do not have to hide anything.
+      labelKey: new Uint8Array(32),
       links,
       fake: true,
       fetch: fake.fetch,
@@ -288,6 +320,7 @@ async function main() {
     ...settings,
     origin,
     bearer,
+    labelKey: await labelKey(),
     links,
     fake: false,
     fetch: (input, init) => fetch(input, init),

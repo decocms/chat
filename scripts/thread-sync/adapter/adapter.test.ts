@@ -24,6 +24,7 @@ import {
 } from "./read-only";
 import { createPageHandler } from "./page-handler";
 import { createTodaySource } from "./today-reads";
+import type { Labels } from "./labels";
 
 const connect = (fake: Fake, rooms = [ROOM, OTHER, NOT_MINE]) =>
   createReadOnlyFetch({
@@ -43,6 +44,12 @@ const refusal = async (p: Promise<unknown>) => {
     return error instanceof Refused ? error.rule : `other: ${String(error)}`;
   }
   return "went out";
+};
+
+/** Short names that a test can read. */
+const labels: Labels = {
+  room: (room) => (room === ROOM ? "c1" : room === OTHER ? "c2" : "c3"),
+  thread: (_room, thread) => thread,
 };
 
 test("only three methods go out; every other one stops before the network", async () => {
@@ -165,9 +172,10 @@ test("the server refuses the rest by itself with a CLI grant, and a room without
       { room: NOT_MINE, thread: "main" },
       { room: ROOM, thread: "main" },
     ],
+    labels,
     1000,
   );
-  const key = `${source.aliasOf(NOT_MINE)}/main`;
+  const key = `${labels.room(NOT_MINE)}/main`;
   expect(
     await source.answer({ t: "window", key, since: 0, limit: 60 }),
   ).toEqual({ t: "fail", reason: "forbidden" });
@@ -178,7 +186,7 @@ test("the server refuses the rest by itself with a CLI grant, and a room without
     whole: [],
     limit: 50,
   });
-  expect(list).toMatchObject({ t: "list", rooms: [source.aliasOf(ROOM)!] });
+  expect(list).toMatchObject({ t: "list", rooms: [labels.room(ROOM)] });
 });
 
 test("versions move for a new message, an edit and a delete, only in their thread", async () => {
@@ -191,6 +199,7 @@ test("versions move for a new message, an edit and a delete, only in their threa
       { room: ROOM, thread: "main" },
       { room: ROOM, thread: "t1" },
     ],
+    labels,
     1000,
   );
   const list = async (after: number) => {
@@ -246,7 +255,12 @@ test("the page before a message, with the cursor of the window and without one",
   const fake = fakeServer();
   for (let i = 0; i < 250; i++) fake.post(ROOM, "main");
   const up = connect(fake);
-  const source = createThreadSource(up, [{ room: ROOM, thread: "main" }], 1000);
+  const source = createThreadSource(
+    up,
+    [{ room: ROOM, thread: "main" }],
+    labels,
+    1000,
+  );
   const ask = async (before: number, cursor?: string) => {
     const page = await source.answer({
       t: "page",
@@ -304,6 +318,7 @@ test("the core ends with the server's messages over the adapter, and opens a sav
       { room: ROOM, thread: "main" },
       { room: OTHER, thread: "t1" },
     ],
+    labels,
     1000,
   );
   const config: Config<Message> = {
@@ -365,16 +380,21 @@ test("the bearer, texts, URLs and room ids are in no report, error, log or answe
     spyOn(console, k).mockImplementation(() => {}),
   );
   const up = connect(fake, [ROOM]);
-  const source = createThreadSource(up, [{ room: ROOM, thread: "main" }], 1000);
+  const source = createThreadSource(
+    up,
+    [{ room: ROOM, thread: "main" }],
+    labels,
+    1000,
+  );
   const pageKey = "k".repeat(32);
   const page = createPageHandler({
     host: "localhost:1",
     pageKey,
     novo: { source, upstream: up },
-    hoje: { source: createTodaySource(up, chosen), upstream: up },
+    hoje: { source: createTodaySource(up, chosen, labels), upstream: up },
     config: {
       keys: ["c1/main"],
-      account: "a",
+      replica: "a",
       sameWindow: "own",
       confirmMs: 1,
       fake: true,
@@ -469,7 +489,7 @@ const listAll = (source: ReturnType<typeof createThreadSource>) =>
 test("P1: a quiet room that was lost is not in the list, though its log says nothing", async () => {
   const fake = fakeServer();
   fake.post(ROOM, "main");
-  const source = createThreadSource(connect(fake), chosen, 1000);
+  const source = createThreadSource(connect(fake), chosen, labels, 1000);
   expect(await listAll(source)).toMatchObject({ rooms: ["c1", "c2"] });
   fake.members.delete(ROOM);
   expect(await listAll(source)).toMatchObject({ rooms: ["c2"] });
@@ -481,7 +501,7 @@ test("P1: a quiet room that was lost is not in the list, though its log says not
 test("P1: an ended credential, a refused room and no network are three answers", async () => {
   const fake = fakeServer();
   fake.post(ROOM, "main");
-  const source = createThreadSource(connect(fake), chosen, 1000);
+  const source = createThreadSource(connect(fake), chosen, labels, 1000);
   const window = () =>
     source.answer({ t: "window", key: "c1/main", since: 0, limit: 60 });
   await listAll(source);
@@ -500,7 +520,7 @@ test("P1: an ended credential, a refused room and no network are three answers",
 test("P2: a search that stops at its limit is partial, and goes on from there", async () => {
   const fake = fakeServer();
   for (let i = 0; i < 1300; i++) fake.post(ROOM, "main");
-  const source = createThreadSource(connect(fake), chosen, 1000);
+  const source = createThreadSource(connect(fake), chosen, labels, 1000);
   let cursor: string | undefined;
   for (let i = 0; ; i++) {
     const page = await source.answer({
@@ -528,7 +548,7 @@ test("P2: the message of reference went to another thread, at the edge of two pa
   for (let i = 0; i < 301; i++) fake.post(ROOM, "main");
   // Pages of 100 from 301: 202 to 301. Without 201, the next one is 101 to 200.
   fake.moveSilently(ROOM, 201, "t9");
-  const source = createThreadSource(connect(fake), chosen, 1000);
+  const source = createThreadSource(connect(fake), chosen, labels, 1000);
   const page = await source.answer({
     t: "page",
     key: "c1/main",

@@ -22,12 +22,12 @@ type Room = { threads: Map<Key, Thread>; at: number };
 export async function createToday(options: {
   ask: Ask;
   draw: Draw;
-  account: string;
+  replica: string;
   confirmMs: number;
   /** Only the tests change it. */
   saveMs?: number;
 }): Promise<Client> {
-  const db = await openDb(dbName("hoje", options.account), ["rooms"]);
+  const db = await openDb(dbName("hoje", options.replica), ["rooms"]);
   let open: Key | null = null,
     room: Room | null = null,
     generation = 0,

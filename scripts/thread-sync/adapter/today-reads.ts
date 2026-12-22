@@ -10,7 +10,8 @@ import {
   createContentRpcClient,
 } from "../../../shared/contentRpc";
 import type { Message } from "../../../shared/room";
-import { keyOf, roomOf, type Key } from "../core/types";
+import { roomOf, type Key } from "../core/types";
+import { labelKeyOf, named, type Labels } from "./labels";
 import {
   checkRooms,
   whyFailed,
@@ -43,24 +44,16 @@ export const TODAY_WINDOW = 60,
   TODAY_OTHERS = 5,
   TODAY_PAGE = 100;
 
-/** Room id → the name that the page has for it. */
-export const aliasesOf = (links: readonly Link[]) =>
-  new Map(
-    [...new Set(links.map((l) => l.room))].map((room, i) => [
-      room,
-      `c${i + 1}`,
-    ]),
-  );
-
 export function createTodaySource(
   upstream: ReadOnlyFetch,
   links: readonly Link[],
+  labels: Labels,
 ) {
   const client = createContentRpcClient(upstream.fetch, upstream.url);
-  const alias = aliasesOf(links);
+  const alias = new Map(links.map((l) => [l.room, labels.room(l.room)]));
   const real = new Map([...alias].map(([room, name]) => [name, room]));
   const threads = new Map(
-    links.map((link) => [keyOf(alias.get(link.room)!, link.thread), link]),
+    links.map((link) => [labelKeyOf(labels, link), link]),
   );
   const list = (link: Link, limit: number, cursor?: string) => ({
     method: "messages.list" as const,
@@ -102,7 +95,7 @@ export function createTodaySource(
           ids: call.ids.slice(i, i + CONTENT_MAX_IDS),
         });
         if (!got.ok) return no(whyFailed(got.error));
-        messages.push(...got.result.items);
+        messages.push(...named(labels, room, got.result.items));
         missing.push(...got.result.missing);
       }
       return { t: "ids", messages, missing };
@@ -117,7 +110,11 @@ export function createTodaySource(
       if (!got.ok) return no(whyFailed(got.error));
       return {
         t: "older",
-        messages: got.result.items.filter((m) => m.id < call.before),
+        messages: named(
+          labels,
+          link.room,
+          got.result.items.filter((m) => m.id < call.before),
+        ),
         more: got.result.hasMore,
         ...(got.result.nextCursor ? { cursor: got.result.nextCursor } : {}),
       };
@@ -138,7 +135,7 @@ export function createTodaySource(
     for (const [i, one] of got.entries()) {
       if (!one.ok) return no(whyFailed(one.error));
       parts[keys[i]!] = {
-        messages: one.result.items,
+        messages: named(labels, link.room, one.result.items),
         more: one.result.hasMore,
         ...(one.result.nextCursor ? { cursor: one.result.nextCursor } : {}),
       };

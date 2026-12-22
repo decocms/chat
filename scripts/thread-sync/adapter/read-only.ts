@@ -7,7 +7,7 @@
 //   chosen rooms. Everything else stops there, before the network.
 // - createThreadSource answers the core's two calls. The server has no version for a thread yet, so the versions are
 //   made here, from events.since.
-// - page-handler.ts is what a page can reach. It knows the rooms by alias (c1, c2…), never the bearer or the upstream.
+// - page-handler.ts is what a page can reach. It knows the rooms by the names of labels.ts, never the bearer or the upstream.
 // - Success of events.since says who asks, not what they can read. Each list asks each chosen room too (checkRooms).
 // Reports have only times, sizes, counts and codes.
 import {
@@ -20,13 +20,8 @@ import {
   type ContentResult,
 } from "../../../shared/contentRpc";
 import type { Message } from "../../../shared/room";
-import {
-  keyOf,
-  type Answer,
-  type Call,
-  type Key,
-  type ListRow,
-} from "../core/types";
+import { labelKeyOf, named, type Labels } from "./labels";
+import { type Answer, type Call, type Key, type ListRow } from "../core/types";
 
 export const ALLOWED = [
   "messages.list",
@@ -210,18 +205,18 @@ const SEARCH_PAGES = 10;
 export function createThreadSource(
   upstream: ReadOnlyFetch,
   links: readonly Link[],
+  labels: Labels,
   /** The versions start here. A later start is higher, so a copy saved before a restart is read again. */
   base = Date.now(),
 ) {
   const client = createContentRpcClient(upstream.fetch, upstream.url);
   const names = [...new Set(links.map((l) => l.room))];
-  const alias = new Map(names.map((room, i) => [room, `c${i + 1}`]));
-  const real = new Map([...alias].map(([room, name]) => [name, room]));
+  const alias = new Map(names.map((room) => [room, labels.room(room)]));
   type Thread = Link & { row: ListRow };
   const threads = new Map<Key, Thread>();
   let seq = base;
   for (const link of [...links].reverse()) {
-    const key = keyOf(alias.get(link.room)!, link.thread);
+    const key = labelKeyOf(labels, link);
     if (threads.has(key)) continue;
     seq++;
     threads.set(key, {
@@ -254,7 +249,7 @@ export function createThreadSource(
     for (const m of messages) threadOf.set(`${room} ${m.id}`, m.thread);
   }
   function touch(room: string, thread: string, ts: number) {
-    const found = threads.get(keyOf(alias.get(room)!, thread));
+    const found = threads.get(labelKeyOf(labels, { room, thread }));
     if (!found) return;
     moved(found);
     found.row.activity = Math.max(found.row.activity, ts);
@@ -381,8 +376,6 @@ export function createThreadSource(
     };
   }
   return {
-    /** For the local process only: the alias of a chosen room. */
-    aliasOf: (room: string) => alias.get(room),
     async answer(call: Call): Promise<Answer<Message>> {
       if (call.t === "list") {
         const read = await refresh();
@@ -424,7 +417,7 @@ export function createThreadSource(
           version,
           since: call.since,
           kind: "whole",
-          messages: got.items,
+          messages: named(labels, t.room, got.items),
           more: got.more,
           ...(got.cursor ? { cursor: got.cursor } : {}),
           older: null,
@@ -437,13 +430,12 @@ export function createThreadSource(
         key: call.key,
         version,
         before: call.before,
-        messages: got.messages,
+        messages: named(labels, t.room, got.messages),
         more: got.more,
         ...(got.cursor && got.more ? { cursor: got.cursor } : {}),
         ...(got.partial ? { partial: true } : {}),
       };
     },
-    isAlias: (name: string) => real.has(name),
   };
 }
 export type ThreadSource = ReturnType<typeof createThreadSource>;

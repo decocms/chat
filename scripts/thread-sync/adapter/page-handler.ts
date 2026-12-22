@@ -1,5 +1,5 @@
 // What a page can ask the local process. It has the person's messages, so the page needs a key made for this run and
-// must come from this process's own address. The rooms have the names c1, c2…; the bearer and the upstream are not
+// must come from this process's own address. The rooms and threads have the names of labels.ts; the bearer and the upstream are not
 // here. Each mode has its own upstream and its own source, so one does not help the other and each one is counted.
 import type { Call } from "../core/types";
 import {

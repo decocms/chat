@@ -4,8 +4,8 @@ export type Mode = (typeof MODES)[number];
 export type PageConfig = {
   /** The chosen threads, in the operator's order. */
   keys: string[];
-  /** Whose local databases these are. It does not say who. */
-  account: string;
+  /** Which saved copies are these: the upstream, the account and the chosen threads, in one name that does not say them. */
+  replica: string;
   sameWindow: "join" | "own";
   confirmMs: number;
   /** Invented messages, no real account. */

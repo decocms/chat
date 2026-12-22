@@ -3,7 +3,7 @@ import { MODES, type Mode, type PageConfig } from "../adapter/page-types";
 import type { Report } from "../adapter/read-only";
 import type { Ask, Client, Screen } from "./mode";
 import { createNovo } from "./novo";
-import { runStage, stages, summary, type Results } from "./script";
+import { runStage, startRun, stages, summary, type Results } from "./script";
 import { dbName, deleteDb, wipeAll } from "./store";
 import { createToday } from "./today";
 
@@ -81,7 +81,7 @@ async function start() {
     return;
   }
   const given = /^#key=([\w-]{32,})$/.exec(location.hash)?.[1];
-  if (given) memory.set("key", given);
+  if (given) startRun(memory, given);
   history.replaceState(null, "", "/");
   const key = memory.get("key");
   const headers = {
@@ -113,12 +113,12 @@ async function start() {
   const stage = plan ? stages(plan.rounds)[plan.at] : undefined;
   const mode: Mode =
     stage?.mode ?? MODES.find((m) => m === memory.get("mode")) ?? "hoje";
-  if (stage?.phase === "cold") await deleteDb(dbName(mode, config.account));
+  if (stage?.phase === "cold") await deleteDb(dbName(mode, config.replica));
 
   const options = {
     ask,
     draw,
-    account: config.account,
+    replica: config.replica,
     confirmMs: config.confirmMs,
   };
   const client: Client =
