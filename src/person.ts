@@ -253,8 +253,7 @@ export class Person extends DurableObject<Env> {
     const email = await this.ctx.storage.get<string>("email");
     if (!email) return;
     if (msg?.t === "sessions") {
-      // A Claude that exited ends its agent; a switch whose agent ran and ended goes off (src/switchSettle.ts), and the
-      // machine's runner gets its desired list without it.
+      // A Claude that exited ends its agent; its switch stays on and the runner opens it again (src/switchSettle.ts).
       if (await applyLiveSessions(this.env.DB, email, machine, msg.ids).catch(() => 0)) {
         await this.pokeAgents();
         await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
@@ -266,7 +265,7 @@ export class Person extends DurableObject<Env> {
       await Promise.all(stops.map((s) => listenLine(this.env, s.agent, email, s.book, false)));
       if (rooms.length) await this.sendDesired(email, machine, this.ctx.getWebSockets(`${MACHINE_TAG}${machine}`));
     } else if (msg?.t === "desired?") {
-      // The hub's socket opened: a machine that was away (it slept) gets back the switches the server turned off meanwhile.
+      // The hub's socket opened: a machine that was away (it slept) starts its switches' stages and relaunches again.
       if (await machineBack(this.env.DB, email, machine).catch((e) => (console.error("rearm", String(e)), 0))) await this.pokeAgents();
       await this.sendDesired(email, machine, [ws]);
     }
@@ -274,8 +273,8 @@ export class Person extends DurableObject<Env> {
       const report = parseReport(msg.report);
       if (report && (await applyRunnerReport(this.env.DB, email, machine, report).catch((e) => (console.error("runner report", String(e)), false)))) {
         await this.pokeAgents();
-        // A removed agent reported killed leaves the kill list, and one it gave up on leaves the desired list (its switch
-        // went off): the hub gets the list without it.
+        // A removed agent reported killed leaves the kill list, and one it gave up on leaves the desired list until its
+        // relaunch (its switch stays on): the hub gets the list without it.
         if (report.agents.some((a) => a.state === "killed" || a.state === "gave_up")) await this.sendDesired(email, machine, [ws]);
       }
     }
@@ -294,7 +293,7 @@ export class Person extends DurableObject<Env> {
   private async sendDesired(email: string, machine: string, sockets: WebSocket[]) {
     let agents, kill;
     try {
-      // First the switches of this machine whose agent does not listen past its time limit go off (src/switchSettle.ts).
+      // First the agents of this machine that failed a stage are opened again (src/switchSettle.ts); no switch goes off.
       if (await settleSwitches(this.env.DB, { email, machine }, Date.now(), { via: "hub" }).catch((e) => (console.error("settle", String(e)), 0))) await this.pokeAgents();
       [agents, kill] = await Promise.all([desiredFor(this.env.DB, email, machine), killFor(this.env.DB, email, machine)]);
     } catch (e) {

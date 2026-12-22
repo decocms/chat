@@ -27,7 +27,7 @@ import { agentListens } from "./agentEntity";
 import { cliTooOld } from "./minCli";
 import { LIVE_SEAT } from "./liveSeat";
 import { parseUsage, type SubscriptionUsage } from "../shared/subscriptionUsage";
-import { BOOT_HOLD } from "../shared/agentStage";
+import { BOOT_HOLD, RELAUNCH_MAX, relaunchDelaySql } from "../shared/agentStage";
 import { track } from "./track";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
@@ -98,6 +98,7 @@ export const DESIRED_SQL = `SELECT e.id AS agent_id, ra.book_id AS room_id, b.ti
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id AND ${LIVE_SEAT("ra")} JOIN books b ON b.id = ra.book_id
     JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email
   WHERE ra.email = ?1 AND coalesce(e.machine_id, ra.machine_id) = ?2 AND ra.on_ = 1 AND e.managed = 1
+    AND coalesce(ra.switched_at, 0) <= ?4 AND coalesce(ra.retries, 0) <= ${RELAUNCH_MAX}
     AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND b.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
   ORDER BY ra.book_id, e.id`;
 
@@ -157,7 +158,7 @@ export const NEW_NONCE_SQL = `lower(hex(randomblob(16)))`;
 
 /** The desired list of a machine. An agent with no token yet gets one first. */
 export async function desiredFor(db: DesiredDb, email: string, machine: string, now = Date.now()): Promise<DesiredAgent[]> {
-  const read = async () => (await db.prepare(DESIRED_SQL).bind(email, machine, now - LISTEN_FRESH).all<Row>()).results;
+  const read = async () => (await db.prepare(DESIRED_SQL).bind(email, machine, now - LISTEN_FRESH, now).all<Row>()).results;
   let rows = await read();
   const missing = rows.filter((r) => !r.nonce);
   if (missing.length) {
@@ -175,8 +176,8 @@ export async function desiredFor(db: DesiredDb, email: string, machine: string, 
  *  fail while a person answers; the runner sends it each pass, for at most ASK_HOLD in cli/deco-chat.ts), `booting` (a
  *  new Codex whose process runs and that has no listener yet: the start counts from now too, but only for BOOT_HOLD
  *  from the switch, shared/agentStage.ts), `gave_up` (its client did not start, twice: the runner stopped opening this
- *  launch, and `error` is the last lines of its screen; the server turns the switch off with them, room_agents.off_detail,
- *  so the app says why instead of "opening…" forever). */
+ *  launch, and `error` is the last lines of its screen; the server keeps the switch on with them, room_agents.off_detail,
+ *  so the app says why, and opens it again as a new launch after a wait). */
 export type RunnerAgentReport = {
   agent_id: string;
   epoch: number;
@@ -271,20 +272,30 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
     // Only the agent's current epoch on this machine: a report about an older launch changes nothing.
     const mine = `agent_id = ?2 AND email = ?3 AND on_ = 1 AND agent_id IN (SELECT id FROM agents WHERE id = ?2 AND coalesce(launch_epoch, 0) = ?4 AND coalesce(machine_id, ?5) = ?5)`;
     if (a.state === "gave_up") {
-      // Its client did not start: the switch goes off now with the screen's last lines. The reason is the stage it
+      // Its client did not start: the switch stays on (only its person turns it off) with the screen's last lines, and
+      // the agent is opened again as a new launch after relaunchDelay (src/switchSettle.ts). The reason is the stage it
       // failed in: its terminal opened (started_at of this turn on) and its client did not take the agent, else the runner.
       // Not while a live session runs it (bound): a client that herdr does not know but that took its agent is not stuck.
-      // `missing`: its machine does not have the client (the runner opened nothing), with the machine's platform.
+      // `missing`: its machine does not have the client (the runner opened nothing), with the machine's platform: parked
+      // at once (opening it again cannot help) until its person turns it on again or its machine comes back.
       const missing = a.reason === "missing";
       const detail = missing ? (a.error && MISSING_PLATFORMS.has(a.error) ? a.error : null) : (a.error ?? null);
       writes.push(
         db
           .prepare(
-            `UPDATE room_agents SET on_ = 0, off_at = ?1, off_detail = ?6,
+            `UPDATE room_agents SET off_at = ?1, off_detail = ?6, switched_at = ?1 + ${relaunchDelaySql("retries")}, runner_at = NULL, started_at = NULL,
+             retries = ${missing ? RELAUNCH_MAX + 1 : "coalesce(retries, 0) + 1"},
              off_reason = ${missing ? "'missing'" : "CASE WHEN started_at >= coalesce(switched_at, 0) THEN 'bind' ELSE 'runner' END"}
              WHERE ${mine} AND agent_id NOT IN (SELECT id FROM agents WHERE id = ?2 AND state = 'live' AND conn_id IS NOT NULL)`,
           )
           .bind(now, a.agent_id, email, a.epoch, machine, detail),
+        // A new launch, so the runner's count of failed starts (per epoch) starts over.
+        db
+          .prepare(
+            `UPDATE agents SET launch_epoch = coalesce(launch_epoch, 0) + 1, nonce = ${NEW_NONCE_SQL}
+             WHERE id = ?1 AND managed = 1 AND coalesce(launch_epoch, 0) = ?2 AND EXISTS (SELECT 1 FROM room_agents WHERE agent_id = ?1 AND on_ = 1 AND off_at = ?3)`,
+          )
+          .bind(a.agent_id, a.epoch, now),
       );
       continue;
     }

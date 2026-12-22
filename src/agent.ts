@@ -2466,7 +2466,7 @@ async function call(
         .first<{ email: string; seen_at: number | null }>();
       if (before && before.email !== me.email)
         return { desired: [], rooms: [], agents: [] };
-      // Back after it was away (it slept): the switches the server turned off meanwhile come back (src/switchSettle.ts).
+      // Back after it was away (it slept): its switches' stages and relaunches start again (src/switchSettle.ts).
       if (
         await machineBack(db, me.email, mid).catch(
           (e) => (console.error("rearm", String(e)), 0),
@@ -2534,7 +2534,7 @@ async function call(
           agents: [],
           update: `this runner is older than ${DESIRED_CLI}: update it (npm i -g @decocms/chat@latest, or bunx @decocms/chat@latest) and restart it (deco-chat watch)`,
         };
-      // First the machine's switches whose agent does not listen past its time limit go off (src/switchSettle.ts).
+      // First the machine's agents that failed a stage are opened again (src/switchSettle.ts); no switch goes off.
       if (
         await settleSwitches(
           db,

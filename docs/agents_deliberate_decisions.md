@@ -9049,3 +9049,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · fix/switch-stays-on · A switch goes off only by its person; a failed agent is opened again with a wait
+
+- Agent: claude-opus-5-5
+- Context: Gui (deco.chat thread 377b385d, msg 5229): "quando um agent foi ligado numa sala, ele fica ligado até ser desligado, ou seja, quando mac volta de sleep, religa todos". On 20/12 at 13:54 an app update and on 21/12 at 02:10 a wake from sleep turned off 28 and 26 of Gui's switches (`settleSwitches`, reason `ended`). He said the rule (nothing automatic turns a switch off) and asked for a backoff cap, not its numbers.
+- Decision:
+  - `settleSwitches` and the runner's `gave_up` never write `on_ = 0`. A runner's agent that failed is opened again; its stages start after `relaunchDelay(retries)`: 0, 1, 2, 4, 8, 16, 30, 30 minutes. After 8 relaunches in a row it is parked (on, not desired) until its person turns it on, its machine wakes (`machineBack`), or it listens.
+  - The first relaunch keeps the launch (epoch), so the runner keeps the Claude it already reopened; later ones are new launches.
+  - Offline, an old runner (`cli`): nothing. A session opened by hand: switch stays on, no relaunch (nothing can reopen it).
+  - `missing` (the client is not installed) parks at once.
+  - Not changed: a channel bot that fails 3 times is still paused (`src/channelOut.ts`, not an agent on a machine), and leaving a room still turns its agents off (a person's act).
+- Other options: no cap (a crashing Claude reopens every runner pass forever); stop after N and turn the switch off (against the rule); keep a grace window after an end (#1056) or a two-minute desired window (#1092): both still turn the switch off after it.
+- Risk: medium. A Claude that crashes at each start costs up to 8 launches per wake; a parked agent shows "parado, segue ligado" until its person acts.
+- Undo: Revert the pull request.
+- Status: open
