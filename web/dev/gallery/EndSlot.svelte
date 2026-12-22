@@ -7,6 +7,7 @@
   import { cn } from "../../lib/studio/utils";
   let {
     variant,
+    align = "center",
     badge,
     messages,
     progress,
@@ -14,6 +15,8 @@
     t,
   }: {
     variant: "number" | "dot" | "messages";
+    /** Where the @ sits: centered in the number's 18px box (its axis is the circles'), or flush right (the first mock). */
+    align?: "center" | "end";
     badge: StateBadgeInput | null;
     /** The unread messages of the thread (variant "messages"). */
     messages: number;
@@ -29,14 +32,19 @@
     role="img"
     aria-label={t("menção pra você")}
     data-end-slot="mention"
-    class="shrink-0 -translate-y-px text-sm leading-none font-semibold text-destructive-text"
-    >@</span
+    class={cn(
+      "shrink-0 text-sm leading-none font-semibold text-destructive-text",
+      align === "center"
+        ? "inline-flex size-4.5 items-center justify-center"
+        : "-translate-y-px",
+    )}><span class={cn(align === "center" && "-translate-y-px")}>@</span></span
   >{:else if model && badge}{#if variant === "dot"}<span
       role="img"
       aria-label={t("Não lida pra você")}
       data-end-slot="unread"
-      class="size-2 shrink-0 rounded-full bg-destructive"
-    ></span>{:else}<StateBadge
+      class="inline-flex size-4.5 shrink-0 items-center justify-center"
+      ><span class="size-2 rounded-full bg-destructive"></span></span
+    >{:else}<StateBadge
       input={{
         ...badge,
         count: variant === "messages" ? messages : model.count,

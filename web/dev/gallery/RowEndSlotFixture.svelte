@@ -6,6 +6,7 @@
   //   &only=today|number|dot|messages  one column at the page's width (a phone)
   //   &view=phones       four 390px phones side by side
   //   &view=detail       today and A, for a close look and the row under the pointer with its tooltip
+  //   &view=axis         the @ flush right (before) and centered on the circles' axis (now)
   import ThreadRow from "../../features/room-sidebar/ThreadRow.svelte";
   import { rowShortcut } from "../../features/room-sidebar/threadRow";
   import { createApplicationCopy } from "../../features/application/copy";
@@ -153,9 +154,15 @@
   const shown = VARIANTS.filter((v) => !only || v.id === only);
 </script>
 
-{#snippet row(s: State, variant: Variant, digit: number)}
+{#snippet row(
+  s: State,
+  variant: Variant,
+  digit: number,
+  align: "center" | "end" = "center",
+)}
   {#snippet end()}{#if variant !== "today"}<EndSlot
         {variant}
+        {align}
         badge={badgeOf(s)}
         messages={s.unread ?? 0}
         progress={{ done: s.tasks[0], total: s.tasks[1] }}
@@ -195,6 +202,22 @@
         src={`?probe=row-end-slot&only=${v.id}&style=${style}&theme=${theme}`}
         class="h-[600px] w-[390px] rounded-lg border border-border"
       ></iframe>{/each}
+  </main>
+{:else if view === "axis"}
+  <main
+    class="flex min-h-screen w-full gap-6 bg-sidebar p-3 font-sans text-sidebar-foreground"
+  >
+    {#each [{ title: "Antes: à direita", align: "end" }, { title: "Agora: centralizado", align: "center" }] as const as v (v.align)}
+      <section class="w-60 shrink-0" data-mock-axis={v.align}>
+        <h2 class="px-3 pb-1 text-sm font-semibold">{v.title}</h2>
+        {#each [0, 1, 2] as i (i)}{@render row(
+            STATES[i]!,
+            "number",
+            i + 1,
+            v.align,
+          )}{/each}
+      </section>
+    {/each}
   </main>
 {:else if view === "detail"}
   <main
