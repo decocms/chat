@@ -118,6 +118,8 @@ function computer(name: string, o: { hc?: boolean; bun?: boolean; shim?: boolean
     FAKE_CLAUDE_LOG: log,
     DECO_CHAT_HERDR_PORT: String(20_000 + Math.floor(Math.random() * 20_000)),
     DECO_CHAT_NO_PLUGIN_UPDATE: "1",
+    // ↗ on macOS: Terminal starts with the HOME of the logged-in person, not this one.
+    DECO_CHAT_HOME: join(home, ".deco-chat"),
   };
   mkdirSync(env.XDG_RUNTIME_DIR!, { recursive: true, mode: 0o700 });
   /** `watch` (or another command), with what it prints. */
@@ -148,6 +150,9 @@ function computer(name: string, o: { hc?: boolean; bun?: boolean; shim?: boolean
   const hc = (...args: string[]) => Bun.spawnSync([join(own, `hc${exe}`), ...args], { env, cwd: home });
   return { home, deco, own, env, events, starts, start, hc, log: () => (existsSync(join(deco, "runner.log")) ? readFileSync(join(deco, "runner.log"), "utf8") : ""), registry: () => [...new Bun.Glob("pty-*.json").scanSync(join(deco, "terminals"))], end: () => void server.stop(true) };
 }
+
+// hc on Windows looks a program up in the PATH of the person's registry, not in its caller's. (This runs on CI only.)
+if (win) Bun.spawnSync(["reg", "add", "HKCU\\Environment", "/v", "Path", "/t", "REG_EXPAND_SZ", "/d", bin, "/f"]);
 
 const node = process.env.NODE_BIN || Bun.which("node")!;
 const failed: string[] = [];
