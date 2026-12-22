@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width" />
+  <title>Prévia: hoje e novo</title>
+  <link rel="stylesheet" href="/page.css" />
+  <header>
+    <button id="hoje">Hoje</button>
+    <button id="novo">Novo</button>
+    <button id="run">Rodar comparação</button>
+    <button id="wipe">Apagar dados locais</button>
+  </header>
+  <p id="fake" hidden>Mensagens inventadas: nenhuma conta real.</p>
+  <p id="stage" role="status"></p>
+  <nav id="threads" aria-label="Conversas"></nav>
+  <button id="older" hidden>Mais antigas</button>
+  <p id="status" role="status"></p>
+  <ol id="messages"></ol>
+  <section id="result" hidden>
+    <h1>Resultado</h1>
+    <p>Só tempos, bytes e contagens. Tempos em ms.</p>
+    <pre id="report"></pre>
+  </section>
+  <script type="module" src="/page.js"></script>
+</html>

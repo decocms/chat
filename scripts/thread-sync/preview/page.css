@@ -1,0 +1,41 @@
+:root {
+  color-scheme: light dark;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+}
+body {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px;
+}
+header,
+#threads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+button[aria-pressed="true"] {
+  font-weight: 700;
+  outline: 2px solid;
+}
+#messages {
+  list-style: none;
+  padding: 0;
+  height: 60vh;
+  overflow: auto;
+}
+#messages p {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+time {
+  opacity: 0.6;
+  font-size: 12px;
+}
+pre {
+  max-height: 50vh;
+  overflow: auto;
+}

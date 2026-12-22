@@ -18,11 +18,12 @@ import type { Config, Effect, Input } from "../core/types";
 import { createDb } from "../sim/db";
 import {
   ALLOWED,
-  createPageHandler,
   createReadOnlyFetch,
   createThreadSource,
   Refused,
 } from "./read-only";
+import { createPageHandler } from "./page-handler";
+import { createTodaySource } from "./today-reads";
 
 const connect = (fake: Fake, rooms = [ROOM, OTHER, NOT_MINE]) =>
   createReadOnlyFetch({
@@ -366,7 +367,19 @@ test("the bearer, texts, URLs and room ids are in no report, error, log or answe
   const up = connect(fake, [ROOM]);
   const source = createThreadSource(up, [{ room: ROOM, thread: "main" }], 1000);
   const pageKey = "k".repeat(32);
-  const page = createPageHandler(source, up, { host: "localhost:1", pageKey });
+  const page = createPageHandler({
+    host: "localhost:1",
+    pageKey,
+    novo: { source, upstream: up },
+    hoje: { source: createTodaySource(up, chosen), upstream: up },
+    config: {
+      keys: ["c1/main"],
+      account: "a",
+      sameWindow: "own",
+      confirmMs: 1,
+      fake: true,
+    },
+  });
   const ask = (path: string, init: RequestInit = {}) =>
     page(
       new Request(`http://localhost:1${path}`, {
@@ -378,7 +391,7 @@ test("the bearer, texts, URLs and room ids are in no report, error, log or answe
       }),
     );
   const post = (body: unknown, headers = {}) =>
-    ask("/call", { method: "POST", body: JSON.stringify(body), headers });
+    ask("/novo", { method: "POST", body: JSON.stringify(body), headers });
   const window = await post({
     t: "window",
     key: "c1/main",

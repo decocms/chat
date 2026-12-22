@@ -42,6 +42,7 @@ const UNSTABLE: [string, CandidateConfig | null][] = [
   ["paused while opening", { whileOpening: "pause" }],
   ["candidate", {}],
   ["candidate, joins the background", { sameWindow: "join" }],
+  ["candidate, asks for access (60 s)", { confirmMs: 60_000 }],
   ["candidate, aborts background", { whileOpening: "abort" }],
   ["candidate, 2nd try at 0.4 s", { hedgeMs: 400 }],
   ["candidate, 2nd try at 1 s", { hedgeMs: 1000 }],

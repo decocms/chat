@@ -1,13 +1,13 @@
 // A read-only way from the prototype to the real content RPC (docs/content-rpc.md). It was tested only against a fake
 // server (adapter.test.ts). Nothing here starts by itself: the run with a real account needs its own approval.
 //
-//   page JS ──(page key, no bearer)──> createPageHandler ──> createThreadSource ──> createReadOnlyFetch ──> /api/rpc
+//   page JS ──(page key, no bearer)──> page-handler.ts ──> createThreadSource ──> createReadOnlyFetch ──> /api/rpc
 //
 // - createReadOnlyFetch is the only code that has the bearer and the network. It takes three methods, and only for the
 //   chosen rooms. Everything else stops there, before the network.
 // - createThreadSource answers the core's two calls. The server has no version for a thread yet, so the versions are
 //   made here, from events.since.
-// - createPageHandler is what a page can reach. It knows the rooms by alias (c1, c2…), never the bearer or the upstream.
+// - page-handler.ts is what a page can reach. It knows the rooms by alias (c1, c2…), never the bearer or the upstream.
 // - Success of events.since says who asks, not what they can read. Each list asks each chosen room too (checkRooms).
 // Reports have only times, sizes, counts and codes.
 import {
@@ -447,70 +447,3 @@ export function createThreadSource(
   };
 }
 export type ThreadSource = ReturnType<typeof createThreadSource>;
-
-const text = (status: number, body: string) =>
-  new Response(body, { status, headers: { "cache-control": "no-store" } });
-/** What the page can ask the local process. It has the person's messages, so the page needs a key made for this run
- *  and must come from this process's own address. */
-export function createPageHandler(
-  source: ThreadSource,
-  upstream: ReadOnlyFetch,
-  options: { host: string; pageKey: string },
-) {
-  if (options.pageKey.length < 32) throw new Refused("config");
-  return async (request: Request): Promise<Response> => {
-    const url = new URL(request.url);
-    const origin = request.headers.get("origin");
-    // Another site that points its name at this machine, or a page of another origin.
-    if (
-      (request.headers.get("host") ?? url.host) !== options.host ||
-      (origin !== null && origin !== `http://${options.host}`)
-    )
-      return text(403, "origin");
-    if (request.headers.get("x-page-key") !== options.pageKey)
-      return text(401, "key");
-    if (request.method === "GET" && url.pathname === "/report")
-      return Response.json(upstream.report(), {
-        headers: { "cache-control": "no-store" },
-      });
-    if (request.method !== "POST" || url.pathname !== "/call")
-      return text(404, "no such call");
-    const call = parseCall(await request.json().catch(() => null));
-    if (!call) return text(400, "bad call");
-    return Response.json(await source.answer(call), {
-      headers: { "cache-control": "no-store" },
-    });
-  };
-}
-const whole = (v: unknown): v is number =>
-  Number.isSafeInteger(v) && (v as number) >= 0;
-function parseCall(body: unknown): Call | null {
-  const c = (body ?? {}) as Record<string, unknown>;
-  if (!whole(c.limit) || c.limit < 1 || c.limit > 200) return null;
-  const { limit } = c;
-  if (c.t === "list")
-    return whole(c.after) &&
-      (c.before === null || whole(c.before)) &&
-      Array.isArray(c.whole) &&
-      c.whole.every((r) => typeof r === "string")
-      ? { t: "list", after: c.after, before: c.before, whole: c.whole, limit }
-      : null;
-  if (typeof c.key !== "string") return null;
-  if (c.t === "window")
-    return whole(c.since)
-      ? { t: "window", key: c.key, since: c.since, limit }
-      : null;
-  if (c.t === "page")
-    return whole(c.before) &&
-      (c.cursor === undefined ||
-        (typeof c.cursor === "string" && c.cursor.length <= 200))
-      ? {
-          t: "page",
-          key: c.key,
-          before: c.before,
-          ...(c.cursor ? { cursor: c.cursor } : {}),
-          limit,
-        }
-      : null;
-  return null;
-}
