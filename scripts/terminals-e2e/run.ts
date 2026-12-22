@@ -254,6 +254,7 @@ if (process.env.HC_BIN) {
     expect(w.p.exitCode === null, `watch ended: ${w.out()}`);
     expect(w.out().includes("herdr-core (hc), as asked"), `says hc: ${w.out()}`);
     const [s] = c.starts();
+    if (win) console.info(`hc gave its agent the profile ${s!.profile}; the runner's is ${c.home}`);
     expect(!existsSync(join(c.deco, "terminals")) || !c.registry().length, "no native terminal");
     await Bun.sleep(3_000); // hc finds which agent runs in it
     await w.stop();

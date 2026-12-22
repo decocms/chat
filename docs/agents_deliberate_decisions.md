@@ -9152,6 +9152,22 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-22 · feat/native-terminals-windows · Native terminals on Windows
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for native terminals on Windows too, if they can work there. Bun has ConPTY from 1.3.14.
+- Decision:
+  - Windows needs Bun 1.3.14 or newer. An older Bun uses herdr-core when it is there.
+  - A terminal ends with `taskkill /T /F`, not with a request: Windows has no SIGHUP.
+  - An agent installed with npm is a `.cmd`. The runner reads the shim and starts its program. It does not use `cmd.exe`, because `cmd.exe` reads the quotes of Codex's arguments a second time. A `.cmd` that is not an npm shim is an error.
+  - The attach pipe has a random name in a file of the person's folder, because a named pipe has no file permissions.
+  - The app keeps `hc.exe` on Windows for now. If an update takes it away while agents run in it, the runner cannot find them, and each agent runs twice.
+  - `terminals.yml` also runs on Windows Server 2022 and 2025.
+- Other options: keep Windows on herdr-core (one more program to ship and update); start `.cmd` files through `cmd.exe` (quotes break).
+- Risk: medium. It changes the terminal host of each Windows user. CI uses a fake `claude`: no real Claude Code or Codex ran in a native terminal on Windows.
+- Undo: Revert the pull request, or set `DECO_CHAT_TERMINALS=hc` on one computer.
+- Status: open
+
 ### 2026-12-22 · feat/native-terminals-default · Native terminals by default, and what happens without them
 
 - Agent: claude-opus-5-6
