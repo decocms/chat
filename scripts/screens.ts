@@ -3947,6 +3947,8 @@ try {
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
+  if (flag("doc-table") || flag("doc-table-before"))
+    await docTableScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
@@ -9497,6 +9499,279 @@ async function docClickScreens(
 
     await context.close();
   }
+}
+
+/**
+ * A doc's table as cards on a phone (--doc-table, Pamela, deco.chat thread f1559c1d). At 390 px in light and dark it
+ * saves a doc with a 4-column table (a link, inline code, a mention and an empty first cell), as cards and as the
+ * grid after "Tabela" (scrolled sideways, the first column fixed), and a message with the same table (a grid, as
+ * before). At 1440 px the doc's table is a grid. A 2-column table stays a grid. A doc with a 100-row table scrolls.
+ * With --doc-table-before it saves only the message and the doc at 390 px (for main, before the change). The run fails if a
+ * check fails.
+ */
+async function docTableScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("doc-table-before");
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`doc-table: ${text}`);
+    console.log(`doc-table: ok: ${text}`);
+  };
+  const table = [
+    "| Fornecedor | Entrega | Prazo | Onde |",
+    "|---|---|---|---|",
+    "| Buffet Sabor & Cia | Almoço para 80 pessoas, com opção vegana | até 15/01 | Salão 2, entrada lateral |",
+    "| Gráfica Rápida | Crachás e 3 banners, ver [o pedido](https://example.test/pedido) | até 10/01 | `retirada na loja` |",
+    "|  | Microfone sem fio e 2 caixas, @Ana confirma | no dia, 8h | Palco principal |",
+  ].join("\n");
+  const doc = [
+    "# Fornecedores do evento",
+    "",
+    "## Quem entrega o quê",
+    "",
+    table,
+    "",
+    "## Contatos",
+    "",
+    "| Nome | Telefone |",
+    "|---|---|",
+    "| Ana | 11 5555-0101 |",
+    "",
+  ].join("\n");
+  const rows = [
+    "| Item | Dono | Prazo | Status |",
+    "|---|---|---|---|",
+    ...Array.from(
+      { length: 100 },
+      (_, i) =>
+        `| Item ${i + 1} | Pessoa ${(i % 7) + 1} | ${(i % 28) + 1}/01 | ${i % 3 ? "a fazer" : "feito"} |`,
+    ),
+  ].join("\n");
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const preview = (page: Page) =>
+    page.locator("[data-document] [data-document-preview]:visible");
+  async function room(title: string) {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    if (!made.ok) throw new Error(`doc-table: create room: ${made.status}`);
+    const { id } = (await made.json()) as { id: string };
+    return id;
+  }
+  async function openDoc(page: Page) {
+    const button = page.locator('[data-room-pane-button="doc"]:visible');
+    if (!(await preview(page).count())) await button.first().tap();
+    await preview(page).first().waitFor();
+  }
+  // An agent's message is Markdown (a person's is not): its table is the grid to compare.
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  for (const scheme of ["light", "dark"] as const) {
+    const { room_id: id } = (await tool("create_room", {
+      title: `Doc com tabela (${scheme})`,
+    })) as { room_id: string };
+    await tool.switchOn(id);
+    await tool("post", { room_id: id, text: table });
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const phone = await context.newPage();
+    await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await commands(phone, id, [{ t: "doc", text: doc }]);
+    // The message with the table: the same grid as before the change.
+    const message = phone.locator("[data-chat-message]", {
+      hasText: "Gráfica Rápida",
+    });
+    await message.first().waitFor();
+    await message.first().scrollIntoViewIfNeeded();
+    await shot(phone, `doc-table-message-${scheme}-390.png`);
+    check(
+      (await message.locator("[data-doc-table-card]").count()) === 0 &&
+        (await message.locator("table").count()) === 1,
+      `${scheme}: a message's table stays a grid`,
+    );
+    await openDoc(phone);
+    const doc390 = preview(phone);
+    await doc390.getByText("Buffet Sabor & Cia").first().waitFor();
+    await shot(phone, `doc-table-cards-${scheme}-390.png`);
+    // main, before the change: the doc's table as it was is the screen to compare.
+    if (before) {
+      await context.close();
+      continue;
+    }
+    const cards = doc390.locator("[data-doc-table-card]");
+    check((await cards.count()) === 3, `${scheme}: 3 rows are 3 cards`);
+    check(
+      (await cards.nth(2).innerText()).includes("Linha 3"),
+      `${scheme}: an empty first cell has the title "Linha 3"`,
+    );
+    check(
+      (await cards.nth(1).getByRole("link", { name: "o pedido" }).count()) ===
+        1 && (await cards.nth(1).locator("code").count()) === 1,
+      `${scheme}: a link and inline code work in a card`,
+    );
+    check(
+      (await doc390.locator("table").count()) === 1,
+      `${scheme}: a 2-column table stays a grid`,
+    );
+    const overflow = await cards.evaluateAll((nodes) =>
+      nodes.some((node) => node.scrollWidth > node.clientWidth + 1),
+    );
+    check(!overflow, `${scheme}: a long cell wraps in its card`);
+    // The toggle does not open the editor.
+    const toggle = doc390.locator("[data-doc-table-toggle]");
+    await toggle.getByRole("radio", { name: "Tabela" }).tap();
+    await phone.waitForTimeout(300);
+    check(
+      (await phone
+        .locator("[data-document-edit]")
+        .first()
+        .getAttribute("aria-pressed")) === "false",
+      `${scheme}: the toggle does not open the editor`,
+    );
+    const grid = doc390
+      .locator('[data-doc-table="table"] div:has(> table)')
+      .first();
+    await grid.evaluate((node) => node.scrollBy(300, 0));
+    await shot(phone, `doc-table-grid-${scheme}-390.png`);
+    const fixed = await grid.evaluate((node) => {
+      const first = node.querySelector("tbody tr > :first-child")!;
+      return (
+        getComputedStyle(first).position === "sticky" &&
+        Math.abs(
+          first.getBoundingClientRect().left -
+            node.getBoundingClientRect().left,
+        ) < 2 &&
+        node.scrollLeft > 0
+      );
+    });
+    check(
+      fixed,
+      `${scheme}: the grid scrolls sideways, its first column fixed`,
+    );
+    await toggle.getByRole("radio", { name: "Cartões" }).tap();
+    // Copy doc: the doc's Markdown, byte for byte.
+    await phone.locator("[data-document-copy]").first().tap();
+    await phone.waitForTimeout(300);
+    check(
+      (await phone.evaluate(() => navigator.clipboard.readText())) === doc,
+      `${scheme}: copy doc puts the doc's Markdown on the clipboard`,
+    );
+    // A selection of the cards has each value once and no labels.
+    const selected = await cards.first().evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      return getSelection()!.toString();
+    });
+    check(
+      !selected.includes("Entrega") && selected.includes("até 15/01"),
+      `${scheme}: a selection of a card has no labels`,
+    );
+    // A tap on a card's value opens the editor at that cell.
+    await phone.evaluate(() => getSelection()!.removeAllRanges());
+    await cards.first().getByText("Salão 2, entrada lateral").tap();
+    await phone.waitForFunction(() =>
+      (
+        document.querySelector("[data-document-editor] .cm-content")
+          ?.textContent ?? ""
+      ).includes("Salão 2"),
+    );
+    await phone.waitForTimeout(500);
+    const caret = await phone.evaluate(() => {
+      const selection = getSelection();
+      if (!selection?.rangeCount) return "";
+      const range = selection.getRangeAt(0);
+      return range.startContainer.textContent ?? "";
+    });
+    await shot(phone, `doc-table-edit-${scheme}-390.png`);
+    check(
+      caret.includes("Salão 2"),
+      `${scheme}: a tap on a value edits its table row (${JSON.stringify(caret.slice(0, 60))})`,
+    );
+    await context.close();
+    // A computer: the doc is wide, so the table stays a grid.
+    const desk = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    const pane = desk.locator("[data-room-document]");
+    if (!(await pane.isVisible()))
+      await desk
+        .locator('[data-room-pane-button="doc"]:visible')
+        .first()
+        .click();
+    await preview(desk).getByText("Buffet Sabor & Cia").first().waitFor();
+    const wide = await preview(desk).evaluate((node) => node.clientWidth);
+    await shot(desk, `doc-table-wide-${scheme}-1440.png`);
+    check(
+      wide < 600 ||
+        (await preview(desk).locator("[data-doc-table-card]").count()) === 0,
+      `${scheme}: a doc ${wide} px wide keeps the grid`,
+    );
+    await desk.close();
+  }
+  if (before) return;
+  // 100 rows: the cards scroll without long frames.
+  const id = await room("Doc com 100 linhas");
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await commands(phone, id, [{ t: "doc", text: rows }]);
+  await openDoc(phone);
+  await preview(phone).getByText("Item 100").first().waitFor();
+  const frames = await preview(phone)
+    .first()
+    .evaluate(async (node) => {
+      const times: number[] = [];
+      let last = performance.now();
+      for (let i = 0; i < 120; i++) {
+        node.scrollTop += 80;
+        await new Promise(requestAnimationFrame);
+        const now = performance.now();
+        times.push(now - last);
+        last = now;
+      }
+      times.sort((a, b) => a - b);
+      return {
+        p95: times[Math.floor(times.length * 0.95)]!,
+        max: times.at(-1)!,
+      };
+    });
+  console.log(
+    `doc-table: 100 rows: frame p95 ${frames.p95.toFixed(1)} ms, max ${frames.max.toFixed(1)} ms`,
+  );
+  await shot(phone, "doc-table-100-rows-390.png");
+  check(
+    (await preview(phone).locator("[data-doc-table-card]").count()) === 100,
+    "100 rows are 100 cards",
+  );
+  check(
+    frames.p95 < 50,
+    `100 rows scroll (frame p95 ${frames.p95.toFixed(1)} ms)`,
+  );
+  await phone.close();
 }
 
 /**
