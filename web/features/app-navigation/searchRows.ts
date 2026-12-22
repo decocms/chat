@@ -9,6 +9,7 @@ import {
   type RoomTarget,
 } from "../home/model";
 import type { RecentPlace } from "../navigation/recent";
+import { onlyRooms } from "./search";
 
 /** One result of Search, as Cmd+K (SearchPalette) and the phone home's search in place (HomeSearch) draw it. */
 export type SearchRow = {
@@ -44,9 +45,22 @@ export function searchRows(input: {
   recent: readonly RecentPlace[];
   result: SearchResult | null;
   link: RoomTarget | null;
+  /** Only these rooms (search.ts `only`, the rail's "Outras salas (N)"). */
+  only?: readonly string[] | null;
 }): SearchRow[] {
   const { me, lang, query, result, link } = input;
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
+  if (input.only)
+    return onlyRooms(me?.books ?? [], query, input.only).map(
+      (room): SearchRow => ({
+        key: "room:" + room.id,
+        group: "rooms",
+        target: { roomId: room.id },
+        title: room.title ?? "deco.chat",
+        detail: room.folder ?? "",
+        room,
+      }),
+    );
   if (link) {
     // A pasted link to a room of this app: its one row, named by what this device knows about the place.
     const room = me?.books.find((book) => book.id === link.roomId),

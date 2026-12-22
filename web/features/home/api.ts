@@ -3,6 +3,7 @@ import { createRoomApi, type FetchLike } from "../../app/transport";
 import { mediaType } from "../composer/model";
 import {
   AgentGrantsResult,
+  ClaudeToggleResult,
   InboxResult,
   InboxThreadsResult,
   ArchivedResult,
@@ -190,6 +191,11 @@ export function createHomeApi(fetcher?: FetchLike) {
       room.favorite
         .$post({ param: param(id), json: { favorite } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** "Ligar agent" from Cmd+K's "Outras salas" (the room header's switch, POST /claude): your agent on there. */
+    agentOn: (id: string, signal?: AbortSignal) =>
+      room.claude
+        .$post({ param: param(id), json: { on: true } }, { init: { signal } })
+        .then((response) => read(response, ClaudeToggleResult)),
     tint: (id: string, tint: RoomTint, signal?: AbortSignal) =>
       room.tint
         .$post({ param: param(id), json: { tint } }, { init: { signal } })

@@ -1139,6 +1139,9 @@ export const MeBook = z.object({
   org_id: z.optional(str),
   /** When you starred the room (yours only): set = it is in your Favoritos, on top of the desktop sidebar. */
   favorite_at: z.optional(num),
+  /** 1 = one of your agents is switched on in the room (room_agents.on_): the rail keeps it among the active rooms.
+   *  Absent from an older server. */
+  agent_on: z.optional(z.number()),
   /** A call is on in the room: the names of who is in it, as a JSON array (null = no call). */
   in_call: z.optional(str),
 });
