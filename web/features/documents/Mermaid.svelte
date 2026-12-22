@@ -3,6 +3,7 @@
   import type { RichContext, RichNode, RichActions } from "../rich-text/types";
   import RichNodes from "../rich-text/RichNodes.svelte";
   import { renderDiagram } from "./mermaid";
+  import { createApplicationCopy } from "../application/copy";
   let {
     source,
     context,
@@ -15,6 +16,7 @@
     lang: string;
   } = $props();
   const instance = $props.id();
+  const t = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   let container: HTMLElement | undefined = $state(),
     nodes: RichNode[] = $state([]),
     error = $state(false),
@@ -87,9 +89,7 @@
   {#if loading}<p role="status" class="m-0 text-muted-foreground">
       {lang === "en" ? "Loading diagram…" : "Carregando diagrama…"}
     </p>{:else if error}<p role="status" class="m-0 text-muted-foreground">
-      {lang === "en"
-        ? "Diagram could not be rendered. Its source is shown below."
-        : "Não foi possível desenhar o diagrama. O código está abaixo."}
+      {t("Não deu para mostrar o diagrama.")}
     </p>
     <pre
       class="overflow-auto whitespace-pre-wrap font-mono text-xs">{source}</pre>{:else}<RichNodes

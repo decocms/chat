@@ -3,6 +3,7 @@
   import { AutoApproveResult } from "../../../shared/schemas";
   import { untrack } from "svelte";
   import Switch from "../../lib/studio/Switch.svelte";
+  import { settingsText } from "./settings";
 
   /**
    * Settings → Account: "Aprovar tudo" (Gimenes, Dec 2026), on by default (only an explicit off here
@@ -64,9 +65,7 @@
         : "Os pedidos de permissão dos seus agents são aprovados sozinhos, sem perguntar."}</span
     >
     {#if failed}<span role="alert" class="text-xs text-destructive"
-        >{en
-          ? "Could not save. Try again."
-          : "Não deu para salvar. Tente de novo."}</span
+        >{settingsText(lang, "saveFailed")}</span
       >{/if}
   </span>
   <Switch

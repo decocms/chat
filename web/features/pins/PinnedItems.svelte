@@ -314,8 +314,7 @@
             "invalid-link": "Use um link http ou https válido.",
             offline: "Sem conexão. Reconectando…",
             "send-failed": "Não deu para fixar.",
-            unconfirmed:
-              "Ainda não recebi confirmação. Confira os fixados antes de tentar de novo.",
+            unconfirmed: "Ainda sem confirmação.",
             "already-pinned": "Este link já está nos fixados.",
           }[issue.kind],
     );
@@ -545,7 +544,7 @@
     />{/if}
   {#if unknownFiles && ($pinState.filesPending || $pinState.fileIssue)}
     <Button variant="ghost" size="sm" disabled={!live} onclick={retryFiles}
-      >{t("Tentar carregar novamente")}</Button
+      >{t("Tentar de novo")}</Button
     >
   {/if}
 
@@ -563,7 +562,7 @@
       class="m-0 px-2 font-sans text-xs leading-5 text-destructive"
       data-pin-copy="failed"
     >
-      {t("Não consegui copiar o link.")}
+      {t("Não deu para copiar o link.")}
     </p>
   {/if}
   {#if rows.length}

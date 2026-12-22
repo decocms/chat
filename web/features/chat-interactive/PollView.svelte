@@ -221,9 +221,7 @@
           {status.phase === "pending"
             ? vb.t("Enviando…")
             : status.phase === "unconfirmed"
-              ? vb.t(
-                  "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
-                )
+              ? vb.t("Ainda sem confirmação.")
               : vb.t(
                   failureText(status.error, "Não deu para registrar o voto."),
                 )}

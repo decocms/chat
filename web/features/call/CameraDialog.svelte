@@ -87,7 +87,7 @@
       });
     } catch {
       // No camera: nothing to preview, so the dialog closes and the call says why.
-      onproblem(t("Não consegui usar a câmera. Libere o acesso no navegador."));
+      onproblem(t("Sem acesso à câmera."));
       open = false;
       return;
     }
@@ -120,9 +120,7 @@
       else made.stop();
     } catch (error) {
       console.error("camera blur", error);
-      onproblem(
-        t("O desfoque não funcionou neste navegador. A câmera vai sem ele."),
-      );
+      onproblem(t("Desfoque indisponível neste navegador."));
       level = "none";
     }
     loading = false;

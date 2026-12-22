@@ -55,7 +55,7 @@
     </span>
     {#if failed}
       <span role="alert" class="text-xs text-destructive">
-        {t("Não deu para salvar. Tente de novo.")}
+        {t("Não deu para salvar.")}
       </span>
     {/if}
   </span>

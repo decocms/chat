@@ -222,7 +222,7 @@
     class="flex flex-col items-center gap-2 px-3 py-4 text-center"
   >
     <p role="status" class="m-0 text-[13px] text-muted-foreground">
-      {vb.t("Não foi possível buscar no histórico.")}
+      {vb.t("Não deu para buscar.")}
     </p>
     <Button variant="outline" size="sm" onclick={retry}
       >{vb.t("Tentar de novo")}</Button

@@ -190,7 +190,7 @@
                 >
                   {#if $list.phase === "error" && !rows.length}<div class="p-2">
                       <ErrorState
-                        title={t("Não foi possível carregar suas threads.")}
+                        title={t("Não deu para carregar suas threads.")}
                         compact
                         onretry={() => void pinned.read(true)}
                         retryLabel={t("Tentar de novo")}

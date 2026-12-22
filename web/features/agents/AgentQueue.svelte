@@ -197,7 +197,7 @@
                   role="alert"
                   class="m-0 text-xs text-destructive"
                 >
-                  {text("failed")}
+                  {text("ruleFailed")}
                 </p>{/if}
             </section>{/if}
         </div>

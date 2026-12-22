@@ -49,14 +49,14 @@
       title={services.t(
         snapshot.phase === "removed"
           ? "Você foi removido desta sala."
-          : "Sem acesso a esta sala. Peça para alguém de dentro te convidar.",
+          : "Você não tem acesso a esta sala.",
       )}
     />
     {#if snapshot.phase === "unavailable"}<Button
         variant="outline"
         onclick={(event) => {
           if (current(event)) services.actions.retryRoom();
-        }}>{services.t("Verificar acesso novamente")}</Button
+        }}>{services.t("Tentar de novo")}</Button
       >{/if}
     <Button variant="ghost" onclick={home}>{services.t("suas salas")}</Button>
   </main>{:else}<div

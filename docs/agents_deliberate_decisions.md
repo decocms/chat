@@ -9108,3 +9108,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A notice that was on top of the phone's drawer is now the snackbar at the same place; the sign-out warning is no longer blocking.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · fix/web-warning-texts · Warning texts name the action; "Tentar de novo"; pt and en
+
+- Agent: claude-opus-5-5
+- Context: Warnings pass 2 (deco.chat thread eaf90a50, approved by Pamela), third web PR: only the texts of the inventory's TEXT and NEW rows, and of the PLACE rows whose surface stays. Rules: "Não deu para <ação>." / "Couldn't <action>.", never "Não deu certo."; a button says "Tentar de novo" / "Try again"; an unconfirmed line is short.
+- Decision:
+  - Where the inventory proposed "Não deu certo.", the line names the action the call site knows: the inbox brief's undo ("Não deu para concluir.", "Não deu para manter aberta.", "Não deu para adiar.") and its nudge ("Não deu para enviar."), a thread card's done ("Não deu para marcar como feita."), the task list ("Não deu para enviar."), a request ("Não deu para responder ao pedido."), a DM ("Não deu para abrir a conversa."), the company rooms ("Não deu para entrar na sala."), the agent queue ("Não deu para tirar da fila.", "Não deu para remover a regra."), an agent's add and remove, each sandbox operation ("Não deu para ligar o sandbox.", …), a credential ("Não deu para mudar a credencial."), the file pin ("Não deu para mudar a versão fixada."), the document's request ("Não deu para carregar o documento."), the webhook and bot actions (each its own), and the welcome room ("Sala não criada.").
+  - Lines that already said "Não deu para <ação>." keep their own action instead of the inventory's shorter label (for example "Não deu para criar a thread.", "Não deu para criar o link."), because they already follow the rule.
+  - Unconfirmed lines: "Não sabemos se deu certo. Confira." for the shared one (home, files, decisions, people, invites, auth), "Ainda sem confirmação." where the inventory says so (polls, pins, reminders), and "Não sabemos se salvou/fixou/removeu/saiu da fila. Confira." where it names the action. Their review buttons ("Revisar e tentar de novo", "Verificar acesso novamente", "Tentar edição ao vivo", "Tentar carregar o histórico") say "Tentar de novo".
+  - The call's cleanup toggle says "Não deu para mudar o microfone." (the inventory's "trocar" fits choosing another microphone, not a cleanup switch).
+  - An agent removed while its machine was online but did not confirm says "@{name} removido. {machine} ainda não confirmou." (the inventory's "Para quando {machine} voltar." is only true offline).
+  - Row labels stay lower case like the labels next to them ("desligado: {reason}", "parado: {reason}", "fora do alcance", "encerrado antes do envio").
+  - Invites with more than one bad email: "{n} emails com problema." (one may already be in the room, so not all are "inválidos").
+  - The handle field says "Não deu para salvar." for a failure that is not a 400, instead of the format rule (it blamed the person).
+  - The settings, device lock, document, diagram, deferred view, embed and auth config texts that were `lang === "en" ? … : …` now go through `settingsText` or `t()`.
+  - Not changed: `shared/agentStageText.ts` (the fix under an agent's row: Cecilia's "every error tells what to do"; one sentence for all reasons would give the wrong fix), and rows that need a new surface (snackbar or screen state) or another button (Abrir ajustes, Convidar, Reconectar).
+- Other options: keep the inventory's labels word for word (some would give a wrong fix or name no action).
+- Risk: low. Only texts change, plus the handle field's failure line.
+- Undo: Revert the pull request.
+- Status: open

@@ -492,9 +492,7 @@
     >
       {#if issue}<span role="alert" class="text-xs text-destructive"
           >{vb.t(
-            issue === "empty"
-              ? "Essa mensagem não tem texto pra copiar."
-              : "O navegador pediu um toque pra copiar.",
+            issue === "empty" ? "Nada para copiar." : "Toque para copiar.",
           )}</span
         >{#if issue === "clipboard"}<Button
             variant="outline"

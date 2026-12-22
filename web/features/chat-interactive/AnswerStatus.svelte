@@ -37,7 +37,7 @@
     data-answer-status="unconfirmed"
     class="m-0 text-xs text-muted-foreground"
   >
-    {t("Ainda sem confirmação. Confira a sala antes de enviar novamente.")}
+    {t("Ainda sem confirmação.")}
   </p>
 {:else if failure && !failure.rate}<p
     role="alert"

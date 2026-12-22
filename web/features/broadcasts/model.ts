@@ -289,10 +289,10 @@ export function recipientState(
     case "dismissed":
       return t("dispensado");
     case "cancelled":
-      return t("não enviado: encerrado antes");
+      return t("encerrado antes do envio");
     case "failed":
       return row.error === "out_of_reach"
-        ? t("não entregue: fora do seu alcance")
+        ? t("fora do alcance")
         : t("não entregue");
   }
 }

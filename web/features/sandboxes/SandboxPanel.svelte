@@ -310,7 +310,17 @@
         {text($view.operation === "setup" ? "setupPending" : "pending")}
       </p>{/if}
     {#if $view.phase === "error"}<p role="alert" class="text-destructive">
-        {text("failed")}
+        {text(
+          $view.operation === "create"
+            ? "createFailed"
+            : $view.operation === "start"
+              ? "startFailed"
+              : $view.operation === "pause"
+                ? "pauseFailed"
+                : $view.operation === "setup"
+                  ? "setupFailed"
+                  : "removeFailed",
+        )}
       </p>{/if}
     {#if $view.phase === "unconfirmed"}<p role="status">
         {text("unconfirmed")}

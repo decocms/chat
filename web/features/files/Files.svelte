@@ -42,7 +42,7 @@
   /** Never the server's text (snackbar/errors.ts): a known code's line, else the action's. */
   const issueText = (issue: string, action: string) =>
     issue === "unconfirmed"
-      ? vb.t("Ainda não recebi a confirmação. Confira antes de tentar de novo.")
+      ? vb.t("Não sabemos se deu certo. Confira.")
       : vb.t(errorText(issue, action));
   function select(kind: string, dir: string, folder = false) {
     if (!mounted) return;
@@ -243,7 +243,7 @@
       variant="outline"
       onclick={() => {
         if (mounted) void session.load(request);
-      }}>{vb.t("Tentar novamente")}</Button
+      }}>{vb.t("Tentar de novo")}</Button
     >{/if}
   {#if $fileState.error}<p role="alert" class="text-destructive">
       {issueText($fileState.error, "Não deu para fixar o arquivo.")}

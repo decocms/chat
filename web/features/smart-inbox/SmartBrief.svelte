@@ -184,7 +184,13 @@
     const ok = await p.run().catch(() => false);
     if (!ok) {
       putBack(p);
-      error = t("Não deu certo. Tente de novo.");
+      const did = p.receipts[0]?.did;
+      error =
+        did === "kept"
+          ? t("Não deu para manter aberta.")
+          : did === "snoozed"
+            ? t("Não deu para adiar.")
+            : t("Não deu para concluir.");
     }
   }
   function putBack(p: Pending) {
@@ -316,7 +322,7 @@
     sending = false;
     asking = null;
     if (!ok) {
-      error = t("Não deu certo. Tente de novo.");
+      error = t("Não deu para enviar.");
       return;
     }
     local.gone = [...local.gone, row.key];

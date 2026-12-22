@@ -268,7 +268,9 @@
                 sub={who
                   ? `${people(room.people)} · ${t("aberta por {name}", { name: who })}`
                   : people(room.people)}
-                failed={state === "failed" ? t("Não deu pra entrar.") : ""}
+                failed={state === "failed"
+                  ? t("Não deu para entrar na sala.")
+                  : ""}
               >
                 {#snippet action()}{#if state === "joined"}<span
                       data-onboarding-joined

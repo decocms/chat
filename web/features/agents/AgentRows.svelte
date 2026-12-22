@@ -232,7 +232,7 @@
     const status = await owner.removeAgent(p.id);
     if (!active) return;
     busy = false;
-    if (status !== null) error = text("agentFailed");
+    if (status !== null) error = text("agentRemoveFailed");
   }
   const deliver = (
     target: { agent: string } | { machine: string },

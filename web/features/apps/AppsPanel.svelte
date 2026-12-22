@@ -119,15 +119,13 @@
         class="space-y-2 text-sm"
       >
         <p>
-          {props.t(
-            "Ainda sem confirmação. Confira os itens fixados antes de tentar novamente.",
-          )}
+          {props.t("Não sabemos se fixou. Confira.")}
         </p>
         <Button
           variant="outline"
           onclick={(event) => {
             if (live(event)) owner.pin.review();
-          }}>{props.t("Revisar e tentar de novo")}</Button
+          }}>{props.t("Tentar de novo")}</Button
         >
       </div>{/if}
     {#if target}
@@ -290,9 +288,7 @@
         />
       {:else}<div class="space-y-2">
           <p role="alert">
-            {props.t(
-              "Esse app não está nas conexões que você pode usar nesta sala.",
-            )}
+            {props.t("Você não tem acesso a esse app.")}
           </p>
           <Button
             onclick={(event) => {
@@ -397,15 +393,13 @@
           }}>{props.t("Atualizar")}</Button
         >{/if}
       {#if $view.unconfirmed}<p role="alert" class="text-sm">
-          {props.t(
-            "Mudança não confirmada. Ela pode ter sido salva. Confira antes de tentar de novo.",
-          )}
+          {props.t("Não sabemos se salvou. Confira.")}
         </p>
         <Button
           variant="outline"
           onclick={(event) => {
             if (live(event)) owner.review();
-          }}>{props.t("Revisar e tentar de novo")}</Button
+          }}>{props.t("Tentar de novo")}</Button
         >{/if}
       {#if apps.length}
         <!-- A plain list, not a box of pills: a label, then one row per app (tile, name, who and when, ›). -->

@@ -135,8 +135,7 @@
     try {
       await services.personal.api.threadDone(row.item.book_id, row.item.thread);
     } catch {
-      if (owner.owns(binding))
-        say(t("Não deu pra marcar como feita. Tente de novo."));
+      if (owner.owns(binding)) say(t("Não deu para marcar como feita."));
       return;
     }
     if (!owner.owns(binding)) return;
@@ -157,7 +156,7 @@
       class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
       {#if $inbox.error}<ErrorState
-          title={t("Não foi possível carregar a caixa de entrada.")}
+          title={t("Não deu para carregar a caixa de entrada.")}
           compact
           onretry={() => {
             const binding = owns();

@@ -141,9 +141,7 @@
       : issue === "already-member"
         ? vb.t("Esta pessoa já está na sala.")
         : issue === "unconfirmed"
-          ? vb.t(
-              "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-            )
+          ? vb.t("Não sabemos se deu certo. Confira.")
           : vb.t(errorText(issue, action));
   $effect(() => {
     session.sync(room);
@@ -231,10 +229,7 @@
       data-invite-clipboard={$view.clipboard.status}
     >
       {$view.clipboard.status === "failed"
-        ? vb.t(
-            'Não consegui copiar. Use "copiar" ao lado de {email} em Equipe.',
-            { email: $view.clipboard.email },
-          )
+        ? vb.t("Não deu para copiar.")
         : vb.t(
             "Copiei a mensagem com o link da sala e o setup do agent para {name}: cola no WhatsApp.",
             { name: vb.name($view.clipboard.email) },

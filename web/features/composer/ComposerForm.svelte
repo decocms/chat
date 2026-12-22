@@ -713,7 +713,7 @@
                   : quoteSnippet(reply)}</span
               ></span
             >{:else}<span class="min-w-0 flex-1 truncate"
-              >{vb.t("A mensagem não está mais disponível.")}</span
+              >{vb.t("Essa mensagem não existe mais.")}</span
             >{/if}
           <IconButton
             label={vb.t("Cancelar resposta")}

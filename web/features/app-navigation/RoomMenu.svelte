@@ -132,7 +132,7 @@
       HooksDialog = (await import("../hooks/HooksDialog.svelte")).default;
     } catch {
       if (hooksFor === id) hooksFor = null;
-      say(t("Não deu pra carregar os webhooks."));
+      say(t("Não deu para abrir os webhooks."));
     }
   }
   const ago = (ts: number) => shortAgo(ts, Date.now(), lang === "en");

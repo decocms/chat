@@ -102,10 +102,10 @@
     }
     error =
       outcome.error === "file"
-        ? vb.t("Não deu pra copiar o arquivo {name}. Tente de novo.", {
+        ? vb.t("Não deu para encaminhar {name}.", {
             name: outcome.name ?? "",
           })
-        : vb.t("Não deu pra encaminhar. Tente de novo.");
+        : vb.t("Não deu para encaminhar.");
   }
 </script>
 

@@ -65,7 +65,6 @@ const EN: Readonly<Record<string, string>> = {
   "Ir pro agent": "Go to agent",
   "Responder em {topic}…": "Reply in {topic}…",
   "Enviar também resolve este pedido": "Sending also resolves this ask",
-  "Não deu pra enviar. Tente de novo.": "Couldn't send. Try again.",
   "Resposta enviada": "Reply sent",
   "Nada aqui. ✓": "Nothing here. ✓",
   "1 pedido resolvido": "1 ask resolved",
@@ -91,7 +90,6 @@ const EN: Readonly<Record<string, string>> = {
   "Conectado.": "Connected.",
   "Resposta não enviada.": "Answer not sent.",
   "Muitas tentativas. Aguarde um pouco.": "Too many tries. Wait a moment.",
-  "Não deu certo.": "That didn't work.",
   // The room's known refusals (features/snackbar/refusals.ts), the same on desktop.
   "Esta sala está arquivada.": "This room is archived.",
   "Esta conversa só recebe mensagens.":
@@ -100,16 +98,16 @@ const EN: Readonly<Record<string, string>> = {
   "Para tirar o texto, apague a mensagem.":
     "To remove the text, delete the message.",
   "Segredos não entram na sala.": "Secrets can't go in the room.",
-  "Você só pode apagar suas mensagens e as dos seus agents.":
-    "You can only delete your messages and your agents' messages.",
+  "Só apague suas mensagens ou dos seus agents.":
+    "Only delete yours or your agents' messages.",
   "Você só pode editar suas próprias mensagens.":
     "You can only edit your own messages.",
   "Essa mensagem não existe mais.": "This message no longer exists.",
   "Apague antes a thread desta mensagem.":
     "Delete this message's thread first.",
   "Esta mensagem já tem uma thread.": "This message already has a thread.",
-  "Só dá para apagar uma thread só com mensagens suas.":
-    "You can only delete a thread with only your messages.",
+  "Só dá para apagar threads só suas.":
+    "You can only delete threads that are all yours.",
   "Só quem abriu a thread pode matá-la.":
     "Only the person who started the thread can kill it.",
   "Só quem abriu a thread pode trazê-la de volta.":
@@ -127,17 +125,12 @@ const EN: Readonly<Record<string, string>> = {
   Apagar: "Delete",
   "Conferi a sala": "I checked the room",
   "Verificar acesso novamente": "Check access again",
-  "Não foi possível iniciar o app. Abra o arquivo para tentar de novo.":
-    "The app could not start. Open the file to try again.",
-  "Ainda sem confirmação. Confira os itens fixados antes de tentar novamente.":
-    "Still unconfirmed. Check the pinned items before trying again.",
+  "Não sabemos se fixou. Confira.": "Not sure it pinned. Check it.",
   "Permissão do app": "App permission",
   "Quem pode usar": "Who can use it",
-  "Não deu para salvar.": "Could not save.",
+  "Não deu para salvar.": "Couldn't save.",
   "Mudança não confirmada.": "Change unconfirmed.",
-  "Mudança não confirmada. Ela pode ter sido salva. Confira antes de tentar de novo.":
-    "Change unconfirmed. It may have been saved. Check before trying again.",
-  "Revisar e tentar de novo": "Review and try again",
+  "Não sabemos se salvou. Confira.": "Not sure it saved. Check it.",
   "Você não tem acesso a esta sala.": "You do not have access to this room.",
   "Rascunhos de conversas removidas": "Drafts from deleted threads",
   "Revisar rascunho": "Review draft",
@@ -145,17 +138,13 @@ const EN: Readonly<Record<string, string>> = {
   "Rascunho não enviado": "Unsent draft",
   "Rascunho original": "Original draft",
   "Descartar rascunho": "Discard draft",
-  "Não foi possível copiar. Selecione o texto abaixo e copie manualmente.":
-    "Could not copy. Select the text below and copy it manually.",
-  "A conversa original não está disponível. Copie ou descarte este rascunho local. Nada será enviado ou movido. Descartar não desfaz um upload ou uma mensagem já enviada.":
-    "The original thread is unavailable. Copy or discard this local draft. Nothing will be sent or moved. Discarding cannot undo an upload or message already sent.",
+  "Não deu para copiar. Selecione o texto.": "Couldn't copy. Select the text.",
+  "A conversa não existe mais. Copie ou descarte o rascunho.":
+    "The conversation is gone. Copy or discard the draft.",
   Gráfico: "Chart",
   "Escolha uma opção": "Choose an option",
-  "Ainda sem confirmação. Confira a sala antes de enviar novamente.":
-    "Still unconfirmed. Check the room before sending again.",
+  "Ainda sem confirmação.": "Not confirmed yet.",
   "Ouvindo… Escape para parar.": "Listening… Escape to stop.",
-  "O ditado foi interrompido. Seu rascunho foi mantido.":
-    "Dictation stopped. Your draft was kept.",
   "Ditar mensagem": "Dictate message",
   Negrito: "Bold",
   Itálico: "Italic",
@@ -164,34 +153,16 @@ const EN: Readonly<Record<string, string>> = {
   "Parar de ditar": "Stop dictating",
   "Descartar ditado": "Discard dictation",
   "Segure pra ditar (ou segure o espaço)": "Hold to dictate (or hold Space)",
-  "O navegador não deixou usar o microfone.":
-    "The browser did not allow microphone access.",
-  "Não foi possível iniciar o ditado.": "Could not start dictation.",
-  "O upload não foi confirmado. Confira os arquivos antes de tentar novamente.":
-    "The upload was not confirmed. Check the files before trying again.",
-  "A conta mudou; selecione o arquivo novamente.":
-    "The account changed; select the file again.",
   Enviado: "Sent",
   "Votação criada": "Poll created",
   "Rascunho mantido": "Draft kept",
-  "Conferi a sala; manter rascunho": "I reviewed the room; keep draft",
-  "Confira a votação na sala antes de tentar novamente.":
-    "Check the poll in the room before trying again.",
-  "A mensagem não está mais disponível.": "The message is no longer available.",
+  "Manter rascunho": "Keep draft",
+  "Confira a votação na sala.": "Check the poll in the room.",
   "mensagem.md": "message.md",
   "Vai como arquivo .md": "Will be sent as a .md file",
-  "Anexe no máximo 10 arquivos por mensagem.":
-    "Attach up to 10 files per message.",
-  "Espere os anexos terminarem ou remova-os.":
-    "Wait for the attachments to finish or remove them.",
-  "A mensagem não está mais disponível. Cancele a resposta para continuar.":
-    "The message is no longer available. Cancel the reply to continue.",
-  "Envie ou descarte um dos seus 64 rascunhos antes de abrir outro.":
-    "Send or discard one of your 64 drafts before opening another.",
   "Arquivo maior que o limite: 10MB, ou 50MB para áudio.":
     "File exceeds the limit: 10MB, or 50MB for audio.",
   "Arquivo vazio.": "Empty file.",
-  "Tentar novamente": "Try again",
   online: "online",
   Online: "Online",
   Offline: "Offline",
@@ -205,13 +176,7 @@ const EN: Readonly<Record<string, string>> = {
   "leu em parte": "read part",
   "Email inválido.": "Invalid email.",
   "Esta pessoa já está na sala.": "This person is already in the room.",
-  "Não deu pra enviar agora. Tente de novo.":
-    "Couldn't send it now. Try again.",
   "Use um link http ou https válido.": "Enter a valid http or https link.",
-  "Ainda não recebi confirmação. Confira os fixados antes de tentar de novo.":
-    "Still unconfirmed. Check the pinned items before trying again.",
-  "Não deu pra atualizar os fixados. Tente de novo.":
-    "Couldn't update pinned items. Try again.",
   "Link inválido": "Invalid link",
   "Arquivo indisponível": "File unavailable",
   "App indisponível": "App unavailable",
@@ -219,9 +184,6 @@ const EN: Readonly<Record<string, string>> = {
   "Este link já está nos fixados.": "This link is already pinned.",
   "Carregando arquivo…": "Loading file…",
   "Carregar arquivo": "Load file",
-  "Tentar carregar novamente": "Try loading again",
-  "Não deu pra resolver agora. Tente de novo.":
-    "Couldn't resolve this request. Try again.",
   "Dono: {who}": "Owner: {who}",
   "clique pra trocar": "click to change",
   "Sem dono · clique pra escolher": "No owner · click to pick one",
@@ -285,15 +247,11 @@ const EN: Readonly<Record<string, string>> = {
   "App · {who}": "App · {who}",
   "Abrir ao lado": "Open beside",
   arquivo: "file",
-  "Não deu pra abrir agora. Tente de novo.": "Couldn't open it now. Try again.",
   "Buscando a mensagem…": "Finding the message…",
-  "Não achei essa mensagem nesta sala.":
-    "Couldn't find that message in this room.",
   "Copiar link": "Copy link",
   "Copiar o link desta mensagem": "Copy a link to this message",
   "Link copiado": "Link copied",
   Compartilhar: "Share",
-  "Não consegui criar o link: {error}": "Couldn't create the link: {error}",
   "Desativar link": "Turn off link",
   Privado: "Private",
   Público: "Public",
@@ -304,7 +262,6 @@ const EN: Readonly<Record<string, string>> = {
   "Qualquer pessoa com o link": "Anyone with the link",
   "Link público": "Public link",
   "Link desativado": "Link turned off",
-  "Não consegui desativar o link.": "Couldn't turn off the link.",
   "Link copiado. Qualquer pessoa com o link vê este app.":
     "Link copied. Anyone with the link can see this app.",
   "Link criado. Qualquer pessoa com o link vê este app.":
@@ -339,7 +296,6 @@ const EN: Readonly<Record<string, string>> = {
   "Nova thread": "New thread",
   "Escreva a primeira mensagem…": "Write the first message…",
   "Nova thread em": "New thread in",
-  "Não deu pra abrir esta sala agora.": "Couldn't open this room now.",
   "Trocar a sala da thread": "Change the thread's room",
   "Buscar sala…": "Search rooms…",
   "Nenhuma sala com esse nome.": "No room with that name.",
@@ -417,7 +373,6 @@ const EN: Readonly<Record<string, string>> = {
   "Suas mensagens diretas e grupos": "Your direct messages and groups",
   "Busque por texto de mensagem.": "Search by message text.",
   "Nenhum resultado": "No results",
-  "Não foi possível buscar no histórico.": "Could not search message history.",
   "Buscar (/)": "Search (/)",
   "Atalho: {keys}": "Shortcut: {keys}",
   "Busque por título de thread ou texto de mensagem.":
@@ -443,7 +398,6 @@ const EN: Readonly<Record<string, string>> = {
   "Mais ações": "More actions",
   "Reagir com 👍": "React with 👍",
   "Reação enviada": "Reaction sent",
-  "Não deu pra reagir agora.": "Couldn’t react right now.",
   "Responder para {name}…": "Reply to {name}…",
   "Sua tarefa": "Your task",
   "Nada esperando você nesta sala. ✓": "Nothing waiting on you in this room. ✓",
@@ -461,7 +415,6 @@ const EN: Readonly<Record<string, string>> = {
   "Categorias de emoji": "Emoji categories",
   "Nenhum emoji encontrado": "No emoji found",
   Emoji: "Emoji",
-  "Não consegui abrir este arquivo.": "Couldn't open this file.",
   Desafixar: "Unpin",
   "Abrir em nova aba": "Open in new tab",
   "Ações de {name}": "Actions for {name}",
@@ -498,8 +451,6 @@ const EN: Readonly<Record<string, string>> = {
   "Aprovar sempre para {target}": "Always approve for {target}",
   "{tool} em {host}": "{tool} on {host}",
   "{tool}, qualquer entrada": "{tool}, any input",
-  "Não deu pra criar a regra. Tente de novo.":
-    "Could not make the rule. Try again.",
   Devolver: "Send back",
   // The request in the composer (ComposerAsk) and its line in the thread (AskLine).
   "Seu Claude quer seguir com este plano":
@@ -522,7 +473,6 @@ const EN: Readonly<Record<string, string>> = {
   // The x (or Esc) on the request: closes it without an answer (ask.dismiss); the thread's line says so.
   "Fechar sem responder": "Close without answering",
   "Fechado sem resposta": "Closed without an answer",
-  "Não deu pra fechar. Tente de novo.": "Could not close it. Try again.",
   // The mark-done request in the composer (a delivered thread, still open).
   "Isso foi entregue. Marcar a thread como feita?":
     "This was delivered. Mark the thread as done?",
@@ -583,7 +533,6 @@ const EN: Readonly<Record<string, string>> = {
   "sem cor": "no color",
   "Trocar ícone…": "Change icon…",
   "Tirar ícone": "Remove icon",
-  "Não deu pra usar essa imagem.": "Couldn't use that image.",
   "1 pessoa": "1 person",
   "{n} pessoas": "{n} people",
   "ativa agora": "active now",
@@ -593,8 +542,6 @@ const EN: Readonly<Record<string, string>> = {
   "Suas salas e seus amigos te esperando.":
     "Your rooms and your friends are waiting.",
   "Continuar com GitHub": "Continue with GitHub",
-  "Não deu certo com o GitHub (precisa de um email principal verificado). Tenta com email.":
-    "That didn't work with GitHub (it needs a verified primary email). Try email.",
   "Continuar com Google": "Continue with Google",
   "ou com email": "or with email",
   "Seu email": "Your email",
@@ -605,9 +552,6 @@ const EN: Readonly<Record<string, string>> = {
     "We sent a 6-digit code to <b>{email}</b>.",
   Código: "Code",
   "usar outro email": "use another email",
-  "Algo deu errado. Tenta de novo.": "Something went wrong. Try again.",
-  "Não deu certo com o Google. Tenta com email.":
-    "Google sign-in didn't work. Try with email.",
   Outros: "Other",
   Áudios: "Audio",
   "áudio maior que 50MB.": "audio larger than 50MB.",
@@ -754,9 +698,6 @@ const EN: Readonly<Record<string, string>> = {
     "Anyone with an @{domain} email joins straight from the link. Others ask to join and someone in the room lets them in.",
   "Quem abrir o link pede pra entrar e alguém da sala libera.":
     "Whoever opens the link asks to join and someone in the room lets them in.",
-  "Não consegui enviar 1 convite.": "I couldn't send 1 invite.",
-  "Não consegui enviar {n} convites.": "I couldn't send {n} invites.",
-  "Não consegui enviar.": "I couldn't send it.",
   "Nome ou email — separe vários com vírgula":
     "Name or email — separate several with commas",
   "Convidar {email} por email": "Invite {email} by email",
@@ -771,7 +712,6 @@ const EN: Readonly<Record<string, string>> = {
   "Convites pendentes · {n}": "Pending invites · {n}",
   Manter: "Keep",
   "Cancelar convite de {email}": "Cancel {email}'s invite",
-  "Não consegui copiar.": "I couldn't copy it.",
   "Nenhum convite pendente. Quem você convidar aparece aqui até aceitar.":
     "No pending invites. Whoever you invite shows up here until they accept.",
   "Nenhuma pessoa selecionada": "Nobody selected",
@@ -781,10 +721,8 @@ const EN: Readonly<Record<string, string>> = {
   "Email inválido": "Invalid email",
   "Já está na sala": "Already in the room",
   "Convite enviado para {name}": "Invite sent to {name}",
-  "{email}: {issue}. Corrija ou remova para enviar.":
-    "{email}: {issue}. Fix or remove it to send.",
-  "{n} itens com problema (em vermelho). Corrija ou remova para enviar.":
-    "{n} items have a problem (in red). Fix or remove them to send.",
+  "{email}: {issue}.": "{email}: {issue}.",
+  "{n} emails com problema.": "{n} emails with a problem.",
   "Quem ainda não usa o deco.chat recebe o convite por email e cria a conta ao entrar.":
     "Anyone not on deco.chat yet gets the invite by email and creates an account when they join.",
   "Sugestões: pessoas com quem você já divide salas. Cole uma lista de emails de uma vez.":
@@ -841,22 +779,15 @@ const EN: Readonly<Record<string, string>> = {
   "sempre funciona": "always works",
   "ainda não usou": "not used yet",
   "Link de convite": "Invite link",
-  "Essa mensagem não tem texto pra copiar.":
-    "This message has no text to copy.",
-  "O navegador pediu um toque pra copiar.": "The browser wants a tap to copy.",
+  "Nada para copiar.": "Nothing to copy.",
+  "Toque para copiar.": "Tap to copy.",
   "Copiar o texto desta mensagem": "Copy this message's text",
-  "Não deu pra copiar: selecione o texto e copie.":
-    "Couldn't copy: select the text and copy it.",
   "Selecione e copie": "Select and copy",
   Carregando: "Loading",
   "Você foi removido desta sala.": "You were removed from this room.",
   "suas salas": "your rooms",
-  "Sem acesso a esta sala. Peça para alguém de dentro te convidar.":
-    "No access to this room. Ask someone in it to invite you.",
   voltar: "back",
   "pensando ({mode})": "thinking ({mode})",
-  "Não enviei: parece {reason}. Segredo não entra na sala, nem pra você nem pros agents. Manda por um canal seguro.":
-    "Not sent: it looks like {reason}. Secrets don't go in the room, not for you and not for the agents. Use a secure channel.",
   "escolhendo o modelo": "picking the model",
   rápido: "fast",
   "com calma": "careful",
@@ -876,7 +807,7 @@ const EN: Readonly<Record<string, string>> = {
   "Suas threads": "Your threads",
   "Suas threads em {room}": "Your threads in {room}",
   "Nenhuma thread sua nesta sala.": "None of your threads in this room.",
-  "Não foi possível carregar suas threads.": "Could not load your threads.",
+  "Não deu para carregar suas threads.": "Couldn't load your threads.",
   "Abrir sala": "Open room",
   "Salas fixadas": "Pinned rooms",
   "Pronta pra fechar": "Ready to close",
@@ -888,8 +819,6 @@ const EN: Readonly<Record<string, string>> = {
   "Marcar como feita ({keys})": "Mark as done ({keys})",
   "Reabrir thread ({keys})": "Reopen thread ({keys})",
   "Thread marcada como feita": "Thread marked as done",
-  "Não deu pra marcar como feita. Tente de novo.":
-    "Couldn't mark it as done. Try again.",
   "Copiar link da thread": "Copy thread link",
   "Não tenho interesse": "Not interested",
   "Nível de notificações": "Notification level",
@@ -905,16 +834,9 @@ const EN: Readonly<Record<string, string>> = {
   "Os avisos de threads paradas continuam ligados até você escolher um nível.":
     "Stalled-thread alerts stay on until you choose a level.",
   "Notificações dispensadas": "Notifications dismissed",
-  "A thread tem mensagens novas. Abra a thread e tente de novo.":
-    "There are new messages. Open the thread and try again.",
-  "Não deu pra dispensar as notificações. Tente de novo.":
-    "Couldn't dismiss notifications. Try again.",
   "Matar thread": "Kill thread",
   "Thread morta": "Thread killed",
   "Thread de volta": "Thread restored",
-  "Não deu pra desfazer. Tente de novo.": "Couldn't undo. Try again.",
-  "Não deu pra matar a thread. Tente de novo.":
-    "Couldn't kill the thread. Try again.",
   Webhooks: "Webhooks",
   Webhook: "Webhook",
   "Mensagem enviada por um bot": "Message sent by a bot",
@@ -929,8 +851,8 @@ const EN: Readonly<Record<string, string>> = {
   "No máximo 10 avisos por hora; depois disso as mensagens chegam em silêncio.":
     "At most 10 notifications an hour; after that, its messages arrive silent.",
   "Título da thread": "Thread title",
-  "Não deu pra salvar o despertar dos agents. Tente de novo.":
-    "Could not save the agents' wake. Try again.",
+  "Não deu para salvar o despertar dos agents.":
+    "Couldn't save the agents' wake.",
   "Um endereço que outro sistema usa para postar nesta thread, sem conta.":
     "An address that another system uses to post in this thread, with no account.",
   "Nenhum webhook ainda": "No webhooks yet",
@@ -965,11 +887,10 @@ const EN: Readonly<Record<string, string>> = {
   "Este bot está em mais de uma sala: só quem o criou pode trocar a imagem.":
     "This bot is in more than one room: only the person who created it can change the picture.",
   "Adicionar bot existente": "Add existing bot",
-  "Não deu pra carregar seus bots.": "Couldn't load your bots.",
+  "Não deu para carregar seus bots.": "Couldn't load your bots.",
   "Informe o id e o token do bot.": "Enter the bot's id and token.",
   "Escolha um bot.": "Choose a bot.",
-  "Não deu pra adicionar: confira o id e o token.":
-    "Couldn't add it: check the id and the token.",
+  "Id ou token incorreto.": "Wrong id or token.",
   "Você não tem outros bots nas suas salas. Use o token se o bot é de uma sala onde você não está.":
     "You have no other bots in your rooms. Use the token if the bot is in a room you are not in.",
   "Id do bot": "Bot id",
@@ -979,11 +900,9 @@ const EN: Readonly<Record<string, string>> = {
   "Quem controla este bot passa a receber as mensagens públicas desta sala em que ele for mencionado.":
     "Whoever controls this bot will receive the public messages of this room in which it is mentioned.",
   "Remover {name}": "Remove {name}",
-  "Não deu pra adicionar o bot. Tente de novo.":
-    "Couldn't add the bot. Try again.",
-  "Não deu pra remover o bot. Tente de novo.":
-    "Couldn't remove the bot. Try again.",
-  "Não deu pra carregar os bots.": "Couldn't load the bots.",
+  "Bot não adicionado.": "Bot not added.",
+  "Não deu para remover o bot.": "Couldn't remove the bot.",
+  "Não deu para carregar os bots.": "Couldn't load the bots.",
   "usado {when}": "used {when}",
   "nunca usado": "never used",
   Girar: "Rotate",
@@ -995,24 +914,18 @@ const EN: Readonly<Record<string, string>> = {
     "Revoke the webhook {name}? Anyone using that URL gets an error from now on, and its old messages stay in the thread.",
   "Girar o token de {name}? A URL atual para de funcionar e a nova aparece na lista.":
     "Rotate the token of {name}? The current URL stops working and the new one shows in the list.",
-  "Não deu pra criar o webhook. Tente de novo.":
-    "Couldn't create the webhook. Try again.",
-  "Não deu pra revogar o webhook. Tente de novo.":
-    "Couldn't revoke the webhook. Try again.",
-  "Não deu pra girar o token. Tente de novo.":
-    "Couldn't rotate the token. Try again.",
-  "Não deu pra carregar os webhooks.": "Couldn't load the webhooks.",
+  "Não deu para criar o webhook.": "Couldn't create the webhook.",
+  "Não deu para revogar o webhook.": "Couldn't revoke the webhook.",
+  "Não deu para girar o token.": "Couldn't rotate the token.",
+  "Não deu para carregar os webhooks.": "Couldn't load the webhooks.",
   "A imagem está vazia. Escolha outra.":
     "The image is empty. Pick another one.",
   "Use uma imagem PNG, JPEG ou WebP.": "Use a PNG, JPEG or WebP image.",
   "A imagem passa de 256 KB. Escolha uma menor.":
     "The image is over 256 KB. Pick a smaller one.",
-  "Não deu pra enviar a imagem. Tente de novo.":
-    "Couldn't upload the image. Try again.",
-  "Não deu pra remover a imagem. Tente de novo.":
-    "Couldn't remove the image. Try again.",
-  "Não deu pra renomear o webhook. Tente de novo.":
-    "Couldn't rename the webhook. Try again.",
+  "Não deu para enviar a imagem.": "Couldn't upload the image.",
+  "Não deu para remover a imagem.": "Couldn't remove the image.",
+  "Não deu para renomear o webhook.": "Couldn't rename the webhook.",
   "PNG, JPEG ou WebP, até 256 KB. Opcional: sem imagem usa o ícone padrão.":
     "PNG, JPEG or WebP, up to 256 KB. Optional: with no image, the default icon is used.",
   "Nome que aparece nas mensagens": "The name shown on messages",
@@ -1031,17 +944,15 @@ const EN: Readonly<Record<string, string>> = {
   "Quem o webhook pode mencionar": "Who the webhook can mention",
   "Até 10 pessoas da sala. O texto usa o @ da pessoa; no máximo 3 por mensagem. Agents nunca são mencionados. A menção só avisa se as notificações não estiverem em Silencioso.":
     "Up to 10 people of the room. The text uses the person's @handle; at most 3 in one message. Agents are never mentioned. A mention notifies only when notifications are not Silent.",
-  "Não deu pra salvar as notificações. Tente de novo.":
-    "Couldn't save the notifications. Try again.",
-  "Não deu pra salvar quem pode ser mencionado. Tente de novo.":
-    "Couldn't save who can be mentioned. Try again.",
+  "Não deu para salvar as notificações.": "Couldn't save the notifications.",
+  "Não deu para salvar quem pode ser mencionado.":
+    "Couldn't save who can be mentioned.",
   "Trocar imagem": "Change image",
   "Remover imagem": "Remove image",
   "Escolher imagem": "Choose image",
   "Trocar imagem de {name}": "Change the image of {name}",
   "Remover imagem de {name}": "Remove the image of {name}",
-  "O bot foi adicionado, mas a imagem não subiu. Troque a imagem na lista.":
-    "The bot was added, but the image did not upload. Change the image in the list.",
+  "Bot adicionado sem a imagem.": "Bot added without the image.",
   Renomear: "Rename",
   "Iniciar chamada": "Start a call",
   "Ligar para {name}": "Call {name}",
@@ -1053,12 +964,10 @@ const EN: Readonly<Record<string, string>> = {
   "{n} agentes trabalhando": "{n} agents working",
   "Reabrir thread": "Reopen thread",
   "Thread reaberta": "Thread reopened",
-  "Não deu pra reabrir a thread. Tente de novo.":
-    "Couldn't reopen the thread. Try again.",
   "pronta pra fechar": "ready to close",
   parada: "stalled",
   revisar: "review",
-  "Não foi possível carregar a caixa de entrada.": "Could not load your inbox.",
+  "Não deu para carregar a caixa de entrada.": "Couldn't load your inbox.",
   "respondendo…": "replying…",
   anexo: "attachment",
   "Abrir documento": "Open document",
@@ -1092,7 +1001,7 @@ const EN: Readonly<Record<string, string>> = {
   "Doc da sala": "Room doc",
   "Doc da thread": "Thread doc",
   "Copiar doc": "Copy doc",
-  "Não deu para copiar": "Could not copy",
+  "Não deu para copiar": "Couldn't copy",
   Concluir: "Complete",
   "Tarefa concluída": "Task completed",
   "Thread concluída": "Thread completed",
@@ -1149,7 +1058,6 @@ const EN: Readonly<Record<string, string>> = {
   "Seu agent já está conectado.": "Your agent is already connected.",
   "Ligue ele nesta sala com ✻ Ligar agent, no topo.":
     "Turn it on in this room with ✻ Turn on agent, at the top.",
-  "Não consegui ler essa imagem.": "Couldn't read that image.",
   "Abrir menu": "Open menu",
   "{n} pedindo pra entrar": "{n} asking to join",
   "O chat sugere uma thread": "chat suggests a thread",
@@ -1205,8 +1113,6 @@ const EN: Readonly<Record<string, string>> = {
   "nova thread": "new thread",
   Outro: "Other",
   Todos: "All",
-  "Essa thread não existe mais nesta sala.":
-    "That thread is no longer in this room.",
   Threads: "Threads",
   // The smart Inbox's places: the computer's sidebar tabs and the phone's foot bar.
   Inbox: "Inbox",
@@ -1254,10 +1160,8 @@ const EN: Readonly<Record<string, string>> = {
   "Pronto: o deco.chat pede Face ID ao abrir neste aparelho.":
     "Done: deco.chat asks for Face ID when it opens on this device.",
   "Face ID desligado neste aparelho.": "Face ID turned off on this device.",
-  "Não deu pra usar o Face ID aqui.": "Couldn't use Face ID here.",
   "deco.chat (trava do app)": "deco.chat (app lock)",
   "Desbloquear com Face ID": "Unlock with Face ID",
-  "Toque pra tentar de novo.": "Tap to try again.",
   "Seu agent está aqui": "Your agent is here",
   "Seu agent está desligado nesta sala": "Your agent is off in this room",
   Ligar: "Turn on",
@@ -1267,8 +1171,6 @@ const EN: Readonly<Record<string, string>> = {
   "Só você aqui: convide em Equipe": "Only you here: invite people in Team",
   "O agent escreve o doc e cria as threads":
     "Agent writes the doc and creates the threads",
-  "Não achei {who} nas suas salas: convide pelo email em Equipe.":
-    "Couldn't find {who} in your rooms: invite them by email in Team.",
   "O que é e com quem?": "What is it, and with whom?",
   "Ex.: viagem de avião pra SP com os dogs, eu e a Alexia":
     "E.g.: flying to São Paulo with the dogs, me and Alexia",
@@ -1345,8 +1247,6 @@ const EN: Readonly<Record<string, string>> = {
   "{n} convites enviados": "{n} invites sent",
   "Chegou um email com o link. Avise no WhatsApp também:":
     "They got an email with the link. Let them know on WhatsApp too:",
-  "Alguns convites não foram. Tente de novo:":
-    "Some invites didn't go through. Try again:",
   "Mandar no WhatsApp para {name}": "Send to {name} on WhatsApp",
   "Copiar a mensagem para {name}": "Copy the message for {name}",
   "Convidar mais gente": "Invite more people",
@@ -1354,7 +1254,6 @@ const EN: Readonly<Record<string, string>> = {
   "1. Abre o link, entra com seu email e pede pra entrar: alguém da sala libera.":
     "1. Open the link, sign in with your email and ask to join: someone in the room lets you in.",
   "Convite cancelado": "Invite cancelled",
-  "Não consegui copiar o link.": "Couldn't copy the link.",
   'Nenhum amigo encontrado para "{q}". Digite um email completo para convidar alguém novo.':
     'No friends match "{q}". Type a full email to invite someone new.',
   "Digite um email completo para convidar alguém.":
@@ -1384,8 +1283,6 @@ const EN: Readonly<Record<string, string>> = {
     "Invite emailed to <b>{email}</b>.",
   "Copiei a mensagem com o link da sala e o setup do agent para {name}: cola no WhatsApp.":
     "Copied the message with the room link and the agent setup for {name}: paste it in WhatsApp.",
-  'Não consegui copiar. Use "copiar" ao lado de {email} em Equipe.':
-    'Couldn\'t copy. Use "copy" next to {email} in Team.',
   "A fazer": "To do",
   Fazendo: "Doing",
   "Em revisão": "In review",
@@ -1411,8 +1308,6 @@ const EN: Readonly<Record<string, string>> = {
   "Nome da thread:": "Thread name:",
   "Nome da thread": "Thread name",
   "Renomear thread": "Rename thread",
-  "Não deu pra renomear a thread. Tente de novo.":
-    "Couldn't rename the thread. Try again.",
   "Nome da sala:": "Room name:",
   'Apagar a thread "{title}", as tasks e a discussão dela? Não dá pra desfazer.':
     'Delete the thread "{title}", its tasks and its discussion? This can\'t be undone.',
@@ -1468,17 +1363,14 @@ const EN: Readonly<Record<string, string>> = {
   "Redução de ruído do navegador": "Browser noise reduction",
   "Cancelamento de eco": "Echo cancellation",
   "Ganho automático": "Automatic gain",
-  "Não consegui reabrir o microfone. A call segue como estava.":
-    "I couldn't reopen the microphone. The call goes on as it was.",
+  "Não deu para mudar o microfone.": "Couldn't change the microphone.",
   Microfone: "Microphone",
   "Microfone {n}": "Microphone {n}",
   "Saída de áudio": "Audio output",
   "Saída {n}": "Output {n}",
   "Padrão do sistema": "System default",
-  "Não consegui usar esse microfone. A call segue com o anterior.":
-    "I could not use that microphone. The call goes on with the one before.",
-  "Não consegui tocar o som nessa saída. A call segue no padrão do sistema.":
-    "I could not play the sound on that output. The call goes on with the system default.",
+  "Não deu para trocar o microfone.": "Couldn't switch the microphone.",
+  "Não deu para trocar a saída de som.": "Couldn't switch the audio output.",
   "Gravar esta call no Grain? Só grava se as duas pessoas aceitarem.":
     "Record this call to Grain? It records only if both of you accept.",
   Gravar: "Record",
@@ -1497,10 +1389,9 @@ const EN: Readonly<Record<string, string>> = {
   "É assim que as outras pessoas vão ver você.":
     "This is how the other people will see you.",
   "Prévia da sua câmera": "Preview of your camera",
-  "Não consegui usar a câmera. Libere o acesso no navegador.":
-    "I could not use the camera. Allow it in the browser.",
-  "O desfoque não funcionou neste navegador. A câmera vai sem ele.":
-    "The blur did not work in this browser. The camera goes without it.",
+  "Sem acesso à câmera.": "No camera access.",
+  "Desfoque indisponível neste navegador.":
+    "Blur isn't available in this browser.",
   Fundo: "Background",
   "Sem desfoque": "No blur",
   Leve: "Light",
@@ -1508,10 +1399,10 @@ const EN: Readonly<Record<string, string>> = {
   "Destacar {name}": "Put {name} on the stage",
   "Ligar a câmera": "Turn the camera on",
   "Desligar a câmera": "Turn the camera off",
-  "Só você está na call: não há ninguém para ver a sua tela.":
-    "Only you are in the call: there is nobody to see your screen.",
-  "Sua tela parou de ser compartilhada: ela ficou 10 minutos sem mudar.":
-    "Your screen share stopped: the screen did not change for 10 minutes.",
+  "Ninguém mais na call para ver sua tela.":
+    "Nobody else in the call to see your screen.",
+  "Compartilhamento parado por inatividade.":
+    "Screen share stopped for inactivity.",
   "Mostrar o chat": "Show the chat",
   "Ocultar o chat": "Hide the chat",
   "Voltar pro chat (a call continua)": "Back to the chat (the call goes on)",
@@ -1519,13 +1410,9 @@ const EN: Readonly<Record<string, string>> = {
   "Ouvir de novo": "Hear again",
   "Silenciado pra você": "Muted for you",
   "Sua tela, como os outros veem": "Your screen, as the others see it",
-  "Não consegui usar o microfone. Libere o acesso no navegador.":
-    "I could not use the microphone. Allow it in the browser.",
-  "A call falhou.": "The call failed.",
-  "Você saiu da call (a conexão caiu ou você entrou por outra aba).":
-    "You left the call (the connection dropped, or you joined from another tab).",
-  "O limite de tela deste mês acabou. Abra um Google Meet, cole o link aqui e todo mundo da call recebe.":
-    "This month's screen-share limit is spent. Open a Google Meet, paste the link here, and everyone in the call gets it.",
+  "Não deu para entrar na call.": "Couldn't join the call.",
+  "Você saiu da call.": "You left the call.",
+  "Limite de tela do mês atingido.": "Monthly screen-share limit reached.",
   "Abrir Google Meet": "Open Google Meet",
   "Link do Google Meet": "Google Meet link",
   "Enviar link": "Send link",
@@ -1622,9 +1509,8 @@ const EN: Readonly<Record<string, string>> = {
   Reprovar: "Send back",
   "Tarefa devolvida": "Task sent back",
   "Abrir na sala": "Open in the room",
-  "Não foi possível abrir esta conversa.": "Couldn't open this conversation.",
   "Abrindo o Inbox…": "Opening the Inbox…",
-  "Não foi possível abrir o Inbox.": "Couldn't open the Inbox.",
+  "Não deu para abrir o Inbox.": "Couldn't open the Inbox.",
   "j/k mover · Enter abrir a tarefa · Esc fechar · r responder · e resolver · x selecionar":
     "j/k move · Enter open the task · Esc close · r reply · e resolve · x select",
   "Remover votação": "Remove poll",
@@ -1658,15 +1544,11 @@ const EN: Readonly<Record<string, string>> = {
   "Apagar esse registro?": "Delete this entry?",
   Lembretes: "Reminders",
   "Texto do lembrete": "Reminder text",
-  "Um envio deste lembrete ainda está em andamento. Aguarde antes de salvar novamente.":
-    "An upload of this reminder is still in progress. Wait before saving again.",
-  "Não recebi a confirmação do agendamento. Confira antes de tentar de novo.":
-    "Scheduling confirmation has not arrived. Check before trying again.",
+  "Ainda salvando. Aguarde um pouco.": "Still saving. Wait a moment.",
   "Quando o lembrete roda, o chat publica o texto aqui para seu agent.":
     "When the reminder runs, chat posts its text here for your agent.",
   "Aguardando confirmação…": "Waiting for confirmation…",
-  "Ainda não recebi a confirmação. Confira antes de tentar de novo.":
-    "Confirmation has not arrived yet. Check before trying again.",
+  "Não sabemos se deu certo. Confira.": "Not sure it worked. Check it.",
   "(pelo agent)": "(through their agent)",
   "quer usar": "wants to use",
   "abrir um link": "open a link",
@@ -1702,8 +1584,7 @@ const EN: Readonly<Record<string, string>> = {
   "Conectando…": "Connecting…",
   "Remover a conexão {name}? Os apps dela saem da sala.":
     "Remove the connection {name}? Its apps leave the room.",
-  "Esse app não está nas conexões que você pode usar nesta sala.":
-    "That app isn't in the connections you can use in this room.",
+  "Você não tem acesso a esse app.": "You don't have access to this app.",
   Recarregar: "Reload",
   "Abrir em outra aba": "Open in a new tab",
   "próximo {when}": "next {when}",
@@ -1879,10 +1760,9 @@ const EN: Readonly<Record<string, string>> = {
   Conversas: "Conversations",
   "Threads de outras salas": "Threads in other rooms",
   "Buscando threads…": "Searching threads…",
-  "Não deu pra copiar o arquivo {name}. Tente de novo.":
-    "Couldn't copy the file {name}. Try again.",
-  "Não deu pra encaminhar. Tente de novo.": "Couldn't forward. Try again.",
-  "Não deu pra copiar. Tente de novo.": "Couldn't copy. Try again.",
+  "Não deu para encaminhar {name}.": "Couldn't forward {name}.",
+  "Não deu para encaminhar.": "Couldn't forward.",
+  "Não deu para copiar.": "Couldn't copy.",
   "Encaminhado de {from}": "Forwarded from {from}",
   "Anexo: {name}": "Attachment: {name}",
   "Anexos: {names}": "Attachments: {names}",
@@ -1890,8 +1770,6 @@ const EN: Readonly<Record<string, string>> = {
   Continuar: "Continue",
   "Trocar foto": "Change photo",
   "Solte a imagem aqui": "Drop the image here",
-  "Ainda sem confirmação. Confira o estado atual antes de tentar novamente.":
-    "Not confirmed yet. Review the current state before trying again.",
   "Conferi o estado atual": "I reviewed the current state",
   "Passo {n} de 2": "Step {n} of 2",
   "Antes de começar": "Before you start",
@@ -1925,7 +1803,7 @@ const EN: Readonly<Record<string, string>> = {
   "Nenhuma sala com “{q}”.": "No room matches “{q}”.",
   "Na sala": "Joined",
   "Entrando…": "Joining…",
-  "Não deu pra entrar.": "Couldn't sign in.",
+  "Não deu para entrar na sala.": "Couldn't join the room.",
   "Sua primeira sala": "Your first room",
   "Conte o que é o projeto e com quem. Quem você citar recebe o convite.":
     "Say what the project is and who's in it. Anyone you name gets invited.",
@@ -1963,7 +1841,6 @@ const EN: Readonly<Record<string, string>> = {
   "Avisos de threads paradas": "Stalled thread alerts",
   "O chat avisa na Caixa de entrada quando uma thread sua fica parada por 3 dias.":
     "chat alerts you in the Inbox when a thread you own has been idle for 3 days.",
-  "Não deu para salvar. Tente de novo.": "Could not save. Try again.",
   // chat's summary of the day in the smart Inbox (web/features/smart-inbox/SmartBrief.svelte).
   "{n} precisa de você": "{n} needs you",
   "{n} precisam de você": "{n} need you",
@@ -2012,7 +1889,6 @@ const EN: Readonly<Record<string, string>> = {
   "{n} para depois": "{n} left for later",
   "próximo resumo amanhã": "next summary tomorrow",
   "voltar ao resumo": "back to the summary",
-  "Não deu certo. Tente de novo.": "That did not work. Try again.",
   // "Parecem concluídas", one by one, and the triage on them (mock chat-inbox-v3, items 2 and 3).
   "Clique numa para abrir a thread": "Click one to open its thread",
   "Concluir todas ({n})": "Complete all ({n})",
@@ -2067,8 +1943,7 @@ const EN: Readonly<Record<string, string>> = {
   "Ninguém escolhido ainda": "Nobody picked yet",
   "No máximo {max} pessoas por comunicado e {day} comunicados por dia. Só quem você já pode chamar na DM.":
     "At most {max} people per announcement and {day} announcements a day. Only people you can already DM.",
-  "São {n} pessoas: o máximo é {max}. Tire uma regra ou algumas pessoas.":
-    "That is {n} people: the most is {max}. Take out a rule or some people.",
+  "Máximo de {max} pessoas.": "At most {max} people.",
   "Tirar {name} da lista": "Take {name} out of the list",
   Escrever: "Write",
   Título: "Title",
@@ -2140,8 +2015,8 @@ const EN: Readonly<Record<string, string>> = {
   "não leu": "not read",
   enviando: "sending",
   dispensado: "dismissed",
-  "não enviado: encerrado antes": "not sent: closed before",
-  "não entregue: fora do seu alcance": "not delivered: out of your reach",
+  "encerrado antes do envio": "closed before sending",
+  "fora do alcance": "out of reach",
   "não entregue": "not delivered",
   // Warnings pass 2: the error translator (features/snackbar/errors.ts) and each action's failure line.
   "Sua sessão terminou. Entre de novo.": "Your session ended. Sign in again.",
@@ -2228,6 +2103,23 @@ const EN: Readonly<Record<string, string>> = {
   "Sem acesso ao microfone.": "No microphone access.",
   "O ditado parou.": "Dictation stopped.",
   "Não deu para ditar.": "Couldn't start dictation.",
+  // Warnings pass 2: texts (name the action, "Tentar de novo", pt and en).
+  "Não deu para manter aberta.": "Couldn't keep it open.",
+  "Não deu para adiar.": "Couldn't snooze it.",
+  "Não deu para concluir.": "Couldn't mark it as done.",
+  "Não deu para abrir os webhooks.": "Couldn't open the webhooks.",
+  "O app foi fechado.": "The app closed.",
+  "Abrir app de novo": "Reopen app",
+  "Estas edições são de threads que não existem mais.":
+    "These edits are from threads that no longer exist.",
+  "Edição não salva. Seu texto está guardado.":
+    "Edit not saved. Your text is kept.",
+  "Há uma edição não salva.": "There's an unsaved edit.",
+  "Sem acesso ao documento.": "No access to the document.",
+  "Edição ao vivo indisponível.": "Live editing unavailable.",
+  "Não deu para carregar o documento.": "Couldn't load the document.",
+  "Não deu para mostrar o diagrama.": "Couldn't show the diagram.",
+  "Não deu para carregar esta tela.": "Couldn't load this screen.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

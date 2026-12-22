@@ -85,6 +85,6 @@
         onclick={done}><Icon icon="check" />{doneLabel(card.mode, vb.t)}</Button
       >{/if}
     {#if failed}<p role="alert" class="m-0 w-full text-xs text-destructive">
-        {vb.t("Não deu certo. Tente de novo.")}
+        {vb.t("Resposta não enviada.")}
       </p>{/if}
   </div>{/if}

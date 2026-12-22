@@ -168,7 +168,7 @@
       role="alert"
       class="m-0 mt-1 text-xs text-destructive"
     >
-      {vb.t("Não deu certo. Tente de novo.")}
+      {vb.t("Não deu para marcar como feita.")}
     </p>{/if}
   {#if files.length}<div class="flex flex-wrap gap-2 py-2">
       {#each files.slice(0, 6) as file (file.name)}<a

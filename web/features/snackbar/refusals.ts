@@ -18,10 +18,7 @@ export const REFUSALS: readonly (readonly [server: string, copy: string])[] = [
   ["empty message: to remove it", "Para tirar o texto, apague a mensagem."],
   ["empty message", "A mensagem está vazia."],
   ["blocked:", "Segredos não entram na sala."],
-  [
-    "you can delete only",
-    "Você só pode apagar suas mensagens e as dos seus agents.",
-  ],
+  ["you can delete only", "Só apague suas mensagens ou dos seus agents."],
   ["only its author can edit", "Você só pode editar suas próprias mensagens."],
   ["no such message", "Essa mensagem não existe mais."],
   ["this message was deleted", "Essa mensagem não existe mais."],
@@ -31,10 +28,7 @@ export const REFUSALS: readonly (readonly [server: string, copy: string])[] = [
     "Apague antes a thread desta mensagem.",
   ],
   ["this message already has a thread", "Esta mensagem já tem uma thread."],
-  [
-    "other people wrote in this thread",
-    "Só dá para apagar uma thread só com mensagens suas.",
-  ],
+  ["other people wrote in this thread", "Só dá para apagar threads só suas."],
   [
     "only the person who started this thread (or whose message or agent did) can kill",
     "Só quem abriu a thread pode matá-la.",

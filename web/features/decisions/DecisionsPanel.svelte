@@ -87,9 +87,7 @@
     !issue
       ? ""
       : ["timeout", "unconfirmed"].includes(issue)
-        ? vb.t(
-            "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-          )
+        ? vb.t("Não sabemos se deu certo. Confira.")
         : // Never the server's text (snackbar/errors.ts); offline is the room's snackbar.
           vb.t(errorText(issue, "Não deu para apagar a decisão."));
   $effect(() => {

@@ -378,18 +378,14 @@
                     role="alert"
                     class="m-0 px-4 py-3 text-sm text-destructive"
                   >
-                    {en
-                      ? "Could not save this change. Check the details and try again."
-                      : "Não deu para salvar esta mudança. Confira os dados e tente de novo."}
+                    {text("saveFailed")}
                   </p>{/if}
                 {#if $view.phase === "unconfirmed"}<div
                     role="alert"
                     class="flex flex-col gap-2 px-4 py-3 text-sm"
                   >
                     <p class="m-0">
-                      {en
-                        ? "This change is unconfirmed. It may have been saved. Refresh before trying again."
-                        : "Esta mudança não foi confirmada. Ela pode ter sido salva. Atualize antes de tentar de novo."}
+                      {text("saveUnconfirmed")}
                     </p>
                     <div class="flex flex-wrap gap-2">
                       <Button
@@ -397,16 +393,13 @@
                         size="sm"
                         onclick={(event) => {
                           if (live(event, rendered)) owner.refresh();
-                        }}>{en ? "Refresh" : "Atualizar"}</Button
+                        }}>{text("refresh")}</Button
                       ><Button
                         variant="outline"
                         size="sm"
                         onclick={(event) => {
                           if (live(event, rendered)) owner.review();
-                        }}
-                        >{en
-                          ? "Review and try again"
-                          : "Revisar e tentar de novo"}</Button
+                        }}>{text("retry")}</Button
                       >
                     </div>
                   </div>{/if}
@@ -429,16 +422,14 @@
                     {en ? "Loading…" : "Carregando…"}
                   </p>{:else if $view.loginsError}<div class={rowClass}>
                     <p role="alert" class="m-0">
-                      {en
-                        ? "Could not load sign-in history."
-                        : "Não deu para carregar o histórico de entrada."}
+                      {text("loadFailed")}
                     </p>
                     <Button
                       variant="outline"
                       size="sm"
                       onclick={(event) => {
                         if (live(event, rendered)) owner.logins();
-                      }}>{en ? "Retry" : "Tentar de novo"}</Button
+                      }}>{text("retry")}</Button
                     >
                   </div>{:else if $view.logins}<ul
                     class="m-0 list-none divide-y divide-border p-0"
@@ -526,17 +517,13 @@
                         : "Exigir Face ID ao abrir"}</span
                     >
                     {#if !$lock.supported}<p class={hint}>
-                        {en
-                          ? "Unavailable in this browser."
-                          : "Não disponível neste navegador."}
+                        {text("unavailable")}
                       </p>{/if}
                     {#if $lock.error}<p
                         role="alert"
                         class="m-0 text-xs text-destructive"
                       >
-                        {en
-                          ? "Device authentication was cancelled or failed. Try again."
-                          : "A autenticação do aparelho foi cancelada ou falhou. Tente de novo."}
+                        {text("lockFailed")}
                       </p>{/if}
                   </div>
                   <Switch

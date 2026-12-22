@@ -49,17 +49,11 @@
     !issue
       ? ""
       : issue.detail === "upload-in-progress"
-        ? vb.t(
-            "Um envio deste lembrete ainda está em andamento. Aguarde antes de salvar novamente.",
-          )
+        ? vb.t("Ainda salvando. Aguarde um pouco.")
         : issue.detail === "reminder-processing-unconfirmed"
-          ? vb.t(
-              "Não recebi a confirmação do agendamento. Confira antes de tentar de novo.",
-            )
+          ? vb.t("Ainda sem confirmação.")
           : issue.kind === "unconfirmed" || issue.detail === "timeout"
-            ? vb.t(
-                "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-              )
+            ? vb.t("Não sabemos se deu certo. Confira.")
             : // Never the server's text (snackbar/errors.ts): a known code's line, else the action's.
               vb.t(errorText(issue.detail, action));
   $effect(() => {
