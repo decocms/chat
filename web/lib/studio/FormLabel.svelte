@@ -18,7 +18,10 @@
   bind:ref
   data-slot="form-label"
   data-error={field.invalid ? "true" : "false"}
-  class={cn("text-foreground data-[error=true]:text-destructive", className)}
+  class={cn(
+    "text-foreground data-[error=true]:text-destructive-text",
+    className,
+  )}
   for={field.formItemId}
   {...rest}
 />

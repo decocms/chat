@@ -54,7 +54,7 @@
       {/if}
     </span>
     {#if failed}
-      <span role="alert" class="text-xs text-destructive">
+      <span role="alert" class="text-xs text-destructive-text">
         {t("Não deu para salvar.")}
       </span>
     {/if}

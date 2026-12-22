@@ -123,7 +123,7 @@
     handleNote === "handleReserved" ||
     handleNote === "handleInvalid" ||
     handleNote === "handleFailed"
-      ? "text-xs text-destructive"
+      ? "text-xs text-destructive-text"
       : "text-xs text-muted-foreground"}
     >{profileText(lang, handleNote || "handleHelp", {
       handle: refused,

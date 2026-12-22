@@ -144,7 +144,7 @@
             <DateTimeInput id={toId} bind:value={localTo} placeholder="now" />
           </div>
           {#if validationError}
-            <p class="text-destructive text-xs text-pretty">
+            <p class="text-destructive-text text-xs text-pretty">
               {validationError}
             </p>
           {/if}

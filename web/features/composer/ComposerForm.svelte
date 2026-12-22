@@ -813,7 +813,7 @@
   {#if dictating}<p
       role="status"
       data-composer-dictating
-      class="m-0 text-xs text-destructive"
+      class="m-0 text-xs text-destructive-text"
     >
       {vb.t("Ouvindo… Escape para parar.")}
     </p>{/if}

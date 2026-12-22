@@ -415,7 +415,7 @@
         class={[
           "m-0 text-xs",
           copyStatus === "copyFailed"
-            ? "text-destructive"
+            ? "text-destructive-text"
             : "text-muted-foreground",
         ]}
       >
@@ -713,7 +713,7 @@
             </p>{/if}
           {#if $account.error}<p
               role="alert"
-              class="m-0 text-xs break-words text-destructive"
+              class="m-0 text-xs break-words text-destructive-text"
             >
               {homeIssue(lang, $account.error, "Não deu para atualizar.")}
               <button
@@ -771,7 +771,7 @@
                     "tabular-nums",
                     filter !== option.kind &&
                       (option.kind === "claude"
-                        ? "text-destructive"
+                        ? "text-destructive-text"
                         : "text-muted-foreground"),
                   ]}>{option.count}</span
                 ></Button
@@ -857,7 +857,7 @@
                         size="2xs"
                         class="text-[10px]"
                       /><span
-                        class="min-w-0 flex-1 truncate font-medium text-destructive"
+                        class="min-w-0 flex-1 truncate font-medium text-destructive-text"
                         >{who(wait)} · {text("needsYou")}</span
                       >{:else if wait.author === "ai"}<Avatar
                         subject={{ kind: "chat" }}

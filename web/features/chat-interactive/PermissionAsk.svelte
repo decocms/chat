@@ -136,7 +136,7 @@
     <small class="text-muted-foreground"
       >{vb.t("esperando {who}", { who: vb.name(message.author) })}</small
     >{/if}
-  {#if ruleFailed}<p role="alert" class="m-0 text-xs text-destructive">
+  {#if ruleFailed}<p role="alert" class="m-0 text-xs text-destructive-text">
       {vb.t("Não deu para criar a regra.")}
     </p>{/if}
   <AnswerStatus {status} t={vb.t} onretry={() => session.retry()} />

@@ -1219,7 +1219,7 @@
               </p>
               {#if restoreIssue}<p
                   role="alert"
-                  class="m-0 text-sm break-words text-destructive"
+                  class="m-0 text-sm break-words text-destructive-text"
                 >
                   {restoreIssue}
                 </p>{/if}
@@ -1282,6 +1282,7 @@
           <RoomSnackbar
             t={services.t}
             class="pointer-events-auto absolute bottom-4 left-1/2 z-40 -translate-x-1/2"
+            chipClass="pointer-events-auto absolute bottom-2 left-1/2 z-40"
           />
         </div>{/if}
       {#if forwarding}<ForwardBar
@@ -1536,6 +1537,7 @@
   {#if !snackbarOverComposer}<RoomSnackbar
       t={services.t}
       class="pointer-events-auto fixed bottom-4 left-1/2 z-50 -translate-x-1/2"
+      chipClass="pointer-events-auto fixed bottom-4 left-1/2 z-50"
     />{/if}
 {/if}
 

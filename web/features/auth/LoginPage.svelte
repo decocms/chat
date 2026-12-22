@@ -108,9 +108,9 @@
           <Icon
             icon="alert-triangle"
             size={22}
-            class="shrink-0 self-start text-destructive"
+            class="shrink-0 self-start text-destructive-text"
           />
-          <p class="m-0 min-w-0 flex-1 text-destructive">
+          <p class="m-0 min-w-0 flex-1 text-destructive-text">
             {loginIssue(lang, $view.error, step)}
           </p>
           {#if $view.context}<a

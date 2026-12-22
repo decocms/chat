@@ -769,7 +769,7 @@
         >
       </div>
       {#if $view.connecting === "failed"}<p
-          class="m-0 text-xs text-destructive"
+          class="m-0 text-xs text-destructive-text"
         >
           {say("connectFailed")}
         </p>{/if}
@@ -892,7 +892,9 @@
           )}</Button
         >{/snippet}
       {@render pill(face, make, field, action)}
-      {#if making === "failed"}<p class="m-0 pt-2 text-xs text-destructive">
+      {#if making === "failed"}<p
+          class="m-0 pt-2 text-xs text-destructive-text"
+        >
           {say("failed")}
         </p>{/if}
       <!-- Or one of your rooms, one tap: the welcome ends there the same way. -->

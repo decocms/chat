@@ -70,7 +70,7 @@
   >
   {#if phase === "unconfirmed"}<p
       role="alert"
-      class="m-0 break-words text-destructive"
+      class="m-0 break-words text-destructive-text"
     >
       {text("logoutCleanup")}
     </p>

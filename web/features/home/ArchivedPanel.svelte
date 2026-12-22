@@ -225,7 +225,7 @@
         </div>
       </section>{/if}
     {#if $view.loaded && empty}<p>{text("noArchived")}</p>{/if}
-    {#if $view.error}<p role="alert" class="break-words text-destructive">
+    {#if $view.error}<p role="alert" class="break-words text-destructive-text">
         {homeIssue(
           lang,
           $view.error,

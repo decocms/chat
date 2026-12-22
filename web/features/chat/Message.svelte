@@ -870,7 +870,7 @@
       {#if threadError}<p
           role="alert"
           data-thread-error={m.id}
-          class="m-0 mt-1 text-xs text-destructive"
+          class="m-0 mt-1 text-xs text-destructive-text"
         >
           {threadError}
         </p>{/if}
@@ -932,7 +932,7 @@
     >
       <!-- The row stays "Não enviada" (the warnings standard); a known refusal's sentence is its hint (refusals.ts). -->
       <span
-        class="flex items-center gap-1 text-destructive"
+        class="flex items-center gap-1 text-destructive-text"
         title={refused ? vb.t(refused) : undefined}
         data-outgoing-reason={refused ? "known" : undefined}
         ><Icon icon="alert-circle" size={12} />{vb.t("Não enviada")}</span

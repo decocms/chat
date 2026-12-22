@@ -84,7 +84,10 @@
         aria-busy={busy || undefined}
         onclick={done}><Icon icon="check" />{doneLabel(card.mode, vb.t)}</Button
       >{/if}
-    {#if failed}<p role="alert" class="m-0 w-full text-xs text-destructive">
+    {#if failed}<p
+        role="alert"
+        class="m-0 w-full text-xs text-destructive-text"
+      >
         {vb.t("Resposta não enviada.")}
       </p>{/if}
   </div>{/if}

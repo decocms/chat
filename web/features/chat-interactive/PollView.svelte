@@ -1,5 +1,6 @@
 <script lang="ts">
   import { failureText } from "../snackbar/model";
+  import InlineFailure from "../../lib/components/InlineFailure.svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack } from "svelte";
   import type { Room, Message, Poll } from "../../../shared/room";
@@ -214,17 +215,17 @@
             }
           }}>{vb.t("Encerrar votação")}</Button
         >{/if}
-      {#if status.phase !== "idle"}<p
-          role={status.phase === "error" ? "alert" : "status"}
+      {#if status.phase === "error"}<InlineFailure
+          text={vb.t(
+            failureText(status.error, "Não deu para registrar o voto."),
+          )}
+        />{:else if status.phase !== "idle"}<p
+          role="status"
           class="m-0 text-xs text-muted-foreground"
         >
           {status.phase === "pending"
             ? vb.t("Enviando…")
-            : status.phase === "unconfirmed"
-              ? vb.t("Ainda sem confirmação.")
-              : vb.t(
-                  failureText(status.error, "Não deu para registrar o voto."),
-                )}
+            : vb.t("Ainda sem confirmação.")}
         </p>{/if}
     </section>{/snippet}
 </CardBox>

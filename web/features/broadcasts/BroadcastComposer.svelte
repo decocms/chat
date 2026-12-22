@@ -499,12 +499,12 @@
         </p>
         {#if previewError}<p
             role="alert"
-            class="m-0 text-xs text-destructive"
+            class="m-0 text-xs text-destructive-text"
             data-broadcast-error
           >
             {previewError}
           </p>{/if}
-        {#if over}<p role="alert" class="m-0 text-xs text-destructive">
+        {#if over}<p role="alert" class="m-0 text-xs text-destructive-text">
             {t("Máximo de {max} pessoas.", {
               n: count,
               max: BROADCAST_MAX_PEOPLE,
@@ -680,7 +680,7 @@
       </p>
       {#if sendError}<p
           role="alert"
-          class="m-0 text-xs text-destructive"
+          class="m-0 text-xs text-destructive-text"
           data-broadcast-error
         >
           {sendError}

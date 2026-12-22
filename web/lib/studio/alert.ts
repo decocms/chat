@@ -7,7 +7,7 @@ export const alertVariants = tv(
       variant: {
         default: "bg-card text-card-foreground",
         destructive:
-          "bg-destructive/5 text-destructive border-destructive/25 [&>svg]:text-current *:data-[slot=alert-description]:text-destructive/90",
+          "bg-destructive/5 text-destructive-text border-destructive/25 [&>svg]:text-current *:data-[slot=alert-description]:text-destructive-text/90",
         warning:
           "bg-warning/5 text-warning border-warning/25 [&>svg]:text-current *:data-[slot=alert-description]:text-warning/90",
         success:

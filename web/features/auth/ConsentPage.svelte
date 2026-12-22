@@ -117,7 +117,7 @@
         }}
       />
     </div>
-  {:else}<p role="alert" class="m-0 break-words text-destructive">
+  {:else}<p role="alert" class="m-0 break-words text-destructive-text">
       {authIssue(lang, $view.error, "Não deu para conectar o app.")}
     </p>
     {#if $view.signedOut}<a

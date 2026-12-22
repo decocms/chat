@@ -499,12 +499,15 @@
         <Spinner size="xs" />
       </div>{:else if unreadable}<p
         role="alert"
-        class="m-0 flex h-14 items-center px-3 text-sm text-destructive"
+        class="m-0 flex h-14 items-center px-3 text-sm text-destructive-text"
       >
         {t("Não deu para abrir a sala.")}
       </p>{/if}
   </div>
-  {#if failed}<p role="alert" class="m-0 px-3 pb-1 text-xs text-destructive">
+  {#if failed}<p
+      role="alert"
+      class="m-0 px-3 pb-1 text-xs text-destructive-text"
+    >
       {t("Não deu para criar a thread.")}
     </p>{/if}
   {#if !phone}<div

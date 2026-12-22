@@ -115,7 +115,7 @@
     // The warning colour as small text on the sidebar fails WCAG AA (axe color-contrast): its dot carries the tone.
     warn: "font-medium text-foreground",
     off: "text-muted-foreground",
-    bad: "font-medium text-destructive",
+    bad: "font-medium text-destructive-text",
   };
   const DOT_TONE: Record<Tone, string> = {
     on: "bg-brand",
@@ -417,7 +417,7 @@
               label={`${text("agentRemove")} @${p.name}`}
               data-agent-remove={p.id}
               disabled={busy}
-              class="hover:text-destructive"
+              class="hover:text-destructive-text"
               onclick={() => void remove(p)}
               ><Icon icon="trash-01" /></IconButton
             >
@@ -435,7 +435,7 @@
           >
             <Icon
               icon="alert-circle"
-              class="size-3.5 shrink-0 text-destructive"
+              class="size-3.5 shrink-0 text-destructive-text"
             /><span data-agent-fix class="min-w-0 flex-1 break-words"
               >{s.fix ??
                 text(p.online ? "rowFailedOnline" : "rowFailedOffline", {
@@ -525,7 +525,7 @@
           >
             <Icon
               icon="alert-circle"
-              class="size-3.5 shrink-0 text-destructive"
+              class="size-3.5 shrink-0 text-destructive-text"
             /><span class="min-w-0 flex-1 break-words"
               >{text("stopKillDetail", {
                 agent: `@${r.name}`,
@@ -574,7 +574,7 @@
     </div>
   {/each}
 
-  {#if error}<p class="m-0 px-2 text-xs text-destructive" role="alert">
+  {#if error}<p class="m-0 px-2 text-xs text-destructive-text" role="alert">
       {error}
     </p>{/if}
   {#if notice}<p

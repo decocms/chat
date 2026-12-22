@@ -57,7 +57,7 @@
     </label>
     {#if $orgState.error}<p
         role="alert"
-        class="m-0 pb-2 text-xs text-destructive"
+        class="m-0 pb-2 text-xs text-destructive-text"
       >
         {t(
           errorText($orgState.error, "Não deu para mudar quem entra na sala."),

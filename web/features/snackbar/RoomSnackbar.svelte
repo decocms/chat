@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import Snackbar from "../../lib/components/Snackbar.svelte";
   import {
     listenRealtime,
@@ -7,26 +7,35 @@
     realtimeState,
     reconnectRealtime,
   } from "../home/realtimeState";
-  import { connectionDown, createConnectionNotice } from "./connection";
+  import { connectionDown, createConnectionStatus } from "./connection";
+  import ConnectionChip from "./ConnectionChip.svelte";
   import { snackIcon, snackText } from "./model";
-  import { snackbar } from "./store";
+  import { attachSnackbarHost, snackbar } from "./store";
   /**
-   * The room's snackbar (features/snackbar/model.ts): centered over the chat, 16 px above the composer. It shows the
-   * app's one snackbar, and drives the connection's line from the realtime socket and the browser's online state.
+   * The room's warnings (ds-aviso v4), one at a time, centered over the chat:
+   * - the app's one snackbar, 16 px above the composer (`class`);
+   * - else the connection's status chip, 8 px above the composer (`chipClass`), driven by the realtime socket and the
+   *   browser's online state. A snackbar takes the chip's place; when it goes, the chip comes back as it was.
    */
   let {
     t,
     class: className = "",
-  }: { t: (text: string) => string; class?: string } = $props();
+    chipClass = "",
+  }: {
+    t: (text: string) => string;
+    class?: string;
+    chipClass?: string;
+  } = $props();
   const shown = snackbar.state;
-  const notice = createConnectionNotice({
-    snackbar,
-    reconnect: reconnectRealtime,
-  });
+  const connection = createConnectionStatus({ reconnect: reconnectRealtime });
+  const phase = connection.state;
   const online = () =>
     typeof navigator === "undefined" || navigator.onLine !== false;
   const check = () =>
-    notice.update(connectionDown(realtimeState(), realtimeOpened(), online()));
+    connection.update(
+      connectionDown(realtimeState(), realtimeOpened(), online()),
+      !online(),
+    );
   check();
   const stopRealtime = listenRealtime(check);
   $effect(() => {
@@ -37,9 +46,10 @@
       window.removeEventListener("offline", check);
     };
   });
+  onMount(() => attachSnackbarHost());
   onDestroy(() => {
     stopRealtime();
-    notice.dispose();
+    connection.dispose();
   });
 </script>
 
@@ -54,4 +64,9 @@
       closeLabel={t("Fechar")}
       onclose={() => snackbar.dismiss({ id })}
       class={className}
-    />{/key}{/if}
+    />{/key}{:else if $phase !== "hidden"}<ConnectionChip
+    phase={$phase}
+    {t}
+    onretry={() => connection.retry()}
+    class={chipClass}
+  />{/if}

@@ -64,7 +64,7 @@
         ? "Your agents' permission requests are approved on their own, with no question."
         : "Os pedidos de permissão dos seus agents são aprovados sozinhos, sem perguntar."}</span
     >
-    {#if failed}<span role="alert" class="text-xs text-destructive"
+    {#if failed}<span role="alert" class="text-xs text-destructive-text"
         >{settingsText(lang, "saveFailed")}</span
       >{/if}
   </span>

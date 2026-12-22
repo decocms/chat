@@ -266,7 +266,7 @@
           {text("history")}
         </p>{/if}
       {#if $view.indexError}<div class="flex flex-wrap items-center gap-2">
-          <p role="alert" class="m-0 text-sm text-destructive">
+          <p role="alert" class="m-0 text-sm text-destructive-text">
             {text("historyError")}
           </p>
           <Button
@@ -276,7 +276,10 @@
             }}>{text("retryHistory")}</Button
           >
         </div>{/if}
-      {#if $view.pinError}<p role="alert" class="m-0 text-sm text-destructive">
+      {#if $view.pinError}<p
+          role="alert"
+          class="m-0 text-sm text-destructive-text"
+        >
           {text("pinError")}
         </p>{/if}
       {#if $view.phase === "loading"}<p
@@ -286,7 +289,7 @@
           {text("loading")}
         </p>{/if}
       {#if $view.phase === "error"}
-        <p role="alert" class="m-0 text-destructive">
+        <p role="alert" class="m-0 text-destructive-text">
           {text(
             $view.error === "missing"
               ? "missing"

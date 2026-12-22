@@ -43,8 +43,9 @@
       >{@render badge?.()}</span
     >
     <span class="truncate text-xs leading-4 text-muted-foreground">{sub}</span>
-    {#if failed}<span role="alert" class="text-xs leading-4 text-destructive"
-        >{failed}</span
+    {#if failed}<span
+        role="alert"
+        class="text-xs leading-4 text-destructive-text">{failed}</span
       >{/if}
   </span>
   {@render action()}

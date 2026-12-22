@@ -2120,6 +2120,10 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu para carregar o documento.": "Couldn't load the document.",
   "Não deu para mostrar o diagrama.": "Couldn't show the diagram.",
   "Não deu para carregar esta tela.": "Couldn't load this screen.",
+  // The connection's status chip (ds-aviso v4): state labels, no period.
+  "Reconectando…": "Reconnecting…",
+  "Sem conexão": "No connection",
+  Conectado: "Connected",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

@@ -616,7 +616,7 @@
     {#if dictating}<IconButton
         label={t("Descartar ditado")}
         size="icon"
-        class="text-destructive hover:bg-secondary-hover hover:text-destructive"
+        class="text-destructive-text hover:bg-secondary-hover hover:text-destructive-text"
         data-composer-discard
         onpointerdown={(event) => {
           if (ok()) event.preventDefault();

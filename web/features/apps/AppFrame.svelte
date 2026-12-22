@@ -380,7 +380,7 @@
     </div>
   {:else if error}<div
       role="alert"
-      class="space-y-2 p-3 text-sm text-destructive"
+      class="space-y-2 p-3 text-sm text-destructive-text"
     >
       <p>{error}</p>
       <Button

@@ -413,7 +413,7 @@
         </ul>
       </div>{/if}
   {/if}
-  {#if failed}<p role="alert" class="m-0 px-1 text-xs text-destructive">
+  {#if failed}<p role="alert" class="m-0 px-1 text-xs text-destructive-text">
       {text(picked.length > 1 ? "groupFailed" : "connectFailed")}
     </p>{/if}
 {/snippet}

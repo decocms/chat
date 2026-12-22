@@ -31,7 +31,7 @@
         "flex size-10 shrink-0 items-center justify-center rounded-full",
         ok
           ? "bg-success/15 text-success"
-          : "bg-destructive/15 text-destructive",
+          : "bg-destructive/15 text-destructive-text",
       ]}><Icon icon={ok ? "check" : "alert-circle"} class="size-5" /></span
     >
     <p class="m-0 text-muted-foreground" role={ok ? "status" : "alert"}>

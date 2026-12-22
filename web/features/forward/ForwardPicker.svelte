@@ -174,7 +174,7 @@
     </CommandList>
     {#if error}<p
         role="alert"
-        class="m-0 border-t border-border px-4 py-2.5 text-sm break-words text-destructive"
+        class="m-0 border-t border-border px-4 py-2.5 text-sm break-words text-destructive-text"
       >
         {error}
       </p>{/if}

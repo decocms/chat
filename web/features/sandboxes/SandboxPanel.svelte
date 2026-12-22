@@ -133,7 +133,7 @@
     >
   </div>
   {#if $view.loading && !$view.data}<p role="status">{text("loading")}</p>{/if}
-  {#if $view.readError}<p role="alert" class="text-destructive">
+  {#if $view.readError}<p role="alert" class="text-destructive-text">
       {text("readFailed")}
     </p>{/if}
   {#if $view.data}
@@ -204,7 +204,7 @@
       </p>{/if}
     {#if $credentialView.phase === "error"}<p
         role="alert"
-        class="text-destructive"
+        class="text-destructive-text"
       >
         {text("failed")}
       </p>{/if}
@@ -235,7 +235,9 @@
               ).format(card.rate)}/h
             </p>
             <!-- The sandbox's own error stays in its log ("Ver log"), never on the card. -->
-            {#if card.error}<p class="m-0 break-words text-xs text-destructive">
+            {#if card.error}<p
+                class="m-0 break-words text-xs text-destructive-text"
+              >
                 {text("cardFailed")}
               </p>{/if}
           </div>
@@ -309,7 +311,7 @@
       >
         {text($view.operation === "setup" ? "setupPending" : "pending")}
       </p>{/if}
-    {#if $view.phase === "error"}<p role="alert" class="text-destructive">
+    {#if $view.phase === "error"}<p role="alert" class="text-destructive-text">
         {text(
           $view.operation === "create"
             ? "createFailed"

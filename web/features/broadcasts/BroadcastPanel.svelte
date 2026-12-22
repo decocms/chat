@@ -177,7 +177,7 @@
         <Spinner size="sm" />{t("Carregando…")}
       </p>{:else if loadError && !detail}<p
         role="alert"
-        class="m-0 py-6 text-sm text-destructive"
+        class="m-0 py-6 text-sm text-destructive-text"
       >
         {loadError}
       </p>{:else if !list.length}<p
@@ -266,7 +266,7 @@
           >{t("Desfazer")}</Button
         >
       </p>{/if}
-    {#if rowError}<p role="alert" class="m-0 text-xs text-destructive">
+    {#if rowError}<p role="alert" class="m-0 text-xs text-destructive-text">
         {rowError}
       </p>{/if}
 

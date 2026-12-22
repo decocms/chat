@@ -44,10 +44,13 @@
           if (event.currentTarget.isConnected) void owner.unlock();
         }}>{en ? "Unlock with Face ID" : "Desbloquear com Face ID"}</Button
       >
-      {#if !$view.supported}<p role="alert" class="text-sm text-destructive">
+      {#if !$view.supported}<p
+          role="alert"
+          class="text-sm text-destructive-text"
+        >
           {settingsText(en ? "en" : "pt", "lockUnavailable")}
         </p>{/if}
-      {#if $view.error}<p role="alert" class="text-sm text-destructive">
+      {#if $view.error}<p role="alert" class="text-sm text-destructive-text">
           {settingsText(en ? "en" : "pt", "unlockFailed")}
         </p>{/if}
     </Dialog.Content>

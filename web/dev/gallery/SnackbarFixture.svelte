@@ -1,6 +1,7 @@
 <script lang="ts">
   import Snackbar from "../../lib/components/Snackbar.svelte";
   import AnswerStatus from "../../features/chat-interactive/AnswerStatus.svelte";
+  import ConnectionChip from "../../features/snackbar/ConnectionChip.svelte";
   import { createApplicationCopy } from "../../features/application/copy";
   import {
     snackIcon,
@@ -15,7 +16,7 @@
   document.documentElement.dataset.theme =
     params.get("theme") === "dark" ? "dark" : "light";
   const t = createApplicationCopy(language);
-  const kinds: SnackKind[] = ["conn", "back", "answer", "rate", "generic"];
+  const kinds: SnackKind[] = ["answer", "rate", "generic"];
   // `generic` has no line of its own: each failure names its action.
   const sample = (kind: SnackKind) =>
     snackText({
@@ -45,6 +46,17 @@
 <main
   class="flex min-h-screen flex-col items-center gap-4 bg-background p-8 font-sans text-foreground"
 >
+  <!-- The connection's status chip (ds-aviso v4): each state. -->
+  {#each ["reconnecting", "offline", "back"] as const as phase (phase)}<div
+      class="relative h-6 w-full"
+    >
+      <ConnectionChip
+        {phase}
+        {t}
+        onretry={() => {}}
+        class="absolute top-0 left-1/2"
+      />
+    </div>{/each}
   {#each kinds as kind (kind)}<Snackbar
       data-room-snackbar={kind}
       text={t(sample(kind))}

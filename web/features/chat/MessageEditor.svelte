@@ -237,7 +237,7 @@
         >{/snippet}
     </EmojiPicker>
   </div>
-  {#if error}<p role="alert" class="m-0 text-xs text-destructive">
+  {#if error}<p role="alert" class="m-0 text-xs text-destructive-text">
       {error}
     </p>{/if}
   <p

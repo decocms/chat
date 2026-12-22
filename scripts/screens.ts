@@ -18661,7 +18661,9 @@ async function foldersScreens(
         // 1 · Excluir pasta: the rooms go back in its place; the notice offers Desfazer.
         await folder(page, clientes).click({ button: "right" });
         await page.locator("[data-folder-menu-delete]").click();
-        const notice = page.locator(`[data-folder-gone="${clientes}"]`);
+        const notice = page.locator('[data-room-snackbar="notice"]', {
+          hasText: "Clientes",
+        });
         await notice.waitFor();
         // the notice lasts 5 s: read it and take the frame first
         assert.match(
@@ -18673,7 +18675,7 @@ async function foldersScreens(
           .waitFor({ state: "detached", timeout: 3000 })
           .catch(() => {}); // a slow dev server: the frame still has the notice
         await shot(page, `folders-deleted-1440-${scheme}.png`);
-        await notice.locator("[data-folder-undo]").click();
+        await notice.locator("[data-snackbar-action]").click();
         await folder(page, clientes).waitFor();
         await page.waitForTimeout(1500);
         await page.reload({ waitUntil: "networkidle" });

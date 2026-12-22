@@ -236,7 +236,7 @@
   {#if $fileState.loading}{#if room.files?.length}<LoadingState
         label={vb.t("Carregando…")}
       />{:else}<PaneLoading label={vb.t("Carregando…")} />{/if}{/if}
-  {#if $fileState.loadError}<p role="alert" class="text-destructive">
+  {#if $fileState.loadError}<p role="alert" class="text-destructive-text">
       {issueText($fileState.loadError, "Não deu para carregar os arquivos.")}
     </p>
     <Button
@@ -245,7 +245,7 @@
         if (mounted) void session.load(request);
       }}>{vb.t("Tentar de novo")}</Button
     >{/if}
-  {#if $fileState.error}<p role="alert" class="text-destructive">
+  {#if $fileState.error}<p role="alert" class="text-destructive-text">
       {issueText($fileState.error, "Não deu para fixar o arquivo.")}
     </p>{/if}
 </section>

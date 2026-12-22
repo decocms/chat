@@ -95,7 +95,7 @@
   {#if error}<p
       data-folder-error
       role="alert"
-      class="m-0 text-xs text-destructive"
+      class="m-0 text-xs text-destructive-text"
     >
       {text(FOLDER_ERROR_TEXT[error])}
     </p>{/if}

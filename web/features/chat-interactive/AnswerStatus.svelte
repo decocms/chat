@@ -45,7 +45,7 @@
     class="m-0 flex min-h-6 flex-wrap items-center gap-x-1 text-xs"
   >
     <span
-      class="flex items-center gap-1 text-destructive"
+      class="flex items-center gap-1 text-destructive-text"
       title={failure.action ? undefined : t(failure.text)}
       data-answer-reason={failure.action ? undefined : "known"}
       ><Icon icon="alert-circle" size={12} />{t("Não enviada")}</span

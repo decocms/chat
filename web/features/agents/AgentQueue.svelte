@@ -139,7 +139,7 @@
               >{/if}
             {#if $view.dismissPhase === "error"}<p
                 role="alert"
-                class="m-0 text-xs text-destructive"
+                class="m-0 text-xs text-destructive-text"
               >
                 {text("failed")}
               </p>{:else if $view.dismissPhase === "unconfirmed"}<p
@@ -195,7 +195,7 @@
                 </div>{/each}
               {#if ruleFailed}<p
                   role="alert"
-                  class="m-0 text-xs text-destructive"
+                  class="m-0 text-xs text-destructive-text"
                 >
                   {text("ruleFailed")}
                 </p>{/if}
