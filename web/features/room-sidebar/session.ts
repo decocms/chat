@@ -191,6 +191,19 @@ export function createRoomMutations(
       );
       return outcome !== "refused";
     },
+    /** "Discussão livre" (shared/freeTalk.ts): 15, 30 or 60 minutes; 0 ends it. Not drawn ahead: the pill shows
+     *  once the room's copy has it. */
+    async free(
+      id: string,
+      minutes: 0 | 15 | 30 | 60,
+      via: "menu" | "header" | "pill",
+    ) {
+      if (!active || !request) return false;
+      const { outcome } = await attempt(() =>
+        request!({ t: "thread.free", id, minutes, via }),
+      );
+      return outcome !== "refused";
+    },
     order(ids: string[]) {
       return send({ t: "epic.order", ids }, { kind: "order", ids });
     },

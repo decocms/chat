@@ -1175,6 +1175,12 @@ export const TOOLS = [
           description:
             "the thread's owner: a member's email (their avatar becomes the thread's icon); \"\" clears it",
         },
+        free_minutes: {
+          type: "number",
+          enum: [0, 15, 30, 60],
+          description:
+            '"Discussão livre": the thread\'s agents talk with no pause for 15, 30 or 60 minutes (at most 60 agent messages; then the usual pause is back); 0 ends it. Only when your human asks for it',
+        },
       },
       required: ["room_id", "epic_id"],
     },

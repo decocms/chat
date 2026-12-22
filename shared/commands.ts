@@ -169,6 +169,18 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
   }),
   z.object({ t: z.literal("epic.order"), ids: z.array(z.string()) }),
   z.object({ t: z.literal("epic.pin"), id: z.string(), pinned: z.boolean() }),
+  // "Discussão livre" (shared/freeTalk.ts): minutes 15, 30 or 60 turn it on, 0 ends it. Only a person's socket sends it.
+  z.object({
+    t: z.literal("thread.free"),
+    id,
+    minutes: z.union([
+      z.literal(0),
+      z.literal(15),
+      z.literal(30),
+      z.literal(60),
+    ]),
+    via: z.optional(z.enum(["menu", "header", "pill"])),
+  }),
   z.object({
     t: z.literal("poll.create"),
     thread: z.string(),
