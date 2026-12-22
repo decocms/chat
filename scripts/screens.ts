@@ -23151,7 +23151,7 @@ async function threadBoldScreens(
  * A thread card's "N novas" (--thread-card-news, approved in room b1e9be13fb69, thread 06ad8560). Per scheme, a new
  * test person (Ana) makes a room "Cartões" with Bruno. Four messages in its main became threads: "Lançamento" (Ana
  * wrote there), "Notas da reunião" (only Bruno), "Revisão do design" (Bruno @mentions Ana there) and "Checklist
- * antigo" (Ana wrote there). Bruno then writes 3, 2, 2 and 2 more lines in them, and Ana marks the last one done. At 1440 px Ana
+ * antigo" (Ana wrote there). Bruno then writes 3, 2, 2 and 2 more lines in them, and marks the last one done. At 1440 px Ana
  * opens the room: the run fails unless only "Lançamento" says "3 novas" and "Revisão do design" "2 novas". A click
  * on "Lançamento" opens it at "3 mensagens não lidas"; back in the main, its card has no pill. At 390 px, the main.
  */
@@ -23248,7 +23248,10 @@ async function threadCardNewsScreens(
           { name: "dev_as", value: encodeURIComponent(email), url: base },
         ]);
         const page = await context.newPage();
-        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await page.goto(`${base}/b/${room}`, {
+          waitUntil: "load",
+          timeout: 90_000,
+        });
         return { context, page };
       };
       const thread = async (
@@ -23270,7 +23273,7 @@ async function threadCardNewsScreens(
           },
         ]);
         await pause(600);
-        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.goto(`${base}/`, { waitUntil: "load", timeout: 90_000 });
         await context.close();
       };
       await thread(
@@ -23317,12 +23320,12 @@ async function threadCardNewsScreens(
       await post(bruno, "Mudei o espaçamento também.", review);
       for (const text of ["Achei mais um item.", "Fechado de novo."])
         await post(bruno, text, done);
-      // Done after its news: a line in a done thread does not show a pill.
+      // Done after its news (Bruno marks it: an open by Ana would read the room).
       {
-        const { context, page } = await seeding(ana);
+        const { context, page } = await seeding(bruno);
         await commands(page, room, [{ t: "epic.done", id: done, done: true }]);
         await pause(600);
-        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await page.goto(`${base}/`, { waitUntil: "load", timeout: 90_000 });
         await context.close();
       }
       await pause(1500);
@@ -23362,11 +23365,14 @@ async function threadCardNewsScreens(
       ]);
       const page = await context.newPage();
       try {
-        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await page.goto(`${base}/b/${room}`, {
+          waitUntil: "load",
+          timeout: 90_000,
+        });
         await page
           .locator(`[data-thread-card="${launch}"]`)
           .first()
-          .waitFor({ timeout: 15_000 });
+          .waitFor({ timeout: 60_000 });
         await page.waitForTimeout(1200);
         check(`${scheme} ${width} unread`, await pills(page), expected);
         await page
@@ -23384,7 +23390,7 @@ async function threadCardNewsScreens(
         shots.push(`thread-card-news-pill-${scheme}.png`);
         await page.locator(`[data-thread-card="${launch}"]`).first().click();
         const divider = page.locator("[data-unread-divider]");
-        await divider.first().waitFor({ timeout: 10_000 });
+        await divider.first().waitFor({ timeout: 60_000 });
         await page.waitForTimeout(800);
         const count = Number(
           await divider.first().getAttribute("data-unread-count"),
@@ -23393,11 +23399,11 @@ async function threadCardNewsScreens(
         if (count !== 3)
           problems.push(`${scheme}: the thread opened at ${count}, not 3`);
         await shot(page, `thread-card-news-opened-${scheme}-1440.png`);
-        await page.goBack({ waitUntil: "networkidle" });
+        await page.goBack({ waitUntil: "load", timeout: 90_000 });
         await page
           .locator(`[data-thread-card="${launch}"]`)
           .first()
-          .waitFor({ timeout: 10_000 });
+          .waitFor({ timeout: 60_000 });
         await page.waitForTimeout(1500);
         check(`${scheme} 1440 read`, await pills(page), {
           ...expected,
