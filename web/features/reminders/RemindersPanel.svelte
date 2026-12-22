@@ -144,7 +144,7 @@
         {#if $view.issue}<p
             id="remErr"
             role="alert"
-            class="m-0 whitespace-pre-wrap text-sm text-destructive"
+            class="m-0 whitespace-pre-wrap text-sm text-destructive-text"
           >
             {issueText($view.issue)}
           </p>{/if}
@@ -201,7 +201,7 @@
         </div>
         {#if reminder.error}<p
             role="status"
-            class="m-0 flex items-start gap-2 whitespace-pre-wrap text-sm text-destructive"
+            class="m-0 flex items-start gap-2 whitespace-pre-wrap text-sm text-destructive-text"
           >
             <Icon icon="alert-triangle" size={16} />{vb.t(
               "Não deu para agendar este lembrete.",
@@ -253,7 +253,7 @@
           </p>{/if}
         {#if issue}<p
             role="alert"
-            class="m-0 whitespace-pre-wrap text-sm text-destructive"
+            class="m-0 whitespace-pre-wrap text-sm text-destructive-text"
           >
             {issueText(issue, "Não deu para mudar o lembrete.")}
           </p>{/if}

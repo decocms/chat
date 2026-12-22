@@ -559,7 +559,7 @@
   {:else if copyResult === "failed"}
     <p
       role="alert"
-      class="m-0 px-2 font-sans text-xs leading-5 text-destructive"
+      class="m-0 px-2 font-sans text-xs leading-5 text-destructive-text"
       data-pin-copy="failed"
     >
       {t("Não deu para copiar o link.")}
@@ -749,7 +749,7 @@
                 <ContextMenu.Item
                   class={cn(
                     menuItemClass,
-                    "text-destructive data-highlighted:bg-destructive/10 data-highlighted:text-destructive",
+                    "text-destructive-text data-highlighted:bg-destructive/10 data-highlighted:text-destructive-text",
                   )}
                   data-pin-unpin
                   disabled={!!$pinState.pending}

@@ -416,7 +416,7 @@
               role={result.ok ? "status" : "alert"}
               class={[
                 "m-0 text-xs",
-                result.ok ? "text-success" : "text-destructive",
+                result.ok ? "text-success" : "text-destructive-text",
               ]}
             >
               {result.text}

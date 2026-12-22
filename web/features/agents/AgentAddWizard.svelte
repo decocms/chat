@@ -600,7 +600,7 @@
           </label>
           {#if local}{@render folderField()}{/if}
           {#if error}<p
-              class="m-0 px-0.5 text-xs text-destructive"
+              class="m-0 px-0.5 text-xs text-destructive-text"
               role="alert"
             >
               {error}
@@ -743,7 +743,7 @@
                 >
               </div>{/if}
             {#if error}<p
-                class="m-0 px-0.5 text-xs text-destructive"
+                class="m-0 px-0.5 text-xs text-destructive-text"
                 role="alert"
               >
                 {error}

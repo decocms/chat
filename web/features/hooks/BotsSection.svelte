@@ -308,11 +308,11 @@
         onclick={openAdd}><Icon icon="plus" /></IconButton
       >{/snippet}
   </SectionHeader>
-  {#if error}<p role="alert" class="m-0 px-2 text-xs text-destructive">
+  {#if error}<p role="alert" class="m-0 px-2 text-xs text-destructive-text">
       {error}
     </p>{/if}
   {#if loadFailed}
-    <p role="status" class="m-0 px-2 text-xs text-destructive">
+    <p role="status" class="m-0 px-2 text-xs text-destructive-text">
       {t("Não deu para carregar os bots.")}
       <Button variant="ghost" size="sm" onclick={() => void load()}
         >{t("Tentar de novo")}</Button
@@ -392,7 +392,10 @@
               name: made.name,
             })}
           </p>{/if}
-        {#if imageFailed}<p role="alert" class="m-0 text-xs text-destructive">
+        {#if imageFailed}<p
+            role="alert"
+            class="m-0 text-xs text-destructive-text"
+          >
             {t("Bot adicionado sem a imagem.")}
           </p>{/if}
         {#if made.token}{@render secret("token", t("Token"), made.token)}{/if}

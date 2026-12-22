@@ -320,7 +320,7 @@
       </p>{/if}
     {#if $view.fallbackUnconfirmed}<p
         role="alert"
-        class="m-0 p-3 text-sm text-destructive"
+        class="m-0 p-3 text-sm text-destructive-text"
       >
         {t("Edição não salva. Seu texto está guardado.")}
       </p>{/if}
@@ -376,7 +376,10 @@
             {copyNotice}
           </p>{/if}
       </aside>{/if}
-    {#if $view.denied}<p role="alert" class="m-0 p-3 text-sm text-destructive">
+    {#if $view.denied}<p
+        role="alert"
+        class="m-0 p-3 text-sm text-destructive-text"
+      >
         {$view.checkingAccess
           ? en
             ? "Checking document access…"
@@ -459,7 +462,7 @@
         </p>{/if}
       {#if $view.error && $view.status !== "fallback"}<p
           role="alert"
-          class="m-0 p-3 text-sm text-destructive"
+          class="m-0 p-3 text-sm text-destructive-text"
         >
           {t("Não deu para carregar o documento.")}<Button
             variant="outline"

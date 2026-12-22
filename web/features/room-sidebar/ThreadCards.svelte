@@ -166,7 +166,7 @@
   </div>
   {#if failed === epic.id}<p
       role="alert"
-      class="m-0 mt-1 text-xs text-destructive"
+      class="m-0 mt-1 text-xs text-destructive-text"
     >
       {vb.t("Não deu para marcar como feita.")}
     </p>{/if}

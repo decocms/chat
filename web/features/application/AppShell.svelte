@@ -116,6 +116,7 @@
   } from "../list-pills/model";
   import { inboxCounts, inboxThreadRows, threadKey } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
+  import AppSnackbar from "../snackbar/AppSnackbar.svelte";
   let {
     services,
     roomSnippet,
@@ -1345,4 +1346,6 @@
       api={broadcastApi}
       onsent={openSentBroadcast}
     />{/if}
+  <!-- The app's snackbar outside a room (a room draws it over its composer): the rail's menus, the home. -->
+  <AppSnackbar t={services.t} />
 </div>

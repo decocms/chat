@@ -645,7 +645,7 @@
                 /><span class="min-w-0 flex-1 truncate">{n.title}</span><span
                   class={cn(
                     "shrink-0 text-xs",
-                    late ? "text-destructive" : "text-muted-foreground",
+                    late ? "text-destructive-text" : "text-muted-foreground",
                   )}>{verb(n.verb)} · {t("há {t}", { t: age(n.since) })}</span
                 ></button
               >
@@ -872,7 +872,7 @@
         ><Icon icon="reverse-left" size={12} />{t("Desfazer")}</Button
       >
     </p>{/if}
-  {#if error}<p role="alert" class="m-0 text-sm text-destructive">
+  {#if error}<p role="alert" class="m-0 text-sm text-destructive-text">
       {error}
     </p>{/if}
 </div>

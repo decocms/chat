@@ -9126,5 +9126,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Not changed: `shared/agentStageText.ts` (the fix under an agent's row: Cecilia's "every error tells what to do"; one sentence for all reasons would give the wrong fix), and rows that need a new surface (snackbar or screen state) or another button (Abrir ajustes, Convidar, Reconectar).
 - Other options: keep the inventory's labels word for word (some would give a wrong fix or name no action).
 - Risk: low. Only texts change, plus the handle field's failure line.
+### 2026-12-22 · fix/web-aviso · The DS Aviso on web: snackbar, connection chip, destructive text
+
+- Agent: claude-opus-5-5
+- Context: Warnings pass 2 (deco.chat thread eaf90a50), the DS Aviso component per ds-aviso v4 (Pamela m5668: ours; Gimenes reviews each PR against v4).
+- Decision:
+  - The connection leaves the snackbar: a status chip (Badge `muted`, `cloud-off`, 8 px above the composer): "Reconectando…" after 2 s (the icon pulses), "Sem conexão · Tentar de novo" after 15 s or when the browser is offline, "Conectado" for 2 s only after "Sem conexão". A snackbar takes the chip's place; the chip comes back when it goes.
+  - The chip enters with the DS's menu entrance (`animate-in`, 150 ms). It leaves at once: the style policy refuses Svelte transitions, so there is no exit fade.
+  - Snackbar: the button is the plain `Button sm secondary` (no 13 px), ✕ 16 px, two lines on a phone, icon always `info-circle`.
+  - A new token `destructive-text` (#df2225 light, #f2524f dark). Every `text-destructive` in web/ (not the dev stories) uses it, so red text passes 4.5:1 in dark.
+  - One snackbar at a time outside a room too: `AppSnackbar` draws the store when no room is on screen. The rail's RoomMenu pill and the folder's "excluída · Desfazer" are now that snackbar. The call's toasts stay as they are (the call's stage covers the room's snackbar).
+  - The poll's vote and a room change's failure use `InlineFailure` (the "Não enviada" line's style).
+- Other options: keep the connection in the snackbar (v4 moves it to the chip); swap only the inline lines to the new red (others would keep failing contrast in dark).
+- Risk: low. Every red text in dark is a bit lighter.
 - Undo: Revert the pull request.
 - Status: open

@@ -231,7 +231,7 @@
         >{/key}
       {#if $view.error}<p
           role="alert"
-          class="break-words text-sm text-destructive"
+          class="break-words text-sm text-destructive-text"
         >
           {props.t(errorText($view.error, "Não deu para carregar os apps."))}
         </p>
@@ -379,7 +379,7 @@
       {#if $view.loading}<LoadingState label={props.t("Carregando…")} />{/if}
       {#if $view.error}<p
           role="alert"
-          class="break-words text-sm text-destructive"
+          class="break-words text-sm text-destructive-text"
         >
           {props.t(errorText($view.error, "Não deu para conectar o app."))}
         </p>

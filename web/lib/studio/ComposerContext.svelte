@@ -18,7 +18,7 @@
   const clamped = $derived(Math.min(1, Math.max(0, value)));
   const tone = $derived(
     clamped >= 0.95
-      ? "text-destructive"
+      ? "text-destructive-text"
       : clamped >= 0.8
         ? "text-warning"
         : "text-muted-foreground",

@@ -193,7 +193,7 @@
             role={$view.note ? "alert" : undefined}
             class={[
               "m-0 mt-0.5 text-xs leading-4",
-              $view.note ? "text-destructive" : "text-muted-foreground",
+              $view.note ? "text-destructive-text" : "text-muted-foreground",
             ]}
           >
             {#if $view.note === "taken"}{t("@{handle} já está em uso.", {
@@ -213,7 +213,7 @@
         </div>
         {#if $view.error}<p
             role="alert"
-            class="m-0 mt-2 text-xs leading-4 text-destructive"
+            class="m-0 mt-2 text-xs leading-4 text-destructive-text"
           >
             {homeIssue(lang, $view.error, "Não deu para salvar.")}
           </p>{/if}
@@ -321,7 +321,7 @@
         </div>{/if}
       {#if $view.error}<p
           role="alert"
-          class="m-0 mt-2 text-xs leading-4 text-destructive"
+          class="m-0 mt-2 text-xs leading-4 text-destructive-text"
         >
           {homeIssue(lang, $view.error, "Não deu para salvar.")}
         </p>{/if}

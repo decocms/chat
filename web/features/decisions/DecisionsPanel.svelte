@@ -143,7 +143,7 @@
     </span>{/if}
   {#if $view.issues[decision.id]}<span
       role="alert"
-      class="block mt-1 whitespace-pre-wrap break-words text-sm text-destructive"
+      class="block mt-1 whitespace-pre-wrap break-words text-sm text-destructive-text"
     >
       {issueText($view.issues[decision.id])}
     </span>{/if}

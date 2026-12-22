@@ -83,7 +83,10 @@
     >
       {text("loading")}
     </p>{/if}
-  {#if $view.readError}<div role="alert" class="space-y-2 text-destructive">
+  {#if $view.readError}<div
+      role="alert"
+      class="space-y-2 text-destructive-text"
+    >
       <p class="m-0">{text("readFailed")}</p>
       <Button
         variant="outline"
@@ -147,7 +150,7 @@
       ><Button
         size="sm"
         variant="outline"
-        class="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        class="border-destructive/40 text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
         disabled={busy || !selected.size}
         onclick={(event) => {
           if (event.currentTarget.isConnected) ask();
@@ -166,7 +169,10 @@
       {lang}
       current={owner.current}
     />{/if}
-  {#if $view.phase === "error"}<p role="alert" class="m-0 text-destructive">
+  {#if $view.phase === "error"}<p
+      role="alert"
+      class="m-0 text-destructive-text"
+    >
       {text("revokeFailed")}
     </p>{/if}
   {#if $view.phase === "unconfirmed"}<div

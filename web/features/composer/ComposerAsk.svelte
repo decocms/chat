@@ -638,7 +638,7 @@
             class={cn(
               "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-background",
               waitNow.ref.startsWith("b")
-                ? "text-destructive"
+                ? "text-destructive-text"
                 : "text-brand-purple-text",
             )}><Icon icon={BADGE_ICON_OF(waitNow.ref)} size={14} /></span
           >
@@ -793,7 +793,7 @@
         data-ask-failed
         class="m-0 flex min-h-6 flex-wrap items-center gap-x-1 text-xs"
       >
-        <span class="flex items-center gap-1 text-destructive"
+        <span class="flex items-center gap-1 text-destructive-text"
           ><Icon icon="alert-circle" size={12} />{vb.t(failed)}</span
         >{#if again}{@const retry = again}<span
             aria-hidden="true"

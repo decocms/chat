@@ -176,7 +176,7 @@
     />
     {#if $mutations.issues[`tint:${room.id}`]}<p
         role="alert"
-        class="break-words text-destructive"
+        class="break-words text-destructive-text"
       >
         {homeIssue(
           lang,
@@ -221,7 +221,7 @@
     </div>
     {#if $mutations.issues[`icon:${room.id}`]}<p
         role="alert"
-        class="break-words text-destructive"
+        class="break-words text-destructive-text"
       >
         {homeIssue(
           lang,
@@ -230,7 +230,7 @@
         )}
       </p>{/if}{#if imageError}<p
         role="alert"
-        class="break-words text-destructive"
+        class="break-words text-destructive-text"
       >
         {homeIssue(lang, imageError, "Não deu para usar essa imagem.")}
       </p>{/if}
@@ -369,7 +369,7 @@
                     </div>
                     {#if $creator.error}<p
                         role="alert"
-                        class="break-words text-destructive"
+                        class="break-words text-destructive-text"
                       >
                         {homeIssue(
                           lang,
@@ -439,7 +439,7 @@
             </div>
             {#if $mutations.issues[`archive:${archiveRoom.id}`]}<p
                 role="alert"
-                class="break-words text-destructive"
+                class="break-words text-destructive-text"
               >
                 {homeIssue(
                   lang,
@@ -484,7 +484,7 @@
             </div>
             {#if $mutations.issues[`leave:${leaveRoom.id}`]}<p
                 role="alert"
-                class="break-words text-destructive"
+                class="break-words text-destructive-text"
               >
                 {homeIssue(
                   lang,
@@ -529,7 +529,7 @@
             </div>
             {#if $mutations.issues[`delete:${deleteRoom.id}`]}<p
                 role="alert"
-                class="break-words text-destructive"
+                class="break-words text-destructive-text"
               >
                 {homeIssue(
                   lang,
@@ -594,7 +594,7 @@
               </div>
               {#if $mutations.issues[`rename:${renameRoom.id}`]}<p
                   role="alert"
-                  class="break-words text-destructive"
+                  class="break-words text-destructive-text"
                 >
                   {homeIssue(
                     lang,

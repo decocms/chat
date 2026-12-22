@@ -469,8 +469,8 @@
             label={vb.t("Apagar mensagem")}
             data-delete-message={message.id}
             class={floating
-              ? "rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive"
-              : "text-destructive hover:text-destructive"}
+              ? "rounded-full text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
+              : "text-destructive-text hover:text-destructive-text"}
             onclick={() => {
               error = "";
               deleting = true;
@@ -490,7 +490,7 @@
         ? "mt-1 flex flex-wrap items-center justify-end gap-1"
         : "contents"}
     >
-      {#if issue}<span role="alert" class="text-xs text-destructive"
+      {#if issue}<span role="alert" class="text-xs text-destructive-text"
           >{vb.t(
             issue === "empty" ? "Nada para copiar." : "Toque para copiar.",
           )}</span
@@ -597,7 +597,7 @@
       {#if canDelete}<Button
           variant="ghost"
           data-sheet-delete={message.id}
-          class="h-12 w-full justify-start gap-3 rounded-lg px-3 text-base font-normal text-destructive hover:text-destructive"
+          class="h-12 w-full justify-start gap-3 rounded-lg px-3 text-base font-normal text-destructive-text hover:text-destructive-text"
           onclick={() =>
             fromSheet(() => {
               error = "";

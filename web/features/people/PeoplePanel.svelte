@@ -218,7 +218,7 @@
       </p>{/if}{/each}
   {#each Object.entries($view.issues) as [email, issue]}<p
       role="alert"
-      class="m-0 px-2 whitespace-pre-wrap break-words text-xs text-destructive"
+      class="m-0 px-2 whitespace-pre-wrap break-words text-xs text-destructive-text"
     >
       {email} · {issueText(issue)}
     </p>{/each}

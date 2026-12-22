@@ -371,7 +371,7 @@
       ]}
       ><span class="truncate">{name(peer.email)}</span>{#if mutedOf(peer)}<span
           data-call-muted
-          class="flex shrink-0 text-destructive"
+          class="flex shrink-0 text-destructive-text"
           ><Icon icon="microphone-off-01" size={12} /><span class="sr-only"
             >{t("Microfone desligado")}</span
           ></span
@@ -836,7 +836,7 @@
     alert={toast.error}
     text={toast.text}
     icon={toast.error ? "alert-circle" : "info-circle"}
-    iconClass={toast.error ? "text-destructive" : ""}
+    iconClass={toast.error ? "text-destructive-text" : ""}
     actionLabel={toast.retry ? t("Tentar de novo") : undefined}
     onaction={toast.retry
       ? () => {

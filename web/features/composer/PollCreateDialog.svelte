@@ -199,7 +199,7 @@
       >
       {#if $draft.pollError}<p
           role="alert"
-          class="m-0 text-sm text-destructive"
+          class="m-0 text-sm text-destructive-text"
         >
           {$draft.pollError === "poll-invalid"
             ? t("Coloque pelo menos 2 opções.")

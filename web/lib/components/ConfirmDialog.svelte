@@ -76,7 +76,7 @@
           >{description}</AlertDialogDescription
         >{/if}
     </AlertDialogHeader>
-    {#if error}<p role="alert" class="m-0 text-sm text-destructive">
+    {#if error}<p role="alert" class="m-0 text-sm text-destructive-text">
         {error}
       </p>{/if}
     <AlertDialogFooter>

@@ -88,8 +88,17 @@ export function createSnackbar(clock: ClientClock = clientClock) {
   };
 }
 export type Snackbar = ReturnType<typeof createSnackbar>;
-/** The app's one snackbar (RoomSnackbar.svelte shows it). A failed background action anywhere calls `show`. */
+/** The app's one snackbar (RoomSnackbar.svelte shows it in a room, AppSnackbar.svelte elsewhere). A failed background
+ *  action anywhere calls `show`. */
 export const snackbar = createSnackbar();
+/** How many RoomSnackbars are on screen: with none, AppSnackbar draws the snackbar (one place at a time). */
+const hostCount = writable(0);
+export const snackbarHosts = readonly(hostCount);
+/** A RoomSnackbar on screen (its `onMount`): returns its cleanup. */
+export function attachSnackbarHost() {
+  hostCount.update((n) => n + 1);
+  return () => hostCount.update((n) => n - 1);
+}
 /** A notice that stays until it is solved (an `$effect` returns this): shown once, taken away by the cleanup. */
 export function holdNotice(text: string, action: SnackAction) {
   const id = snackbar.notice(text, null, action);

@@ -207,7 +207,10 @@
     >
     {@render actions(false, nudgeCount(c))}
   </div>
-  {#if error}<p role="alert" class="m-0 px-3 pb-2 text-xs text-destructive">
+  {#if error}<p
+      role="alert"
+      class="m-0 px-3 pb-2 text-xs text-destructive-text"
+    >
       {error}
     </p>{/if}
 </section>

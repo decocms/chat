@@ -31,7 +31,7 @@
     data-slot="form-message"
     id={field.formMessageId}
     {...rest}
-    class={cn("text-destructive text-sm text-pretty", className)}
+    class={cn("text-destructive-text text-sm text-pretty", className)}
   >
     {#if message !== undefined}{message}{:else}{@render children?.()}{/if}
   </p>

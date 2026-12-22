@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { get } from "svelte/store";
+  import { snackbar } from "../snackbar/store";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
@@ -59,6 +61,23 @@
     folder ? (folderLabel(folder, rooms) ?? t("Pasta")) : "",
   );
   const gone = $derived($nav.folderGone);
+  // "Pasta excluída · Desfazer" is the app's one snackbar (ds-aviso v4: one at a time), for as long as the undo lasts.
+  $effect(() => {
+    const deleted = gone;
+    if (!deleted) return;
+    return untrack(() => {
+      const id = snackbar.notice(
+        `${deleted.name ?? t("Pasta")} ${
+          deleted.rooms === 1
+            ? t("excluída · 1 sala voltou pro rail")
+            : t("excluída · {n} salas voltaram pro rail", { n: deleted.rooms })
+        }`,
+        null,
+        { label: t("Desfazer"), run: () => controller.undoDelete() },
+      );
+      return () => snackbar.dismiss({ id });
+    });
+  });
   const news = $derived(rooms.some((room) => roomUnread($facts, room.id)));
   const point = $derived(
     anchor
@@ -186,23 +205,3 @@
       </DropdownMenuContent>
     </DropdownMenu>
   {/if}{/key}
-{#if gone}<div
-    role="status"
-    data-folder-gone={gone.id}
-    class="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-xl bg-foreground py-1.5 pr-1.5 pl-3.5 font-sans text-sm text-background shadow-lg"
-  >
-    <Icon icon="folder" class="size-4 shrink-0" />
-    <span class="min-w-0 truncate"
-      ><strong class="font-semibold">{gone.name ?? t("Pasta")}</strong>
-      {gone.rooms === 1
-        ? t("excluída · 1 sala voltou pro rail")
-        : t("excluída · {n} salas voltaram pro rail", { n: gone.rooms })}</span
-    >
-    <Button
-      variant="ghost"
-      size="sm"
-      data-folder-undo
-      class="shrink-0 font-semibold text-background hover:bg-background/15 hover:text-background"
-      onclick={() => controller.undoDelete()}>{t("Desfazer")}</Button
-    >
-  </div>{/if}

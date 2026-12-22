@@ -303,11 +303,11 @@
   class="max-w-xl"
 >
   <div data-hooks class="grid gap-4">
-    {#if error}<p role="alert" class="m-0 text-sm text-destructive">
+    {#if error}<p role="alert" class="m-0 text-sm text-destructive-text">
         {error}
       </p>{/if}
     {#if loadFailed}
-      <p role="alert" class="m-0 text-sm text-destructive">
+      <p role="alert" class="m-0 text-sm text-destructive-text">
         {t("Não deu para carregar os webhooks.")}
         <Button variant="ghost" size="sm" onclick={() => void load()}
           >{t("Tentar de novo")}</Button

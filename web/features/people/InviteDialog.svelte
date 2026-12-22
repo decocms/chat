@@ -351,7 +351,7 @@
       {#if failedCount}<div
           role="alert"
           data-invite-failures
-          class="flex gap-2.5 rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive"
+          class="flex gap-2.5 rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive-text"
         >
           <Icon icon="alert-circle" size={16} class="mt-0.5 shrink-0" />
           <div class="min-w-0">
@@ -394,7 +394,7 @@
                 title={issue || email}
                 class={cn(
                   "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-muted pr-1 pl-0.5 text-[0.8125rem]",
-                  issue && "bg-destructive/10 text-destructive",
+                  issue && "bg-destructive/10 text-destructive-text",
                 )}
                 ><Avatar
                   subject={{
@@ -513,7 +513,7 @@
           data-invite-hint
           class={cn(
             "m-0 mt-1.5 text-xs",
-            hint.error ? "text-destructive" : "text-muted-foreground",
+            hint.error ? "text-destructive-text" : "text-muted-foreground",
           )}
         >
           {hint.text}
@@ -612,7 +612,7 @@
               <Badge
                 variant="muted"
                 data-invite-state={declined ? "declined" : "waiting"}
-                class={declined ? "text-destructive" : undefined}
+                class={declined ? "text-destructive-text" : undefined}
                 >{declined ? t("recusou") : t("aguardando")}</Badge
               >
               <span
@@ -659,13 +659,13 @@
           </div>
           {#if $view.issues[email]}<p
               role="alert"
-              class="m-0 px-1 pb-1 text-xs break-words text-destructive"
+              class="m-0 px-1 pb-1 text-xs break-words text-destructive-text"
             >
               {issueText($view.issues[email])}
             </p>{/if}
           {#if $view.clipboard?.email === email && $view.clipboard.status === "failed"}<p
               role="alert"
-              class="m-0 px-1 pb-1 text-xs text-destructive"
+              class="m-0 px-1 pb-1 text-xs text-destructive-text"
             >
               {t("Não deu para copiar.")}
             </p>{/if}

@@ -376,7 +376,7 @@
                   </p>{/if}
                 {#if $view.phase === "error"}<p
                     role="alert"
-                    class="m-0 px-4 py-3 text-sm text-destructive"
+                    class="m-0 px-4 py-3 text-sm text-destructive-text"
                   >
                     {text("saveFailed")}
                   </p>{/if}
@@ -521,7 +521,7 @@
                       </p>{/if}
                     {#if $lock.error}<p
                         role="alert"
-                        class="m-0 text-xs text-destructive"
+                        class="m-0 text-xs text-destructive-text"
                       >
                         {text("lockFailed")}
                       </p>{/if}
@@ -626,7 +626,7 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    class="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    class="border-destructive/40 text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
                     onclick={(event) => {
                       if (live(event, rendered) && $view.me)
                         logoutAll = {

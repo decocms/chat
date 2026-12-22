@@ -379,7 +379,7 @@
           >
         </div>{/if}
       {#if $view.error}<div class="flex items-center gap-3 px-2.5 py-2">
-          <p role="alert" class="m-0 flex-1 break-words text-destructive">
+          <p role="alert" class="m-0 flex-1 break-words text-destructive-text">
             {homeIssue(lang, $view.error, "Não deu para buscar.")}
           </p>
           <Button variant="outline" size="sm" onclick={retry}
