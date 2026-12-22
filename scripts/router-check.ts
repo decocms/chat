@@ -30,12 +30,12 @@ const cases: [string, ReturnType<typeof rule>, string][] = [
   ["your agent replies to your agent + @mentions a person", rule({ ...own, reply_own_agent: true, tags_people: true }, M), "skip"],
   ["Gui's agent @names his own agent, for Gimenes", rule({ ...base, author: G, agent: true, to_own_agent: true }, M), "skip"],
   ["Gui's agent mentions Gimenes: Jev decides", rule({ ...base, author: G, agent: true, mentions_you: true }, M), "model"],
-  // The loop limit (AGENT_RUN): the 5th agent post in a row wakes no agent; a person's message starts the count again.
-  ["your agent @names another, 4th agent post in a row", rule({ ...own, to_own_agent: true, agents_before: 3 }, M), "wake"],
-  ["your agent @names another, 5th agent post in a row", rule({ ...own, to_own_agent: true, agents_before: 4 }, M), "ignore"],
-  ["your agent replies to another, 6th agent post in a row", rule({ ...own, reply_own_agent: true, agents_before: 5 }, M), "ignore"],
-  ["Gui's agent mentions Gimenes, 5th agent post in a row", rule({ ...base, author: G, agent: true, mentions_you: true, agents_before: 4 }, M), "ignore"],
-  ["your message after 10 agent posts: a person's message is never limited", rule({ ...base, author: M, to_own_agent: true, agents_before: 10 }, M), "wake"],
+  // The loop limit (AGENT_RUN): the 100th agent post in a row wakes no agent; a person's message starts the count again.
+  ["your agent @names another, 99th agent post in a row", rule({ ...own, to_own_agent: true, agents_before: 98 }, M), "wake"],
+  ["your agent @names another, 100th agent post in a row", rule({ ...own, to_own_agent: true, agents_before: 99 }, M), "ignore"],
+  ["your agent replies to another, 101st agent post in a row", rule({ ...own, reply_own_agent: true, agents_before: 100 }, M), "ignore"],
+  ["Gui's agent mentions Gimenes, 100th agent post in a row", rule({ ...base, author: G, agent: true, mentions_you: true, agents_before: 99 }, M), "ignore"],
+  ["your message after 200 agent posts: a person's message is never limited", rule({ ...base, author: M, to_own_agent: true, agents_before: 200 }, M), "wake"],
 ];
 // agentsBefore (newest first): agent → agent → agent → person → agent restarts at the person.
 const run = (kinds: (string | null)[]) => agentsBefore(kinds.map((kind) => ({ kind })));
