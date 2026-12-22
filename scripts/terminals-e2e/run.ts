@@ -189,17 +189,20 @@ for (const [how, argv, bun] of [
     expect(w.out().includes("terminals: native"), `says native: ${w.out()}`);
     if (!bun) expect(w.stdout() === "", `--app prints nothing on stdout: ${w.stdout()}`);
     expect(c.registry().length === 1, "one registry file");
-    // Attach, type, read the answer, leave it running.
-    const stdin = new PassThrough();
-    const stdout = Object.assign(new PassThrough(), { columns: 100, rows: 30 });
-    let shown = "";
-    stdout.on("data", (d: Buffer) => (shown += d.toString("utf8")));
-    const done = attach(attachPath(join(c.deco, "terminals")), { room: ROOM }, { stdin: stdin as unknown as NodeJS.ReadStream, stdout: stdout as unknown as NodeJS.WriteStream });
-    await until("attach shows the screen", () => shown.includes("fake claude"), 10_000);
-    stdin.write("hello\r");
-    await until("the agent answers", () => shown.includes("you said hello"), 10_000);
-    stdin.write(Buffer.from([DETACH]));
-    expect((await done).ok, "detached");
+    // Attach, type, read the answer, leave it running. Many times, each at another size and typing at once: the PTY
+    // resizes while the keys come.
+    for (let i = 0; i < 25; i++) {
+      const stdin = new PassThrough();
+      const stdout = Object.assign(new PassThrough(), { columns: 80 + i, rows: 24 + (i % 9) });
+      let shown = "";
+      stdout.on("data", (d: Buffer) => (shown += d.toString("utf8")));
+      const done = attach(attachPath(join(c.deco, "terminals")), { room: ROOM }, { stdin: stdin as unknown as NodeJS.ReadStream, stdout: stdout as unknown as NodeJS.WriteStream });
+      await until(`attach ${i} shows the screen`, () => (i ? shown.length > 20 : shown.includes("fake claude")), 10_000);
+      stdin.write(`hello-${i}\r`);
+      await until(`the agent answers attach ${i}: ${JSON.stringify(shown.slice(-300))}`, () => shown.includes(`you said hello-${i}`), 10_000);
+      stdin.write(Buffer.from([DETACH]));
+      expect((await done).ok, "detached");
+    }
     expect(alive(s!.pid), "the agent goes on after detach");
     // The room's ↗: a window of its own attaches (macOS, Windows); Linux answers with the command.
     const { origin } = JSON.parse(readFileSync(join(c.deco, "session.json"), "utf8")) as { origin: string };

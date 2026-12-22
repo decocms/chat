@@ -56,10 +56,11 @@ jobs:
         run: |
           t="${RUNNER_TEMP//\\//}"
           curl -fsSL -o "$t/${{ matrix.hc }}" "https://releases.herdr.dev/core/0.1.22/${{ matrix.hc }}"
-          (cd "$t" && echo "${{ matrix.sha256 }}  ${{ matrix.hc }}" | if command -v sha256sum >/dev/null; then sha256sum -c; else shasum -a 256 -c; fi)
+          got=$(bun -e 'console.log(new Bun.CryptoHasher("sha256").update(await Bun.file(process.argv[1]).bytes()).digest("hex"))' "$t/${{ matrix.hc }}")
+          [ "$got" = "${{ matrix.sha256 }}" ] || { echo "SHA-256 $got"; exit 1; }
           mkdir "$t/hc"
           case "${{ matrix.hc }}" in
-            *.zip) unzip -q "$t/${{ matrix.hc }}" -d "$t/hc" ;;
+            *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$t/${{ matrix.hc }}" -C "$t/hc" ;; # Git Bash has no unzip
             *) tar -xzf "$t/${{ matrix.hc }}" -C "$t/hc" ;;
           esac
           echo "HC_BIN=$(find "$t/hc" -type f \( -name herdr-core -o -name herdr-core.exe \) | head -n 1)" >> "$GITHUB_ENV"

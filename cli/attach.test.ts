@@ -17,6 +17,13 @@ const until = async (f: () => boolean, ms = 5_000) => {
   }
 };
 
+/** A program that asks a name, answers it and stays. On Windows not in bash: Git's bash has a terminal of its own between
+ *  it and ConPTY, which loses a line typed right after a resize. */
+const GREETER =
+  process.platform === "win32"
+    ? [process.execPath, "-e", 'process.stdout.write("name? "); for await (const x of console) console.log(`hello ${x}`)']
+    : ["bash", "--norc", "--noprofile", "-c", 'printf "name? "; read x; echo "hello $x"; sleep 30'];
+
 /** A fake terminal for the client: what it shows, and a way to type. */
 function fakeTty() {
   const stdin = new PassThrough();
@@ -44,7 +51,7 @@ describe.skipIf(!!nativeUnsupported())("attach", () => {
       name: "dc-test-1",
       cwd: tmpdir(),
       labels: { "deco-chat.room": "room1" },
-      argv: ["bash", "--norc", "--noprofile", "-c", 'printf "name? "; read x; echo "hello $x"; sleep 30'],
+      argv: GREETER,
     });
     await until(() => t.read(address, 5).includes("name?"));
     const tty = fakeTty();
