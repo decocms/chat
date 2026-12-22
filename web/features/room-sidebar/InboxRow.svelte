@@ -1,6 +1,6 @@
 <script lang="ts">
   // One row of an inbox: a thread (always through ThreadRow, in a room and in the Inbox) or a DM (DmNav). The thread
-  // passes its task count and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that
+  // passes its end slot and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that
   // waits on you (`ask`) says why in the row; what is asked and what to do next are in its tooltip.
   import type { Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -36,7 +36,7 @@
     pending = false,
     badge = null,
     t,
-    tasks = null,
+    end,
     tip,
     labels,
     avatar,
@@ -78,9 +78,9 @@
     badge?: StateBadgeInput | null;
     /** The app's copy, for the badge's label and tooltip. */
     t: BadgeCopy;
-    /** A thread's tasks, "3/7" at the end of the preview line (inbox.ts inboxTaskCount, as the desktop app). None:
-     *  no tasks. `complete`: all done on an open thread, in the success green. */
-    tasks?: { text: string; complete: boolean } | null;
+    /** A thread's one slot at the end of the preview line (RowEnd), in place of the badge and the ✓. The badge still
+     *  gives the tooltip its lines. */
+    end?: Snippet;
     /** On hover, the app's tooltip (portalled: never under the next row): its lines, the first one bolder. */
     tip?: string[];
     labels: { you: string };
@@ -203,18 +203,12 @@
             {/if}<span data-inbox-preview-text>{oneLine(preview.text)}</span
             >{/if}</span
         >{/if}
-      {#if badge}<StateBadge
-          input={badge}
-          {t}
-          tooltip={!tip?.length}
-        />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
-        >{/if}{#if tasks}<!-- The tasks under the time, last on the line (Pamela: the desktop's count, no bar). The tooltip says "{d}/{n} tarefas". --><span
-          data-inbox-tasks={tasks.complete ? "complete" : "open"}
-          class={cn(
-            "shrink-0 text-[11px] tabular-nums",
-            tasks.complete ? "text-success" : "text-muted-foreground",
-          )}>{tasks.text}</span
-        >{/if}
+      {#if end}{@render end()}{:else}{#if badge}<StateBadge
+            input={badge}
+            {t}
+            tooltip={!tip?.length}
+          />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
+          >{/if}{/if}
     </span>
   </span>
 {/snippet}

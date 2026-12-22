@@ -229,8 +229,9 @@ export async function auditDesignSystemInbox(
     );
     await expect(rows.nth(1)).toContainText(second.title);
     await expect(list.locator("[data-done]")).toHaveCount(0);
-    // The room's own thread row (ThreadRow): the tasks at the end of the line. A phone's list has no keys.
-    await expect(rows.first().locator("[data-inbox-tasks]")).toHaveText("1/3");
+    // The room's own thread row (ThreadRow) has one end slot: the red number, else the tasks. A phone's list has no keys.
+    await expect(rows.first().locator("[data-inbox-tasks]")).toHaveCount(0);
+    await expect(rows.nth(1).locator("[data-inbox-tasks]")).toHaveText("1/3");
     await expect(list.locator("[data-inbox-digit]")).toHaveCount(0);
     // The red number is the thread's u wait; no row has an action of its own, and there are no tabs.
     await expect(rows.first().locator("[data-state-badge]")).toHaveCount(1);
