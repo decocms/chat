@@ -2645,7 +2645,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         `SELECT e.id, ra.name, coalesce(e.kind, ra.kind) AS kind, coalesce(e.machine_id, ra.machine_id) AS machine_id, x.name AS machine_name,
          x.seen_at, x.runner_v, x.usage, coalesce(e.managed, 0) AS managed, ra.on_, ra.switched_at, ra.runner_at, ra.started_at, e.conn_id,
          (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound, ${agentListens("e", "?1", "?3")} AS listening, ${agentWorking("e", "?3")} AS working,
-         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason, ra.off_detail, ra.avatar
+         e.state, e.started_at AS bound_at, e.ended_at, ra.off_reason, ra.off_detail, ra.avatar, coalesce(ra.retries, 0) AS retries
        FROM room_agents ra JOIN agents e ON e.id = ra.agent_id JOIN members m ON m.email = ra.email AND m.book_id = ra.book_id
        LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
        WHERE ra.book_id = ?1 AND ra.email = ?2 AND coalesce(ra.kind, '') != 'sandbox' AND ${LIVE_SEAT("ra")} ORDER BY ra.name`,
@@ -2822,6 +2822,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
         off_reason: string | null;
         off_detail: string | null;
         avatar: number | null;
+        retries: number;
       };
       if (!isKind(p.kind)) return [];
       // Down (src/agentPresence.ts): its machine's hub socket is open but stopped answering pings. A closed socket
@@ -2860,6 +2861,19 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           // own agents' rows (this query is ra.email = you): it is your screen.
           ...(reason && p.on_ !== 1 && p.off_detail
             ? { off_detail: p.off_detail }
+            : {}),
+          // A switch that is on and failed since it last listened: how many times the server opened it again
+          // (src/switchSettle.ts) and why the last start failed. The app's status line reads them (shared/agentStatus.ts):
+          // reconnecting on its own, did not come back (past RELAUNCH_MAX), or its client is not installed (`missing`,
+          // with its machine's platform for the install command).
+          ...(p.on_ === 1 && managed && p.retries > 0
+            ? {
+                retries: p.retries,
+                ...(reason ? { fail_reason: reason } : {}),
+                ...(reason === "missing" && p.off_detail
+                  ? { fail_detail: p.off_detail }
+                  : {}),
+              }
             : {}),
           ...(usage ? { usage } : {}),
           ...(managed

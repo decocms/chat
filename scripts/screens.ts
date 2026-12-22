@@ -433,8 +433,8 @@ try {
   }
   if (flag("rename")) {
     // Rename wave 2 (Gimenes #6527): the commands that the app shows say deco-chat. An agent that is on, on a machine
-    // that is offline, shows the command that starts its runner (faked agents answer, test data only); a profile
-    // without a plan reading names `deco-chat statusline`.
+    // that is offline, says the computer sleeps and comes back on its own, with no command (Pamela, thread 7320b629;
+    // faked agents answer, test data only); a profile without a plan reading names `deco-chat statusline`.
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -477,11 +477,12 @@ try {
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
     await page.locator("[data-agent-summary]").first().click();
-    const fix = page.locator("[data-agent-cli-down]");
-    await fix.waitFor();
-    if (!(await fix.innerText()).includes("deco-chat watch"))
+    // The computer sleeps and comes back on its own: a grey line, no command (Pamela, thread 7320b629).
+    const status = page.locator('[data-agent="a_offline"] [data-agent-status]');
+    await status.waitFor();
+    if (!/computador dormindo|computer asleep/.test(await status.innerText()))
       throw new Error(
-        "rename: the offline machine does not show deco-chat watch",
+        `rename: the offline machine says "${await status.innerText()}", not that the computer sleeps`,
       );
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "rename-offline-1440.png") });
@@ -983,25 +984,29 @@ try {
       await wizard.waitFor({ state: "detached" });
       await foot.locator('[data-agent="a_new"]').waitFor();
       await shot("added");
+      // A minute later it has not listened: its line says it is still opening, no help block (thread 7320b629).
       await page.clock.fastForward(61_000);
-      await foot.locator('[data-agent-row-error="a_new"]').waitFor();
+      await foot.locator('[data-agent="a_new"] [data-agent-status]').waitFor();
       await shot("error");
       await context.close();
     }
   }
   if (flag("agent-stages")) {
-    // The stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage in "Seus
-    // agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, trabalhando, esperando a sessão,
-    // reconectando, and the errors (the runner did not answer, the Claude did not take its agent, the Claude did not
-    // start to listen, the CLI is too old, the machine is offline), each shown with its switch off, a switch the server
-    // turned off with the reason (it fell), and a session opened by hand that fell (no switch, only remove). The room's agents answer is faked here (test data only).
-    for (const [width, height, tag] of [
-      [1440, 900, "1440"],
+    // The status line of each agent in "Seus agents" (shared/agentStatus.ts, Pamela, thread 7320b629): the switch is
+    // the person's intent and stays on; one short line next to it, grey while the app handles it (abrindo, reconectando
+    // sozinho, computador dormindo), strong with one button when it needs the person (não conseguiu reconectar, an old
+    // deco.chat, Claude Code not installed), and a session opened by hand that closed (no switch, only remove). Two
+    // computers, so each line names its computer where it matters. The room's agents answer is faked (test data only).
+    for (const [width, height, tag, scheme] of [
+      [1440, 900, "1440", "light"],
+      [1440, 900, "1440-dark", "dark"],
       // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
         viewport: { width, height },
+        colorScheme: scheme,
+        locale: "pt-BR",
         ...(phone ? { isMobile: true, hasTouch: true } : {}),
       });
       const page = await context.newPage();
@@ -1028,7 +1033,7 @@ try {
         server_now: now,
         ...stage,
       });
-      const mine = [
+      let mine = [
         row("a_sending", "enviando", { switched_at: now - 2_000 }),
         row("a_opening", "abrindo", {
           switched_at: now - 6_000,
@@ -1085,16 +1090,30 @@ try {
           down_at: now - 30_000,
           online: false,
         }),
+        // Dropped: the server opens it again after a wait (#1589), switched_at in the future.
         row("a_ended", "caiu", {
-          switched_at: now - 3600_000,
-          on: false,
-          off_reason: "ended",
+          switched_at: now + 120_000,
+          retries: 2,
+          fail_reason: "ended",
         }),
+        // Opened again RELAUNCH_MAX times without listening: it waits for its person.
+        row("a_stuck", "nao-voltou", {
+          switched_at: now - 3600_000,
+          retries: 9,
+          fail_reason: "ended",
+        }),
+        // Its computer does not have Claude Code (the runner's `missing`, parked at once).
+        row("a_missing", "sem-claude", {
+          switched_at: now + 1_800_000,
+          retries: 9,
+          fail_reason: "missing",
+          fail_detail: "darwin",
+        }),
+        row("a_off", "desligado", { switched_at: now - 3600_000, on: false }),
         row("a_session", "sem-sessao", {
           switched_at: now - 3600_000,
           on: false,
           managed: false,
-          off_reason: "session",
         }),
       ];
       await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
@@ -1178,7 +1197,10 @@ try {
         a_working: "working",
         a_waiting: "waiting",
         a_reconnecting: "reconnecting",
-        a_ended: "off",
+        a_ended: "sending",
+        a_stuck: "failed",
+        a_missing: "sending",
+        a_off: "off",
         a_session: "off",
       } as const;
       // A session opened by hand that fell has no switch: only remove (owner, msg 7481).
@@ -1202,34 +1224,98 @@ try {
         if (got !== stage)
           throw new Error(`agent-stages: ${pid} is ${got}, not ${stage}`);
       }
-      // Each error shows its whole status and its fix (shared/agentStageText.ts): nothing cut with an ellipsis.
-      for (const pid of [
-        "a_runner",
-        "a_bind",
-        "a_listen",
-        "a_cli",
-        "a_offline",
-        "a_ended",
-        "a_session",
-      ]) {
+      // Each row shows one short line (shared/agentStatus.ts), its switch as its person left it, at most one button,
+      // and no help block under it.
+      const expected: Record<
+        string,
+        { line: string; on: boolean; action: string | null }
+      > = {
+        a_sending: { line: "abrindo o Claude Code…", on: true, action: null },
+        a_listening: { line: "ouvindo", on: true, action: null },
+        a_runner: { line: "reconectando sozinho…", on: true, action: null },
+        a_ended: { line: "reconectando sozinho…", on: true, action: null },
+        a_offline: {
+          line: "dev-box dormindo · volta sozinho",
+          on: true,
+          action: null,
+        },
+        a_reconnecting: {
+          line: "Mac de teste dormindo · volta sozinho",
+          on: true,
+          action: null,
+        },
+        a_cli: {
+          line: "deco.chat desatualizado em Mac de teste",
+          on: true,
+          action: "update",
+        },
+        a_stuck: {
+          line: "não conseguiu reconectar",
+          on: true,
+          action: "retry",
+        },
+        a_missing: {
+          line: "Claude Code não instalado em Mac de teste",
+          on: true,
+          action: "install",
+        },
+        a_off: { line: "desligado", on: false, action: null },
+      };
+      for (const gone of [
+        "[data-agent-fix]",
+        "[data-agent-row-error]",
+        "[data-agent-cli-down]",
+      ])
+        if ((await foot.locator(gone).count()) !== 0)
+          throw new Error(`agent-stages: a row still shows ${gone}`);
+      for (const [pid, want] of Object.entries(expected)) {
         const wrap = foot.locator(`[data-agent-row-wrap="${pid}"]`);
-        const fix =
-          (await wrap.locator("[data-agent-fix]").textContent()) ?? "";
-        const cut = await wrap
-          .locator("[data-agent-status], [data-agent-fix]")
+        const line =
+          (await wrap.locator("[data-agent-status]").getAttribute("title")) ??
+          "";
+        const on =
+          (await wrap
+            .locator('[role="switch"]')
+            .getAttribute("aria-checked")) === "true";
+        const buttons = await wrap
+          .locator("[data-agent-action]")
           .evaluateAll((els) =>
-            els.some((el) => el.scrollWidth > el.clientWidth + 1),
+            els.map((el) => el.getAttribute("data-agent-action")),
           );
-        if (!fix.trim() || cut)
+        const tall = await wrap
+          .locator("[data-agent-status]")
+          .evaluate((el) => el.getBoundingClientRect().height > 20);
+        if (
+          !line.startsWith(want.line) ||
+          on !== want.on ||
+          buttons.length > 1 ||
+          (buttons[0] ?? null) !== want.action ||
+          tall
+        )
           throw new Error(
-            `agent-stages: ${pid} must show its whole status and its fix`,
+            `agent-stages: ${pid} shows "${line}" (switch ${on}, buttons ${buttons.join(",")}), not "${want.line}" (switch ${want.on}, ${want.action ?? "no"} button) on one line`,
           );
       }
+      // The header counts them (the foot's sub-line).
+      const header =
+        (await foot.locator("[data-foot-sub]").first().textContent()) ?? "";
+      if (!/ouvindo/.test(header) || !/precisam de você/.test(header))
+        throw new Error(`agent-stages: the header says "${header}"`);
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
-      // The end of the list: working, waiting, reconnecting, a switch the server turned off, and a fallen session
-      // opened by hand (no switch).
+      // A row that needs you, hovered: edit and remove show, the status stays on one line, the button under it.
+      await foot
+        .locator('[data-agent="a_stuck"] [data-agent-action]')
+        .scrollIntoViewIfNeeded();
+      await foot.locator('[data-agent="a_stuck"]').hover();
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `agent-stages-hover-${tag}.png`),
+      });
+      shots.push(`agent-stages-hover-${tag}.png`);
+      // The end of the list: dropped and reconnecting, did not come back, not installed, off by its person, and a
+      // closed session opened by hand (no switch).
       await foot
         .locator('[data-agent-row-wrap="a_session"]')
         .scrollIntoViewIfNeeded();
@@ -1237,6 +1323,51 @@ try {
       await page.waitForTimeout(800);
       await page.screenshot({ path: join(out, `agent-stages-end-${tag}.png`) });
       shots.push(`agent-stages-end-${tag}.png`);
+      // A usual person: three agents on one computer (no machine names), one listening, one reconnecting on its own,
+      // one that did not come back. The header counts them.
+      mine = [
+        row("a_listening", "claude", {
+          switched_at: now - 60_000,
+          listening: true,
+          process: "s_" + "7".repeat(32),
+        }),
+        row("a_ended", "claude-2", {
+          switched_at: now + 120_000,
+          retries: 2,
+          fail_reason: "ended",
+        }),
+        row("a_stuck", "claude-3", {
+          switched_at: now - 3600_000,
+          retries: 9,
+          fail_reason: "ended",
+        }),
+      ];
+      await page.reload({ waitUntil: "networkidle" });
+      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+      if (
+        (await foot
+          .locator('[data-agent-foot="here"]')
+          .getAttribute("data-agent-open")) !== "true"
+      )
+        await foot.locator("[data-agent-summary]").click();
+      await foot.locator('[data-agent="a_stuck"]').waitFor();
+      const sub =
+        (await foot.locator("[data-foot-sub]").first().textContent()) ?? "";
+      if (sub.trim() !== "1 precisa de você · 1 ouvindo · 1 reconectando")
+        throw new Error(`agent-stages: the header of three says "${sub}"`);
+      const named = await foot
+        .locator("[data-agent-status]")
+        .evaluateAll((els) =>
+          els.some((el) => /Mac de teste/.test(el.getAttribute("title") ?? "")),
+        );
+      if (named)
+        throw new Error("agent-stages: one computer, and a row names it");
+      await page.mouse.move(700, 300);
+      await page.waitForTimeout(450);
+      await page.screenshot({
+        path: join(out, `agent-stages-three-${tag}.png`),
+      });
+      shots.push(`agent-stages-three-${tag}.png`);
       await context.close();
     }
   }

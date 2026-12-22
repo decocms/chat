@@ -819,6 +819,12 @@ export const RoomAgentRow = z.object({
   off_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
   /** With off_reason: the last lines its terminal showed when its runner gave up opening it (src/desiredState.ts). */
   off_detail: z.optional(str),
+  /** A runner's agent that is on and failed since it last listened: how many times the server opened it again
+   *  (src/switchSettle.ts, past RELAUNCH_MAX it waits for its person), and why its last start failed. */
+  retries: z.optional(z.number()),
+  fail_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
+  /** With fail_reason `missing`: its machine's platform (`win32`, `darwin`, `linux`), for the install command. */
+  fail_detail: z.optional(str),
   /** A live session runs it (it bound its agent with its launch token, or opened by hand). */
   bound: z.optional(z.boolean()),
   /** The connection that runs it now (its context and process), when one does. */
