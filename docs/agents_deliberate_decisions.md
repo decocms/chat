@@ -9141,3 +9141,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Every red text in dark is a bit lighter.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · feat/doc-table-cards · A narrow doc's table as cards
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock in deco.chat thread f1559c1d: under 600 px, a doc's table of 3+ columns shows each row as a card, with a "Tabela/Cartões" toggle back to the grid. The mock does not say these details.
+- Decision:
+  - A new component `web/features/rich-text/DocTableCards.svelte`, because no component draws a table as cards. It uses the DS `Card` classes (`cardVariants`, size `flush`) and the segmented `ToggleGroup` (`sm`), as `SourceToggle` does.
+  - The 600 px is the width of the doc preview (`DocumentPreview`, `bind:clientWidth`), not the window. A wide window with a narrow doc pane also gets cards.
+  - Only a table from Markdown (`markdownTable`, set by `markdownTree` from the GFM table token) can be cards. A raw HTML `<table>` has no `|---|` line, so it stays a grid.
+  - The toggle is above the table at the right, not on the heading's line as in the mock: the renderer does not know which heading belongs to the table.
+  - The toggle's choice is per table and is not saved. It starts on "Cartões" each time the doc opens.
+  - The labels, the fallback title ("Linha N") and the toggle cannot be selected (`select-none`), so a copied selection has each value once.
+  - The toggle row is an own action (`OWN_ACTION` in `caret.ts`): a click on it or next to it does not open the editor.
+  - No `track()` event: the web has no client event route, and a new route is out of scope for this change.
+- Other options: a CSS container query that draws both the cards and the grid (each row would be twice in the page, in the copy and in the click-to-edit offsets); a toggle choice saved per person (no one asked for it).
+- Risk: low. Only the doc preview under 600 px changes. Messages, questions and the file viewer do not pass `tableCards`.
+- Undo: Revert the pull request.
+- Status: open

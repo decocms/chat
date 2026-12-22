@@ -4,7 +4,7 @@
 
 /** What a click in the drawn doc does not turn into an edit: it keeps its own action. */
 export const OWN_ACTION =
-  "a, button, input, select, textarea, label, summary, img, video, audio, iframe, [role=button], [role=checkbox], [role=link], [role=menuitem], [contenteditable], [data-document-app], [data-document-card], [data-document-diagram], [data-document-tasks]";
+  "a, button, input, select, textarea, label, summary, img, video, audio, iframe, [role=button], [role=checkbox], [role=link], [role=menuitem], [contenteditable], [data-document-app], [data-document-card], [data-document-diagram], [data-document-tasks], [data-doc-table-toggle]";
 
 const WINDOW = 16;
 

@@ -156,7 +156,10 @@
     !!text.trim() && !writer && props.room.members.includes(props.room.me),
   );
   let root = $state<HTMLElement>(),
-    content = $state<HTMLElement>();
+    content = $state<HTMLElement>(),
+    width = $state(0);
+  // Under 600 px (a phone, a narrow pane) a table of 3+ columns reads as cards (Pamela, deco.chat thread f1559c1d).
+  const tableCards = $derived(width > 0 && width < 600);
   function clickToEdit(event: MouseEvent) {
     const target = event.target;
     if (
@@ -309,6 +312,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
   bind:this={root}
+  bind:clientWidth={width}
   data-document-preview
   tabindex="-1"
   class={[
@@ -407,6 +411,8 @@
               {taskSlot}
               {appSlot}
               {cardSlot}
+              {tableCards}
+              lang={props.lang}
               cardSource={documentCardSource}
               appKey={(index) => documentAppKey(appMarkers[index]!)}
             />
