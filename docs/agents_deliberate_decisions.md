@@ -9214,5 +9214,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - No `track()` event: the browser app has no `track()`. The reply is a normal message, so the Worker's message events count it.
 - Other options: show the "parou" line to everyone (brings back the line #674 removed); count tries from a new field on the server (a server change for a client-only rule); keep "está fazendo isso" for 20 minutes after a try (a dead agent would hide the button for 20 minutes).
 - Risk: low. Client only. Old requests of yours that an agent took and never closed, with no reply from it, show the line with the button.
+
+### 2026-12-22 · feat/thread-card-novas · "N novas" on a thread card: token and follow rule
+
+- Agent: claude-opus-5-5
+- Context: Approved proposal (room b1e9be13fb69, thread 06ad8560, Pamela): a pill "N novas" ("N new") at the end of a thread card's title line, only for a person who follows the thread or was @mentioned there. Light theme: dark green text `#4a6b00`. Rule 11 forbids hard-coded values.
+- Decision:
+  - A new theme token `brand-lime-text` (`--vb-brand-lime-text`): `#4a6b00` in light (6.19:1 on white, 6.18:1 on `card`), the brand lime `#d0ec1a` in dark. It copies `brand-purple-text` (purple as text: darker on light, the brand color on dark). No existing token fits: `brand-soft` (`#8caa25`) is 2.6:1 on white, and `brand-foreground` (`#07401a`) is not lime in dark.
+  - The pill is the studio `Badge` (`lime`, `sm`, its lime dot) with `text-brand-lime-text`. No new component.
+  - "Follows" is the For-you rule of the room's list (`inboxRows`) without its waits: you made the thread, you wrote there, your agent wrote there or you were mentioned there (its first line too), and it is open and not dismissed (`followsThread`, room-sidebar/inbox.ts). The web has no "Seguir" switch for a thread; "Dispensar" is how you stop following one.
+  - The number is the chat viewport's own count for the "N mensagens não lidas" line (`unreadIn`): the thread's messages after the read point that the line uses, not yours. It shows only while the room says that the thread has news for you (`Room.unread`). So the pill and the line always agree, and the pill goes when you read the thread.
+  - Known limit, from the line: an open of the room moves your read point in the whole room to its newest message (Book `markRead`). So the next open of the room shows neither the line nor the pill on a thread that you did not open, while the room still lists it as unread. A fix needs a read point for each thread on the client (the Book's `thread_reads`), a server change that this pull request does not make.
+  - No `track()` event: the browser app has no event path (as the earlier entries), and the card's click already opens the thread.
+- Other options: a lime-filled pill (`bg-brand text-brand-foreground`, as the ↓ button's count): the proposal asks for green text in light. The `u` wait's red number: it is 1 per thread and only for a mention, a reply or @room, so it is not "N" and not "follows".
+- Risk: low. Only a card under a message changes.
 - Undo: Revert the pull request.
 - Status: open
