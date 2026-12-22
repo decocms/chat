@@ -223,6 +223,23 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
   };
 }
 
+// The growth app reads ~10 scans of events (60 days of every event for a 30-day window, 10 weeks for retention) at once,
+// on every open. With D1 "overloaded" (2026-12-21/22) one of them failed and the route answered 500. Like the costs and
+// AI spend reports, the result is stored in D1 for 10 minutes per window, segment and since, recomputed by one isolate
+// at a time (sharedReport), and a stale result is served at once while it is recomputed.
+const growthInflight = new Map<string, Promise<GrowthMetrics>>();
+export function sharedGrowth(env: Env, window: InfraWindow, filter: GrowthFilter = {}, waitUntil?: (p: Promise<unknown>) => void): Promise<GrowthMetrics> {
+  const since = filter.since != null && Number.isFinite(filter.since) ? Math.floor(filter.since) : "";
+  const key = `growth_${window}_${filter.segment ?? "all"}_${since}`;
+  const running = growthInflight.get(key);
+  if (running) return running;
+  const p = sharedReport(env.DB, key, () => growthMetrics(env, window, Date.now(), filter), () => 600_000, { waitUntil }).finally(() =>
+    growthInflight.delete(key),
+  );
+  growthInflight.set(key, p);
+  return p;
+}
+
 /** Referrers folded to their host, our own pages left out (that's navigation, not a source). */
 export function externalRefs(rows: { k: string; v: number }[], own = "") {
   const by = new Map<string, number>();
