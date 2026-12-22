@@ -203,8 +203,14 @@ for (const [how, argv, bun] of [
     expect(alive(s!.pid), "the agent goes on after detach");
     // The room's ↗: a window of its own attaches (macOS, Windows); Linux answers with the command.
     const { origin } = JSON.parse(readFileSync(join(c.deco, "session.json"), "utf8")) as { origin: string };
-    const focus = await fetch(`http://127.0.0.1:${c.env.DECO_CHAT_HERDR_PORT}/focus?room=${ROOM}`, { headers: { origin } });
-    const said = await focus.text();
+    const click = async () => {
+      const r = await fetch(`http://127.0.0.1:${c.env.DECO_CHAT_HERDR_PORT}/focus?room=${ROOM}`, { headers: { origin } });
+      return { ok: r.ok, status: r.status, said: await r.text() };
+    };
+    // The runner knows the room's terminal from its next pass on (15 s).
+    let focus = { ok: false, status: 0, said: "" };
+    await until("↗ knows the terminal", async () => !(focus = await click()).said.includes("Nenhum agent"), 30_000);
+    const { said } = focus;
     if (process.platform === "linux") expect(focus.status === 404 && said.includes(`deco-chat attach ${ROOM}`), `↗: ${said}`);
     else {
       expect(focus.ok, `↗: ${said}`);
