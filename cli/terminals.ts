@@ -35,6 +35,8 @@ export type RunSpec = {
   cwd: string;
   labels: Record<string, string>;
   argv: string[];
+  /** Variables for the program, on top of the runner's (native only: hc has no option for them). */
+  env?: Record<string, string>;
   /** The agent program it runs (`claude-code` or `codex`): a native host reports it in `ls`; hc finds it itself. */
   agent?: string;
 };

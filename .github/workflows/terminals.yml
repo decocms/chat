@@ -30,6 +30,13 @@ jobs:
           - os: macos-15
             hc: herdr-core-macos-aarch64.tar.gz
             sha256: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
+          - os: windows-2025
+            hc: herdr-core-windows-x86_64.zip
+            sha256: 37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9
+          # The oldest ConPTY that people still run (Windows 10, before 11 24H2: ClosePseudoConsole can block).
+          - os: windows-2022
+            hc: herdr-core-windows-x86_64.zip
+            sha256: 37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -47,8 +54,13 @@ jobs:
       # The version and digests that chat-desktop ships (its scripts/bins.ts).
       - name: herdr-core, for the move from hc to native
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/hc.tar.gz" "https://releases.herdr.dev/core/0.1.22/${{ matrix.hc }}"
-          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/hc.tar.gz" | shasum -a 256 -c
-          mkdir "$RUNNER_TEMP/hc" && tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc"
-          echo "HC_BIN=$(find "$RUNNER_TEMP/hc" -type f -name herdr-core | head -n 1)" >> "$GITHUB_ENV"
+          t="${RUNNER_TEMP//\\//}"
+          curl -fsSL -o "$t/${{ matrix.hc }}" "https://releases.herdr.dev/core/0.1.22/${{ matrix.hc }}"
+          (cd "$t" && echo "${{ matrix.sha256 }}  ${{ matrix.hc }}" | shasum -a 256 -c)
+          mkdir "$t/hc"
+          case "${{ matrix.hc }}" in
+            *.zip) unzip -q "$t/${{ matrix.hc }}" -d "$t/hc" ;;
+            *) tar -xzf "$t/${{ matrix.hc }}" -C "$t/hc" ;;
+          esac
+          echo "HC_BIN=$(find "$t/hc" -type f \( -name herdr-core -o -name herdr-core.exe \) | head -n 1)" >> "$GITHUB_ENV"
       - run: bun scripts/terminals-e2e/run.ts

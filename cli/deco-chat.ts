@@ -145,10 +145,10 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 import { askedHost, bunUnsupported, chooseHost, retireHcTerminals } from "./terminalHost";
-import { attach, openAttachWindow, serveAttach } from "./attach";
+import { attach, attachPath, newAttachPath, openAttachConsole, openAttachWindow, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.194" */
-const VERSION = "1.10.194";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.195" */
+const VERSION = "1.10.195";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1687,20 +1687,18 @@ function herdrServer() {
       return send(404, {
         error: "Nenhum agent aberto pra essa sala nesta máquina.",
       });
-    // Native terminals: a new window of Terminal runs `deco-chat attach <room>` (macOS); elsewhere the answer says it.
+    // Native terminals: a new window of Terminal (macOS) or a new console (Windows) runs `deco-chat attach <room>`;
+    // elsewhere the answer says it.
     if (terms.kind === "native") {
-      if (process.platform !== "darwin") return send(404, { error: `deco-chat attach ${room}` });
+      if (process.platform !== "darwin" && process.platform !== "win32") return send(404, { error: `deco-chat attach ${room}` });
       try {
-        openAttachWindow({
-          dir: dirname(ATTACH_SOCKET),
-          room,
-          argv: [process.execPath, ...SELF, "attach", room],
-          env: { DECO_CHAT_HOME: process.env.DECO_CHAT_HOME },
-        });
-        log("info", "focus", `${roomName(room)}: opened Terminal with deco-chat attach (↗ in the app)`, { room, terminal });
+        const argv = [process.execPath, ...SELF, "attach", room];
+        if (process.platform === "win32") openAttachConsole(argv);
+        else openAttachWindow({ dir: TERMINALS, room, argv, env: { DECO_CHAT_HOME: process.env.DECO_CHAT_HOME } });
+        log("info", "focus", `${roomName(room)}: opened a window with deco-chat attach (↗ in the app)`, { room, terminal });
         return send(200, { ok: true });
       } catch (e) {
-        log("warn", "focus", `could not open Terminal: ${String((e as Error).message ?? e).slice(0, 120)}`);
+        log("warn", "focus", `could not open a window: ${String((e as Error).message ?? e).slice(0, 120)}`);
         return send(404, { error: `deco-chat attach ${room}` });
       }
     }
@@ -1951,8 +1949,8 @@ const loggedInAs = (s: Session | null) =>
 // touched. With the Herdr app open, each terminal also shows there, in its room's space (cli/appSpace.ts: only a label,
 // herdr-core still owns it). Each decision is a line in ~/.deco-chat/runner.log.
 const HERDR_CORE = join(HOME, "herdr-core.json");
-/** The runner's socket for `deco-chat attach` (cli/attach.ts), with native terminals. */
-const ATTACH_SOCKET = join(HOME, "terminals", "attach.sock");
+/** The registry of native terminals (cli/nativeTerminals.ts), and where `deco-chat attach` finds the runner. */
+const TERMINALS = join(HOME, "terminals");
 /** room id → its folder (the one the runner opened its agents in before; else the folder linked to the room). */
 const FOLDERS = join(HOME, "room-folders.json");
 /** room id → the folder a person chose for it in the app (POST /folder). It counts only while FOLDERS has the same
@@ -2017,7 +2015,6 @@ function askedTerminals() {
 function nativeRuntime(): { bin: string; why: string | null } {
   const here = nativeUnsupported();
   if (!here) return { bin: process.execPath, why: null };
-  if (process.platform === "win32") return { bin: "", why: here };
   const bun = findAgent("bun");
   if (!bun) return { bin: "", why: "native terminals need Bun (https://bun.sh), which was not found" };
   return { bin: bun, why: bunUnsupported(bun) };
@@ -2037,6 +2034,7 @@ async function leaveHc(): Promise<void> {
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     });
   }
+  if (process.platform === "win32") return; // no way to read a process's environment there
   const table = psTable();
   const marked = markedProcesses(table);
   for (const o of orphanRoots(table, marked, [process.pid], { running: new Set(marked.values()) })) {
@@ -2054,6 +2052,11 @@ const hcApp = (kind: Kind) => (kind === "codex" ? "codex" : "claude-code");
 const kindName = (kind: Kind) => (kind === "codex" ? "Codex" : "Claude");
 const coreFree = (t?: CoreTerminal) =>
   !!t && (t.status === "idle" || t.status === "done");
+/** An agent's variables: its room and its launch token. */
+const agentVars = (d: DesiredAgent): Record<string, string> => ({
+  DECO_CHAT_ROOM: d.room_id,
+  ...(/^a_[a-f0-9]{32}:[a-f0-9]{32}$/.test(d.token) ? { DECO_CHAT_AGENT_ID: d.token } : {}),
+});
 /** The argv of an agent's terminal, with its launch token and room in its env. An app opened from Finder has a short
  *  PATH, so on macOS and Linux the agent starts through the person's login shell (their PATH, as in a terminal). */
 function coreArgv(
@@ -2062,18 +2065,15 @@ function coreArgv(
   includeOnly: string[],
   codexFlags: string[] = [],
 ): string[] {
-  const vars: Record<string, string> = {
-    DECO_CHAT_ROOM: d.room_id,
-    ...(/^a_[a-f0-9]{32}:[a-f0-9]{32}$/.test(d.token)
-      ? { DECO_CHAT_AGENT_ID: d.token }
-      : {}),
-  };
+  const vars = agentVars(d);
   const argv = [
     d.kind,
     ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
     listenTask(d.kind, d.room_id),
   ];
-  if (process.platform === "win32") return argv;
+  // Windows: no login shell. A native terminal gets the variables from the runner (openAgent), and the program by its
+  // path: the PATH of an app opened from the Start menu can be older than the install.
+  if (process.platform === "win32") return terms.kind === "native" ? [findAgent(d.kind) ?? d.kind, ...argv.slice(1)] : argv;
   const shell = process.env.SHELL || "/bin/zsh";
   // fish has no "$0"/"$@": the POSIX form ran `exec ""` (exit 127) (Viktor #6423). fish passes the extra arguments in $argv.
   const exec = /(^|\/)fish$/.test(shell) ? "exec $argv" : 'exec "$0" "$@"';
@@ -2660,6 +2660,7 @@ async function openAgent(
         ...(p?.do === "place" ? { "herdr.space": p.space } : {}),
       },
       argv: coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
+      ...(process.platform === "win32" ? { env: agentVars(d) } : {}),
       agent: hcApp(d.kind),
     });
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
@@ -3592,10 +3593,10 @@ function noTerminals(why: string): never {
     [
       `deco-chat watch: ${why}.`,
       win
-        ? "Instale o app deco.chat (https://chat.decocms.com/download), que já traz o que precisa."
+        ? "O `deco-chat watch` precisa do Bun para abrir os terminais dos agents. Para instalar (PowerShell):\n  irm bun.sh/install.ps1 | iex\nOu instale o app deco.chat, que já traz o que precisa: https://chat.decocms.com/download"
         : `O \`deco-chat watch\` precisa do Bun para abrir os terminais dos agents. Para instalar:\n  ${bun}\nOu use o herdr-core (hc):\n  ${hc}`,
       win
-        ? "Install the deco.chat app (https://chat.decocms.com/download): it has what it needs."
+        ? "`deco-chat watch` needs Bun to open the agents' terminals (the command above), or the deco.chat app, which has its own."
         : `\`deco-chat watch\` needs Bun to open the agents' terminals (the first command), or herdr-core (hc, the second).`,
     ].join("\n"),
   );
@@ -3786,8 +3787,8 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  runs, each in a terminal that it hosts, exactly the agents the server lists for this
                                  machine (switched on in the app), and closes the others; never touches a Claude you
                                  opened by hand. To see one: deco-chat attach. The agents end with the runner and open
-                                 again with their conversation. The terminals need Bun 1.3.5 or newer (the deco.chat
-                                 app has its own); without it, and on Windows, they are herdr-core's (hc).
+                                 again with their conversation. The terminals need Bun 1.3.5 or newer (1.3.14 on
+                                 Windows; the deco.chat app has its own); without it they are herdr-core's (hc).
                                  --terminals hc (or DECO_CHAT_TERMINALS=hc) uses the hc on PATH instead: its terminals
                                  stay when the runner stops, and the Herdr app shows them.
                                  Prints who, where and what runs, and logs the runner to ~/.deco-chat/runner.log.
@@ -5579,13 +5580,13 @@ async function main() {
       const s = readJson<Session | null>(SESSION, null);
       if (host.kind === "native") {
         const native = await nativeTerminals({
-          dir: join(HOME, "terminals"),
+          dir: TERMINALS,
           log: (msg) => log("info", "start", msg),
         });
         process.on("exit", () => native.closeAll());
         terms = native;
         if (!flags.once)
-          serveAttach(native, ATTACH_SOCKET, { cols: COLS, rows: ROWS }, (msg) => log("info", "attach", msg));
+          serveAttach(native, newAttachPath(TERMINALS), { cols: COLS, rows: ROWS }, (msg) => log("info", "attach", msg));
       }
       log(
         "info",
@@ -5740,7 +5741,7 @@ async function main() {
       if (!process.stdin.isTTY) return die("deco-chat attach needs a terminal");
       process.stderr.write(`deco-chat attach ${arg}: Ctrl-] sai e deixa o agent rodando / Ctrl-] leaves, the agent goes on\n`);
       const r = await attach(
-        ATTACH_SOCKET,
+        attachPath(TERMINALS),
         /^pty-/.test(arg) ? { address: arg } : { room },
         { stdin: process.stdin, stdout: process.stdout },
       );

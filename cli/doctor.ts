@@ -168,7 +168,7 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
     : { id: "hub", status: "skip", title: "hub", detail: "not running: it starts with the first call, listen or watch" });
   add(ctx.terminals.kind
     ? { id: "terminals", status: "ok", title: "agent terminals", detail: `${ctx.terminals.why.replace(/^terminals: /, "")}, ${tilde(ctx.terminals.at)}` }
-    : { id: "terminals", status: "warn", title: "agent terminals", detail: `${ctx.terminals.why}: only \`deco-chat watch\` needs one of them (the deco.chat app has its own)`, fix: win ? `install the deco.chat app: ${ctx.origin}/download` : BUN_INSTALL });
+    : { id: "terminals", status: "warn", title: "agent terminals", detail: `${ctx.terminals.why}: only \`deco-chat watch\` needs one of them (the deco.chat app has its own)`, fix: win ? `irm bun.sh/install.ps1 | iex (PowerShell; or the deco.chat app: ${ctx.origin}/download)` : BUN_INSTALL });
 
   // Claude Code: where it is, where a new terminal finds it (the runner opens it there), its login and the plugin.
   if (!claude) {

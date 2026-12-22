@@ -3,11 +3,11 @@
 //   bun scripts/terminals-e2e/run.ts
 // ONLY on a computer with no agents of its own (CI): the runner's failsafe ends each process of the user that carries an
 // agent's launch token outside its own terminals, whatever HOME it runs with. So it refuses to run without CI=true.
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
-import { attach, DETACH } from "../../cli/attach";
+import { attach, attachPath, DETACH } from "../../cli/attach";
 
 if (process.env.CI !== "true") throw new Error("only on CI: this runner would end the agents of the person's own runner");
 
@@ -23,6 +23,12 @@ const build = (args: string[]) => {
   if (r.exitCode !== 0) throw new Error(`bun build ${args.join(" ")}`);
 };
 build([join(import.meta.dir, "fake-claude.ts"), "--compile", "--outfile", join(bin, `claude${exe}`)]);
+// The same as npm installs it on Windows: a .cmd that runs a script.
+const shims = join(work, "shims");
+mkdirSync(join(shims, "node_modules", "claude"), { recursive: true });
+build([join(import.meta.dir, "fake-claude.ts"), "--target", "node", "--outfile", join(shims, "node_modules", "claude", "cli.js")]);
+writeFileSync(join(shims, "node_modules", "claude", "package.json"), '{"type":"module"}');
+writeFileSync(join(shims, "claude.cmd"), '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\n"node"  "%dp0%\\node_modules\\claude\\cli.js" %*\r\n');
 // The CLI as people get it: the npm file (Node or Bun runs it), and the app's compiled binary.
 const cli = join(work, "cli.mjs");
 build(["cli/deco-chat.ts", "--outfile", cli, "--target", "node", "--format", "esm"]);
@@ -50,7 +56,7 @@ const alive = (pid: number) => {
 };
 
 /** A computer: its own HOME, its own machine, one agent that the server wants on it. */
-function computer(name: string, o: { hc?: boolean; bun?: boolean } = {}) {
+function computer(name: string, o: { hc?: boolean; bun?: boolean; shim?: boolean } = {}) {
   const home = join(work, name);
   const deco = join(home, ".deco-chat");
   mkdirSync(deco, { recursive: true });
@@ -59,6 +65,7 @@ function computer(name: string, o: { hc?: boolean; bun?: boolean } = {}) {
   if (o.hc) {
     copyFileSync(process.env.HC_BIN!, join(own, `hc${exe}`));
     chmodSync(join(own, `hc${exe}`), 0o755);
+    if (win) cpSync(join(dirname(process.env.HC_BIN!), "conpty"), join(own, "conpty"), { recursive: true });
   }
   if (o.bun) copyFileSync(process.execPath, join(own, `bun${exe}`));
   if (o.bun && !win) chmodSync(join(own, "bun"), 0o755);
@@ -94,7 +101,7 @@ function computer(name: string, o: { hc?: boolean; bun?: boolean } = {}) {
     ? [join(process.env.SystemRoot!, "System32"), process.env.SystemRoot!, join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0")]
     : ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
   // The agent starts through the login shell, which sets PATH again.
-  const path = [bin, own, dirname(process.env.NODE_BIN || Bun.which("node")!), ...system].join(delimiter);
+  const path = [o.shim ? shims : bin, own, dirname(process.env.NODE_BIN || Bun.which("node")!), ...system].join(delimiter);
   if (!win) for (const f of [".bash_profile", ".bashrc"]) writeFileSync(join(home, f), `export PATH='${path}'\n`);
   const keep = win ? ["SystemRoot", "SystemDrive", "TEMP", "TMP", "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles", "NUMBER_OF_PROCESSORS", "OS"] : ["LANG", "TMPDIR"];
   const env: Record<string, string> = {
@@ -173,12 +180,12 @@ for (const [how, argv, bun] of [
   ["the npm CLI under Node, with a bun on PATH", [node, cli, "watch", "--verbose"], true],
 ] as const)
   await scenario(`native is the default: ${how}`, async (use) => {
-    const c = use(computer(`native-${bun ? "npm" : "app"}`, { bun, hc: !!process.env.HC_BIN }));
+    const c = use(computer(`native-${bun ? "npm" : "app"}`, { bun, shim: bun && win, hc: !!process.env.HC_BIN }));
     const w = c.start([...argv]);
     await until("the agent starts", () => c.starts().length || w.p.exitCode !== null);
     expect(w.p.exitCode === null, `watch ended: ${w.out()}`);
     const [s] = c.starts();
-    expect(s!.tty && s!.room === ROOM && (win || s!.token), `the agent's terminal and environment: ${JSON.stringify(s)}`);
+    expect(s!.tty && s!.room === ROOM && s!.token, `the agent's terminal and environment: ${JSON.stringify(s)}`);
     expect(w.out().includes("terminals: native"), `says native: ${w.out()}`);
     if (!bun) expect(w.stdout() === "", `--app prints nothing on stdout: ${w.stdout()}`);
     expect(c.registry().length === 1, "one registry file");
@@ -187,15 +194,22 @@ for (const [how, argv, bun] of [
     const stdout = Object.assign(new PassThrough(), { columns: 100, rows: 30 });
     let shown = "";
     stdout.on("data", (d: Buffer) => (shown += d.toString("utf8")));
-    const { attachPath } = (await import("../../cli/attach")) as { attachPath?: (dir: string) => string };
-    const dir = join(c.deco, "terminals");
-    const done = attach(attachPath?.(dir) ?? join(dir, "attach.sock"), { room: ROOM }, { stdin: stdin as unknown as NodeJS.ReadStream, stdout: stdout as unknown as NodeJS.WriteStream });
+    const done = attach(attachPath(join(c.deco, "terminals")), { room: ROOM }, { stdin: stdin as unknown as NodeJS.ReadStream, stdout: stdout as unknown as NodeJS.WriteStream });
     await until("attach shows the screen", () => shown.includes("fake claude"), 10_000);
     stdin.write("hello\r");
     await until("the agent answers", () => shown.includes("you said hello"), 10_000);
     stdin.write(Buffer.from([DETACH]));
     expect((await done).ok, "detached");
     expect(alive(s!.pid), "the agent goes on after detach");
+    // The room's ↗: a window of its own attaches (macOS, Windows); Linux answers with the command.
+    const { origin } = JSON.parse(readFileSync(join(c.deco, "session.json"), "utf8")) as { origin: string };
+    const focus = await fetch(`http://127.0.0.1:${c.env.DECO_CHAT_HERDR_PORT}/focus?room=${ROOM}`, { headers: { origin } });
+    const said = await focus.text();
+    if (process.platform === "linux") expect(focus.status === 404 && said.includes(`deco-chat attach ${ROOM}`), `↗: ${said}`);
+    else {
+      expect(focus.ok, `↗: ${said}`);
+      await until("↗ attaches", () => c.log().split("attached to terminal").length - c.log().split("detached from terminal").length === 1, 20_000);
+    }
     // The runner ends: its agent ends too, and the next start resumes the conversation.
     await w.stop();
     await until("the agent ends with the runner", () => !alive(s!.pid), 20_000);
@@ -210,7 +224,7 @@ await scenario("neither Bun nor hc: watch says what to install and exits 1", asy
   const w = c.start([node, cli, "watch"]);
   expect((await w.p.exited) === 1, "exit 1");
   await Bun.sleep(200);
-  expect(win ? w.out().includes("/download") : w.out().includes("bun.sh/install"), `the notice: ${w.out()}`);
+  expect(w.out().includes("bun.sh/install"), `the notice: ${w.out()}`);
   const d = c.start([node, cli, "doctor", "--json"]);
   await d.p.exited;
   await Bun.sleep(200);
@@ -239,7 +253,9 @@ if (process.env.HC_BIN) {
     await n.stop();
   });
 
-  await scenario("an update took hc away: the agent left in it ends before a native one opens", async (use) => {
+  // Windows has no way to read a process's environment, so there the runner cannot find that agent.
+  if (win) console.info("SKIP an update took hc away: not covered on Windows");
+  else await scenario("an update took hc away: the agent left in it ends before a native one opens", async (use) => {
     const c = use(computer("hc-gone", { hc: true }));
     const w = c.start([compiled, "watch", "--app", "--terminals", "hc"]);
     await until("the agent starts in hc", () => c.starts().length);
