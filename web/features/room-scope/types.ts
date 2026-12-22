@@ -52,9 +52,6 @@ export type RoomScopePresentation = {
   viewer: ComponentProps<typeof FileViewerComponent>;
   sideFile: ComponentProps<typeof SideFilePanel>;
   chatRevision: number;
-  notice: string;
-  /** The notice's button ("Desfazer" after "Matar thread"); none for a plain notice. */
-  noticeAction?: import("../room-sidebar/threadActions").NoticeAction | null;
 };
 export type RoomScopeBrowser = {
   origin: string;

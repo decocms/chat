@@ -183,7 +183,7 @@
     const answer = await outcome;
     threadBusy = false;
     if (classify(answer) === "refused") {
-      threadError = vb.t("Não deu pra criar a thread.");
+      threadError = vb.t("Não deu para criar a thread.");
       return;
     }
     // From inside a thread the server also writes a line in main, and an undo would leave it there: no undo.

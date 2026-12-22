@@ -14,11 +14,14 @@ import {
  * catalogue below, or to its own sentence when the room refused it for a known reason (refusals.ts: "Você só pode
  * apagar…"), and the reason itself goes to the console only.
  */
-export type SnackKind = "conn" | "back" | "answer" | "rate" | "generic";
+/** `notice`: a line of the room that is not a failure ("Copiado", "Thread morta" with "Desfazer"), with its own time. */
+export type SnackKind =
+  "conn" | "back" | "answer" | "rate" | "generic" | "notice";
 /** The catalogue, as `t()` keys (application/copy.ts has the English). Same words on web, desktop, iOS and Android.
- *  `generic` has no line of its own: each failure names its action ("Não deu para <ação>.", errors.ts). */
+ *  `generic` and `notice` have no line of their own: each failure names its action ("Não deu para <ação>.",
+ *  errors.ts), and each notice is its own sentence. */
 export const SNACK_COPY: Readonly<
-  Record<Exclude<SnackKind, "generic">, string>
+  Record<Exclude<SnackKind, "generic" | "notice">, string>
 > = {
   conn: "Sem conexão. Reconectando…",
   back: "Conectado.",
@@ -27,23 +30,31 @@ export const SNACK_COPY: Readonly<
 };
 /** The line a snackbar shows (a `t()` key): its own text, else its kind's. */
 export const snackText = (snack: { kind: SnackKind; text?: string }) =>
-  snack.text ?? (snack.kind === "generic" ? "" : SNACK_COPY[snack.kind]);
-/** How long each one stays. `conn` stays until the connection is back (null). */
+  snack.text ??
+  (snack.kind === "generic" || snack.kind === "notice"
+    ? ""
+    : SNACK_COPY[snack.kind]);
+/** How long each one stays. `conn` stays until the connection is back (null); a `notice` gives its own time. */
 export const SNACK_MS: Readonly<Record<SnackKind, number | null>> = {
   conn: null,
   back: 2_000,
   answer: 8_000,
   rate: 4_000,
   generic: 8_000,
+  notice: 2_500,
 };
 /** The connection snackbar comes only after this long without a connection: a short drop shows nothing. */
 export const CONN_DELAY_MS = 2_000;
 /** Wi-Fi off for the connection, info for the rest. */
 export const snackIcon = (kind: SnackKind): IconName =>
   kind === "conn" ? "wifi-off" : "info-circle";
-/** Only these can have "Tentar de novo": "Conectado." and "Muitas tentativas." never have a button. */
+/** Only these can have a button: "Conectado." and "Muitas tentativas." never have one. A `notice`'s button is its
+ *  own ("Desfazer", "Recarregar"). */
 export const snackRetries = (kind: SnackKind) =>
-  kind === "conn" || kind === "answer" || kind === "generic";
+  kind === "conn" ||
+  kind === "answer" ||
+  kind === "generic" ||
+  kind === "notice";
 export { isRateLimited };
 /** The snackbar for a failed background action (errors.ts): "too many" is `rate` (4 s, no button); a known reason
  *  is its own sentence, with no button (the room would refuse it again); else the action's line with "Tentar de

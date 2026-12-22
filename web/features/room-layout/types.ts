@@ -116,6 +116,8 @@ export type RoomLayoutProps = {
     historyUnconfirmed: string;
     historyRetry: string;
     animationUnavailable: string;
+    /** "Recarregar": the snackbar's button when the room's layout did not start. */
+    reload: string;
   };
 };
 export type RoomLayoutOptions = {

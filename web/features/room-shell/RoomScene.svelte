@@ -61,6 +61,7 @@
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
   import RoomSnackbar from "../snackbar/RoomSnackbar.svelte";
+  import { holdNotice } from "../snackbar/store";
   import SidePanelCard from "./SidePanelCard.svelte";
   import SidePanelHeader from "./SidePanelHeader.svelte";
   import {
@@ -670,6 +671,20 @@
   /** The loading dialog shows only when the viewer is slow (400 ms) or failed: a fast load opens the viewer at once. */
   let viewerSlow = $state(false);
   const viewerWaiting = $derived($viewerState.open && !FileViewer);
+  // One snackbar on screen (features/snackbar/): over the composer, else at the foot of the screen (a phone's sheet).
+  const snackbarOverComposer = $derived(!!$view?.composer && !$geometry.sheet);
+  // FileViewer not loaded yet: the room says "O arquivo não fechou." (catalogue C22) until it is solved.
+  $effect(() => {
+    if (FileViewer || !$viewerState.closingUnconfirmed) return;
+    return untrack(() =>
+      holdNotice(viewerText(services.language, "closing"), {
+        label: viewerText(services.language, "reload"),
+        run: () => {
+          if (current()) services.actions.reload();
+        },
+      }),
+    );
+  });
   $effect(() => {
     viewerSlow = false;
     if (!viewerWaiting) return;
@@ -712,15 +727,10 @@
     closeSidebar: services.language === "en" ? "Close sidebar" : "Fechar menu",
     threads: "Threads",
     closeSheet: services.t("Fechar"),
-    historyUnconfirmed:
-      services.language === "en"
-        ? "Navigation is not confirmed. Review the current page before continuing."
-        : "A navegação ainda não foi confirmada. Confira a página atual antes de continuar.",
+    historyUnconfirmed: services.t("Não deu para mudar de página."),
     historyRetry: services.t("Tentar de novo"),
-    animationUnavailable:
-      services.language === "en"
-        ? "Room layout could not initialize. Reload the page to try again."
-        : "Não foi possível iniciar o layout da sala. Recarregue a página para tentar novamente.",
+    animationUnavailable: services.t("Não deu para abrir a sala."),
+    reload: services.t("Recarregar"),
   };
   // A group that /api/me listed after the layout started (a first load): its room document column closes, as a DM's
   // is never open on its own (Thales, after #1098).
@@ -1268,12 +1278,12 @@
         onopen={showChat}
       />{/if}{/snippet}
   {#snippet composer()}{#if $view?.composer}<!-- The room's snackbar (features/snackbar/): over the chat, centered, 16 px above the composer. -->
-      <div class="relative h-0">
-        <RoomSnackbar
-          t={services.t}
-          class="pointer-events-auto absolute bottom-4 left-1/2 z-40 -translate-x-1/2"
-        />
-      </div>
+      {#if snackbarOverComposer}<div class="relative h-0">
+          <RoomSnackbar
+            t={services.t}
+            class="pointer-events-auto absolute bottom-4 left-1/2 z-40 -translate-x-1/2"
+          />
+        </div>{/if}
       {#if forwarding}<ForwardBar
           count={$forwardSelection?.ids.length ?? 0}
           vb={$view.composer.vb}
@@ -1509,18 +1519,6 @@
             </DialogContent>
           </Dialog>{/snippet}</Snapshot
       >{/key}{/if}
-  {#if !FileViewer && $viewerState.closingUnconfirmed}<aside
-      role="alert"
-      class="fixed inset-x-4 top-4 z-50 flex flex-wrap items-center gap-3 rounded-surface border border-border bg-card p-4 font-sans text-sm text-card-foreground shadow-lg"
-    >
-      <p>{viewerText(services.language, "closing")}</p>
-      <Button
-        onclick={(event) => {
-          if (event.currentTarget.isConnected && current())
-            services.actions.reload();
-        }}>{viewerText(services.language, "reload")}</Button
-      >
-    </aside>{/if}
   {#key $view.sidebar.room.id}<InviteDialog
       bind:open={inviteOpen}
       room={$view.sidebar.room}
@@ -1533,25 +1531,12 @@
       }}
       returnFocus={() => inviteTrigger}
     />{/key}
-  <!-- Above the phone's drawer (z-50) and its backdrop: a thread menu in the drawer says "Copiado" here too. -->
-  {#if $view.notice}{@const action = $view.noticeAction}
-    <aside
-      role="status"
-      data-room-notice
-      class={[
-        "fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-control border border-border bg-popover font-sans text-sm text-popover-foreground shadow-md",
-        action ? "py-1.5 pr-1.5 pl-3" : "p-3",
-      ]}
-    >
-      <span>{$view.notice}</span>{#if action}<Button
-          size="sm"
-          variant="ghost"
-          data-room-notice-action
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) action.run();
-          }}>{action.label}</Button
-        >{/if}
-    </aside>{/if}
+  <!-- No composer on screen, or the phone's drawer over it (z-50): the snackbar at the foot of the screen, so a thread
+    menu in the drawer says "Copiado" here too. -->
+  {#if !snackbarOverComposer}<RoomSnackbar
+      t={services.t}
+      class="pointer-events-auto fixed bottom-4 left-1/2 z-50 -translate-x-1/2"
+    />{/if}
 {/if}
 
 <!-- The smart Inbox's "Seus agents": one dialog, opened from the agents' box, the phone bar or the usage card. -->

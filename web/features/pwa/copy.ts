@@ -67,9 +67,10 @@ export const pwaText = (lang: string, key: keyof typeof en) =>
   lang.startsWith("en") ? en[key] : pt[key];
 export const pwaLogoutWarning = (lang: string) =>
   lang.startsWith("en")
-    ? "Notification cleanup on this device was not confirmed. Signing out will continue. Check this site's notification permission in browser settings if needed."
-    : "A limpeza das notificações neste aparelho não foi confirmada. Você continuará saindo. Se precisar, confira a permissão de notificações deste site nas configurações do navegador.";
+    ? "Notifications may still arrive here."
+    : "Notificações podem continuar chegando aqui.";
 export const pwaLogoutFailure = (lang: string) =>
-  lang.startsWith("en")
-    ? "Sign-out was not confirmed. The app will reload to check your session before updating notification settings."
-    : "A saída não foi confirmada. O app vai recarregar para conferir sua sessão antes de atualizar as configurações de notificações.";
+  lang.startsWith("en") ? "Couldn't sign out." : "Não deu para sair.";
+/** The snackbar's button for a sign-out that was not confirmed. */
+export const pwaReload = (lang: string) =>
+  lang.startsWith("en") ? "Reload" : "Recarregar";

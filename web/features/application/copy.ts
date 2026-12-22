@@ -1159,7 +1159,7 @@ const EN: Readonly<Record<string, string>> = {
   "Criar thread": "Create thread",
   "Abrir thread": "Open thread",
   "Thread criada": "Thread created",
-  "Não deu pra criar a thread.": "Couldn't create the thread.",
+  "Não deu para criar a thread.": "Couldn't create the thread.",
   "Pedir pro meu agent": "Ask my agent",
   "Vira um pedido seu na sala: seu agent confere se ainda faz sentido, ajusta o doc e as tarefas e cria a thread.":
     "It becomes your request in the room: your agent checks it still makes sense, adjusts the doc and tasks and creates the thread.",
@@ -2206,6 +2206,28 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu para trocar o ícone.": "Couldn't change the icon.",
   "Não deu para usar essa imagem.": "Couldn't use that image.",
   "Não deu para ver quem recebe.": "Couldn't see who gets it.",
+  // Warnings pass 2: placement (the room's snackbar, nothing under the composer, card answers).
+  "A thread tem mensagens novas. Abra a thread antes.":
+    "The thread has new messages. Open it first.",
+  "Aguarde os anexos terminarem.": "Wait for the attachments to finish.",
+  "Arquivo não enviado.": "File not sent.",
+  "Até 10 arquivos por mensagem.": "Up to 10 files per message.",
+  "Muitos rascunhos. Envie ou descarte um.":
+    "Too many drafts. Send or discard one.",
+  "Não deu para abrir a sala.": "Couldn't open the room.",
+  "Não deu para criar a regra.": "Couldn't create the rule.",
+  "Não deu para desfazer.": "Couldn't undo.",
+  "Não deu para dispensar as notificações.":
+    "Couldn't dismiss the notifications.",
+  "Não deu para matar a thread.": "Couldn't kill the thread.",
+  "Não deu para reabrir a thread.": "Couldn't reopen the thread.",
+  "Não deu para marcar como feita.": "Couldn't mark it as done.",
+  "Não deu para mudar de página.": "Couldn't change the page.",
+  "Selecione o arquivo de novo.": "Select the file again.",
+  "Não deu para fechar.": "Couldn't close.",
+  "Sem acesso ao microfone.": "No microphone access.",
+  "O ditado parou.": "Dictation stopped.",
+  "Não deu para ditar.": "Couldn't start dictation.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

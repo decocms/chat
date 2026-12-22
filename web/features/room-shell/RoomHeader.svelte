@@ -257,7 +257,7 @@
     void copyThreadLink(
       header.room.id,
       header.thread,
-      (text) => header.vb.notice?.(text),
+      (text, action) => header.vb.notice?.(text, action),
       header.vb.t,
     );
   }
@@ -294,7 +294,7 @@
         header.owner,
         { id: renameThreadId },
         title,
-        (text) => header.vb.notice?.(text),
+        (text, action) => header.vb.notice?.(text, action),
         header.vb.t,
       );
   }
@@ -499,7 +499,7 @@
         header.owner,
         epic,
         "shortcut",
-        (text) => notice?.(text),
+        (text, action) => notice?.(text, action),
         header.vb.t,
       );
       // Beside the Home's list, marking it done moves the list on at once (as the status control does), after the

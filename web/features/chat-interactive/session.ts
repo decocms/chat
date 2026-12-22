@@ -31,6 +31,8 @@ export function createInteractiveSession(
   kind: "card" | "permission" | "poll" = "card",
 ) {
   let owner: string | undefined;
+  /** "Tentar de novo" under a card's or a permission's buttons: the answer that did not go. */
+  let lastAnswer: (() => void) | undefined;
   let active = true,
     room: Room | undefined,
     message: Message | undefined,
@@ -134,10 +136,13 @@ export function createInteractiveSession(
     hidden?.settle(outcome);
     if (own && outcome === "refused") {
       operation = undefined;
-      // An answer or a vote that did not go is the room's snackbar (the warnings standard), not a line under the card:
-      // "Resposta não enviada." (or "Muitas tentativas.") with "Tentar de novo". A poll's close keeps its line in
-      // its dialog, which is over the snackbar.
-      if (op.kind !== "close" && active) {
+      // An answer that did not go stays under the card's buttons, "Não enviada · Tentar de novo" (ds-aviso v4,
+      // AnswerStatus.svelte): the card is on screen. A vote that did not go is the room's snackbar. A poll's close
+      // keeps its line in its dialog, which is over the snackbar.
+      if (op.kind === "reply" && kind !== "poll" && active) {
+        console.info("interactive answer refused", state.error);
+        lastAnswer = again;
+      } else if (op.kind !== "close" && active) {
         console.warn("interactive answer refused", state.error);
         snackbar.fail(
           state.error,
@@ -236,8 +241,15 @@ export function createInteractiveSession(
         request,
       );
     },
+    /** "Tentar de novo" of AnswerStatus: sends the answer that did not go again. */
+    retry() {
+      const run = lastAnswer;
+      lastAnswer = undefined;
+      if (active && state.phase === "error") run?.();
+    },
     dispose() {
       active = false;
+      lastAnswer = undefined;
       action.reset(null);
       operation = undefined;
       room = undefined;

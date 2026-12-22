@@ -129,6 +129,7 @@ import type { ComposerEntry } from "../composer/drafts";
 import { paneFocus } from "../room-layout/focus";
 import type { DocumentPane } from "../documents/types";
 import { createRoomApi } from "../../app/transport";
+import { snackbar } from "../snackbar/store";
 import {
   notificationFrom,
   notificationTitle,
@@ -233,7 +234,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (id)
       void answer.then((outcome) => {
         if (classify(outcome) !== "refused" || !forThread(id)) return;
-        showNotice(t("Não deu pra criar a thread."));
+        showNotice(t("Não deu para criar a thread."));
         if (command.t === "epic" && command.from !== undefined)
           navigateMessage(command.from);
         else pickThread("main");
@@ -292,12 +293,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     filesElement: HTMLElement | null = null,
     attentionElement: HTMLElement | null = null;
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
-  let chatRevision = 0,
-    notice = "";
-  // The notice's button ("Desfazer" after "Matar thread"), gone with its notice.
-  let noticeAction: NoticeAction | null = null;
-  let noticeTimer: number | ReturnType<typeof setTimeout> | null = null,
-    noticeRevision = 0;
+  let chatRevision = 0;
+  // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): the last one shown
+  // here goes away with the room.
+  let noticeId: number | null = null;
   let pendingMessage: {
     id: number;
     thread?: string;
@@ -334,7 +333,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             ? "Buscando a mensagem…"
             : kind === "missing"
               ? "Não achei essa mensagem nesta sala."
-              : "sem conexão",
+              : "Sem conexão. Reconectando…",
         ),
         kind === "searching" ? 1500 : 7000,
       ),
@@ -526,44 +525,25 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return true;
     return layout.deferNavigation(run);
   }
-  function clearNoticeTimer() {
-    if (noticeTimer !== null) {
-      if (clock) clock.cancel(noticeTimer);
-      else clearTimeout(noticeTimer);
-      noticeTimer = null;
-    }
-  }
+  /** A line of the room in the snackbar ("Copiado"; "Thread morta" with "Desfazer"). `text` is already in the
+   *  person's language. */
   function showNotice(
     text: string,
     duration = 7000,
     action: NoticeAction | null = null,
   ) {
-    clearNoticeTimer();
-    const ticket = ++noticeRevision;
-    notice = text;
-    noticeAction = action && {
-      label: action.label,
-      run: () => {
-        if (!current() || ticket !== noticeRevision) return;
-        clearNoticeTimer();
-        noticeRevision++;
-        notice = "";
-        noticeAction = null;
-        project("stay");
-        action.run();
-      },
-    };
-    project("stay");
-    const expire = () => {
-      if (!current() || ticket !== noticeRevision) return;
-      noticeTimer = null;
-      notice = "";
-      noticeAction = null;
-      project("stay");
-    };
-    noticeTimer = clock
-      ? clock.schedule(expire, duration)
-      : setTimeout(expire, duration);
+    noticeId = snackbar.notice(
+      text,
+      duration,
+      action
+        ? {
+            label: action.label,
+            run: () => {
+              if (current()) action.run();
+            },
+          }
+        : undefined,
+    );
   }
   function pickThread(thread: string) {
     if (!current() || defer(() => pickThread(thread))) return;
@@ -1383,7 +1363,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 void copyThreadLink(
                   value.id,
                   id,
-                  (text) => showNotice(text, 2500),
+                  (text, action) =>
+                    showNotice(text, action ? 8000 : 2500, action ?? null),
                   t,
                 );
             },
@@ -1401,7 +1382,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   ts: one?.head?.ts ?? one?.at ?? 0,
                 },
                 seenId,
-                (text) => showNotice(text, 2500),
+                (text, action) =>
+                  showNotice(text, action ? 8000 : 2500, action ?? null),
                 t,
               );
             },
@@ -1607,8 +1589,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             navigationGeneration: services.router.generation(),
           },
           chatRevision: revision,
-          notice,
-          noticeAction,
           sidebar: {
             room: value,
             thread,
@@ -2066,10 +2046,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     direct.dispose();
     richFiles.dispose();
     pendingMessage = null;
-    noticeRevision++;
-    clearNoticeTimer();
-    notice = "";
-    noticeAction = null;
+    if (noticeId !== null) snackbar.dismiss({ id: noticeId });
+    noticeId = null;
     detachApplication();
     stopViewerGate();
     stopAgent();

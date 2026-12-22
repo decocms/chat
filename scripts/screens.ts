@@ -9183,22 +9183,24 @@ async function killThreadScreens(
   await menu(desk, wrong).locator("[data-thread-menu-kill]").waitFor();
   await shot(desk, "kill-thread-menu-1440.png");
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
-  const notice = desk.locator("[data-room-notice]", {
+  const notice = desk.locator('[data-room-snackbar="notice"]', {
     hasText: "Thread morta",
   });
-  await notice.locator("[data-room-notice-action]").waitFor();
+  await notice.locator("[data-snackbar-action]").waitFor();
   await row(desk, wrong).waitFor({ state: "detached" });
   await desk.mouse.move(0, 0);
   await shot(desk, "kill-thread-killed-1440.png");
   // Desfazer: the row comes back.
-  await notice.locator("[data-room-notice-action]").click();
+  await notice.locator("[data-snackbar-action]").click();
   await row(desk, wrong).waitFor();
   await shot(desk, "kill-thread-undone-1440.png");
   // Kill it again, for good.
   await row(desk, wrong).click({ button: "right" });
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
   await row(desk, wrong).waitFor({ state: "detached" });
-  await desk.locator("[data-room-notice]").waitFor({ state: "detached" });
+  await desk
+    .locator('[data-room-snackbar="notice"]', { hasText: "Thread morta" })
+    .waitFor({ state: "detached" });
   if (await desk.locator(`[data-thread-card="${wrong}"]`).count())
     throw new Error("kill-thread: the thread's card is still in main");
   await shot(desk, "kill-thread-gone-1440.png");

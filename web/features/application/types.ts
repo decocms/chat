@@ -63,7 +63,8 @@ export type ApplicationBrowser = {
   reload(): void;
   logoutPost(all: boolean): Promise<{ ok: boolean }>;
   logoutWarning(): void;
-  logoutFailure(): void;
+  /** A sign-out that was not confirmed: says so, then `reload` (the page checks the session). */
+  logoutFailure(reload: () => void): void;
   shellVersion: string | null;
   /** The language the app shows (pt when absent). */
   language?: "pt" | "en";

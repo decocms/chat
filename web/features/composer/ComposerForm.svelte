@@ -16,6 +16,7 @@
   import { browserFireCapture } from "./fireAudio";
   import { onDestroy, onMount, untrack } from "svelte";
   import { get } from "svelte/store";
+  import { snackbar } from "../snackbar/store";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import type { ComposerProps } from "./types";
   import type { PendingAttachment } from "./model";
@@ -87,6 +88,36 @@
     refining = $state(false),
     voiceWaiting = $state(false),
     voiceIssue = $state("");
+  // Nothing under the composer (warnings pass 2): a draft's error and the mic's are the room's snackbar, once each
+  // time they change. The send that failed stays in the thread ("Não enviada").
+  let shownError = "";
+  $effect(() => {
+    const error = $draft.error;
+    if (error === shownError) return;
+    shownError = error;
+    if (!composerLine(error)) return;
+    untrack(() =>
+      snackbar.show("generic", undefined, composerError(error, vb.t)),
+    );
+  });
+  $effect(() => {
+    const issue = voiceIssue;
+    if (!issue) return;
+    untrack(() =>
+      snackbar.show(
+        "generic",
+        undefined,
+        vb.t(
+          issue === "not-allowed"
+            ? "Sem acesso ao microfone."
+            : issue === "invalid-result"
+              ? "O ditado parou."
+              : "Não deu para ditar.",
+        ),
+        { ms: issue === "invalid-result" ? 4_000 : undefined },
+      ),
+    );
+  });
   let active = true,
     field = $state<ChatField | null>(null),
     textarea = $state<HTMLTextAreaElement | null>(null),
@@ -766,12 +797,6 @@
         "Vai como arquivo .md",
       )}
     </p>{/if}
-  {#if composerLine($draft.error)}<p
-      role="alert"
-      class="m-0 break-words text-xs text-destructive"
-    >
-      {composerError($draft.error, vb.t)}
-    </p>{/if}
   <!-- A plain send needs no line under the chat (the message showing up says it): "Sent" is for screen readers only. -->
   {#if $draft.notice}<p
       role="status"
@@ -791,13 +816,6 @@
       class="m-0 text-xs text-destructive"
     >
       {vb.t("Ouvindo… Escape para parar.")}
-    </p>{/if}
-  {#if voiceIssue}<p role="status" class="m-0 text-xs text-destructive">
-      {voiceIssue === "not-allowed"
-        ? vb.t("O navegador não deixou usar o microfone.")
-        : voiceIssue === "invalid-result"
-          ? vb.t("O ditado foi interrompido. Seu rascunho foi mantido.")
-          : vb.t("Não foi possível iniciar o ditado.")}
     </p>{/if}
   <OrphanDrafts {room} {drafts} {vb} />
   <PollCreateDialog form={entry} t={vb.t} bind:open={poll} />

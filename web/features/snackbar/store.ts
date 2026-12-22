@@ -10,7 +10,11 @@ export type Snack = {
   text?: string;
   /** "Tentar de novo": repeats the action. Absent: no button. */
   retry?: () => void;
+  /** The button's own label (a `t()` key: "Desfazer", "Recarregar") in place of "Tentar de novo". */
+  actionLabel?: string;
 };
+/** A notice's button: its label (a `t()` key) and what it does. */
+export type SnackAction = { label: string; run: () => void };
 /** One snackbar at a time: `show` puts the newest in place of the one before, with its own timer. */
 export function createSnackbar(clock: ClientClock = clientClock) {
   const state = writable<Snack | null>(null);
@@ -26,16 +30,24 @@ export function createSnackbar(clock: ClientClock = clientClock) {
   return {
     state: readonly(state),
     current: () => current,
-    /** `text`: its own sentence (a `t()` key) in place of the kind's line. */
-    show(kind: SnackKind, retry?: () => void, text?: string) {
+    /** `text`: its own sentence (a `t()` key) in place of the kind's line. `ms`: its own time (a notice's). */
+    show(
+      kind: SnackKind,
+      retry?: () => void,
+      text?: string,
+      options: { ms?: number | null; actionLabel?: string } = {},
+    ) {
       const snack: Snack = {
         id: ++next,
         kind,
         ...(text ? { text } : {}),
         ...(retry && snackRetries(kind) ? { retry } : {}),
+        ...(retry && options.actionLabel
+          ? { actionLabel: options.actionLabel }
+          : {}),
       };
       set(snack);
-      const ms = SNACK_MS[kind];
+      const ms = options.ms !== undefined ? options.ms : SNACK_MS[kind];
       if (ms !== null)
         timer = clock.schedule(() => {
           if (current === snack) set(null);
@@ -47,6 +59,18 @@ export function createSnackbar(clock: ClientClock = clientClock) {
     fail(reason: unknown, action: string, retry?: () => void) {
       const f = failureSnack(reason, action);
       return this.show(f.kind, f.retries ? retry : undefined, f.text);
+    },
+    /** A line of the room that is not a failure ("Copiado"; "Thread morta" with "Desfazer"; "O arquivo não fechou." with
+     *  "Recarregar", `ms` null: until it is solved). `text` is a `t()` key or text already in the person's language. */
+    notice(
+      text: string,
+      ms: number | null = SNACK_MS.notice,
+      action?: SnackAction,
+    ) {
+      return this.show("notice", action?.run, text, {
+        ms,
+        ...(action ? { actionLabel: action.label } : {}),
+      });
     },
     /** Takes it away (✕), or only the one with this id / kind when given. */
     dismiss(which?: { id?: number; kind?: SnackKind }) {
@@ -66,3 +90,8 @@ export function createSnackbar(clock: ClientClock = clientClock) {
 export type Snackbar = ReturnType<typeof createSnackbar>;
 /** The app's one snackbar (RoomSnackbar.svelte shows it). A failed background action anywhere calls `show`. */
 export const snackbar = createSnackbar();
+/** A notice that stays until it is solved (an `$effect` returns this): shown once, taken away by the cleanup. */
+export function holdNotice(text: string, action: SnackAction) {
+  const id = snackbar.notice(text, null, action);
+  return () => snackbar.dismiss({ id });
+}

@@ -47,7 +47,9 @@
       data-room-snackbar={$shown.kind}
       text={t(snackText($shown))}
       icon={snackIcon($shown.kind)}
-      actionLabel={$shown.retry ? t("Tentar de novo") : undefined}
+      actionLabel={$shown.retry
+        ? t($shown.actionLabel ?? "Tentar de novo")
+        : undefined}
       onaction={$shown.retry ? () => snackbar.retry() : undefined}
       closeLabel={t("Fechar")}
       onclose={() => snackbar.dismiss({ id })}

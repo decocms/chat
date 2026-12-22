@@ -17,7 +17,8 @@ export function createAccountLogout(options: {
   warning(): void;
   post(all: boolean): Promise<{ ok: boolean }>;
   success(all: boolean): void;
-  failure(): void;
+  /** Says it, then runs `reload` (now or a little later). */
+  failure(reload: () => void): void;
   reload(): void;
 }) {
   let pending = false,
@@ -46,8 +47,7 @@ export function createAccountLogout(options: {
       options.success(all);
     } catch {
       if (active) {
-        options.failure();
-        options.reload();
+        options.failure(options.reload);
       }
     }
     // Navigation/reload is terminal for this document; repeated clicks never start another cleanup or POST.

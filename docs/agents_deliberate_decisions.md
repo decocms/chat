@@ -9091,3 +9091,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A failure that showed a useful server sentence now shows the action's line; the sentence is in the console.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · fix/web-warning-surfaces · Room notices, file banner and alert() become the snackbar
+
+- Agent: claude-opus-5-5
+- Context: Warnings pass 2 (deco.chat thread eaf90a50, approved by Pamela), proposta section 5 and ds-aviso v4: one notice at a time, in one place; nothing red under the composer; a card's answer that did not go stays under its buttons.
+- Decision:
+  - The room's light notice (`$view.notice`) is gone: `showNotice` puts the line in the app's snackbar (`snackbar.notice`, kind `notice`, its own time and button: "Desfazer", "Tentar de novo"). "Copiado" stays a notice (2.5 s, no button), as the proposta says; ds-aviso says routine success is no notice, so it can go in a later pass.
+  - With no composer on screen, or a phone sheet over it, the snackbar is drawn at the foot of the screen (z-50), so a thread menu in the phone's drawer still shows its line.
+  - "O arquivo não fechou." (C22), "Não deu para mudar de página." and "Não deu para abrir a sala." are snackbars that stay until solved (`holdNotice`), with "Recarregar" or "Tentar de novo".
+  - Sign-out: `alert()` is gone. "Notificações podem continuar chegando aqui." is a snackbar and the sign-out goes on (the page leaves, so it may be seen only briefly). "Não deu para sair." stays with "Recarregar", and the page still reloads 4 s later to check the session.
+  - The composer's errors and the mic's are a snackbar (once each time they change); a file's own error stays on its attachment card.
+  - Card, permission and the composer's question: "Não enviada · Tentar de novo" under the buttons; a known refusal is "Não enviada" with its sentence as the hint and no button; a poll's vote is still a snackbar.
+  - Thread actions (copy link, dismiss, done, rename, kill, undo) say "Não deu para <ação>." with "Tentar de novo" in the snackbar.
+- Other options: keep the light notice and only change its texts (two surfaces in the same place, against "one at a time"); drop "Copiado" now (ds-aviso) instead of following the proposta.
+- Risk: low. A notice that was on top of the phone's drawer is now the snackbar at the same place; the sign-out warning is no longer blocking.
+- Undo: Revert the pull request.
+- Status: open

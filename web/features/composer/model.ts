@@ -520,42 +520,28 @@ export type PendingAttachment = {
   phase: "queued" | "uploading" | "ready" | "error";
   error?: string;
 };
-/** The composer's own line under the field is only for what the person must change (a file, a reply, a secret): a
- *  send that failed stays in the thread as "Não enviada", and no connection is the room's snackbar. */
+/** Nothing under the composer (warnings pass 2): what the person must change (a file, a reply, a secret) is the room's
+ *  snackbar (ComposerForm.svelte), a send that failed stays in the thread as "Não enviada", and no connection is the
+ *  snackbar's own line. */
 export const composerLine = (error: string) => !!error && error !== "offline";
 export function composerError(
   error: string,
   t: (text: string, vars?: Record<string, string | number>) => string,
 ): string {
-  if (error === "timeout")
-    return t(
-      "O upload não foi confirmado. Confira os arquivos antes de tentar novamente.",
-    );
-  if (error === "account-changed")
-    return t("A conta mudou; selecione o arquivo novamente.");
+  if (error === "timeout") return t("Arquivo não enviado.");
+  if (error === "account-changed") return t("Selecione o arquivo de novo.");
   if (error === "forbidden") return t("Você não tem acesso a esta sala.");
-  if (error === "attachments-limit")
-    return t("Anexe no máximo 10 arquivos por mensagem.");
+  if (error === "attachments-limit") return t("Até 10 arquivos por mensagem.");
   if (error === "attachments-pending")
-    return t("Espere os anexos terminarem ou remova-os.");
-  if (error === "reply-missing")
-    return t(
-      "A mensagem não está mais disponível. Cancele a resposta para continuar.",
-    );
+    return t("Aguarde os anexos terminarem.");
+  if (error === "reply-missing") return t("Essa mensagem não existe mais.");
   if (error === "draft-limit")
-    return t(
-      "Envie ou descarte um dos seus 64 rascunhos antes de abrir outro.",
-    );
+    return t("Muitos rascunhos. Envie ou descarte um.");
   if (error === "empty message") return t("A mensagem está vazia.");
-  if (error.startsWith("blocked:"))
-    return t(
-      "Não enviei: parece {reason}. Segredo não entra na sala, nem pra você nem pros agents. Manda por um canal seguro.",
-      { reason: error.slice(8).trim() },
-    );
-  if (error.startsWith("file-size:"))
-    return `${error.slice(10).trim()}: ${t("Arquivo maior que o limite: 10MB, ou 50MB para áudio.")}`;
-  if (error.startsWith("file-empty:"))
-    return `${error.slice(11).trim()}: ${t("Arquivo vazio.")}`;
+  // Never the kind of secret on screen (warnings pass 2, C19).
+  if (error.startsWith("blocked:")) return t("Segredos não entram na sala.");
+  if (error.startsWith("file-size:")) return t("Arquivo grande demais.");
+  if (error.startsWith("file-empty:")) return t("Arquivo vazio.");
   // Never the server's or the exception's text (the warnings standard): the code's or refusal's line, "too many", else
   // the action's (snackbar/errors.ts).
   return t(failureText(error, "Não deu para enviar."));
