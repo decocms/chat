@@ -32,6 +32,7 @@
     deployParts,
     threadTitle,
     type MessageFooter as Footer,
+    type MessageStatus,
   } from "./model";
   import { messageById } from "../../../shared/replica/privacy";
   import { isCallNote } from "../../../shared/call";
@@ -189,6 +190,20 @@
     // From inside a thread the server also writes a line in main, and an undo would leave it there: no undo.
     if (answer.ok)
       startedThread.set(m.thread === "main" ? { id, at: Date.now() } : null);
+  }
+  /** "Pedir de novo" (Pamela, thread 3a2c316c): a reply to your request that mentions the agent that stopped on it.
+   *  A reply to your own agent wakes it (chat#969); the footer reads the reply as a try (model.ts resumeStatuses). */
+  async function askAgain(status: MessageStatus) {
+    if (!status.resume) return false;
+    const answer = await actions.request({
+      t: "msg",
+      thread: m.thread,
+      text: vb.t("@{agent} retoma isto?", { agent: status.resume.tag }),
+      reply_to: m.id,
+      client_id: crypto.randomUUID(),
+      sent_via: "web",
+    });
+    return classify(answer) !== "refused";
   }
   // Also while the message is still sending: the bar renders only once the room has it (below), and the room's copy
   // keeps this element, so a mouse that came in while it was sending gets no second pointerenter.
@@ -913,7 +928,12 @@
               {vb}
             />{/if}
           {#if footer && !origin}<div class="ml-auto">
-              <MessageFooter {footer} {vb} />
+              <MessageFooter
+                {footer}
+                {vb}
+                onresume={askAgain}
+                agentSwitch={actions.agentSwitch}
+              />
             </div>{/if}
         </div>{/if}
     </div>

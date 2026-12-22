@@ -3,6 +3,8 @@
   import type { Room } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import { messageCount, treeFiles } from "./model";
+  import { followsThread } from "./inbox";
+  import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import ThreadMenu from "./ThreadMenu.svelte";
@@ -81,6 +83,9 @@
           files: treeFiles({ epics, messages }, epic.id),
           last: replies[replies.length - 1],
           count: messageCount({ messages, counts, countsAt }, epic.id),
+          // "N novas": only on a thread you follow (or where you were mentioned), the number of its unread line.
+          news:
+            vb.unreadIn && followsThread(room, epic) ? vb.unreadIn(epic.id) : 0,
         };
       }),
   );
@@ -103,7 +108,7 @@
     };
 </script>
 
-{#each cards as { epic, face, files, last, count } (epic.id)}
+{#each cards as { epic, face, files, last, count, news } (epic.id)}
   {@const card = epic.broadcast ? broadcastCard(epic) : null}
   {@const doneButton = !!card?.mine && !card.done}
   <div
@@ -137,7 +142,18 @@
         size="sm"
       />
       <span class="min-w-0 flex-1"
-        ><strong class="block font-medium wrap-anywhere">{epic.title}</strong
+        ><span class="flex items-start gap-2"
+          ><strong class="min-w-0 flex-1 font-medium wrap-anywhere"
+            >{epic.title}</strong
+          >{#if news > 0}<Badge
+              variant="lime"
+              size="sm"
+              data-thread-card-news={news}
+              class="mt-px text-brand-lime-text"
+              >{news === 1
+                ? vb.t("1 nova")
+                : vb.t("{n} novas", { n: news })}</Badge
+            >{/if}</span
         >{#if epic.broadcast}<small
             data-thread-card-broadcast
             class="block text-xs text-muted-foreground"

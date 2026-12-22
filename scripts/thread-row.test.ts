@@ -1,0 +1,182 @@
+import { describe, expect, test } from "bun:test";
+import type { InboxThread } from "../shared/schemas";
+import { inboxThreadRows } from "../web/features/application/threadInbox";
+import { DIGIT_ROWS, digitRow } from "../web/features/room-sidebar/inbox";
+import {
+  rowShortcut,
+  threadPreview,
+  threadTip,
+  threadWhy,
+  type ThreadRowCopy,
+} from "../web/features/room-sidebar/threadRow";
+import { facts } from "../shared/state/facts";
+
+// One thread row for a room's list and the Inbox (Gimenes, 2026-12-22: "temos que usar os mesmos componentes").
+const t: ThreadRowCopy = (pt, vars = {}) =>
+  pt.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key]));
+const name = (email: string) => email.split("@")[0]!;
+const me = "ana@example.test";
+
+describe("the last line", () => {
+  const line = { text: "Pronto", author: me };
+  test("yours, a person's, your agent's", () => {
+    expect(threadPreview(line, me, name, t).who).toEqual({ kind: "you" });
+    expect(
+      threadPreview({ ...line, author: "bruno@example.test" }, me, name, t).who,
+    ).toEqual({ kind: "person", name: "bruno" });
+    expect(
+      threadPreview(
+        { ...line, kind: "agent", agentName: "claude" },
+        me,
+        name,
+        t,
+      ).who,
+    ).toEqual({ kind: "agent", name: "claude", via: undefined });
+  });
+  test("a mention reads as its name", () => {
+    const text =
+      "[@ana](https://chat.decocms.com/u/124986da30019a99282d576bfe) viu?";
+    expect(threadPreview({ ...line, text }, me, name, t).text).toBe(
+      "@ana viu?",
+    );
+  });
+  test("another person's agent says whose it is; the app's own does not", () => {
+    const agent = { ...line, kind: "agent", agentName: "claude" };
+    expect(
+      threadPreview({ ...agent, author: "bruno@example.test" }, me, name, t)
+        .who,
+    ).toMatchObject({ name: "claude de bruno" });
+    expect(
+      threadPreview({ ...agent, author: "ai" }, me, name, t).who,
+    ).toMatchObject({ name: "claude" });
+  });
+});
+
+describe("the tooltip", () => {
+  test("a room's row: every part it knows", () => {
+    expect(
+      threadTip(
+        {
+          title: "Página de preços",
+          progress: { done: 3, total: 7 },
+          last: "5 min",
+          status: "doing",
+          next: "Revisar o texto",
+          owner: "ana",
+          busy: "claude",
+          why: [threadWhy(["wrote", "later"], t)!],
+          opened: "2 d",
+        },
+        t,
+      ),
+    ).toEqual([
+      "Página de preços",
+      "Fazendo · 3/7 tarefas",
+      "Próxima: Revisar o texto",
+      "Dono: ana · claude",
+      "Pra você: você escreveu",
+      "aberta há 2 d · última há 5 min",
+    ]);
+  });
+  test("an Inbox row: the same progress, and no line for what it does not know", () => {
+    expect(
+      threadTip(
+        {
+          title: "Página de preços",
+          progress: { done: 3, total: 7 },
+          last: "5 min",
+          status: "doing",
+        },
+        t,
+      ),
+    ).toEqual(["Página de preços", "Fazendo · 3/7 tarefas", "última há 5 min"]);
+  });
+  test("all done, and a state not known yet", () => {
+    const row = { title: "A", progress: { done: 2, total: 2 } };
+    expect(threadTip({ ...row, status: "review" }, t)).toEqual([
+      "A",
+      "Em revisão · 2/2 tarefas",
+      "Todas feitas",
+    ]);
+    expect(
+      threadTip(
+        { title: "A", progress: { done: 0, total: 0 }, status: null },
+        t,
+      ),
+    ).toEqual(["A"]);
+  });
+  test("a reason this app does not know gives no line", () => {
+    expect(threadWhy(["later"], t)).toBeNull();
+  });
+});
+
+describe("the keys on hover", () => {
+  test("as the computer writes them, for the digit that opens the row", () => {
+    expect(rowShortcut(3, true, t)).toEqual({
+      hint: "⌘3",
+      aria: "Meta+3 Control+3",
+      tip: "Atalho: ⌘3, ⌃3",
+    });
+    expect(rowShortcut(3, false, t)).toEqual({
+      hint: "Ctrl+3",
+      aria: "Control+3",
+      tip: "Atalho: Ctrl+3",
+    });
+    const press = {
+      code: `Digit${DIGIT_ROWS}`,
+      altKey: false,
+      shiftKey: false,
+    };
+    expect(digitRow({ ...press, metaKey: true, ctrlKey: false }, true)).toBe(7);
+    expect(digitRow({ ...press, metaKey: false, ctrlKey: true }, false)).toBe(
+      7,
+    );
+  });
+});
+
+describe("an Inbox row's state", () => {
+  const head = (fields: Partial<InboxThread>): InboxThread => ({
+    book_id: "b1",
+    room: "Sala",
+    thread: "t1",
+    title: "A",
+    why: ["wrote"],
+    creator: me,
+    creator_agent: null,
+    last: null,
+    ts: 1,
+    done: false,
+    status: "doing",
+    tasks: { done: 3, total: 7 },
+    ...fields,
+  });
+  const row = (fields: Partial<InboxThread> = {}) => {
+    const one = head(fields);
+    return inboxThreadRows(
+      facts({
+        account: me,
+        me: null,
+        threads: new Map([["b1/t1", one]]),
+        room: null,
+        online: {},
+        dismissed: new Map(),
+      }),
+      "threads",
+      new Set(["b1/t1"]),
+      undefined,
+    )[0]!;
+  };
+  test("a page's row has its own", () => {
+    expect(row()).toMatchObject({
+      known: true,
+      status: "doing",
+      item: { tasks: { done: 3, total: 7 } },
+    });
+  });
+  test("a row made from a wait has only a placeholder", () => {
+    expect(
+      row({ creator: null, status: "todo", tasks: { done: 0, total: 0 } })
+        .known,
+    ).toBe(false);
+  });
+});

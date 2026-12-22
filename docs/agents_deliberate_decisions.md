@@ -9172,3 +9172,78 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Only the card's texts change, plus three optional fields in one answer.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · fix/agent-pause-no-window · One rule stops a loop of agents
+
+- Agent: claude-opus-5-6
+- Context: Gimenes replaced the two limits of 100 ("2026-12-22 · feat/agent-run-limit-100") with one rule: 20 agent messages in 10 minutes, from two or more agents, with nothing from a person, wake no agent. A long autonomous job goes on. He did not say how some cases behave.
+- Decision:
+  - The refusal of a post ("room paused") is removed. Every listen asks the server before it wakes an agent, so the rule in those answers is enough. It is also in the paths that the router did not cover: the router off, a failed router, a burst, role agents and the notify URL.
+  - The count includes the message itself (the 20th wakes no one), and the window ends at the message's own time, not at the time of the read. A listen that asks later gets the same answer.
+  - The two agents can be any two that wrote in the window. A message with no agent on it (the message of an upload) counts, but is never one more agent of its person.
+  - `read_room` keeps `paused`, always false: older clients read it.
+  - `AGENT_STREAK_OFF` is not read. It only removed the refusal, which no room has now. The value stays in `wrangler.jsonc` until a human removes it.
+- Not changed: `ROLE_AGENT_CAP` (`Book.roleWake`): at most 30 wakes an hour that come only from the person's own agents, for a person with two or more agents in the room or a role agent.
+- Other options: keep the refusal too (a long job's reports are refused); ask the clock at the read (a stopped message wakes an agent later, and the loop starts again by itself).
+- Risk: medium. A loop slower than 20 messages in 10 minutes never stops. An agent that reports 19 times in 10 minutes and gets one answer from another agent does not wake for that answer.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · feat/task-doing-now · Task in doing: who, since when, and the chat's block
+
+- Agent: claude-opus-5-5
+- Context: Approved suggestion (deco.chat thread 99c40a62, Pamela): a task in `doing` shows the agent's spinning mark and "<agent> fazendo agora · há N min", and the chat's block says "<agent> está fazendo: <tarefa> · k de n". The server knew the status, but not since when or by which agent.
+- Decision:
+  - The server keeps `doing_ts`, `doing_by` (the agent's human, or the person), `doing_name` and `doing_kind` on `tasks`, and sends them as an optional `doing` on a task in doing only. A task that is already in doing keeps its first time; a task that leaves doing loses them. Tasks in doing from before this change have no `doing`: the row says who without "há N min".
+  - The row's caption shows "<agent> fazendo agora" in place of the owner's picker while the task is in doing (the mock has no picker there). The agent works for its human, who owns the task. The due date stays.
+  - A click on the spinning mark marks the task done, as the box did, so the row keeps its one-click action.
+  - The chat's block shows the task only when an agent works in the thread (the block is there today). A task in doing with no agent at work shows only on its row.
+  - "k de n" is the task's place in the thread's order (the order the server keeps), not in the list on screen, which puts done tasks last.
+  - The working block moved to its own component (`web/features/chat/ChatWorking.svelte`) so the gallery can draw it (`?probe=task-doing`). Local development cannot make an agent's ack and a task in doing at the same time.
+- Other options: keep the owner's picker next to the line (the mock has one line); a new block for a task in doing with no agent at work (not in the mock).
+- Risk: low. New nullable columns; older clients ignore the new field.
+- Undo: Revert the pull request. The columns stay, unused.
+
+### 2026-12-22 · feat/shared-thread-row · One thread row in rooms and the Inbox
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for the same component for the threads of a room and of the Inbox, with only the avatar or small parts different. He named two differences: the keys on hover and the progress. Both lists used `InboxRow`, but each list filled it in its own way.
+- Decision:
+  - A new component, `ThreadRow`, fills `InboxRow` for a thread. `InboxRow` stays the row's box, because a DM uses it too.
+  - The Inbox gets the task count and ⌘1 to ⌘8. The digits count each row of the sidebar's list, DMs too, because the keys follow the place on screen. Popovers and phones have no keys.
+  - One tooltip: title, status and tasks, next task, owner, why, age. The room gets the title. The Inbox gets the status and the age. The Inbox's API has no next task and no owner, so it has no line for them.
+  - The room names the person of another person's agent ("claude de Ana"), as the Inbox did, and shows a mention as its name.
+  - What waits on you replaces the last line only in the Inbox, as before.
+- Other options: show what waits on you in the room's row too (it hides the last message); keep the short agent name in both (the Inbox had a reason for the long one); also merge the two lists (the room's list draws only the rows on screen, the Inbox's has pages).
+- Risk: low. The Inbox's count changes on its next read, not at once.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · feat/pedir-de-novo · "Pedir de novo" under your own request that an agent stopped on
+
+- Agent: claude-opus-5-5
+- Context: Approved suggestion "“Parou” vem com “Pedir de novo”" (Pamela, deco.chat thread 3a2c316c). The open point (the button after 2 tries) was answered in the thread: the button stays and the footer says "sem resposta".
+- Decision:
+  - "Stopped" is an ack `doing` older than 20 minutes on your own message, with no message of that agent since its last ack. A router's `idle` on a message the agent never took does not count (that agent did not take the request).
+  - Only the author of the request sees the line "– X parou · há N min" with the button. The other people keep the agent's face beside the readers, as before (#674: no status line that is not about them).
+  - The button posts a reply to the request, "@<agent's full form> retoma isto?". Your replies to the request that mention that agent are its tries: their acks count for the request and draw nothing under the try. A try with no ack reads as "está fazendo isso" for 5 minutes (`RESUME_WAIT`), then as "parou" again. After 2 tries with no answer (`RESUME_TRIES`), the line says "sem resposta" and the button stays.
+  - "Ligar <agent>" shows only for one of your agents that is switched off here. It uses the switch of "Seus agents" (`delivery`), the same as the list. Another person's agent always gets "Pedir de novo".
+  - No `track()` event: the browser app has no `track()`. The reply is a normal message, so the Worker's message events count it.
+- Other options: show the "parou" line to everyone (brings back the line #674 removed); count tries from a new field on the server (a server change for a client-only rule); keep "está fazendo isso" for 20 minutes after a try (a dead agent would hide the button for 20 minutes).
+- Risk: low. Client only. Old requests of yours that an agent took and never closed, with no reply from it, show the line with the button.
+
+### 2026-12-22 · feat/thread-card-novas · "N novas" on a thread card: token and follow rule
+
+- Agent: claude-opus-5-5
+- Context: Approved proposal (room b1e9be13fb69, thread 06ad8560, Pamela): a pill "N novas" ("N new") at the end of a thread card's title line, only for a person who follows the thread or was @mentioned there. Light theme: dark green text `#4a6b00`. Rule 11 forbids hard-coded values.
+- Decision:
+  - A new theme token `brand-lime-text` (`--vb-brand-lime-text`): `#4a6b00` in light (6.19:1 on white, 6.18:1 on `card`), the brand lime `#d0ec1a` in dark. It copies `brand-purple-text` (purple as text: darker on light, the brand color on dark). No existing token fits: `brand-soft` (`#8caa25`) is 2.6:1 on white, and `brand-foreground` (`#07401a`) is not lime in dark.
+  - The pill is the studio `Badge` (`lime`, `sm`, its lime dot) with `text-brand-lime-text`. No new component.
+  - "Follows" is the For-you rule of the room's list (`inboxRows`) without its waits: you made the thread, you wrote there, your agent wrote there or you were mentioned there (its first line too), and it is open and not dismissed (`followsThread`, room-sidebar/inbox.ts). The web has no "Seguir" switch for a thread; "Dispensar" is how you stop following one.
+  - The number is the chat viewport's own count for the "N mensagens não lidas" line (`unreadIn`): the thread's messages after the read point that the line uses, not yours. It shows only while the room says that the thread has news for you (`Room.unread`). So the pill and the line always agree, and the pill goes when you read the thread.
+  - Known limit, from the line: an open of the room moves your read point in the whole room to its newest message (Book `markRead`). So the next open of the room shows neither the line nor the pill on a thread that you did not open, while the room still lists it as unread. A fix needs a read point for each thread on the client (the Book's `thread_reads`), a server change that this pull request does not make.
+  - No `track()` event: the browser app has no event path (as the earlier entries), and the card's click already opens the thread.
+- Other options: a lime-filled pill (`bg-brand text-brand-foreground`, as the ↓ button's count): the proposal asks for green text in light. The `u` wait's red number: it is 1 per thread and only for a mention, a reply or @room, so it is not "N" and not "follows".
+- Risk: low. Only a card under a message changes.
+- Undo: Revert the pull request.
+- Status: open

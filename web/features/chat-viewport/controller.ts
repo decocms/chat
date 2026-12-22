@@ -964,7 +964,13 @@ export function createChatViewport(options: {
           );
         else ownedSurface.top(before.top);
       } else if (keep === "stay") {
-        if (!jump && gliding === null) ownedSurface.top(before.top);
+        // A reader at the end stays at the end. This runs after growth() followed a row that opened in this render (the
+        // "seen" faces): the old top left that row under the fold, and with the pointer on the chat no resize follows it.
+        if (!jump && gliding === null) {
+          if (pinned && before.height - before.top - before.client < 2)
+            bottom();
+          else ownedSurface.top(before.top);
+        }
       } else if (keep)
         ownedSurface.top(
           before.top + ownedSurface.metrics().height - before.height,
@@ -999,6 +1005,31 @@ export function createChatViewport(options: {
       report();
     },
     pinned: () => pinned,
+    /** The number that the "N mensagens não lidas" line of `thread` shows if it opens now: its messages after your read
+     *  point (the room's as it opened, or what you saw of the thread since), not yours. 0 when the room does not say
+     *  that the thread has news for you (`Room.unread`) or the read point is not known. A thread card's "N novas". */
+    unreadIn(shown: Room, target: string) {
+      if (
+        shown.id !== readRoom ||
+        readFrom === undefined ||
+        !shown.unread?.includes(target)
+      )
+        return 0;
+      const point = Math.max(readFrom, seen.get(target) ?? 0),
+        replies =
+          projection?.shown === shown
+            ? projection.replies
+            : replyIndex(shown.messages);
+      return threadBody(
+        shown,
+        visibleChatMessages(shown, target),
+        replies,
+      ).filter(
+        (message) =>
+          message.id > point &&
+          !(message.author === shown.me && message.kind !== "agent"),
+      ).length;
+    },
     /** Explicit own-send/latest/force-bottom intent. Incoming peer messages do
      * not advance an unpinned window or grow its count. */
     followLatest() {

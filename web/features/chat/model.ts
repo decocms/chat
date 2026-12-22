@@ -20,7 +20,7 @@ import {
 } from "../../../shared/inline/flatten";
 import { lineById } from "../../../shared/replica/privacy";
 import { isCallNote } from "../../../shared/call";
-import type { Ack, Room } from "../../../shared/room";
+import type { Ack, Message, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
 import type { RichAuthor } from "../rich-text/types";
 import { isGroupBook } from "../room-scope/groupBook";
@@ -414,7 +414,15 @@ export type MessageStatus = {
   ack: Ack;
   kind: "blocked" | "doing" | "done" | "waiting" | "idle";
   owners: string[];
+  /** Your own request that this agent took ("doing") and then stopped on, with no answer: the footer says "parou"
+   *  with "Pedir de novo" (resumeStatuses). `tag` is the agent's full @form for the reply, `tries` how many times you
+   *  asked again since its last answer. */
+  resume?: { tag: string; tries: number };
 };
+/** How long a "Pedir de novo" reads as "está fazendo isso" while the agent has not acked it yet. */
+export const RESUME_WAIT = 5 * 60_000;
+/** After this many tries with no answer, the footer says "sem resposta" (the button stays). */
+export const RESUME_TRIES = 2;
 export type Reader = { receipt: Receipt; read: boolean };
 export type MessageFooter = {
   statuses: MessageStatus[];
@@ -479,6 +487,91 @@ export function ackStatuses(room: Pick<Room, "acks" | "epics">, now: number) {
   }
   return out;
 }
+/**
+ * "Pedir de novo" (Pamela, deco.chat thread 3a2c316c). A request of yours that an agent took ("doing") and then went
+ * quiet on, with no message of that agent since, keeps a "– X parou" line with the button, only for you. Your replies
+ * to the request that mention that agent are its tries: the agent's acks on them count for the request, so the request
+ * says "está fazendo isso" again, and a try it did not ack yet reads as "doing" for RESUME_WAIT. Other people see the
+ * agent's face, as before.
+ */
+export function resumeStatuses(
+  room: Pick<Room, "me" | "messages" | "origins" | "handles">,
+  now: number,
+  byMessage: ReadonlyMap<number, readonly MessageStatus[]>,
+): Map<number, readonly MessageStatus[]> {
+  const out = new Map(byMessage);
+  const mine = (m: Message | undefined) =>
+    !!m && m.author === room.me && m.kind !== "agent" && !m.deleted;
+  const replies = new Map<number, Message[]>();
+  for (const m of room.messages)
+    if (m.reply_to != null && mine(m)) {
+      const list = replies.get(m.reply_to);
+      if (list) list.push(m);
+      else replies.set(m.reply_to, [m]);
+    }
+  for (const id of byMessage.keys()) {
+    const request = lineById(room.messages, id);
+    if (!mine(request)) continue;
+    // A try handled before it keeps what its request took from it.
+    const next = (out.get(id) ?? []).map((status) => {
+      if (status.ack.status !== "doing") return status;
+      const agent = agentOf(status.ack),
+        email = status.ack.email;
+      const same = (row: {
+        name?: string | null;
+        who: string;
+        email: string;
+      }) => agentOf(row) === agent && row.email === email;
+      const tag = agentTagOf(agent, email, room.handles ?? {});
+      const tries = (replies.get(id) ?? []).filter(
+        (m) =>
+          (!!status.ack.agent_id &&
+            m.refs?.agents.some((a) => a.agent_id === status.ack.agent_id)) ||
+          m.text.toLowerCase().includes(`@${tag}`),
+      );
+      // The tries' acks are the request's: the try itself shows no line of its own.
+      const chain = [status];
+      for (const m of tries) {
+        const on = out.get(m.id);
+        if (!on) continue;
+        chain.push(...on.filter((s) => same(s.ack)));
+        out.set(
+          m.id,
+          on.filter((s) => !same(s.ack)),
+        );
+      }
+      const last = chain.reduce((a, b) => (b.ack.ts > a.ack.ts ? b : a));
+      const asked = tries.at(-1)?.ts ?? 0;
+      const since = Math.max(last.ack.ts, asked);
+      // It answered after its last sign: it did not stop, it just never said done.
+      const answered = room.messages.some(
+        (m) =>
+          m.kind === "agent" &&
+          m.author === email &&
+          m.ts > since &&
+          (status.ack.agent_id && m.agent_id
+            ? m.agent_id === status.ack.agent_id
+            : (m.agent_name || m.via) === agent),
+      );
+      if (answered) return last;
+      if (asked > last.ack.ts)
+        return now - asked < RESUME_WAIT
+          ? { ...last, kind: "doing" as const, ack: { ...last.ack, ts: asked } }
+          : {
+              ...last,
+              kind: "idle" as const,
+              ack: { ...last.ack, ts: asked },
+              resume: { tag, tries: tries.length },
+            };
+      // Quiet since its last ack (a "doing" over 20 minutes old, or the router passing on a try): it stopped.
+      return last.kind === "idle"
+        ? { ...last, resume: { tag, tries: tries.length } }
+        : last;
+    });
+    out.set(id, next);
+  }
+  return out;
+}
 export function messageFooters(
   room: Room,
   thread: string,
@@ -498,13 +591,14 @@ export function messageFooters(
     }
     return value;
   };
-  for (const [id, statuses] of statusesByMessage)
+  for (const [id, statuses] of resumeStatuses(room, now, statusesByMessage))
     for (const status of statuses) {
       seen.add(`${id}|${agentOf(status.ack)}|${status.ack.email}`);
       // An agent that looked and did nothing (a router passing, or work that went quiet), or that finished (its reply
       // says so), is not a line under the message: it is a face beside the read receipts, and "stopped" or "ended"
       // shows on hover (Valls: no "✓ claude-2 did it" line). No gaps between messages.
-      if (status.kind === "idle" || status.kind === "done")
+      // Your own request it stopped on keeps its line, with "Pedir de novo" (resumeStatuses).
+      if ((status.kind === "idle" && !status.resume) || status.kind === "done")
         at(id).passed.push(status);
       else at(id).statuses.push(status);
     }

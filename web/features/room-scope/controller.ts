@@ -11,6 +11,7 @@ import type { InboxBriefPort } from "../smart-inbox/brief";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type {
+  Ack,
   Attachment,
   Message,
   Room,
@@ -119,6 +120,7 @@ import {
   agentPresence,
   agentQueue,
   agentStatus,
+  callableOf,
 } from "../agents/model";
 import { agentMarkLabel } from "../agents/roomCopy";
 import type { RoomAgentSession } from "../agents/room";
@@ -984,6 +986,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       }),
     );
   }
+  /** Your agent row in this room that acked: its switch (shared/callable.ts), by its id, else its @name. */
+  function ownAgentRow(ack: Ack) {
+    const me = room()?.me,
+      data = agent ? get(agent.state).data : null;
+    if (!me || !data || ack.email !== me) return undefined;
+    return callableOf(data, me).find(
+      (row) =>
+        row.email === me &&
+        (ack.agent_id && row.source === "agent"
+          ? row.id === ack.agent_id
+          : row.name === (ack.name || ack.who)),
+    );
+  }
   function syncAgent() {
     const next = services.syncAgents();
     if (next === agent) return;
@@ -1301,6 +1316,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   ? t("com calma")
                   : mode,
           typingNote: (id) => snapshot.typingNotes.get(id),
+          unreadIn: (target) => viewport.unreadIn(value, target),
         };
         const threadRequest = (command: RoomCommand) =>
           owned() ? request(command) : failed();
@@ -1410,6 +1426,23 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           },
           draftReply: (draft) => {
             if (owned()) reply(draft.messageId, draft);
+          },
+          // "Ligar <agent>" under your request that an agent of yours stopped on, when it is off here (chat/MessageFooter).
+          agentSwitch: {
+            off: (ack) => {
+              const row = ownAgentRow(ack);
+              return !!row && !row.on;
+            },
+            turnOn: (ack) => {
+              const row = ownAgentRow(ack);
+              if (!owned() || !row || !agent) return;
+              void agent.delivery(
+                row.source === "sandbox" && row.machine
+                  ? { machine: row.machine }
+                  : { agent: row.id },
+                true,
+              );
+            },
           },
           forward: thread.startsWith("pre:") ? undefined : forwardPort,
           navigate: (id, target) => {
