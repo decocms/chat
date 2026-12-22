@@ -1,0 +1,1071 @@
+// The one loop: pick the most important thread that is behind, download its recent messages, save them, and the screen
+// changes by itself. A pure state machine for one tab: `handle(input, now)` returns the effects to run. The caller
+// owns the network, the database, the timers, the leader election and the messages between tabs.
+import { newerRow, withSnippet } from "./saved";
+import { rank, tierOf, type Ranked } from "./priority";
+import {
+  roomOf,
+  type Access,
+  type Answer,
+  type Call,
+  type Config,
+  type Effect,
+  type Grant,
+  type Input,
+  type Key,
+  type ListRow,
+  type TxOp,
+  type TxResult,
+  type View,
+  type WindowAnswer,
+} from "./types";
+
+export const DEFAULTS = {
+  window: 60,
+  keep: 400,
+  listPage: 200,
+  background: true,
+  whileOpening: "continue",
+  sameWindow: "join",
+  hedgeMs: 0,
+  abortOnLeave: true,
+  storageBytes: 50_000_000,
+  trafficBytes: 5_000_000,
+  retryMs: 1000,
+  retryMaxMs: 30_000,
+} as const satisfies Omit<Config<never>, "size" | "snippet">;
+
+type Row = ListRow & {
+  /** The saved version. 0 = never downloaded. */
+  have: number;
+  bytes: number;
+  /** The last known size, also after the window was evicted. */
+  estimate: number;
+  /** The version being written now. */
+  writing: number;
+  fails: number;
+  notBefore: number;
+};
+type Request = {
+  call: Call;
+  lane: "demand" | "background" | "list";
+  epoch: number;
+  rev: number;
+  pass?: Pass;
+};
+/** One reading of the list, from its newest row down to `after`. */
+type Pass = {
+  after: number;
+  before: number | null;
+  head: number | null;
+  whole: string[];
+  /** The rooms whose rows this reading has from the start. */
+  mine: string[];
+  /** Listing everything: a saved row that no page had does not exist any more. */
+  seen: Set<Key> | null;
+};
+type Pending<M> =
+  | { t: "open-session"; account: string }
+  | { t: "load" }
+  | { t: "wipe"; session: number }
+  | { t: "read"; key: Key }
+  | {
+      t: "save";
+      key: Key;
+      version: number;
+      shown: { version: number; messages: M[]; more: boolean } | null;
+      grant: Grant;
+      answer: WindowAnswer<M>;
+      /** The seq of the row that went with it. 0 = this tab had none. */
+      sent?: number;
+    }
+  | { t: "page"; key: Key }
+  | {
+      t: "list";
+      pass: Pass;
+      rows: ListRow[];
+      next: number | null;
+      head: number;
+      /** The end of a reading of everything. */
+      whole: boolean;
+    }
+  | { t: "revoke"; room: string; op: TxOp<M> }
+  | { t: "remove"; key: Key; op: TxOp<M> }
+  | { t: "evict" };
+
+export function createCore<M extends { id: number }>(config: Config<M>) {
+  let out: Effect<M>[] = [];
+  let ids = 0,
+    clock = 0;
+  let access: Access | null = null;
+  let account: string | null = null;
+  let leader = false;
+  let rows = new Map<Key, Row>();
+  const requests = new Map<number, Request>();
+  const pending = new Map<number, Pending<M>>();
+  /** Rooms that this tab knows it lost and whose removal is not written yet. */
+  const revoking = new Set<string>();
+  /** Told before the saved copy opened. */
+  const early = new Set<string>();
+  let open: Key | null = null;
+  let view: View<M> = blank(null, "none");
+  let wantsOlder = false;
+  /** Answers that the store refused because its list does not have the thread (yet). They are saved when a newer row
+   *  of it comes. */
+  const held = new Map<Key, Extract<Pending<M>, { t: "save" }>>();
+  /** This tab's own rows are complete up to this seq. Another tab can move the saved cursor past it. */
+  let covered = 0,
+    wantsLoad = false;
+  let wantsList = false,
+    /** Asked again while a reading was on its way: it may have been answered before this. */
+    listAgain = false,
+    listFails = 0,
+    listNotBefore = 0,
+    pass: Pass | null = null;
+  let wake: { id: number; at: number } | null = null;
+  const hedges = new Map<number, Key>();
+  let spent = 0,
+    average = 10_000,
+    saveFails = 0,
+    savesNotBefore = 0,
+    backgroundFails = 0,
+    backgroundNotBefore = 0;
+  const counters = { joined: 0, hedged: 0, denied: 0, stale: 0 };
+
+  function blank(key: Key | null, status: View<M>["status"]): View<M> {
+    return { key, status, version: 0, messages: [], more: false };
+  }
+  function show(next: View<M>) {
+    view = next;
+    out.push({ t: "view", view });
+  }
+  const backoff = (fails: number) =>
+    Math.min(config.retryMaxMs, config.retryMs * 2 ** Math.min(fails, 10));
+  function timer(ms: number) {
+    const id = ++ids;
+    out.push({ t: "timer", id, ms });
+    return id;
+  }
+  function wakeAt(at: number) {
+    if (wake && wake.at <= at) return;
+    wake = { id: timer(Math.max(0, at - clock)), at };
+  }
+  const epochOf = (key: Key) =>
+    access && !revoking.has(roomOf(key))
+      ? access.rooms[roomOf(key)]
+      : undefined;
+  function tx(what: Pending<M>, op: TxOp<M>) {
+    const id = ++ids;
+    pending.set(id, what);
+    out.push({ t: "tx", id, op });
+  }
+  function http(call: Call, lane: Request["lane"], more?: Pass) {
+    const id = ++ids;
+    requests.set(id, {
+      call,
+      lane,
+      epoch: call.t === "list" ? 0 : epochOf(call.key)!,
+      rev: access!.rev,
+      ...(more ? { pass: more } : {}),
+    });
+    out.push({ t: "http", id, lane, call });
+    return id;
+  }
+  function abort(test: (request: Request) => boolean) {
+    for (const [id, request] of requests)
+      if (test(request)) {
+        requests.delete(id);
+        out.push({ t: "abort", id });
+      }
+  }
+  const asking = (key: Key, lane?: Request["lane"]) =>
+    [...requests.values()].some(
+      (r) =>
+        r.call.t === "window" &&
+        r.call.key === key &&
+        (!lane || r.lane === lane),
+    );
+
+  function newRow(row: ListRow): Row {
+    return {
+      ...row,
+      have: 0,
+      bytes: 0,
+      estimate: 0,
+      writing: 0,
+      fails: 0,
+      notBefore: 0,
+    };
+  }
+  function putRow(next: ListRow) {
+    const old = rows.get(next.key);
+    const row = newerRow(old, next);
+    if (!row) return;
+    rows.set(next.key, old ? { ...old, ...row } : newRow(row));
+    if (row.removed) forget(next.key);
+  }
+  /** The thread does not exist: nothing of it stays on screen or here. The row stays, so an older notice is old. */
+  function forget(key: Key) {
+    const row = rows.get(key);
+    if (row) row.have = row.bytes = row.writing = 0;
+    abort((r) => r.call.t !== "list" && r.call.key === key);
+    if (open === key) show(blank(key, "unavailable"));
+  }
+  function loseRoom(room: string) {
+    for (const key of [...rows.keys()])
+      if (roomOf(key) === room) rows.delete(key);
+    abort((r) => r.call.t !== "list" && roomOf(r.call.key) === room);
+    if (open && roomOf(open) === room) show(blank(open, "unavailable"));
+  }
+  function revoke(room: string) {
+    if (!access) return void early.add(room);
+    if (revoking.has(room)) return;
+    revoking.add(room);
+    loseRoom(room);
+    // Not known here: another tab may have saved it, so the store has to check.
+    const epoch = access.rooms[room] ?? null;
+    const op: TxOp<M> = { op: "revoke", session: access.session, room, epoch };
+    tx({ t: "revoke", room, op }, op);
+  }
+  /** What the store says now. Rooms that went away, or came back with a new epoch, take their content with them. */
+  function adopt(
+    next: Access,
+    /** This tab read the rows of this room itself. */
+    mine: (room: string) => boolean = () => false,
+  ) {
+    const was = access;
+    if (was && next.session !== was.session) return void signedOut();
+    // Transactions of one tab run in order, so a result is never older than the one before it.
+    access = next;
+    if (was)
+      for (const room of Object.keys(was.rooms))
+        if (next.rooms[room] !== was.rooms[room]) {
+          loseRoom(room);
+          if (next.rooms[room] !== undefined && open && roomOf(open) === room)
+            show(blank(open, "loading"));
+        }
+    // Another tab let this room in, or finished its list: its rows are in the store, not here.
+    if (was)
+      for (const room of Object.keys(next.rooms))
+        if (
+          (next.rooms[room] !== was.rooms[room] ||
+            was.partial.includes(room)) &&
+          !next.partial.includes(room) &&
+          !mine(room)
+        )
+          wantsLoad = true;
+    // The thread on screen waited for this access.
+    if (
+      open &&
+      view.status === "unavailable" &&
+      epochOf(open) !== undefined &&
+      !rows.get(open)?.removed
+    )
+      show(blank(open, "loading"));
+  }
+  function signedOut() {
+    abort(() => true);
+    for (const [id, what] of pending)
+      if (what.t !== "wipe" && what.t !== "open-session") pending.delete(id);
+    access = account = null;
+    rows = new Map();
+    revoking.clear();
+    held.clear();
+    early.clear();
+    pass = null;
+    covered = 0;
+    wantsList = listAgain = wantsLoad = false;
+    listFails = listNotBefore = saveFails = savesNotBefore = 0;
+    backgroundFails = backgroundNotBefore = 0;
+    hedges.clear();
+    wake = null;
+    if (view.status !== "none" || open) show(blank(null, "none"));
+    open = null;
+  }
+
+  // ---- the list ----
+  const list = () => {
+    if (pass) listAgain = true;
+    wantsList = true;
+  };
+  function listMore() {
+    if (!access || !wantsList) return;
+    if (listNotBefore > clock) return wakeAt(listNotBefore);
+    if ([...requests.values()].some((r) => r.lane === "list")) return;
+    if ([...pending.values()].some((p) => p.t === "list")) return;
+    if (!pass) listAgain = false;
+    pass ??= {
+      after: covered,
+      before: null,
+      head: null,
+      whole: covered ? [...access.partial] : [],
+      mine: [],
+      seen: covered ? null : new Set(),
+    };
+    http(
+      {
+        t: "list",
+        after: pass.after,
+        before: pass.before,
+        whole: pass.whole,
+        limit: config.listPage,
+      },
+      "list",
+      pass,
+    );
+  }
+  /** A reading stopped in the middle. Another tab may have finished the rooms that it was listing. */
+  function dropPass() {
+    if (pass?.whole.length) wantsLoad = true;
+    pass = null;
+  }
+  function listFailed() {
+    dropPass();
+    listNotBefore = clock + backoff(listFails++);
+    wakeAt(listNotBefore);
+  }
+  function listed(request: Request, answer: Answer<M>) {
+    if (answer.t !== "list") return listFailed();
+    if (request.pass !== pass || !pass || !access) return;
+    if (answer.reset) {
+      pass = {
+        after: 0,
+        before: null,
+        head: null,
+        whole: [],
+        mine: [],
+        seen: new Set(),
+      };
+      return;
+    }
+    listFails = 0;
+    const first = pass.head === null;
+    pass.head ??= answer.head;
+    if (first) pass.mine = pass.after === 0 ? answer.rooms : pass.whole;
+    for (const row of answer.rows) pass.seen?.add(row.key);
+    // Rows that moved up while the pages came have a seq over the first page's head: one more, short reading.
+    const last = answer.next === null && answer.head === pass.head;
+    const end =
+      answer.next === null
+        ? {
+            cursor: pass.head,
+            whole: pass.mine,
+            drop: last ? unseen(pass) : [],
+          }
+        : null;
+    tx(
+      {
+        t: "list",
+        pass,
+        rows: answer.rows,
+        next: answer.next,
+        head: answer.head,
+        whole: last,
+      },
+      {
+        op: "list",
+        session: access.session,
+        rev: request.rev,
+        rooms: answer.rooms,
+        rows: answer.rows,
+        covers: first && pass.after === 0,
+        end,
+      },
+    );
+  }
+  const unseen = ({ seen, head }: Pass) =>
+    seen
+      ? [...rows.values()]
+          .filter((r) => r.seq > 0 && r.seq <= head! && !seen.has(r.key))
+          .map((r) => r.key)
+      : [];
+  function listSaved(
+    what: Extract<Pending<M>, { t: "list" }>,
+    result: TxResult<M> | null,
+  ) {
+    if (!result) return listFailed();
+    const partial = access?.partial ?? [];
+    const had = access?.rooms ?? {};
+    adopt(
+      result.access,
+      (room) =>
+        result.status === "ok" &&
+        what.pass.mine.includes(room) &&
+        // Partial before and not now, in the middle of this reading: another tab finished it first.
+        (what.next === null || !partial.includes(room)),
+    );
+    if (!access) return;
+    if (result.status !== "ok") {
+      // The access changed while the page came: ask again, it may name a room that you lost.
+      counters.denied++;
+      dropPass();
+      return;
+    }
+    for (const row of what.rows) {
+      const room = roomOf(row.key);
+      if (epochOf(row.key) === undefined) continue;
+      // Read before the thread went, and landed after a newer reading.
+      if (
+        !rows.has(row.key) &&
+        row.seq <= covered &&
+        had[room] === access.rooms[room] &&
+        !partial.includes(room) &&
+        !access.partial.includes(room)
+      )
+        continue;
+      putRow(row);
+    }
+    if (what.whole)
+      for (const key of unseen(what.pass)) {
+        forget(key);
+        rows.delete(key);
+      }
+    if (pass !== what.pass) return;
+    if (what.next === null) covered = Math.max(covered, pass.head!);
+    if (what.next !== null) pass.before = what.next;
+    else if (what.head > pass.head!)
+      pass = {
+        after: pass.head!,
+        before: null,
+        head: null,
+        whole: [],
+        mine: [],
+        seen: pass.seen,
+      };
+    else {
+      pass = null;
+      // A room that came in the middle still needs its rows.
+      wantsList = listAgain || access.partial.length > 0;
+      if (open && view.status === "loading" && epochOf(open) === undefined)
+        show(blank(open, "unavailable"));
+    }
+  }
+
+  // ---- windows ----
+  const behind = (row: Row) => {
+    if (row.removed) return false;
+    // The open thread is on screen even when it could not be saved, or another tab evicted it. Scroll-back needs it saved.
+    const shown =
+      open === row.key && view.status === "ready" && !(wantsOlder && !row.have)
+        ? view.version
+        : 0;
+    const have = Math.max(row.have, row.writing, shown);
+    return have === 0 || row.version > have;
+  };
+  function ask(row: Row, lane: "demand" | "background") {
+    return http(
+      { t: "window", key: row.key, since: row.have, limit: config.window },
+      lane,
+    );
+  }
+  /** A link to a thread that the list never had leaves nothing behind. */
+  function leave() {
+    if (open && rows.get(open)?.seq === 0) rows.delete(open);
+  }
+  function demand() {
+    if (!open || !access) return;
+    if (epochOf(open) === undefined) {
+      // A link to a room that is not in the list (yet): only the list can say that you may read it.
+      return;
+    }
+    let row = rows.get(open);
+    if (!row) {
+      row = newRow({
+        key: open,
+        seq: 0,
+        version: 0,
+        activity: 0,
+        unread: false,
+        waiting: false,
+        snippet: null,
+      });
+      rows.set(open, row);
+    }
+    if (row.removed) {
+      if (view.status !== "unavailable") show(blank(open, "unavailable"));
+      return;
+    }
+    if (behind(row) && !asking(open, "demand")) {
+      const coming = asking(open);
+      if (row.notBefore > clock) wakeAt(row.notBefore);
+      else if (coming && config.sameWindow === "join") {
+        if (!hedges.size && config.hedgeMs) hedge(open);
+      } else {
+        ask(row, "demand");
+        if (config.hedgeMs) hedge(open);
+      }
+    }
+    if (
+      wantsOlder &&
+      view.status === "ready" &&
+      ![...requests.values()].some((r) => r.call.t === "page") &&
+      ![...pending.values()].some((p) => p.t === "page")
+    ) {
+      const before = view.messages[0]?.id;
+      if (!view.more || before === undefined) wantsOlder = false;
+      else if (row.notBefore > clock) wakeAt(row.notBefore);
+      else
+        http({ t: "page", key: open, before, limit: config.window }, "demand");
+    }
+  }
+  function hedge(key: Key) {
+    hedges.set(timer(config.hedgeMs), key);
+  }
+  const lanes = (lane: Request["lane"]) =>
+    [...requests.values()].filter((r) => r.lane === lane).length;
+  /** An open waits for the network: its own request, or the background one that it joined. */
+  const opening = () => lanes("demand") > 0 || (open !== null && asking(open));
+  function background() {
+    if (!access || !leader || !config.background) return;
+    if (lanes("background")) return;
+    if (savesNotBefore > clock) return wakeAt(savesNotBefore);
+    if (backgroundNotBefore > clock) return wakeAt(backgroundNotBefore);
+    if (config.whileOpening !== "continue" && opening()) return;
+    if (spent >= config.trafficBytes) return;
+    let best: Row | null = null,
+      soonest = Infinity;
+    for (const row of rows.values()) {
+      if (row.key === open || row.writing || !behind(row)) continue;
+      if (row.notBefore > clock) {
+        soonest = Math.min(soonest, row.notBefore);
+        continue;
+      }
+      if (best && rank(best, row) <= 0) continue;
+      best = row;
+    }
+    if (best && fits(best)) ask(best, "background");
+    else if (soonest < Infinity) wakeAt(soonest);
+  }
+  /** There is space, or enough of it is used by less important threads. So the background never downloads what the
+   *  next eviction would throw away. */
+  function fits(row: Row) {
+    let free =
+      config.storageBytes -
+      access!.bytes -
+      ((row.estimate || average) - row.bytes);
+    if (free >= 0) return true;
+    for (const other of rows.values())
+      if (other.bytes && other.key !== open && rank(row, other) < 0) {
+        free += other.bytes;
+        if (free >= 0) return true;
+      }
+    return false;
+  }
+  function evict() {
+    if (!access || access.bytes <= config.storageBytes) return;
+    if ([...pending.values()].some((p) => p.t === "evict")) return;
+    const kept = [...rows.values()]
+      .filter((r) => r.bytes && r.key !== open)
+      .sort(rank);
+    let over = access.bytes - config.storageBytes;
+    const keys: Key[] = [];
+    while (over > 0 && kept.length) {
+      const row = kept.pop()!;
+      over -= row.bytes;
+      row.have = row.bytes = 0;
+      keys.push(row.key);
+    }
+    if (keys.length)
+      tx({ t: "evict" }, { op: "evict", session: access.session, keys });
+  }
+  function windowAnswered(id: number, request: Request, answer: Answer<M>) {
+    const call = request.call;
+    if (call.t === "list") return;
+    const key = call.key,
+      row = rows.get(key);
+    // The access changed since the request: whatever it says is about another access.
+    if (epochOf(key) !== request.epoch) return;
+    if (answer.t === "fail") {
+      if (answer.reason === "forbidden") {
+        revoke(roomOf(key));
+        return list();
+      }
+      if (answer.reason === "gone") {
+        if (!row) return;
+        row.removed = true;
+        forget(key);
+        const op: TxOp<M> = {
+          op: "remove",
+          key,
+          grant: { session: access!.session, epoch: request.epoch },
+          seq: row.seq,
+        };
+        return tx({ t: "remove", key, op }, op);
+      }
+      if (request.lane === "background")
+        // The network failed, not this thread: no other thread goes out in its place.
+        backgroundNotBefore = clock + backoff(backgroundFails++);
+      else if (row) row.notBefore = clock + backoff(row.fails++);
+      return;
+    }
+    if (request.lane === "background") backgroundFails = 0;
+    if (!row || row.removed) return;
+    const grant = { session: access!.session, epoch: request.epoch };
+    if (answer.t === "page") {
+      if (answer.version > row.version) row.version = answer.version;
+      return tx({ t: "page", key }, { op: "page", key, grant, answer });
+    }
+    if (answer.t !== "window") return;
+    // The first answer wins; the other request for the same window has nothing to add.
+    abort((r) => r.call.t === "window" && r.call.key === key);
+    if (answer.version < row.version) {
+      // The answer is older than the notice: it is saved as what it is, and the newer version stays missing.
+      counters.stale++;
+      row.notBefore = clock + backoff(row.fails++);
+    } else row.fails = row.notBefore = 0;
+    row.version = Math.max(row.version, answer.version);
+    save(row, {
+      t: "save",
+      key,
+      version: answer.version,
+      grant,
+      answer,
+      shown:
+        answer.kind === "whole"
+          ? {
+              version: answer.version,
+              messages: answer.messages,
+              more: answer.more,
+            }
+          : null,
+    });
+  }
+  function save(row: Row, what: Extract<Pending<M>, { t: "save" }>) {
+    const { key, grant, answer } = what;
+    row.writing = Math.max(row.writing, what.version);
+    tx(
+      { ...what, sent: row.seq },
+      {
+        op: "window",
+        key,
+        grant,
+        answer,
+        row: row.seq ? pick(row) : null,
+      },
+    );
+  }
+  function saveHeld() {
+    for (const [key, what] of held) {
+      const row = rows.get(key);
+      if (row && row.seq <= (what.sent ?? 0)) continue;
+      held.delete(key);
+      if (row && !row.removed && epochOf(key) === what.grant.epoch)
+        save(row, what);
+    }
+  }
+  /** The answer could not be saved: the open thread is drawn from it. */
+  function showAnswer({ key, shown }: Extract<Pending<M>, { t: "save" }>) {
+    const row = rows.get(key);
+    if (
+      open === key &&
+      row &&
+      !row.removed &&
+      shown &&
+      epochOf(key) !== undefined &&
+      shown.version > view.version
+    )
+      show({ key, status: "ready", ...shown });
+  }
+  function saved(
+    what: Extract<Pending<M>, { t: "save" | "page" | "read" }>,
+    result: TxResult<M> | null,
+  ) {
+    const key = what.key;
+    if (!result) {
+      const row = rows.get(key);
+      if (what.t === "save") {
+        // Nothing was written, so the version is still missing. The open thread is drawn from the answer.
+        if (row) {
+          if (row.writing === what.version) row.writing = 0;
+          row.notBefore = clock + backoff(row.fails++);
+        }
+        savesNotBefore = clock + backoff(saveFails++);
+        wakeAt(savesNotBefore);
+        showAnswer(what);
+      } else if (row) {
+        // Not readable: as if it were not saved.
+        if (what.t === "read") row.have = row.bytes = 0;
+        else row.notBefore = clock + backoff(row.fails++);
+      }
+      return;
+    }
+    adopt(result.access);
+    if (!access) return;
+    const row = rows.get(key);
+    if (what.t === "save") {
+      saveFails = savesNotBefore = 0;
+      if (row && row.writing === what.version) row.writing = 0;
+    }
+    if (result.status === "denied") {
+      counters.denied++;
+      return list();
+    }
+    if (!row || row.removed || epochOf(key) === undefined) return;
+    if (result.status === "gone") {
+      row.removed = true;
+      return forget(key);
+    }
+    if (result.status === "unlisted") {
+      row.have = row.bytes = 0;
+      row.notBefore = clock + backoff(row.fails++);
+      if (what.t !== "save") return;
+      showAnswer(what);
+      // The store does not have the row that this tab knew: the thread went away, or it moved while a list was read.
+      if (what.sent) wantsLoad = true;
+      held.set(key, what);
+      return list();
+    }
+    const window = result.window ?? null;
+    row.have = window?.version ?? 0;
+    row.bytes = window?.bytes ?? 0;
+    if (window) {
+      row.estimate = window.bytes;
+      average = average * 0.9 + window.bytes * 0.1;
+      if (window.version >= row.version)
+        Object.assign(row, withSnippet(row, window, config));
+      if (open === key && window.version >= view.version)
+        show({
+          key,
+          status: "ready",
+          version: window.version,
+          messages: window.messages,
+          more: window.more,
+        });
+    }
+    if (what.t === "page" && result.status === "ok") wantsOlder = false;
+    if (what.t !== "read" && result.status === "ok" && window)
+      out.push({
+        t: "peer",
+        note: {
+          t: "saved",
+          session: access.session,
+          key,
+          version: window.version,
+          bytes: window.bytes,
+        },
+      });
+  }
+  function readOpen() {
+    if (!open || !access || epochOf(open) === undefined) return;
+    if ([...pending.values()].some((p) => p.t === "read" && p.key === open))
+      return;
+    tx(
+      { t: "read", key: open },
+      { op: "read", session: access.session, key: open },
+    );
+  }
+  /** What the store has, whole: at the start, when the tab wakes up, and when another tab changed the access. */
+  function loaded(result: TxResult<M>) {
+    if (result.status !== "ok") {
+      signedOut();
+      return;
+    }
+    wantsLoad = false;
+    adopt(result.access, () => true);
+    if (!access) return;
+    covered = Math.max(covered, access.cursor);
+    // The tab that let the room in may stop before it lists it.
+    if (access.partial.length) list();
+    const before = rows;
+    rows = new Map();
+    for (const row of result.rows ?? [])
+      if (epochOf(row.key) !== undefined) rows.set(row.key, newRow(row));
+    for (const [key, old] of before) {
+      if (epochOf(key) === undefined) continue;
+      const row = rows.get(key);
+      // The store's list is complete up to the cursor: under it, what the store says wins, also "no such thread".
+      const listed =
+        old.seq > 0 &&
+        old.seq <= access.cursor &&
+        !access.partial.includes(roomOf(key));
+      if (!row && listed) {
+        if (open === key) show(blank(key, "loading"));
+        continue;
+      }
+      const best = row && (listed || row.seq > old.seq) ? row : old;
+      // This tab may know a newer version than the row that was saved.
+      const newest = row && row.version >= old.version ? row : old;
+      rows.set(key, {
+        ...old,
+        ...pick(best),
+        ...(best.removed
+          ? {}
+          : { version: newest.version, snippet: newest.snippet }),
+        have: 0,
+        bytes: 0,
+      });
+    }
+    for (const { key, version, bytes } of result.index ?? []) {
+      const row = rows.get(key);
+      if (row) {
+        row.have = version;
+        row.bytes = row.estimate = bytes;
+      }
+    }
+    if (open && view.status !== "ready") readOpen();
+  }
+  const pick = (row: ListRow): ListRow => ({
+    key: row.key,
+    seq: row.seq,
+    version: row.version,
+    activity: row.activity,
+    unread: row.unread,
+    waiting: row.waiting,
+    snippet: row.snippet,
+    ...(row.removed ? { removed: true } : {}),
+  });
+
+  function step(input: Input<M>) {
+    switch (input.t) {
+      case "login":
+        if (account === input.account) return;
+        if (account) signedOut();
+        account = input.account;
+        spent = 0;
+        tx(
+          { t: "open-session", account },
+          { op: "boot", account: input.account },
+        );
+        return;
+      case "logout": {
+        const session = access?.session;
+        signedOut();
+        if (session !== undefined)
+          tx({ t: "wipe", session }, { op: "wipe", session });
+        return;
+      }
+      case "leader":
+        leader = input.on;
+        return;
+      case "open": {
+        if (open === input.key) return;
+        const left = open;
+        leave();
+        open = input.key;
+        wantsOlder = false;
+        hedges.clear();
+        if (left && config.abortOnLeave)
+          abort(
+            (r) =>
+              r.lane === "demand" && r.call.t !== "list" && r.call.key === left,
+          );
+        if (config.whileOpening === "abort")
+          abort(
+            (r) =>
+              r.lane === "background" &&
+              r.call.t === "window" &&
+              r.call.key !== open,
+          );
+        const row = rows.get(open);
+        show(blank(open, row?.removed ? "unavailable" : "loading"));
+        if (!row) list();
+        if (row) row.notBefore = 0;
+        if (asking(open)) counters.joined++;
+        readOpen();
+        return;
+      }
+      case "close":
+        if (open && config.abortOnLeave) abort((r) => r.lane === "demand");
+        leave();
+        open = null;
+        wantsOlder = false;
+        show(blank(null, "none"));
+        return;
+      case "older":
+        wantsOlder = true;
+        return;
+      case "resume":
+        if (!access) return;
+        // The copy may belong to an access that ended while this tab slept: hide it until the store says.
+        if (open) show(blank(open, "loading"));
+        tx({ t: "load" }, { op: "load", session: access.session });
+        pass = null;
+        abort((r) => r.lane === "list");
+        listNotBefore = 0;
+        return list();
+      case "notice": {
+        const notice = input.notice;
+        if (!access) {
+          if (notice.t === "access" && !notice.allowed) early.add(notice.room);
+          return;
+        }
+        if (notice.t === "access") {
+          // A loss counts at once. A gain is only a hint: the list decides.
+          if (!notice.allowed) revoke(notice.room);
+          return list();
+        }
+        const { row } = notice;
+        if (epochOf(row.key) === undefined) return list();
+        if (
+          !rows.has(row.key) &&
+          row.seq <= covered &&
+          !access.partial.includes(roomOf(row.key))
+        )
+          // A late notice about a thread that the list, read after it, does not have.
+          return;
+        const had = rows.get(row.key)?.removed;
+        putRow(row);
+        const now = rows.get(row.key)!;
+        if (now.removed && !had) {
+          const op: TxOp<M> = {
+            op: "remove",
+            key: row.key,
+            grant: { session: access.session, epoch: epochOf(row.key)! },
+            seq: now.seq,
+          };
+          tx({ t: "remove", key: row.key, op }, op);
+        }
+        return;
+      }
+      case "answer": {
+        const request = requests.get(input.id);
+        // An aborted request has a cost too (its answer comes with no messages).
+        if (input.lane === "background") spent += input.bytes;
+        if (!request || !access) return;
+        requests.delete(input.id);
+        if (request.call.t === "list") listed(request, input.answer);
+        else windowAnswered(input.id, request, input.answer);
+        return;
+      }
+      case "tx": {
+        const what = pending.get(input.id);
+        if (!what) return;
+        pending.delete(input.id);
+        const result = input.result;
+        switch (what.t) {
+          case "open-session":
+            if (account !== what.account || access) {
+              // Signed out before the copy opened: it still has to go.
+              if (!account && result)
+                tx(
+                  { t: "wipe", session: result.access.session },
+                  { op: "wipe", session: result.access.session },
+                );
+              return;
+            }
+            if (!result) return tx(what, { op: "boot", account: what.account });
+            access = result.access;
+            loaded(result);
+            for (const room of early) revoke(room);
+            early.clear();
+            return list();
+          case "wipe":
+            // The copy must go: try again until it is written.
+            if (!result) {
+              // Another sign-in clears it by itself.
+              if (!account) tx(what, { op: "wipe", session: what.session });
+            } else out.push({ t: "peer", note: { t: "access" } });
+            return;
+          case "load":
+            if (!access) return;
+            if (!result)
+              return tx(what, { op: "load", session: access.session });
+            return loaded(result);
+          case "list": {
+            const rev = access?.rev;
+            listSaved(what, result);
+            if (access && access.rev !== rev)
+              out.push({ t: "peer", note: { t: "access" } });
+            return;
+          }
+          case "revoke":
+          case "remove":
+            if (!result) return tx(what, what.op);
+            if (what.t === "revoke") revoking.delete(what.room);
+            else if (access)
+              out.push({
+                t: "peer",
+                note: { t: "gone", session: access.session, key: what.key },
+              });
+            adopt(result.access);
+            if (what.t === "revoke") {
+              // Another tab has it again, under a newer access: its rows are in the store.
+              if (access && what.room in access.rooms) wantsLoad = true;
+              out.push({ t: "peer", note: { t: "access" } });
+            }
+            return;
+          case "evict":
+            if (result) adopt(result.access);
+            else if (access)
+              // Not written: learn again what is saved.
+              tx({ t: "load" }, { op: "load", session: access.session });
+            return;
+          default:
+            return saved(what, result);
+        }
+      }
+      case "timer": {
+        if (wake?.id === input.id) wake = null;
+        const key = hedges.get(input.id);
+        if (key === undefined) return;
+        hedges.delete(input.id);
+        const row = rows.get(key);
+        if (key === open && row && behind(row) && asking(key)) {
+          counters.hedged++;
+          ask(row, "demand");
+        }
+        return;
+      }
+      case "peer": {
+        const { note } = input;
+        if (!access) return;
+        if (note.t === "access")
+          return tx({ t: "load" }, { op: "load", session: access.session });
+        const row = rows.get(note.key);
+        if (note.t === "gone") {
+          if (note.session === access.session && row) {
+            row.removed = true;
+            forget(note.key);
+          }
+          return;
+        }
+        if (note.session !== access.session || !row || row.removed) return;
+        if (note.version > row.have) {
+          access = {
+            ...access,
+            bytes: access.bytes + note.bytes - row.bytes,
+          };
+          row.have = note.version;
+          row.bytes = row.estimate = note.bytes;
+        }
+        if (open === note.key && note.version >= view.version) readOpen();
+        return;
+      }
+    }
+  }
+  return {
+    handle(input: Input<M>, now: number): Effect<M>[] {
+      out = [];
+      clock = Math.max(clock, now);
+      step(input);
+      saveHeld();
+      if (wantsLoad && access) {
+        wantsLoad = false;
+        tx({ t: "load" }, { op: "load", session: access.session });
+      }
+      listMore();
+      demand();
+      background();
+      evict();
+      return out;
+    },
+    view: () => view,
+    /** For tests and measures: never for the screen. */
+    inspect: () => ({
+      access,
+      account,
+      rows: rows as ReadonlyMap<Key, Row>,
+      open,
+      requests: requests as ReadonlyMap<number, Request>,
+      pending: pending as ReadonlyMap<number, Pending<M>>,
+      spent,
+      counters,
+      idle: !requests.size && !pending.size && !wake && !(access && wantsList),
+    }),
+    tier: (key: Key) => {
+      const row = rows.get(key) as Ranked | undefined;
+      return row ? tierOf(row) : 0;
+    },
+  };
+}
+export type Core<M extends { id: number }> = ReturnType<typeof createCore<M>>;
