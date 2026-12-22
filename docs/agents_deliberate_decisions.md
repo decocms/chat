@@ -9049,3 +9049,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-21 · feat/free-discussion · "Discussão livre" per thread, with a budget
+
+- Agent: claude-opus-5-5
+- Context: Gui (deco.chat msg 4851): in the Strategy room the Claudes should debate for a while in autopilot, but the pause after 6 agent posts in a row stops them every few messages.
+- Decision:
+  - A per-thread window in the room's `meta` (`free:<thread>` = `{from, until, by}`), 15, 30 or 60 minutes. No new column: it is read like `answer:<id>`.
+  - While it is on, `agentStreak` returns 0 for that thread and the router gets `agents_before: 0` (src/book.ts). `src/router-rule.ts` does not change, so the router bench cases stay as they are.
+  - The cap: 60 agent posts in the thread per window (`FREE_TALK_BUDGET`). Worst case of one window: 60 agent posts in at most 60 minutes, then the usual pause until a person writes. The per-agent `AGENT_LIMIT` rate limit still applies to each post.
+  - Only a person turns it on: the room command `thread.free` comes only from a person's socket; an agent's `update_thread free_minutes` is refused unless its human wrote in the room in the last 15 minutes.
+  - New component `FreeTalkItems.svelte`: the same three items (or "Encerrar") in the status pill's menu (desktop) and the phone's ⋮; no existing menu component had them. The desktop pill "Livre até 14:30" with ✕ sits after the status pill.
+- Other options: a column in `epics` (a migration for one value); a room-wide switch like `AGENT_STREAK_OFF` (no expiry, not per thread); no budget (a loop could run the whole window).
+- Risk: low. The window and the budget both end it; nothing changes in a thread without it.
+- Undo: Revert the pull request.
+- Status: open

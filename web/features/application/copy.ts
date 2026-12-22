@@ -906,6 +906,11 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu pra dispensar as notificações. Tente de novo.":
     "Couldn't dismiss notifications. Try again.",
   "Matar thread": "Kill thread",
+  "Discussão livre": "Free discussion",
+  "Livre até {time}": "Free until {time}",
+  "Encerrar discussão livre": "End free discussion",
+  "Encerrar (livre até {time})": "End (free until {time})",
+  "{n} min": "{n} min",
   "Thread morta": "Thread killed",
   "Thread de volta": "Thread restored",
   "Não deu pra desfazer. Tente de novo.": "Couldn't undo. Try again.",

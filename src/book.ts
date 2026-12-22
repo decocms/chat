@@ -94,6 +94,12 @@ import {
   wireKillers,
 } from "../shared/threadKill";
 import {
+  FREE_TALK_BUDGET,
+  FREE_TALK_MINUTES,
+  freeTalkOn,
+  type FreeTalk,
+} from "../shared/freeTalk";
+import {
   CHANGED_SINCE_REV_SQL,
   CHANGES_V2_DROP,
   CURRENT_REV_SQL,
@@ -1088,6 +1094,7 @@ export class Book extends DurableObject<Env> {
                 ? chosen
                 : "todo";
           const f = flags[e.id] ?? {};
+          const free = this.freeTalk(e.id);
           // Deploy stage after "Claude fez": { stage: "deployed" | "verified", at, note } set by agents (update_thread prod).
           return {
             ...e,
@@ -1104,6 +1111,7 @@ export class Book extends DurableObject<Env> {
             ...(ts ? { created: ts } : {}),
             ...(pinned ? { pinned: true } : {}),
             ...(killers ? { can_kill: killers } : {}),
+            ...(free ? { free_until: free.until } : {}),
             ...(broadcasts.has(e.id)
               ? { broadcast: broadcasts.get(e.id)! }
               : {}),
@@ -10551,7 +10559,8 @@ export class Book extends DurableObject<Env> {
         )
         .toArray();
       // The loop limit (src/router-rule.ts AGENT_RUN): the agent posts right before it, back to a person's message.
-      const run = agentsBefore(before);
+      // In a "Discussão livre" (shared/freeTalk.ts) the loop limit is off until its window or budget ends.
+      const run = this.freeTalkOpen(thread) ? 0 : agentsBefore(before);
       const recent = before
         .reverse()
         // One line per message (src/router-jev.ts recentLine): the router reads who spoke last line by line.
@@ -11229,6 +11238,7 @@ export class Book extends DurableObject<Env> {
         .includes(this.get("book_id") ?? "")
     )
       return 0; // a room working with many Claudes on purpose
+    if (this.freeTalkOpen(thread)) return 0; // "Discussão livre" (shared/freeTalk.ts)
     const authors = new Set<string>();
     let n = 0;
     for (const m of this.sql
@@ -11248,6 +11258,56 @@ export class Book extends DurableObject<Env> {
       n++;
     }
     return authors.size >= 2 ? n : 0;
+  }
+
+  /** The thread's "Discussão livre" (shared/freeTalk.ts) while it lasts; null when off or over. */
+  freeTalk(thread: string): FreeTalk | null {
+    const raw = this.get(`free:${thread}`);
+    if (!raw) return null;
+    try {
+      const free = JSON.parse(raw) as FreeTalk;
+      return Date.now() < free.until ? free : null;
+    } catch {
+      return null;
+    }
+  }
+  /** Agents may talk with no pause in this thread now: a free window with agent posts left in its budget. */
+  freeTalkOpen(thread: string): boolean {
+    const free = this.freeTalk(thread);
+    if (!free) return false;
+    const posts = this.sql
+      .exec<{ n: number }>(
+        `SELECT count(*) AS n FROM messages WHERE thread = ? AND kind = 'agent' AND ts >= ?`,
+        thread,
+        free.from,
+      )
+      .toArray()[0].n;
+    return freeTalkOn(free, Date.now(), posts);
+  }
+  /** Turn "Discussão livre" on for `minutes` (15, 30 or 60), or off (0). Only for a person: the app's command, or
+   *  their agent on their request (update_thread free_minutes). */
+  setFreeTalk(thread: string, minutes: number, by: string, via: string) {
+    if (!this.knownThread(thread))
+      return { ok: false, error: "unknown thread" };
+    if (minutes === 0)
+      this.sql.exec(`DELETE FROM meta WHERE k = ?`, `free:${thread}`);
+    else if ((FREE_TALK_MINUTES as readonly number[]).includes(minutes)) {
+      const now = Date.now();
+      const free: FreeTalk = { from: now, until: now + minutes * 60_000, by };
+      this.set(`free:${thread}`, JSON.stringify(free));
+    } else
+      return {
+        ok: false,
+        error: `free_minutes is 0 (ends it) or one of ${FREE_TALK_MINUTES.join(", ")}`,
+      };
+    this.ctx.waitUntil(
+      track(this.env, "free_talk", {
+        user: by,
+        dims: { book: this.get("book_id") ?? "", minutes, via },
+      }),
+    );
+    this.epicsChanged();
+    return { ok: true };
   }
 
   /** A webhook bot's notifying line (unread or push), if it has one left this hour: at most HOOK_NOTIFY_PER_HOUR in
@@ -11600,7 +11660,9 @@ export class Book extends DurableObject<Env> {
       return {
         ok: false,
         paused: true,
-        error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.`,
+        error: this.freeTalk(thread)
+          ? `room paused: this thread's free discussion used its ${FREE_TALK_BUDGET} agent messages. Wait for a person to write in the room, and tell your human.`
+          : `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.`,
       };
     // Checked here, after every refusal, and spent only once the line is stored: a refused or failed post spends none.
     const notify: HookNotify | undefined = hook
@@ -13826,6 +13888,25 @@ export class Book extends DurableObject<Env> {
             const r = await this.setEpicOwner(e, a.owner);
             if (!r.ok) return r;
           }
+          if (a.free_minutes !== undefined) {
+            // Only a person turns it on (shared/freeTalk.ts): their agent may, right after they wrote in the room.
+            const minutes = Number(a.free_minutes);
+            const asked = this.sql
+              .exec(
+                `SELECT 1 FROM messages WHERE author = ? AND kind IS NULL AND ts > ? LIMIT 1`,
+                email,
+                Date.now() - 15 * 60_000,
+              )
+              .toArray().length;
+            if (minutes && !asked)
+              return {
+                ok: false,
+                error:
+                  "free discussion needs your human: turn it on only when they ask for it in the room (no message of theirs in the last 15 minutes)",
+              };
+            const r = this.setFreeTalk(e, minutes, email, "agent");
+            if (!r.ok) return r;
+          }
           if (a.prod !== undefined) {
             const stage = s("prod");
             if (stage && stage !== "deployed" && stage !== "verified")
@@ -15139,6 +15220,15 @@ export class Book extends DurableObject<Env> {
           String(m.id),
         );
         return this.epicsChanged();
+      case "thread.free": {
+        const out = this.setFreeTalk(
+          String(m.id),
+          m.minutes,
+          email,
+          m.via ?? "app",
+        );
+        return out.ok ? undefined : new Refused(out.error ?? "refused");
+      }
       case "epic.order": // the sidebar's drag: the room's epics in this order (shared); epics left out keep theirs, new ones go last
         if (!Array.isArray(m.ids)) return;
         {

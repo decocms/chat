@@ -3811,6 +3811,7 @@ try {
   if (flag("swipe-images")) await swipeImageScreens(browser, shots);
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
+  if (flag("free-talk")) await freeTalkScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
@@ -9194,6 +9195,146 @@ async function killThreadScreens(
   await desk.close();
 
   // Phones have no threads drawer (Gimenes, df22340d msg 3135): no row to long-press at 390 px.
+}
+
+/**
+ * "Discussão livre" (--free-talk, Gui deco.chat msg 4851). At 1440 px in light and dark: the status pill's menu with
+ * 15, 30 and 60 min, the pill "Livre até …" after 30 min, and the thread after its ✕. At 390 px: the ⋮ with the
+ * section, then "Encerrar". The run fails if the pill does not come or does not leave.
+ */
+async function freeTalkScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala de estratégia",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const { id } = (await tool("post", {
+    room_id,
+    text: "Vamos discutir o plano do trimestre.",
+  })) as { id: number };
+  const { epic_id } = (await tool("start_thread", {
+    room_id,
+    title: "Plano: prioridades do trimestre",
+    why: "Os agents debatem as prioridades",
+    from_message_id: id,
+    tasks: ["Listar opções"],
+  })) as { epic_id: string };
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    const desk = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await desk.goto(`${base}/b/${room_id}?t=${epic_id}`, {
+      waitUntil: "networkidle",
+    });
+    await desk.locator("[data-epic-status]").click();
+    await desk.locator('[data-free-talk-start="30"]').waitFor();
+    await shot(desk, `free-talk-menu-${scheme}-1440.png`);
+    await desk.locator('[data-free-talk-start="30"]').click();
+    await desk.locator("[data-free-talk-pill]").waitFor();
+    await desk.mouse.move(0, 0);
+    await shot(desk, `free-talk-pill-${scheme}-1440.png`);
+    await desk.locator("[data-free-talk-pill-end]").click();
+    await desk.locator("[data-free-talk-pill]").waitFor({ state: "detached" });
+    await shot(desk, `free-talk-ended-${scheme}-1440.png`);
+    await desk.close();
+  }
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    locale: "pt-BR",
+  });
+  await phone.goto(`${base}/b/${room_id}?t=${epic_id}`, {
+    waitUntil: "networkidle",
+  });
+  await phone.locator("[data-room-bar] [data-phone-more]").click();
+  await phone.locator('[data-free-talk-start="60"]').click();
+  await phone.locator("[data-room-bar] [data-phone-more]").click();
+  await phone.locator("[data-free-talk-end]").waitFor();
+  await shot(phone, "free-talk-menu-on-390.png");
+  await phone.locator("[data-free-talk-end]").click();
+  await phone.close();
+
+  // The server: two people's agents in the thread pause after 6 in a row; free discussion lets them go on, and only a
+  // person (or their agent right after they wrote) turns it on.
+  const bruno = `bruno-${Date.now().toString(36)}@example.test`;
+  const as = (who: string, path: string, body: unknown) =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(who)}`,
+      },
+      body: JSON.stringify(body),
+    });
+  await as(email, `/api/books/${room_id}/members`, { email: bruno });
+  await as(bruno, `/api/books/${room_id}/invite`, { yes: true });
+  const other = await connectTestAgent(bruno, "Claude Code (bruno)");
+  await other.switchOn(room_id);
+  let said = 0;
+  const talk = async (n: number) => {
+    const outs: {
+      ok?: boolean;
+      paused?: boolean;
+      error?: string;
+      repeat?: boolean;
+    }[] = [];
+    for (let i = 0; i < n; i++)
+      outs.push(
+        (await (i % 2 ? other : tool)("post", {
+          room_id,
+          thread: epic_id,
+          text: `Ponto ${++said} sobre as prioridades.`,
+        })) as { ok?: boolean; paused?: boolean },
+      );
+    return outs;
+  };
+  const before = await talk(7);
+  if (!before[6]?.paused)
+    throw new Error(`free-talk: no pause after 6: ${JSON.stringify(before)}`);
+  const refused = (await other("update_thread", {
+    room_id,
+    epic_id,
+    free_minutes: 15,
+  })) as { ok?: boolean };
+  if (refused.ok !== false)
+    throw new Error(
+      "free-talk: an agent turned it on with no ask of its human",
+    );
+  await as(email, `/api/books/${room_id}/post`, {
+    text: "Podem discutir livres por 15 min.",
+    thread: "main",
+  });
+  const on = (await tool("update_thread", {
+    room_id,
+    epic_id,
+    free_minutes: 15,
+  })) as { ok?: boolean; error?: string };
+  if (!on.ok) throw new Error(`free-talk: not turned on: ${on.error}`);
+  const during = await talk(4);
+  if (during.some((r) => r.ok !== true || "repeat" in r))
+    throw new Error(`free-talk: paused while free: ${JSON.stringify(during)}`);
+  await tool("update_thread", { room_id, epic_id, free_minutes: 0 });
+  const after = await talk(1);
+  if (!after[0]?.paused)
+    throw new Error(
+      `free-talk: no pause after it ended: ${JSON.stringify(after)}`,
+    );
+  console.log(
+    "free-talk: ok: pause at 7, free for 4 more, pause again after end",
+  );
 }
 
 /**

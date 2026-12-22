@@ -9,6 +9,7 @@
   import RoomBarTitle from "./RoomBarTitle.svelte";
   import RoomActions from "../room-sidebar/RoomActions.svelte";
   import EpicActions from "../room-sidebar/EpicActions.svelte";
+  import FreeTalkItems from "../room-sidebar/FreeTalkItems.svelte";
   import EpicStatusChoices from "../room-sidebar/EpicStatusChoices.svelte";
   import type { ComposerDrafts } from "../composer/drafts";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
@@ -942,6 +943,14 @@
         owner={header.owner}
         t={header.vb.t}
         ondone={list ? () => list.ondone(phoneEpic.id) : undefined}
+        via="header"
+      /></DropdownMenuGroup
+    ><DropdownMenuSeparator /><DropdownMenuGroup
+      data-phone-more-section="free-talk"
+      >{@render sectionLabel("Discussão livre")}<FreeTalkItems
+        epic={phoneEpic}
+        owner={header.owner}
+        t={header.vb.t}
         via="header"
       /></DropdownMenuGroup
     ><DropdownMenuSeparator />{/if}{#if footBar || phoneEpic}<DropdownMenuGroup
