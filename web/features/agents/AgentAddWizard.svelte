@@ -34,6 +34,8 @@
   import { KIND_NAME, machineLabel, wizardCards } from "./wizard";
   /**
    * "Conectar agent" (Pamela, mock v3): a dialog in two steps (a bottom drawer on a phone).
+   * 0. Your agents already in this room and off here, when there are: "Ligar" on each turns it on (owner.delivery, the
+   *    same switch as its row) and closes the dialog, before any way to add a new one (Gui #5221).
    * 1. Three ways, one short line and one action each. "No seu computador": one row per computer with the agents
    *    installed on it (a click on one picks the agent and the computer; an offline computer, or one with no agent, is
    *    disabled and goes to the end), the setup command with Copiar, and the Windows installer. "Na nuvem": Configurar.
@@ -113,6 +115,13 @@
     onThisComputer($runner, machine) && !!$runner.where?.folder,
   );
   const cards = $derived(wizardCards(data.machines ?? []));
+  /** Your agents already in this room and switched off here: one click turns one on (the same switch as its row). */
+  const off = $derived((data.mine ?? []).filter((p) => !p.on));
+  function turnOn(agent: string) {
+    if (!owner.current()) return;
+    void owner.delivery({ agent }, true);
+    open = false;
+  }
   const picked = $derived(cards.find((c) => c.machine.id === machine));
   const version = $derived(
     picked?.agents.find((a) => a.kind === kind)?.version ?? "",
@@ -364,7 +373,7 @@
 {/snippet}
 
 {#snippet head(
-  icon: "app-laptop" | "copy-01" | "cloud-01",
+  icon: "app-laptop" | "copy-01" | "cloud-01" | "zap",
   title: string,
   line: string,
 )}
@@ -432,6 +441,36 @@
           <DialogDescription>{text("wizPickDesc")}</DialogDescription>
         </div>
         <div class="grid gap-2.5">
+          <!-- 0. Your agents already here, off: turn one on (Gui #5221), before any new one. -->
+          {#if off.length}<section
+              data-agent-setup="existing"
+              class={cn(CARD, "grid gap-2.5 p-3")}
+            >
+              {@render head("zap", text("wizOffTitle"), text("wizOffSub"))}
+              <div class="grid gap-1.5">
+                {#each off as p (p.id)}<div
+                    data-agent-wizard-off={p.id}
+                    class="flex min-h-9 min-w-0 items-center gap-2 rounded-xl bg-muted py-1 pr-1 pl-2.5"
+                  >
+                    <AgentLogo
+                      kind={p.kind}
+                      url={p.avatar
+                        ? agentAvatarUrl(owner.roomId, p.id, p.avatar)
+                        : undefined}
+                      size="sm"
+                    /><b class="shrink-0 text-sm font-medium">@{p.name}</b
+                    >{#if p.machine_name}<span
+                        class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+                        >{label(p.machine_name)}</span
+                      >{:else}<span class="flex-1"></span>{/if}<Button
+                      size="sm"
+                      data-agent-wizard-turn-on={p.id}
+                      class="shrink-0"
+                      onclick={() => turnOn(p.id)}>{text("wizTurnOn")}</Button
+                    >
+                  </div>{/each}
+              </div>
+            </section>{/if}
           <!-- 1. Your computer: its rows (a click on an agent picks it and the computer), the setup command for another
                computer, and Windows' installer. -->
           <section
