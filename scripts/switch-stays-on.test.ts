@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 import { RELAUNCH_MAX, relaunchDelay } from "../shared/agentStage";
 import { AGENT_ENTITY_ALTERS } from "../src/agentEntity";
 import { applyLiveSessions } from "../src/agentPresence";
-import { desiredFor, type DesiredDb } from "../src/desiredState";
+import { applyRunnerReport, desiredFor, type DesiredDb } from "../src/desiredState";
 import { ROOM_AGENTS_ALTERS, ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
 import { seatSwitch, type SeatDb } from "../src/seatSwitch";
 import { settleSwitches, type SettleDb } from "../src/switchSettle";
@@ -101,4 +101,43 @@ test("a Claude that crashes at each start is opened again with a growing wait, t
   await seatSwitch.row(s.db as unknown as SeatDb, EMAIL, "a_1", "b1", false);
   await seatSwitch.row(s.db as unknown as SeatDb, EMAIL, "a_1", "b1", true);
   expect(s.row().retries).toBe(0);
+});
+
+test("a runner that reopens a Claude that exits at once gets the growing wait too, not a reopen each pass", async () => {
+  // 22 Dec 2026: a Mac's runner reopened 25 Claudes that exited at once every ~17 s; each `opening` only moved the
+  // start, so the settle never saw a failed stage and the loop never slowed.
+  let t = Date.now();
+  const s = setup(t);
+  s.sql.run(`ALTER TABLE machines ADD COLUMN runner_acks INTEGER`);
+  s.sql.run(`ALTER TABLE machines ADD COLUMN usage TEXT`);
+  const opening = (at: number) =>
+    applyRunnerReport(s.db as unknown as DesiredDb, EMAIL, "m1", { v: "1.10.188", agents: [{ agent_id: "a_1", epoch: 6, state: "opening" }] }, at);
+  const started = () => (s.sql.query(`SELECT started_at FROM room_agents WHERE id = 'ra1'`).get() as { started_at: number | null }).started_at;
+  // Switched on now: the first open is a start, not a relaunch.
+  s.sql.run(`UPDATE room_agents SET switched_at = ?, runner_at = NULL, started_at = NULL, retries = 0`, [t]);
+  await opening(t);
+  expect(s.row().retries).toBe(0);
+  expect(started()).toBe(t);
+  for (let n = 0; n < RELAUNCH_MAX; n++) {
+    // Its Claude exited; the runner's next pass opens it again.
+    t += 17_000;
+    await opening(t);
+    expect(s.row().retries).toBe(n + 1);
+    expect(s.row().switched_at - t).toBe(relaunchDelay(n));
+    expect(s.row().on_).toBe(1);
+    if (relaunchDelay(n)) {
+      // Out of the desired list while it waits: the runner closes it and does not open it each pass.
+      expect(started()).toBeNull();
+      expect(await s.desired(t + relaunchDelay(n) - 1)).toEqual([]);
+      t += relaunchDelay(n);
+      await opening(t);
+      expect(started()).toBe(t);
+    } else expect(started()).toBe(t);
+    expect((await s.desired(t)).length).toBe(1);
+  }
+  // Past RELAUNCH_MAX it is parked: on, not desired.
+  t += 17_000;
+  await opening(t);
+  expect(s.row().on_).toBe(1);
+  expect(await s.desired(t + 24 * 3600_000)).toEqual([]);
 });
