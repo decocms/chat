@@ -361,6 +361,14 @@
   /** The top bar's "Convidar pessoas": the invite modal, also while People is closed. */
   let inviteOpen = $state(false),
     inviteTrigger = $state<HTMLElement | null>(null);
+  // The welcome landed here: its dialog says what "Começando a sala" said, so that banner is dismissed for good (stored
+  // per room), and closing the dialog does not bring it back.
+  const landedOwner = $derived(
+    $welcomeLanding?.room === captured.roomId ? $view?.banners?.owner : null,
+  );
+  $effect(() => {
+    landedOwner?.dismissBanner("start");
+  });
   const staged = $derived(inCall && stageOpen);
   // The chat column beside the stage: the person can hide it, so the call has all the width.
   let chatHidden = $state(false);
@@ -1212,9 +1220,9 @@
                 />{/if}{services.t("Restaurar")}</Button
             >
           </div>{/if}
-        <!-- The welcome turned into this room (web/features/welcome/landing.ts): your agent's call, or @chat's welcome,
-             and who to bring in. Only for the visit that landed. -->
-        {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && !$welcomeLanding.closed && $view.chat}{@const actions =
+        <!-- The welcome turned into this room (web/features/welcome/landing.ts): one dialog, "Sua sala está pronta", with
+             your agent's call (or @chat's welcome) and who to bring in. Only for the visit that landed. -->
+        {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && $view.chat}{@const actions =
             $view.chat.actions}<WelcomeLanding
             landing={$welcomeLanding}
             lang={services.language}
@@ -1223,10 +1231,7 @@
               /\s+/,
             )[0] ?? ""}
             link={`${location.origin}/b/${captured.roomId}`}
-            oninvite={(trigger) => {
-              inviteTrigger = trigger;
-              inviteOpen = true;
-            }}
+            room={$view.sidebar.room}
             onconnect={() => pickPanel("people")}
             writeDoc={async (text) =>
               (await actions.request({ t: "doc", text })).ok}

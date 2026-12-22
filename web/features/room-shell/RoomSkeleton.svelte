@@ -119,9 +119,11 @@
   const statusSlot = $derived(roomBar && thread !== "main");
   // Phone: a thread of a room (the smart Inbox's too): the room's name over the thread's title (RoomHeader's threadBar).
   const phoneThread = $derived(!dm && thread !== "main");
-  // Phone: the foot bar Doc · Chat · Threads · Chamada, in a room's threads and its main chat (RoomHeader's
+  // Phone: the foot bar Doc · Threads · Chat · Apps · Arquivos, in a room's threads and its main chat (RoomHeader's
   // footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes leave the top bar.
   const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
+  // The foot bar's panes after Chat (RoomHeader's FOOT_PANES).
+  const FOOT_SKELETON = ["apps", "files"] as const;
 </script>
 
 {#snippet mark(size: string, square = "")}
@@ -467,7 +469,7 @@
               </div>
             </div>
           </div>{/if}
-        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its four items. -->
+        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items: Doc · Threads · Chat · Apps · Arquivos. -->
         {#if phoneFoot}<div class={["md:hidden", PHONE_THREAD_BAR_SPACE]}></div>
           <PhoneBar aria-hidden="true" inert
             ><PhoneBarItem
@@ -475,15 +477,19 @@
               icon={paneIcons.doc}
               {t}
             /><PhoneBarItem
+              label={t("Threads")}
+              icon="layers-two-01"
+              {t}
+            /><PhoneBarItem
               label={t("Chat")}
               icon="message-dots-square"
               active
               {t}
-            /><PhoneBarItem
-              label={t("Threads")}
-              icon="layers-two-01"
-              {t}
-            /><PhoneBarItem label={t("Chamada")} icon="phone" {t} /></PhoneBar
+            />{#each FOOT_SKELETON as pane (pane)}<PhoneBarItem
+                label={paneLabel(pane, en)}
+                icon={paneIcons[pane]}
+                {t}
+              />{/each}</PhoneBar
           >{/if}
       </div>
     </main>

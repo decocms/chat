@@ -9031,7 +9031,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The `post` step is in the `ci` job, not in a new job.
 - Other options: Skip on `main` too (a signed-off merge commit is rare, and a cancelled run on `main` opens a `main-red` issue). A local script in this repository only (Viktor asked for one tool for all repositories).
 - Risk: low. Until the branch protection changes, `verify` and `ci` stay required. A local run cancels the `CI` run of the pull request, so these checks show as cancelled until a re-run (the gate then skips `verify`, and `ci` is green).
-||||||| parent of daf398d75 (fix(new-thread): the launcher uses the room's composer, bound to the picked room)
+  ||||||| parent of daf398d75 (fix(new-thread): the launcher uses the room's composer, bound to the picked room)
 
 ### 2026-12-21 · fix/new-thread-room-composer · Nova thread uses the room composer, bound by HTTP reads
 
@@ -9045,5 +9045,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The toast after ⌘Enter is #1549's `Snackbar`, now on main.
 - Other options: open a second room session for the picked room (the session holds one room, and the room on screen would change); keep `ChatField` (no @ list, no files).
 - Risk: low to medium. From the Inbox the @ list knows the room as it was when picked (no live updates while the launcher is open).
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-21 · 88c30e5a/landing-modal · The welcome's end is one dialog
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock v3 of "Sua sala está pronta" (deco.chat room b1e9be13fb69, thread 88c30e5a, m5089): one centered dialog replaces the three blocks over the new room (the agent's status line and the invite card of `WelcomeLanding`, and "Começando a sala" of `AgentBanners`). Some details were not in the request.
+- Decision:
+  - The dialog shows for every landing of the welcome, a room made or a room picked (`welcomeLanding` in memory, so once, and never after a reload). For a picked room the description is only the room's name (no idea was typed).
+  - "Começando a sala" is dismissed for good (`dismissBanner("start")`, stored per room) as soon as the welcome lands in a room, so it is not under the dialog and does not come back when the dialog closes.
+  - The e-mail row sends each address with the People session's `mutate("invite")` (POST /api/books/:id/members), as the Equipe's "Convidar pessoas" dialog does. A result shows under the row ("2 convites enviados.", or the addresses that failed); the row stays open for more.
+  - "Ligar aqui" and "Conectar o seu agent" close the dialog and open Equipe.
+  - Focus starts on "Ir para a sala", not on the first invite button.
+  - The steps of the agent's card follow the mock's states (calling, called, reading, answered, away, failed, skipped) from the real `Landing` state and the room's messages.
+- Other options: show the dialog only for a room made in the welcome (a picked room would keep the old banners, two designs for one moment); keep the Equipe dialog for e-mail (the mock asks for an inline row).
+- Risk: low
 - Undo: Revert the pull request.
 - Status: open

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -298,6 +298,138 @@ try {
     await desk.waitForTimeout(400);
     await desk.screenshot({ path: join(out, "hover-1440.png") });
     shots.push("hover-1440.png");
+  }
+  if (flag("landing")) {
+    // The welcome's end (web/features/welcome/WelcomeLanding.svelte): a new person picks Claude, makes a room, and lands
+    // in it under one dialog, "Sua sala está pronta" (mock v3, Pamela, deco.chat thread 88c30e5a). Your agent is faked
+    // online (a used grant and a seat that is on in the room, test data only), so the request is posted for real and the
+    // dialog follows it. Each scheme: the dialog, then with the e-mail row open and an invite sent; then the dialog
+    // closes and the room has no "Começando a sala" banner.
+    const run = Date.now().toString(36);
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+        origin: base,
+      });
+      await context.addCookies([
+        { name: "vb_lang", value: "pt", url: base },
+        {
+          name: "dev_as",
+          value: `landing-${scheme}-${run}@example.test`,
+          url: base,
+        },
+      ]);
+      const named = await context.request.post(`${base}/api/me`, {
+        data: { name: "Ana Teste" },
+        headers: { origin: base },
+      });
+      assert(named.ok(), `landing: /api/me ${named.status()}`);
+      await context.route(/\/api\/agents$/, (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              json: {
+                agents: [
+                  {
+                    id: "g_test",
+                    client: "Claude Code",
+                    connected_at: Date.now(),
+                    used_at: Date.now(),
+                  },
+                ],
+                last_used: Date.now(),
+              },
+            })
+          : route.continue(),
+      );
+      await context.route(/\/api\/books\/[^/]+\/agents$/, async (route) => {
+        const response = await route.fetch();
+        const json = (await response.json()) as Record<string, unknown>;
+        json.mine = [
+          {
+            id: "a_test",
+            name: "Claude",
+            kind: "claude",
+            machine: "m_" + "a".repeat(32),
+            machine_name: "Mac de teste",
+            managed: true,
+            online: true,
+            on: true,
+            listening: false,
+          },
+        ];
+        await route.fulfill({ response, json });
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      const chat = page.locator("[data-welcome]");
+      await chat
+        .locator('[data-welcome-title="welcome"]')
+        .waitFor({ timeout: 20_000 });
+      await chat
+        .getByRole("button", { name: /Claude Code/ })
+        .first()
+        .click();
+      const idea = chat.getByRole("textbox", { name: /sala/i }).last();
+      await idea.waitFor({ timeout: 30_000 });
+      await idea.fill("lançamento do Q1 com o time de marketing");
+      await chat.getByRole("button", { name: "Criar", exact: true }).click();
+      await page.waitForURL(/\/b\/[^/?#]+/, { timeout: 30_000 });
+      const dialog = page.locator("[data-welcome-landing]");
+      await dialog
+        .locator('[data-welcome-landing-agent="called"]')
+        .waitFor({ timeout: 20_000 });
+      // The app comes in around the room (REVEAL_STEPS_MS), then the dialog is still.
+      await page.waitForTimeout(3_000);
+      const still = `landing-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, still) });
+      shots.push(still);
+      await dialog.locator("[data-welcome-copy]").click();
+      await dialog
+        .locator('[data-welcome-copy="done"]')
+        .waitFor({ timeout: 3_000 });
+      assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        page.url().split("?")[0],
+        "landing: the room's link is copied",
+      );
+      await dialog
+        .locator('[data-welcome-copy="idle"]')
+        .waitFor({ timeout: 4_000 });
+      await dialog.locator("[data-welcome-mail]").click();
+      const field = dialog.getByRole("textbox", { name: "E-mails" });
+      await field.fill("bia@example.test, caio@example.test");
+      await page.waitForTimeout(400);
+      const typed = `landing-email-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, typed) });
+      shots.push(typed);
+      await dialog.getByRole("button", { name: "Enviar", exact: true }).click();
+      await dialog
+        .getByText("2 convites enviados.")
+        .waitFor({ timeout: 15_000 });
+      const sent = `landing-email-sent-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, sent) });
+      shots.push(sent);
+      await dialog.locator("[data-welcome-go]").click();
+      await dialog.waitFor({ state: "hidden", timeout: 5_000 });
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(600);
+      assert.equal(
+        await page
+          .locator("[data-agent-banners]")
+          .getByText("Começando a sala")
+          .count(),
+        0,
+        "landing: no Começando a sala after the dialog",
+      );
+      const closed = `landing-closed-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, closed) });
+      shots.push(closed);
+      await context.close();
+    }
   }
   if (flag("rename")) {
     // Rename wave 2 (Gimenes #6527): the commands that the app shows say deco-chat. An agent that is on, on a machine
@@ -4327,6 +4459,57 @@ try {
         clip: { x: 0, y: 0, width: 390, height: 420 },
       });
       shots.push(`phone-threads-panel-top-${scheme}-390.png`);
+      // The phone home's search field and floating + (Gimenes, df22340d msg 5184): the same components (HomeSearch,
+      // the home's + shapes), not the computer's bar. The field filters this room's threads; × clears it; the + opens
+      // Nova thread with the room fixed.
+      assert.equal(
+        await panel.locator("[data-home-search]").count(),
+        1,
+        "threads panel: not the home's search field",
+      );
+      assert.equal(
+        await panel.locator("[data-list-top-bar]").count(),
+        0,
+        "threads panel: the computer's top bar shows on a phone",
+      );
+      const search = panel.locator("[data-home-search] input");
+      await search.fill("Figma");
+      const hit = panel.locator("[data-inbox-hit-thread]", {
+        hasText: "Ícones do design system no Figma",
+      });
+      await hit.first().waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-search-${scheme}-390.png`),
+      });
+      shots.push(`phone-threads-panel-search-${scheme}-390.png`);
+      await panel.locator("[data-home-search-clear]").click();
+      await panel.locator("[data-list-pill]").first().waitFor();
+      assert.equal(
+        await search.inputValue(),
+        "",
+        "threads panel: × kept the words",
+      );
+      const fab = page.locator("[data-room-fab] [data-room-new-thread-open]");
+      const fabBox = (await fab.boundingBox())!;
+      const barBox = (await bar.boundingBox())!;
+      assert.ok(
+        fabBox.width === 56 &&
+          fabBox.x + fabBox.width <= 390 - 12 &&
+          fabBox.y + fabBox.height <= barBox.y,
+        `threads panel: the + is not the home's floating + over the bar (${JSON.stringify(fabBox)})`,
+      );
+      await fab.click();
+      const launcher = page.locator("[data-new-thread-launcher=drawer]");
+      await launcher.waitFor();
+      await page.waitForTimeout(500);
+      await page.screenshot({
+        path: join(out, `phone-threads-panel-new-${scheme}-390.png`),
+      });
+      shots.push(`phone-threads-panel-new-${scheme}-390.png`);
+      await page.keyboard.press("Escape");
+      await launcher.waitFor({ state: "detached" });
+      await page.waitForTimeout(300);
       // Pra você's foot loads the next page with no click (msg 3381): the oldest thread comes in as it scrolls.
       for (let step = 0; step < 10; step++) {
         if (await panel.locator(`[data-inbox-row="${ids[13]}"]`).count()) break;
@@ -4612,14 +4795,14 @@ try {
   }
   if (flag("phone-thread-bar")) {
     // A thread on a phone (A, Gimenes df22340d msg 2985): the foot bar is the thread's, the same bar as the tabs
-    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Chat · Threads · Chamada, in a room's
-    // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has the
-    // other panes (Equipe in a room, Arquivos, Lembretes). At 390 px, light and dark, a room's thread and an Inbox
-    // thread, with Chat open, Doc open, Apps open and each ⋮ pane open. The run fails if a tap on the composer moves it
+    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Threads · Chat · Apps · Arquivos (msgs 5130, 5160), in a room's
+    // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has
+    // sections: the thread's, the call's, then the panes not in the bar (Equipe in a room, Lembretes). At 390 px, light and dark, a room's
+    // thread and an Inbox thread, with Chat open, Doc, Apps and Arquivos open and each ⋮ pane open. The run fails if a tap on the composer moves it
     // or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur,
     // anything is typed (msg 3238), if the open item is not filled or has no bar, another item is filled or has a bar,
-    // Apps or Doc opens a menu and not its pane, ⋮ misses Equipe (room only), Arquivos or Lembretes or one does not open
-    // its pane, the bar has Link, ⋮'s Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
+    // a bar pane opens a menu and not its pane, ⋮ has a bar pane, misses Lembretes, its items or sections are out of
+    // order, or one does not open its pane, the bar has Link, ⋮'s Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
     // the title opens anything (no threads panel, msg 3135; light and dark, `phone-title-tap-*`), a ⋮ item is under
     // 44 px tall (msg 3266, `phone-more-*`), or the composer is not right on the bar.
     const seed = await browser.newPage({
@@ -4657,8 +4840,18 @@ try {
     await seed.close();
     for (const scheme of ["light", "dark"] as const)
       for (const [where, room, id, left] of [
-        ["room", product, thread.room, ["doc", "chat", "threads", "call"]],
-        ["inbox", inbox, thread.inbox, ["doc", "chat", "threads", "call"]],
+        [
+          "room",
+          product,
+          thread.room,
+          ["doc", "threads", "chat", "apps", "files"],
+        ],
+        [
+          "inbox",
+          inbox,
+          thread.inbox,
+          ["doc", "threads", "chat", "apps", "files"],
+        ],
       ] as const) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
@@ -4884,17 +5077,15 @@ try {
           Math.abs(composer.y + composer.height - box.y) <= 2,
           `${where}: the composer is ${box.y - composer.y - composer.height}px over the bar`,
         );
-        // Apps opens the apps pane itself (Gimenes, df22340d msg 3268); the top bar's ⋮ holds the room's other panes
-        // (msgs 3272, 3279): Equipe in a room (not in the Inbox), Arquivos, Lembretes, each opening its pane.
-        // ⋮ in a thread (Gimenes, df22340d msg 3325): Apps, Arquivos, Equipe (a room), Lembretes, then the thread's
-        // actions; Threads is in the foot bar.
+        // The foot bar's Apps and Arquivos open their panes (Gimenes, df22340d msgs 3268, 5130, 5160). ⋮ has sections
+        // (msg 5130): the thread's (Link, Status, Renomear, Matar), the call's (the call and "Call sem gravar", where the
+        // room can start one), then the panes not in the bar (Equipe in a room, msg 5160; Lembretes).
+        const barPanes = ["apps", "files"];
         const others =
-          where === "room"
-            ? ["apps", "files", "people", "reminders"]
-            : ["apps", "files", "reminders"];
-        for (const open of ["chat", "doc", ...others] as const) {
+          where === "room" ? ["people", "reminders"] : ["reminders"];
+        for (const open of ["chat", "doc", ...barPanes, ...others] as const) {
           const lit = others.includes(open) ? "" : open;
-          if (open === "doc") {
+          if (open === "doc" || barPanes.includes(open)) {
             await bar.locator(`[data-phone-thread-item="${open}"]`).click();
             await page.waitForTimeout(700);
             assert.equal(
@@ -4915,6 +5106,12 @@ try {
             const menu = page.locator("[data-phone-more-menu]");
             await menu.waitFor();
             await page.waitForTimeout(400);
+            const call = await menu
+              .locator('[data-phone-more-item="call"]')
+              .count();
+            const plain = await menu
+              .locator('[data-phone-more-item="call-plain"]')
+              .count();
             assert.deepEqual(
               await menu
                 .locator("[data-phone-more-item]")
@@ -4923,19 +5120,32 @@ try {
                     item.getAttribute("data-phone-more-item"),
                   ),
                 ),
-              [...others, "link", "status", "rename", "kill"],
-              `${where}: ⋮'s items and order (msgs 3325, 3651)`,
+              [
+                "link",
+                "rename",
+                "kill",
+                ...(call ? ["call"] : []),
+                ...(plain ? ["call-plain"] : []),
+                ...others,
+              ],
+              `${where}: ⋮'s items and order (msgs 3651, 5130)`,
             );
-            assert.equal(
-              await menu.locator('[data-phone-more-item="people"]').count(),
-              where === "room" ? 1 : 0,
-              `${where}: Equipe under ⋮`,
+            assert.deepEqual(
+              await menu
+                .locator("[data-phone-more-section]")
+                .evaluateAll((items) =>
+                  items.map((item) =>
+                    item.getAttribute("data-phone-more-section"),
+                  ),
+                ),
+              ["status", "thread", ...(call ? ["call"] : []), "panes"],
+              `${where}: ⋮'s sections (msgs 5130, 5173)`,
             );
-            for (const pane of ["files", "reminders"])
+            for (const pane of barPanes)
               assert.equal(
                 await menu.locator(`[data-phone-more-item="${pane}"]`).count(),
-                1,
-                `${where}: ${pane} not under ⋮`,
+                0,
+                `${where}: ${pane} is under ⋮, not in the foot bar`,
               );
             if (open === others[0]) {
               await page.screenshot({
@@ -4995,33 +5205,18 @@ try {
           "page",
           `${where}: Chat does not go back to the conversation`,
         );
-        // ⋮ → Status (Gimenes, df22340d msgs 3651, 3677): ⋮ closes and a sheet slides up from the bottom with the four
-        // states, the current one checked; a tap sets it and closes the sheet. "Fazendo" shows at once (optimistic)
-        // and after a reload. Esc and a tap on the scrim close the sheet. The dark run starts from the light run's
-        // "Fazendo": it goes back to "A fazer" first.
+        // ⋮'s Status section (Gimenes, df22340d msgs 3651, 5173): the four states on top of ⋮, the current one
+        // checked; a tap sets it and closes ⋮. "Fazendo" shows at once (optimistic) and after a reload. The dark run
+        // starts from the light run's "Fazendo": it goes back to "A fazer" first.
         if (where === "room") {
           const more = page.locator("[data-room-bar] [data-phone-more]");
-          const sheet = page.locator("[data-phone-status-sheet]");
-          const openSheet = async () => {
+          const menu = page.locator("[data-phone-more-menu]");
+          const section = menu.locator('[data-phone-more-section="status"]');
+          const openStatus = async () => {
             await more.click();
-            const trigger = page.locator(
-              '[data-phone-more-menu] [data-phone-more-item="status"]',
-            );
-            const text = (await trigger.innerText()).replace(/\s+/g, " ");
-            await trigger.click();
-            await sheet.waitFor();
-            await page.waitForTimeout(500);
-            assert.equal(
-              await page.locator("[data-phone-more-menu]").count(),
-              0,
-              `${where}: ⋮ stays open under the Status sheet`,
-            );
-            const box = (await sheet.boundingBox())!;
-            assert.ok(
-              Math.abs(box.y + box.height - 844) <= 2,
-              `${where}: the Status sheet is not at the bottom (${box.y}+${box.height})`,
-            );
-            const choices = sheet.locator("[data-epic-status-choice]");
+            await section.waitFor();
+            await page.waitForTimeout(400);
+            const choices = section.locator("[data-epic-status-choice]");
             assert.deepEqual(
               await choices.evaluateAll((items) =>
                 items.map((item) =>
@@ -5029,54 +5224,48 @@ try {
                 ),
               ),
               ["todo", "doing", "review", "done"],
-              `${where}: ⋮ → Status's states`,
+              `${where}: ⋮'s Status states`,
             );
-            const checked = await choices.evaluateAll((items) =>
+            return await choices.evaluateAll((items) =>
               items
-                .filter((item) => item.getAttribute("aria-checked") === "true")
+                .filter((item) => item.querySelector("use[href$='#check']"))
                 .map((item) => item.getAttribute("data-epic-status-choice")),
             );
-            return { text, checked };
           };
           const pick = async (status: string) => {
-            await openSheet();
-            await sheet
+            await openStatus();
+            await section
               .locator(`[data-epic-status-choice="${status}"]`)
               .click();
-            await sheet.waitFor({ state: "detached" });
+            await menu.waitFor({ state: "detached" });
           };
-          const before = await openSheet();
+          const before = await openStatus();
           await page.keyboard.press("Escape");
-          await sheet.waitFor({ state: "detached" });
-          if (before.checked[0] === "doing") await pick("todo");
+          await menu.waitFor({ state: "detached" });
+          if (before[0] === "doing") await pick("todo");
           await pick("doing");
-          const now = await openSheet();
-          assert.ok(
-            now.text.includes("Fazendo"),
-            `${where}: ⋮ → Status does not say Fazendo at once (${now.text})`,
-          );
+          const now = await openStatus();
           assert.deepEqual(
-            now.checked,
+            now,
             ["doing"],
-            `${where}: the sheet checks ${now.checked.join(",")}, not Fazendo`,
+            `${where}: ⋮ checks ${now.join(",")}, not Fazendo`,
           );
           await page.screenshot({
             path: join(out, `phone-thread-status-${scheme}-390.png`),
           });
           shots.push(`phone-thread-status-${scheme}-390.png`);
-          // A tap on the scrim, above the sheet, closes it.
-          await page.touchscreen.tap(195, 80);
-          await sheet.waitFor({ state: "detached" });
+          await page.keyboard.press("Escape");
+          await menu.waitFor({ state: "detached" });
           await page.reload({ waitUntil: "networkidle" });
           await bar.waitFor();
-          const saved = await openSheet();
+          const saved = await openStatus();
           assert.deepEqual(
-            saved.checked,
+            saved,
             ["doing"],
-            `${where}: Fazendo is not saved (${saved.checked.join(",")})`,
+            `${where}: Fazendo is not saved (${saved.join(",")})`,
           );
           await page.keyboard.press("Escape");
-          await sheet.waitFor({ state: "detached" });
+          await menu.waitFor({ state: "detached" });
         }
         // The keyboard (msg 3238): a tap on the composer does not move it (the bar hides with the keyboard, not the
         // focus); the bar and its row hide while the keyboard is open and come back as soon as it goes without a blur;
@@ -5156,8 +5345,8 @@ try {
         }
         if (where === "room") {
           // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
-          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Chat · Threads ·
-          // Chamada with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
+          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Threads · Chat ·
+          // Apps · Arquivos with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
           // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
           const mainBar = page.locator("[data-phone-thread-bar]");
@@ -5170,7 +5359,7 @@ try {
                   item.getAttribute("data-phone-thread-item"),
                 ),
               ),
-            ["doc", "chat", "threads", "call"],
+            ["doc", "threads", "chat", "apps", "files"],
             "main: the foot bar's items",
           );
           assert.equal(
@@ -12833,7 +13022,7 @@ async function topbarScreens(
   });
   const phone = await phoneContext.newPage();
   await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
-  // The phone's bar has no Equipe button any more: Equipe is under ⋮ (Gimenes, df22340d msgs 3325, 3328).
+  // The phone's top bar has no Equipe button: Equipe is under ⋮ (Gimenes, df22340d msgs 3325, 3328, 5160).
   const phoneMore = phone.locator("[data-room-bar] [data-phone-more]");
   await phoneMore.waitFor();
   await phone.waitForTimeout(400);
@@ -13133,7 +13322,7 @@ async function topbarClsScreens(
 
 /**
  * --phone-cls (Gimenes, deco.chat df22340d msg 3296): on a phone (390 px, touch) nothing moves from the loading state
- * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Chat · Threads · Chamada, in its main too), a DM,
+ * to the loaded view: a room's main thread, a room's thread (the foot bar Doc · Threads · Chat · Apps · Arquivos, in its main too), a DM,
  * the Inbox (`/?inbox`) and the home (`/`: its search, floating + and foot bar, msg 3437), light and dark. It holds
  * the room's data (as --topbar-cls; the home's account too), records each frame's top bar controls, the composer's
  * box, the home's search and +, and the foot bar, and the page's `layout-shift` entries (the whole viewport, not only
@@ -13504,10 +13693,7 @@ async function phoneClsScreens(
         await page.locator('[data-phone-thread-item="doc"]').tap();
       else if (pane === "search")
         await page.locator("[data-phone-search]:visible").tap();
-      else {
-        await page.locator("[data-phone-more]:visible").tap();
-        await page.locator('[data-phone-more-item="apps"]').tap();
-      }
+      else await page.locator('[data-phone-thread-item="apps"]').tap();
       await page.waitForTimeout(1200);
       release();
       await page.waitForLoadState("networkidle");
