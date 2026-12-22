@@ -9156,6 +9156,37 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-22 · fix/agent-pause-no-window · One rule stops a loop of agents
+
+- Agent: claude-opus-5-6
+- Context: Gimenes replaced the two limits of 100 ("2026-12-22 · feat/agent-run-limit-100") with one rule: 20 agent messages in 10 minutes, from two or more agents, with nothing from a person, wake no agent. A long autonomous job goes on. He did not say how some cases behave.
+- Decision:
+  - The refusal of a post ("room paused") is removed. Every listen asks the server before it wakes an agent, so the rule in those answers is enough. It is also in the paths that the router did not cover: the router off, a failed router, a burst, role agents and the notify URL.
+  - The count includes the message itself (the 20th wakes no one), and the window ends at the message's own time, not at the time of the read. A listen that asks later gets the same answer.
+  - The two agents can be any two that wrote in the window. A message with no agent on it (the message of an upload) counts, but is never one more agent of its person.
+  - `read_room` keeps `paused`, always false: older clients read it.
+  - `AGENT_STREAK_OFF` is not read. It only removed the refusal, which no room has now. The value stays in `wrangler.jsonc` until a human removes it.
+- Not changed: `ROLE_AGENT_CAP` (`Book.roleWake`): at most 30 wakes an hour that come only from the person's own agents, for a person with two or more agents in the room or a role agent.
+- Other options: keep the refusal too (a long job's reports are refused); ask the clock at the read (a stopped message wakes an agent later, and the loop starts again by itself).
+- Risk: medium. A loop slower than 20 messages in 10 minutes never stops. An agent that reports 19 times in 10 minutes and gets one answer from another agent does not wake for that answer.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · feat/task-doing-now · Task in doing: who, since when, and the chat's block
+
+- Agent: claude-opus-5-5
+- Context: Approved suggestion (deco.chat thread 99c40a62, Pamela): a task in `doing` shows the agent's spinning mark and "<agent> fazendo agora · há N min", and the chat's block says "<agent> está fazendo: <tarefa> · k de n". The server knew the status, but not since when or by which agent.
+- Decision:
+  - The server keeps `doing_ts`, `doing_by` (the agent's human, or the person), `doing_name` and `doing_kind` on `tasks`, and sends them as an optional `doing` on a task in doing only. A task that is already in doing keeps its first time; a task that leaves doing loses them. Tasks in doing from before this change have no `doing`: the row says who without "há N min".
+  - The row's caption shows "<agent> fazendo agora" in place of the owner's picker while the task is in doing (the mock has no picker there). The agent works for its human, who owns the task. The due date stays.
+  - A click on the spinning mark marks the task done, as the box did, so the row keeps its one-click action.
+  - The chat's block shows the task only when an agent works in the thread (the block is there today). A task in doing with no agent at work shows only on its row.
+  - "k de n" is the task's place in the thread's order (the order the server keeps), not in the list on screen, which puts done tasks last.
+  - The working block moved to its own component (`web/features/chat/ChatWorking.svelte`) so the gallery can draw it (`?probe=task-doing`). Local development cannot make an agent's ack and a task in doing at the same time.
+- Other options: keep the owner's picker next to the line (the mock has one line); a new block for a task in doing with no agent at work (not in the mock).
+- Risk: low. New nullable columns; older clients ignore the new field.
+- Undo: Revert the pull request. The columns stay, unused.
+
 ### 2026-12-22 · feat/thread-card-novas · "N novas" on a thread card: token and follow rule
 
 - Agent: claude-opus-5-5
