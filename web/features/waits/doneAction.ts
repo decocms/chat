@@ -1,13 +1,16 @@
 // What "done" is for each kind of wait (MeWait.ref): the actions the one bar over the composer offers (ComposerAsk),
 // the same in a room, in the Inbox and in the Home's workspace. Pure: it says what each action does; the caller runs it.
 //   m  a message for you:        Responder (your reply resolves it) · ✓ Feito (resolves it, with Desfazer)
-//   t  your task in review:      Aprovar (task done) · Devolver (task back to doing)
+//   t  your task in review:      Aprovar (task done) · Pedir ajuste (a reason to the agent, task back to doing) · Depois
+//                                (folds to the pill). Its card says who asks, what was delivered and the link
+//                                (shared/reviewAsk.ts, the wait's `about`; Pamela, deco.chat thread 3bf05c29).
 //   a  your Claude's question:   its choices (an answer that replies to it) · Outra coisa… (the composer)
 //   b  your agent stuck:         Responder · ✓ Feito
 //   e  an open thread of yours:  Marcar feito (the thread is done) · Ainda não (this tab stops asking)
 // Every wait in /api/me is for the person who reads it, so "Feito" only ever shows to the person the wait is for.
 import type { RoomCommand } from "../../../shared/commands";
 import { choicesOf } from "../chat-interactive/model";
+import { reviewAgentName, reviewAsk } from "../../../shared/reviewAsk";
 
 export type DoneWait = {
   ref: string;
@@ -15,6 +18,7 @@ export type DoneWait = {
   text: string;
   author: string;
   about?: string | null;
+  ts?: number;
 };
 /** What an action does. `compose`: the composer takes the turn (its reply resolves the wait on the server). */
 export type DoneEffect =
@@ -22,7 +26,9 @@ export type DoneEffect =
   | { kind: "resolve"; undo: boolean }
   | { kind: "command"; command: RoomCommand }
   | { kind: "answer"; text: string }
-  | { kind: "dismiss" };
+  | { kind: "dismiss" }
+  /** Pedir ajuste: a one-line reason goes to the agent in the thread, and the task goes back to doing. */
+  | { kind: "adjust" };
 export type DoneAction = {
   /** The button's text, in Portuguese (the app's copy translates it). */
   label: string;
@@ -82,15 +88,9 @@ export function doneActions(wait: DoneWait): DoneAction[] {
             command: { t: "task.status", id, status: "done" },
           },
           primary: true,
-          check: true,
         },
-        {
-          label: "Devolver",
-          effect: {
-            kind: "command",
-            command: { t: "task.status", id, status: "doing" },
-          },
-        },
+        { label: "Pedir ajuste", effect: { kind: "adjust" } },
+        { label: "Depois", effect: { kind: "dismiss" } },
       ];
     case "a": {
       const choices = choicesOf(wait.about ?? null);
@@ -142,4 +142,27 @@ export function firstDone<T extends DoneWait & { ts?: number }>(
         DONE_ORDER.indexOf(doneKind(a)!) - DONE_ORDER.indexOf(doneKind(b)!) ||
         (a.ts ?? 0) - (b.ts ?? 0),
     )[0];
+}
+
+/** Who asks for the ok on a task in review: its agent's name ("Claude"), else "Um agent" (an older row). In Portuguese
+ *  for the copy to translate. */
+export const reviewWho = (wait: Pick<DoneWait, "about">) => {
+  const agent = reviewAsk(wait.about).agent;
+  return agent
+    ? { name: reviewAgentName(agent), known: true }
+    : { name: "Um agent", known: false };
+};
+
+/** The pill over the composer for the thread's tasks in review: "<agent> pede seu ok · <task>", or "· N tarefas" with
+ *  two or more. `t` translates. */
+export function reviewPill(
+  wait: Pick<DoneWait, "about" | "text">,
+  count: number,
+  t: (pt: string, vars?: Record<string, string | number>) => string,
+) {
+  const who = reviewWho(wait);
+  const name = who.known ? who.name : t(who.name);
+  return `${t("{name} pede seu ok", { name })} · ${
+    count > 1 ? t("{n} tarefas", { n: count }) : wait.text
+  }`;
 }

@@ -3805,6 +3805,7 @@ try {
       }
     }
   }
+  if (flag("review-ask")) await reviewAskScreens(browser, shots);
   if (flag("forward")) await forwardScreens(browser, shots);
   if (flag("search")) await searchScreens(browser, shots);
   if (flag("search-empty")) await searchEmptyScreens(browser, shots);
@@ -9676,6 +9677,105 @@ async function doneAvatarScreens(
  * run fails if a room does not show the three chips, does not open on Todas, if the pill has the wrong text or faces,
  * if the done room shows a pill, or if the pill does not open Todas. `--before` takes the screens without the checks.
  */
+/** --review-ask: a task of yours in review, the card over the composer and its pill (Pamela, deco.chat thread
+ *  3bf05c29, "Pedido de ok"). A test agent of the dev email finishes a task in a thread with a pull request link, and
+ *  another without a link. At 1440 and 390 px, light and dark: the card, the pill (Depois), and "Pedir ajuste" open.
+ *  `--before` names the files before-… and skips what main does not have. */
+async function reviewAskScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const tag = flag("before") ? "before" : "after";
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const colleague = `bia@${email.split("@")[1] ?? "example.test"}`;
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const room = await threadRoom(
+    "Produto · Web",
+    [
+      { id: "c0000001", title: "Link mágico expirado" },
+      { id: "c0000002", title: "Busca sem resultado" },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.close();
+  const agent = await connectTestAgent(email, "Claude Code (test)");
+  await agent.switchOn(room);
+  const finish = async (thread: string, title: string, text: string) => {
+    const made = (await agent("add_task", {
+      room_id: room,
+      epic_id: thread,
+      title,
+      owner: email,
+    })) as { id?: string; task_id?: string };
+    const task = made.id ?? made.task_id;
+    assert(task, `--review-ask: add_task gave no id (${JSON.stringify(made)})`);
+    await agent("post", { room_id: room, thread, text });
+    await agent("set_task_status", {
+      room_id: room,
+      task_id: task,
+      status: "review",
+    });
+  };
+  await finish(
+    "c0000001",
+    "Tela de link expirado",
+    'A tela explica que o link venceu e oferece "Mandar um novo link".\n\nPR: https://github.com/decocms/chat/pull/1612',
+  );
+  await finish(
+    "c0000002",
+    "Mensagem de busca vazia",
+    "Pronto: a busca vazia repete o termo que a pessoa procurou.",
+  );
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 500 ? 900 : 844 },
+        colorScheme: scheme,
+      });
+      const shot = async (what: string) => {
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(500);
+        const file = `review-ask-${what}-${scheme}-${width}-${tag}.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      for (const [thread, what] of [
+        ["c0000001", "card"],
+        ["c0000002", "nolink"],
+      ] as const) {
+        await page.goto(`${base}/b/${room}?t=${thread}`, {
+          waitUntil: "networkidle",
+        });
+        const card = page.locator("[data-ask-wait]:visible");
+        const pill = page.locator("[data-ask-pill]:visible");
+        await card.or(pill).first().waitFor({ timeout: 15000 });
+        if (!(await card.count())) await pill.click();
+        await card.waitFor();
+        await shot(what);
+        if (what !== "card") continue;
+        const later = page.locator("[data-review-later]:visible");
+        if (await later.count()) await later.click();
+        else await page.keyboard.press("Escape");
+        await pill.waitFor();
+        await shot("pill");
+        const adjust = page.locator("[data-review-adjust]:visible");
+        await pill.click();
+        if (!(await adjust.count())) continue;
+        await adjust.click();
+        await page
+          .locator("[data-review-reason]:visible")
+          .fill("o botão tá muito escondido");
+        await shot("adjust");
+      }
+      await page.close();
+    }
+}
+
 async function forYouEmptyScreens(
   browser: import("playwright").Browser,
   shots: string[],

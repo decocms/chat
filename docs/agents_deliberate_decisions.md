@@ -9228,5 +9228,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - No `track()` event: the browser app has no event path (as the earlier entries), and the card's click already opens the thread.
 - Other options: a lime-filled pill (`bg-brand text-brand-foreground`, as the ↓ button's count): the proposal asks for green text in light. The `u` wait's red number: it is 1 per thread and only for a mention, a reply or @room, so it is not "N" and not "follows".
 - Risk: low. Only a card under a message changes.
+
+### 2026-12-22 · feat/pedido-de-ok · A task in review reads its agent's newest posts
+
+- Agent: claude-opus-5-5
+- Context: "Pedido de ok" (deco.chat thread 3bf05c29, approved by Pamela): the card of a task in review says who asks, one line of what was delivered and the link. The spec left open where the line comes from: the agent's last post in the thread, or a field of the task.
+- Decision:
+  - The server reads it from the newest posts of the agent that put the task in review (`tasks.review_by`; any agent's when a person put it there), in the task's thread, and writes it as JSON in the t wait's `about` (shared/reviewAsk.ts): the agent's @name, the first line with words of its newest post, the first GitHub pull request of its last 10 posts (else the first web link) and that post's id. It is written again when the agent posts in the thread while the task is in review.
+  - "Pedir ajuste" and "Pedir o link" post `“<task>”: <text>` as a reply to that post, so the agent gets it; then Pedir ajuste moves the task to doing.
+  - No "CI verde" badge and no diff: deco.chat does not call GitHub (rule 1), so it has no source for them.
+- Other options: a new task field that the agent fills (needs a new tool argument and a change in every agent's rules); an LLM summary (adds cost).
+- Risk: low. An older client ignores `about` on a t wait; an older row shows the title alone.
 - Undo: Revert the pull request.
 - Status: open
