@@ -11189,6 +11189,9 @@ export class Book extends DurableObject<Env> {
       how_to_answer: AGENT_RULES["answer-in-doc"],
       // Only in a person's smart Inbox: what the agent does there. An instruction, not a lock.
       room_rules: this.isSmartInbox ? AGENT_RULES["smart-inbox"] : undefined,
+      // Rides on every read like how_to_answer: keep the room doc's **Agora:** current after each change. Not in a
+      // smart Inbox, where room_rules decide its document.
+      room_doc_rule: this.isSmartInbox ? undefined : AGENT_RULES["room-doc"],
       // You are this role here (deco-chat listen --role): act only on messages with for_your_role; the rest is for others.
       role: myRole
         ? {

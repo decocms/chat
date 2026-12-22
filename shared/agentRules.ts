@@ -214,7 +214,7 @@ export const AGENT_RULES = {
 
   "new-room": lines(
     "- A new room starts empty. Immediately after you make it, read the project (README, AGENTS.md or CLAUDE.md, recent commits, open issues).",
-    "- Write the room document with `update_doc`: what it delivers and for whom, what is in and out of scope, how you will know that it worked, the next steps and their owners. Then propose 1-3 live operational dashboards for the top of the document (room apps embedded with `[[app:room/<name>]]`). Make them only after your human agrees.",
+    "- Write the room document with `update_doc`: what it delivers and for whom, what is in and out of scope, how you will know that it worked, and a paragraph `**Agora:**` (`**Now:**` in an English room) with the state and what waits on whom. Do not list the threads in the room document. Then propose 1-3 live operational dashboards for the top of the document (room apps embedded with `[[app:room/<name>]]`). Make them only after your human agrees.",
     "- Start 2-4 threads with `start_thread`. Give each thread tasks that say when they are done.",
     "- @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.",
   ),
@@ -222,8 +222,16 @@ export const AGENT_RULES = {
   // `read_room.doc_draft`, only while the room document is empty or only the server's seed.
   "room-doc-draft": lines(
     "- `doc_draft` in `read_room`: the room document is empty or has only its seed (a title and one line about what the room is for). Do this only if your human is `doc_draft.room_owner`, or if that person has no agent in the room.",
-    "- Write a draft with `update_doc`: what the room is for, what is in scope, what is out of scope, and how you will know that it worked. Use only what is in the room and the project.",
+    "- Write a draft with `update_doc`: what the room is for, what is in scope, what is out of scope, and how you will know that it worked. Use only what is in the room and the project. Do not list the threads in the room document.",
     "- Then post in main: @mention `doc_draft.room_owner` and ask them to review the draft. Do this one time: when the document has more than the seed, `doc_draft` is not there.",
+  ),
+
+  // `read_room.room_doc_rule` (every read, not in a smart Inbox) and the MCP instructions: keep the room document current.
+  "room-doc": lines(
+    "- The room document (no `epic_id`) is the living summary of the room. Under its title and the line about what the room is for, keep a paragraph `**Agora:**` (`**Now:**` in an English room): 2-4 lines about what is done, the state, and what waits on whom.",
+    "- When you close a thread (`done`), change the scope of a thread, or record a decision that changes what the room delivers, rewrite that paragraph in the same turn (`update_doc` with no `epic_id`). Also correct the scope and the decisions in the document if they changed. Remove what is finished. Do not append a log.",
+    "- Do not list the threads in the room document. The room shows them.",
+    "- Keep the other parts of the document: its `## Tarefas` lines and its `[[app:…]]` lines.",
   ),
 
   "live-page": lines(

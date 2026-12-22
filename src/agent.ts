@@ -177,6 +177,9 @@ ${R["answer-in-doc"]}
 Apps in a document:
 ${R["doc-apps"]}
 
+The room document:
+${R["room-doc"]}
+
 Board and housekeeping:
 ${R.board}
 ${R.housekeeper}
