@@ -50,6 +50,7 @@ export function reviewAskOf(
 ): ReviewAsk {
   const newest = posts[0];
   if (!newest) return {};
+  // raw-text: the caller (src/book.ts reviewAsks) passes text already through flatText
   const url = posts.map((post) => reviewUrl(post.text)).find(Boolean);
   const summary = reviewSummary(newest.text);
   return {
