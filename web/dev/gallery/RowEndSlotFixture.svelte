@@ -5,7 +5,7 @@
   //   &theme=dark        the dark theme
   //   &only=today|number|dot|messages  one column at the page's width (a phone)
   //   &view=phones       four 390px phones side by side
-  //   &view=detail       today and A on the row's three backgrounds, for a close look and the contrast numbers
+  //   &view=detail       today and A, for a close look and the row under the pointer with its tooltip
   import ThreadRow from "../../features/room-sidebar/ThreadRow.svelte";
   import { rowShortcut } from "../../features/room-sidebar/threadRow";
   import { createApplicationCopy } from "../../features/application/copy";
@@ -199,10 +199,10 @@
 {:else if view === "detail"}
   <main
     data-mock-detail
-    class="flex w-max gap-3 bg-sidebar p-3 font-sans text-sidebar-foreground"
+    class="flex min-h-screen w-full gap-3 bg-sidebar p-3 font-sans text-sidebar-foreground"
   >
-    {#each [{ title: "Hoje", id: "today" }, { title: "Proposta A", id: "number" }] as const as v (v.id)}
-      <section class="w-60">
+    {#each [{ title: "Hoje", id: "today" }, { title: "A: número 1 no círculo", id: "number" }] as const as v (v.id)}
+      <section class="w-68 shrink-0">
         <h2 class="px-3 pb-1 text-xs font-semibold">{v.title}</h2>
         {#each [0, 1, 2, 3, 7] as i (i)}{@render row(
             STATES[i]!,

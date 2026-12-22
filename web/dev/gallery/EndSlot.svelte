@@ -29,7 +29,7 @@
     role="img"
     aria-label={t("menção pra você")}
     data-end-slot="mention"
-    class="shrink-0 text-sm leading-none font-semibold text-destructive-text"
+    class="shrink-0 -translate-y-px text-sm leading-none font-semibold text-destructive-text"
     >@</span
   >{:else if model && badge}{#if variant === "dot"}<span
       role="img"
