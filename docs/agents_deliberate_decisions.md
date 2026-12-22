@@ -9172,6 +9172,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-22 · feat/task-doing-now · Task in doing: who, since when, and the chat's block
+
+- Agent: claude-opus-5-5
+- Context: Approved suggestion (deco.chat thread 99c40a62, Pamela): a task in `doing` shows the agent's spinning mark and "<agent> fazendo agora · há N min", and the chat's block says "<agent> está fazendo: <tarefa> · k de n". The server knew the status, but not since when or by which agent.
+- Decision:
+  - The server keeps `doing_ts`, `doing_by` (the agent's human, or the person), `doing_name` and `doing_kind` on `tasks`, and sends them as an optional `doing` on a task in doing only. A task that is already in doing keeps its first time; a task that leaves doing loses them. Tasks in doing from before this change have no `doing`: the row says who without "há N min".
+  - The row's caption shows "<agent> fazendo agora" in place of the owner's picker while the task is in doing (the mock has no picker there). The agent works for its human, who owns the task. The due date stays.
+  - A click on the spinning mark marks the task done, as the box did, so the row keeps its one-click action.
+  - The chat's block shows the task only when an agent works in the thread (the block is there today). A task in doing with no agent at work shows only on its row.
+  - "k de n" is the task's place in the thread's order (the order the server keeps), not in the list on screen, which puts done tasks last.
+  - The working block moved to its own component (`web/features/chat/ChatWorking.svelte`) so the gallery can draw it (`?probe=task-doing`). Local development cannot make an agent's ack and a task in doing at the same time.
+- Other options: keep the owner's picker next to the line (the mock has one line); a new block for a task in doing with no agent at work (not in the mock).
+- Risk: low. New nullable columns; older clients ignore the new field.
+- Undo: Revert the pull request. The columns stay, unused.
+
 ### 2026-12-22 · feat/shared-thread-row · One thread row in rooms and the Inbox
 
 - Agent: claude-opus-5-6
