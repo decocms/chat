@@ -608,6 +608,13 @@ try {
       assert(joined.ok(), `Join status ${joined.status()}`);
       // Agents start off in a room (#658): the owner switches the fixture agent on.
       await agent.switchOn(roomA);
+      // The rail draws only active rooms (#1592, railActivity.ts): roomA is active by its agent; the owner stars the
+      // second room so it stays a tile on the rail rather than folding into "Outras salas (N)".
+      const starred = await owner.context.request.post(
+        `${base}/api/books/${roomB}/favorite`,
+        { headers: { origin: base }, data: { favorite: true } },
+      );
+      assert(starred.ok(), `Favorite status ${starred.status()}`);
       epic = z.object({ epic_id: z.string() }).parse(
         await agent("start_thread", {
           room_id: roomA,
