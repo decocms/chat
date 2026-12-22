@@ -47,6 +47,7 @@ import {
   codexShellArgs,
   readCodexIncludeOnly,
 } from "./codexShellPolicy";
+import { agentCmd } from "./winShim";
 import { CODEX_INSTALLED_ARGS, codexHasDecoChat } from "./codexPlugin";
 import { codexHasPluginCache, ensureCodexHooks, runHook } from "./codexHooks";
 import { doctor, gitUsable } from "./doctor";
@@ -144,8 +145,8 @@ import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 import { attach, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.187" */
-const VERSION = "1.10.187";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.188" */
+const VERSION = "1.10.188";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -3682,16 +3683,22 @@ function ensureCodex() {
     ),
   );
 }
+/** `claude <args>`, quiet, up to 2 minutes. Throws when it fails. */
+function claudeSync(args: string[]) {
+  const a = agentCmd("claude", args);
+  execFileSync(a.file, a.args, { stdio: "ignore", timeout: 120_000, shell: a.shell });
+}
 /** `codex <args>` without blocking the runner. */
 const codexAsync = (args: string[], timeout: number) =>
-  new Promise<string>((ok, fail) =>
+  new Promise<string>((ok, fail) => {
+    const a = agentCmd("codex", args);
     execFile(
-      "codex",
-      args,
-      { encoding: "utf8", timeout, maxBuffer: 16 << 20 },
+      a.file,
+      a.args,
+      { encoding: "utf8", timeout, maxBuffer: 16 << 20, shell: a.shell },
       (e, out) => (e ? fail(e) : ok(out)),
-    ),
-  );
+    );
+  });
 async function ensureCodexPlugin() {
   // A Codex without `plugin list --json` (older than 0.172): install, `plugin add` of an installed plugin does no harm.
   const has = await codexAsync(CODEX_INSTALLED_ARGS, 30_000)
@@ -3732,9 +3739,11 @@ async function localKinds(): Promise<MachineKinds> {
 /** A command's version from `<cmd> --version`, or "". Async and up to 8 s. */
 function agentVersion(bin: string): Promise<string> {
   return new Promise((done) => {
-    const child = spawn(bin, ["--version"], {
+    const a = agentCmd(bin, ["--version"]);
+    const child = spawn(a.file, a.args, {
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
+      shell: a.shell,
     });
     let out = "";
     const stop = setTimeout(() => child.kill(), 8000);
@@ -4797,9 +4806,11 @@ async function main() {
       if (tid && !wake && !flags.once) {
         let queue = false;
         try {
-          execFileSync("codex", ["queue", "--help"], {
+          const a = agentCmd("codex", ["queue", "--help"]);
+          execFileSync(a.file, a.args, {
             stdio: "ignore",
             timeout: 15_000,
+            shell: a.shell,
           });
           queue = true;
         } catch {}
@@ -5596,25 +5607,13 @@ async function main() {
       const ensurePlugin = () => {
         if (!installedPlugin(PLUGINS)) {
           try {
-            execFileSync(
-              "claude",
-              ["plugin", "marketplace", "add", "decocms/chat"],
-              { stdio: "ignore", timeout: 120_000 },
-            );
+            claudeSync(["plugin", "marketplace", "add", "decocms/chat"]);
           } catch {} // already added: the update below brings the deco-chat entry to an older copy of it
           try {
-            execFileSync(
-              "claude",
-              ["plugin", "marketplace", "update", MARKETPLACE],
-              { stdio: "ignore", timeout: 120_000 },
-            );
+            claudeSync(["plugin", "marketplace", "update", MARKETPLACE]);
           } catch {}
           try {
-            execFileSync(
-              "claude",
-              ["plugin", "install", `deco-chat@${MARKETPLACE}`],
-              { stdio: "ignore", timeout: 120_000 },
-            );
+            claudeSync(["plugin", "install", `deco-chat@${MARKETPLACE}`]);
             log(
               "info",
               "plugin",
@@ -5676,17 +5675,10 @@ async function main() {
           pluginAt = Date.now();
           try {
             const before = pluginVersion();
-            execFileSync(
-              "claude",
-              ["plugin", "marketplace", "update", MARKETPLACE],
-              { stdio: "ignore", timeout: 120_000 },
-            );
+            claudeSync(["plugin", "marketplace", "update", MARKETPLACE]);
             const p = installedPlugin(PLUGINS);
             if (p)
-              execFileSync("claude", ["plugin", "update", p.id], {
-                stdio: "ignore",
-                timeout: 120_000,
-              });
+              claudeSync(["plugin", "update", p.id]);
             ensurePlugin();
             if (pluginVersion() !== before)
               log(
