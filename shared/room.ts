@@ -103,6 +103,16 @@ export const TaskSchema = z.object({
   due: maybe(str),
   flags: opt(strings),
   epic_id: opt(str),
+  /** A task in doing (Pamela, thread 99c40a62): since when, whose (the agent's human or the person who moved it), and
+   *  the agent's @name and kind when an agent moved it. Absent: not doing, or doing from before it was recorded. */
+  doing: opt(
+    z.object({
+      at: num,
+      by: maybe(str),
+      name: maybe(str),
+      kind: maybe(str),
+    }),
+  ),
 });
 export type Task = z.infer<typeof TaskSchema>;
 export const EpicSchema = z.object({
