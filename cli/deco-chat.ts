@@ -3594,10 +3594,10 @@ function noTerminals(why: string): never {
       `deco-chat watch: ${why}.`,
       win
         ? "O `deco-chat watch` precisa do Bun para abrir os terminais dos agents. Para instalar (PowerShell):\n  irm bun.sh/install.ps1 | iex\nOu instale o app deco.chat, que já traz o que precisa: https://chat.decocms.com/download"
-        : `O \`deco-chat watch\` precisa do Bun para abrir os terminais dos agents. Para instalar:\n  ${bun}\nOu use o herdr-core (hc):\n  ${hc}`,
+        : `O \`deco-chat watch\` precisa do Bun para abrir os terminais dos agents. Para instalar:\n  ${bun}\nDepois rode de novo (sem instalar o deco-chat: bunx --bun @decocms/chat watch). Ou use o herdr-core (hc):\n  ${hc}`,
       win
         ? "`deco-chat watch` needs Bun to open the agents' terminals (the command above), or the deco.chat app, which has its own."
-        : `\`deco-chat watch\` needs Bun to open the agents' terminals (the first command), or herdr-core (hc, the second).`,
+        : `\`deco-chat watch\` needs Bun to open the agents' terminals (the first command; then run it again, or bunx --bun @decocms/chat watch), or herdr-core (hc, the last command).`,
     ].join("\n"),
   );
   process.exit(1);
