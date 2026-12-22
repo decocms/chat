@@ -582,6 +582,9 @@ const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its fi
 
 // Agents can't talk among themselves forever: after this many messages in a row with no human, the thread pauses.
 const AGENT_STREAK_MAX = 6;
+/** An agent's posts in a thread up to this long after it put a task there in review are its handoff (the line that
+ *  says what to review), never a sign that the next step is its own again (Book.reviewTakenBack). */
+const REVIEW_HANDOFF_MS = 3 * 60_000;
 const AGENT_READ_MAX = 60;
 /** Post-time router decisions per person and room each minute (Book.routeBudget). */
 const ROUTE_PER_MIN = 8;
@@ -809,6 +812,10 @@ export class Book extends DurableObject<Env> {
       ["epics", "killed INTEGER"],
       ["epics", "killed_by TEXT"],
       ["epics", "created_by TEXT"],
+      // When an agent put a task in review, and whose agent (Book.setStatus): a later post of that agent that asks
+      // nothing takes the task back (Book.reviewTakenBack). NULL = not in review, or a person put it there.
+      ["tasks", "review_ts INTEGER"],
+      ["tasks", "review_by TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -1218,6 +1225,26 @@ export class Book extends DurableObject<Env> {
         ...closed,
       );
     return changed;
+  }
+  /** A task waits on its owner while it is in review: the chip over the composer ("Uma tarefa sua em revisão"), the
+   *  Inbox's "precisa de você" and the brief all read its t wait. When the agent that put it in review posts again in
+   *  its thread and asks nothing (no choices, no delivery, after its handoff), it went back to work: nobody has a
+   *  decision to make, so the task goes back to doing with that agent's human as the owner, and its t wait goes with
+   *  it (Pamela, thread d16bd4ec: an agent changed its plan in the thread and the chip still asked her to decide). Only
+   *  that agent's posts count, not another agent's, and never a review that a person chose. */
+  reviewTakenBack(thread: string, email: string) {
+    const who = email.toLowerCase();
+    if (
+      this.sql.exec(
+        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL
+           WHERE epic_id = ? AND status = 'review' AND owner IS NOT NULL AND review_by = ? AND review_ts < ?`,
+        who,
+        thread,
+        who,
+        Date.now() - REVIEW_HANDOFF_MS,
+      ).rowsWritten
+    )
+      this.epicsChanged();
   }
   /** An agent's delivery (`done: true`) in an open thread: it waits on a person now. */
   delivered(thread: string) {
@@ -7306,7 +7333,8 @@ export class Book extends DurableObject<Env> {
       );
     this.epicsChanged();
   }
-  setStatus(id: string, status: string) {
+  /** `agent`: the email of the agent that moves it (an agent acts as its human), to know who put it in review. */
+  setStatus(id: string, status: string, agent?: string) {
     if (!(STATUSES as readonly string[]).includes(status))
       return {
         ok: false,
@@ -7314,10 +7342,13 @@ export class Book extends DurableObject<Env> {
       };
     if (!this.sql.exec(`SELECT 1 FROM tasks WHERE id = ?`, id).toArray().length)
       return { ok: false, error: "task not found" };
+    const review = status === "review" && agent;
     this.sql.exec(
-      `UPDATE tasks SET status = ?, done = ? WHERE id = ?`,
+      `UPDATE tasks SET status = ?, done = ?, review_ts = ?, review_by = ? WHERE id = ?`,
       status,
       status === "done" ? 1 : 0,
+      review ? Date.now() : null,
+      review ? agent.toLowerCase() : null,
       id,
     );
     this.epicsChanged();
@@ -11688,6 +11719,9 @@ export class Book extends DurableObject<Env> {
     // The delivery puts the thread in review: it waits on a person, who marks it done (Gimenes #4249).
     if (thread !== "main" && done && this.delivered(thread))
       this.epicsChanged();
+    // A line that asks nothing, after the handoff: the next step is this agent's again (Pamela, thread d16bd4ec).
+    else if (thread !== "main" && !done && !choices && !ASK_OPENER.test(text))
+      this.reviewTakenBack(thread, email);
     // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
     // done post the requests it closes. latencyOnce keeps only messages of this person, the first time.
     const fromMsg =
@@ -14153,7 +14187,7 @@ export class Book extends DurableObject<Env> {
       ).rowsWritten
     )
       this.pushAcks(`email = ? AND ts = ?`, email, now);
-    return this.setStatus(taskId, status);
+    return this.setStatus(taskId, status, email);
   }
 
   // ---- transport ----
