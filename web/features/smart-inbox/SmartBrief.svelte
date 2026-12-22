@@ -360,7 +360,7 @@
       const row = rowOf(key);
       if (!row) return [];
       const r = local.gone.includes(key)
-        ? local.receipts.findLast((x) => x.key === key)
+        ? [...local.receipts].reverse().find((x) => x.key === key)
         : undefined;
       return [{ key, row, did: r?.did ?? null }];
     });

@@ -307,6 +307,7 @@
           type="button"
           tabindex="-1"
           data-triage-dot={i}
+          aria-label={t("{i} de {n}", { i: i + 1, n: items.length })}
           class="group/dot grid h-3 w-5 cursor-pointer place-items-center"
           onclick={() => go(i)}
           ><i
@@ -474,7 +475,7 @@
 <Portal>
   {#if wide}
     <!-- Computer: over the sidebar and the room, the rail (68 px) still beside it. -->
-    <section
+    <div
       bind:this={root}
       tabindex="-1"
       role="dialog"
@@ -579,14 +580,14 @@
           </div>
         </aside>
       </div>
-    </section>
+    </div>
   {:else}
     <!-- Phone: a full-screen sheet; swipe the item sideways to move. -->
     <div
       class="fixed inset-0 z-50 animate-in bg-scrim fade-in-0"
       data-triage-scrim
     >
-      <section
+      <div
         bind:this={root}
         tabindex="-1"
         role="dialog"
@@ -680,7 +681,7 @@
               ><Icon icon="chevron-right" size={20} />{t("Próxima")}</Button
             >
           </div>{/if}
-      </section>
+      </div>
     </div>
   {/if}
 </Portal>
