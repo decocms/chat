@@ -114,6 +114,9 @@ export type ThreadInboxRow = {
   item: InboxThread;
   status: Exclude<EpicStatus, "dismissed">;
   done: boolean;
+  /** Its state and tasks are the thread's own. False: a row made from a wait before its page came (shared/state/facts.ts
+   *  waitHead, src/forYou.ts gapThreads), which has no opener and only a placeholder state. */
+  known: boolean;
   /** Bold: new since you read it, or a red number (shared/state/select.ts threadBold, as every list). */
   strong: boolean;
   badge: StateBadgeInput | null;
@@ -161,6 +164,7 @@ export function inboxThreadRows(
         done: row.head.done,
       }) as ThreadInboxRow["status"],
       done: false,
+      known: row.head.creator !== null || row.head.tasks.total > 0,
       strong: row.unread,
       badge: { waits: row.asks, count: row.red, level: level ?? "mentions" },
       ask: inboxAsk(row.asks),
