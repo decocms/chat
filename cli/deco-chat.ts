@@ -145,8 +145,8 @@ import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 import { attach, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.188" */
-const VERSION = "1.10.188";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.189" */
+const VERSION = "1.10.189";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
