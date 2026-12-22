@@ -9186,6 +9186,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: keep the owner's picker next to the line (the mock has one line); a new block for a task in doing with no agent at work (not in the mock).
 - Risk: low. New nullable columns; older clients ignore the new field.
 - Undo: Revert the pull request. The columns stay, unused.
+
+### 2026-12-22 · feat/shared-thread-row · One thread row in rooms and the Inbox
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for the same component for the threads of a room and of the Inbox, with only the avatar or small parts different. He named two differences: the keys on hover and the progress. Both lists used `InboxRow`, but each list filled it in its own way.
+- Decision:
+  - A new component, `ThreadRow`, fills `InboxRow` for a thread. `InboxRow` stays the row's box, because a DM uses it too.
+  - The Inbox gets the task count and ⌘1 to ⌘8. The digits count each row of the sidebar's list, DMs too, because the keys follow the place on screen. Popovers and phones have no keys.
+  - One tooltip: title, status and tasks, next task, owner, why, age. The room gets the title. The Inbox gets the status and the age. The Inbox's API has no next task and no owner, so it has no line for them.
+  - The room names the person of another person's agent ("claude de Ana"), as the Inbox did, and shows a mention as its name.
+  - What waits on you replaces the last line only in the Inbox, as before.
+- Other options: show what waits on you in the room's row too (it hides the last message); keep the short agent name in both (the Inbox had a reason for the long one); also merge the two lists (the room's list draws only the rows on screen, the Inbox's has pages).
+- Risk: low. The Inbox's count changes on its next read, not at once.
+- Undo: revert the commit.
 - Status: open
 
 ### 2026-12-22 · feat/pedir-de-novo · "Pedir de novo" under your own request that an agent stopped on
