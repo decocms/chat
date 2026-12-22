@@ -1,5 +1,6 @@
 <script lang="ts">
   import Snackbar from "../../lib/components/Snackbar.svelte";
+  import AnswerStatus from "../../features/chat-interactive/AnswerStatus.svelte";
   import { createApplicationCopy } from "../../features/application/copy";
   import {
     snackIcon,
@@ -23,6 +24,22 @@
         ? { text: "Não deu para renomear a thread." }
         : {}),
     });
+  // The room's notices and the composer's lines, now in the same snackbar (warnings pass 2): text, then its button.
+  const notices: [string, string?][] = [
+    ["Copiado"],
+    ["Thread morta", "Desfazer"],
+    ["Não deu para matar a thread.", "Tentar de novo"],
+    ["O arquivo não fechou.", "Recarregar"],
+    ["Arquivo grande demais."],
+    ["Segredos não entram na sala."],
+  ];
+  // A card's answer: the line under its buttons (AnswerStatus.svelte).
+  const answers = [
+    { phase: "pending", error: "" },
+    { phase: "error", error: "internal error" },
+    { phase: "error", error: "this room is archived" },
+    { phase: "error", error: "rate limited" },
+  ] as const;
 </script>
 
 <main
@@ -37,4 +54,20 @@
       closeLabel={t("Fechar")}
       onclose={() => {}}
     />{/each}
+  {#each notices as [text, action] (text)}<Snackbar
+      data-room-snackbar="notice"
+      text={t(text)}
+      icon={snackIcon("notice")}
+      actionLabel={action ? t(action) : undefined}
+      onaction={action ? () => {} : undefined}
+      closeLabel={t("Fechar")}
+      onclose={() => {}}
+    />{/each}
+  {#each answers as status, i (i)}<div
+      data-answer-fixture
+      class="w-80 space-y-2 rounded-xl bg-card p-3 text-sm shadow-edge"
+    >
+      <p class="m-0 font-medium">{t("Aprovar")} · {t("Negar")}</p>
+      <AnswerStatus status={{ ...status }} {t} onretry={() => {}} />
+    </div>{/each}
 </main>

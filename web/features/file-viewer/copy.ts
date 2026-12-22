@@ -7,9 +7,8 @@ const en = {
   previous: "Previous rows",
   next: "Next rows",
   rows: "Rows",
-  closing:
-    "The browser has not confirmed closing this file. Navigation is waiting. Reload this page to recover.",
-  reload: "Reload page",
+  closing: "The file didn't close.",
+  reload: "Reload",
   close: "Close file",
   loading: "Loading file…",
   retry: "Retry",
@@ -50,9 +49,8 @@ const pt: typeof en = {
   previous: "Linhas anteriores",
   next: "Próximas linhas",
   rows: "Linhas",
-  closing:
-    "O navegador não confirmou o fechamento deste arquivo. A navegação está aguardando. Recarregue a página para recuperar.",
-  reload: "Recarregar página",
+  closing: "O arquivo não fechou.",
+  reload: "Recarregar",
   close: "Fechar arquivo",
   loading: "Carregando arquivo…",
   retry: "Tentar de novo",

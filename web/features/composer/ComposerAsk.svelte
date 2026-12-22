@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { translateFailure } from "../snackbar/errors";
   import type { Message, Room } from "../../../shared/room";
   import type { ChatBridge } from "../../app/chatTypes";
   import type { RequestRoomCommand } from "../../app/roomConnection";
@@ -88,7 +89,15 @@
   let currentId = $state<number | "review" | null>(null),
     focusAt = $state(0),
     sending = $state(false),
-    failed = $state("");
+    // What did not go (a `t()` key) and its "Tentar de novo" (ds-aviso v4: "Não enviada · Tentar de novo" under the
+    // buttons). A known reason ("Muitas tentativas.", a refusal) is its own sentence, with no button.
+    failed = $state(""),
+    again = $state<(() => void) | null>(null);
+  function fail(error: string, action: string, retry: () => void) {
+    const f = translateFailure(error, action);
+    failed = f.text;
+    again = f.action ? retry : null;
+  }
   onDestroy(() => {
     active = false;
   });
@@ -218,6 +227,7 @@
   function go(target: number | "review") {
     currentId = target;
     failed = "";
+    again = null;
     if (target === "review")
       void tick().then(() => {
         if (canFocus())
@@ -250,6 +260,7 @@
     onsend?.();
     sending = true;
     failed = "";
+    again = null;
     const done: number[] = [];
     for (const { ask, text } of list) {
       const result = await request({
@@ -269,7 +280,7 @@
       }));
       if (!active) return;
       if (!result.ok) {
-        failed = vb.t("Não deu pra enviar. Tente de novo.");
+        fail(result.error, "Não enviada", () => void send(list));
         break;
       }
       done.push(ask.id);
@@ -318,6 +329,7 @@
     if (effect.kind !== "command") return;
     sending = true;
     failed = "";
+    again = null;
     const result = await request(effect.command).catch((error: unknown) => ({
       ok: false as const,
       error: error instanceof Error ? error.message : "failed",
@@ -325,7 +337,7 @@
     if (!active) return;
     sending = false;
     if (!result.ok) {
-      failed = vb.t("Não deu pra enviar. Tente de novo.");
+      fail(result.error, "Não enviada", () => void runWait(wait, action));
       return;
     }
     onresolve?.(wait, "done");
@@ -368,6 +380,7 @@
     onsend?.();
     sending = true;
     failed = "";
+    again = null;
     const result = await request({
       t: "approveRule.add",
       tool: made.tool,
@@ -379,7 +392,7 @@
     if (!active) return;
     sending = false;
     if (!result.ok) {
-      failed = vb.t("Não deu pra criar a regra. Tente de novo.");
+      fail(result.error, "Não deu para criar a regra.", () => void always());
       return;
     }
     answer("Aprovar");
@@ -414,6 +427,7 @@
     if (!ids.length) return;
     sending = true;
     failed = "";
+    again = null;
     const done: number[] = [];
     for (const id of ids) {
       const result = await request({ t: "ask.dismiss", id }).catch(
@@ -427,7 +441,7 @@
     }
     sending = false;
     if (done.length < ids.length)
-      failed = vb.t("Não deu pra fechar. Tente de novo.");
+      fail("failed", "Não deu para fechar.", () => void dismiss());
     if (!done.length) return;
     for (const id of done) delete answers[id];
     currentId = null;
@@ -774,8 +788,29 @@
       >
         {vb.t("Enviando…")}
       </p>{/if}
-    {#if failed}<p role="alert" class="m-0 text-xs text-destructive">
-        {failed}
+    {#if failed}<p
+        role="alert"
+        data-ask-failed
+        class="m-0 flex min-h-6 flex-wrap items-center gap-x-1 text-xs"
+      >
+        <span class="flex items-center gap-1 text-destructive"
+          ><Icon icon="alert-circle" size={12} />{vb.t(failed)}</span
+        >{#if again}{@const retry = again}<span
+            aria-hidden="true"
+            class="text-muted-foreground">·</span
+          ><Button
+            variant="link"
+            size="sm"
+            data-ask-retry
+            class="h-auto px-1 text-xs"
+            disabled={sending}
+            onclick={() => {
+              failed = "";
+              again = null;
+              again = null;
+              retry();
+            }}>{vb.t("Tentar de novo")}</Button
+          >{/if}
       </p>{/if}
   </div>
 </section>

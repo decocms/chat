@@ -13,7 +13,10 @@ import { createMessagesApi } from "../root-room/api";
 import { createRoomCache } from "../room-cache/store";
 import { readAccountCopy } from "../state/accountCache";
 import { createContentRpcClient } from "../../../shared/contentRpc";
-import { pwaLogoutWarning, pwaLogoutFailure } from "../pwa/copy";
+import { pwaLogoutWarning, pwaLogoutFailure, pwaReload } from "../pwa/copy";
+import { snackbar } from "../snackbar/store";
+/** How long "Não deu para sair." stays before the page reloads to check the session. */
+const LOGOUT_RELOAD_MS = 4_000;
 import {
   resolveApplicationLanguage,
   applicationLocale,
@@ -157,8 +160,18 @@ export function createBrowserApplicationServices(options: {
     },
     reload: () => win.location.reload(),
     logoutPost: createAuthLogoutApi(win.fetch.bind(win)),
-    logoutWarning: () => win.alert(pwaLogoutWarning(language)),
-    logoutFailure: () => win.alert(pwaLogoutFailure(language)),
+    // The app's snackbar, not a blocking `alert()` (warnings pass 2). A sign-out that was not confirmed still reloads
+    // to check the session (account/logout.ts), a few seconds later so the line can be read; "Recarregar" does it now.
+    logoutWarning: () => {
+      snackbar.notice(pwaLogoutWarning(language), 8_000);
+    },
+    logoutFailure: (reload) => {
+      snackbar.notice(pwaLogoutFailure(language), null, {
+        label: pwaReload(language),
+        run: reload,
+      });
+      setTimeout(reload, LOGOUT_RELOAD_MS);
+    },
     shellVersion: options.shellVersion,
     storage,
   };

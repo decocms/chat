@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { failureText } from "../snackbar/model";
+  import AnswerStatus from "./AnswerStatus.svelte";
   import { onDestroy, untrack } from "svelte";
   import type { Room, Message } from "../../../shared/room";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
@@ -137,18 +137,7 @@
       >{vb.t("esperando {who}", { who: vb.name(message.author) })}</small
     >{/if}
   {#if ruleFailed}<p role="alert" class="m-0 text-xs text-destructive">
-      {vb.t("Não deu pra criar a regra. Tente de novo.")}
+      {vb.t("Não deu para criar a regra.")}
     </p>{/if}
-  {#if status.phase !== "idle"}<p
-      role={status.phase === "error" ? "alert" : "status"}
-      class="m-0 text-xs text-muted-foreground"
-    >
-      {status.phase === "pending"
-        ? vb.t("Enviando…")
-        : status.phase === "unconfirmed"
-          ? vb.t(
-              "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
-            )
-          : vb.t(failureText(status.error, "Resposta não enviada."))}
-    </p>{/if}
+  <AnswerStatus {status} t={vb.t} onretry={() => session.retry()} />
 </div>

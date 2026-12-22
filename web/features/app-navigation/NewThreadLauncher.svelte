@@ -505,7 +505,7 @@
       </p>{/if}
   </div>
   {#if failed}<p role="alert" class="m-0 px-3 pb-1 text-xs text-destructive">
-      {t("Não deu pra criar a thread.")}
+      {t("Não deu para criar a thread.")}
     </p>{/if}
   {#if !phone}<div
       data-new-thread-hints

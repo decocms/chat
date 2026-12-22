@@ -14,6 +14,7 @@
   import { hasSourceView, sourceMode } from "./sourceMode";
   import { csvData, externalFileURL, fileURL, viewerKind } from "./model";
   import { viewerText } from "./copy";
+  import { holdNotice } from "../snackbar/store";
   import { stageDividerClass, stageTone } from "./stage";
   import StageDialog from "./StageDialog.svelte";
   import { fitted, isFitted, zoomLabel, zoomTo, type ZoomView } from "./zoom";
@@ -45,6 +46,17 @@
   );
   const close = () => (onclose ? onclose() : controller.closeUser());
   const text = (key: Parameters<typeof viewerText>[1]) => viewerText(lang, key);
+  // The browser did not confirm the close: the snackbar "O arquivo não fechou." with "Recarregar" until it is solved
+  // (catalogue C22).
+  $effect(() => {
+    if (!$view.closingUnconfirmed) return;
+    return untrack(() =>
+      holdNotice(text("closing"), {
+        label: text("reload"),
+        run: () => location.reload(),
+      }),
+    );
+  });
   let csvPage = $state(0);
   const csvText = $derived(
     $view.content?.kind === "csv" ? ($view.content.text ?? "") : null,
@@ -484,15 +496,3 @@
     </p>
   </StageDialog>
 {/if}
-
-{#if $view.closingUnconfirmed}<div
-    role="alert"
-    class="fixed inset-x-4 top-4 z-50 flex flex-wrap items-center gap-3 rounded-surface border border-border bg-card p-4 font-sans text-sm text-card-foreground shadow-lg"
-  >
-    <p class="m-0 flex-1">{text("closing")}</p>
-    <Button
-      onclick={(event) => {
-        if (event.currentTarget.isConnected) location.reload();
-      }}>{text("reload")}</Button
-    >
-  </div>{/if}

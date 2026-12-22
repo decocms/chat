@@ -3,10 +3,31 @@
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
+  import { holdNotice } from "../snackbar/store";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
   let props: RoomLayoutProps = $props();
   const owner = untrack(() => props.controller),
     view = owner.state;
+  // The browser did not confirm the page's change, or the layout did not start: the app's snackbar, until it is solved
+  // (warnings pass 2), not a box of its own.
+  $effect(() => {
+    if (!$view.closingUnconfirmed) return;
+    return untrack(() =>
+      holdNotice(props.labels.historyUnconfirmed, {
+        label: props.labels.historyRetry,
+        run: () => owner.retryHistory(),
+      }),
+    );
+  });
+  $effect(() => {
+    if (!$view.animationUnavailable) return;
+    return untrack(() =>
+      holdNotice(props.labels.animationUnavailable, {
+        label: props.labels.reload,
+        run: () => location.reload(),
+      }),
+    );
+  });
   let root = $state<HTMLDivElement>(),
     viewport = $state<HTMLDivElement>(),
     header = $state<HTMLElement>(),
@@ -424,19 +445,4 @@
         : "hidden"}
     />
   </div>
-  {#if $view.closingUnconfirmed}<div
-      role="status"
-      class="absolute inset-x-4 bottom-4 z-50 rounded-control border border-border bg-popover p-3 text-popover-foreground"
-    >
-      <p>{props.labels.historyUnconfirmed}</p>
-      <Button variant="outline" onclick={() => owner.retryHistory()}
-        >{props.labels.historyRetry}</Button
-      >
-    </div>{/if}
-  {#if $view.animationUnavailable}<p
-      role="alert"
-      class="absolute inset-x-4 bottom-4 z-50 rounded-control bg-destructive p-3 text-destructive-foreground"
-    >
-      {props.labels.animationUnavailable}
-    </p>{/if}
 </div>

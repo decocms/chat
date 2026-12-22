@@ -47,6 +47,7 @@
     historyUnconfirmed: "Panel Back is unconfirmed.",
     historyRetry: "Retry panel Back",
     animationUnavailable: "Declared stylesheet animation unavailable.",
+    reload: "Reload",
   };
   onMount(() => {
     const pop = () => owner.consumePop();

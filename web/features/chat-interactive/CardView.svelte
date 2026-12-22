@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { failureText } from "../snackbar/model";
+  import AnswerStatus from "./AnswerStatus.svelte";
   import { onDestroy, untrack } from "svelte";
   import {
     CARD_FILE_MAX,
@@ -504,16 +504,5 @@
     >
       {fileLine}
     </p>{/if}
-  {#if status.phase !== "idle"}<p
-      role={status.phase === "error" ? "alert" : "status"}
-      class="m-0 text-xs text-muted-foreground"
-    >
-      {status.phase === "pending"
-        ? vb.t("Enviando…")
-        : status.phase === "unconfirmed"
-          ? vb.t(
-              "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
-            )
-          : vb.t(failureText(status.error, "Resposta não enviada."))}
-    </p>{/if}
+  <AnswerStatus {status} t={vb.t} onretry={() => session?.retry()} />
 </div>

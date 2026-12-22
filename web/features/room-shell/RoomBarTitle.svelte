@@ -108,7 +108,13 @@
     editing = false;
     const next = save ? renamedTitle(draft, title ?? "") : null;
     if (next && epic)
-      void renameThread(owner, epic, next, (text) => vb.notice?.(text), t);
+      void renameThread(
+        owner,
+        epic,
+        next,
+        (text, action) => vb.notice?.(text, action),
+        t,
+      );
   }
   // A DM or a group conversation is the room already: no room name before it, and its title is no link.
   const roomHeading = $derived(!room.book.dm && !isGroupBook(room.book));
