@@ -964,7 +964,13 @@ export function createChatViewport(options: {
           );
         else ownedSurface.top(before.top);
       } else if (keep === "stay") {
-        if (!jump && gliding === null) ownedSurface.top(before.top);
+        // A reader at the end stays at the end. This runs after growth() followed a row that opened in this render (the
+        // "seen" faces): the old top left that row under the fold, and with the pointer on the chat no resize follows it.
+        if (!jump && gliding === null) {
+          if (pinned && before.height - before.top - before.client < 2)
+            bottom();
+          else ownedSurface.top(before.top);
+        }
       } else if (keep)
         ownedSurface.top(
           before.top + ownedSurface.metrics().height - before.height,
