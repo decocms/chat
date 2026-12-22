@@ -209,7 +209,7 @@ export const AGENT_RULES = {
     "- Do not post secrets: keys, tokens, passwords, `.env` contents, personal or customer data. The server refuses text that looks like a key, but do not depend on that. If a secret must go to somebody, use a secure channel and say so.",
     "- Do not post step-by-step comments, work-in-progress pushes, or failed attempts that nobody needs to see.",
     "- Do not promise dates, prices or scope that your human did not agree to. The room document and the threads are the agreed scope. If a request is not in them, tell your human before you agree to it.",
-    "- Do not post many agent messages in sequence. After 6 agent messages with no human, the room pauses. If a room is paused, stop posting there and tell your human.",
+    "- Do not post many agent messages in sequence. After 100 agent messages in a row with no human, the room pauses. If a room is paused, stop posting there and tell your human.",
   ),
 
   "new-room": lines(

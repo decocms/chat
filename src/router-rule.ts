@@ -16,12 +16,12 @@ export type RuleMsg = {
   reply_own_agent?: boolean;
   /** Your message @mentions a person, not only in a "cc" (src/router-jev.ts peopleTagged). */
   tags_people?: boolean;
-  /** Agent posts right before it in its thread, since the last message of a person (src/book.ts routerInput). */
+  /** Agent posts right before it in its thread, since the last message of a person (src/agentRun.ts agentRun). */
   agents_before?: number;
 };
 /** The loop limit (Gimenes #9195): the AGENT_RUN-th agent post in a row in a thread wakes no agent; a person's message
- *  starts the count again. */
-export const AGENT_RUN = 5;
+ *  starts the count again. 100 since Dec 2026 (Gimenes): high, but still a limit. */
+export const AGENT_RUN = 100;
 /** The agent posts at the end of a thread, back to the last message of a person: `before` is newest first. */
 export const agentsBefore = (before: readonly { kind: string | null }[]) => {
   const i = before.findIndex((x) => x.kind !== "agent");

@@ -6,6 +6,12 @@ import {
   type HookNotify,
 } from "../shared/webhookBot";
 import { roomListenAt } from "./agentEntity";
+import {
+  AGENT_STREAK_MAX,
+  agentRun,
+  agentStreak,
+  type Rows,
+} from "./agentRun";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
@@ -431,7 +437,6 @@ import {
 import { forRole, parseRole, wakes, type Role } from "../shared/roles";
 import {
   address,
-  agentsBefore,
   wakeSet,
   wakeTo,
   type AddrMsg,
@@ -580,8 +585,6 @@ export const previewText = (
 };
 const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its first message
 
-// Agents can't talk among themselves forever: after this many messages in a row with no human, the thread pauses.
-const AGENT_STREAK_MAX = 6;
 /** An agent's posts in a thread up to this long after it put a task there in review are its handoff (the line that
  *  says what to review), never a sign that the next step is its own again (Book.reviewTakenBack). */
 const REVIEW_HANDOFF_MS = 3 * 60_000;
@@ -10605,8 +10608,12 @@ export class Book extends DurableObject<Env> {
           m.id,
         )
         .toArray();
-      // The loop limit (src/router-rule.ts AGENT_RUN): the agent posts right before it, back to a person's message.
-      const run = agentsBefore(before);
+      // The loop limit (src/router-rule.ts AGENT_RUN, only for an agent's post): the agent posts right before it, back
+      // to a person's message. It reads past `before` (the model's context) only when all of those are agents'.
+      const run =
+        m.kind === "agent"
+          ? agentRun(this.rows, thread, m.id as number, before)
+          : 0;
       const recent = before
         .reverse()
         // One line per message (src/router-jev.ts recentLine): the router reads who spoke last line by line.
@@ -11284,26 +11291,12 @@ export class Book extends DurableObject<Env> {
         .includes(this.get("book_id") ?? "")
     )
       return 0; // a room working with many Claudes on purpose
-    const authors = new Set<string>();
-    let n = 0;
-    for (const m of this.sql
-      .exec(
-        `SELECT author, kind, ts FROM messages WHERE thread = ? AND (text != '' OR poll IS NOT NULL) AND ${PUBLIC_SQL()} AND coalesce(agent_kind, '') != ? ORDER BY id DESC LIMIT ?`,
-        thread,
-        WEBHOOK_KIND,
-        AGENT_STREAK_MAX,
-      )
-      .toArray()) {
-      if (
-        (m.kind !== "agent" && m.author !== "ai") ||
-        (m.ts as number) < Date.now() - 10 * 60_000
-      )
-        break;
-      if (m.kind === "agent") authors.add(m.author as string);
-      n++;
-    }
-    return authors.size >= 2 ? n : 0;
+    return agentStreak(this.rows, thread);
   }
+  private rows: Rows = <T extends Record<string, SqlStorageValue>>(
+    sql: string,
+    ...binds: SqlStorageValue[]
+  ) => this.sql.exec<T>(sql, ...binds).toArray();
 
   /** A webhook bot's notifying line (unread or push), if it has one left this hour: at most HOOK_NOTIFY_PER_HOUR in
    *  any 60 minutes for one bot (its owner email is one per hook). Counted here, in the room's own storage: the
