@@ -5,13 +5,20 @@
 // Cloudflare is priced at its marginal list price (https://developers.cloudflare.com/workers/platform/pricing/ and each
 // product's pricing page): the monthly allowances are left out, so this is an upper bound; the allowances show in
 // `balances`. The call recorder container (chat-recorder) is priced from the minutes recorded × its instance type, also
-// an upper bound (billed CPU is active CPU only). Up to four Cloudflare GraphQL calls (two per half: Cloudflare answers ≤ ~32 days) and two D1 queries per window, cached for
-// 10 minutes per window (Cache API) and read once per isolate at a time (costsReport); a Cloudflare failure is cached for 1 minute and named in `errors`.
+// an upper bound (billed CPU is active CPU only). Up to four Cloudflare GraphQL calls (two per half: Cloudflare answers ≤ ~32 days) and two D1 queries per window.
+// The result is stored in D1 for 10 minutes per window and recomputed by one isolate at a time (sharedReport, like the
+// AI spend), with the colo's Cache API and one read per isolate at a time in front; a Cloudflare failure is kept for
+// 1 minute and named in `errors`.
+// The models read the AI spend's rollup per UTC day (src/aiSpendStore.ts spendRows), not every cost event and router
+// decision of the two windows: those two scans (~300k rows, ~2.3 s of D1 time with a cold cache) put D1 into
+// "overloaded" on 2026-12-22. call_recorded is not in the rollup; it is a few dozen rows per 60 days, read on
+// events_name_ts.
 import * as z from "zod/mini";
 import { type CostsReport, type InfraWindow } from "../shared/schemas";
 import type { Env } from "./index";
 import { readAnalyticsResponse, parseSpendKey, reportError } from "./report-analytics";
 import { COST_EVENTS } from "./reports";
+import { ROUTER, sharedReport, spendRows, type StoreDb } from "./aiSpendStore";
 import { WHISPER_MODEL } from "./speechToText";
 
 const DAY = 86_400_000;
@@ -90,7 +97,9 @@ const PERIODIC_Q = `query($a: string!, $f: Date!, $t: Date!, $ns: [string!]) { v
   dop: durableObjectsPeriodicGroups(limit: 2000, filter: { date_geq: $f, date_leq: $t, namespaceId_in: $ns }) { dimensions { date } sum { duration rowsRead rowsWritten } }
 } } }`;
 
-const cf = <S extends z.ZodMiniType>(env: Env, query: string, variables: Record<string, unknown>, schema: S) =>
+/** The part of Env the report reads (a test gives D1 over bun:sqlite). */
+type CostsEnv = { DB: StoreDb } & Partial<Pick<Env, "CF_ANALYTICS_TOKEN" | "CF_ACCOUNT_ID" | "REALTIME_SFU_APP_ID" | "OPENROUTER_API_KEY">>;
+const cf = <S extends z.ZodMiniType>(env: CostsEnv, query: string, variables: Record<string, unknown>, schema: S) =>
   fetch("https://api.cloudflare.com/client/v4/graphql", {
     method: "POST",
     signal: AbortSignal.timeout(10_000),
@@ -136,17 +145,64 @@ export function costsReport(env: Env, window: InfraWindow, now = Date.now(), wai
       .then((r) => (r === "late" ? cachedCosts(env, window, now) : r))
       .finally(() => timer && clearTimeout(timer));
   }
-  const p = cachedCosts(env, window, now).finally(() => inflight.delete(window));
+  const p = cachedCosts(env, window, now, waitUntil).finally(() => inflight.delete(window));
   inflight.set(window, p);
   waitUntil?.(p.catch(() => {}));
   return p;
 }
 
-async function cachedCosts(env: Env, window: InfraWindow, now: number): Promise<CostsReport> {
+const costsTtl = (r: CostsReport) => (r.errors.length ? 60_000 : 600_000);
+async function cachedCosts(env: Env, window: InfraWindow, now: number, waitUntil?: (p: Promise<unknown>) => void): Promise<CostsReport> {
   const key = new Request(`https://costs.internal/${window}`);
   const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
   const hit = await cache?.match(key);
   if (hit) return (await hit.json()) as CostsReport;
+  const result = await sharedReport(env.DB, `costs_${window}`, () => costsFresh(env, window, now), costsTtl, { waitUntil });
+  await cache?.put(key, new Response(JSON.stringify(result), { headers: { "cache-control": `max-age=${costsTtl(result) / 1000}` } }));
+  return result;
+}
+
+type EventDay = { d: number; name: string; n: number; cost: number; minutes: number };
+type RouterDay = { d: number; n: number; cost: number };
+/** The models' rows per UTC day since `from`: the cost events and call_recorded by event (ordered by day, then name),
+ *  and the router. The same numbers as reading events and router_log since `from` (scripts/costs-rollup.test.ts). */
+export async function costRows(db: StoreDb, from: number, now: number): Promise<{ ev: EventDay[]; router: RouterDay[] }> {
+  const fromDay = Math.floor(from / DAY);
+  const [rows, calls] = await Promise.all([
+    spendRows(db, Object.keys(COST_EVENTS), now),
+    db
+      .prepare(
+        `SELECT CAST(ts / ${DAY} AS INTEGER) AS d, name, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost,
+         sum(coalesce(json_extract(dims, '$.minutes'), 0)) AS minutes FROM events WHERE name = 'call_recorded' AND ts >= ?1 GROUP BY d`,
+      )
+      .bind(from)
+      .all<EventDay>(),
+  ]);
+  const ev = new Map<string, EventDay>(calls.results.map((r) => [`${r.d}\u0000${r.name}`, r]));
+  const router = new Map<number, RouterDay>();
+  for (const r of rows) {
+    if (r.day < fromDay) continue;
+    if (r.name === ROUTER) {
+      const o = router.get(r.day) ?? { d: r.day, n: 0, cost: 0 };
+      o.n += r.n;
+      o.cost += r.cost;
+      router.set(r.day, o);
+      continue;
+    }
+    const k = `${r.day}\u0000${r.name}`;
+    const o = ev.get(k) ?? { d: r.day, name: r.name, n: 0, cost: 0, minutes: 0 };
+    o.n += r.n;
+    o.cost += r.cost;
+    ev.set(k, o);
+  }
+  return {
+    ev: [...ev.values()].sort((a, b) => a.d - b.d || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+    router: [...router.values()].sort((a, b) => a.d - b.d),
+  };
+}
+
+/** The report, computed now. `rows` is costRows (a test gives the reads before the rollup, to compare). */
+export async function costsFresh(env: CostsEnv, window: InfraWindow, now: number, rows = costRows): Promise<CostsReport> {
   const today = Math.floor(now / DAY) * DAY;
   const from = today - (2 * window - 1) * DAY;
   const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -209,18 +265,8 @@ async function cachedCosts(env: Env, window: InfraWindow, now: number): Promise<
     }
   }
 
-  // Models: every event that records its real cost, by event; the hub router from its own log. One query each.
-  const names = [...Object.keys(COST_EVENTS), "call_recorded"];
-  const ev = await env.DB.prepare(
-    `SELECT CAST(ts / ${DAY} AS INTEGER) AS d, name, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost,
-     sum(coalesce(json_extract(dims, '$.minutes'), 0)) AS minutes FROM events WHERE name IN (${names.map(() => "?").join(",")}) AND ts >= ? GROUP BY d, name`,
-  )
-    .bind(...names, from)
-    .all<{ d: number; name: string; n: number; cost: number; minutes: number }>();
-  const router = await env.DB.prepare(`SELECT CAST(ts / ${DAY} AS INTEGER) AS d, count(*) AS n, sum(coalesce(cost, 0)) AS cost FROM router_log WHERE ts >= ? GROUP BY d`)
-    .bind(from)
-    .all<{ d: number; n: number; cost: number }>()
-    .catch(() => ({ results: [] as { d: number; n: number; cost: number }[] }));
+  // Models: every event that records its real cost, by event; the hub router from its own log (costRows).
+  const { ev, router } = await rows(env.DB, from, now);
   const models = new Map<string, { units: number[]; usd: number[] }>();
   const model = (id: string, d: number, n: number, usd: number) => {
     const i = days.indexOf(dayOf(d * DAY));
@@ -230,11 +276,11 @@ async function cachedCosts(env: Env, window: InfraWindow, now: number): Promise<
     m.usd[i] += usd;
     models.set(id, m);
   };
-  for (const r of ev.results) {
+  for (const r of ev) {
     model(r.name === "call_recorded" ? "call_summary" : r.name, r.d, r.n, r.cost);
     if (r.name === "call_recorded") l.add("recorder", dayOf(r.d * DAY), r.minutes);
   }
-  for (const r of router.results) model("router", r.d, r.n, r.cost);
+  for (const r of router) model("router", r.d, r.n, r.cost);
   const modelLeaves: Leaf[] = [...models]
     .map(([id, m]) => ({
       id,
@@ -295,6 +341,5 @@ async function cachedCosts(env: Env, window: InfraWindow, now: number): Promise<
     errors,
     generated_at: new Date(now).toISOString(),
   };
-  await cache?.put(key, new Response(JSON.stringify(result), { headers: { "cache-control": `max-age=${errors.length ? 60 : 600}` } }));
   return result;
 }
