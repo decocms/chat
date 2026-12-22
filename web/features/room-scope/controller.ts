@@ -1301,6 +1301,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   ? t("com calma")
                   : mode,
           typingNote: (id) => snapshot.typingNotes.get(id),
+          unreadIn: (target) => viewport.unreadIn(value, target),
         };
         const threadRequest = (command: RoomCommand) =>
           owned() ? request(command) : failed();

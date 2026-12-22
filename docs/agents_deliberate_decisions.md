@@ -9126,6 +9126,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Not changed: `shared/agentStageText.ts` (the fix under an agent's row: Cecilia's "every error tells what to do"; one sentence for all reasons would give the wrong fix), and rows that need a new surface (snackbar or screen state) or another button (Abrir ajustes, Convidar, Reconectar).
 - Other options: keep the inventory's labels word for word (some would give a wrong fix or name no action).
 - Risk: low. Only texts change, plus the handle field's failure line.
+
 ### 2026-12-22 · fix/web-aviso · The DS Aviso on web: snackbar, connection chip, destructive text
 
 - Agent: claude-opus-5-5
@@ -9153,4 +9154,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: raise the LIMIT of the context query (it loads the text of about 100 messages); keep a counter in `meta` (one more value to keep correct on deletes and moves); a longer window for the pause (nobody asked for it).
 - Risk: medium. Two agents can exchange up to 100 messages before a person must write. Agents rarely write 100 messages in 10 minutes, so in practice the router's limit is the one that stops a loop.
 - Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · feat/thread-card-novas · "N novas" on a thread card: token and follow rule
+
+- Agent: claude-opus-5-5
+- Context: Approved proposal (room b1e9be13fb69, thread 06ad8560, Pamela): a pill "N novas" ("N new") at the end of a thread card's title line, only for a person who follows the thread or was @mentioned there. Light theme: dark green text `#4a6b00`. Rule 11 forbids hard-coded values.
+- Decision:
+  - A new theme token `brand-lime-text` (`--vb-brand-lime-text`): `#4a6b00` in light (6.19:1 on white, 6.18:1 on `card`), the brand lime `#d0ec1a` in dark. It copies `brand-purple-text` (purple as text: darker on light, the brand color on dark). No existing token fits: `brand-soft` (`#8caa25`) is 2.6:1 on white, and `brand-foreground` (`#07401a`) is not lime in dark.
+  - The pill is the studio `Badge` (`lime`, `sm`, its lime dot) with `text-brand-lime-text`. No new component.
+  - "Follows" is the For-you rule of the room's list (`inboxRows`) without its waits: you made the thread, you wrote there, your agent wrote there or you were mentioned there (its first line too), and it is open and not dismissed (`followsThread`, room-sidebar/inbox.ts). The web has no "Seguir" switch for a thread; "Dispensar" is how you stop following one.
+  - The number is the chat viewport's own count for the "N mensagens não lidas" line (`unreadIn`): the thread's messages after the read point that the line uses, not yours. It shows only while the room says that the thread has news for you (`Room.unread`). So the pill and the line always agree, and the pill goes when you read the thread.
+  - Known limit, from the line: an open of the room moves your read point in the whole room to its newest message (Book `markRead`). So the next open of the room shows neither the line nor the pill on a thread that you did not open, while the room still lists it as unread. A fix needs a read point for each thread on the client (the Book's `thread_reads`), a server change that this pull request does not make.
+  - No `track()` event: the browser app has no event path (as the earlier entries), and the card's click already opens the thread.
+- Other options: a lime-filled pill (`bg-brand text-brand-foreground`, as the ↓ button's count): the proposal asks for green text in light. The `u` wait's red number: it is 1 per thread and only for a mention, a reply or @room, so it is not "N" and not "follows".
+- Risk: low. Only a card under a message changes.
+- Undo: Revert the pull request.
 - Status: open

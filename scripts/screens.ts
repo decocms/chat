@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3901,6 +3901,7 @@ try {
   if (flag("one-rows")) await oneRowsScreens(browser, shots);
   if (flag("one-threads")) await oneThreadsScreens(browser, shots);
   if (flag("thread-bold")) await threadBoldScreens(browser, shots);
+  if (flag("thread-card-news")) await threadCardNewsScreens(browser, shots);
   if (flag("one-intents")) await oneIntentsScreens(browser, shots);
   if (flag("one-read-point")) await oneReadPointScreens(browser, shots);
   if (flag("cold-cache")) await coldCacheScreens(browser, shots);
@@ -23143,6 +23144,279 @@ async function threadBoldScreens(
   if (problems.length) throw new Error(`thread-bold:\n${problems.join("\n")}`);
   console.log(
     "thread-bold: bold in every list while new, plain in every list once read",
+  );
+}
+
+/**
+ * A thread card's "N novas" (--thread-card-news, approved in room b1e9be13fb69, thread 06ad8560). Per scheme, a new
+ * test person (Ana) makes a room "Cartões" with Bruno. Four messages in its main became threads: "Lançamento" (Ana
+ * wrote there), "Notas da reunião" (only Bruno), "Revisão do design" (Bruno @mentions Ana there) and "Checklist
+ * antigo" (Ana wrote there). Bruno then writes 3, 2, 2 and 2 more lines in them, and Ana marks the last one done. At 1440 px Ana
+ * opens the room: the run fails unless only "Lançamento" says "3 novas" and "Revisão do design" "2 novas". A click
+ * on "Lançamento" opens it at "3 mensagens não lidas"; back in the main, its card has no pill. At 390 px, the main.
+ */
+async function threadCardNewsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  const persist = process.env.SCREENS_PERSIST;
+  const d1 = (sql: string) =>
+    persist
+      ? $`bunx wrangler d1 execute chat --local --json --persist-to ${persist} --command ${sql}`.quiet()
+      : $`bunx wrangler d1 execute chat --local --json --command ${sql}`.quiet();
+  const problems: string[] = [];
+  const shot = async (page: Page, file: string) => {
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  /** Every card on screen: its thread and its pill's number (0: no pill). */
+  const pills = (page: Page) =>
+    page.locator("[data-thread-card]").evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        id: node.getAttribute("data-thread-card") ?? "",
+        news: Number(
+          node
+            .querySelector("[data-thread-card-news]")
+            ?.getAttribute("data-thread-card-news") ?? 0,
+        ),
+        text:
+          node.querySelector("[data-thread-card-news]")?.textContent?.trim() ??
+          "",
+      })),
+    );
+  for (const scheme of ["light", "dark"] as const) {
+    // A room open reads it (Book: the room's read point moves to its newest line), so each width gets its own room.
+    for (const width of [1440, 390] as const) {
+      const id = () => crypto.randomUUID().slice(0, 8);
+      const ana = `ana.cards.${id()}@example.test`,
+        bruno = `bruno.cards.${id()}@example.test`;
+      await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+      await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+      const { id: room } = (await call(
+        "POST",
+        "/api/books",
+        { title: "Cartões" },
+        ana,
+      )) as { id: string };
+      await call("POST", `/api/books/${room}/members`, { email: bruno }, ana);
+      await call("POST", `/api/books/${room}/invite`, { yes: true }, bruno);
+      const users = JSON.parse(
+        (await d1(`SELECT uid FROM users WHERE email = '${ana}'`)).stdout
+          .toString()
+          .replace(/^[^[]*/, ""),
+      ) as { results: { uid: string | null }[] }[];
+      const uid = users[0]?.results[0]?.uid;
+      if (!uid) throw new Error("thread-card-news: Ana has no uid");
+      const post = async (email: string, text: string, thread = "main") =>
+        (
+          (await call(
+            "POST",
+            `/api/books/${room}/post`,
+            { text, thread },
+            email,
+          )) as { id: number }
+        ).id;
+      const launch = id(),
+        notes = id(),
+        review = id(),
+        done = id();
+      const seeding = async (email: string) => {
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 900 },
+        });
+        await context.addCookies([
+          { name: "dev_as", value: encodeURIComponent(email), url: base },
+        ]);
+        const page = await context.newPage();
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        return { context, page };
+      };
+      const thread = async (
+        email: string,
+        title: string,
+        threadId: string,
+        first: string,
+        line: string,
+      ) => {
+        const from = await post(email, first);
+        const { context, page } = await seeding(email);
+        await commands(page, room, [
+          { t: "epic", title, id: threadId, from },
+          {
+            t: "msg",
+            thread: threadId,
+            text: line,
+            client_id: crypto.randomUUID(),
+          },
+        ]);
+        await pause(600);
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await context.close();
+      };
+      await thread(
+        ana,
+        "Lançamento",
+        launch,
+        "Vamos fechar o lançamento desta semana?",
+        "Abri a thread pra gente combinar.",
+      );
+      await thread(
+        bruno,
+        "Notas da reunião",
+        notes,
+        "Notas da reunião de ontem.",
+        "Primeiro rascunho das notas.",
+      );
+      await thread(
+        bruno,
+        "Revisão do design",
+        review,
+        "Revisão do design da home.",
+        "Comecei a revisão.",
+      );
+      await thread(
+        ana,
+        "Checklist antigo",
+        done,
+        "Checklist da versão anterior.",
+        "Tudo certo por aqui.",
+      );
+      for (const text of [
+        "Fechei a data: quinta.",
+        "O texto do post está no doc.",
+        "Falta só a imagem.",
+      ])
+        await post(bruno, text, launch);
+      for (const text of ["Segunda parte das notas.", "Notas revisadas."])
+        await post(bruno, text, notes);
+      await post(
+        bruno,
+        `[@Ana Souza](https://chat.decocms.com/u/${uid}) pode olhar o topo da home?`,
+        review,
+      );
+      await post(bruno, "Mudei o espaçamento também.", review);
+      for (const text of ["Achei mais um item.", "Fechado de novo."])
+        await post(bruno, text, done);
+      // Done after its news: a line in a done thread does not show a pill.
+      {
+        const { context, page } = await seeding(ana);
+        await commands(page, room, [{ t: "epic.done", id: done, done: true }]);
+        await pause(600);
+        await page.goto(`${base}/`, { waitUntil: "networkidle" });
+        await context.close();
+      }
+      await pause(1500);
+      const expected: Record<string, number> = {
+        [launch]: 3,
+        [notes]: 0,
+        [review]: 2,
+        [done]: 0,
+      };
+      const check = (
+        tag: string,
+        seen: { id: string; news: number; text: string }[],
+        want: Record<string, number>,
+      ) => {
+        console.log(
+          `thread-card-news ${tag}: ${seen.map((card) => `${card.id}=${card.news}${card.text ? ` "${card.text}"` : ""}`).join(", ")}`,
+        );
+        for (const [card, n] of Object.entries(want)) {
+          const got = seen.find((one) => one.id === card);
+          if (!got) problems.push(`${tag}: no card for ${card}`);
+          else if (got.news !== n)
+            problems.push(`${tag}: card ${card} says ${got.news}, not ${n}`);
+          else if (n && got.text !== `${n} novas`)
+            problems.push(`${tag}: card ${card} reads "${got.text}"`);
+        }
+      };
+      const phone = width === 390;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ]);
+      const page = await context.newPage();
+      try {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await page
+          .locator(`[data-thread-card="${launch}"]`)
+          .first()
+          .waitFor({ timeout: 15_000 });
+        await page.waitForTimeout(1200);
+        check(`${scheme} ${width} unread`, await pills(page), expected);
+        await page
+          .locator(`[data-thread-card="${launch}"]`)
+          .first()
+          .scrollIntoViewIfNeeded();
+        await shot(page, `thread-card-news-${scheme}-${width}.png`);
+        if (phone) continue;
+        await page
+          .locator(`[data-thread-card="${launch}"] [data-thread-card-news]`)
+          .first()
+          .screenshot({
+            path: join(out, `thread-card-news-pill-${scheme}.png`),
+          });
+        shots.push(`thread-card-news-pill-${scheme}.png`);
+        await page.locator(`[data-thread-card="${launch}"]`).first().click();
+        const divider = page.locator("[data-unread-divider]");
+        await divider.first().waitFor({ timeout: 10_000 });
+        await page.waitForTimeout(800);
+        const count = Number(
+          await divider.first().getAttribute("data-unread-count"),
+        );
+        console.log(`thread-card-news ${scheme}: divider ${count}`);
+        if (count !== 3)
+          problems.push(`${scheme}: the thread opened at ${count}, not 3`);
+        await shot(page, `thread-card-news-opened-${scheme}-1440.png`);
+        await page.goBack({ waitUntil: "networkidle" });
+        await page
+          .locator(`[data-thread-card="${launch}"]`)
+          .first()
+          .waitFor({ timeout: 10_000 });
+        await page.waitForTimeout(1500);
+        check(`${scheme} 1440 read`, await pills(page), {
+          ...expected,
+          [launch]: 0,
+        });
+        await page
+          .locator(`[data-thread-card="${launch}"]`)
+          .first()
+          .scrollIntoViewIfNeeded();
+        await shot(page, `thread-card-news-read-${scheme}-1440.png`);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+  if (problems.length)
+    throw new Error(`thread-card-news:\n${problems.join("\n")}`);
+  console.log(
+    "thread-card-news: the pill shows only on followed threads, equals the unread line and goes once read",
   );
 }
 
