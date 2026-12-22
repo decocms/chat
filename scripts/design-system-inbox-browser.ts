@@ -304,6 +304,38 @@ export async function auditDesignSystemInbox(
       await page.keyboard.press(`ControlOrMeta+Digit${digit}`);
       await expect(page).toHaveURL((at) => at.searchParams.get("t") === review);
     }
+    result.phases.push(result.phase);
+
+    result.phase = "the Inbox and the room say what waits on you";
+    // Someone asks you in the thread (an m wait, past every message, so no read clears it).
+    waits = [
+      {
+        ...waits[0]!,
+        ref: "m999999",
+        text: "Can you approve the typed UI?",
+      },
+    ];
+    for (const [url, row] of [
+      [
+        inboxUrl,
+        `[data-inbox-nav] [data-thread-inbox-row="${first.id}/${review}"]`,
+      ],
+      [
+        `${base}/b/${first.id}?threads=1`,
+        `[data-room-sidebar] [data-inbox-row="${review}"]`,
+      ],
+    ] as const) {
+      await page.goto(url);
+      const one = page.locator(row);
+      await expect(one.locator("[data-inbox-reason]")).toHaveText(
+        "Peer asks you for something",
+      );
+      await expect(one).toHaveAttribute("data-inbox-waiting", "ask");
+      // Only what locates the room differs.
+      await expect(one.locator("[data-inbox-place]")).toHaveCount(
+        url === inboxUrl ? 1 : 0,
+      );
+    }
     if (phoneSize) await page.setViewportSize(phoneSize);
     result.phases.push(result.phase);
 

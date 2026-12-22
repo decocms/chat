@@ -9,6 +9,13 @@ import {
   threadWhy,
   type ThreadRowCopy,
 } from "../web/features/room-sidebar/threadRow";
+import {
+  askView,
+  dismissSeenId,
+  inboxAsk,
+  whyLines,
+} from "../web/features/room-sidebar/threadAsk";
+import type { MeWait } from "../shared/state/types";
 import { facts } from "../shared/state/facts";
 
 // One thread row for a room's list and the Inbox (Gimenes, 2026-12-22: "temos que usar os mesmos componentes").
@@ -178,5 +185,61 @@ describe("an Inbox row's state", () => {
       row({ creator: null, status: "todo", tasks: { done: 0, total: 0 } })
         .known,
     ).toBe(false);
+  });
+});
+
+describe("what waits on you, in a room as in the Inbox", () => {
+  const wait = (fields: Partial<MeWait>): MeWait => ({
+    book_id: "b1",
+    room: "Sala",
+    thread: "t1",
+    topic: null,
+    ref: "m12",
+    author: "bruno@example.test",
+    author_name: "Bruno",
+    text: "Pode aprovar  a página?",
+    ts: 1,
+    ...fields,
+  });
+  const view = (waits: MeWait[]) => {
+    const ask = inboxAsk(waits);
+    return ask && askView(ask, name, "pt", t);
+  };
+  test("an unread wait alone asks nothing: the last line stays", () => {
+    expect(view([wait({ ref: "ut1" })])).toBeNull();
+  });
+  test("the reason, and in the tooltip the request and the next action", () => {
+    const asked = view([wait({}), wait({ ref: "ut1", ts: 2 })]);
+    expect(asked?.reason).toBe("Bruno pede algo a você");
+    expect(whyLines(asked, ["need", "wrote"], t)).toEqual([
+      "Bruno pede algo a você",
+      "“Pode aprovar a página?”",
+      "Próxima ação: Responder a Bruno",
+    ]);
+    expect(view([wait({ author_name: null })])?.reason).toBe(
+      "bruno pede algo a você",
+    );
+  });
+  test("the most urgent one, with how many more", () => {
+    expect(view([wait({ ts: 9 }), wait({ ref: "b13" })])).toMatchObject({
+      reason: "Seu agent está parado no terminal",
+      next: "Responder ao agent no terminal · e mais 1",
+    });
+  });
+  test("with no ask: why it is for you, never an old need; not for you: no line", () => {
+    expect(whyLines(null, ["need", "wrote"], t)).toEqual([
+      "Pra você: você escreveu",
+    ]);
+    expect(whyLines(null, ["need"], t)).toEqual([
+      "Pra você: você acompanha esta thread",
+    ]);
+    expect(whyLines(null, null, t)).toEqual([]);
+  });
+  test("Dispensar has seen what the row says: the ask, else the draft, else the last line", () => {
+    const ask = inboxAsk([wait({})]);
+    expect(dismissSeenId({ ask, lastId: 40 }, "rascunho")).toBe(12);
+    expect(dismissSeenId({ ask: null, lastId: 40 }, "rascunho")).toBe(0);
+    expect(dismissSeenId({ ask: null, lastId: 40 })).toBe(40);
+    expect(dismissSeenId({ ask: null, lastId: undefined })).toBe(0);
   });
 });

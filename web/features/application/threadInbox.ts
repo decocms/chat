@@ -8,105 +8,13 @@ import { epicStatus } from "../../../shared/epicStatus";
 import { threadRows } from "../../../shared/state/select";
 import { listCounts, type ListRowFacts } from "../list-pills/model";
 import type { Facts, Scope } from "../../../shared/state/types";
-import { urgentThreadWait, threadWait } from "../../../shared/threadWait";
 import type { StateBadgeInput } from "../waits/badge";
-import { messageIdentity, plainWaitText } from "../home/model";
-import { broadcastWait, type BroadcastMode } from "../../../shared/broadcast";
-
-type MeWait = MeResult["waits"][number];
-
-/** How soon an ask needs you: your agent is stopped (high), a person or a review waits (medium), a thread of yours
- *  is ready to close or stood still (low). */
-export type InboxPriority = "high" | "medium" | "low";
-/** What waits on you in a thread, from its wait (/api/me): b your agent is blocked in the terminal, a your agent
- *  asks (with choices), m someone asks you (Jev read the message as a reply, decision, approval, review or action
- *  for you), t your task is in review, c a broadcast to mark done or read (shared/broadcast.ts), e your open thread
- *  is ready to close or stood still. */
-export type InboxAskKind =
-  "blocked" | "question" | "ask" | "review" | "broadcast" | "close" | "stale";
-export type InboxAsk = {
-  kind: InboxAskKind;
-  priority: InboxPriority;
-  /** Who asks (an m wait: a person, or the owner of the agent that wrote it). */
-  from: { email: string; name: string | null } | null;
-  /** The request in one line (the wait's text, flattened when written); "" when the wait carries none. */
-  text: string;
-  /** The message to open (m, a, b): the room scrolls to it and lights it. */
-  messageId: number | undefined;
-  ts: number;
-  /** The other asks in the same thread. */
-  more: number;
-  /** A broadcast (c): Feito or Ciente, and its due day. */
-  broadcast?: { mode: BroadcastMode; due: string | null };
-};
-
-const PRIORITY_RANK: Record<InboxPriority, number> = {
-  high: 0,
-  medium: 1,
-  low: 2,
-};
-/** An agent's opener before its question ("⏸ Seu agent espera você no terminal: …"): the row says it already. */
-const AGENT_OPENER = /^(?:Seu|Your) (?:agent|Claude)[^:]{0,60}:\s*/u; // raw-text: waits.text, flattened when written
-
-/** One wait as an ask, or null when it asks nothing of you (u: unread only; e: an open thread that is not urgent). */
-export function waitAsk(wait: MeWait): Omit<InboxAsk, "more"> | null {
-  const kind: InboxAskKind | null = wait.ref.startsWith("b")
-    ? "blocked"
-    : wait.ref.startsWith("a")
-      ? "question"
-      : wait.ref.startsWith("m")
-        ? "ask"
-        : wait.ref.startsWith("t")
-          ? "review"
-          : wait.ref.startsWith("c")
-            ? "broadcast"
-            : urgentThreadWait(wait)
-              ? threadWait(wait)?.stale
-                ? "stale"
-                : "close"
-              : null;
-  if (!kind) return null;
-  const message = /^[mab](\d+)$/.exec(wait.ref)?.[1];
-  return {
-    kind,
-    priority:
-      kind === "blocked" || kind === "question"
-        ? "high"
-        : kind === "ask" || kind === "review" || kind === "broadcast"
-          ? "medium"
-          : "low",
-    from:
-      (kind === "ask" || kind === "broadcast") &&
-      wait.author &&
-      wait.author !== "ai"
-        ? { email: wait.author, name: wait.author_name }
-        : null,
-    // A thread or broadcast wait's text is machine-readable (shared/threadWait.ts, shared/broadcast.ts): the reason
-    // says it.
-    text:
-      kind === "close" || kind === "stale" || kind === "broadcast"
-        ? ""
-        : plainWaitText(wait.text).replace(AGENT_OPENER, ""),
-    messageId: messageIdentity(message),
-    ts: wait.ts,
-    ...(kind === "broadcast"
-      ? { broadcast: broadcastWait(wait) ?? { mode: "done", due: null } }
-      : {}),
-  };
-}
-
-/** The most urgent ask among a thread's waits (then the newest), with how many more there are; null: none. */
-export function inboxAsk(waits: readonly MeWait[]): InboxAsk | null {
-  const asks = waits
-    .map(waitAsk)
-    .filter((ask): ask is Omit<InboxAsk, "more"> => !!ask)
-    .sort(
-      (a, b) =>
-        PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || b.ts - a.ts,
-    );
-  const first = asks[0];
-  return first ? { ...first, more: asks.length - 1 } : null;
-}
+import {
+  inboxAsk,
+  PRIORITY_RANK,
+  waitAsk,
+  type InboxAsk,
+} from "../room-sidebar/threadAsk";
 
 export type ThreadInboxRow = {
   /** `${book_id}/${thread}`: one row per thread. */
@@ -123,16 +31,6 @@ export type ThreadInboxRow = {
   /** What waits on you there (the "Esperam por você" part of the list), or null: you only follow it. */
   ask: InboxAsk | null;
 };
-
-/** Match InboxRow's preview priority when recording what was visible at menu open. */
-export function inboxDismissSeenId(
-  row: ThreadInboxRow,
-  draft?: string,
-): number {
-  if (row.ask) return row.ask.messageId ?? 0;
-  if (draft) return 0;
-  return row.item.last?.id ?? 0;
-}
 
 export const threadKey = (item: Pick<InboxThread, "book_id" | "thread">) =>
   `${item.book_id}/${item.thread}`;
@@ -166,7 +64,12 @@ export function inboxThreadRows(
       done: false,
       known: row.head.creator !== null || row.head.tasks.total > 0,
       strong: row.unread,
-      badge: { waits: row.asks, count: row.red, level: level ?? "mentions" },
+      badge: {
+        waits: row.asks,
+        count: row.red,
+        level: level ?? "mentions",
+        news: row.unread,
+      },
       ask: inboxAsk(row.asks),
     }))
     .sort((a, b) => b.item.ts - a.item.ts);
