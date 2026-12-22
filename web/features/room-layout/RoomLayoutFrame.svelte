@@ -46,8 +46,9 @@
   );
   // The phone room's bottom bar: a sixth grid row, absent on desktop.
   const tabs = $derived($view.mobile && !!props.tabbar);
-  // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
-  const overComposer = $derived($view.mobile && $view.pane === "doc" && !tabs);
+  // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950), with the foot
+  // bar too: you write while you read the doc (Gui, b1e9be13fb69 92df380b).
+  const overComposer = $derived($view.mobile && $view.pane === "doc");
   const docPresented = $derived($view.presentedSheet === "doc");
   const docLive = $derived(!$view.mobile || $view.sheet === "doc");
   const rightVisible = $derived($view.documentVisible);
@@ -97,8 +98,11 @@
   });
   const paneClass = $derived(
     tabs
-      ? // A tab, not a floor: it fills the space between the header and the bar.
-        "col-start-2 row-start-3 row-end-6 z-20 h-full w-full animate-room-pane"
+      ? // A tab, not a floor: it fills the space between the header and the bar (the doc: the composer).
+        [
+          "col-start-2 row-start-3 z-20 h-full w-full animate-room-pane",
+          overComposer ? "row-end-5" : "row-end-6",
+        ]
       : $view.mobile
         ? // Phones: the pane takes the chat's place (under the top bar and the files strip), not a drawer.
           [
@@ -321,7 +325,8 @@
           : [
               "col-start-2 row-start-5 min-w-0",
               tabs
-                ? "" // The bar under it carries the home-bar inset.
+                ? // The bar under it carries the home-bar inset.
+                  overComposer && "relative z-30"
                 : $view.mobile
                   ? [
                       "pb-[env(safe-area-inset-bottom)]",
