@@ -1,6 +1,7 @@
 // What one thread row says (ThreadRow.svelte), the same in a room's list (InboxList) and in the Inbox (ThreadInbox):
 // its last line, its tooltip, and the keys that open it. Pure.
 import type { EpicStatus } from "../../../shared/room";
+import { flatText } from "../../../shared/inline/flatten";
 import type { InboxPreviewWho } from "./inbox";
 import { epicStatusLook } from "./model";
 
@@ -20,16 +21,17 @@ export type ThreadRowLast = {
 };
 
 /** Who wrote last, and what. Another person's agent says whose it is ("claude de Ana"): its "você" is its own human,
- *  not you. */
+ *  not you. A mention reads as its name (the Inbox's line comes flat from the server, a room's does not). */
 export function threadPreview(
   last: ThreadRowLast,
   me: string,
   name: (email: string) => string,
   t: ThreadRowCopy,
 ): { text: string; who: InboxPreviewWho } {
+  const text = flatText(last.text);
   if (last.kind !== "agent")
     return {
-      text: last.text,
+      text,
       who:
         last.author === me
           ? { kind: "you" }
@@ -38,7 +40,7 @@ export function threadPreview(
   const agent = last.agentName || "agent";
   const theirs = last.author && last.author !== me && last.author !== "ai";
   return {
-    text: last.text,
+    text,
     who: {
       kind: "agent",
       name: theirs

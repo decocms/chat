@@ -9126,6 +9126,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Not changed: `shared/agentStageText.ts` (the fix under an agent's row: Cecilia's "every error tells what to do"; one sentence for all reasons would give the wrong fix), and rows that need a new surface (snackbar or screen state) or another button (Abrir ajustes, Convidar, Reconectar).
 - Other options: keep the inventory's labels word for word (some would give a wrong fix or name no action).
 - Risk: low. Only texts change, plus the handle field's failure line.
+
 ### 2026-12-22 · fix/web-aviso · The DS Aviso on web: snackbar, connection chip, destructive text
 
 - Agent: claude-opus-5-5
@@ -9168,5 +9169,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Not changed: `ROLE_AGENT_CAP` (`Book.roleWake`): at most 30 wakes an hour that come only from the person's own agents, for a person with two or more agents in the room or a role agent.
 - Other options: keep the refusal too (a long job's reports are refused); ask the clock at the read (a stopped message wakes an agent later, and the loop starts again by itself).
 - Risk: medium. A loop slower than 20 messages in 10 minutes never stops. An agent that reports 19 times in 10 minutes and gets one answer from another agent does not wake for that answer.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · feat/shared-thread-row · One thread row in rooms and the Inbox
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for the same component for the threads of a room and of the Inbox, with only the avatar or small parts different. He named two differences: the keys on hover and the progress. Both lists used `InboxRow`, but each list filled it in its own way.
+- Decision:
+  - A new component, `ThreadRow`, fills `InboxRow` for a thread. `InboxRow` stays the row's box, because a DM uses it too.
+  - The Inbox gets the task count and ⌘1 to ⌘8. The digits count each row of the sidebar's list, DMs too, because the keys follow the place on screen. Popovers and phones have no keys.
+  - One tooltip: title, status and tasks, next task, owner, why, age. The room gets the title. The Inbox gets the status and the age. The Inbox's API has no next task and no owner, so it has no line for them.
+  - The room names the person of another person's agent ("claude de Ana"), as the Inbox did, and shows a mention as its name.
+  - What waits on you replaces the last line only in the Inbox, as before.
+- Other options: show what waits on you in the room's row too (it hides the last message); keep the short agent name in both (the Inbox had a reason for the long one); also merge the two lists (the room's list draws only the rows on screen, the Inbox's has pages).
+- Risk: low. The Inbox's count changes on its next read, not at once.
 - Undo: revert the commit.
 - Status: open

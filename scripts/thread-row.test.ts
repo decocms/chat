@@ -33,6 +33,13 @@ describe("the last line", () => {
       ).who,
     ).toEqual({ kind: "agent", name: "claude", via: undefined });
   });
+  test("a mention reads as its name", () => {
+    const text =
+      "[@ana](https://chat.decocms.com/u/124986da30019a99282d576bfe) viu?";
+    expect(threadPreview({ ...line, text }, me, name, t).text).toBe(
+      "@ana viu?",
+    );
+  });
   test("another person's agent says whose it is; the app's own does not", () => {
     const agent = { ...line, kind: "agent", agentName: "claude" };
     expect(
