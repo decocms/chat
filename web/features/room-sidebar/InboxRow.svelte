@@ -46,8 +46,12 @@
     shortcut = null,
     ask = null,
     pinned = null,
+    end,
     ...rest
   }: {
+    /** MOCK (mock/thread-row-end-slot): one slot at the end of the preview line, in place of the badge, the ✓ and the
+     *  tasks. Only the gallery passes it. */
+    end?: Snippet;
     /** Pinned on top of its list (the Inbox's "chat"): a pin after the title, with these words for a screen reader. */
     pinned?: string | null;
     /** A link (a DM) or, without it, a button (a thread). */
@@ -203,18 +207,18 @@
             {/if}<span data-inbox-preview-text>{oneLine(preview.text)}</span
             >{/if}</span
         >{/if}
-      {#if badge}<StateBadge
-          input={badge}
-          {t}
-          tooltip={!tip?.length}
-        />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
-        >{/if}{#if tasks}<!-- The tasks under the time, last on the line (Pamela: the desktop's count, no bar). The tooltip says "{d}/{n} tarefas". --><span
-          data-inbox-tasks={tasks.complete ? "complete" : "open"}
-          class={cn(
-            "shrink-0 text-[11px] tabular-nums",
-            tasks.complete ? "text-success" : "text-muted-foreground",
-          )}>{tasks.text}</span
-        >{/if}
+      {#if end}{@render end()}{:else}{#if badge}<StateBadge
+            input={badge}
+            {t}
+            tooltip={!tip?.length}
+          />{/if}{#if done}<span class="text-xs text-muted-foreground">✓</span
+          >{/if}{#if tasks}<!-- The tasks under the time, last on the line (Pamela: the desktop's count, no bar). The tooltip says "{d}/{n} tarefas". --><span
+            data-inbox-tasks={tasks.complete ? "complete" : "open"}
+            class={cn(
+              "shrink-0 text-[11px] tabular-nums",
+              tasks.complete ? "text-success" : "text-muted-foreground",
+            )}>{tasks.text}</span
+          >{/if}{/if}
     </span>
   </span>
 {/snippet}

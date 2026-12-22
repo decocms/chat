@@ -7,6 +7,7 @@ import SystemLinesFixture from "./SystemLinesFixture.svelte";
 import SnackbarFixture from "./SnackbarFixture.svelte";
 import TaskDoingFixture from "./TaskDoingFixture.svelte";
 import ResumeFixture from "./ResumeFixture.svelte";
+import RowEndSlotFixture from "./RowEndSlotFixture.svelte";
 
 export function mountGallery(target: Element) {
   const probe = new URLSearchParams(location.search).get("probe");
@@ -25,7 +26,9 @@ export function mountGallery(target: Element) {
                 ? TaskDoingFixture
                 : probe === "resume"
                   ? ResumeFixture
-                  : Gallery,
+                  : probe === "row-end-slot"
+                    ? RowEndSlotFixture
+                    : Gallery,
     { target },
   );
   return () => unmount(instance);

@@ -44,6 +44,7 @@
     | "menu"
     | "menuOpen"
     | "shortcut"
+    | "end"
   > & {
     title: string;
     /** The last interaction, ms since the epoch; 0: none. */
