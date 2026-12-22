@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { olderVersion } from "./versionOrder";
+import { agentCmd } from "./winShim";
 
 export type Status = "ok" | "warn" | "fail" | "skip";
 /** What `--fix` can install. */
@@ -73,8 +74,9 @@ function macDevTools(): boolean {
 
 /** `bin args`: its exit code and its stdout plus stderr. Never throws; -1 when it did not start or took too long. */
 function run(bin: string, args: string[], timeout = 10_000): Promise<{ code: number; out: string }> {
+  const a = agentCmd(bin, args);
   return new Promise((done) => {
-    execFile(bin, args, { encoding: "utf8", timeout, windowsHide: true }, (e, stdout, stderr) => {
+    execFile(a.file, a.args, { encoding: "utf8", timeout, windowsHide: true, shell: a.shell }, (e, stdout, stderr) => {
       const err = e as (Error & { code?: unknown }) | null;
       done({ code: !err ? 0 : typeof err.code === "number" ? err.code : -1, out: `${stdout ?? ""}${stderr ?? ""}` });
     }).stdin?.end();
@@ -215,6 +217,12 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
   return out;
 }
 
+/** `bin args` with its output on stderr, up to 3 minutes. True when it exited 0. */
+function agentFix(bin: string, args: string[]): boolean {
+  const a = agentCmd(bin, args);
+  return spawnSync(a.file, a.args, { stdio: ["ignore", 2, 2], timeout: 180_000, shell: a.shell }).status === 0;
+}
+
 /** Runs one fix with its output on stderr (stdout is for the report). True when it exited 0. */
 function fix(fixer: Fixer, ctx: DoctorContext): boolean {
   const sh = (line: string) => spawnSync("sh", ["-c", line], { stdio: ["ignore", 2, 2] }).status === 0;
@@ -235,7 +243,7 @@ function fix(fixer: Fixer, ctx: DoctorContext): boolean {
       if (!claude) return false;
       if (!gitUsable()) return say("the deco-chat plugin needs git first (see the git line)"), false;
       say("installing the deco-chat plugin in Claude Code");
-      const c = (...args: string[]) => spawnSync(claude, args, { stdio: ["ignore", 2, 2], timeout: 180_000 }).status === 0;
+      const c = (...args: string[]) => agentFix(claude, args);
       c("plugin", "marketplace", "add", "decocms/chat");
       c("plugin", "marketplace", "update", "deco-chat");
       return ctx.claudePlugin() ? c("plugin", "update", "deco-chat@deco-chat") : c("plugin", "install", "deco-chat@deco-chat");
@@ -245,7 +253,7 @@ function fix(fixer: Fixer, ctx: DoctorContext): boolean {
       if (!codex) return false;
       if (!gitUsable()) return say("the deco-chat plugin needs git first (see the git line)"), false;
       say("installing the deco-chat plugin in Codex");
-      const c = (...args: string[]) => spawnSync(codex, args, { stdio: ["ignore", 2, 2], timeout: 180_000 }).status === 0;
+      const c = (...args: string[]) => agentFix(codex, args);
       c("plugin", "marketplace", "add", "decocms/chat");
       return c("plugin", "add", "deco-chat@deco-chat");
     }
