@@ -22,7 +22,7 @@ import "server-only";
 import { type Context, Hono } from "hono";
 import { cookieLang, reqLang } from "./lang";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import { ensureAgent, markDelivered, openMade, pollGate, unreadRooms } from "./agent";
+import { ensureAgent, loopGate, markDelivered, openMade, pollGate, unreadRooms } from "./agent";
 import { roomAccess, roomMeta } from "./access";
 import { CHANNEL_REFUSED } from "../shared/dm";
 import {
@@ -172,7 +172,6 @@ export type Env = {
   MIN_CLI_VERSION?: string;
   /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
-  AGENT_STREAK_OFF?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
   DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
   NATIVE_CALLS?: string; // src/flags.ts: who gets /api/me flags.calls (desktop calls): unset/off nobody, on, or emails
@@ -1141,6 +1140,19 @@ app.get("/api/notify", async (c) => {
       .unread
       ? await unreadRooms(c.env.DB, row.email, row.agent, onlyRoom, since)
       : { results: [] as Awaited<ReturnType<typeof unreadRooms>>["results"] };
+    // A loop of agents wakes no one here either (src/agentRun.ts): the cursor moves past it, as in wait_for_messages.
+    const keep = [];
+    for (const b of r.results) {
+      const g = await loopGate(c.env, b);
+      if (g.wake) keep.push(b);
+      else
+        await c.env.DB.prepare(
+          `UPDATE agent_reads SET last_id = max(last_id, ?) WHERE agent = ? AND book_id = ?`,
+        )
+          .bind(g.upTo, row.agent, b.id)
+          .run();
+    }
+    r.results = keep;
     if (r.results.length) {
       c.executionCtx.waitUntil(
         markDelivered(

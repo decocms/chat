@@ -77,6 +77,17 @@ describe.skipIf(!!nativeUnsupported())("attach", () => {
 });
 
 describe.skipIf(process.platform === "win32")("openAttachWindow (the room's ↗ on macOS)", () => {
+  test("rejects a room id that cannot be used as a filename", () => {
+    const opened: string[] = [];
+    expect(() =>
+      openAttachWindow(
+        { dir: tmpdir(), room: "invalid room", argv: ["/bin/echo"] },
+        (file) => opened.push(file),
+      ),
+    ).toThrow("invalid room id");
+    expect(opened).toEqual([]);
+  });
+
   test("one `open` of an executable file that runs the command with its arguments whole", () => {
     const dir = mkdtempSync(join(tmpdir(), "dc-focus-"));
     const opened: string[][] = [];

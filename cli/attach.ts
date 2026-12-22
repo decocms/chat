@@ -189,6 +189,7 @@ export function openAttachWindow(
   open: (file: string, args: string[]) => unknown = (file, args) => execFileSync(file, args),
 ): string {
   const quote = (a: string) => `'${a.replace(/'/g, `'\\''`)}'`;
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(o.room)) throw new Error("invalid room id");
   const file = join(o.dir, `attach-${o.room}.command`);
   const env = Object.entries(o.env ?? {}).flatMap(([k, v]) => (v ? [`export ${k}=${quote(v)}`] : []));
   mkdirSync(o.dir, { recursive: true, mode: 0o700 });

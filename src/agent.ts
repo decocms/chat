@@ -1539,6 +1539,20 @@ export const pollGate = async (
     .bind(...(only ? [email, agent, since, only] : [email, agent, since]))
     .first<{ brief: number; unread: number }>()) ?? { brief: 1, unread: 1 };
 
+/** A listener's gate with no router: false when all the room's new messages are in a loop of agents (src/agentRun.ts).
+ *  A room whose code is older than this Worker's (a deploy in progress) wakes, as before. */
+export const loopGate = async (
+  env: Env,
+  b: { id: string; last_id: number },
+): Promise<{ wake: boolean; upTo: number }> => {
+  const r = b.last_id
+    ? await rolloutRpc("loopedSince", b.id, () =>
+        bookStub(env, b.id).loopedSince(b.id, b.last_id),
+      )
+    : undefined; // a new agent reads the room first
+  return { wake: !r?.looped, upTo: r?.upTo ?? 0 };
+};
+
 /** The person's rooms where this agent is on (src/delivery.ts): what search, pending and the stalled tasks may show. */
 export const onRooms = async (db: D1Database, email: string, agent: string) =>
   new Set(
@@ -2023,15 +2037,18 @@ async function call(
           // its cursor moves past them, and the next check sees nothing new there.
           // Only past the messages the gate decided (its upTo), never to the room's newest: one that came while it asked
           // the model is decided at the next check (the loop below goes round again while the room has unread).
-          if (routed && r.results.length) {
+          // Where it does not decide (off for the person, or it failed), a loop of agents still wakes no one (loopGate).
+          if (r.results.length) {
             const keep = [];
             for (const b of r.results) {
-              const g = await gate(env, me, b.id).catch(
-                (e) => (
-                  console.error("router gate", String(e)),
-                  { wake: true, upTo: 0 }
-                ),
-              );
+              const g = routed
+                ? await gate(env, me, b.id).catch(
+                    (e) => (
+                      console.error("router gate", String(e)),
+                      loopGate(env, b)
+                    ),
+                  )
+                : await loopGate(env, b);
               if (g.wake) keep.push(b);
               else
                 await db
