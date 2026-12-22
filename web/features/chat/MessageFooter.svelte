@@ -7,8 +7,10 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   import type { ChatBridge } from "../../app/chatTypes";
-  import type { MessageFooter } from "./model";
+  import type { ChatActions } from "../../app/chatTypes";
+  import type { MessageFooter, MessageStatus } from "./model";
   import {
+    RESUME_TRIES,
     agentOf,
     agentOfPerson,
     footerFaces,
@@ -19,8 +21,32 @@
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
   import ReaderFace from "./ReaderFace.svelte";
   import Button from "../../lib/studio/Button.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import { onDestroy } from "svelte";
-  let { footer, vb }: { footer: MessageFooter; vb: ChatBridge } = $props();
+  let {
+    footer,
+    vb,
+    onresume,
+    agentSwitch,
+  }: {
+    footer: MessageFooter;
+    vb: ChatBridge;
+    /** "Pedir de novo": replies to the message with "@<agent> retoma isto?" (Message). Resolves false when it did not go. */
+    onresume?: (status: MessageStatus) => Promise<boolean>;
+    agentSwitch?: ChatActions["agentSwitch"];
+  } = $props();
+  // One try at a time: the button waits for the room's answer; the room's copy of the reply then turns the line to
+  // "está fazendo isso" (model.ts resumeStatuses).
+  let asking = $state(false);
+  async function resume(status: MessageStatus) {
+    if (asking || !onresume) return;
+    asking = true;
+    try {
+      await onresume(status);
+    } finally {
+      asking = false;
+    }
+  }
   let opened = $state(false),
     hovered = $state(false),
     focused = $state(false),
@@ -250,11 +276,32 @@
       {:else}– {vb.t("{who} parou", {
           who: who(status.ack),
         })}{/if}
-      {#if ["blocked", "doing", "idle"].includes(status.kind)}
+      {#if status.resume && status.resume.tries >= RESUME_TRIES}
+        · <span data-resume-unanswered>{vb.t("sem resposta")}</span
+        >{:else if ["blocked", "doing", "idle"].includes(status.kind)}
         · <time title={vb.dateTime?.(status.ack.ts)}
           >{vb.ago(status.ack.ts)}</time
         >{/if}
     </span>
+    <!-- Only under your own request (resumeStatuses): ask the agent again, or turn it on when it is yours and off. -->
+    {#if status.resume && onresume}{#if agentSwitch?.off(status.ack)}<Button
+          variant="outline"
+          size="xs"
+          data-resume="turn-on"
+          onclick={() => agentSwitch?.turnOn(status.ack)}
+          >{vb.t("Ligar {agent}", {
+            agent: status.ack.name || prettyModel(status.ack.who),
+          })}</Button
+        >{:else}<Button
+          variant="outline"
+          size="xs"
+          data-resume="ask"
+          disabled={asking}
+          onclick={() => resume(status)}
+          ><Icon icon="refresh-cw-01" size={12} />{vb.t(
+            "Pedir de novo",
+          )}</Button
+        >{/if}{/if}
   {/each}
   {#if faces.length}
     <div

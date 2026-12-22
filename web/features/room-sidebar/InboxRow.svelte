@@ -1,7 +1,7 @@
 <script lang="ts">
-  // One row of an inbox: a room's thread (InboxList) or a DM (DmNav). The thread passes its
-  // task count and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that waits on you
-  // (`ask`) says why and how urgent in the row; what is asked and what to do next are in its tooltip.
+  // One row of an inbox: a thread (always through ThreadRow, in a room and in the Inbox) or a DM (DmNav). The thread
+  // passes its task count and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that
+  // waits on you (`ask`) says why in the row; what is asked and what to do next are in its tooltip.
   import type { Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
@@ -90,9 +90,9 @@
     menu?: OpenRoomMenu;
     /** The row's menu is open: the row reads as hovered and its tooltip stays away. */
     menuOpen?: boolean;
-    /** A thread among the list's first rows: its keys as the hint writes them ("⌘1", only while the pointer is on
+    /** A row among the list's first ones: its keys as the hint writes them ("⌘1", only while the pointer is on
      *  the row), its keys for `aria-keyshortcuts`, and the tooltip's line. The modifier with the digit opens the row
-     *  (InboxList). */
+     *  (rowKeys.ts, in InboxList and ThreadInbox). */
     shortcut?: { hint: string; aria: string; tip: string } | null;
     /** What waits on you here (the Inbox's "Esperam por você"): the reason takes the preview's place after the room.
      *  No priority pill (Pamela, 2026-12-17: the priority shows only in chat's summary). The request's words and the
@@ -223,6 +223,7 @@
       {...rest}
       {...props}
       {href}
+      aria-keyshortcuts={shortcut?.aria}
       aria-current={selected ? "page" : undefined}
       class={cn(
         ROW,

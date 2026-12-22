@@ -194,10 +194,11 @@
                 ? t("Nenhuma thread aberta.")
                 : t("Nada pra você agora.")}
           {filter}
+          keys
           drafts={unsent}
           menuOwner={owner}
           onstatus={markDone}
-          >{#snippet conversation(key)}{@const item =
+          >{#snippet conversation(key, shortcut)}{@const item =
               conversationByKey.get(key)}{#if item}<div
                 data-inbox-conversation={key.slice(3)}
               >
@@ -208,6 +209,7 @@
                   online={$personal.online}
                   now={$personal.now}
                   selected={item.open}
+                  {shortcut}
                   {lang}
                   onopen={() => {
                     if (owns())

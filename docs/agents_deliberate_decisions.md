@@ -9187,6 +9187,34 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. New nullable columns; older clients ignore the new field.
 - Undo: Revert the pull request. The columns stay, unused.
 
+### 2026-12-22 · feat/shared-thread-row · One thread row in rooms and the Inbox
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for the same component for the threads of a room and of the Inbox, with only the avatar or small parts different. He named two differences: the keys on hover and the progress. Both lists used `InboxRow`, but each list filled it in its own way.
+- Decision:
+  - A new component, `ThreadRow`, fills `InboxRow` for a thread. `InboxRow` stays the row's box, because a DM uses it too.
+  - The Inbox gets the task count and ⌘1 to ⌘8. The digits count each row of the sidebar's list, DMs too, because the keys follow the place on screen. Popovers and phones have no keys.
+  - One tooltip: title, status and tasks, next task, owner, why, age. The room gets the title. The Inbox gets the status and the age. The Inbox's API has no next task and no owner, so it has no line for them.
+  - The room names the person of another person's agent ("claude de Ana"), as the Inbox did, and shows a mention as its name.
+  - What waits on you replaces the last line only in the Inbox, as before.
+- Other options: show what waits on you in the room's row too (it hides the last message); keep the short agent name in both (the Inbox had a reason for the long one); also merge the two lists (the room's list draws only the rows on screen, the Inbox's has pages).
+- Risk: low. The Inbox's count changes on its next read, not at once.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · feat/pedir-de-novo · "Pedir de novo" under your own request that an agent stopped on
+
+- Agent: claude-opus-5-5
+- Context: Approved suggestion "“Parou” vem com “Pedir de novo”" (Pamela, deco.chat thread 3a2c316c). The open point (the button after 2 tries) was answered in the thread: the button stays and the footer says "sem resposta".
+- Decision:
+  - "Stopped" is an ack `doing` older than 20 minutes on your own message, with no message of that agent since its last ack. A router's `idle` on a message the agent never took does not count (that agent did not take the request).
+  - Only the author of the request sees the line "– X parou · há N min" with the button. The other people keep the agent's face beside the readers, as before (#674: no status line that is not about them).
+  - The button posts a reply to the request, "@<agent's full form> retoma isto?". Your replies to the request that mention that agent are its tries: their acks count for the request and draw nothing under the try. A try with no ack reads as "está fazendo isso" for 5 minutes (`RESUME_WAIT`), then as "parou" again. After 2 tries with no answer (`RESUME_TRIES`), the line says "sem resposta" and the button stays.
+  - "Ligar <agent>" shows only for one of your agents that is switched off here. It uses the switch of "Seus agents" (`delivery`), the same as the list. Another person's agent always gets "Pedir de novo".
+  - No `track()` event: the browser app has no `track()`. The reply is a normal message, so the Worker's message events count it.
+- Other options: show the "parou" line to everyone (brings back the line #674 removed); count tries from a new field on the server (a server change for a client-only rule); keep "está fazendo isso" for 20 minutes after a try (a dead agent would hide the button for 20 minutes).
+- Risk: low. Client only. Old requests of yours that an agent took and never closed, with no reply from it, show the line with the button.
+
 ### 2026-12-22 · feat/doc-table-cards · A narrow doc's table as cards
 
 - Agent: claude-opus-5-5
