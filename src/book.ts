@@ -614,6 +614,51 @@ const REMINDER_MIN_GAP_MS = 30 * 60_000; // each fire wakes a Claude: no more th
 // Board lanes. `done` stays in sync with status = "done" so older readers keep working.
 export const STATUSES = TASK_STATUSES;
 type Status = (typeof STATUSES)[number];
+/** The columns of a task's "fazendo agora" (Book.doingChanged), and the wire task they make. */
+const DOING_COLUMNS = "doing_ts, doing_by, doing_name, doing_kind";
+type DoingColumns = {
+  doing_ts: number | null;
+  doing_by: string | null;
+  doing_name: string | null;
+  doing_kind: string | null;
+};
+type WireDoing = {
+  at: number;
+  by: string | null;
+  name: string | null;
+  kind: string | null;
+};
+function wireTask<
+  T extends { done: number; status: string | null } & DoingColumns,
+>(
+  row: T,
+): Omit<T, keyof DoingColumns | "done" | "status"> & {
+  done: boolean;
+  status: Status;
+  doing?: WireDoing;
+} {
+  const { doing_ts, doing_by, doing_name, doing_kind, done, status, ...t } =
+    row;
+  const lane = (
+    done ? "done" : status && status !== "done" ? status : "todo"
+  ) as Status;
+  return {
+    ...t,
+    done: !!done,
+    status: lane,
+    // Only a task in doing that knows when it started (older ones do not): the app shows "há N min".
+    ...(lane === "doing" && doing_ts
+      ? {
+          doing: {
+            at: doing_ts,
+            by: doing_by,
+            name: doing_name,
+            kind: doing_kind,
+          },
+        }
+      : {}),
+  };
+}
 const STATUS_LABEL: Record<Status, string> = {
   todo: "a fazer",
   doing: "fazendo",
@@ -814,6 +859,12 @@ export class Book extends DurableObject<Env> {
       // nothing takes the task back (Book.reviewTakenBack). NULL = not in review, or a person put it there.
       ["tasks", "review_ts INTEGER"],
       ["tasks", "review_by TEXT"],
+      // "Fazendo agora" (Pamela, thread 99c40a62): when the task went to doing, the email of whoever moved it (an
+      // agent's human, or the person), and the agent's @name and kind when an agent did. NULL = not doing, or older.
+      ["tasks", "doing_ts INTEGER"],
+      ["tasks", "doing_by TEXT"],
+      ["tasks", "doing_name TEXT"],
+      ["tasks", "doing_kind TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -903,20 +954,11 @@ export class Book extends DurableObject<Env> {
         owner: string | null;
         due: string | null;
         status: string | null;
-      }>(
-        `SELECT id, title, done, owner, due, status FROM tasks WHERE epic_id = 'main' ORDER BY ts`,
+      } & DoingColumns>(
+        `SELECT id, title, done, owner, due, status, ${DOING_COLUMNS} FROM tasks WHERE epic_id = 'main' ORDER BY ts`,
       )
       .toArray()
-      .map((t) => ({
-        ...t,
-        done: !!t.done,
-        epic_id: "main",
-        status: (t.done
-          ? "done"
-          : t.status && t.status !== "done"
-            ? t.status
-            : "todo") as Status,
-      }));
+      .map((t) => ({ ...wireTask(t), epic_id: "main" }));
   }
   /** Only the epics that changed since the last push, plus the order. The whole list (every done epic with its
    * tasks) went out on each task move, ~64 KB per open tab in the product room: the biggest share of /ws bandwidth.
@@ -982,19 +1024,11 @@ export class Book extends DurableObject<Env> {
         owner: string | null;
         due: string | null;
         status: string | null;
-      }>(
-        `SELECT id, epic_id, title, done, owner, due, status FROM tasks ORDER BY ts`,
+      } & DoingColumns>(
+        `SELECT id, epic_id, title, done, owner, due, status, ${DOING_COLUMNS} FROM tasks ORDER BY ts`,
       )
       .toArray()
-      .map((t) => ({
-        ...t,
-        done: !!t.done,
-        status: (t.done
-          ? "done"
-          : t.status && t.status !== "done"
-            ? t.status
-            : "todo") as Status,
-      }));
+      .map(wireTask);
     // What each epic produced (Nov 2026: the thread card lists the files of its whole tree): the newest version of each
     // file name attached in its thread (≤8 names, n = uploads of that name), and the parent epic (its request was
     // written in the parent's thread), so the app can gather a tree's files without loading every thread.
@@ -1230,13 +1264,22 @@ export class Book extends DurableObject<Env> {
    *  decision to make, so the task goes back to doing with that agent's human as the owner, and its t wait goes with
    *  it (Pamela, thread d16bd4ec: an agent changed its plan in the thread and the chip still asked her to decide). Only
    *  that agent's posts count, not another agent's, and never a review that a person chose. */
-  reviewTakenBack(thread: string, email: string) {
+  reviewTakenBack(
+    thread: string,
+    email: string,
+    self?: { name?: string | null; kind?: string | null },
+  ) {
     const who = email.toLowerCase();
     if (
       this.sql.exec(
-        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL
+        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL,
+             doing_ts = ?, doing_by = ?, doing_name = ?, doing_kind = ?
            WHERE epic_id = ? AND status = 'review' AND owner IS NOT NULL AND review_by = ? AND review_ts < ?`,
         who,
+        Date.now(),
+        who,
+        self?.name ?? null,
+        self?.kind ?? null,
         thread,
         who,
         Date.now() - REVIEW_HANDOFF_MS,
@@ -7318,6 +7361,7 @@ export class Book extends DurableObject<Env> {
     );
   }
   setTask(id: string, done?: boolean) {
+    this.doingChanged(id, "todo", false);
     if (done === undefined)
       this.sql.exec(
         `UPDATE tasks SET done = 1 - done, status = CASE WHEN done = 1 THEN 'todo' ELSE 'done' END WHERE id = ?`,
@@ -7332,15 +7376,27 @@ export class Book extends DurableObject<Env> {
       );
     this.epicsChanged();
   }
-  /** `agent`: the email of the agent that moves it (an agent acts as its human), to know who put it in review. */
-  setStatus(id: string, status: string, agent?: string) {
+  /** `agent`: the email of the agent that moves it (an agent acts as its human), to know who put it in review.
+   *  `self`: that agent's @name and kind, for the task's "fazendo agora" line. `by`: a person who moves it. */
+  setStatus(
+    id: string,
+    status: string,
+    agent?: string,
+    self?: { name?: string; kind?: string },
+    by?: string,
+  ) {
     if (!(STATUSES as readonly string[]).includes(status))
       return {
         ok: false,
         error: `status must be one of ${STATUSES.join(", ")}`,
       };
-    if (!this.sql.exec(`SELECT 1 FROM tasks WHERE id = ?`, id).toArray().length)
-      return { ok: false, error: "task not found" };
+    const before = this.sql
+      .exec<{
+        status: string | null;
+        done: number;
+      }>(`SELECT status, done FROM tasks WHERE id = ?`, id)
+      .toArray()[0];
+    if (!before) return { ok: false, error: "task not found" };
     const review = status === "review" && agent;
     this.sql.exec(
       `UPDATE tasks SET status = ?, done = ?, review_ts = ?, review_by = ? WHERE id = ?`,
@@ -7350,8 +7406,35 @@ export class Book extends DurableObject<Env> {
       review ? agent.toLowerCase() : null,
       id,
     );
+    this.doingChanged(
+      id,
+      status,
+      before.status === "doing" && !before.done,
+      (agent ?? by)?.toLowerCase(),
+      self,
+    );
     this.epicsChanged();
     return { ok: true };
+  }
+  /** "Fazendo agora" (Pamela, thread 99c40a62): a task that enters doing keeps when and by whom; one that was already
+   *  in doing keeps them (a repeated doing does not restart "há N min"); one that leaves doing loses them. */
+  doingChanged(
+    id: string,
+    status: string,
+    wasDoing: boolean,
+    by?: string,
+    self?: { name?: string; kind?: string },
+  ) {
+    if (status === "doing" && wasDoing) return;
+    const doing = status === "doing";
+    this.sql.exec(
+      `UPDATE tasks SET doing_ts = ?, doing_by = ?, doing_name = ?, doing_kind = ? WHERE id = ?`,
+      doing ? Date.now() : null,
+      doing ? (by ?? null) : null,
+      doing ? (self?.name ?? null) : null,
+      doing ? (self?.kind ?? null) : null,
+      id,
+    );
   }
   /** The poll's message, or null when the question or the options don't make a poll. */
   createPoll(
@@ -11709,7 +11792,10 @@ export class Book extends DurableObject<Env> {
       this.epicsChanged();
     // A line that asks nothing, after the handoff: the next step is this agent's again (Pamela, thread d16bd4ec).
     else if (thread !== "main" && !done && !choices && !ASK_OPENER.test(text))
-      this.reviewTakenBack(thread, email);
+      this.reviewTakenBack(thread, email, {
+        name: m.agent_name,
+        kind: m.agent_kind,
+      });
     // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
     // done post the requests it closes. latencyOnce keeps only messages of this person, the first time.
     const fromMsg =
@@ -14152,7 +14238,13 @@ export class Book extends DurableObject<Env> {
       }));
     return { messages, epics, more };
   }
-  agentTask(bookId: string, taskId: string, status: string, email: string) {
+  agentTask(
+    bookId: string,
+    taskId: string,
+    status: string,
+    email: string,
+    self?: { name?: string; kind?: string },
+  ) {
     this.bind(bookId);
     if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const killed = this.killedRefusal(this.taskEpic(taskId), email);
@@ -14175,7 +14267,7 @@ export class Book extends DurableObject<Env> {
       ).rowsWritten
     )
       this.pushAcks(`email = ? AND ts = ?`, email, now);
-    return this.setStatus(taskId, status, email);
+    return this.setStatus(taskId, status, email, self);
   }
 
   // ---- transport ----
@@ -15082,7 +15174,13 @@ export class Book extends DurableObject<Env> {
       case "task.toggle":
         return this.setTask(String(m.id));
       case "task.status":
-        return void this.setStatus(String(m.id), String(m.status));
+        return void this.setStatus(
+          String(m.id),
+          String(m.status),
+          undefined,
+          undefined,
+          email,
+        );
       case "task.rename":
         return this.updateTask(String(m.id), String(m.title ?? ""));
       case "task.del":
