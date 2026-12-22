@@ -1,11 +1,12 @@
 // bun test cli/attach.test.ts
 // `deco-chat attach` (cli/attach.ts) against a native terminal (cli/nativeTerminals.ts) running a dummy program.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { attach, DETACH, serveAttach } from "./attach";
+import { attach, DETACH, openAttachWindow, serveAttach } from "./attach";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
 const until = async (f: () => boolean, ms = 5_000) => {
@@ -72,5 +73,26 @@ describe.skipIf(!!nativeUnsupported())("attach", () => {
     const r = await attach(join(dir, "missing.sock"), { room: "room1" }, fakeTty().io);
     expect(r.ok).toBe(false);
     expect(r.why).toContain("--terminals native");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("openAttachWindow (the room's ↗ on macOS)", () => {
+  test("one `open` of an executable file that runs the command with its arguments whole", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dc-focus-"));
+    const opened: string[][] = [];
+    const run = () =>
+      openAttachWindow(
+        { dir, room: "room1", argv: ["/bin/echo", "it's", "a b", "$HOME"], env: { DECO_CHAT_HOME: "/x y", UNSET: undefined } },
+        (file, args) => opened.push([file, ...args]),
+      );
+    const file = run();
+    expect(run()).toBe(file); // a second click replaces the file
+    expect(opened).toEqual([
+      ["open", "-a", "Terminal", file],
+      ["open", "-a", "Terminal", file],
+    ]);
+    expect(statSync(file).mode & 0o777).toBe(0o700);
+    expect(execFileSync(file).toString()).toBe("it's a b $HOME\n");
+    rmSync(dir, { recursive: true, force: true });
   });
 });

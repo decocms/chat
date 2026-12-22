@@ -144,10 +144,10 @@ import {
 } from "./hcHolder";
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
-import { attach, serveAttach } from "./attach";
+import { attach, openAttachWindow, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.192" */
-const VERSION = "1.10.192";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.193" */
+const VERSION = "1.10.193";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1688,15 +1688,14 @@ function herdrServer() {
       });
     // Native terminals: a new window of Terminal runs `deco-chat attach <room>` (macOS); elsewhere the answer says it.
     if (terms.kind === "native") {
-      const line = [process.execPath, ...SELF, "attach", room].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
       if (process.platform !== "darwin") return send(404, { error: `deco-chat attach ${room}` });
       try {
-        execFileSync("osascript", [
-          "-e",
-          `tell application "Terminal" to do script ${JSON.stringify(line)}`,
-          "-e",
-          'tell application "Terminal" to activate',
-        ]);
+        openAttachWindow({
+          dir: dirname(ATTACH_SOCKET),
+          room,
+          argv: [process.execPath, ...SELF, "attach", room],
+          env: { DECO_CHAT_HOME: process.env.DECO_CHAT_HOME },
+        });
         log("info", "focus", `${roomName(room)}: opened Terminal with deco-chat attach (↗ in the app)`, { room, terminal });
         return send(200, { ok: true });
       } catch (e) {

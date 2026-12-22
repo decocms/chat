@@ -3,8 +3,10 @@
 // (~/.deco-chat/terminals/attach.sock, only this user): the client sends one JSON line with the room (or a terminal
 // address) and its size, gets one JSON line back, then the screen so far and every new byte. Its keys go as JSON lines
 // ({d: base64} or {resize: [cols, rows]}).
-import { chmodSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
+import { join } from "node:path";
 import type { NativeTerminals } from "./nativeTerminals";
 
 /** The key that leaves an attached terminal (Ctrl-]), as telnet does. */
@@ -176,4 +178,22 @@ export function attach(path: string, hello: AttachHello, io: {
     );
     sock.on("end", () => finish(started, started ? "the terminal ended" : "the runner closed the connection"));
   });
+}
+
+/** The room's ↗ on macOS: one new window of Terminal that runs `argv` (`deco-chat attach <room>`). Terminal opens a
+ *  `.command` file, so there is one window whether it was running or not: AppleScript's `do script` on a closed Terminal
+ *  gave two (the empty one that Terminal opens at its start, and ours). It needs no Automation permission either. The
+ *  file stays in `dir` (one per room, replaced at each click): Terminal reads it after `open` returns. */
+export function openAttachWindow(
+  o: { dir: string; room: string; argv: string[]; env?: Record<string, string | undefined> },
+  open: (file: string, args: string[]) => unknown = (file, args) => execFileSync(file, args),
+): string {
+  const quote = (a: string) => `'${a.replace(/'/g, `'\\''`)}'`;
+  const file = join(o.dir, `attach-${o.room}.command`);
+  const env = Object.entries(o.env ?? {}).flatMap(([k, v]) => (v ? [`export ${k}=${quote(v)}`] : []));
+  mkdirSync(o.dir, { recursive: true, mode: 0o700 });
+  rmSync(file, { force: true }); // writeFileSync keeps the mode of a file that exists
+  writeFileSync(file, ["#!/bin/sh", ...env, `exec ${o.argv.map(quote).join(" ")}`, ""].join("\n"), { mode: 0o700 });
+  open("open", ["-a", "Terminal", file]);
+  return file;
 }

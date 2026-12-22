@@ -9141,3 +9141,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Every red text in dark is a bit lighter.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · fix/focus-one-terminal-window · ↗ opens Terminal with a .command file
+
+- Agent: claude-opus-5-6
+- Context: With native terminals, the room's ↗ ran AppleScript's `do script`. When Terminal was closed, it opened two windows: the empty one of its start, and ours.
+- Decision: The runner writes `~/.deco-chat/terminals/attach-<room>.command` (mode 700) and runs `open -a Terminal <file>`. Terminal opens one window for the file, closed or running.
+- Other options: Keep AppleScript and use `do script … in window 1` after a start (it needs a wait for the window, and it can type into a window that macOS restored). AppleScript also needs the Automation permission, and the signed deco.chat app does not declare it.
+- Risk: low. One small file for each room stays in the folder.
+- Undo: Revert the pull request.
+- Status: open
