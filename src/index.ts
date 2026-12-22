@@ -15,6 +15,7 @@ import {
   type AuthServices,
 } from "./api";
 import { CROSS_SITE, UNAUTHENTICATED } from "../shared/schemas";
+import { statusErrorCode } from "../shared/errorCodes";
 import { services } from "./services";
 import { agentRpcEmail } from "./agentGrant";
 import "server-only";
@@ -665,6 +666,31 @@ app.use("*", async (c, next) => {
     c.res.headers.set("x-frame-options", "DENY");
     c.res.headers.set("content-security-policy", "frame-ancestors 'none'");
   }
+});
+
+// The stable code of an error answer (shared/errorCodes.ts): a JSON error of /api that has no code gets its status's
+// code, so a client can show its own text for any 401, 403, 404 or 429 without reading `error`.
+app.use("/api/*", async (c, next) => {
+  await next();
+  const code = statusErrorCode(c.res.status);
+  if (
+    !code ||
+    !c.res.headers.get("content-type")?.startsWith("application/json")
+  )
+    return;
+  const body: unknown = await c.res
+    .clone()
+    .json()
+    .catch(() => null);
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    typeof (body as { error?: unknown }).error !== "string" ||
+    "code" in body
+  )
+    return;
+  c.res = new Response(JSON.stringify({ ...body, code }), c.res);
 });
 
 app.use("/auth/*", async (c, next) => {

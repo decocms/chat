@@ -2,6 +2,7 @@
 // Pure: the Worker gives it the signed-in person's ports. The reads (messages.*, events.since, room.get, room.agents) are safe to
 // retry; room.command is as safe as the same command on the room socket (a message send carries its client_id).
 import { JSONRPC, RpcErrorCode, RpcId } from "../shared/jsonRpc";
+import type { ErrorCode } from "../shared/errorCodes";
 import {
   CONTENT_MAX_BATCH,
   ContentErrorCode,
@@ -36,7 +37,7 @@ export type ContentPorts = {
     command: RoomCommand,
   ): Promise<
     | { ok: true; events: unknown[]; dismiss_revision?: number }
-    | { ok: false; error: string; status?: number }
+    | { ok: false; error: string; status?: number; code?: ErrorCode }
   >;
   /** Book.roomHere: the app shows the room (or left it). peek: only a look from the Home. */
   here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean, visible?: boolean): Promise<{ online: string[] }>;
@@ -110,6 +111,8 @@ const handlers: Handlers = {
         {
           room: p.room,
           command: p.command.t,
+          // The stable reason (shared/errorCodes.ts), for the client's text.
+          ...(out.code ? { code: out.code } : {}),
         },
       );
     return {

@@ -14,6 +14,7 @@ import {
 } from "./broadcast";
 import { AGENT_STAGE_REASONS } from "./agentStage";
 import { ClientIdSchema } from "./commands";
+import { ERROR_CODES } from "./errorCodes";
 import { HOOK_NOTIFY, HOOK_SCOPE } from "./webhookBot";
 import { AckSchema, MessageSchema } from "./room";
 import {
@@ -53,7 +54,11 @@ export type PostMessageBody = z.infer<typeof PostMessageBody>;
 // Responses the browser reads back: validated at the boundary with the same schemas the types come from.
 export const PostMessageResult = z.union([
   z.object({ ok: z.literal(true), id: z.number(), thread: z.string() }),
-  z.object({ ok: z.literal(false), error: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    code: z.optional(z.enum(ERROR_CODES)),
+  }),
 ]);
 export type PostMessageResult = z.infer<typeof PostMessageResult>;
 
@@ -82,8 +87,12 @@ export const UploadFileResult = z.extend(AttachmentSchema, {
 });
 export type UploadFileResult = z.infer<typeof UploadFileResult>;
 
-/** Any error answer of the app's routes. */
-export const ErrorBody = z.object({ error: z.string() });
+/** Any error answer of the app's routes. `code`: the stable reason (shared/errorCodes.ts), for the client's text;
+ *  `error` stays as before for the clients that read only it. */
+export const ErrorBody = z.object({
+  error: z.string(),
+  code: z.optional(z.enum(ERROR_CODES)),
+});
 
 // Small account/room mutations. Lenient: an unknown tint is none, non-string ids are dropped.
 export const TINTS = [
@@ -1090,6 +1099,7 @@ export type ConnectionContextBody = z.infer<typeof ConnectionContextBody>;
 export const ConnectionError = z.object({
   error: z.string(),
   sign_in: z.optional(z.literal(true)),
+  code: z.optional(z.enum(ERROR_CODES)),
 });
 export type ConnectionError = z.infer<typeof ConnectionError>;
 
@@ -1421,8 +1431,14 @@ export type RoomIconResult = z.infer<typeof RoomIconResult>;
 /** The answers the Worker's global middleware gives before any route runs (src/index.ts), so they are not in AppType:
  *  every /api call can get them. 401 = signed out; 403 = a write from another site (the cross-site guard). Routes'
  *  own 403s ({ error: "forbidden" }) are in AppType. */
-export const UNAUTHENTICATED = { error: "unauthenticated" } as const;
-export const CROSS_SITE = { error: "cross-site request refused" } as const;
+export const UNAUTHENTICATED = {
+  error: "unauthenticated",
+  code: "signed_out",
+} as const;
+export const CROSS_SITE = {
+  error: "cross-site request refused",
+  code: "forbidden",
+} as const;
 export const GLOBAL_FAILURE_STATUSES = [401, 403] as const;
 export type GlobalFailure = {
   status: (typeof GLOBAL_FAILURE_STATUSES)[number];

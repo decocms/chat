@@ -20,7 +20,7 @@ export const ContentErrorCode = {
   NOT_FOUND: -32002,
   /** The cursor is not one this server made, or is for another thread. data: { cursor } */
   BAD_CURSOR: -32003,
-  /** The room turned the command down (the same reasons as on the room socket). data: { room, command } */
+  /** The room turned the command down (the same reasons as on the room socket). data: { room, command, code? } */
   REFUSED: RpcErrorCode.REFUSED,
 } as const;
 
