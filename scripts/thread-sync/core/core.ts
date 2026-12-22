@@ -326,8 +326,8 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     if (pass?.whole.length) wantsLoad = true;
     pass = null;
   }
+  /** The network failed: the same page again, later. A list of 5,000 threads does not start over. */
   function listFailed() {
-    dropPass();
     listNotBefore = clock + backoff(listFails++);
     wakeAt(listNotBefore);
   }
@@ -401,7 +401,10 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     what: Extract<Pending<M>, { t: "list" }>,
     result: TxResult<M> | null,
   ) {
-    if (!result) return listFailed();
+    if (!result) {
+      dropPass();
+      return listFailed();
+    }
     const partial = access?.partial ?? [];
     const had = access?.rooms ?? {};
     adopt(

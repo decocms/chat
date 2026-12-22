@@ -31,7 +31,8 @@ import { createToday, emptyToday, type TodayStore } from "./today";
 export type Model = {
   start(): void;
   open(key: Key): void;
-  notice(id: number, key: Key, row: ListRow): void;
+  /** rows: the rows that this one notice moves. */
+  notice(id: number, key: Key, rows: readonly ListRow[]): void;
   noticeBytes: number;
   storedBytes(): number;
   /** The background is downloading this thread now. */
@@ -54,10 +55,10 @@ export function createBackend(
     { rev: number; changes: { rev: number; id: number }[] }
   >();
   const all: { id: number; key: Key }[] = [];
-  let tell: (id: number, key: Key, row: ListRow) => void = () => {};
-  let row: ListRow | null = null;
+  let tell: (id: number, key: Key, rows: ListRow[]) => void = () => {};
+  let told: ListRow[] = [];
   server.onNotice((_, notice) => {
-    if (notice.t === "row") row = notice.row;
+    if (notice.t === "row") told.push(notice.row);
   });
   const roomLog = (name: string) => {
     const log = rooms.get(name) ?? { rev: 1, changes: [] };
@@ -75,13 +76,14 @@ export function createBackend(
     },
     apply(change: Change) {
       const real = toChange(server, change);
+      told = [];
       const id = server.change(real);
-      if (id === null || !row) return;
+      if (id === null) return;
       owner.set(id, real.key);
       const log = roomLog(real.key.slice(0, real.key.indexOf("/")));
       log.changes.push({ rev: ++log.rev, id });
       all.push({ id, key: real.key });
-      tell(id, real.key, row);
+      tell(id, real.key, told);
     },
   };
 }
@@ -208,10 +210,10 @@ export function runSession(
     },
   };
   const model = make(world);
-  backend.onChange((id, key, row) => {
+  backend.onChange((id, key, rows) => {
     noticeBytes += model.noticeBytes;
     const late = net.outageEnd(clock.now()) - clock.now() + weather.rttMs / 2;
-    clock.after(late, () => model.notice(id, key, row));
+    clock.after(late, () => model.notice(id, key, rows));
   });
   model.start();
   for (const event of script.events)
@@ -269,6 +271,8 @@ export type Job = {
   opens: number;
   /** null = today. */
   config: CandidateConfig | null;
+  pace?: number;
+  walk?: boolean;
   /** The name of the row in the table. */
   name: string;
 };
@@ -286,7 +290,13 @@ export function runJob(job: Job): Session {
       : createToday(world, today);
   let offset = 0;
   if (job.cache !== "cold") {
-    const before = createSession(account, job.opens, job.seed + 500_000);
+    const before = createSession(
+      account,
+      job.opens,
+      job.seed + 500_000,
+      job.pace,
+      job.walk,
+    );
     runSession(account, backend, weather, job.seed + 500_000, before, 0, make);
     offset = before.end + 3600_000;
     if (job.cache === "gap") {
@@ -300,7 +310,7 @@ export function runJob(job: Job): Session {
     backend,
     weather,
     job.seed,
-    createSession(account, job.opens, job.seed),
+    createSession(account, job.opens, job.seed, job.pace, job.walk),
     offset,
     make,
   );

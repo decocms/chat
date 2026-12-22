@@ -129,8 +129,9 @@ export function createCandidate(
     },
     open: (key) => give({ t: "open", key }),
     noticeBytes: ROW_BYTES,
-    notice: (_id, _key, row: ListRow) =>
-      give({ t: "notice", notice: { t: "row", row } }),
+    notice(_id, _key, rows: readonly ListRow[]) {
+      for (const row of rows) give({ t: "notice", notice: { t: "row", row } });
+    },
     storedBytes: () => db.access().bytes,
     coming: (key) =>
       [...core.inspect().requests.values()].some(

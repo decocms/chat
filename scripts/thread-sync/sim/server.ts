@@ -143,7 +143,10 @@ export function createServer(options: ServerOptions) {
         id: m.id,
         removed: !!how.removed,
       });
-      tell(thread, person);
+      // One version for the room says only that the room moved: each of its threads can have a change.
+      if (versions === "room")
+        for (const other of byRoom.get(room) ?? []) tell(other, person);
+      else tell(thread, person);
     }
     // One counter for the public changes of the thread, or one for each person with private rows.
     cost.versionWrites++;
@@ -226,16 +229,6 @@ export function createServer(options: ServerOptions) {
         changed(thread, who, next, {});
       }
       return old.id;
-    },
-    /** The room changed, but no message did (a task, a file). Only a version for the room moves. */
-    roomChange(room: string) {
-      if (versions !== "room") return;
-      for (const p of people) {
-        roomVersions.set(`${room}|${p}`, roomCount(room, p) + 1);
-        for (const t of byRoom.get(room) ?? []) t.seen.get(p)!.seq = nextSeq(p);
-        const first = byRoom.get(room)?.[0];
-        if (first) tell(first, p);
-      }
     },
     /** A personal fact of one person: the row moves, the content does not. */
     mark(

@@ -94,7 +94,15 @@ export type Event =
     };
 /** What the person opens: half of the time something that waits for them, a third something recent, else any thread.
  *  Others write in recent threads. */
-export function createSession(account: Account, opens: number, seed: number) {
+export function createSession(
+  account: Account,
+  opens: number,
+  seed: number,
+  /** The median time in a thread, in ms. */
+  pace = 6000,
+  /** Open what is new from the top of the list to the bottom: the order in which the background reads too. */
+  walk = false,
+) {
   const rng = createRng(seed ^ 0xace);
   const recent = [...account.threads].reverse();
   const news = recent.filter((t) => t.unread || t.waiting);
@@ -113,9 +121,10 @@ export function createSession(account: Account, opens: number, seed: number) {
           : roll < 0.85
             ? near(recent, 25)
             : rng.pick(recent).key;
+    if (walk) next = news[i % news.length]!.key;
     key = next;
     events.push({ at, t: "open", key });
-    at += Math.min(60_000, Math.max(400, rng.around(6000, 0.8)));
+    at += Math.min(60_000, Math.max(400, rng.around(pace, 0.8)));
   }
   const end = at;
   for (let t = rng.exponential(5000); t < end; t += rng.exponential(5000))

@@ -9170,3 +9170,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A loop slower than 20 messages in 10 minutes never stops. An agent that reports 19 times in 10 minutes and gets one answer from another agent does not wake for that answer.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-22 · proto/thread-sync · Thread download prototype: choices where the design was open
+
+- Agent: claude-opus-5-6
+- Context: a prototype was lost and is made again from its design document. The document does not say how some parts behave. The prototype is in `scripts/thread-sync/`; the app does not import it.
+- Decision:
+  - The version that a person sees counts the public changes and the changes private to that person. A private message for one person does not move the version, the order or the notices of another.
+  - Access (account, session, rooms and an epoch for each room) is checked inside each write to the saved copy, not before it.
+  - A list writes its cursor only when no thread can be missing from it. If the server changed while the pages came, one more short reading completes it.
+  - An open that finds its window on its way in the background waits for it, as the document says. The benchmark also has the other choice (its own request), which is faster on an unstable network.
+  - The simulated network, the storage costs and the size of a list row are assumptions. They are in one place each (`bench/net.ts`, `bench/data.ts`) and were set before the first measure.
+- Other options: one version for the room (in the benchmark, each change then reads all its threads again); a cursor written after each page (a crash loses threads without a trace).
+- Risk: low. Nothing of the app changes. The numbers are simulated: they compare two models, and do not say what a browser measures.
+- Undo: delete `scripts/thread-sync/` and its line in `docs/folder-map.md`.
+- Status: open
