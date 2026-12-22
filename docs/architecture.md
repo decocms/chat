@@ -446,6 +446,14 @@ Viktor, 2026-12-18. A room can belong to an organization of deco Studio. deco.ch
 - `GET /api/org/rooms` answers `orgs` (each with `main`, the room, or null) and `orgs_state` (`fresh`, `stale`, `none`). Its `rooms` also has the rooms open to your organizations (`org_id`). `/api/me` sends `org_id` on each room (one more column in its existing query, no new query). With `?preview=orgs` the web shows your organizations on top of "Salas da empresa" (with "Abrir" when the main room exists), "Organização" in "Nova sala", and "Aberta para membros da <org>" in People and the invite dialog.
 - Cost: `/api/me` and the Inbox do not read Studio or a new table. `GET /api/org/rooms` reads D1 only for a person with a company domain or an organization: one indexed read for the rooms of the organizations.
 
+## Error codes
+
+- An error answer has a stable `code` (`shared/errorCodes.ts`, `ERROR_CODES`) next to its old text. A client shows its own sentence for the code and puts the text in its log. The text stays for the clients that read only it.
+  - HTTP: `{ error, code }` (`ErrorBody`, `ConnectionError`, a failed `PostMessageResult`). A JSON error of `/api` with no code of its own gets its status's code (`src/index.ts`, `statusErrorCode`): 401 `signed_out`, 403 `forbidden`, 404 `not_found`, 429 `rate_limited`.
+  - The room socket and `room.command` of the content API: a refused command has `data.code` (`Refused.code` in `src/book.ts`; without one, the status's code).
+- "Parece um segredo" (six texts) is `secret`. "Muitas tentativas" (five texts and "rate limited") is `rate_limited`.
+- Add a code only at the end of the list. Do not rename or remove one: the native apps match on them.
+
 ## Security
 
 - The session cookie is HttpOnly, Secure, SameSite=Lax and signed with HMAC.

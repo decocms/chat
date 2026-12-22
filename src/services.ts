@@ -906,6 +906,7 @@ export function services(
           error: en
             ? "Not sent: it looks like a secret. Secrets don't go in the conversation."
             : "Não enviei: parece um segredo. Segredo não entra na conversa.",
+          code: "secret",
         };
       // Sharing a room already lets you talk: an old request between you is moot and its message isn't replayed.
       const shared = await canDm(env.DB, email, who);

@@ -6,6 +6,7 @@
 // - a command without an answer, and each event the server pushes, is a notification (no `id`).
 // Yjs (DocRoom) is binary and is not JSON-RPC.
 import * as z from "zod/mini";
+import type { ErrorCode } from "./errorCodes";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -30,7 +31,13 @@ export const RpcErrorCode = {
   REFUSED: -32000,
 } as const;
 
-export type RpcError = { code: number; message: string };
+/** `data.code`: the stable reason of a REFUSED (shared/errorCodes.ts), for the client's text; `message` stays as
+ *  before for the clients that read only it. */
+export type RpcError = {
+  code: number;
+  message: string;
+  data?: { code: ErrorCode };
+};
 export type RpcResponse =
   | { jsonrpc: typeof JSONRPC; id: RpcId; result: unknown }
   | { jsonrpc: typeof JSONRPC; id: RpcId | null; error: RpcError };

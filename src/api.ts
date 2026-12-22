@@ -228,6 +228,11 @@ import {
   SendReportBody,
   type SendRecord,
 } from "../shared/schemas";
+import {
+  CodedError,
+  statusErrorCode,
+  type ErrorCode,
+} from "../shared/errorCodes";
 import type { RoomStateEvent } from "../shared/events";
 import { LOGINS_SQL } from "./eventTotals";
 import { parseSince } from "../shared/internalPeople";
@@ -379,7 +384,7 @@ export interface ApiServices {
   connect(
     email: string,
     text?: string,
-  ): Promise<{ id?: string; error?: string }>;
+  ): Promise<{ id?: string; error?: string; code?: ErrorCode }>;
   /** Decline their message request, or cancel yours. */
   dismiss(email: string): Promise<void>;
   /** Your answer to a room invite; false = no invite waiting. */
@@ -741,6 +746,7 @@ export type ConnFail = {
   error: string;
   status: 400 | 401 | 403 | 404 | 429 | 502;
   sign_in?: true;
+  code?: ErrorCode;
 };
 export type ApiCtx = { Variables: { email: string; svc: ApiServices } };
 
@@ -846,6 +852,12 @@ const broadcastsChecked = (
 /** Which entry asked (?from=), for a broadcast screen's event: one value, or none. */
 const broadcastFrom = (v: string | string[] | undefined) =>
   (Array.isArray(v) ? v[0] : v)?.slice(0, 16) || undefined;
+/** A broadcast refusal: its stable code and its old text, in the person's language. */
+const broadcastFail = (f: BroadcastFail, en: boolean) =>
+  ({
+    error: broadcastError(f, en),
+    code: f.error === "secret" ? "secret" : `broadcast_${f.error}`,
+  }) satisfies ErrorBody;
 /** The text of a broadcast refusal, in the person's language. */
 const broadcastError = (f: BroadcastFail, en: boolean) => {
   const items = f.items?.length ? ` (${f.items.join(", ")})` : "";
@@ -892,6 +904,15 @@ const sfuDown = (error: unknown) =>
     ),
   }) satisfies ErrorBody;
 
+/** A refused post: its text and, when known, its stable code (shared/errorCodes.ts). */
+const postFail = (
+  error: string,
+  code?: ErrorCode,
+): Extract<PostMessageResult, { ok: false }> => ({
+  ok: false,
+  error,
+  ...(code ? { code } : {}),
+});
 const roomPosts = new Hono<ApiCtx>()
   .post(
     "/api/books/:id/post",
@@ -900,10 +921,7 @@ const roomPosts = new Hono<ApiCtx>()
       return r.success
         ? r.data
         : c.json(
-            {
-              ok: false as const,
-              error: "invalid message payload",
-            } satisfies PostMessageResult,
+            postFail("invalid message payload"),
             400,
           );
     }),
@@ -912,10 +930,7 @@ const roomPosts = new Hono<ApiCtx>()
         id = c.req.param("id");
       if (!(await svc.isMember(id)))
         return c.json(
-          {
-            ok: false as const,
-            error: "forbidden",
-          } satisfies PostMessageResult,
+          postFail("forbidden", "forbidden"),
           403,
         );
       const { text, thread, client_id, routed, files, poll, sent_via, via } =
@@ -928,7 +943,7 @@ const roomPosts = new Hono<ApiCtx>()
       });
       if (!out.ok)
         return c.json(
-          { ok: false as const, error: out.error } satisfies PostMessageResult,
+          postFail(out.error, out.code),
           400,
         );
       svc.track("home_route_sent", { book: id, epic: out.thread !== "main" });
@@ -975,12 +990,16 @@ const roomPosts = new Hono<ApiCtx>()
         if (!(await svc.isMember(id))) return c.json(forbidden, 403);
         if (e instanceof RequestBytesError)
           return c.json(
-            { error: svc.sizeError(type) } satisfies ErrorBody,
+            {
+              error: svc.sizeError(type),
+              code: "file_too_big",
+            } satisfies ErrorBody,
             e.reason === "limit" ? 413 : 400,
           );
         return c.json(
           {
             error: e instanceof Error ? e.message : String(e),
+            ...(e instanceof CodedError ? { code: e.code } : {}),
           } satisfies ErrorBody,
           400,
         );
@@ -1630,11 +1649,18 @@ export const accountApi = api
       { email, text } = c.req.valid("json"),
       who = email.trim().toLowerCase();
     if (!svc.isEmail(who))
-      return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
+      return c.json(
+        { error: "invalid email", code: "invalid_email" } satisfies ErrorBody,
+        400,
+      );
     const r = await svc.connect(who, text);
     if (r.error === "rate")
-      return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
-    if (r.error) return c.json({ error: r.error } satisfies ErrorBody, 400);
+      return c.json(
+        { error: "rate limited", code: "rate_limited" } satisfies ErrorBody,
+        429,
+      );
+    if (r.error)
+      return c.json({ error: r.error, code: r.code } satisfies ErrorBody, 400);
     return c.json(
       (r.id
         ? { ok: true as const, id: r.id }
@@ -1654,7 +1680,10 @@ export const accountApi = api
         .get("svc")
         .answerInvite(c.req.param("id"), c.req.valid("json").yes))
     )
-      return c.json({ error: "no invite" } satisfies ErrorBody, 404);
+      return c.json(
+        { error: "no invite", code: "no_invite" } satisfies ErrorBody,
+        404,
+      );
     return c.json(ok, 200);
   })
   .post(
@@ -1669,7 +1698,10 @@ export const accountApi = api
       if (closed) return c.json({ error: closed } satisfies ErrorBody, 400);
       const who = c.req.valid("json").email.trim().toLowerCase();
       if (!svc.isEmail(who))
-        return c.json({ error: "invalid email" } satisfies ErrorBody, 400);
+        return c.json(
+          { error: "invalid email", code: "invalid_email" } satisfies ErrorBody,
+          400,
+        );
       await svc.invite(id, who);
       return c.json(ok, 200);
     },
@@ -2225,6 +2257,7 @@ const tooManyAsks = (en: boolean) =>
     error: en
       ? "Too many requests in a row. Wait a minute."
       : "Muitos pedidos seguidos. Espera um minuto.",
+    code: "rate_limited",
   }) satisfies ErrorBody;
 /** A deco organization that Studio does not list for you (or Studio could not answer). */
 const notInOrg = (en: boolean) =>
@@ -2232,6 +2265,7 @@ const notInOrg = (en: boolean) =>
     error: en
       ? "You are not in that organization, or deco Studio did not answer. Try again."
       : "Você não está nessa organização, ou o deco Studio não respondeu. Tente de novo.",
+    code: "org_unavailable",
   }) satisfies ErrorBody;
 // Your name, new rooms and the home's router. Model answers are parsed with their schema before they leave.
 export const homeApi = roomApi
@@ -2284,7 +2318,7 @@ export const homeApi = roomApi
       out = await svc.broadcasts.preview(c.req.valid("json").audience);
     if ("error" in out)
       return c.json(
-        { error: broadcastError(out, svc.en) } satisfies ErrorBody,
+        broadcastFail(out, svc.en),
         400,
       );
     return c.json(out satisfies BroadcastPreviewResult, 200);
@@ -2295,7 +2329,7 @@ export const homeApi = roomApi
       out = await svc.broadcasts.create(c.req.valid("json"));
     if ("error" in out)
       return c.json(
-        { error: broadcastError(out, svc.en) } satisfies ErrorBody,
+        broadcastFail(out, svc.en),
         out.error === "daily" ? 429 : 400,
       );
     if (!out.repeat) svc.track("broadcast_sent", { count: out.total });
@@ -2471,6 +2505,7 @@ const tooMany = (en: boolean) =>
     error: en
       ? "Too many tries. Wait a minute."
       : "Muitas tentativas. Espera um minuto.",
+    code: "rate_limited",
   }) satisfies ErrorBody;
 export const keysApi = homeApi
   .get("/api/freestyle", async (c) => {
@@ -2493,6 +2528,7 @@ export const keysApi = homeApi
           error: svc.en
             ? "That doesn't look like a freestyle API key."
             : "Essa não parece uma API key do freestyle.",
+          code: "key_invalid",
         } satisfies ErrorBody,
         400,
       );
@@ -2503,6 +2539,7 @@ export const keysApi = homeApi
           error: svc.en
             ? `freestyle refused the key: ${refused}`
             : `O freestyle recusou a key: ${refused}`,
+          code: "key_refused",
         } satisfies ErrorBody,
         400,
       );
@@ -2529,6 +2566,7 @@ export const keysApi = homeApi
           error: svc.en
             ? "That doesn't look like a token from claude setup-token (it starts with sk-ant-)."
             : "Isso não parece um token do claude setup-token (começa com sk-ant-).",
+          code: "key_invalid",
         } satisfies ErrorBody,
         400,
       );
@@ -2963,6 +3001,11 @@ const connFail = (r: ConnFail) =>
   ({
     error: r.error,
     ...(r.sign_in ? { sign_in: true as const } : {}),
+    code:
+      r.code ??
+      (r.sign_in
+        ? "mcp_sign_in"
+        : (statusErrorCode(r.status) ?? "mcp_failed")),
   }) satisfies ConnectionError;
 const uiQuery = validator("query", (value, c) => {
   const r = ConnectionUiQuery.safeParse(value);
@@ -3432,6 +3475,7 @@ const slowDown = (en: boolean) =>
     error: en
       ? "Too many uploads. Wait a minute."
       : "Muitos uploads. Espera um minuto.",
+    code: "rate_limited",
   }) satisfies ErrorBody;
 export const uploadsApi = meApi
   .post("/api/me/avatar", imageHeaders, async (c) => {
@@ -3445,6 +3489,7 @@ export const uploadsApi = meApi
           error: svc.en
             ? "Use a PNG, JPEG or WebP image."
             : "Use uma imagem PNG, JPEG ou WebP.",
+          code: "image_invalid",
         } satisfies ErrorBody,
         415,
       );
@@ -3458,6 +3503,7 @@ export const uploadsApi = meApi
             error: svc.en
               ? "Image empty or over 1MB."
               : "Imagem vazia ou maior que 1MB.",
+            code: "image_invalid",
           } satisfies ErrorBody,
           413,
         );
@@ -3471,6 +3517,7 @@ export const uploadsApi = meApi
           error: svc.en
             ? "The image does not match its type."
             : "A imagem não corresponde ao tipo.",
+          code: "image_invalid",
         } satisfies ErrorBody,
         415,
       );
@@ -3501,6 +3548,7 @@ export const uploadsApi = meApi
                 error: svc.en
                   ? "Icon empty or over 256KB."
                   : "Ícone vazio ou maior que 256KB.",
+                code: "image_invalid",
               } satisfies ErrorBody,
               400,
             );

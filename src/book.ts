@@ -222,11 +222,22 @@ const OWN_DELETE_SQL = `author = ?3 AND (?4 = 0 OR kind = 'agent')`;
 const OWN_EDIT_SQL = `author = ?4 AND (CASE WHEN kind = 'agent' THEN 1 ELSE 0 END) = ?5`;
 /** A room command the server turned down: its reason goes back to a correlated sender (see webSocketMessage). */
 class Refused {
-  /** status: 403 not yours, 404 no such thing (room.command maps them to FORBIDDEN / NOT_FOUND). */
+  /** status: 403 not yours, 404 no such thing (room.command maps them to FORBIDDEN / NOT_FOUND). code: the stable
+   *  reason (shared/errorCodes.ts) that the answer carries in `data.code`; without it, the status's code if any. */
   constructor(
     readonly error: string,
     readonly status?: number,
+    readonly code?: ErrorCode,
   ) {}
+}
+/** A refusal on the wire: its text in `message`, its stable code (or its status's) in `data.code`. */
+function refusedError(out: Refused) {
+  const code = out.code ?? (out.status ? statusErrorCode(out.status) : undefined);
+  return {
+    code: RpcErrorCode.REFUSED,
+    message: out.error,
+    ...(code ? { data: { code } } : {}),
+  };
 }
 class DismissedThread {
   constructor(readonly revision: number) {}
@@ -323,6 +334,7 @@ import { mentionInvites } from "./mentionInvite";
 import { dismissReviews, reviewWaits } from "./reviewWaits";
 import { sendInviteEmail } from "./invite-mail";
 import { findSecret, secretName } from "./secrets";
+import { statusErrorCode, type ErrorCode } from "../shared/errorCodes";
 import { cronWords, nextRun, parseCron } from "./cron";
 import { decide, type Question } from "./jev";
 import {
@@ -8080,7 +8092,13 @@ export class Book extends DurableObject<Env> {
     by: { email: string; agent: boolean },
     text: string | null,
   ): Promise<
-    { ok: true } | { ok: false; error: string; status: 403 | 404 | 409 | 400 }
+    | { ok: true }
+    | {
+        ok: false;
+        error: string;
+        status: 403 | 404 | 409 | 400;
+        code?: ErrorCode;
+      }
   > {
     const row = this.sql
       .exec<{
@@ -8181,6 +8199,7 @@ export class Book extends DurableObject<Env> {
         ok: false,
         error: `blocked: looks like a secret (${secret}). Never post secrets in a room; send them through a secure channel.`,
         status: 400,
+        code: "secret",
       };
     if (text === row.text) return { ok: true }; // raw-text: dedupe: the stored text against the edit
     // Who the text mentioned before the edit, read before it changes (Cecilia: an edit notifies only who it adds).
@@ -8719,7 +8738,7 @@ export class Book extends DurableObject<Env> {
     command: RoomCommand,
   ): Promise<
     | { ok: true; events: unknown[]; dismiss_revision?: number }
-    | { ok: false; error: string; status?: number }
+    | { ok: false; error: string; status?: number; code?: ErrorCode }
   > {
     this.bind(bookId);
     if (command.t === "thread.open") {
@@ -8745,7 +8764,12 @@ export class Book extends DurableObject<Env> {
     } as unknown as WebSocket;
     const out = await this.runCommand(tab, email, command);
     if (out instanceof Refused)
-      return { ok: false, error: out.error, status: out.status };
+      return {
+        ok: false,
+        error: out.error,
+        status: out.status,
+        ...(out.code ? { code: out.code } : {}),
+      };
     const events = frames.flatMap((f) => {
       try {
         const v = JSON.parse(f) as { method?: string; params?: object };
@@ -12580,7 +12604,9 @@ export class Book extends DurableObject<Env> {
     kind: string,
     ref: string,
     title = "",
-  ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  ): Promise<
+    { ok: true; id: string } | { ok: false; error: string; code?: ErrorCode }
+  > {
     ref = ref.trim().slice(0, 2000);
     title = title.trim().slice(0, 80);
     if (kind === "link") {
@@ -12666,7 +12692,11 @@ export class Book extends DurableObject<Env> {
     } else return { ok: false, error: "kind must be link, live, app or file" };
     const secret = findSecret(`${ref} ${title}`);
     if (secret)
-      return { ok: false, error: `blocked: looks like a secret (${secret})` };
+      return {
+        ok: false,
+        error: `blocked: looks like a secret (${secret})`,
+        code: "secret",
+      };
     const had = this.sql
       .exec<{ id: string }>(
         `SELECT id FROM pins WHERE kind = ? AND ref = ?`,
@@ -12943,6 +12973,7 @@ export class Book extends DurableObject<Env> {
         error: en
           ? "This conversation is receive-only."
           : "Esta conversa é só para receber.",
+        code: "receive_only",
       };
     const clientId = send?.clientId;
     // Stored with its mentions as links (mentions-as-links plan, PR 2): one write, before the insert and the broadcast.
@@ -12985,6 +13016,7 @@ export class Book extends DurableObject<Env> {
         error: en
           ? `Not sent: it looks like a secret (${secretName(secret)}). Secrets don't go in the room.`
           : `Não enviei: parece ${secret}. Segredo não entra na sala.`,
+        code: "secret",
       };
     if (send && !clientId) this.noClientId(email, "http");
     const repeat = !send
@@ -14600,7 +14632,7 @@ export class Book extends DurableObject<Env> {
     }
     reply((id) =>
       out instanceof Refused
-        ? encodeError(id, { code: RpcErrorCode.REFUSED, message: out.error })
+        ? encodeError(id, refusedError(out))
         : encodeResult(id),
     );
   }
@@ -14613,7 +14645,7 @@ export class Book extends DurableObject<Env> {
     m: RoomCommand,
   ): Promise<unknown> {
     if (this.isChannel && !CHANNEL_COMMANDS.has(m.t))
-      return new Refused(CHANNEL_REFUSED);
+      return new Refused(CHANNEL_REFUSED, undefined, "receive_only");
     if (this.archived && ARCHIVED_REFUSED_COMMANDS.has(m.t))
       return new Refused(ROOM_ARCHIVED);
     switch (m.t) {
@@ -14638,7 +14670,7 @@ export class Book extends DurableObject<Env> {
         const secret = findSecret(text);
         if (secret) {
           this.sendTo([ws], { t: "blocked", text, reason: secret });
-          return new Refused(`blocked: ${secret}`);
+          return new Refused(`blocked: ${secret}`, undefined, "secret");
         }
         const replyTo = Number(m.reply_to) || undefined;
         // A retry of a send that is already in the room: the same answer, and the message again for this tab only
@@ -14945,7 +14977,7 @@ export class Book extends DurableObject<Env> {
         );
         if (!r.ok) {
           this.sendTo([ws], { t: "error", error: r.error });
-          return new Refused(r.error);
+          return new Refused(r.error, undefined, r.code);
         }
         return;
       }
@@ -14974,7 +15006,7 @@ export class Book extends DurableObject<Env> {
           { email, agent: false },
           m.t === "msg.edit" ? m.text : null, // raw-text: the edit as the client sent it (stored)
         );
-        if (!r.ok) return new Refused(r.error, r.status);
+        if (!r.ok) return new Refused(r.error, r.status, r.code);
         this.ctx.waitUntil(
           track(this.env, "message_change", {
             user: email,

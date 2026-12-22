@@ -10,6 +10,7 @@ export {
   maxBytes,
 } from "../shared/composition";
 import type { UploadFileResponse } from "../shared/rpc";
+import { CodedError } from "../shared/errorCodes";
 import { checkEmbed } from "./embed";
 import { poke } from "./person";
 import { seatJoin, seatOn } from "./delivery";
@@ -463,10 +464,11 @@ export async function storeFile(
   announce = true,
 ): Promise<StoredFile> {
   // A legacy chat channel is read-only (src/chatChannel.ts).
-  if (isChatChannelId(bookId)) throw new Error(CHANNEL_REFUSED);
+  if (isChatChannelId(bookId))
+    throw new CodedError(CHANNEL_REFUSED, "receive_only");
   type = uploadType(type, rawName);
   if (!body.byteLength || body.byteLength > maxBytes(type))
-    throw new Error(sizeError(type, en));
+    throw new CodedError(sizeError(type, en), "file_too_big");
   // Text, and a download that is valid UTF-8 (.env, .pem, an SVG…), passes the secret filter.
   const text = type.startsWith("text/")
     ? new TextDecoder().decode(body)
@@ -476,17 +478,19 @@ export async function storeFile(
   if (text) {
     const secret = findSecret(text);
     if (secret)
-      throw new Error(
+      throw new CodedError(
         en
           ? `Not uploaded: the file seems to contain a secret (${secretName(secret)}). Secrets don't go in the room.`
           : `Não subi: o arquivo parece ter ${secret}. Segredo não entra na sala.`,
+        "secret",
       );
   }
   if (!(await env.UPLOAD_LIMIT.limit({ key: email })).success)
-    throw new Error(
+    throw new CodedError(
       en
         ? "Too many uploads. Wait a minute."
         : "Muitos uploads. Espera um minuto.",
+      "rate_limited",
     );
   const rem =
     type === "text/markdown" ? REMINDER_FILE.exec(rawName.trim()) : null;
