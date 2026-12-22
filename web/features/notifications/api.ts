@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import {
   ErrorBody,
   OkResult,
@@ -15,8 +15,12 @@ async function value(response: {
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = ErrorBody.safeParse(body);
-    throw new Error(
-      failure.success ? failure.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new Error(
+        failure.success ? failure.data.error : `HTTP ${response.status}`,
+      ),
+      body,
+      response.status,
     );
   }
   return body;

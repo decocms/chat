@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import { untrack } from "svelte";
   import { readable } from "svelte/store";
   import { formatAppArgs } from "../../../shared/appArgs";
@@ -234,7 +235,7 @@
           role="alert"
           class="break-words text-sm text-destructive"
         >
-          {$view.error}
+          {props.t(errorText($view.error, "Não deu para carregar os apps."))}
         </p>
         <Button
           variant="outline"
@@ -384,7 +385,7 @@
           role="alert"
           class="break-words text-sm text-destructive"
         >
-          {$view.error}
+          {props.t(errorText($view.error, "Não deu para conectar o app."))}
         </p>
         <Button
           variant="outline"

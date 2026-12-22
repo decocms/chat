@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import { ErrorBody, OkResult, RoomOrgResult } from "../../../shared/schemas";
 import type { PeopleAction } from "./model";
 export type PeopleRequest = (
@@ -21,8 +21,10 @@ export function createRoomOrgApi(
     const value: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const error = ErrorBody.safeParse(value);
-      throw new Error(
-        error.success ? error.data.error : `HTTP ${response.status}`,
+      throw coded(
+        new Error(error.success ? error.data.error : `HTTP ${response.status}`),
+        value,
+        response.status,
       );
     }
     return RoomOrgResult.parse(value);
@@ -60,8 +62,10 @@ export function createPeopleRequest(
     const value: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const error = ErrorBody.safeParse(value);
-      throw new Error(
-        error.success ? error.data.error : `HTTP ${response.status}`,
+      throw coded(
+        new Error(error.success ? error.data.error : `HTTP ${response.status}`),
+        value,
+        response.status,
       );
     }
     if (!OkResult.safeParse(value).success)

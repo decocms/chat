@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   // "Novo comunicado" (shared/broadcast.ts): one message to a group, where each person gets their own thread in the DM
   // with you and marks it done. Two steps in one dialog:
   //   1. Para: chips for your company's domains, rooms you are in and people (the same search as a DM, and the
@@ -38,7 +39,7 @@
     MeResult,
   } from "../../../shared/schemas";
   import { contacts, matchContacts } from "../app-navigation/contacts";
-  import { BroadcastFailure, type BroadcastApi } from "./api";
+  import type { BroadcastApi } from "./api";
   import { BROADCAST_UNDO_MS, broadcastComposerRoom } from "./composer";
   import {
     audienceBody,
@@ -201,7 +202,7 @@
         .catch((e: unknown) => {
           if (ask.signal.aborted) return;
           preview = null;
-          previewError = failure(e);
+          previewError = failure(e, "Não deu para ver quem recebe.");
         })
         .finally(() => {
           if (!ask.signal.aborted) previewBusy = false;
@@ -215,11 +216,8 @@
   const count = $derived(preview?.count ?? 0);
   const over = $derived(!!preview?.over);
 
-  function failure(e: unknown) {
-    return e instanceof BroadcastFailure && e.message
-      ? e.message
-      : t("Não deu certo. Tente de novo.");
-  }
+  /** Never the server's text (snackbar/errors.ts): the code's sentence, else the action's. */
+  const failure = (e: unknown, action: string) => t(errorText(e, action));
   function addPerson(person: BroadcastPerson) {
     audience.people = [...audience.people, person];
     audience.exclude = audience.exclude.filter((e) => e !== person.email);
@@ -299,7 +297,7 @@
       open = false;
       onsent(out.id);
     } catch (e) {
-      sendError = failure(e);
+      sendError = failure(e, "Comunicado não enviado.");
     } finally {
       sending = false;
     }

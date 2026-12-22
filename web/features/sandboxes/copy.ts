@@ -1,6 +1,7 @@
 export type SandboxLocale = "pt" | "en";
 const pt = {
   unnamed: "Sem nome",
+  cardFailed: "Sandbox com problema. Veja o log.",
   costUnknown: "Estimativa indisponível",
   running: "rodando",
   stopped: "parado",
@@ -79,6 +80,7 @@ const pt = {
 export type SandboxCopyKey = keyof typeof pt;
 const en: Record<SandboxCopyKey, string> = {
   unnamed: "Unnamed",
+  cardFailed: "Sandbox failed. See the log.",
   costUnknown: "Estimate unavailable",
   running: "running",
   stopped: "stopped",

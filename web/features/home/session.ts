@@ -1,10 +1,10 @@
 import { get, writable } from "svelte/store";
+import { issueOf } from "../snackbar/errors";
 import type { ArchivedResult } from "../../../shared/schemas";
 import type { PersonalSession } from "./personal";
 import type { RoomTarget } from "./model";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
-const issue = (error: unknown) =>
-  error instanceof Error ? error.message : "network";
+const issue = (error: unknown) => issueOf(error, "network");
 const roomId = (value: string) => {
   if (!/^[a-z0-9]{6,40}$/.test(value)) throw Error("invalid-response");
   return value;

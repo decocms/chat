@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import { onDestroy, untrack } from "svelte";
   import type { PanelProps, Reminder } from "../../app/panels";
   import { createRoomApi } from "../../app/transport";
@@ -41,7 +42,10 @@
       hour: "2-digit",
       minute: "2-digit",
     });
-  const issueText = (issue?: ReminderIssue | null) =>
+  const issueText = (
+    issue: ReminderIssue | null | undefined,
+    action = "Não deu para salvar o lembrete.",
+  ) =>
     !issue
       ? ""
       : issue.detail === "upload-in-progress"
@@ -52,13 +56,12 @@
           ? vb.t(
               "Não recebi a confirmação do agendamento. Confira antes de tentar de novo.",
             )
-          : ["offline", "disconnected"].includes(issue.detail)
-            ? vb.t("sem conexão")
-            : issue.kind === "unconfirmed" || issue.detail === "timeout"
-              ? vb.t(
-                  "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
-                )
-              : issue.detail;
+          : issue.kind === "unconfirmed" || issue.detail === "timeout"
+            ? vb.t(
+                "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
+              )
+            : // Never the server's text (snackbar/errors.ts): a known code's line, else the action's.
+              vb.t(errorText(issue.detail, action));
   $effect(() => {
     session.sync(list);
   });
@@ -206,7 +209,9 @@
             role="status"
             class="m-0 flex items-start gap-2 whitespace-pre-wrap text-sm text-destructive"
           >
-            <Icon icon="alert-triangle" size={16} />{reminder.error}
+            <Icon icon="alert-triangle" size={16} />{vb.t(
+              "Não deu para agendar este lembrete.",
+            )}
           </p>{/if}
         <pre
           hidden={!opened.includes(reminder.id)}
@@ -256,7 +261,7 @@
             role="alert"
             class="m-0 whitespace-pre-wrap text-sm text-destructive"
           >
-            {issueText(issue)}
+            {issueText(issue, "Não deu para mudar o lembrete.")}
           </p>{/if}
       </Card>
     {:else}{#if !$view.draft}<PaneEmpty
@@ -281,7 +286,9 @@
   confirmLabel={vb.t("Apagar lembrete")}
   cancelLabel={vb.t("Cancelar")}
   busy={!!(deletion && $view.pending[deletion.id])}
-  error={deletion ? issueText($view.rowIssues[deletion.id]) : ""}
+  error={deletion
+    ? issueText($view.rowIssues[deletion.id], "Não deu para apagar o lembrete.")
+    : ""}
   onconfirm={() => {
     void remove();
   }}

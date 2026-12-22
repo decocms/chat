@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   // A broadcast's tracking card, on its first line in the sender's smart Inbox (shared/broadcast.ts BroadcastTrack,
   // Book.broadcastCard): how many did it, are pending, read it and replied, the due day, the first pending people, and
   // the actions in sight (AGENTS.md rule 14): "Ver todos" (BroadcastPanel), "Lembrar pendentes" (once in 24 h) and
@@ -12,7 +13,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import Progress from "../../lib/studio/Progress.svelte";
-  import { BroadcastFailure, createBroadcastApi } from "./api";
+  import { createBroadcastApi } from "./api";
   import BroadcastPanel from "./BroadcastPanel.svelte";
   import {
     dueLabel,
@@ -61,10 +62,8 @@
     );
     return () => clearTimeout(timer);
   });
-  const failure = (e: unknown) =>
-    e instanceof BroadcastFailure && e.message
-      ? e.message
-      : t("Não deu certo. Tente de novo.");
+  /** Never the server's text (snackbar/errors.ts): the code's sentence, else the action's. */
+  const failure = (e: unknown, action: string) => t(errorText(e, action));
   async function nudge(pending: number) {
     if (nudgeBusy || closed || nextAt || !pending) return;
     nudgeBusy = true;
@@ -78,7 +77,7 @@
       }
       now = Date.now();
     } catch (e) {
-      error = failure(e);
+      error = failure(e, "Não deu para lembrar quem falta.");
     } finally {
       nudgeBusy = false;
     }
@@ -96,7 +95,7 @@
       await api.close(track.id, AbortSignal.timeout(15_000));
       closing = false;
     } catch (e) {
-      closeError = failure(e);
+      closeError = failure(e, "Não deu para encerrar o comunicado.");
     } finally {
       closeBusy = false;
     }

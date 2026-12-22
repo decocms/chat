@@ -2,8 +2,8 @@
   import Snackbar from "../../lib/components/Snackbar.svelte";
   import { createApplicationCopy } from "../../features/application/copy";
   import {
-    SNACK_COPY,
     snackIcon,
+    snackText,
     snackRetries,
     type SnackKind,
   } from "../../features/snackbar/model";
@@ -15,6 +15,14 @@
     params.get("theme") === "dark" ? "dark" : "light";
   const t = createApplicationCopy(language);
   const kinds: SnackKind[] = ["conn", "back", "answer", "rate", "generic"];
+  // `generic` has no line of its own: each failure names its action.
+  const sample = (kind: SnackKind) =>
+    snackText({
+      kind,
+      ...(kind === "generic"
+        ? { text: "Não deu para renomear a thread." }
+        : {}),
+    });
 </script>
 
 <main
@@ -22,7 +30,7 @@
 >
   {#each kinds as kind (kind)}<Snackbar
       data-room-snackbar={kind}
-      text={t(SNACK_COPY[kind])}
+      text={t(sample(kind))}
       icon={snackIcon(kind)}
       actionLabel={snackRetries(kind) ? t("Tentar de novo") : undefined}
       onaction={snackRetries(kind) ? () => {} : undefined}

@@ -1,4 +1,5 @@
 import { rowAgo } from "../room-sidebar/inbox";
+import { CODE_COPY, errorText } from "../snackbar/errors";
 import { badge, readPoint, threadBold } from "../../../shared/state/select";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
@@ -2001,14 +2002,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         );
       }
     } else if (event.t === "conns") apps.load();
-    else if (event.t === "error") showNotice(event.error || t("falhou"));
-    else if (event.t === "blocked")
-      showNotice(
-        t(
-          "Não enviei: parece {reason}. Segredo não entra na sala, nem pra você nem pros agents. Manda por um canal seguro.",
-          { reason: event.reason },
-        ),
-      );
+    // The only `error` event is a refused pin (Book pin.add): its reason in the person's words, never the server's
+    // text (snackbar/errors.ts).
+    else if (event.t === "error")
+      showNotice(t(errorText(event.error, "Não deu para fixar.")));
+    else if (event.t === "blocked") {
+      console.info("blocked", event.reason);
+      showNotice(t(CODE_COPY.secret!));
+    }
     if (event.t === "threadActivity") {
       if (activityNotices.has(event.msg)) return;
       activityNotices.add(event.msg);

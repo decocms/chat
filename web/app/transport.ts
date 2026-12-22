@@ -12,7 +12,7 @@ import {
 import type { CommandOutcome } from "../../shared/commands";
 import { decodeServerMessage, encodeCall } from "../../shared/jsonRpc";
 import { isRoomCommand, toRoomEvent } from "../../shared/validation";
-import { client } from "../lib/client/api";
+import { client, coded } from "../lib/client/api";
 
 /** The socket surface needed by the UI, allowing deterministic transport tests without a server. */
 export interface RoomSocket {
@@ -46,7 +46,13 @@ export function receiveRoomMessage(raw: unknown): RoomMessage {
       id: String(message.id),
       outcome: message.outcome.ok
         ? { ok: true }
-        : { ok: false, error: message.outcome.error.message },
+        : {
+            ok: false,
+            error: message.outcome.error.message,
+            ...(message.outcome.error.data?.code
+              ? { code: message.outcome.error.data.code }
+              : {}),
+          },
     };
   return { kind: "event", event: toRoomEvent(message.message) };
 }
@@ -70,7 +76,11 @@ async function body(response: Answer): Promise<unknown> {
 }
 function failure(response: Answer, value: unknown): Error {
   const e = ErrorBody.safeParse(value);
-  return new Error(e.success ? e.data.error : `HTTP ${response.status}`);
+  return coded(
+    new Error(e.success ? e.data.error : `HTTP ${response.status}`),
+    value,
+    response.status,
+  );
 }
 export function createRoomApi(
   roomId: string,

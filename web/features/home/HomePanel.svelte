@@ -14,7 +14,7 @@
   import Heading from "../../lib/ui/Heading.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
   import type { HomeBridge } from "./types";
-  import { homeText, homeIssue } from "./copy";
+  import { homeText, homeIssue, homeIssueKnown } from "./copy";
   import {
     roomIcon,
     roomIconById,
@@ -663,11 +663,11 @@
             >{text("deskLoadFailed")}</Heading
           >
           <!-- A known issue gets its sentence; a raw server code stays out of the way. -->
-          {#if homeIssue(lang, $account.error) !== $account.error}<p
+          {#if homeIssueKnown(lang, $account.error)}<p
               class="m-0 mt-2 text-muted-foreground"
               role="alert"
             >
-              {homeIssue(lang, $account.error)}
+              {homeIssueKnown(lang, $account.error)}
             </p>{/if}
           <Button
             class="mt-5"
@@ -715,7 +715,7 @@
               role="alert"
               class="m-0 text-xs break-words text-destructive"
             >
-              {homeIssue(lang, $account.error)}
+              {homeIssue(lang, $account.error, "Não deu para atualizar.")}
               <button
                 type="button"
                 class="cursor-pointer p-0 text-foreground underline underline-offset-4"

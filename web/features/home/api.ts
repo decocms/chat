@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import { createRoomApi, type FetchLike } from "../../app/transport";
 import { mediaType } from "../composer/model";
 import {
@@ -35,8 +35,12 @@ async function read<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new HomeFailure(
-      error.success ? error.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new HomeFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      value,
       response.status,
     );
   }

@@ -334,7 +334,7 @@
         loading = false;
         // Never the server's text (the warnings standard): it goes to the console.
         console.warn("app failed to load", failure);
-        error = props.t(failureText(failure));
+        error = props.t(failureText(failure, "Não deu para abrir o app."));
       }
     }
   }

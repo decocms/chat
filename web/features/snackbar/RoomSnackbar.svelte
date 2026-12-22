@@ -8,7 +8,7 @@
     reconnectRealtime,
   } from "../home/realtimeState";
   import { connectionDown, createConnectionNotice } from "./connection";
-  import { SNACK_COPY, snackIcon } from "./model";
+  import { snackIcon, snackText } from "./model";
   import { snackbar } from "./store";
   /**
    * The room's snackbar (features/snackbar/model.ts): centered over the chat, 16 px above the composer. It shows the
@@ -45,7 +45,7 @@
 
 {#if $shown}{#key $shown.id}{@const id = $shown.id}<Snackbar
       data-room-snackbar={$shown.kind}
-      text={t($shown.text ?? SNACK_COPY[$shown.kind])}
+      text={t(snackText($shown))}
       icon={snackIcon($shown.kind)}
       actionLabel={$shown.retry ? t("Tentar de novo") : undefined}
       onaction={$shown.retry ? () => snackbar.retry() : undefined}

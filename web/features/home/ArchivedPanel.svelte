@@ -226,7 +226,11 @@
       </section>{/if}
     {#if $view.loaded && empty}<p>{text("noArchived")}</p>{/if}
     {#if $view.error}<p role="alert" class="break-words text-destructive">
-        {homeIssue(lang, $view.error)}
+        {homeIssue(
+          lang,
+          $view.error,
+          "Não deu para carregar as salas arquivadas.",
+        )}
       </p>
       <Button
         variant="outline"

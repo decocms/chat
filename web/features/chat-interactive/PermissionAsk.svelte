@@ -149,6 +149,6 @@
           ? vb.t(
               "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
             )
-          : vb.t(failureText(status.error))}
+          : vb.t(failureText(status.error, "Resposta não enviada."))}
     </p>{/if}
 </div>

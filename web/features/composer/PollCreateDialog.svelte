@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import {
     POLL_QUESTION_LIMIT,
     POLL_OPTION_LIMIT,
@@ -206,7 +207,7 @@
               ? t(
                   "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
                 )
-              : $draft.pollError}
+              : t(errorText($draft.pollError, "Votação não enviada."))}
         </p>{/if}
       {#if $draft.pollPhase === "unconfirmed"}<p
           class="m-0 text-xs text-muted-foreground"

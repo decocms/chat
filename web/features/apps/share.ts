@@ -1,6 +1,7 @@
 // "Compartilhar" on a room app's card: a public link to the app (src/share.ts), copied, with what it means and a way to
 // turn it off again. Only room apps (apps/<name>.html); an MCP connection's app has no such link.
-import { client } from "../../lib/client/api";
+import { errorText } from "../snackbar/errors";
+import { client, coded } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import {
   ErrorBody,
@@ -22,8 +23,10 @@ async function answer<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = ErrorBody.safeParse(value);
-    throw Error(
-      failure.success ? failure.data.error : `HTTP ${response.status}`,
+    throw coded(
+      Error(failure.success ? failure.data.error : `HTTP ${response.status}`),
+      value,
+      response.status,
     );
   }
   return schema.parse(value);
@@ -73,11 +76,7 @@ export async function shareRoomApp(
   try {
     link = await api.share(roomId, fileId);
   } catch (error) {
-    say(
-      t("Não consegui criar o link: {error}", {
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
+    say(t(errorText(error, "Não deu para criar o link.")));
     return null;
   }
   const off: NoticeAction = {
@@ -85,7 +84,7 @@ export async function shareRoomApp(
     run: () =>
       void api.revoke(link.token).then(
         () => (setShareLink(fileId, null), say(t("Link desativado"))),
-        () => say(t("Não consegui desativar o link.")),
+        () => say(t("Não deu para desativar o link.")),
       ),
   };
   try {
@@ -102,7 +101,7 @@ export async function shareRoomApp(
               t("Link copiado. Qualquer pessoa com o link vê este app."),
               off,
             ),
-          () => say(t("Não consegui copiar o link.")),
+          () => say(t("Não deu para copiar o link.")),
         ),
     });
     return link;
@@ -132,7 +131,7 @@ export function createAppShare(
     unpublish: (token) =>
       api.revoke(token).then(
         () => (ports.say(ports.t("Link desativado")), true),
-        () => (ports.say(ports.t("Não consegui desativar o link.")), false),
+        () => (ports.say(ports.t("Não deu para desativar o link.")), false),
       ),
   };
 }

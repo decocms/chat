@@ -224,7 +224,9 @@
               ? vb.t(
                   "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
                 )
-              : vb.t(failureText(status.error))}
+              : vb.t(
+                  failureText(status.error, "Não deu para registrar o voto."),
+                )}
         </p>{/if}
     </section>{/snippet}
 </CardBox>
@@ -234,7 +236,9 @@
   confirmLabel={vb.t("Confirmar")}
   cancelLabel={vb.t("Cancelar")}
   busy={status.phase === "pending"}
-  error={status.phase === "error" ? vb.t(failureText(status.error)) : ""}
+  error={status.phase === "error"
+    ? vb.t(failureText(status.error, "Não deu para encerrar a votação."))
+    : ""}
   onconfirm={close}
   onOpenChange={(open) => {
     if (!open) closing = false;

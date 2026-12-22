@@ -1,12 +1,12 @@
 import { readonly, writable } from "svelte/store";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
-import { SNACK_MS, snackRetries, type SnackKind } from "./model";
+import { failureSnack, SNACK_MS, snackRetries, type SnackKind } from "./model";
 
 export type Snack = {
   /** A new number for each one shown: the view keys on it. */
   id: number;
   kind: SnackKind;
-  /** A known refusal's own sentence (refusals.ts, a `t()` key) in place of the kind's line. */
+  /** Its own sentence (a `t()` key) in place of the kind's line: the failed action's, or a known reason's. */
   text?: string;
   /** "Tentar de novo": repeats the action. Absent: no button. */
   retry?: () => void;
@@ -26,13 +26,13 @@ export function createSnackbar(clock: ClientClock = clientClock) {
   return {
     state: readonly(state),
     current: () => current,
-    /** `text`: a known refusal's sentence. It has no "Tentar de novo": the room would refuse it again. */
+    /** `text`: its own sentence (a `t()` key) in place of the kind's line. */
     show(kind: SnackKind, retry?: () => void, text?: string) {
       const snack: Snack = {
         id: ++next,
         kind,
         ...(text ? { text } : {}),
-        ...(retry && !text && snackRetries(kind) ? { retry } : {}),
+        ...(retry && snackRetries(kind) ? { retry } : {}),
       };
       set(snack);
       const ms = SNACK_MS[kind];
@@ -41,6 +41,12 @@ export function createSnackbar(clock: ClientClock = clientClock) {
           if (current === snack) set(null);
         }, ms);
       return snack.id;
+    },
+    /** A failed background action (model.ts failureSnack): `action` is its line, "Não deu para <ação>.". "Tentar de
+     *  novo" only when the reason is not known: a known refusal would come again. */
+    fail(reason: unknown, action: string, retry?: () => void) {
+      const f = failureSnack(reason, action);
+      return this.show(f.kind, f.retries ? retry : undefined, f.text);
     },
     /** Takes it away (✕), or only the one with this id / kind when given. */
     dismiss(which?: { id?: number; kind?: SnackKind }) {

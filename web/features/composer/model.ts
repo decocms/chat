@@ -556,9 +556,9 @@ export function composerError(
     return `${error.slice(10).trim()}: ${t("Arquivo maior que o limite: 10MB, ou 50MB para áudio.")}`;
   if (error.startsWith("file-empty:"))
     return `${error.slice(11).trim()}: ${t("Arquivo vazio.")}`;
-  // Never the server's or the exception's text (the warnings standard). "Too many" has its own line; anything else is
-  // "Não deu certo." ("offline" too: the room's snackbar says the connection is down).
-  return t(failureText(error));
+  // Never the server's or the exception's text (the warnings standard): the code's or refusal's line, "too many", else
+  // the action's (snackbar/errors.ts).
+  return t(failureText(error, "Não deu para enviar."));
 }
 export const MAX_COMPOSER_QUOTES = 8;
 /** The text of the message: each quote, then what the person typed, with a blank line between them. */

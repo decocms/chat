@@ -9077,3 +9077,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A Claude that crashes at each start costs up to 8 launches per wake; a parked agent shows "parado, segue ligado" until its person acts.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · fix/web-error-translator · One error translator; issues carry the server's code
+
+- Agent: claude-opus-5-5
+- Context: Warnings pass 2 (deco.chat thread eaf90a50, approved by Pamela, m5459): one error translator per platform, "Não deu certo." removed, every failure names its action, never the raw text.
+- Decision:
+  - `web/features/snackbar/errors.ts` is the one translator: the server's code (`shared/errorCodes.ts`), then "too many" in the old texts, then the known refusals (`refusals.ts`), else the action's line that the caller gives. The raw reason goes to `console.info`.
+  - The API readers put the code on the thrown Error (`coded` in `web/lib/client/api.ts`) and keep the server's text as the message, because some callers still match it. A session that keeps an issue as a string keeps the code when there is one (`issueOf`).
+  - `homeIssue` and `authIssue` take the action; the home's first-load heading keeps its subline only for a known issue (`homeIssueKnown`).
+  - The sandbox card shows "Sandbox com problema. Veja o log." and its error goes into the card's log.
+- Other options: put the code in the Error's message (breaks callers that match the server's text); keep a translator per feature (the proposta asks for one).
+- Risk: low. A failure that showed a useful server sentence now shows the action's line; the sentence is in the console.
+- Undo: Revert the pull request.
+- Status: open

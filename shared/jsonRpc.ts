@@ -6,7 +6,7 @@
 // - a command without an answer, and each event the server pushes, is a notification (no `id`).
 // Yjs (DocRoom) is binary and is not JSON-RPC.
 import * as z from "zod/mini";
-import type { ErrorCode } from "./errorCodes";
+import { errorCode, type ErrorCode } from "./errorCodes";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -130,14 +130,20 @@ export function decodeServerMessage(raw: string): DecodedServerMessage | null {
     record(error) &&
     typeof error.code === "number" &&
     typeof error.message === "string"
-  )
+  ) {
+    const reason = errorCode(error);
     return {
       kind: "response",
       id: id.data,
       outcome: {
         ok: false,
-        error: { code: error.code, message: error.message },
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(reason ? { data: { code: reason } } : {}),
+        },
       },
     };
+  }
   return null;
 }

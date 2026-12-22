@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
@@ -124,6 +125,7 @@
         ? t("Já está na sala")
         : null;
   };
+  /** Never the server's text (snackbar/errors.ts): a known issue, else "Convite não enviado.". */
   const issueText = (issue: string) =>
     issue === "invalid-email"
       ? t("Email inválido.")
@@ -133,7 +135,7 @@
           ? t(
               "Ainda não recebi a confirmação. Confira antes de tentar de novo.",
             )
-          : issue;
+          : t(errorText(issue, "Convite não enviado."));
   const bad = $derived(picked.filter((email) => issueOf(email)));
   const ready = $derived(picked.filter((email) => !issueOf(email)));
 
@@ -241,10 +243,7 @@
       return;
     }
     failures = Object.fromEntries(
-      failed.map((email) => [
-        email,
-        issueText(issues[email] ?? t("Não consegui enviar.")),
-      ]),
+      failed.map((email) => [email, issueText(issues[email] ?? "")]),
     );
     picked = picked.filter((email) => failed.includes(email));
     if (sent.length)
@@ -363,8 +362,8 @@
           <div class="min-w-0">
             <p class="m-0 font-medium">
               {failedCount === 1
-                ? t("Não consegui enviar 1 convite.")
-                : t("Não consegui enviar {n} convites.", { n: failedCount })}
+                ? t("Convite não enviado.")
+                : t("{n} convites não enviados.", { n: failedCount })}
             </p>
             {#each Object.entries(failures) as [email, reason] (email)}<p
                 class="m-0 break-words"

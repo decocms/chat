@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "../snackbar/errors";
   import FocusPeek from "./FocusPeek.svelte";
   import { PHONE_THREAD_BAR_SPACE } from "./shape";
   import { onDestroy, tick, untrack } from "svelte";
@@ -208,7 +209,10 @@
       services.personal.invalidate();
       void services.personal.refresh();
     } catch (error) {
-      restoreIssue = error instanceof Error ? error.message : String(error);
+      // Never the server's text (snackbar/errors.ts): a known code's line, else the action's.
+      restoreIssue = services.t(
+        errorText(error, "Não deu para restaurar a sala."),
+      );
     } finally {
       restoring = false;
     }

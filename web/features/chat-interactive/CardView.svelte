@@ -144,11 +144,11 @@
     if (!fileName || !fileStatus) return "";
     if (fileStatus.phase === "loading")
       return vb.t("Carregando {file}…", { file: fileName });
-    if (fileStatus.phase === "error")
-      return vb.t("Não consegui ler {file}: {error}", {
-        file: fileName,
-        error: fileStatus.error,
-      });
+    // Never the reader's own text (snackbar/errors.ts): it goes to the console.
+    if (fileStatus.phase === "error") {
+      console.info("card file failed", fileName, fileStatus.error);
+      return vb.t("Não deu para carregar {file}.", { file: fileName });
+    }
     const t = fileStatus.at ? Date.parse(fileStatus.at) : NaN;
     if (Number.isNaN(t)) return fileName;
     const s = Math.max(0, (Date.now() - t) / 1000);
@@ -514,6 +514,6 @@
           ? vb.t(
               "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
             )
-          : vb.t(failureText(status.error))}
+          : vb.t(failureText(status.error, "Resposta não enviada."))}
     </p>{/if}
 </div>

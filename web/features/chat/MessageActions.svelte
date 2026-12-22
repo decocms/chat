@@ -103,7 +103,7 @@
     // The room's reason in the person's words (snackbar/refusals.ts: "Você só pode apagar…"), never its own text.
     if (!r.ok) {
       console.warn("msg.delete refused", r.error);
-      error = vb.t(failureText(r.error));
+      error = vb.t(failureText(r, "Não deu para apagar a mensagem."));
     } else deleting = false;
   }
   function edit() {
