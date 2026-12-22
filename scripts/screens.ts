@@ -18298,10 +18298,10 @@ async function pinnedScreens(
   }
 }
 
-/** --quiet-rooms: the rail's quiet rooms folded into "+N" (Pamela's mock "C+Gui (mescla)", deco.chat thread
- *  ee29f46e; web/features/app-navigation/railActivity.ts). A folder "Clientes" with one room where you wrote, one
- *  starred and two quiet ones; three quiet rooms outside folders. At 1440 px, light and dark: the rail folded, the
- *  "+N" tooltip, and both "+N" open in place. The run fails if a count is wrong. */
+/** --quiet-rooms: the rail shows the rooms where your agent is on, starred or unread (Gui, deco.chat thread ee29f46e;
+ *  web/features/app-navigation/railActivity.ts). A folder "Clientes" with two starred rooms and two quiet ones; three
+ *  quiet rooms outside folders. At 1440 px, light and dark: the rail folded, the folder's "+2" open in place, and
+ *  "Outras salas (N)" opening Cmd+K with only those rooms and "Ligar agent". The run fails if a count is wrong. */
 async function quietRoomsScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -18335,12 +18335,8 @@ async function quietRoomsScreens(
     string,
     string,
   ];
-  // Active: you wrote in Plano do Q1 (posted_at), Webhook do PR feed is starred. The rest is quiet.
-  assert.equal(
-    (await post(`/api/books/${q1}/post`, { text: "Fechamos o escopo." }))
-      .status,
-    200,
-  );
+  // Active: Plano do Q1 and Webhook do PR feed are starred. The rest is quiet (no agent on in a dev room).
+  await post(`/api/books/${q1}/favorite`, { favorite: true });
   await post(`/api/books/${webhook}/favorite`, { favorite: true });
   const me = (await (await fetch(`${base}/api/me`)).json()) as {
     books: { id: string; dm?: string | null }[];
@@ -18398,20 +18394,28 @@ async function quietRoomsScreens(
           0,
         );
         await shot(page, `quiet-rooms-1440-${scheme}.png`);
-        await loose.hover();
-        await page.getByRole("tooltip").waitFor();
-        await shot(page, `quiet-rooms-tooltip-1440-${scheme}.png`);
-        await loose.click();
         await inFolder.click();
         await page.locator(`[data-rail-member="${layout}"]`).waitFor();
-        await page.locator(`[data-rail-item="${roadmap}"]`).waitFor();
         await page.mouse.move(900, 450);
-        await shot(page, `quiet-rooms-open-1440-${scheme}.png`);
+        await shot(page, `quiet-rooms-folder-open-1440-${scheme}.png`);
+        await inFolder.click();
+        await loose.click();
+        const dialog = page.locator("[data-search]");
+        await dialog.waitFor();
+        for (const id of [roadmap, marketing, old])
+          await dialog.locator(`[data-agent-switch="${id}"]`).waitFor();
+        assert.equal(
+          await dialog.locator(`[data-search-row="${q1}"]`).count(),
+          0,
+        );
+        await shot(page, `quiet-rooms-others-1440-${scheme}.png`);
+        await page.keyboard.press("Escape");
       } finally {
         await page.close();
       }
     }
   } finally {
+    await post(`/api/books/${q1}/favorite`, { favorite: false });
     await post(`/api/books/${webhook}/favorite`, { favorite: false });
   }
 }

@@ -7,6 +7,8 @@ import {
   epicTarget,
   targetHref,
   type RoomTarget,
+  type RoomSummary,
+  fold,
 } from "../home/model";
 import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { APP_ORIGINS, appLink } from "../../../shared/inline/urls";
@@ -32,6 +34,20 @@ export function linkTarget(query: string, origin: string): RoomTarget | null {
   }
   return null;
 }
+/** Your rooms among `only` whose name has the query, in the order of `only` (the rail's), all of them (no cap). */
+export function onlyRooms(
+  books: readonly RoomSummary[],
+  query: string,
+  only: readonly string[],
+): RoomSummary[] {
+  const byId = new Map(books.map((room) => [room.id, room]));
+  return only.flatMap((id) => {
+    const room = byId.get(id);
+    return room && fold(room.title ?? "").includes(fold(query.trim()))
+      ? [room]
+      : [];
+  });
+}
 export function createSearchSession(
   personal: PersonalSession,
   navigate: (target: RoomTarget) => void,
@@ -49,6 +65,8 @@ export function createSearchSession(
     selected: 0,
     /** The recent places, as they were when the dialog opened: they show while nothing is typed. */
     recent: [] as readonly RecentPlace[],
+    /** Only these rooms (the rail's "Outras salas (N)"): no recent places, threads or messages. null = everything. */
+    only: null as readonly string[] | null,
     result: null as SearchResult | null,
     loading: false,
     error: "",
@@ -73,6 +91,7 @@ export function createSearchSession(
       query: "",
       selected: 0,
       recent: [],
+      only: null,
       result: null,
       loading: false,
       error: "",
@@ -85,6 +104,10 @@ export function createSearchSession(
       pasted = link(s.query);
     // A pasted link is the one row: the room may not be in your list, and its text is not searched.
     if (pasted) return [pasted];
+    if (s.only)
+      return onlyRooms(me?.books ?? [], s.query, s.only).map((room) => ({
+        roomId: room.id,
+      }));
     return [
       ...(s.query.trim() ? [] : s.recent).map(
         ({ roomId, thread }): RoomTarget => ({ roomId, thread }),
@@ -101,7 +124,7 @@ export function createSearchSession(
     targets,
     link,
     /** Opens Search: the Cmd+K dialog, or `inline` in the phone home's field (no dialog). */
-    open(inline = false) {
+    open(inline = false, only: readonly string[] | null = null) {
       if (!active) return;
       cancel();
       owner.dispose();
@@ -111,7 +134,8 @@ export function createSearchSession(
         inline,
         query: "",
         selected: 0,
-        recent: recent().slice(0, RECENT_PLACES),
+        recent: only ? [] : recent().slice(0, RECENT_PLACES),
+        only,
         result: null,
         loading: false,
         error: "",
@@ -126,7 +150,7 @@ export function createSearchSession(
       const current = get(state);
       if (!active || !current.open) return;
       const submitted = query.trim(),
-        searches = submitted.length >= 2 && !link(query);
+        searches = submitted.length >= 2 && !link(query) && !current.only;
       // Only reuse a request already sent. Keep the typed text for local
       // matches, the original deadline, and normal retries after completion.
       if (

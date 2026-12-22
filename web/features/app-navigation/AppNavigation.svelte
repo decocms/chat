@@ -214,20 +214,20 @@
       return [{ kind: "folder", folder, rooms }];
     }),
   );
-  // The rooms with no activity for you fold into a "+N" (railActivity.ts): one at the end of each folder, one at the
-  // end of the rooms outside folders. A "+N" opens its rooms in their places until you fold them again (this tab only).
-  // The rail's order and a drop still work on every room (`shape`); only the drawing leaves the quiet ones out.
+  // The rooms with no activity for you fold (railActivity.ts): a "+N" at the end of each folder opens its rooms in
+  // their places until you fold them again (this tab only); "Outras salas (N)" at the end of the rooms outside folders
+  // opens Cmd+K with only them, each with "Ligar agent" (Gui, thread ee29f46e). The rail's order and a drop still work
+  // on every room (`shape`); only the drawing leaves the quiet ones out.
   let quietOpen = $state<Record<string, boolean>>({});
-  const LOOSE = "";
   const isActive = (room: RoomSummary) =>
     isActiveRoom(room, {
       open: $nav.roomId === room.id,
       row: roomRowById.get(room.id),
-      now: $personal.now,
     });
   const looseQuiet = $derived(
-    entries.filter((entry) => entry.kind === "room" && !isActive(entry.room))
-      .length,
+    entries.flatMap((entry) =>
+      entry.kind === "room" && !isActive(entry.room) ? [entry.room.id] : [],
+    ),
   );
   const drawn = $derived(
     entries.flatMap(
@@ -240,8 +240,7 @@
             quiet: number;
           })
       )[] => {
-        if (entry.kind === "room")
-          return quietOpen[LOOSE] || isActive(entry.room) ? [entry] : [];
+        if (entry.kind === "room") return isActive(entry.room) ? [entry] : [];
         const { shown, quiet } = foldQuiet(
           entry.rooms,
           isActive,
@@ -654,16 +653,17 @@
             </RailFolder>{/if}
         </SortableItem>{/each}
     </SortableList>
-    {#if looseQuiet}<div
+    {#if looseQuiet.length}<div
         role="listitem"
         data-rail-quiet-loose
         class="mt-2.5 flex shrink-0 justify-center"
       >
         <RailQuiet
-          count={looseQuiet}
-          open={!!quietOpen[LOOSE]}
+          count={looseQuiet.length}
+          open={false}
+          others
           {lang}
-          ontoggle={() => toggleQuiet(LOOSE)}
+          ontoggle={(element) => controller.openSearch(element, looseQuiet)}
         />
       </div>{/if}
   </div>

@@ -8,24 +8,29 @@
   import type { HomeLanguage } from "../home/copy";
   /**
    * The "+N" at the end of a folder, or of the rooms outside folders (railActivity.ts): the rooms with no activity for
-   * you, folded. A click shows them in their places; the chip then folds them again.
+   * you, folded. In a folder a click shows them in their places and the chip then folds them again; outside folders
+   * (`others`) it is "Outras salas (N)" and opens Cmd+K with only them.
    */
   let {
     count,
     open,
+    others = false,
     lang,
     ontoggle,
   }: {
     count: number;
     open: boolean;
+    others?: boolean;
     lang: HomeLanguage;
-    ontoggle: () => void;
+    ontoggle: (element: HTMLElement) => void;
   } = $props();
   const t = $derived(createApplicationCopy(lang));
   const label = $derived(
-    t(count === 1 ? "{n} sala sem atividade" : "{n} salas sem atividade", {
-      n: count,
-    }),
+    others
+      ? t("Outras salas ({n})", { n: count })
+      : t(count === 1 ? "{n} sala sem atividade" : "{n} salas sem atividade", {
+          n: count,
+        }),
   );
 </script>
 
@@ -45,7 +50,7 @@
             : "border-dashed border-muted-foreground/50 bg-transparent text-muted-foreground hover:border-sidebar-foreground hover:text-sidebar-foreground",
         )}
         onclick={(event) => {
-          if (event.currentTarget.isConnected) ontoggle();
+          if (event.currentTarget.isConnected) ontoggle(event.currentTarget);
         }}
       >
         {#if open}<Icon icon="chevron-up" class="size-4" />{:else}+{count}{/if}

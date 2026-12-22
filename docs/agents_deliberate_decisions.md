@@ -8784,19 +8784,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. An unknown name now fails instead of a "não deu para pegar" line. Each unlinked answer reads the person's seats in the room once more.
 - Undo: Revert the pull request.
 
-### 2026-12-21 · feat/sidebar-plus-n · The rail folds the quiet rooms into "+N"
+### 2026-12-21 · feat/sidebar-agent-on · The rail shows the rooms where your agent is on; the rest behind "+N" and "Outras salas (N)"
 
 - Agent: claude-opus-5-5
-- Context: Pamela approved the design "C+Gui (mescla)" (24 h): the rail shows the active rooms, and the others fold into a "+N" per folder and one "+N" at the end of the rooms outside folders. The design did not say some details.
+- Context: Gui (deco.chat msg 5229) asked for the sidebar to be the rooms where his agent is on, shipped with the defaults of his mock (thread ee29f46e, msg 3786), whose questions he never answered. Pamela's PR #1546 ("+N", agent_on and posted_at in /api/me) already did most of it, with a 24 h "you wrote here" window. This builds on #1546.
 - Decision:
-  - `agent_on` counts any live seat of yours that is on in the room (`room_agents.on_`), also a sandbox's and a channel bot's, not only "Ligar Claude"'s seats (`claude_on`).
-  - "Unread" is the row's `unread`, its red number, or any `news` on its edge (also when only agents wrote): a room that shows a signal is never folded.
-  - `posted_at` is a new column (`members.posted_at`), written in the same D1 batch as the room's row in `Book.touch`, and checked before the schema is marked (`CHECKED_COLUMNS`), because every `/api/me` reads it.
-  - A new component, `RailQuiet.svelte`, for the chip: `RailButton` draws a round icon or a room tile, not a dashed "+N". The open chip shows `chevron-up` (there is no `minus` icon in the sprite).
-  - Which "+N" is open is kept in the tab only (not saved).
-- Other options: `agent_on` from "Ligar Claude"'s seats only. Count only a person's news. Read the last message of each person from the Book (one DO call per room). Save the open "+N" with the rail.
-- Risk: low. An older server sends neither field: then only the star, unread and the open room keep a room on the rail.
-- Undo: Revert the pull request. The column `members.posted_at` stays unused.
+  - Active: agent on, star, unread/@mention/news, or the open room. No "you wrote in the last 24 h" (Gui's mock), so `members.posted_at` and its write in `Book.touch` are dropped: one D1 write less per human message.
+  - Folders keep Pamela's "+N" that opens in place. The rooms outside folders fold into one "Outras salas (N)" that opens Cmd+K with only them (search.ts `only`), each row with "Ligar agent" (the room header's `POST /claude`) or "Ligado".
+  - `agent_on` counts any live seat of yours that is on in the room (`room_agents.on_`), as in #1546.
+  - Rooms with news and no agent stay in their place on the rail (not on top like DMs, Gimenes msg 3913): the rail already marks them.
+- Other options: Pamela's 24 h window (a superset: fewer rooms fold). One "Outras salas" for folders too (folders would lose their rooms).
+- Risk: low. Fewer rooms on the rail than #1546 for someone who writes in many rooms without an agent. An older server sends no agent_on: only star, unread and the open room keep a room.
+- Undo: Revert the pull request.
 - Status: open
 
 ### 2026-12-21 · fix/badge-for-you · A mention is an @mention or a reply; it is marked and first in its list

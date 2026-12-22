@@ -257,6 +257,7 @@ const EN: Readonly<Record<string, string>> = {
   "{n} sala sem atividade": "{n} quiet room",
   "{n} salas sem atividade": "{n} quiet rooms",
   "Recolher salas sem atividade": "Hide quiet rooms",
+  "Outras salas ({n})": "Other rooms ({n})",
   "Marcar pasta como lida": "Mark folder as read",
   "Fechar todas as pastas": "Close all folders",
   "Renomear pasta": "Rename folder",

@@ -437,7 +437,6 @@ import {
 } from "./vibePosts";
 import { agentNamesById, linkAgents, roomSeats, seatIdsOf } from "./roomAgents";
 import { LIVE_SEAT } from "./liveSeat";
-import { POSTED_SQL } from "./railActivity";
 /** Agent → role wakes per owner per hour in a room (Book.roleWake): a planner and an executor of one person can't loop forever. */
 const ROLE_AGENT_CAP = 30;
 
@@ -5740,7 +5739,6 @@ export class Book extends DurableObject<Env> {
           human: byPerson ? id : undefined,
           agent: byPerson || extra.noWake ? undefined : id,
           news: news ? id : undefined,
-          poster: byPerson ? author : undefined,
           last,
           msg: {
             id,
@@ -9241,16 +9239,13 @@ export class Book extends DurableObject<Env> {
       wake?: boolean;
       /** false: the message is unread for its people, with no push (unreadWaits). */
       push?: boolean;
-      /** The person who wrote it (not an agent): members.posted_at, the rail's active rooms (src/railActivity.ts). */
-      poster?: string;
     } = {},
   ) {
     const id = this.get("book_id");
     if (!id) return;
-    const now = Date.now();
     // `last`: who wrote the newest message (an email, or "ai"; `agent` = that person's agent wrote it) and its start,
     // for the phone's list of rooms. Only when it is newer than the one there (two touches can land out of order).
-    const books = this.env.DB.prepare(
+    await this.env.DB.prepare(
       // raw-text: flattened where bound (flatText below)
       `UPDATE books SET updated_at = ?1, title = COALESCE(?2, title), folder = COALESCE(?3, folder), summary = COALESCE(?4, summary),
          last_by = CASE WHEN ?9 IS NOT NULL AND coalesce(?5, 0) >= coalesce(last_msg_id, 0) THEN ?9 ELSE last_by END,
@@ -9264,7 +9259,7 @@ export class Book extends DurableObject<Env> {
          last_news_id = CASE WHEN ?14 IS NULL THEN last_news_id ELSE max(coalesce(last_news_id, 0), ?14) END WHERE id = ?8`,
     )
       .bind(
-        now,
+        Date.now(),
         fields.title ?? null,
         fields.folder ?? null,
         fields.summary ?? null,
@@ -9278,18 +9273,8 @@ export class Book extends DurableObject<Env> {
         fields.last?.agent ? (fields.last.name ?? null) : null,
         fields.last?.agent ? (fields.last.agentId ?? null) : null,
         fields.news ?? null,
-      );
-    // Before the poke below, so the members' next /api/me has it. One round trip with the room's row. The batch is one
-    // transaction: if posted_at fails (a schema not migrated yet), the room's row is still written alone.
-    if (fields.poster)
-      await this.env.DB.batch([
-        books,
-        this.env.DB.prepare(POSTED_SQL).bind(now, id, fields.poster),
-      ]).catch((error) => {
-        console.error("posted_at", String(error));
-        return books.run();
-      });
-    else await books.run();
+      )
+      .run();
     // A new message brings an archived DM back to both lists (src/dm.ts); the poke below refreshes them.
     if (fields.lastId) await unarchiveDm(this.env.DB, id);
     if (fields.msg)

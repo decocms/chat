@@ -19,6 +19,7 @@
   import type { SearchSession } from "./search";
   import type { AppNavigationSession } from "./controller";
   import FavoriteStar from "./FavoriteStar.svelte";
+  import { createApplicationCopy } from "../application/copy";
   /**
    * Cmd+K: one field, the results in groups (rooms, DMs, epics, what was said),
    * a hint row for the keys. The session owns the query, the highlighted row and
@@ -43,6 +44,7 @@
   } = $props();
   const view = $derived(search.state);
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
+  const t = $derived(createApplicationCopy(lang));
   const link = $derived(search.link($view.query));
   // The same rows, in the same order, as the session's targets (searchRows.ts, shared with the phone home's search).
   const rows = $derived(
@@ -53,9 +55,17 @@
       recent: $view.recent,
       result: $view.result,
       link,
+      only: $view.only,
     }),
   );
-  const groups = $derived(searchGroups(rows, lang));
+  // "Outras salas (N)" (the rail's): one group, named like the chip.
+  const groups = $derived(
+    searchGroups(rows, lang).map((group) =>
+      $view.only
+        ? { ...group, label: t("Outras salas ({n})", { n: rows.length }) }
+        : group,
+    ),
+  );
   let input = $state<HTMLInputElement | null>(null),
     list = $state<HTMLElement | null>(null);
   $effect(() => {
@@ -150,7 +160,9 @@
     )}
   >
     <DialogPrimitive.Title class="sr-only"
-      >{text("search")}</DialogPrimitive.Title
+      >{$view.only
+        ? t("Outras salas ({n})", { n: $view.only.length })
+        : text("search")}</DialogPrimitive.Title
     >
     <div
       class="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4"
@@ -293,23 +305,50 @@
                     aria-hidden="true"
                     class="hidden text-muted-foreground in-data-selected:inline-flex"
                     >↵</span
-                  >{#if controller && row.room && !row.room.dm}<!-- Room for the star, which sits over the row's end. -->
-                    <span aria-hidden="true" class="w-6 shrink-0 max-md:hidden"
+                  >{#if controller && row.room && !row.room.dm}<!-- Room for the star (and "Ligar agent"), which sit over the row's end. -->
+                    <span
+                      aria-hidden="true"
+                      class={cn(
+                        "shrink-0",
+                        $view.only ? "w-36" : "w-6 max-md:hidden",
+                      )}
                     ></span>{/if}
                 </a>
               </div>
               {#if controller && row.room && !row.room.dm}<!-- Desktop: the star puts the room in your Favoritos (Pedro, #8225). -->
                 <div
                   role="gridcell"
-                  class="absolute inset-y-0 right-2.5 z-10 flex items-center max-md:hidden"
+                  class={cn(
+                    "absolute inset-y-0 right-2.5 z-10 flex items-center gap-2",
+                    !$view.only && "max-md:hidden",
+                  )}
                 >
-                  <FavoriteStar
-                    {controller}
-                    {lang}
-                    roomId={row.room.id}
-                    tooltipSide="left"
-                    ontoggle={() => input?.focus()}
-                  />
+                  {#if $view.only}<!-- "Outras salas (N)": your agent on here, and the room joins the rail (Gui, thread ee29f46e). -->
+                    {#if row.room.agent_on === 1}<span
+                        data-agent-on={row.room.id}
+                        class="flex items-center gap-1 text-xs text-muted-foreground in-data-selected:text-accent-foreground/75"
+                        ><Icon icon="check" class="size-3.5" />{t(
+                          "Ligado",
+                        )}</span
+                      >{:else}<Button
+                        variant="outline"
+                        size="sm"
+                        data-agent-switch={row.room.id}
+                        onclick={() => {
+                          if (row.room) controller.agentOn(row.room.id);
+                          input?.focus();
+                        }}>{t("Ligar agent")}</Button
+                      >{/if}
+                  {/if}
+                  <span class="contents max-md:hidden"
+                    ><FavoriteStar
+                      {controller}
+                      {lang}
+                      roomId={row.room.id}
+                      tooltipSide="left"
+                      ontoggle={() => input?.focus()}
+                    /></span
+                  >
                 </div>{/if}
             </div>{/each}
         </div>{/each}
