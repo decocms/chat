@@ -1,5 +1,5 @@
 // The router's fixed rules (src/router.ts rule()), on the cases the A/B got wrong (14/11). bun scripts/router-check.ts
-import { agentsBefore, rule } from "../src/router-rule";
+import { rule } from "../src/router-rule";
 const G = "gui@x.dev", M = "gimenes@x.dev";
 const base = { agent: false, tag: null, for_who: null, mentions_you: false, reply_author: null, epic_owner: null };
 const own = { ...base, author: M, agent: true };
@@ -30,23 +30,14 @@ const cases: [string, ReturnType<typeof rule>, string][] = [
   ["your agent replies to your agent + @mentions a person", rule({ ...own, reply_own_agent: true, tags_people: true }, M), "skip"],
   ["Gui's agent @names his own agent, for Gimenes", rule({ ...base, author: G, agent: true, to_own_agent: true }, M), "skip"],
   ["Gui's agent mentions Gimenes: Jev decides", rule({ ...base, author: G, agent: true, mentions_you: true }, M), "model"],
-  // The loop limit (AGENT_RUN): the 5th agent post in a row wakes no agent; a person's message starts the count again.
-  ["your agent @names another, 4th agent post in a row", rule({ ...own, to_own_agent: true, agents_before: 3 }, M), "wake"],
-  ["your agent @names another, 5th agent post in a row", rule({ ...own, to_own_agent: true, agents_before: 4 }, M), "ignore"],
-  ["your agent replies to another, 6th agent post in a row", rule({ ...own, reply_own_agent: true, agents_before: 5 }, M), "ignore"],
-  ["Gui's agent mentions Gimenes, 5th agent post in a row", rule({ ...base, author: G, agent: true, mentions_you: true, agents_before: 4 }, M), "ignore"],
-  ["your message after 10 agent posts: a person's message is never limited", rule({ ...base, author: M, to_own_agent: true, agents_before: 10 }, M), "wake"],
-];
-// agentsBefore (newest first): agent → agent → agent → person → agent restarts at the person.
-const run = (kinds: (string | null)[]) => agentsBefore(kinds.map((kind) => ({ kind })));
-const counts: [string, number, number][] = [
-  ["4 agent posts", run(["agent", "agent", "agent", "agent"]), 4],
-  ["agent, agent, agent, person, agent (newest first: agent, person, …)", run(["agent", null, "agent", "agent", "agent"]), 1],
-  ["a person last", run([null, "agent", "agent"]), 0],
-  ["empty thread", run([]), 0],
+  // A loop of agents (src/agentRun.ts agentLoop; its count is in scripts/agent-run.test.ts) wakes no agent.
+  ["your agent @names another, in a loop", rule({ ...own, to_own_agent: true, looped: true }, M), "ignore"],
+  ["your agent replies to another, in a loop", rule({ ...own, reply_own_agent: true, looped: true }, M), "ignore"],
+  ["Gui's agent mentions Gimenes, in a loop", rule({ ...base, author: G, agent: true, mentions_you: true, looped: true }, M), "ignore"],
+  ["your agent @names another, no loop", rule({ ...own, to_own_agent: true, looped: false }, M), "wake"],
+  ["your message is never in a loop", rule({ ...base, author: M, to_own_agent: true, looped: true }, M), "wake"],
 ];
 
 let bad = 0;
 for (const [name, got, want] of cases) { const ok = d(got) === want; bad += +!ok; console.log(`${ok ? "ok " : "BAD"} ${name}: ${d(got)}${ok ? "" : ` (want ${want})`}`); }
-for (const [name, got, want] of counts) { const ok = got === want; bad += +!ok; console.log(`${ok ? "ok " : "BAD"} agentsBefore, ${name}: ${got}${ok ? "" : ` (want ${want})`}`); }
 if (bad) process.exit(1);

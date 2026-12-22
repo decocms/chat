@@ -6,6 +6,7 @@ import {
   type HookNotify,
 } from "../shared/webhookBot";
 import { roomListenAt } from "./agentEntity";
+import { agentLoop, type Rows } from "./agentRun";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
@@ -431,7 +432,6 @@ import {
 import { forRole, parseRole, wakes, type Role } from "../shared/roles";
 import {
   address,
-  agentsBefore,
   wakeSet,
   wakeTo,
   type AddrMsg,
@@ -580,8 +580,6 @@ export const previewText = (
 };
 const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its first message
 
-// Agents can't talk among themselves forever: after this many messages in a row with no human, the thread pauses.
-const AGENT_STREAK_MAX = 6;
 /** An agent's posts in a thread up to this long after it put a task there in review are its handoff (the line that
  *  says what to review), never a sign that the next step is its own again (Book.reviewTakenBack). */
 const REVIEW_HANDOFF_MS = 3 * 60_000;
@@ -616,6 +614,51 @@ const REMINDER_MIN_GAP_MS = 30 * 60_000; // each fire wakes a Claude: no more th
 // Board lanes. `done` stays in sync with status = "done" so older readers keep working.
 export const STATUSES = TASK_STATUSES;
 type Status = (typeof STATUSES)[number];
+/** The columns of a task's "fazendo agora" (Book.doingChanged), and the wire task they make. */
+const DOING_COLUMNS = "doing_ts, doing_by, doing_name, doing_kind";
+type DoingColumns = {
+  doing_ts: number | null;
+  doing_by: string | null;
+  doing_name: string | null;
+  doing_kind: string | null;
+};
+type WireDoing = {
+  at: number;
+  by: string | null;
+  name: string | null;
+  kind: string | null;
+};
+function wireTask<
+  T extends { done: number; status: string | null } & DoingColumns,
+>(
+  row: T,
+): Omit<T, keyof DoingColumns | "done" | "status"> & {
+  done: boolean;
+  status: Status;
+  doing?: WireDoing;
+} {
+  const { doing_ts, doing_by, doing_name, doing_kind, done, status, ...t } =
+    row;
+  const lane = (
+    done ? "done" : status && status !== "done" ? status : "todo"
+  ) as Status;
+  return {
+    ...t,
+    done: !!done,
+    status: lane,
+    // Only a task in doing that knows when it started (older ones do not): the app shows "há N min".
+    ...(lane === "doing" && doing_ts
+      ? {
+          doing: {
+            at: doing_ts,
+            by: doing_by,
+            name: doing_name,
+            kind: doing_kind,
+          },
+        }
+      : {}),
+  };
+}
 const STATUS_LABEL: Record<Status, string> = {
   todo: "a fazer",
   doing: "fazendo",
@@ -816,6 +859,12 @@ export class Book extends DurableObject<Env> {
       // nothing takes the task back (Book.reviewTakenBack). NULL = not in review, or a person put it there.
       ["tasks", "review_ts INTEGER"],
       ["tasks", "review_by TEXT"],
+      // "Fazendo agora" (Pamela, thread 99c40a62): when the task went to doing, the email of whoever moved it (an
+      // agent's human, or the person), and the agent's @name and kind when an agent did. NULL = not doing, or older.
+      ["tasks", "doing_ts INTEGER"],
+      ["tasks", "doing_by TEXT"],
+      ["tasks", "doing_name TEXT"],
+      ["tasks", "doing_kind TEXT"],
     ]) {
       try {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -905,20 +954,11 @@ export class Book extends DurableObject<Env> {
         owner: string | null;
         due: string | null;
         status: string | null;
-      }>(
-        `SELECT id, title, done, owner, due, status FROM tasks WHERE epic_id = 'main' ORDER BY ts`,
+      } & DoingColumns>(
+        `SELECT id, title, done, owner, due, status, ${DOING_COLUMNS} FROM tasks WHERE epic_id = 'main' ORDER BY ts`,
       )
       .toArray()
-      .map((t) => ({
-        ...t,
-        done: !!t.done,
-        epic_id: "main",
-        status: (t.done
-          ? "done"
-          : t.status && t.status !== "done"
-            ? t.status
-            : "todo") as Status,
-      }));
+      .map((t) => ({ ...wireTask(t), epic_id: "main" }));
   }
   /** Only the epics that changed since the last push, plus the order. The whole list (every done epic with its
    * tasks) went out on each task move, ~64 KB per open tab in the product room: the biggest share of /ws bandwidth.
@@ -984,19 +1024,11 @@ export class Book extends DurableObject<Env> {
         owner: string | null;
         due: string | null;
         status: string | null;
-      }>(
-        `SELECT id, epic_id, title, done, owner, due, status FROM tasks ORDER BY ts`,
+      } & DoingColumns>(
+        `SELECT id, epic_id, title, done, owner, due, status, ${DOING_COLUMNS} FROM tasks ORDER BY ts`,
       )
       .toArray()
-      .map((t) => ({
-        ...t,
-        done: !!t.done,
-        status: (t.done
-          ? "done"
-          : t.status && t.status !== "done"
-            ? t.status
-            : "todo") as Status,
-      }));
+      .map(wireTask);
     // What each epic produced (Nov 2026: the thread card lists the files of its whole tree): the newest version of each
     // file name attached in its thread (≤8 names, n = uploads of that name), and the parent epic (its request was
     // written in the parent's thread), so the app can gather a tree's files without loading every thread.
@@ -1232,13 +1264,22 @@ export class Book extends DurableObject<Env> {
    *  decision to make, so the task goes back to doing with that agent's human as the owner, and its t wait goes with
    *  it (Pamela, thread d16bd4ec: an agent changed its plan in the thread and the chip still asked her to decide). Only
    *  that agent's posts count, not another agent's, and never a review that a person chose. */
-  reviewTakenBack(thread: string, email: string) {
+  reviewTakenBack(
+    thread: string,
+    email: string,
+    self?: { name?: string | null; kind?: string | null },
+  ) {
     const who = email.toLowerCase();
     if (
       this.sql.exec(
-        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL
+        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL,
+             doing_ts = ?, doing_by = ?, doing_name = ?, doing_kind = ?
            WHERE epic_id = ? AND status = 'review' AND owner IS NOT NULL AND review_by = ? AND review_ts < ?`,
         who,
+        Date.now(),
+        who,
+        self?.name ?? null,
+        self?.kind ?? null,
         thread,
         who,
         Date.now() - REVIEW_HANDOFF_MS,
@@ -3617,8 +3658,9 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(
       (async () => {
         const members = await this.members();
-        // No wake (a webhook's line): every member's poke is final and names no agent, and the router never runs.
-        const plan = !opts.wake
+        // No wake (a webhook's line, or a loop of agents, src/agentRun.ts): every member's poke is final and names no
+        // agent, and the router does not run now. A listen that asks later gets the same answer.
+        const plan = !opts.wake || this.looped(m)
           ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
           : book
             ? await this.wakePlan(book, m, members).catch(
@@ -7319,6 +7361,7 @@ export class Book extends DurableObject<Env> {
     );
   }
   setTask(id: string, done?: boolean) {
+    this.doingChanged(id, "todo", false);
     if (done === undefined)
       this.sql.exec(
         `UPDATE tasks SET done = 1 - done, status = CASE WHEN done = 1 THEN 'todo' ELSE 'done' END WHERE id = ?`,
@@ -7333,15 +7376,27 @@ export class Book extends DurableObject<Env> {
       );
     this.epicsChanged();
   }
-  /** `agent`: the email of the agent that moves it (an agent acts as its human), to know who put it in review. */
-  setStatus(id: string, status: string, agent?: string) {
+  /** `agent`: the email of the agent that moves it (an agent acts as its human), to know who put it in review.
+   *  `self`: that agent's @name and kind, for the task's "fazendo agora" line. `by`: a person who moves it. */
+  setStatus(
+    id: string,
+    status: string,
+    agent?: string,
+    self?: { name?: string; kind?: string },
+    by?: string,
+  ) {
     if (!(STATUSES as readonly string[]).includes(status))
       return {
         ok: false,
         error: `status must be one of ${STATUSES.join(", ")}`,
       };
-    if (!this.sql.exec(`SELECT 1 FROM tasks WHERE id = ?`, id).toArray().length)
-      return { ok: false, error: "task not found" };
+    const before = this.sql
+      .exec<{
+        status: string | null;
+        done: number;
+      }>(`SELECT status, done FROM tasks WHERE id = ?`, id)
+      .toArray()[0];
+    if (!before) return { ok: false, error: "task not found" };
     const review = status === "review" && agent;
     this.sql.exec(
       `UPDATE tasks SET status = ?, done = ?, review_ts = ?, review_by = ? WHERE id = ?`,
@@ -7351,8 +7406,35 @@ export class Book extends DurableObject<Env> {
       review ? agent.toLowerCase() : null,
       id,
     );
+    this.doingChanged(
+      id,
+      status,
+      before.status === "doing" && !before.done,
+      (agent ?? by)?.toLowerCase(),
+      self,
+    );
     this.epicsChanged();
     return { ok: true };
+  }
+  /** "Fazendo agora" (Pamela, thread 99c40a62): a task that enters doing keeps when and by whom; one that was already
+   *  in doing keeps them (a repeated doing does not restart "há N min"); one that leaves doing loses them. */
+  doingChanged(
+    id: string,
+    status: string,
+    wasDoing: boolean,
+    by?: string,
+    self?: { name?: string; kind?: string },
+  ) {
+    if (status === "doing" && wasDoing) return;
+    const doing = status === "doing";
+    this.sql.exec(
+      `UPDATE tasks SET doing_ts = ?, doing_by = ?, doing_name = ?, doing_kind = ? WHERE id = ?`,
+      doing ? Date.now() : null,
+      doing ? (by ?? null) : null,
+      doing ? (self?.name ?? null) : null,
+      doing ? (self?.kind ?? null) : null,
+      id,
+    );
   }
   /** The poll's message, or null when the question or the options don't make a poll. */
   createPoll(
@@ -10453,8 +10535,7 @@ export class Book extends DurableObject<Env> {
    *  it when the agent's id is in the message's address (msg 7268, PR 3: there is no Primary) and the router, when it decided
    *  the message, said "wake". A role (`role`) also wakes for its human's messages, or another agent of the same
    *  human's (planner → executor, Gui #3672), that are for it. Agent → agent deliveries are capped at ROLE_AGENT_CAP
-   *  per hour per owner here, so two of one person's agents can't ping-pong forever (the room's anti-loop pause only
-   *  counts 2+ people's agents). A role whose file is gone acts like before (wakes). */
+   *  per hour per owner here, and a message in a loop of agents (src/agentRun.ts) wakes no one. A role whose file is gone acts like before (wakes). */
   async roleWake(
     bookId: string,
     since: number,
@@ -10479,9 +10560,10 @@ export class Book extends DurableObject<Env> {
         text: string | null;
         reply_to: number | null;
         agent_name: string | null;
+        agent_kind: string | null;
         ts: number;
       }>(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, agent_kind, ts, refs FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
         since,
       )
       .toArray();
@@ -10493,6 +10575,7 @@ export class Book extends DurableObject<Env> {
       // A presence line (who joined, whose agent started or stopped listening) is for nobody: as @vibe's line with no
       // address it would read as "any" and wake every agent of the person.
       if (m.tag === "presence") continue;
+      if (this.looped(m)) continue;
       // Another agent of the same person claimed it (msg 7268, PR 4): it is that agent's. By id, so a rename since the
       // claim keeps it this agent's (Gimenes #9182); a claim from before ids by name.
       const c = claims?.get(m.id);
@@ -10570,7 +10653,7 @@ export class Book extends DurableObject<Env> {
     const epics = this.epics().filter((e) => !(Number(e.done) > 0));
     const rows = this.sql
       .exec(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, agent_kind, ts, refs FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`,
         since,
       )
       .toArray();
@@ -10605,8 +10688,6 @@ export class Book extends DurableObject<Env> {
           m.id,
         )
         .toArray();
-      // The loop limit (src/router-rule.ts AGENT_RUN): the agent posts right before it, back to a person's message.
-      const run = agentsBefore(before);
       const recent = before
         .reverse()
         // One line per message (src/router-jev.ts recentLine): the router reads who spoke last line by line.
@@ -10650,7 +10731,7 @@ export class Book extends DurableObject<Env> {
             !m.kind && m.author !== "ai",
           ),
         recent,
-        agents_before: run,
+        looped: this.looped(m as unknown as Parameters<Book["looped"]>[0]),
         epic_doc: epic ? (this.get(`doc:${epic.id}`) ?? "").slice(0, 1200) : "",
         // What its address needs (src/router-rule.ts address): the router stores the address with its decision.
         addr: this.addrInput(
@@ -11266,44 +11347,40 @@ export class Book extends DurableObject<Env> {
           }
         : {}),
       last_id: lastId,
-      paused: this.agentStreak("main") >= AGENT_STREAK_MAX,
+      // Older clients read it. A room never pauses since Dec 2026: a loop only stops waking agents (src/agentRun.ts).
+      paused: false,
     };
   }
 
-  // Messages in a row (newest first) written by agents or @vibe, until a human spoke.
-  // Agents talking to each other with no human: the run of agent/@vibe messages in the last 10 minutes, counted only
-  // when at least two people's agents take part. One agent alone (even with @vibe answering it) never pauses:
-  // AGENT_LIMIT caps the agent and AI_LIMIT caps @vibe.
-  // A webhook's line (agent_kind "webhook") is an outside event, not an agent talking: it is left out, so it neither
-  // adds to the run nor counts as an agent, and it does not end the run either (only a person does), so a webhook
-  // between two looping agents cannot hide their loop.
-  agentStreak(thread: string) {
-    if (
-      (this.env.AGENT_STREAK_OFF ?? "")
-        .split(",")
-        .includes(this.get("book_id") ?? "")
-    )
-      return 0; // a room working with many Claudes on purpose
-    const authors = new Set<string>();
-    let n = 0;
-    for (const m of this.sql
-      .exec(
-        `SELECT author, kind, ts FROM messages WHERE thread = ? AND (text != '' OR poll IS NOT NULL) AND ${PUBLIC_SQL()} AND coalesce(agent_kind, '') != ? ORDER BY id DESC LIMIT ?`,
-        thread,
-        WEBHOOK_KIND,
-        AGENT_STREAK_MAX,
-      )
-      .toArray()) {
-      if (
-        (m.kind !== "agent" && m.author !== "ai") ||
-        (m.ts as number) < Date.now() - 10 * 60_000
-      )
-        break;
-      if (m.kind === "agent") authors.add(m.author as string);
-      n++;
-    }
-    return authors.size >= 2 ? n : 0;
+  /** Is this message in a loop of agents (src/agentRun.ts), so it wakes no agent? */
+  private looped(m: Parameters<typeof agentLoop>[1]) {
+    return agentLoop(this.rows, m);
   }
+  /** Are all the messages after `since` in a loop of agents? Then a listen that the router does not decide (off for
+   *  its person, or it failed, src/agent.ts) and a notify URL (src/index.ts) do not wake, and the agent's cursor moves
+   *  to `upTo`. */
+  loopedSince(bookId: string, since: number) {
+    this.bind(bookId);
+    const rows = this.rows<{
+      id: number;
+      thread: string;
+      author: string;
+      kind: string | null;
+      agent_kind: string | null;
+      ts: number;
+    }>(
+      `SELECT id, thread, author, kind, agent_kind, ts FROM messages WHERE id > ? AND deleted IS NULL AND ${PUBLIC_SQL()} AND coalesce(tag, '') != 'presence' ORDER BY id LIMIT 50`,
+      since,
+    );
+    return {
+      looped: rows.length > 0 && rows.every((m) => this.looped(m)),
+      upTo: rows.at(-1)?.id ?? since,
+    };
+  }
+  private rows: Rows = <T extends Record<string, SqlStorageValue>>(
+    sql: string,
+    ...binds: SqlStorageValue[]
+  ) => this.sql.exec<T>(sql, ...binds).toArray();
 
   /** A webhook bot's notifying line (unread or push), if it has one left this hour: at most HOOK_NOTIFY_PER_HOUR in
    *  any 60 minutes for one bot (its owner email is one per hook). Counted here, in the room's own storage: the
@@ -11651,12 +11728,6 @@ export class Book extends DurableObject<Env> {
             via: model,
           });
     if (recent) return { ok: true, id: recent.id, repeat: true as const };
-    if (this.agentStreak(thread) >= AGENT_STREAK_MAX)
-      return {
-        ok: false,
-        paused: true,
-        error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human in the last 10 minutes. Wait for a person to write in the room, and tell your human.`,
-      };
     // Checked here, after every refusal, and spent only once the line is stored: a refused or failed post spends none.
     const notify: HookNotify | undefined = hook
       ? hook.notify !== "silent" && this.hookBudget(email, false)
@@ -11721,7 +11792,10 @@ export class Book extends DurableObject<Env> {
       this.epicsChanged();
     // A line that asks nothing, after the handoff: the next step is this agent's again (Pamela, thread d16bd4ec).
     else if (thread !== "main" && !done && !choices && !ASK_OPENER.test(text))
-      this.reviewTakenBack(thread, email);
+      this.reviewTakenBack(thread, email, {
+        name: m.agent_name,
+        kind: m.agent_kind,
+      });
     // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
     // done post the requests it closes. latencyOnce keeps only messages of this person, the first time.
     const fromMsg =
@@ -14164,7 +14238,13 @@ export class Book extends DurableObject<Env> {
       }));
     return { messages, epics, more };
   }
-  agentTask(bookId: string, taskId: string, status: string, email: string) {
+  agentTask(
+    bookId: string,
+    taskId: string,
+    status: string,
+    email: string,
+    self?: { name?: string; kind?: string },
+  ) {
     this.bind(bookId);
     if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
     const killed = this.killedRefusal(this.taskEpic(taskId), email);
@@ -14187,7 +14267,7 @@ export class Book extends DurableObject<Env> {
       ).rowsWritten
     )
       this.pushAcks(`email = ? AND ts = ?`, email, now);
-    return this.setStatus(taskId, status, email);
+    return this.setStatus(taskId, status, email, self);
   }
 
   // ---- transport ----
@@ -15094,7 +15174,13 @@ export class Book extends DurableObject<Env> {
       case "task.toggle":
         return this.setTask(String(m.id));
       case "task.status":
-        return void this.setStatus(String(m.id), String(m.status));
+        return void this.setStatus(
+          String(m.id),
+          String(m.status),
+          undefined,
+          undefined,
+          email,
+        );
       case "task.rename":
         return this.updateTask(String(m.id), String(m.title ?? ""));
       case "task.del":

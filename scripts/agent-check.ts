@@ -328,14 +328,16 @@ for (let i = 0; i < 8; i++) {
 }
 check(solo, "one agent posting 8 updates in a row is not paused");
 
-// Two agents ping-pong: the thread pauses at 6 in a row with no human.
-let paused: any;
-for (let i = 0; i < 6 && !paused; i++) {
-  const r = await (i % 2 ? m : g).tool("post", { room_id: room, text: `ok ${i}` });
-  if (r.out?.paused) paused = r.out;
+// Two agents ping-pong: a loop only stops waking agents (src/agentRun.ts). No post is refused and the room never pauses.
+let refused = 0;
+for (let i = 0; i < 24; i++) {
+  const post = () => (i % 2 ? m : g).tool("post", { room_id: room, text: `ok ${i}` });
+  let r = await post();
+  if (/rate limited/.test(String(r.error ?? ""))) { await new Promise((ok) => setTimeout(ok, 61_000)); r = await post(); }
+  if (!r.out?.ok) refused++;
 }
-check(paused, "agents talking alone get paused (no human for 6 messages)");
-check((await m.tool("read_room", { room_id: room })).out?.paused === true, "read_room reports the pause");
+check(refused === 0, "24 posts in a row between two agents are all accepted");
+check((await m.tool("read_room", { room_id: room })).out?.paused === false, "read_room never says paused");
 
 // Archive is per person: it leaves Gui's list and his agent's inbox, and restoring brings it back.
 const arch = (on: boolean) => fetch(`${BASE}/api/books/${room}/archive`, { method: "POST", headers: { cookie: `dev_as=${encodeURIComponent(gui)}`, "content-type": "application/json" }, body: JSON.stringify({ archived: on }) });
