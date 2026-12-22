@@ -67,6 +67,9 @@ export function createPageHandler(options: {
         ? options.assets[url.pathname]
         : undefined;
     if (asset) return text(200, asset.body, asset.type);
+    // Each browser asks for it, with no key, and logs an error for a no.
+    if (request.method === "GET" && url.pathname === "/favicon.ico")
+      return new Response(null, { status: 204, headers: SAFE });
     if (!isKey(request.headers.get("x-page-key"))) return text(401, "key");
     if (request.method === "GET" && url.pathname === "/report")
       return json({

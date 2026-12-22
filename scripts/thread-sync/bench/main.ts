@@ -4,6 +4,7 @@
 //   bun scripts/thread-sync/bench/main.ts unstable   the unstable network in three modes, and what makes opens slow
 //   bun scripts/thread-sync/bench/main.ts busy       the same, moving four times as fast while the background never ends
 //   bun scripts/thread-sync/bench/main.ts walk       the same, opening the new threads from the top of the list down
+//   bun scripts/thread-sync/bench/main.ts start      one click at the moment that the page starts, with a copy and without
 //   bun scripts/thread-sync/bench/main.ts budgets    the device limit against the session's traffic limit
 //   bun scripts/thread-sync/bench/main.ts versions   one version for each thread against one for the room
 //   … --seeds <n> --opens <n> --from <seed> --shards <n>
@@ -48,7 +49,33 @@ const UNSTABLE: [string, CandidateConfig | null][] = [
   ["candidate, 2nd try at 1 s", { hedgeMs: 1000 }],
   ["demand only + 2nd try", { background: false, hedgeMs: 1000 }],
 ];
+/** With the confirmation of the preview: a saved copy waits for the list, and an open with nothing saved does not. */
+const START: [string, CandidateConfig | null][] = [
+  ["today", null],
+  ["new, after the list", { confirmMs: 60_000, beforeList: false }],
+  ["new", { confirmMs: 60_000 }],
+  ["new, no confirmation", {}],
+];
 function jobs(): Job[] {
+  if (what === "start")
+    return range(arg("seeds", 60)).flatMap((seed) =>
+      [50, 5000].flatMap((threads) =>
+        (["fast", "slow", "unstable"] as const).flatMap((weather) =>
+          (["cold", "warm"] as const).flatMap((cache) =>
+            START.map(([name, config]) => ({
+              threads,
+              weather,
+              cache,
+              seed,
+              opens: 40,
+              start: true,
+              config,
+              name,
+            })),
+          ),
+        ),
+      ),
+    );
   if (hard)
     return range(arg("seeds", 60)).flatMap((seed) =>
       UNSTABLE.map(([name, config]) => ({
@@ -153,9 +180,13 @@ else if (child >= 0) {
     order.get(`${r.threads} ${r.weather} ${r.cache} ${r.name} ${r.seed}`)!;
   const rows = parts.flat().sort((x, y) => at(x) - at(y));
   console.info(
-    `SIMULATED. ${rows.length} sessions of ${arg("opens", (what as string) === "walk" ? 15 : 40)} opens, seeds ${from} to ${Math.max(...rows.map((r) => r.seed))}, ${shards} processes, ${((performance.now() - started) / 1000).toFixed(1)} s\n`,
+    `SIMULATED. ${rows.length} sessions of ${what === "start" ? 1 : arg("opens", (what as string) === "walk" ? 15 : 40)} opens, seeds ${from} to ${Math.max(...rows.map((r) => r.seed))}, ${shards} processes, ${((performance.now() - started) / 1000).toFixed(1)} s\n`,
   );
   if (hard) unstable(rows);
+  else if (what === "start")
+    table(
+      groups(rows, (r) => `${r.threads} ${r.weather} ${r.cache} ${r.name}`),
+    );
   else if (what === "budgets") table(groups(rows, (r) => r.name));
   else {
     table(

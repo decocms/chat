@@ -143,6 +143,8 @@ export async function startPreview(options: Options) {
     origin: options.origin,
     account: accountOf(options.bearer),
   });
+  const source = createThreadSource(novo, options.links, labels);
+  await source.start();
   const server = Bun.serve({
     hostname,
     port: options.port,
@@ -151,7 +153,7 @@ export async function startPreview(options: Options) {
       host,
       pageKey,
       novo: {
-        source: createThreadSource(novo, options.links, labels),
+        source,
         upstream: novo,
       },
       hoje: {
@@ -191,6 +193,8 @@ export async function serveWipe(port: number, lan?: string, fake = false) {
       const url = new URL(request.url);
       if (request.headers.get("host") !== host)
         return new Response("host", { status: 403 });
+      if (url.pathname === "/favicon.ico")
+        return new Response(null, { status: 204 });
       if (
         url.pathname === "/wiped" &&
         request.method === "POST" &&

@@ -119,6 +119,8 @@ export type Access = {
   rooms: Record<string, number>;
   /** One more for each change of `rooms`. A list asked before a change cannot be applied after it. */
   rev: number;
+  /** One more for each list that was written, also when `rooms` did not change. */
+  lists: number;
   /** The list is complete up to this seq. */
   cursor: number;
   /** Rooms whose rows were not listed whole yet. */
@@ -243,6 +245,9 @@ export type Config<M> = {
    *  thread shows only after the server confirmed the room since the sign-in, the last wake-up and the last reset, and
    *  at most this many ms before the open. */
   confirmMs: number | null;
+  /** An open of a room that this device does not know yet asks for its messages at once. false: after the list says
+   *  that you can read the room. */
+  beforeList: boolean;
   /** The session: bytes that the background may download. */
   trafficBytes: number;
   retryMs: number;

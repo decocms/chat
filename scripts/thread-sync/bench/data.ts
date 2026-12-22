@@ -131,6 +131,12 @@ export function createSession(
     events.push({ at: t, t: "change", change: touch(near(recent, 40), rng) });
   return { events: events.sort((a, b) => a.at - b.at), end };
 }
+/** One click at the moment that the page starts, on one of the newest 40 threads. */
+export function createStart(account: Account, seed: number) {
+  const recent = [...account.threads].reverse();
+  const key = createRng(seed ^ 0xace).pick(recent.slice(0, 40)).key;
+  return { events: [{ at: 0, t: "open" as const, key }], end: 30_000 };
+}
 const touch = (key: Key, rng: Rng) => ({
   t: "touch" as const,
   key,

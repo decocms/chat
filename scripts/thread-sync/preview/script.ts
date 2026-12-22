@@ -5,18 +5,21 @@ import type { Report } from "../adapter/read-only";
 import type { Key } from "../core/types";
 import type { Client, Screen } from "./mode";
 
-export type Phase = "cold" | "reload";
+/** start: one click at the moment that the page starts, with an empty copy. The others wait for the access first. */
+export type Phase = "start" | "cold" | "reload";
+export const PHASES: readonly Phase[] = ["start", "cold", "reload"];
 /** One page load of one mode. */
 export type Stage = { round: number; mode: Mode; phase: Phase };
 /** Each round has both modes, and the next round starts with the other one. */
-export function stages(rounds: number): Stage[] {
+export function stages(
+  rounds: number,
+  phases: readonly Phase[] = PHASES,
+): Stage[] {
   return Array.from({ length: rounds }, (_, round) =>
     (round % 2
       ? (["novo", "hoje"] as const)
       : (["hoje", "novo"] as const)
-    ).flatMap((mode) =>
-      (["cold", "reload"] as const).map((phase) => ({ round, mode, phase })),
-    ),
+    ).flatMap((mode) => phases.map((phase) => ({ round, mode, phase }))),
   ).flat();
 }
 /** The page key is new for each run of the local process. A comparison is of one run: another one can have other
@@ -32,9 +35,20 @@ export function startRun(
   if (key !== memory.get("key")) memory.drop("plan");
   memory.set("key", key);
 }
-export type Action = "first open" | "back" | "after reload";
+const ACTIONS = [
+  "click at the start",
+  "first open",
+  "back",
+  "after reload",
+] as const;
+export type Action = (typeof ACTIONS)[number];
 /** What a page load does: each conversation; then, with an empty copy at the start, each one again. */
-export const actionsOf = (phase: Phase, count: number) => {
+export const actionsOf = (
+  { phase, round }: Pick<Stage, "phase" | "round">,
+  count: number,
+): { action: Action; i: number }[] => {
+  if (phase === "start")
+    return [{ action: "click at the start", i: round % count }];
   const each = Array.from({ length: count }, (_, i) => i);
   return phase === "cold"
     ? [
@@ -61,7 +75,7 @@ export type Step = {
   hidden: boolean;
 };
 export type Load = Stage & {
-  /** ms from the start of the page's script to the answer about the rooms. */
+  /** ms from the start of the page's script to the answer about the rooms. In "start" it was looked at after the click. */
   confirmed: number;
   requests: number;
   bytes: number;
@@ -100,17 +114,23 @@ export async function runStage(
 ): Promise<Results> {
   const { client } = r;
   const limit = r.limitMs ?? 20_000;
-  const begin = await r.report();
+  // The click at the start does not wait for the count.
+  const begin = r.report();
+  if (stage.phase !== "start") await begin;
   const until = async (test: () => boolean) => {
     const from = r.now();
     while (!test() && r.now() - from < limit) await r.sleep(5);
   };
   let anyHidden = r.hidden();
-  await until(() => client.ready());
-  const confirmed = Math.round(r.now() - startedAt);
+  let confirmed = 0;
+  const access = async () => {
+    await until(() => client.ready());
+    confirmed = Math.round(r.now() - startedAt);
+  };
+  if (stage.phase !== "start") await access();
   const steps: Step[] = [];
-  for (const { action, i } of actionsOf(stage.phase, r.keys.length)) {
-    const before = await r.report();
+  for (const { action, i } of actionsOf(stage, r.keys.length)) {
+    const before = stage.phase === "start" ? begin : await r.report();
     let hidden = r.hidden();
     const drawn: { ms: number; screen: Screen; what: string }[] = [];
     const from = r.now();
@@ -154,11 +174,12 @@ export async function runStage(
       right,
       end: last?.screen.status ?? "none",
       messages: last?.screen.messages.length ?? 0,
-      requests: after.requests - before.requests,
-      bytes: after.bytesDown - before.bytesDown,
+      requests: after.requests - (await before).requests,
+      bytes: after.bytesDown - (await before).bytesDown,
       hidden,
     });
   }
+  if (stage.phase === "start") await access();
   // What was changed is on the disk before the page loads again.
   await until(() => client.idle());
   const end = await r.report();
@@ -169,9 +190,9 @@ export async function runStage(
         ...stage,
         round: stage.round + 1,
         confirmed,
-        requests: end.requests - begin.requests,
-        bytes: end.bytesDown - begin.bytesDown,
-        failed: failures(end) - failures(begin),
+        requests: end.requests - (await begin).requests,
+        bytes: end.bytesDown - (await begin).bytesDown,
+        failed: failures(end) - failures(await begin),
         hidden: anyHidden,
       },
     ],
@@ -183,6 +204,7 @@ export type Line = {
   action: Action;
   opens: number;
   notShown: number;
+  firstBest: number | null;
   firstMedian: number | null;
   firstWorst: number | null;
   rightMedian: number | null;
@@ -201,7 +223,7 @@ export function summary({ steps, loads }: Results) {
   };
   const worst = (all: number[]) => (all.length ? Math.max(...all) : null);
   const lines: Line[] = [];
-  for (const action of ["first open", "back", "after reload"] as const)
+  for (const action of ACTIONS)
     for (const mode of ["hoje", "novo"] as const) {
       const some = steps.filter((s) => s.mode === mode && s.action === action);
       const first = some.flatMap((s) => (s.first === null ? [] : [s.first]));
@@ -211,6 +233,7 @@ export function summary({ steps, loads }: Results) {
         action,
         opens: some.length,
         notShown: some.length - right.length,
+        firstBest: first.length ? Math.min(...first) : null,
         firstMedian: median(first),
         firstWorst: worst(first),
         rightMedian: median(right),
@@ -225,7 +248,9 @@ export function summary({ steps, loads }: Results) {
     return {
       mode,
       loads: some.length,
-      confirmedMedian: median(some.map((l) => l.confirmed)),
+      confirmedMedian: median(
+        some.filter((l) => l.phase !== "start").map((l) => l.confirmed),
+      ),
       requests: some.reduce((n, l) => n + l.requests, 0),
       bytes: some.reduce((n, l) => n + l.bytes, 0),
       failed: some.reduce((n, l) => n + l.failed, 0),

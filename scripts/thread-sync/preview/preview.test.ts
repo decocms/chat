@@ -329,6 +329,38 @@ test("a comparison goes on after a page load, and not in another run of the loca
   expect([...kept]).toEqual([["key", "two"]]);
 });
 
+for (const mode of ["hoje", "novo"] as const)
+  test(`${mode}: with an empty copy, a click at the start does not wait for the answer about the rooms`, async () => {
+    const account = fakeAccount(1);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let hold = false;
+    const { config, load } = await start({
+      account,
+      fetch: async (input, init) => {
+        if (hold && String(init?.body).includes("events.since")) await held;
+        return account.fake.fetch(input, init);
+      },
+    });
+    hold = true;
+    const page = await load(mode);
+    page.client.open(config.keys[0]!);
+    await sleep(100);
+    expect(page.screen().status).toBe("ready");
+    expect(last(page.screen())).toStartWith("240. ");
+    // The room was lost after that, and the answer about the rooms says it.
+    account.fake.members.delete(ROOM);
+    release();
+    await page.settle();
+    expect(page.screen()).toMatchObject({
+      status: "unavailable",
+      messages: [],
+    });
+    page.close();
+    // Nothing of it is left on the device.
+    if (!other) expect(memory.raw()).not.toContain("[conversa 1]");
+  });
+
 test("the page's names for the conversations do not say which ones they are, in the messages too", async () => {
   const { config, load, links } = await start();
   for (const mode of ["hoje", "novo"] as const) {
@@ -348,19 +380,15 @@ test("the page's names for the conversations do not say which ones they are, in 
 
 test("the comparison: both modes, the same actions, one after the other, and only numbers in the result", async () => {
   const { config, load, report, preview, links } = await start();
-  expect(stages(2).map((s) => `${s.mode} ${s.phase}`)).toEqual([
-    "hoje cold",
-    "hoje reload",
-    "novo cold",
-    "novo reload",
-    "novo cold",
-    "novo reload",
-    "hoje cold",
-    "hoje reload",
-  ]);
+  expect(stages(2).map((s) => `${s.mode} ${s.phase}`)).toEqual(
+    ["hoje", "novo", "novo", "hoje"].flatMap((mode) =>
+      ["start", "cold", "reload"].map((phase) => `${mode} ${phase}`),
+    ),
+  );
+  expect(stages(12, ["start"])).toHaveLength(24);
   const results: Results = { steps: [], loads: [] };
   for (const stage of stages(2)) {
-    if (stage.phase === "cold")
+    if (stage.phase !== "reload")
       await deleteDb(dbName(stage.mode, config.replica));
     const page = await load(stage.mode);
     const done = await runStage(
@@ -385,11 +413,11 @@ test("the comparison: both modes, the same actions, one after the other, and onl
   }
   const { lines, totals } = summary(results);
   expect(lines.map((l) => [l.opens, l.notShown])).toEqual(
-    Array.from({ length: 6 }, () => [6, 0]),
+    [2, 2, 6, 6, 6, 6, 6, 6].map((n) => [n, 0]),
   );
   expect(totals.map((t) => [t.loads, t.failed])).toEqual([
-    [4, 0],
-    [4, 0],
+    [6, 0],
+    [6, 0],
   ]);
   for (const t of totals) expect(t.bytes).toBeGreaterThan(0);
   const out = JSON.stringify({ ...summary(results), ...results });

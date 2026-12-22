@@ -376,6 +376,9 @@ export function createThreadSource(
     };
   }
   return {
+    /** Finds where the log is, before anyone asks: then the first messages do not have to wait for it. When it fails,
+     *  the first call does it. */
+    start: async () => void (await refresh()),
     async answer(call: Call): Promise<Answer<Message>> {
       if (call.t === "list") {
         const read = await refresh();

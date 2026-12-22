@@ -31,6 +31,7 @@ export const DEFAULTS = {
   abortOnLeave: true,
   storageBytes: 50_000_000,
   confirmMs: null,
+  beforeList: true,
   trafficBytes: 5_000_000,
   retryMs: 1000,
   retryMaxMs: 30_000,
@@ -70,6 +71,20 @@ type Pass = {
   /** The threads that its pages had. */
   seen: Set<Key>;
 };
+/** The messages of a room that the store does not know yet, asked at the open. Nothing of the room is saved here, so
+ *  there is nothing to hide: the server decides if this person can read them. They are written only when a list lets
+ *  the room in, and only if no other list was written since they were asked: it could have said that you lost it. */
+type Direct<M> = {
+  key: Key;
+  /** Its request. */
+  id: number;
+  lists: number;
+  /** The access that the list gave. null: no list yet. */
+  epoch: number | null;
+  answer: WindowAnswer<M> | null;
+};
+/** The epoch of a request for a room that the store does not know. */
+const NOT_LISTED = -1;
 type Pending<M> =
   | { t: "open-session"; account: string }
   | { t: "load" }
@@ -124,6 +139,10 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
   /** Answers that the store refused because its list does not have the thread (yet). They are saved when a newer row
    *  of it comes. */
   const held = new Map<Key, Extract<Pending<M>, { t: "save" }>>();
+  /** For the open thread, once for each open: it stays here after a no. */
+  let direct: Direct<M> | null = null;
+  /** The open thread is on screen from an answer that could not be written: it is asked again, to be saved. */
+  let unwritten = false;
   /** This tab's own rows are complete up to this seq. Another tab can move the saved cursor past it. */
   let covered = 0,
     wantsLoad = false;
@@ -192,6 +211,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     trouble = "credential";
     confirmAgain();
     abort(() => true);
+    dropDirect();
     dropPass();
     wantsList = true;
   }
@@ -220,7 +240,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     requests.set(id, {
       call,
       lane,
-      epoch: call.t === "list" ? 0 : epochOf(call.key)!,
+      epoch: call.t === "list" ? 0 : (epochOf(call.key) ?? NOT_LISTED),
       rev: access!.rev,
       at: clock,
       ...(more ? { pass: more } : {}),
@@ -272,6 +292,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     for (const key of [...rows.keys()])
       if (roomOf(key) === room) rows.delete(key);
     abort((r) => r.call.t !== "list" && roomOf(r.call.key) === room);
+    if (direct && roomOf(direct.key) === room) direct.answer = null;
     if (open && roomOf(open) === room) show(blank(open, "unavailable"));
   }
   function revoke(room: string) {
@@ -322,6 +343,8 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
   }
   function signedOut() {
     abort(() => true);
+    direct = null;
+    unwritten = false;
     for (const [id, what] of pending)
       if (what.t !== "wipe" && what.t !== "open-session") pending.delete(id);
     access = account = null;
@@ -392,6 +415,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     if (request.pass !== pass || !pass || !access) return;
     if (answer.reset) {
       confirmAgain();
+      dropDirect();
       pass = {
         after: 0,
         before: null,
@@ -473,6 +497,13 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         (what.next === null || !partial.includes(room)),
     );
     if (!access) return;
+    // The list is written, and the room is not in it.
+    if (result.status === "ok" && direct && epochOf(direct.key) === undefined) {
+      stopDirect();
+      direct.answer = null;
+      if (open === direct.key && view.status === "ready")
+        show(blank(open, "loading"));
+    }
     if (result.status !== "ok") {
       // The access changed while the page came: ask again, it may name a room that you lost.
       counters.denied++;
@@ -532,7 +563,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       (wantsOlder || (row.seq > 0 && saveFails < 5)) &&
       !held.has(row.key);
     const shown =
-      open === row.key && view.status === "ready" && !unsaved
+      open === row.key && view.status === "ready" && !unsaved && !unwritten
         ? view.version
         : 0;
     const have = Math.max(row.have, row.writing, shown);
@@ -555,20 +586,28 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
   function demand() {
     if (!open || !access || trouble === "credential") return;
     if (epochOf(open) === undefined) {
-      // A link to a room that is not in the list (yet): only the list can say that you may read it.
+      // A link to a room that is not in the list (yet). The server can say by itself that you may read it.
+      if (
+        config.beforeList &&
+        !direct &&
+        view.status === "loading" &&
+        !revoking.has(roomOf(open))
+      )
+        direct = {
+          key: open,
+          id: http(
+            { t: "window", key: open, since: 0, limit: config.window },
+            "demand",
+          ),
+          lists: access.lists,
+          epoch: null,
+          answer: null,
+        };
       return;
     }
     let row = rows.get(open);
     if (!row) {
-      row = newRow({
-        key: open,
-        seq: 0,
-        version: 0,
-        activity: 0,
-        unread: false,
-        waiting: false,
-        snippet: null,
-      });
+      row = newRow(unlisted(open));
       rows.set(open, row);
     }
     if (row.removed) {
@@ -607,6 +646,82 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         );
     }
   }
+  function stopDirect() {
+    const id = direct?.id;
+    for (const asked of requests.keys())
+      if (asked === id) {
+        requests.delete(asked);
+        out.push({ t: "abort", id: asked });
+      }
+  }
+  /** What it has does not count any more. The open can ask again. */
+  function dropDirect() {
+    if (!direct) return;
+    stopDirect();
+    if (
+      open === direct.key &&
+      epochOf(open) === undefined &&
+      view.status === "ready"
+    )
+      show(blank(open, "loading"));
+    direct = null;
+  }
+  function directAnswered(id: number, answer: Answer<M>) {
+    if (direct?.id !== id) return;
+    const { key } = direct;
+    if (answer.t === "window" && answer.kind === "whole") {
+      direct.answer = answer;
+      if (
+        open === key &&
+        epochOf(key) === undefined &&
+        view.status === "loading"
+      )
+        show({ key, status: "ready", ...shownOf(answer)! });
+    } else if (epochOf(key) !== undefined)
+      // The list came first: the thread is asked again as any other.
+      direct = null;
+    else if (answer.t === "fail" && answer.reason === "forbidden") {
+      revoke(roomOf(key));
+      list();
+    }
+  }
+  /** A list let the room in: from here on the answer is as any other. */
+  function admit() {
+    if (!direct || !access) return;
+    const { key, answer } = direct;
+    const epoch = epochOf(key);
+    if (epoch === undefined) return;
+    direct.epoch ??= access.lists === direct.lists + 1 ? epoch : NOT_LISTED;
+    if (direct.epoch !== epoch) {
+      stopDirect();
+      unwritten = open === key && view.status === "ready";
+      direct = null;
+      return;
+    }
+    if (!answer) {
+      // After a no there is no request, and an open asks as always.
+      if (!requests.has(direct.id)) direct = null;
+      return;
+    }
+    direct = null;
+    let row = rows.get(key);
+    if (!row) {
+      if (open !== key) return;
+      row = newRow(unlisted(key));
+      rows.set(key, row);
+    }
+    if (row.removed || answer.version < row.version) return;
+    windowCame(row, answer, epoch);
+  }
+  const unlisted = (key: Key): ListRow => ({
+    key,
+    seq: 0,
+    version: 0,
+    activity: 0,
+    unread: false,
+    waiting: false,
+    snippet: null,
+  });
   function hedge(key: Key) {
     hedges.set(timer(config.hedgeMs), key);
   }
@@ -673,6 +788,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
     if (call.t === "list") return;
     const key = call.key,
       row = rows.get(key);
+    if (request.epoch === NOT_LISTED) return directAnswered(id, answer);
     // The access changed since the request: whatever it says is about another access.
     if (epochOf(key) !== request.epoch) return;
     if (answer.t === "fail") {
@@ -720,22 +836,27 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       counters.stale++;
       row.notBefore = clock + backoff(row.fails++);
     } else row.fails = row.notBefore = 0;
+    windowCame(row, answer, request.epoch);
+  }
+  const shownOf = (answer: WindowAnswer<M>) =>
+    answer.kind === "whole"
+      ? {
+          version: answer.version,
+          messages: answer.messages,
+          more: answer.more,
+          ...(answer.cursor ? { cursor: answer.cursor } : {}),
+        }
+      : null;
+  function windowCame(row: Row, answer: WindowAnswer<M>, epoch: number) {
+    if (row.key === open) unwritten = false;
     row.version = Math.max(row.version, answer.version);
     save(row, {
       t: "save",
-      key,
+      key: row.key,
       version: answer.version,
-      grant,
+      grant: { session: access!.session, epoch },
       answer,
-      shown:
-        answer.kind === "whole"
-          ? {
-              version: answer.version,
-              messages: answer.messages,
-              more: answer.more,
-              ...(answer.cursor ? { cursor: answer.cursor } : {}),
-            }
-          : null,
+      shown: shownOf(answer),
     });
   }
   function save(row: Row, what: Extract<Pending<M>, { t: "save" }>) {
@@ -952,7 +1073,10 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       case "open": {
         if (open === input.key) return;
         const left = open;
+        unwritten = false;
         leave();
+        stopDirect();
+        direct = null;
         open = input.key;
         wantsOlder = false;
         hedges.clear();
@@ -988,6 +1112,9 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       case "close":
         if (open && config.abortOnLeave) abort((r) => r.lane === "demand");
         leave();
+        stopDirect();
+        direct = null;
+        unwritten = false;
         open = null;
         wantsOlder = false;
         show(blank(null, "none"));
@@ -999,6 +1126,9 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
         if (!access) return;
         // The copy may belong to an access that ended while this tab slept: hide it until the store says.
         if (open) show(blank(open, "loading"));
+        stopDirect();
+        direct = null;
+        unwritten = false;
         tx({ t: "load" }, { op: "load", session: access.session });
         trouble = null;
         confirmAgain();
@@ -1172,6 +1302,7 @@ export function createCore<M extends { id: number }>(config: Config<M>) {
       out = [];
       clock = Math.max(clock, now);
       step(input);
+      admit();
       saveHeld();
       if (wantsLoad && access) {
         wantsLoad = false;

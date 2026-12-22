@@ -104,6 +104,7 @@ export function runSequence(
     hedgeMs: rng.pick([0, 0, 500]),
     abortOnLeave: rng.chance(0.5),
     confirmMs: rng.pick([null, 1e9, 500]),
+    beforeList: rng.chance(0.75),
     storageBytes: small ? 400 + rng.int(600) : 1e9,
     trafficBytes: 1e9,
     size: (messages) => messages.reduce((n, m) => n + 40 + m.text.length, 0),

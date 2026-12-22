@@ -523,3 +523,96 @@ test("random sequences end with the server's copy, and each planted bug is found
     expect({ mutant, found: found > 0 }).toEqual({ mutant, found: true });
   }
 }, 60_000);
+
+test("an open with nothing saved asks for its messages at once, and does not wait for the list", () => {
+  const { server, post } = start({ r: ["a"], q: ["a"] });
+  post("r/a", "one");
+  post("q/a", "two");
+  const config = testConfig({ confirmMs: 60_000 });
+  const fresh = () => {
+    const db = newDb(config);
+    const tab = createTab(server, db, config);
+    tab.send({ t: "login", account: "ana" });
+    tab.open("r/a");
+    tab.commitAll();
+    return { db, tab };
+  };
+  {
+    const { db, tab } = fresh();
+    // The messages come first: the server let this person read them, so they show. They are saved after the list.
+    tab.land(tab.inFlight("demand")[0]!);
+    expect(texts(tab)).toEqual(["one"]);
+    tab.commitAll();
+    expect(db.windows.size).toBe(0);
+    tab.settle();
+    expect(texts(tab)).toEqual(["one"]);
+    expect([...db.windows.keys()]).toEqual(["r/a"]);
+    expect(tab.requests.filter((r) => r.call.t === "window")).toHaveLength(1);
+  }
+  {
+    // The list comes first.
+    const { db, tab } = fresh();
+    tab.land(tab.inFlight("list")[0]!);
+    tab.commitAll();
+    tab.settle();
+    expect(texts(tab)).toEqual(["one"]);
+    expect([...db.windows.keys()]).toEqual(["r/a"]);
+    expect(tab.requests.filter((r) => r.call.t === "window")).toHaveLength(1);
+  }
+  {
+    // Each no has its own screen, with either answer first.
+    server.deny("r", "ana");
+    const { db, tab } = fresh();
+    tab.land(tab.inFlight("demand")[0]!);
+    tab.settle();
+    expect(tab.view()).toMatchObject({ status: "unavailable", messages: [] });
+    expect(db.windows.size).toBe(0);
+    server.allow("r", "ana");
+    const other = fresh().tab;
+    const list = other.inFlight("list")[0]!;
+    other.land(other.inFlight("demand")[0]!);
+    expect(texts(other)).toEqual(["one"]);
+    other.land(list, { t: "fail", reason: "credential" });
+    expect(other.view()).toMatchObject({ status: "credential", messages: [] });
+  }
+  {
+    // The room was lost after the messages were read, and the list says so.
+    const { db, tab } = fresh();
+    tab.land(tab.inFlight("demand")[0]!);
+    expect(texts(tab)).toEqual(["one"]);
+    server.deny("r", "ana");
+    tab.settle();
+    expect(tab.view()).toMatchObject({ status: "unavailable", messages: [] });
+    expect(db.windows.size).toBe(0);
+    server.allow("r", "ana");
+  }
+  {
+    // Meanwhile another tab was told that the room was lost, and then it came back. The messages are of the access
+    // that ended, so they are read again.
+    const { db, tab } = fresh();
+    const other = createTab(server, db, config);
+    other.send({ t: "login", account: "ana" });
+    other.commitAll();
+    tab.serve(tab.inFlight("demand")[0]!);
+    server.deny("r", "ana");
+    other.settle();
+    server.allow("r", "ana");
+    tab.land(tab.inFlight("list")[0]!);
+    tab.commitAll();
+    tab.settle();
+    expect(texts(tab)).toEqual(["one"]);
+    expect(tab.windows("r/a")).toHaveLength(2);
+    expect([...db.windows.keys()]).toContain("r/a");
+  }
+  {
+    // Asked before the tab slept: it says nothing about now.
+    const { tab } = fresh();
+    const old = tab.inFlight("demand")[0]!;
+    tab.serve(old);
+    server.deny("r", "ana");
+    tab.send({ t: "resume" });
+    expect(old.aborted).toBe(true);
+    tab.settle();
+    expect(tab.view()).toMatchObject({ status: "unavailable", messages: [] });
+  }
+});

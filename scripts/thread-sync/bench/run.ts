@@ -11,6 +11,7 @@ import {
   createAbsence,
   createAccount,
   createSession,
+  createStart,
   ME,
   serverFor,
   toChange,
@@ -273,6 +274,8 @@ export type Job = {
   config: CandidateConfig | null;
   pace?: number;
   walk?: boolean;
+  /** Only one click, right at the start. */
+  start?: boolean;
   /** The name of the row in the table. */
   name: string;
 };
@@ -310,7 +313,9 @@ export function runJob(job: Job): Session {
     backend,
     weather,
     job.seed,
-    createSession(account, job.opens, job.seed, job.pace, job.walk),
+    job.start
+      ? createStart(account, job.seed)
+      : createSession(account, job.opens, job.seed, job.pace, job.walk),
     offset,
     make,
   );

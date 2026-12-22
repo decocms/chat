@@ -3,7 +3,15 @@ import { MODES, type Mode, type PageConfig } from "../adapter/page-types";
 import type { Report } from "../adapter/read-only";
 import type { Ask, Client, Screen } from "./mode";
 import { createNovo } from "./novo";
-import { runStage, startRun, stages, summary, type Results } from "./script";
+import {
+  PHASES,
+  runStage,
+  startRun,
+  stages,
+  summary,
+  type Phase,
+  type Results,
+} from "./script";
 import { dbName, deleteDb, wipeAll } from "./store";
 import { createToday } from "./today";
 
@@ -16,7 +24,12 @@ const memory = {
     sessionStorage.setItem(`thread-sync-${name}`, value),
   drop: (name: string) => sessionStorage.removeItem(`thread-sync-${name}`),
 };
-type Plan = { rounds: number; at: number; results: Results };
+type Plan = {
+  rounds: number;
+  phases: readonly Phase[];
+  at: number;
+  results: Results;
+};
 const el = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const TEXT: Record<Screen["status"], string> = {
@@ -110,10 +123,11 @@ async function start() {
     return response.json();
   };
   const plan = JSON.parse(memory.get("plan") ?? "null") as Plan | null;
-  const stage = plan ? stages(plan.rounds)[plan.at] : undefined;
+  const stage = plan ? stages(plan.rounds, plan.phases)[plan.at] : undefined;
   const mode: Mode =
     stage?.mode ?? MODES.find((m) => m === memory.get("mode")) ?? "hoje";
-  if (stage?.phase === "cold") await deleteDb(dbName(mode, config.replica));
+  if (stage && stage.phase !== "reload")
+    await deleteDb(dbName(mode, config.replica));
 
   const options = {
     ask,
@@ -165,17 +179,20 @@ async function start() {
     el("messages").replaceChildren();
     el("status").textContent = `${said} Recarregue para continuar.`;
   };
-  el("run").onclick = () => {
+  const compare = (rounds: number, phases: readonly Phase[]) => () => {
     memory.set(
       "plan",
       JSON.stringify({
-        rounds: 4,
+        rounds,
+        phases,
         at: 0,
         results: { steps: [], loads: [] },
       } satisfies Plan),
     );
     reload();
   };
+  el("run").onclick = compare(4, PHASES);
+  el("clicks").onclick = compare(12, ["start"]);
   if (plan && !stage) {
     const { results } = plan;
     el("report").textContent = JSON.stringify(
@@ -191,7 +208,7 @@ async function start() {
   for (const button of document.querySelectorAll("button"))
     button.disabled = true;
   el("stage").textContent =
-    `Comparação: ${plan.at + 1} de ${stages(plan.rounds).length}. Deixe esta aba na tela.`;
+    `Comparação: ${plan.at + 1} de ${stages(plan.rounds, plan.phases).length}. Deixe esta aba na tela.`;
   const done = await runStage(
     stage,
     {
