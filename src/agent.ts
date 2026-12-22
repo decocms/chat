@@ -3689,11 +3689,14 @@ async function call(
     }
     case "set_task_status": {
       const id = await room();
+      // Its @name and kind sign the task's "fazendo agora" line.
+      const self = await selfOf(db, me, id);
       return bookStub(env, id).agentTask(
         id,
         str(a.task_id),
         str(a.status),
         me.email,
+        { name: self.name, kind: self.kind },
       );
     }
     case "start_thread": {

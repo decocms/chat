@@ -22,6 +22,13 @@
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { registerDialog } from "../../lib/studio/dialogController";
   import { cn } from "../../lib/studio/utils";
+  import {
+    AGENT_NAMES,
+    AGENT_WASHES,
+    agentMark,
+  } from "../../lib/components/agent";
+  import { agentOfPerson } from "../chat/model";
+  import { doingProvider, doingSince } from "./doing";
 
   let {
     room,
@@ -61,6 +68,24 @@
       label: email === room.me ? vb.t("você") : vb.name(email),
     })),
   ]);
+  /** A task an agent is on now (thread 99c40a62): its row spins the agent's mark and says who and since when. */
+  const isDoing = (task: Task) => !task.done && task.status === "doing";
+  const doingWho = (task: Task) =>
+    task.doing?.name && task.doing.by
+      ? vb.t("{who} fazendo agora", {
+          who: agentOfPerson(vb, task.doing.name, task.doing.by),
+        })
+      : task.doing?.by
+        ? vb.t("{who} fazendo agora", { who: vb.name(task.doing.by) })
+        : vb.t("Fazendo agora");
+  // "há N min" moves on its own while a task is in doing.
+  let now = $state(Date.now());
+  $effect(() => {
+    if (!list?.tasks.some(isDoing)) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(timer);
+  });
   let edit = $state<string | null>(null);
   let highlighted = $state<ReadonlySet<string>>(new Set());
   function attention(node: HTMLElement, id: string) {
@@ -169,29 +194,50 @@
     <!-- One list, compact rows: the title leads, owner and due are captions under it, delete waits for hover. -->
     <div class="-mx-2 space-y-0.5">
       {#each tasks as task (task.id)}
+        {@const doing = isDoing(task)}
+        {@const provider = doingProvider(task)}
         <div
           use:attention={task.id}
           data-task={task.id}
+          data-task-doing={doing ? task.id : undefined}
           role="group"
           aria-label={task.title}
           class={cn(
             "group/task relative flex items-start gap-2.5 rounded-control py-1.5 pr-8 pl-2 transition-colors duration-150 hover:bg-accent/50",
             task.done ? "text-muted-foreground" : "text-foreground",
+            doing && AGENT_WASHES[provider],
             waiting(task) && "bg-warning/10",
             highlighted.has(task.id) &&
               "animate-pulse motion-reduce:animate-none",
           )}
         >
-          <Checkbox
-            class="mt-0.5"
-            bind:checked={
-              () => task.done,
-              () => {
-                dispatch({ t: "task.toggle", id: task.id });
+          {#if doing}<!-- In doing: the agent's mark spins where the box was (still when the system asks for less motion);
+               a click still marks it done, like the box. -->
+            <button
+              type="button"
+              data-task-doing-mark={task.id}
+              aria-label={vb.t("Feita")}
+              class={cn(
+                "mt-0.5 grid size-4 shrink-0 cursor-pointer place-items-center rounded-sm border-0 bg-transparent p-0 text-base leading-none focus-visible:outline-2 focus-visible:outline-ring",
+                AGENT_NAMES[provider],
+              )}
+              onclick={() => dispatch({ t: "task.toggle", id: task.id })}
+              ><span
+                aria-hidden="true"
+                class="animate-spin motion-reduce:animate-none"
+                >{agentMark(provider)}</span
+              ></button
+            >
+          {:else}<Checkbox
+              class="mt-0.5"
+              bind:checked={
+                () => task.done,
+                () => {
+                  dispatch({ t: "task.toggle", id: task.id });
+                }
               }
-            }
-            aria-label={vb.t("Feita")}
-          />
+              aria-label={vb.t("Feita")}
+            />{/if}
           {#if edit === task.id}
             <Input
               data-task-edit={task.id}
@@ -229,30 +275,41 @@
               <div
                 class="-ml-1.5 mt-0.5 flex flex-wrap items-center gap-0.5 text-xs text-muted-foreground"
               >
-                <Select
-                  items={owners}
-                  bind:value={
-                    () => task.owner ?? "",
-                    (owner) => {
-                      dispatch({ t: "task.assign", id: task.id, owner });
-                    }
-                  }
-                >
-                  <SelectTrigger
-                    data-owner={task.id}
-                    aria-label={vb.t("Responsável")}
-                    size="xs"
-                    class="h-6 w-auto max-w-40 px-1.5 font-normal text-muted-foreground hover:text-foreground data-[variant=outline]:rounded-md data-[variant=outline]:bg-transparent data-[variant=outline]:shadow-none data-[variant=outline]:hover:bg-accent data-[placeholder]:text-muted-foreground"
+                {#if doing}{@const since = doingSince(
+                    task,
+                    now,
+                    vb.t,
+                  )}<!-- Who is on it and since when, in place of the owner
+                     (the agent works for its human, who owns the task). -->
+                  <span data-task-doing-line class="px-1.5 leading-6"
+                    ><span class={cn("font-medium", AGENT_NAMES[provider])}
+                      >{doingWho(task)}</span
+                    >{#if since}{" · "}{since}{/if}</span
                   >
-                    <SelectValue placeholder={vb.t("sem dono")} />
-                  </SelectTrigger>
-                  <SelectContent class="font-sans">
-                    {#each owners as owner (owner.value)}<SelectItem
-                        value={owner.value}
-                        label={owner.label}>{owner.label}</SelectItem
-                      >{/each}
-                  </SelectContent>
-                </Select>
+                {:else}<Select
+                    items={owners}
+                    bind:value={
+                      () => task.owner ?? "",
+                      (owner) => {
+                        dispatch({ t: "task.assign", id: task.id, owner });
+                      }
+                    }
+                  >
+                    <SelectTrigger
+                      data-owner={task.id}
+                      aria-label={vb.t("Responsável")}
+                      size="xs"
+                      class="h-6 w-auto max-w-40 px-1.5 font-normal text-muted-foreground hover:text-foreground data-[variant=outline]:rounded-md data-[variant=outline]:bg-transparent data-[variant=outline]:shadow-none data-[variant=outline]:hover:bg-accent data-[placeholder]:text-muted-foreground"
+                    >
+                      <SelectValue placeholder={vb.t("sem dono")} />
+                    </SelectTrigger>
+                    <SelectContent class="font-sans">
+                      {#each owners as owner (owner.value)}<SelectItem
+                          value={owner.value}
+                          label={owner.label}>{owner.label}</SelectItem
+                        >{/each}
+                    </SelectContent>
+                  </Select>{/if}
                 <Button
                   data-due={task.id}
                   variant="ghost"
