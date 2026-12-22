@@ -1,5 +1,6 @@
 import { isDmId } from "../../../shared/dm";
 import {
+  NAV_FILL_ROWS,
   NAV_INTENT_MS,
   type RumNavKind,
   type RumNavSource,
@@ -29,6 +30,8 @@ export type NavEnvironment = {
     ms: number,
     more: { idb?: number; render?: number; rows?: number },
   ): void;
+  /** A thread has a full screen of messages, `ms` after its switch started. */
+  filled(src: RumNavSource, ms: number): void;
   synced(kind: "room" | "dm", fresh: boolean): void;
 };
 type Open = { local: boolean; synced: boolean; idbMs?: number };
@@ -57,8 +60,22 @@ export function createNavTracker(env: NavEnvironment) {
   /** The last view that got its messages, and when (data() runs before rendered() for the same update). */
   let lastData: { key: string; at: number; rows: boolean } | undefined;
   const opens = new Map<string, Open>();
+  /** The thread prefetch's word on the thread about to open. */
+  let prefetch: { key: string; hit: boolean } | undefined;
+  /** The thread on screen that did not fill it yet. */
+  let filling: { key: string; start: number; src: RumNavSource } | undefined;
+  function fill(rows: number) {
+    const f = filling;
+    if (!f || rows < NAV_FILL_ROWS) return;
+    filling = undefined;
+    env.afterPaint(() => {
+      if (shown === f.key) env.filled(f.src, env.now() - f.start);
+    });
+  }
   /** At the render that has the messages: where they came from. */
   function sourceOf(p: Pending): RumNavSource {
+    if (prefetch?.key === p.key)
+      return prefetch.hit ? "prefetch_hit" : "prefetch_miss";
     // A thread of the open room is local; a room is local when it was in memory or drawn from IndexedDB.
     const o = p.kind === "thread" ? undefined : opens.get(p.roomId);
     const local = p.kind === "thread" || (o?.local ?? p.cached);
@@ -76,6 +93,7 @@ export function createNavTracker(env: NavEnvironment) {
     /** The page is hidden: a switch it did not paint is no measure. */
     hidden() {
       pending = undefined;
+      filling = undefined;
     },
     /** A key typed in a field: a view still empty is one the person writes in (a new thread), not a slow one. */
     typing() {
@@ -106,6 +124,7 @@ export function createNavTracker(env: NavEnvironment) {
         const before = shown.split("\u0000")[0];
         shown = key;
         gone = undefined;
+        filling = undefined;
         if (again) return;
         const now = env.now();
         env.started();
@@ -126,6 +145,7 @@ export function createNavTracker(env: NavEnvironment) {
         lastIntent = -Infinity;
       }
       const p = pending;
+      fill(rows);
       if (!p || p.key !== key || p.painting) return;
       if (!hasRows) {
         // The server answered and the room is empty: nothing to paint.
@@ -137,6 +157,11 @@ export function createNavTracker(env: NavEnvironment) {
       const src = sourceOf(p),
         idb = p.kind === "thread" ? undefined : opens.get(p.roomId)?.idbMs,
         dataAt = p.dataAt ?? env.now();
+      prefetch = undefined;
+      if (thread !== "main") {
+        filling = { key, start: p.start, src };
+        fill(rows);
+      }
       env.afterPaint(() => {
         if (pending !== p) return;
         pending = undefined;
@@ -156,6 +181,10 @@ export function createNavTracker(env: NavEnvironment) {
       if (shown !== key) return;
       shown = "";
       gone = { key, reopened: false };
+    },
+    /** The thread about to open had its messages read before (`hit`), or not: it is that switch's source. */
+    prefetched(roomId: string, thread: string, hit: boolean) {
+      prefetch = { key: keyOf(roomId, thread), hit };
     },
     /** The room session opened `roomId`; `local`: it is in memory already. */
     opened(roomId: string, local: boolean) {

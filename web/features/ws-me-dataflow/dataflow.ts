@@ -25,6 +25,7 @@ import type { RoomNotice } from "../home/connection";
 import { errorCode, type ErrorCode } from "../../../shared/errorCodes";
 import { isRoomEventValue, type RoomStateEvent } from "../../../shared/events";
 import type { ReplicaStorage } from "../../../shared/replica/storage";
+import { isRoomMember } from "../../../shared/call";
 
 const KEY = "deco-dataflow";
 
@@ -192,6 +193,9 @@ export function createDataflowHub(options: {
   account(): string | null;
   followingProjected?(book: string): void;
   storage?: SeqStorage;
+  /** Each new notice about messages, and a gap in the log (web/features/thread-prefetch). */
+  onNotice?(notice: RoomNotice): void;
+  onResync?(): void;
 }) {
   const listeners = new Map<string, Set<RoomListener>>();
   // Who follows a room's live events without having it open (the app's call): a room's notices still go to the
@@ -253,6 +257,7 @@ export function createDataflowHub(options: {
         options.followingProjected?.(notice.book);
         return;
       }
+      if (notice.change !== "state") options.onNotice?.(notice);
       const open = listeners.get(notice.book);
       if (open?.size) {
         for (const listener of open) listener.notice(notice);
@@ -280,6 +285,7 @@ export function createDataflowHub(options: {
     resync(next: number) {
       loadSeq();
       saveSeq(next);
+      options.onResync?.();
       for (const set of listeners.values())
         for (const listener of set) listener.resync();
       for (const set of watchers.values())
@@ -312,6 +318,35 @@ export function createDataflowHub(options: {
         set.delete(watcher);
         if (!set.size) watchers.delete(roomId);
       };
+    },
+    /** Reads and saves a room that this device never opened (web/features/thread-prefetch), in line with its notices.
+     *  A room that is open, or saved already, is left alone. False: no answer. */
+    warm(roomId: string, thread: string, alive: () => boolean) {
+      const account = options.account(),
+        cache = options.cache;
+      if (!account || !cache) return Promise.resolve(true);
+      const mine = () =>
+        alive() &&
+        options.account() === account &&
+        !listeners.get(roomId)?.size;
+      const prior = chains.get(roomId) ?? Promise.resolve();
+      const work = prior.then(async () => {
+        if (!mine() || (await cache.load(account, roomId))) return true;
+        const state = await options.api.room(roomId, thread);
+        if (!state) return false;
+        const room = mine() ? reduceRoom(null, state, roomId) : null;
+        if (room && isRoomMember(room)) cache.save(account, room);
+        return true;
+      });
+      const next = work.then(
+        () => {},
+        () => {},
+      );
+      chains.set(roomId, next);
+      void next.then(() => {
+        if (chains.get(roomId) === next) chains.delete(roomId);
+      });
+      return work.catch(() => false);
     },
     /** Waits for the room prefetches still running (tests). */
     settled: () => Promise.all([...chains.values()]).then(() => {}),
