@@ -2810,7 +2810,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           bound: p.bound === 1,
           process: p.conn_id,
           // Its stages (shared/agentStage.ts), with the server's clock, so the app reads them as ages. The same inputs as
-          // the server's settleSwitches (src/switchSettle.ts), which turned a failed one off before this read.
+          // the server's settleSwitches (src/switchSettle.ts), which opened a failed one again before this read.
           ran: !!p.bound_at && p.bound_at >= (p.switched_at ?? 0),
           ended: p.state === "ended" || (p.state === "idle" && !!p.ended_at),
           down_at: p.state === "down" ? (p.ended_at ?? now) : downSince,
