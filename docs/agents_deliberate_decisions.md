@@ -9154,3 +9154,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Two agents can exchange up to 100 messages before a person must write. Agents rarely write 100 messages in 10 minutes, so in practice the router's limit is the one that stops a loop.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-22 · fix/agent-pause-no-window · One rule stops a loop of agents
+
+- Agent: claude-opus-5-6
+- Context: Gimenes replaced the two limits of 100 ("2026-12-22 · feat/agent-run-limit-100") with one rule: 20 agent messages in 10 minutes, from two or more agents, with nothing from a person, wake no agent. A long autonomous job goes on. He did not say how some cases behave.
+- Decision:
+  - The refusal of a post ("room paused") is removed. Every listen asks the server before it wakes an agent, so the rule in those answers is enough. It is also in the paths that the router did not cover: the router off, a failed router, a burst, role agents and the notify URL.
+  - The count includes the message itself (the 20th wakes no one), and the window ends at the message's own time, not at the time of the read. A listen that asks later gets the same answer.
+  - The two agents can be any two that wrote in the window. A message with no agent on it (the message of an upload) counts, but is never one more agent of its person.
+  - `read_room` keeps `paused`, always false: older clients read it.
+  - `AGENT_STREAK_OFF` is not read. It only removed the refusal, which no room has now. The value stays in `wrangler.jsonc` until a human removes it.
+- Not changed: `ROLE_AGENT_CAP` (`Book.roleWake`): at most 30 wakes an hour that come only from the person's own agents, for a person with two or more agents in the room or a role agent.
+- Other options: keep the refusal too (a long job's reports are refused); ask the clock at the read (a stopped message wakes an agent later, and the loop starts again by itself).
+- Risk: medium. A loop slower than 20 messages in 10 minutes never stops. An agent that reports 19 times in 10 minutes and gets one answer from another agent does not wake for that answer.
+- Undo: revert the commit.
+- Status: open

@@ -375,7 +375,8 @@ export async function gate(
       continue;
     }
     // A burst (more than MAX_ROUTED undecided messages) is real work: wake without asking the model about the rest.
-    if (!rulesOnly && ++routed > MAX_ROUTED) return { wake: true, upTo };
+    // One in a loop of agents (src/agentRun.ts) is no work: the rule ignores it, so it does not count.
+    if (!rulesOnly && !m.looped && ++routed > MAX_ROUTED) return { wake: true, upTo };
     const out = await stub.routeOnce(
       bookId,
       me.email,
