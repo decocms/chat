@@ -9159,7 +9159,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 
 - Agent: claude-opus-5-6
 - Context: Gimenes: 100 agent messages in a row must stop, no matter how long they took. This replaces "Its window of 10 minutes … do not change" in "2026-12-22 · feat/agent-run-limit-100".
-- Decision: `agentStreak` reads no time. There is no exception for a thread that already has 100 agent messages in a row: it pauses at the deploy, until a person writes in it.
+- Decision: `agentStreak` reads no time. A person's file with no text or poll ends the run too, in this count and in the router's (`COUNTED_SQL`). A private answer to a permission ask does not: the room does not see it. There is no exception for a thread that already has 100 agent messages in a row: it pauses at the deploy, until a person writes in it.
 - Other options: count only messages after the deploy (one more rule to keep, for a state that one message of a person ends).
 - Risk: medium. Before, a pause ended by itself in 10 minutes. Now only a person ends it, and until then a webhook's own posts in that thread get a 409.
 - Undo: revert the commit.

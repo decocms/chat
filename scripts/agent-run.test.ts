@@ -21,6 +21,11 @@ type Line = {
   kind?: string | null;
   agent_kind?: string;
   ts?: number;
+  text?: string;
+  files?: string;
+  poll?: string;
+  deleted?: number;
+  private_to?: string;
 };
 const agent = (i: number): Line => ({
   author: i % 2 ? ANA : BIA,
@@ -37,14 +42,24 @@ const agents = (n: number) => Array.from({ length: n }, (_, i) => agent(i));
 function room(lines: Line[]) {
   const db = new Database(":memory:");
   db.run(
-    `CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, author TEXT, text TEXT, ts INTEGER, kind TEXT, agent_kind TEXT, private_to TEXT, poll TEXT)`,
+    `CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, author TEXT, text TEXT, ts INTEGER, kind TEXT, agent_kind TEXT, private_to TEXT, poll TEXT, files TEXT, deleted INTEGER)`,
   );
   db.run(`CREATE INDEX messages_thread ON messages (thread, id)`);
   db.run(`CREATE INDEX messages_thread_ts ON messages (thread, ts)`);
   for (const l of lines)
     db.run(
-      `INSERT INTO messages (thread, author, text, ts, kind, agent_kind) VALUES ('t', ?, 'oi', ?, ?, ?)`,
-      [l.author ?? ANA, l.ts ?? NOW, l.kind ?? null, l.agent_kind ?? null],
+      `INSERT INTO messages (thread, author, text, ts, kind, agent_kind, files, poll, deleted, private_to) VALUES ('t', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        l.author ?? ANA,
+        l.text ?? "oi",
+        l.ts ?? NOW,
+        l.kind ?? null,
+        l.agent_kind ?? null,
+        l.files ?? null,
+        l.poll ?? null,
+        l.deleted ?? null,
+        l.private_to ?? null,
+      ],
     );
   const limits: number[] = []; // the LIMIT of each query
   const rows: Rows = <T>(sql: string, ...binds: unknown[]) => {
@@ -53,11 +68,12 @@ function room(lines: Line[]) {
   };
   return { db, rows, limits };
 }
-/** The count for the thread's newest line, with the 6 messages before it as routerInput reads them. */
+/** The count for the thread's newest line, with the 6 texts before it as routerInput reads them. */
 function runOfLast(lines: Line[]) {
   const { rows, limits } = room(lines);
   const before = lines
     .slice(0, -1)
+    .filter((l) => l.text !== "" && !l.private_to)
     .slice(-6)
     .reverse()
     .map((l) => ({ kind: l.kind ?? null }));
@@ -142,6 +158,52 @@ describe("agentStreak (the room's pause)", () => {
   test("it reads 100 rows only when the first 6 are all of a run", () => {
     expect(streak([person, ...agents(5)]).limits).toEqual([6]);
     expect(streak([person, ...agents(6)]).limits).toEqual([6, 100]);
+  });
+});
+
+describe("what a person sends ends both runs", () => {
+  const both = (lines: Line[]) => ({
+    run: runOfLast([...lines, agent(0)]).run,
+    streak: agentStreak(room(lines).rows, "t"),
+  });
+  const file: Line = { text: "", files: '[{"id":"f"}]' };
+  const sent: [string, Line][] = [
+    ["a text (also a click on an agent's choices)", person],
+    ["a file with no text", { ...person, ...file }],
+    ["a poll", { ...person, text: "", poll: "p1" }],
+  ];
+  for (const [name, line] of sent)
+    test(name, () => {
+      expect(both([...agents(99), line, ...agents(99)])).toEqual({
+        run: 99,
+        streak: 99,
+      });
+      expect(both([...agents(100), line, ...agents(20)])).toEqual({
+        run: 20,
+        streak: 20,
+      });
+      // Inside the first read: short, so no wake is stopped and nothing pauses.
+      const near = both([...agents(100), line, ...agents(3)]);
+      expect(near.streak).toBe(3);
+      expect(decision(near.run)).toBe("wake");
+    });
+  test("not a deleted message, nor a private answer to a permission", () => {
+    for (const line of [
+      { ...person, text: "", deleted: NOW },
+      { ...person, ...file, deleted: NOW },
+      { ...person, private_to: ANA },
+    ])
+      expect(both([person, ...agents(50), line, ...agents(50)])).toEqual({
+        run: 99,
+        streak: 100,
+      });
+  });
+  test("an agent's file with no text does not count or end the run", () => {
+    const upload = { ...agent(0), ...file };
+    expect(both([person, ...agents(30), upload, ...agents(30)])).toEqual({
+      run: 60,
+      streak: 60,
+    });
   });
 });
 

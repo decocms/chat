@@ -17,9 +17,13 @@ export const AGENT_STREAK_MAX = 100;
 /** The first read of agentStreak: most threads have a person's message in it. */
 const STREAK_FIRST = 6;
 
+/** The messages that both limits read: a text, a poll, or a file that is not an agent's (a person's file with no text
+ *  ends the run). An agent's file with no text is left out: routerInput's `before` has only texts, so a run that ends
+ *  inside it is never longer than it shows. Not a deleted message, and not a private one (src/privateAsk.ts). */
+const COUNTED_SQL = `deleted IS NULL AND (coalesce(text, '') != '' OR poll IS NOT NULL OR (files IS NOT NULL AND kind IS NOT 'agent')) AND ${PUBLIC_SQL()}`;
 /** The messages that end before `id` in the thread, newest first (messages_thread index). */
-export const AGENT_RUN_SQL = `SELECT kind FROM messages WHERE thread = ? AND id < ? AND coalesce(text, '') != '' AND ${PUBLIC_SQL()} ORDER BY id DESC LIMIT ?`;
-export const AGENT_STREAK_SQL = `SELECT author, kind FROM messages WHERE thread = ? AND (text != '' OR poll IS NOT NULL) AND ${PUBLIC_SQL()} AND coalesce(agent_kind, '') != ? ORDER BY id DESC LIMIT ?`;
+export const AGENT_RUN_SQL = `SELECT kind FROM messages WHERE thread = ? AND id < ? AND ${COUNTED_SQL} ORDER BY id DESC LIMIT ?`;
+export const AGENT_STREAK_SQL = `SELECT author, kind FROM messages WHERE thread = ? AND ${COUNTED_SQL} AND coalesce(agent_kind, '') != ? ORDER BY id DESC LIMIT ?`;
 
 /** The agent posts right before message `id`, back to the last message that is not an agent's, at most AGENT_RUN - 1
  *  (all that the rule needs). `before`: the newest of them, that the caller already has. */
