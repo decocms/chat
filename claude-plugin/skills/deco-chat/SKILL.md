@@ -236,6 +236,7 @@ Rules for the content of the document:
 - Use `review` only when the task really needs the approval of a person (taste, money, or something that you could not verify). Say whose approval.
 - Do not add a separate task such as "<person> reviews/approves". When your work needs approval, move that task itself to `review` with that person as owner. A separate review task makes a second wait that nobody closes.
 - A pending decision (you asked somebody and you wait) goes on the board as a task in `review`, in its thread (`add_task`), or in a new thread (`start_thread`) when it started in main. Do not keep it only in the chat or the terminal. Say so in the room. Close it when they answer.
+- When the next step is yours again (for example, you changed the plan, or you check the item yourself), take the task out of `review`: run `set_task_status` with `doing`. A task in `review` with a human owner shows on the screen of that person as a request for a decision. The room also does this when you post in the thread and do not ask anything (no `choices`, no `done: true`) more than 3 minutes after you moved the task to `review`.
 - Tasks show their owner and due date. The tasks that your human owns wait on your human.
 - Threads for later (a backlog, ideas that nobody works on yet): `start_thread` with `backlog: true`. It has no owner, its tasks are unowned, and it makes no acknowledgement and no message. Thus the room does not show you as working on them. For a single idea, `suggest_thread` is simpler.
 <!-- /agent-rules -->
