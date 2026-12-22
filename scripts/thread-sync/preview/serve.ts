@@ -1,4 +1,4 @@
-// The local preview: "hoje" and "novo" over the same chosen conversations. It listens on 127.0.0.1 only.
+// The local preview: "hoje" and "novo" over the same chosen conversations. It listens on 127.0.0.1 only (but see --lan).
 //
 //   bun scripts/thread-sync/preview/serve.ts --fake     invented messages; no credential, no network
 //   bun scripts/thread-sync/preview/serve.ts            a real account: only with the owner's approval of that run
@@ -14,6 +14,9 @@
 //
 // The browser on another machine: an SSH tunnel to the same port number, never the local network. On that machine:
 //   ssh -N -L 127.0.0.1:4790:127.0.0.1:4790 <user>@<this machine>
+// With invented messages only, a browser on the local network can open it with no tunnel:
+//   … --fake --lan <this machine>.local          (and to delete the copies: … wipe --fake --lan <this machine>.local)
+// Without --fake it does not start. That address is not a secure context: the browser gives no lock between tabs.
 // The database belongs to the address in the browser, so keep the same port, also for `wipe`.
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -37,6 +40,8 @@ type Options = {
   sameWindow: "join" | "own";
   confirmMs: number;
   fake: boolean;
+  /** Listen on the local network, for this host name only. Only with invented messages. */
+  lan?: string;
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
 };
 /** A link of a conversation, on this origin only: the token goes there. */
@@ -105,7 +110,22 @@ export async function labelKey(dir = STATE): Promise<Uint8Array> {
 }
 export const forgetLabelKey = (dir = STATE) =>
   rm(join(dir, "label-key"), { force: true });
+/** Where to listen, and the only host name that a request can have. The local network is not encrypted and anyone on
+ *  it can connect: never for a real account. */
+export function addressOf(
+  port: number,
+  lan: string | undefined,
+  fake: boolean,
+) {
+  if (lan === undefined)
+    return { hostname: "127.0.0.1", host: `127.0.0.1:${port}` };
+  if (!fake) throw new Error("--lan is only for --fake.");
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(lan))
+    throw new Error("--lan needs the host name of this machine.");
+  return { hostname: "0.0.0.0", host: `${lan}:${port}` };
+}
 export async function startPreview(options: Options) {
+  const { hostname, host } = addressOf(options.port, options.lan, options.fake);
   const pageKey = Buffer.from(
     crypto.getRandomValues(new Uint8Array(32)),
   ).toString("base64url");
@@ -123,9 +143,8 @@ export async function startPreview(options: Options) {
     origin: options.origin,
     account: accountOf(options.bearer),
   });
-  const host = `127.0.0.1:${options.port}`;
   const server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname,
     port: options.port,
     development: false,
     fetch: createPageHandler({
@@ -159,13 +178,13 @@ export async function startPreview(options: Options) {
   };
 }
 /** Serves only the page that deletes the browser's copies, until it says that it did. */
-export async function serveWipe(port: number) {
+export async function serveWipe(port: number, lan?: string, fake = false) {
+  const { hostname, host } = addressOf(port, lan, fake);
   const assets = await assetsOf();
-  const host = `127.0.0.1:${port}`;
   let end = () => {};
   const done = new Promise<void>((resolve) => (end = resolve));
   const server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname,
     port,
     development: false,
     fetch(request) {
@@ -203,9 +222,16 @@ export async function serveWipe(port: number) {
 export function fakeAccount(latencyMs = 120) {
   const fake = fakeServer();
   const words = "uma mensagem inventada para o teste da prévia ";
+  let place = 0;
   const fill = (room: string, thread: string, n: number) => {
+    // Each text says its conversation: a wrong one on the screen can be seen.
+    place++;
     for (let i = 0; i < n; i++)
-      fake.post(room, thread, `${i + 1}. ${words.repeat(1 + (i % 7))}`);
+      fake.post(
+        room,
+        thread,
+        `${i + 1}. [conversa ${place}] ${words.repeat(1 + (i % 7))}`,
+      );
   };
   fill(ROOM, "main", 240);
   fill(ROOM, "abc123", 45);
@@ -266,13 +292,19 @@ async function main() {
     return at < 0 ? undefined : process.argv[at + 1];
   };
   const port = Number(arg("port") ?? 4790);
+  const fakeRun = process.argv.includes("--fake");
+  const asked = process.argv.some((a) => /^--lan(=|$)/.test(a));
+  const lan = asked ? (arg("lan") ?? "") : undefined;
+  // Before anything else, and before a token is asked for.
+  addressOf(port, lan, fakeRun);
   if (process.argv[2] === "wipe") {
-    const wipe = await serveWipe(port);
+    const wipe = await serveWipe(port, lan, fakeRun);
     console.info(
       `Open this address in the browser that you used for the test:\n${wipe.url}`,
     );
     await wipe.done;
-    await forgetLabelKey();
+    // The run with invented messages has no key of its own.
+    if (!fakeRun) await forgetLabelKey();
     console.info("The browser deleted the local copies.");
     return;
   }
@@ -282,7 +314,7 @@ async function main() {
       arg("same-window") === "join" ? ("join" as const) : ("own" as const),
     confirmMs: Number(arg("confirm-ms") ?? 60_000),
   };
-  if (process.argv.includes("--fake")) {
+  if (fakeRun) {
     const { fake, links } = fakeAccount();
     const preview = await startPreview({
       ...settings,
@@ -292,6 +324,7 @@ async function main() {
       labelKey: new Uint8Array(32),
       links,
       fake: true,
+      ...(lan === undefined ? {} : { lan }),
       fetch: fake.fetch,
     });
     console.info(`Invented messages, no account. Open:\n${preview.url}`);
@@ -334,7 +367,7 @@ if (import.meta.main)
     // Only this file's own messages: another error can have a link in it.
     const said =
       error instanceof Error &&
-      /^(That is|No conv|The page)/.test(error.message);
+      /^(That is|No conv|The page|--lan)/.test(error.message);
     console.error(
       said ? (error as Error).message : "The preview did not start.",
     );

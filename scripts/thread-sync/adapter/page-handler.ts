@@ -18,7 +18,6 @@ const SAFE = {
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "cross-origin-resource-policy": "same-origin",
-  "cross-origin-opener-policy": "same-origin",
 };
 const text = (status: number, body: string, type = "text/plain") =>
   new Response(body, {
@@ -44,7 +43,15 @@ export function createPageHandler(options: {
     for (let i = 0; i < key.length; i++) wrong |= key[i]! ^ (other[i] ?? 0);
     return wrong === 0;
   };
+  // A browser refuses it, with an error, from an address that is not a secure context (serve.ts --lan).
+  const isolated = /^(127\.0\.0\.1|localhost)(:|$)/.test(options.host);
   return async (request: Request): Promise<Response> => {
+    const response = await answer(request);
+    if (isolated)
+      response.headers.set("cross-origin-opener-policy", "same-origin");
+    return response;
+  };
+  async function answer(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("origin");
     // Another site that points its name at this machine, or a page of another origin.
@@ -83,7 +90,7 @@ export function createPageHandler(options: {
         : text(400, "bad call");
     }
     return text(404, "no such call");
-  };
+  }
 }
 const whole = (v: unknown): v is number =>
   Number.isSafeInteger(v) && (v as number) >= 0;

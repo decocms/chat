@@ -18,6 +18,7 @@ import type { Ask, Client, Screen } from "./mode";
 import { createNovo } from "./novo";
 import { runStage, startRun, stages, summary, type Results } from "./script";
 import {
+  addressOf,
   fakeAccount,
   forgetLabelKey,
   labelKey,
@@ -431,6 +432,7 @@ test("the local process: 127.0.0.1 only, the key for every call, no secret in wh
     expect(got.headers.get("content-security-policy")).toContain(
       "default-src 'none'",
     );
+    expect(got.headers.get("cross-origin-opener-policy")).toBe("same-origin");
     const body = await got.text();
     for (const secret of [BEARER, preview.pageKey, ROOM, OTHER])
       expect(body).not.toContain(secret);
@@ -554,4 +556,70 @@ test("wipe: it needs no credential, serves only the page, and ends when the page
     ).status,
   ).toBe(200);
   await wipe.done;
+});
+
+test("the local network: only with invented messages, and only for the name that was given", async () => {
+  expect(addressOf(1, undefined, false)).toEqual({
+    hostname: "127.0.0.1",
+    host: "127.0.0.1:1",
+  });
+  for (const bad of ["", "*", "--port", "a b", "x:80", "http://x"])
+    expect(() => addressOf(1, bad, true)).toThrow("--lan");
+  const { fake, links } = fakeAccount(1);
+  const options = {
+    origin: "http://localhost:9",
+    bearer: BEARER,
+    labelKey: KEY,
+    links,
+    port: ++port,
+    sameWindow: "own" as const,
+    confirmMs: 1,
+    fetch: fake.fetch,
+    lan: "machine.local",
+  };
+  expect(startPreview({ ...options, fake: false })).rejects.toThrow("--lan");
+  expect(serveWipe(port, "machine.local")).rejects.toThrow("--lan");
+  const preview = await startPreview({ ...options, fake: true });
+  ends.push(() => void preview.stop());
+  const status = async (host: string, origin?: string) =>
+    (
+      await fetch(`http://127.0.0.1:${port}/config`, {
+        headers: {
+          host,
+          "x-page-key": preview.pageKey,
+          ...(origin ? { origin } : {}),
+        },
+      })
+    ).status;
+  const own = `machine.local:${port}`;
+  const page = await fetch(`http://127.0.0.1:${port}/`, {
+    headers: { host: own },
+  });
+  expect(page.status).toBe(200);
+  // Chrome logs an error for it there.
+  expect(page.headers.has("cross-origin-opener-policy")).toBe(false);
+  expect(await status(own, `http://${own}`)).toBe(200);
+  expect(await status(own, "http://evil.example")).toBe(403);
+  for (const host of [`127.0.0.1:${port}`, `other.local:${port}`])
+    expect(await status(host)).toBe(403);
+});
+
+test("the command with --lan and no --fake ends before it asks for a token", async () => {
+  for (const args of [
+    ["--lan", "machine.local"],
+    ["--lan=machine.local"],
+    ["--lan"],
+    ["wipe", "--lan", "machine.local"],
+  ]) {
+    const run = Bun.spawn(
+      ["bun", `${import.meta.dir}/serve.ts`, ...args, "--port", "47099"],
+      { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+    );
+    expect(await run.exited).toBe(1);
+    const said =
+      (await new Response(run.stdout).text()) +
+      (await new Response(run.stderr).text());
+    expect(said).toContain("--lan is only for --fake.");
+    expect(said).not.toContain("token");
+  }
 });

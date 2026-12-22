@@ -138,6 +138,8 @@ async function start() {
   addEventListener("pagehide", () => client.close());
 
   el("fake").hidden = !config.fake;
+  // Then each tab reads ahead for itself: more requests, and still the right messages.
+  el("alone").hidden = !!navigator.locks;
   const reload = () => location.reload();
   for (const m of MODES) {
     const button = el<HTMLButtonElement>(m);
