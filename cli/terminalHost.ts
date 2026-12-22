@@ -4,6 +4,7 @@
 // opens that agent in its own terminal, else the agent runs twice.
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
+import { bunLacksPty } from "./nativeTerminals";
 import type { TerminalRow, Terminals } from "./terminals";
 
 export type HostKind = "native" | "hc";
@@ -47,7 +48,7 @@ export function bunUnsupported(bin: string): string | null {
   });
   const m = /^(\S+) (true|false)\s*$/.exec(r.stdout ?? "");
   if (r.status !== 0 || !m) return `the Bun at ${bin} did not start`;
-  return m[2] === "true" ? null : `Bun ${m[1]} has no PTY (native terminals need Bun 1.3.5 or newer)`;
+  return bunLacksPty(m[1]!, m[2] === "true");
 }
 
 /** Close the runner's terminals in herdr-core, before native terminals open the same agents: `/exit` first (the

@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KEYS, nativeTerminals, nativeUnsupported, screenStatus, type RegistryEntry } from "./nativeTerminals";
+import { bunLacksPty, KEYS, nativeTerminals, nativeUnsupported, screenStatus, shimTarget, withoutWin32Input, type RegistryEntry } from "./nativeTerminals";
 
 describe("screenStatus", () => {
   test("a menu is blocked, esc to interrupt is working, else idle", () => {
@@ -16,6 +16,25 @@ describe("screenStatus", () => {
   test("key names are terminal bytes", () => {
     expect(KEYS.enter).toBe("\r");
     expect(KEYS.down).toBe("\x1b[B");
+  });
+});
+
+describe("Windows", () => {
+  test("ConPTY needs Bun 1.3.14; the PTY of macOS and Linux 1.3.5", () => {
+    expect(bunLacksPty("1.3.13", true, "win32")).toContain("1.3.14");
+    expect(bunLacksPty("1.3.14", true, "win32")).toBeNull();
+    expect(bunLacksPty("1.4.4", true, "win32")).toBeNull();
+    expect(bunLacksPty("1.3.5", true, "darwin")).toBeNull();
+    expect(bunLacksPty("1.3.4", false, "linux")).toContain("1.3.5");
+  });
+  test("what an npm shim runs", () => {
+    const js = 'IF EXIST "%dp0%\\node.exe" (\r\n)\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n';
+    expect(shimTarget(js)).toBe("node_modules\\@openai\\codex\\bin\\codex.js");
+    expect(shimTarget('"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*')).toBe("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe");
+    expect(shimTarget("@echo off\r\ndel %*")).toBeNull();
+  });
+  test("ConPTY's request for win32 key records is taken out", () => {
+    expect(Buffer.from(withoutWin32Input(Buffer.from("\x1b[?9001h\x1b[?1004hhi\x1b[?9001h"))).toString()).toBe("\x1b[?1004hhi");
   });
 });
 

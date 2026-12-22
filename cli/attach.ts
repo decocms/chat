@@ -1,10 +1,12 @@
 // `deco-chat attach <room>`: look at and type into the terminal of a room's agent that the runner hosts itself
 // (cli/nativeTerminals.ts), from any terminal; Ctrl-] leaves it running. The runner serves a local socket
-// (~/.deco-chat/terminals/attach.sock, only this user): the client sends one JSON line with the room (or a terminal
+// (~/.deco-chat/terminals/attach.sock, only this user; on Windows a named pipe whose random name is in attach.pipe): the
+// client sends one JSON line with the room (or a terminal
 // address) and its size, gets one JSON line back, then the screen so far and every new byte. Its keys go as JSON lines
 // ({d: base64} or {resize: [cols, rows]}).
-import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import type { NativeTerminals } from "./nativeTerminals";
@@ -14,6 +16,25 @@ export const DETACH = 0x1d;
 
 export type AttachHello = { room?: string; address?: string; cols?: number; rows?: number };
 export type AttachReply = { ok: true; address: string; name?: string | null } | { error: string };
+
+/** Where the runner listens, given the registry folder. Windows has no socket files that Node can use: a named pipe, and
+ *  its name is random and new at each start, in a file of this user's folder. So no other user of the computer can take
+ *  the name first and get what a person types. */
+export function newAttachPath(dir: string): string {
+  if (process.platform !== "win32") return join(dir, "attach.sock");
+  const pipe = `\\\\.\\pipe\\deco-chat-${randomBytes(16).toString("hex")}`;
+  writeFileSync(join(dir, "attach.pipe"), pipe);
+  return pipe;
+}
+/** Where the running runner listens. */
+export function attachPath(dir: string): string {
+  if (process.platform !== "win32") return join(dir, "attach.sock");
+  try {
+    return readFileSync(join(dir, "attach.pipe"), "utf8").trim();
+  } catch {
+    return "\\\\.\\pipe\\deco-chat-none";
+  }
+}
 
 /** The live terminal of a room (its label `deco-chat.room`), or of an address. */
 export function findTerminal(t: NativeTerminals, hello: AttachHello): string | null {
@@ -50,7 +71,8 @@ export function serveAttach(
   size: { cols: number; rows: number },
   log?: (msg: string) => void,
 ): Server {
-  rmSync(path, { force: true });
+  const pipe = process.platform === "win32";
+  if (!pipe) rmSync(path, { force: true });
   const attached = new Map<string, number>();
   const server = createServer((sock) => {
     let address: string | null = null;
@@ -106,7 +128,10 @@ export function serveAttach(
       }
     });
   });
+  // Attach is an extra: without it the agents still run.
+  server.on("error", (e) => log?.(`deco-chat attach is off: ${e.message}`));
   server.listen(path, () => {
+    if (pipe) return;
     try {
       chmodSync(path, 0o600);
     } catch {}
@@ -197,4 +222,15 @@ export function openAttachWindow(
   writeFileSync(file, ["#!/bin/sh", ...env, `exec ${o.argv.map(quote).join(" ")}`, ""].join("\n"), { mode: 0o700 });
   open("open", ["-a", "Terminal", file]);
   return file;
+}
+
+/** The room's ↗ on Windows: a new console window that runs `argv`. `start` gives it a console of its own (the runner has
+ *  none). Its line is one string for cmd.exe: the program and its folder come from this install, the room id is checked. */
+export function openAttachConsole(argv: string[], title = "deco.chat"): void {
+  const bad = argv.find((a) => /["%!\r\n]/.test(a));
+  if (bad !== undefined) throw new Error(`cannot start ${bad} from cmd.exe`);
+  const line = `"start "${title}" ${argv.map((a) => `"${a}"`).join(" ")}"`;
+  spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", line], { stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true })
+    .on("error", () => {})
+    .unref();
 }

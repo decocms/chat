@@ -19,13 +19,15 @@ if (args[0] === "auth") {
 if (args[0] === "plugin") process.exit(0);
 const after = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const session = after("--resume") ?? after("--session-id") ?? "none";
-const dir = join(homedir(), ".claude", "projects", process.cwd().replace(/[^a-zA-Z0-9]/g, "-"));
+// The test's home: hc on Windows gives its programs the USERPROFILE of the logged-in person.
+const dir = join(process.env.HOME || homedir(), ".claude", "projects", process.cwd().replace(/[^a-zA-Z0-9]/g, "-"));
 mkdirSync(dir, { recursive: true });
 writeFileSync(join(dir, `${session}.jsonl`), "{}\n");
 note("start", {
   tty: !!process.stdin.isTTY && !!process.stdout.isTTY,
   resumed: args.includes("--resume"),
   session,
+  profile: homedir(),
   room: process.env.DECO_CHAT_ROOM ?? null,
   token: !!process.env.DECO_CHAT_AGENT_ID,
 });

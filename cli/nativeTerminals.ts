@@ -6,11 +6,16 @@
 // Limits:
 // - The PTYs live in the runner's process. When the runner ends (an update of the CLI, `watch` stopped), its agents end
 //   too, and its next start opens them again with --resume (the conversation is kept).
-// - Bun only (the PTY is Bun's), and not on Windows: the runner falls back to herdr-core there.
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// - Bun only (the PTY is Bun's).
+// Windows (ConPTY, Bun 1.3.14 or newer) differs in three ways: a program there does not end with SIGHUP, so its process
+// tree is ended with taskkill, and before the PTY closes (closing first can block until Windows 11 24H2); what an npm `.cmd`
+// runs is started without cmd.exe; and ConPTY asks its terminal for win32 key records, which an attached terminal must not see.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { menuOf } from "./menu";
+import { olderVersion } from "./versionOrder";
 import type { RunSpec, TerminalInfo, TerminalRow, Terminals } from "./terminals";
 
 /** The parts of Bun's PTY that this file uses (the CLI is type-checked for Node, without Bun's types). */
@@ -46,9 +51,59 @@ export function bunPtySpawn(): BunSpawn | null {
 
 /** Why native terminals cannot run here, or null when they can. */
 export function nativeUnsupported(): string | null {
-  if (process.platform === "win32") return "native terminals are not supported on Windows yet";
-  if (!bunPtySpawn()) return "native terminals need the Bun runtime (Bun.Terminal)";
-  return null;
+  const version = process.versions.bun;
+  if (!version) return "native terminals need the Bun runtime (Bun.Terminal)";
+  return bunLacksPty(version, !!bunPtySpawn());
+}
+
+/** Why this Bun has no PTY that works here, or null. `terminal`: it has `Bun.Terminal`. On Windows the class was there
+ *  before it worked: ConPTY came in 1.3.14 (oven-sh/bun#29522). */
+export function bunLacksPty(version: string, terminal: boolean, platform: string = process.platform): string | null {
+  const min = platform === "win32" ? "1.3.14" : "1.3.5";
+  return !terminal || olderVersion(version, min) ? `Bun ${version} has no PTY (native terminals need Bun ${min} or newer)` : null;
+}
+
+/** ConPTY's request for win32 key records (`ESC [ ? 9001 h`). An attached Windows Terminal would obey, and Ctrl-] would
+ *  no longer come as its byte. */
+const WIN32_INPUT = Buffer.from("\x1b[?9001h");
+export function withoutWin32Input(d: Uint8Array): Uint8Array {
+  let b = Buffer.from(d);
+  for (let i = b.indexOf(WIN32_INPUT); i >= 0; i = b.indexOf(WIN32_INPUT))
+    b = Buffer.concat([b.subarray(0, i), b.subarray(i + WIN32_INPUT.length)]);
+  return b;
+}
+
+/** What an npm `.cmd` shim runs: its script or program, relative to the shim's folder; null when it is no npm shim. */
+export function shimTarget(shim: string): string | null {
+  return /"%~?dp0%?\\?([^"%]+\.(?:[cm]?js|exe))"\s+%\*/i.exec(shim)?.[1] ?? null;
+}
+
+/** The command line that Windows can start. An npm install of Claude Code or Codex is a `.cmd`, which only cmd.exe runs,
+ *  and cmd.exe would read the quotes in Codex's arguments again: so what the shim runs is started without it. */
+export function windowsArgv(argv: string[]): string[] {
+  const [file = "", ...args] = argv;
+  if (!/\.cmd$/i.test(file)) return argv;
+  const target = shimTarget(readFileSync(file, "utf8"));
+  if (!target) throw new Error(`${file} is not an npm program that the runner can start`);
+  const path = join(dirname(file), target);
+  if (/\.exe$/i.test(path)) return [path, ...args];
+  const node = join(dirname(file), "node.exe"); // the shim takes this one first
+  return [existsSync(node) ? node : "node", path, ...args];
+}
+
+/** End these programs and what they started. */
+function hangUp(procs: BunProc[]): void {
+  if (!procs.length) return;
+  if (process.platform === "win32") {
+    try {
+      execFileSync("taskkill", ["/T", "/F", ...procs.flatMap((p) => ["/PID", String(p.pid)])], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
+    } catch {} // one that is gone already is an error too
+    return;
+  }
+  for (const p of procs)
+    try {
+      p.kill("SIGHUP");
+    } catch {}
 }
 
 /** A question on the screen with no numbered options: Claude Code's "Trust this folder?" (`❯ No, exit` / `Yes, I trust
@@ -221,8 +276,8 @@ export async function nativeTerminals(o: {
       }, i * 60),
     );
   };
-  const env = () => {
-    const out: Record<string, string | undefined> = { ...process.env, TERM: "xterm-256color" };
+  const env = (more: Record<string, string> = {}) => {
+    const out: Record<string, string | undefined> = { ...process.env, TERM: "xterm-256color", ...more };
     // The runner's own variables are not the agent's (an agent is not the runner, and not inside herdr-core).
     for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE", "DECO_CHAT_RUNNER", "DECO_CHAT_TERMINALS"])
       delete out[k];
@@ -238,14 +293,16 @@ export async function nativeTerminals(o: {
       screen.loadAddon(serializer);
       const taps = new Set<Tap>();
       const undrawn: Uint8Array[] = [];
-      const proc = spawn(spec.argv, {
+      const win = process.platform === "win32";
+      const proc = spawn(win ? windowsArgv(spec.argv) : spec.argv, {
         cwd: spec.cwd,
-        env: env(),
+        env: env(spec.env),
         terminal: {
           cols: COLS,
           rows: ROWS,
           name: "xterm-256color",
           data: (_t, d) => {
+            if (win) d = withoutWin32Input(d);
             undrawn.push(d);
             screen.write(d, () => void undrawn.shift());
             for (const t of taps) t.data(d);
@@ -299,10 +356,7 @@ export async function nativeTerminals(o: {
       save(e);
     },
     kill(address) {
-      const e = must(address);
-      try {
-        e.proc.kill("SIGHUP");
-      } catch {}
+      hangUp([must(address).proc]);
       drop(address);
     },
     flush: (address) => new Promise((r) => must(address).screen.write("", r)),
@@ -320,12 +374,8 @@ export async function nativeTerminals(o: {
       e.screen.resize(cols, rows);
     },
     closeAll() {
-      for (const address of [...live.keys()]) {
-        try {
-          live.get(address)?.proc.kill("SIGHUP");
-        } catch {}
-        drop(address);
-      }
+      hangUp([...live.values()].map((e) => e.proc));
+      for (const address of [...live.keys()]) drop(address);
     },
   };
   return self;
