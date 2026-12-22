@@ -9126,6 +9126,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - Not changed: `shared/agentStageText.ts` (the fix under an agent's row: Cecilia's "every error tells what to do"; one sentence for all reasons would give the wrong fix), and rows that need a new surface (snackbar or screen state) or another button (Abrir ajustes, Convidar, Reconectar).
 - Other options: keep the inventory's labels word for word (some would give a wrong fix or name no action).
 - Risk: low. Only texts change, plus the handle field's failure line.
+
 ### 2026-12-22 · fix/web-aviso · The DS Aviso on web: snackbar, connection chip, destructive text
 
 - Agent: claude-opus-5-5
@@ -9153,4 +9154,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: raise the LIMIT of the context query (it loads the text of about 100 messages); keep a counter in `meta` (one more value to keep correct on deletes and moves); a longer window for the pause (nobody asked for it).
 - Risk: medium. Two agents can exchange up to 100 messages before a person must write. Agents rarely write 100 messages in 10 minutes, so in practice the router's limit is the one that stops a loop.
 - Undo: revert the commit.
+
+### 2026-12-22 · feat/agent-status-line · One status line per agent in "Seus agents"
+
+- Agent: claude-opus-5-5
+- Context: Pamela's approved design (deco.chat thread 7320b629): the switch is the person's intent, one short status line next to it, a red dot and at most one button only when it needs the person. #1551 did it with its own server part, which #1589 replaced. This pull request does only the card, on top of #1589.
+- Decision:
+  - `shared/agentStatus.ts` maps the stage (`shared/agentStage.ts`) and the server's relaunches to one status. The words are in `shared/agentStageText.ts` (the old reasons and fixes are gone).
+  - The room's agents answer sends `retries` and `fail_reason` (and `fail_detail`, the platform, for `missing`) for a runner's agent that is on and failed since it last listened. These are existing columns of `room_agents`. Without them the app cannot tell "reconectando sozinho…" from "não conseguiu reconectar" (parked past `RELAUNCH_MAX`) or "Instalar". `off_reason` and `off_detail` keep their meaning (only for a switch that is off), so the native clients do not change.
+  - Left out: "o Claude Code pede login" and "espera sua resposta". The answer has no signal for them (only the screen's last lines of a `gave_up`, and the runner already closed that terminal), so "Fazer login" / "Abrir o Claude Code" could not work.
+  - "Tentar de novo" turns the switch off and on (a new launch, `retries` back to 0), as the old "Tentar de novo" did. No new endpoint.
+  - "Atualizar" and "Instalar" copy the command (`npm i -g @decocms/chat@latest`, the Claude Code installer for the platform).
+  - Header: "N precisa(m) de você · N ouvindo · N abrindo · N reconectando · N dormindo"; with one agent, its own line. What needs you comes first, unlike the approved example ("1 ouvindo · 1 reconectando · 1 precisa de você"): the sidebar cut that example after "1 reconectand…", so the red dot had no visible reason. The header and a computer that sleeps are grey (the face's dot too), red only when one needs you.
+  - A session opened by hand whose session is gone keeps no switch (owner, msg 7481), with "sessão fechada · reabra no terminal".
+  - The machine name shows only with more than one computer, or on a phone.
+- Other options: a new retry endpoint (#1551; a server change that the plan leaves out); screen-text guesses for login (fragile, and the terminal is gone).
+- Risk: low. Only the card's texts change, plus three optional fields in one answer.
+- Undo: Revert the pull request.
 - Status: open
