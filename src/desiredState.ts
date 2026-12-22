@@ -299,6 +299,20 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       );
       continue;
     }
+    // opening a second time in the same turn on: its client exited and the runner opened it again. That is a relaunch
+    // (src/switchSettle.ts), with its count and its growing wait: before, each one only moved the start, so settleSwitches
+    // never saw a failed stage and a runner whose Claudes exited at once reopened them every pass (~17 s) without end,
+    // each report poking the person's apps and machines (22 Dec 2026: 25 agents of one Mac, D1 reads x15).
+    if (a.state === "opening")
+      writes.push(
+        db
+          .prepare(
+            `UPDATE room_agents SET switched_at = ?1 + ${relaunchDelaySql("retries")}, runner_at = NULL, started_at = NULL,
+               off_reason = 'ended', off_at = ?1, off_detail = NULL, retries = coalesce(retries, 0) + 1
+             WHERE ${mine} AND started_at >= coalesce(switched_at, 0) AND coalesce(retries, 0) <= ${RELAUNCH_MAX}`,
+          )
+          .bind(now, a.agent_id, email, a.epoch, machine),
+      );
     writes.push(db.prepare(`UPDATE room_agents SET runner_at = ?1 WHERE ${mine} AND (runner_at IS NULL OR runner_at < coalesce(switched_at, 0))`).bind(now, a.agent_id, email, a.epoch, machine));
     // opening: a terminal it just opened (also a reopen after its Claude exited): the start is now. asking: its menu
     // waits for an answer in the room: the start is now too. running: a terminal it opened before (a report after a
@@ -314,7 +328,8 @@ export async function applyRunnerReport(db: DesiredDb, email: string, machine: s
       writes.push(
         db
           .prepare(
-            `UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE ${mine}${a.state === "running" ? " AND (started_at IS NULL OR started_at < coalesce(switched_at, 0))" : ""}`,
+            // Not while it waits for its relaunch (switched_at ahead): its next start is the one after the wait.
+            `UPDATE room_agents SET started_at = ?1, runner_at = coalesce(runner_at, ?1) WHERE ${mine} AND coalesce(switched_at, 0) <= ?1${a.state === "running" ? " AND (started_at IS NULL OR started_at < coalesce(switched_at, 0))" : ""}`,
           )
           .bind(now, a.agent_id, email, a.epoch, machine),
       );
