@@ -9867,3 +9867,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. It changes what is under each message in every room.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-22 · fix/growth-metrics-500 · The growth report is stored for 10 minutes
+
+- Agent: claude-opus-5-5
+- Context: `GET /api/metrics/growth` (room app `apps/growth.html`) answered HTTP 500 on 2026-12-22, while D1 was "overloaded" (the same bursts as the 500s on `/api/me`). Each call ran about 10 scans of `events` at once with no cache (60 days of all events for a 30-day window, 10 weeks for retention). A failed D1 read threw, and the route answered 500.
+- Decision:
+  - `sharedGrowth` (`src/reports.ts`) stores the result in `report_state` for 10 minutes per window, segment and `since`, recomputed by one isolate at a time (`sharedReport`), as the costs and AI spend reports do. A stale result is served at once while one isolate recomputes it. One read per isolate at a time.
+  - The numbers can be up to 10 minutes old. The queries do not change.
+- Other options: make the queries cheaper (a daily rollup of the events, like the AI spend): a larger change; it can come later. Answer 503 instead of 500: the app still shows no numbers.
+- Risk: low. One `report_state` row per window, segment and `since` date that someone opened.
+- Undo: Revert the pull request.
+- Status: open
