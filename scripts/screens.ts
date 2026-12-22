@@ -9476,6 +9476,9 @@ async function docMessageScreens(
   await button(phone).tap();
   await opened();
   await shot(phone, "doc-message-open-390.png");
+  await phone.emulateMedia({ colorScheme: "dark" });
+  await shot(phone, "doc-message-open-390-dark.png");
+  await phone.emulateMedia({ colorScheme: "light" });
   check(await pressed(phone), "the open doc's button is pressed");
   check(
     (await phone.locator("[data-document-tasks] form").count()) === 0,
@@ -9543,6 +9546,9 @@ async function docMessageScreens(
   await box(phone).locator("[data-composer-send]").tap();
   await peek(phone).filter({ hasText: toMain }).waitFor();
   await shot(phone, "doc-message-room-390.png");
+  await phone.emulateMedia({ colorScheme: "dark" });
+  await shot(phone, "doc-message-room-390-dark.png");
+  await phone.emulateMedia({ colorScheme: "light" });
   await peek(phone).tap();
   await closed();
   const row = (page: Page, text: string) =>
