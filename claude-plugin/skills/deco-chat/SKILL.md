@@ -184,6 +184,15 @@ Rules for the content of the document:
 - The app fills a box with a fixed height. Read `hostContext.containerDimensions.height` (in `ui/initialize`; the document sizes are approximately 240, 420 and 680 px). Make the content fit that height, with the useful part first. Do not use inner scrolling for the main view. Hide scrollbars: `*{scrollbar-width:none}*::-webkit-scrollbar{display:none}`.
 <!-- /agent-rules -->
 
+**The room document:**
+
+<!-- agent-rules:room-doc -->
+- The room document (no `epic_id`) is the living summary of the room. Under its title and the line about what the room is for, keep a paragraph `**Agora:**` (`**Now:**` in an English room): 2-4 lines about what is done, the state, and what waits on whom.
+- When you close a thread (`done`), change the scope of a thread, or record a decision that changes what the room delivers, rewrite that paragraph in the same turn (`update_doc` with no `epic_id`). Also correct the scope and the decisions in the document if they changed. Remove what is finished. Do not append a log.
+- Do not list the threads in the room document. The room shows them.
+- Keep the other parts of the document: its `## Tarefas` lines and its `[[app:…]]` lines.
+<!-- /agent-rules -->
+
 **Files for your human:**
 
 <!-- agent-rules:files -->

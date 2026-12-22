@@ -3816,6 +3816,7 @@ try {
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
+  if (flag("room-doc")) await roomDocScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
@@ -9222,6 +9223,93 @@ async function killThreadScreens(
   await desk.close();
 
   // Phones have no threads drawer (Gimenes, df22340d msg 3135): no row to long-press at 390 px.
+}
+
+/**
+ * The room doc from its seed to its upkeep (--room-doc, Cecilia, PR #1342). A new room "Vitrine de verão" gets a first
+ * message of a person in main, so the server seeds the doc (title and `**Para que serve:**`, no model call). Then the
+ * doc as an agent keeps it after a thread closes (the `room-doc` rule): `**Agora:**`, scope and decisions, no list of
+ * threads. At 1440 px and 390 px, light and dark. The run fails if the seed does not come, or if it is over 120
+ * characters.
+ */
+async function roomDocScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const first =
+    "Vamos usar esta sala para lançar a vitrine de verão da loja até o fim de janeiro, com fotos novas e frete grátis.";
+  const kept = [
+    "# Vitrine de verão",
+    "",
+    "**Para que serve:** lançar a vitrine de verão da loja até o fim de janeiro.",
+    "",
+    "**Agora:** as fotos novas estão no ar. O frete grátis espera a aprovação da Bia (financeiro) até quinta. Depois disso, só falta o banner da home.",
+    "",
+    "## Escopo",
+    "",
+    "- Vitrine de verão com fotos novas",
+    "- Frete grátis acima de R$ 199",
+    "- Fora: cupom de primeira compra (fica para fevereiro)",
+    "",
+    "## Decisões",
+    "",
+    "- Frete grátis só para o Sudeste no lançamento",
+    "",
+  ].join("\n");
+  for (const width of [1440, 390] as const) {
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 800;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const made = await fetch(`${base}/api/books`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ title: "Vitrine de verão" }),
+      });
+      if (!made.ok) throw new Error(`room-doc: create room: ${made.status}`);
+      const { id } = (await made.json()) as { id: string };
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await commands(page, id, [{ t: "msg", thread: "main", text: first }]);
+      const button = page.locator(
+        phone
+          ? '[data-phone-thread-item="doc"]:visible'
+          : '[data-room-pane-button="doc"]:visible',
+      );
+      const pane = page.locator("[data-room-document]");
+      if (!(await pane.isVisible())) await button.first().click();
+      await pane.waitFor();
+      if (
+        !phone &&
+        (await page.locator("[data-room-layout]").getAttribute("data-pane")) !==
+          "doc"
+      )
+        await button.first().click();
+      const preview = page.locator(
+        "[data-document] [data-document-preview]:visible",
+      );
+      await preview.getByText("Para que serve:").waitFor({ timeout: 10_000 });
+      const seed = (await preview.innerText()).trim();
+      if (seed.length >= 120)
+        throw new Error(`room-doc: the seed has ${seed.length} characters`);
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      const save = async (file: string) => {
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      await save(`room-doc-seed-${scheme}-${width}.png`);
+      await commands(page, id, [{ t: "doc", text: kept }]);
+      await preview.getByText("as fotos novas estão no ar").waitFor();
+      await page.waitForTimeout(400);
+      await save(`room-doc-agora-${scheme}-${width}.png`);
+      await context.close();
+    }
+  }
 }
 
 /**
