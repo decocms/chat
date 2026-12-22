@@ -37,7 +37,7 @@ build([cli, "--compile", "--outfile", compiled]);
 
 const ROOM = "e2eroom12345";
 const AGENT = `a_${"1".repeat(32)}`;
-type Start = { event: string; pid: number; tty?: boolean; resumed?: boolean; session?: string; room?: string; token?: boolean };
+type Start = { event: string; pid: number; tty?: boolean; resumed?: boolean; session?: string; profile?: string; room?: string; token?: boolean };
 
 const until = async (what: string, f: () => unknown, ms = 60_000) => {
   const t0 = Date.now();
