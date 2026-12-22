@@ -9155,12 +9155,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
-### 2026-12-22 · fix/agent-pause-no-window · The room's pause has no time window
+### 2026-12-22 · fix/agent-pause-no-window · One rule stops a loop of agents
 
 - Agent: claude-opus-5-6
-- Context: Gimenes: 100 agent messages in a row must stop, no matter how long they took. This replaces "Its window of 10 minutes … do not change" in "2026-12-22 · feat/agent-run-limit-100".
-- Decision: `agentStreak` reads no time. A person's file with no text or poll ends the run too, in this count and in the router's (`COUNTED_SQL`). A private answer to a permission ask does not: the room does not see it. There is no exception for a thread that already has 100 agent messages in a row: it pauses at the deploy, until a person writes in it.
-- Other options: count only messages after the deploy (one more rule to keep, for a state that one message of a person ends).
-- Risk: medium. Before, a pause ended by itself in 10 minutes. Now only a person ends it, and until then a webhook's own posts in that thread get a 409.
+- Context: Gimenes replaced the two limits of 100 ("2026-12-22 · feat/agent-run-limit-100") with one rule: 20 agent messages in 10 minutes, from two or more agents, with nothing from a person, wake no agent. A long autonomous job goes on. He did not say how some cases behave.
+- Decision:
+  - The refusal of a post ("room paused") is removed. Every listen asks the server before it wakes an agent, so the rule in those answers is enough. It is also in the paths that the router did not cover: the router off, a failed router, a burst, role agents and the notify URL.
+  - The count includes the message itself (the 20th wakes no one), and the window ends at the message's own time, not at the time of the read. A listen that asks later gets the same answer.
+  - The two agents can be any two that wrote in the window. A message with no agent on it (the message of an upload) counts, but is never one more agent of its person.
+  - `read_room` keeps `paused`, always false: older clients read it.
+  - `AGENT_STREAK_OFF` is not read. It only removed the refusal, which no room has now. The value stays in `wrangler.jsonc` until a human removes it.
+- Not changed: `ROLE_AGENT_CAP` (`Book.roleWake`): at most 30 wakes an hour that come only from the person's own agents, for a person with two or more agents in the room or a role agent.
+- Other options: keep the refusal too (a long job's reports are refused); ask the clock at the read (a stopped message wakes an agent later, and the loop starts again by itself).
+- Risk: medium. A loop slower than 20 messages in 10 minutes never stops. An agent that reports 19 times in 10 minutes and gets one answer from another agent does not wake for that answer.
 - Undo: revert the commit.
 - Status: open

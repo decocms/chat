@@ -1,64 +1,66 @@
-// How many agent posts in a row a thread ends with, read from the room's own storage: the router's loop limit
-// (src/router-rule.ts AGENT_RUN) and the room's pause (Book.agentStreak). Both read a few rows first, and up to the
-// limit only when all of those are agents' (almost never). No query returns a message's text.
+// The one limit on agents that talk with no person (Gimenes, Dec 2026): it stops an infinite loop and lets a long
+// autonomous job go on. When a thread has LOOP_MESSAGES agent messages in LOOP_WINDOW_MS, from two or more agents, with
+// nothing from a person in between, an agent's message there wakes no agent. Posts are never refused, and the thread
+// frees itself as time passes. Who asks: the poke of a new message (Book.pokeMessage), the router (src/router-rule.ts
+// rule, src/router.ts gate), and the listens that the router does not decide (Book.roleWake, Book.loopedSince).
 import { WEBHOOK_KIND } from "../shared/webhookBot";
 import { PUBLIC_SQL } from "./privateAsk";
-import { AGENT_RUN, agentsBefore } from "./router-rule";
+
+export const LOOP_MESSAGES = 20;
+export const LOOP_WINDOW_MS = 10 * 60_000;
+/** One agent alone can post at most 30 a minute (AGENT_LIMIT): the most rows that one read takes. */
+const READ_MAX = 300;
 
 /** Runs one query and gives its rows (the Book's `sql.exec(…).toArray()`). */
 export type Rows = <T extends Record<string, SqlStorageValue>>(
   sql: string,
   ...binds: SqlStorageValue[]
 ) => T[];
+type Line = {
+  author: string;
+  kind: string | null;
+  agent_kind: string | null;
+  agent_id: string | null;
+  agent_name: string | null;
+};
 
-/** Agents can't talk among themselves forever: after this many messages in a row with no human, the thread pauses
- *  (Gimenes, Dec 2026: 100, high but still a limit). */
-export const AGENT_STREAK_MAX = 100;
-/** The first read of agentStreak: most threads have a person's message in it. */
-const STREAK_FIRST = 6;
+/** The thread's messages of the window up to one message, newest first (messages_thread_ts index). Not @vibe's, a
+ *  webhook's, a deleted or a private one (src/privateAsk.ts): they neither count nor end the run. */
+export const AGENT_LOOP_SQL = `SELECT author, kind, agent_kind, agent_id, agent_name FROM messages WHERE thread = ? AND ts > ? AND id <= ? AND deleted IS NULL AND ${PUBLIC_SQL()} AND author != 'ai' AND coalesce(agent_kind, '') != '${WEBHOOK_KIND}' ORDER BY ts DESC, id DESC LIMIT ${READ_MAX}`;
 
-/** The messages that both limits read: a text, a poll, or a file that is not an agent's (a person's file with no text
- *  ends the run). An agent's file with no text is left out: routerInput's `before` has only texts, so a run that ends
- *  inside it is never longer than it shows. Not a deleted message, and not a private one (src/privateAsk.ts). */
-const COUNTED_SQL = `deleted IS NULL AND (coalesce(text, '') != '' OR poll IS NOT NULL OR (files IS NOT NULL AND kind IS NOT 'agent')) AND ${PUBLIC_SQL()}`;
-/** The messages that end before `id` in the thread, newest first (messages_thread index). */
-export const AGENT_RUN_SQL = `SELECT kind FROM messages WHERE thread = ? AND id < ? AND ${COUNTED_SQL} ORDER BY id DESC LIMIT ?`;
-export const AGENT_STREAK_SQL = `SELECT author, kind FROM messages WHERE thread = ? AND ${COUNTED_SQL} AND coalesce(agent_kind, '') != ? ORDER BY id DESC LIMIT ?`;
-
-/** The agent posts right before message `id`, back to the last message that is not an agent's, at most AGENT_RUN - 1
- *  (all that the rule needs). `before`: the newest of them, that the caller already has. */
-export function agentRun(
+/** Is `m` an agent's message in a loop, so it wakes no agent? It counts `m` itself. The window ends at the message's
+ *  own time, so every reader gets the same answer, now or later. */
+export function agentLoop(
   rows: Rows,
-  thread: string,
-  id: number,
-  before: readonly { kind: string | null }[],
-) {
-  const run = agentsBefore(before);
-  if (!before.length || run < before.length) return run;
-  return agentsBefore(
-    rows<{ kind: string | null }>(AGENT_RUN_SQL, thread, id, AGENT_RUN - 1),
-  );
-}
-
-/** Agents talking to each other with no human: the run of agent/@vibe messages since a person's message, however
- *  long it took (at most AGENT_STREAK_MAX), counted only when at least two people's agents take part, else 0. */
-export function agentStreak(rows: Rows, thread: string) {
+  m: {
+    id: number;
+    thread: string;
+    author: string;
+    kind?: string | null;
+    agent_kind?: string | null;
+    ts: number;
+  },
+): boolean {
+  if (m.kind !== "agent" || m.agent_kind === WEBHOOK_KIND) return false;
   let n = 0;
-  const authors = new Set<string>();
-  for (const limit of [STREAK_FIRST, AGENT_STREAK_MAX]) {
-    n = 0;
-    authors.clear();
-    for (const m of rows<{ author: string; kind: string | null }>(
-      AGENT_STREAK_SQL,
-      thread,
-      WEBHOOK_KIND,
-      limit,
-    )) {
-      if (m.kind !== "agent" && m.author !== "ai") break;
-      if (m.kind === "agent") authors.add(m.author);
-      n++;
-    }
-    if (n < limit) break; // the run ended inside this read
+  // Each person's agents by id. A line with no agent on it (an upload's message) is never one more agent of its person.
+  const agents = new Map<string, Set<string>>();
+  for (const x of rows<Line>(
+    AGENT_LOOP_SQL,
+    m.thread,
+    m.ts - LOOP_WINDOW_MS,
+    m.id,
+  )) {
+    if (x.kind !== "agent") break; // a person's: a text, a file, a poll or a click on an agent's choices (a reply)
+    n++;
+    const mine = agents.get(x.author) ?? new Set();
+    const who = x.agent_id ?? x.agent_name ?? x.agent_kind;
+    if (who) mine.add(who);
+    agents.set(x.author, mine);
   }
-  return authors.size >= 2 ? n : 0;
+  const distinct = [...agents.values()].reduce(
+    (sum, s) => sum + Math.max(1, s.size),
+    0,
+  );
+  return n >= LOOP_MESSAGES && distinct >= 2;
 }

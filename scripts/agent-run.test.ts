@@ -1,226 +1,194 @@
-// The limits on agents that talk with no person (src/agentRun.ts), on a real SQLite with the room's index: the 100th
-// agent post in a row wakes no agent, the room pauses at 100, a person's message starts both again, and a normal
-// thread costs no long read.
+// The one rule that stops a loop of agents (src/agentRun.ts), on a real SQLite with the room's indexes. Each message
+// carries its own time, so the 10-minute window is tested with no wait.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import {
-  AGENT_RUN_SQL,
-  AGENT_STREAK_MAX,
-  AGENT_STREAK_SQL,
-  agentRun,
-  agentStreak,
+  AGENT_LOOP_SQL,
+  LOOP_MESSAGES,
+  LOOP_WINDOW_MS,
+  agentLoop,
   type Rows,
 } from "../src/agentRun";
-import { AGENT_RUN, rule } from "../src/router-rule";
 
 const NOW = 1_800_000_000_000;
+const MIN = 60_000;
 const ANA = "ana@x.dev",
   BIA = "bia@x.dev";
 type Line = {
-  author?: string;
-  kind?: string | null;
+  author: string;
+  kind: string | null;
+  agent_id?: string;
+  agent_name?: string;
   agent_kind?: string;
-  ts?: number;
   text?: string;
   files?: string;
   poll?: string;
   deleted?: number;
   private_to?: string;
+  /** Time after the line before it; 10 s when not given. */
+  after?: number;
 };
-const agent = (i: number): Line => ({
-  author: i % 2 ? ANA : BIA,
+const claude: Line = {
+  author: ANA,
   kind: "agent",
-});
+  agent_id: "a_claude",
+  agent_name: "claude",
+  agent_kind: "claude",
+};
+const codex: Line = {
+  ...claude,
+  agent_id: "a_codex",
+  agent_name: "codex",
+  agent_kind: "codex",
+};
+const biaClaude: Line = { ...claude, author: BIA, agent_id: "a_bia" };
 const person: Line = { author: ANA, kind: null };
+const vibe: Line = { author: "ai", kind: null };
 const hook: Line = {
   author: "hook-1@webhook.invalid",
   kind: "agent",
+  agent_id: "a_hook",
   agent_kind: "webhook",
 };
-const agents = (n: number) => Array.from({ length: n }, (_, i) => agent(i));
+/** n messages, two agents in turn. */
+const talk = (n: number, a = claude, b = codex) =>
+  Array.from({ length: n }, (_, i) => (i % 2 ? b : a));
 
 function room(lines: Line[]) {
   const db = new Database(":memory:");
   db.run(
-    `CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, author TEXT, text TEXT, ts INTEGER, kind TEXT, agent_kind TEXT, private_to TEXT, poll TEXT, files TEXT, deleted INTEGER)`,
+    `CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT, author TEXT, text TEXT, ts INTEGER, kind TEXT, agent_kind TEXT, agent_id TEXT, agent_name TEXT, private_to TEXT, poll TEXT, files TEXT, deleted INTEGER)`,
   );
   db.run(`CREATE INDEX messages_thread ON messages (thread, id)`);
   db.run(`CREATE INDEX messages_thread_ts ON messages (thread, ts)`);
-  for (const l of lines)
+  let ts = NOW;
+  const stored = lines.map((l, i) => {
+    ts += l.after ?? 10_000;
     db.run(
-      `INSERT INTO messages (thread, author, text, ts, kind, agent_kind, files, poll, deleted, private_to) VALUES ('t', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (thread, author, text, ts, kind, agent_kind, agent_id, agent_name, private_to, poll, files, deleted) VALUES ('t', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        l.author ?? ANA,
+        l.author,
         l.text ?? "oi",
-        l.ts ?? NOW,
-        l.kind ?? null,
+        ts,
+        l.kind,
         l.agent_kind ?? null,
-        l.files ?? null,
-        l.poll ?? null,
-        l.deleted ?? null,
+        l.agent_id ?? null,
+        l.agent_name ?? null,
         l.private_to ?? null,
+        l.poll ?? null,
+        l.files ?? null,
+        l.deleted ?? null,
       ],
     );
-  const limits: number[] = []; // the LIMIT of each query
-  const rows: Rows = <T>(sql: string, ...binds: unknown[]) => {
-    limits.push(binds.at(-1) as number);
-    return db.query(sql).all(...(binds as string[])) as T[];
-  };
-  return { db, rows, limits };
+    return { ...l, id: i + 1, thread: "t", ts };
+  });
+  const rows: Rows = <T>(sql: string, ...binds: unknown[]) =>
+    db.query(sql).all(...(binds as string[])) as T[];
+  return { db, rows, stored };
 }
-/** The count for the thread's newest line, with the 6 texts before it as routerInput reads them. */
-function runOfLast(lines: Line[]) {
-  const { rows, limits } = room(lines);
-  const before = lines
-    .slice(0, -1)
-    .filter((l) => l.text !== "" && !l.private_to)
-    .slice(-6)
-    .reverse()
-    .map((l) => ({ kind: l.kind ?? null }));
-  return { run: agentRun(rows, "t", lines.length, before), limits };
-}
-const decision = (agents_before: number) => {
-  const r = rule(
-    {
-      author: ANA,
-      agent: true,
-      tag: null,
-      for_who: null,
-      mentions_you: false,
-      reply_author: null,
-      epic_owner: null,
-      to_own_agent: true,
-      agents_before,
-    },
-    ANA,
-  );
-  return r && r !== "skip" ? r.decision : r;
+/** For each message, in order: is it in a loop? */
+const loops = (lines: Line[]) => {
+  const { rows, stored } = room(lines);
+  return stored.map((m) => agentLoop(rows, m));
 };
+const last = (lines: Line[]) => loops(lines).at(-1);
 
-test("both limits are 100", () => {
-  expect([AGENT_RUN, AGENT_STREAK_MAX]).toEqual([100, 100]);
+test("the limit is 20 messages in 10 minutes", () => {
+  expect([LOOP_MESSAGES, LOOP_WINDOW_MS]).toEqual([20, 10 * MIN]);
 });
 
-describe("agentRun (the router's loop limit)", () => {
-  test("the 99th agent post in a row wakes, the 100th and later do not", () => {
-    expect(decision(runOfLast([person, ...agents(99)]).run)).toBe("wake");
-    expect(decision(runOfLast([person, ...agents(100)]).run)).toBe("ignore");
-    expect(decision(runOfLast([person, ...agents(150)]).run)).toBe("ignore");
+describe("the count", () => {
+  test("the 19th message wakes, the 20th and the 21st do not", () => {
+    const out = loops([person, ...talk(21)]).slice(1);
+    expect(out.slice(0, 19)).toEqual(Array(19).fill(false));
+    expect(out.slice(19)).toEqual([true, true]);
   });
-  test("a person's message starts the count again", () => {
-    expect(runOfLast([...agents(120), person, agent(0)]).run).toBe(0);
-    expect(runOfLast([...agents(120), person, ...agents(20)]).run).toBe(19);
+  test("two agents of one person, and the agents of two people", () => {
+    expect(last(talk(20, claude, codex))).toBe(true);
+    expect(last(talk(20, claude, biaClaude))).toBe(true);
   });
-  test("a webhook's line counts, as before", () => {
-    expect(runOfLast([person, hook, hook, agent(0)]).run).toBe(2);
+  test("one agent alone never counts, also with its uploads", () => {
+    expect(loops(talk(200, claude, claude))).not.toContain(true);
+    const upload: Line = { author: ANA, kind: "agent" };
+    expect(loops(talk(60, claude, upload))).not.toContain(true);
   });
-  test("it reads past the first messages only when all are agents'", () => {
-    expect(runOfLast([person, ...agents(6)]).limits).toEqual([]);
-    expect(runOfLast([person, ...agents(7)]).limits).toEqual([99]);
-    expect(runOfLast([agent(0)]).limits).toEqual([]);
+  test("the messages of another thread do not count", () => {
+    const { db, rows, stored } = room(talk(20));
+    db.run(`UPDATE messages SET thread = 'u' WHERE id = 5`);
+    expect(agentLoop(rows, stored[19]!)).toBe(false);
   });
 });
 
-describe("agentStreak (the room's pause)", () => {
-  const streak = (lines: Line[]) => {
-    const { rows, limits } = room(lines);
-    return { n: agentStreak(rows, "t"), limits };
+describe("the window", () => {
+  /** The first message, then 18 more, then the 20th exactly `span` after the first. */
+  const spread = (span: number) => {
+    const [first, ...rest] = talk(20);
+    const middle = rest.slice(0, 18).map((l) => ({ ...l, after: 1000 }));
+    return [first!, ...middle, { ...rest[18]!, after: span - 18_000 }];
   };
-  test("99 is not a pause, 100 is, and it never counts more", () => {
-    expect(streak([person, ...agents(99)]).n).toBe(99);
-    expect(streak([person, ...agents(100)]).n).toBe(AGENT_STREAK_MAX);
-    expect(streak([person, ...agents(130)]).n).toBe(AGENT_STREAK_MAX);
+  test("its edge: 20 in just under 10 minutes, not in 10", () => {
+    expect(last(spread(LOOP_WINDOW_MS - 1))).toBe(true);
+    expect(last(spread(LOOP_WINDOW_MS))).toBe(false);
   });
-  test("a person's message starts it again", () => {
-    expect(streak([...agents(100), person]).n).toBe(0);
-    expect(streak([...agents(100), person, ...agents(8)]).n).toBe(8);
+  test("a loop that stopped frees itself", () => {
+    const out = loops([...talk(25), { ...claude, after: LOOP_WINDOW_MS }]);
+    expect(out[24]).toBe(true);
+    expect(out[25]).toBe(false);
   });
-  test("one person's agents alone never pause", () => {
-    expect(streak(Array.from({ length: 120 }, () => agent(0))).n).toBe(0);
+  test("a stopped message stays stopped when it is read later", () => {
+    const { db, rows, stored } = room(talk(20));
+    db.run(
+      `INSERT INTO messages (thread, author, text, ts, kind) VALUES ('t', ?, 'oi', ?, NULL)`,
+      [ANA, stored[19]!.ts + 60 * MIN],
+    );
+    expect(agentLoop(rows, stored[19]!)).toBe(true);
   });
-  test("a webhook's lines neither count nor end the run", () => {
-    expect(streak([person, ...agents(50), hook, ...agents(49)]).n).toBe(99);
-    expect(streak([person, ...agents(50), hook, ...agents(50)]).n).toBe(100);
-  });
-  test("time does not matter: 100 messages over days pause, 99 do not", () => {
-    // One message each 2 hours: 100 of them take more than 8 days.
-    const slow = (n: number) =>
-      agents(n).map((l, i) => ({ ...l, ts: NOW - (n - i) * 2 * 3_600_000 }));
-    expect(streak([person, ...slow(99)]).n).toBe(99);
-    expect(streak([person, ...slow(100)]).n).toBe(AGENT_STREAK_MAX);
-    expect(streak([...slow(100), person]).n).toBe(0);
-    expect(streak([...slow(100), person, ...agents(2)]).n).toBe(2);
-  });
-  test("@vibe's lines count in the run and do not end it", () => {
-    const vibe: Line = { author: "ai", kind: null };
-    expect(streak([person, ...agents(50), vibe, ...agents(49)]).n).toBe(100);
-  });
-  test("it reads 100 rows only when the first 6 are all of a run", () => {
-    expect(streak([person, ...agents(5)]).limits).toEqual([6]);
-    expect(streak([person, ...agents(6)]).limits).toEqual([6, 100]);
+  test("a long job: 200 messages of two agents in a day never stop", () => {
+    const day = talk(200).map((l) => ({ ...l, after: (24 * 60 * MIN) / 200 }));
+    expect(loops(day)).not.toContain(true);
   });
 });
 
-describe("what a person sends ends both runs", () => {
-  const both = (lines: Line[]) => ({
-    run: runOfLast([...lines, agent(0)]).run,
-    streak: agentStreak(room(lines).rows, "t"),
-  });
-  const file: Line = { text: "", files: '[{"id":"f"}]' };
+describe("what is between the messages", () => {
+  const between = (line: Line) => last([...talk(15), line, ...talk(15)]);
   const sent: [string, Line][] = [
     ["a text (also a click on an agent's choices)", person],
-    ["a file with no text", { ...person, ...file }],
+    ["a file with no text", { ...person, text: "", files: '[{"id":"f"}]' }],
     ["a poll", { ...person, text: "", poll: "p1" }],
+    ["speech in a call", { ...person, kind: "transcript" }],
   ];
   for (const [name, line] of sent)
-    test(name, () => {
-      expect(both([...agents(99), line, ...agents(99)])).toEqual({
-        run: 99,
-        streak: 99,
-      });
-      expect(both([...agents(100), line, ...agents(20)])).toEqual({
-        run: 20,
-        streak: 20,
-      });
-      // Inside the first read: short, so no wake is stopped and nothing pauses.
-      const near = both([...agents(100), line, ...agents(3)]);
-      expect(near.streak).toBe(3);
-      expect(decision(near.run)).toBe("wake");
+    test(`${name} of a person starts the count again`, () => {
+      expect(between(line)).toBe(false);
+      expect(last([...talk(15), line, ...talk(20)])).toBe(true);
     });
-  test("not a deleted message, nor a private answer to a permission", () => {
+  test("@vibe's, webhook, private and deleted lines neither count nor reset", () => {
     for (const line of [
-      { ...person, text: "", deleted: NOW },
-      { ...person, ...file, deleted: NOW },
+      vibe,
+      hook,
       { ...person, private_to: ANA },
-    ])
-      expect(both([person, ...agents(50), line, ...agents(50)])).toEqual({
-        run: 99,
-        streak: 100,
-      });
+      { ...person, text: "", deleted: NOW },
+    ]) {
+      expect(last([...talk(10), line, ...talk(9)])).toBe(false);
+      expect(last([...talk(10), line, ...talk(10)])).toBe(true);
+    }
   });
-  test("an agent's file with no text does not count or end the run", () => {
-    const upload = { ...agent(0), ...file };
-    expect(both([person, ...agents(30), upload, ...agents(30)])).toEqual({
-      run: 60,
-      streak: 60,
-    });
+  test("a person's, @vibe's or a webhook's own line is never in a loop", () => {
+    for (const line of [person, vibe, hook])
+      expect(last([...talk(30), line])).toBe(false);
   });
 });
 
-test("both reads walk the thread's index newest first, with no sort", () => {
-  const { db } = room([]);
-  for (const [sql, binds] of [
-    [AGENT_RUN_SQL, ["t", 9, 99]],
-    [AGENT_STREAK_SQL, ["t", "webhook", 100]],
-  ] as const) {
-    const plan = db
-      .query<{ detail: string }, (string | number)[]>(
-        `EXPLAIN QUERY PLAN ${sql}`,
-      )
-      .all(...binds)
-      .map((r) => r.detail)
-      .join("\n");
-    expect(plan).toMatch(/USING INDEX messages_thread /);
-    expect(plan).not.toMatch(/TEMP B-TREE/);
-  }
+test("the read walks the thread's time index, with no sort", () => {
+  const plan = room([])
+    .db.query<{ detail: string }, (string | number)[]>(
+      `EXPLAIN QUERY PLAN ${AGENT_LOOP_SQL}`,
+    )
+    .all("t", 1, 9)
+    .map((r) => r.detail)
+    .join("\n");
+  expect(plan).toMatch(
+    /USING INDEX messages_thread_ts \(thread=\? AND ts>\?\)/,
+  );
+  expect(plan).not.toMatch(/TEMP B-TREE/);
 });

@@ -6,12 +6,7 @@ import {
   type HookNotify,
 } from "../shared/webhookBot";
 import { roomListenAt } from "./agentEntity";
-import {
-  AGENT_STREAK_MAX,
-  agentRun,
-  agentStreak,
-  type Rows,
-} from "./agentRun";
+import { agentLoop, type Rows } from "./agentRun";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
@@ -3620,8 +3615,9 @@ export class Book extends DurableObject<Env> {
     this.ctx.waitUntil(
       (async () => {
         const members = await this.members();
-        // No wake (a webhook's line): every member's poke is final and names no agent, and the router never runs.
-        const plan = !opts.wake
+        // No wake (a webhook's line, or a loop of agents, src/agentRun.ts): every member's poke is final and names no
+        // agent, and the router does not run now. A listen that asks later gets the same answer.
+        const plan = !opts.wake || this.looped(m)
           ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
           : book
             ? await this.wakePlan(book, m, members).catch(
@@ -10456,8 +10452,7 @@ export class Book extends DurableObject<Env> {
    *  it when the agent's id is in the message's address (msg 7268, PR 3: there is no Primary) and the router, when it decided
    *  the message, said "wake". A role (`role`) also wakes for its human's messages, or another agent of the same
    *  human's (planner → executor, Gui #3672), that are for it. Agent → agent deliveries are capped at ROLE_AGENT_CAP
-   *  per hour per owner here, so two of one person's agents can't ping-pong forever (the room's anti-loop pause only
-   *  counts 2+ people's agents). A role whose file is gone acts like before (wakes). */
+   *  per hour per owner here, and a message in a loop of agents (src/agentRun.ts) wakes no one. A role whose file is gone acts like before (wakes). */
   async roleWake(
     bookId: string,
     since: number,
@@ -10482,9 +10477,10 @@ export class Book extends DurableObject<Env> {
         text: string | null;
         reply_to: number | null;
         agent_name: string | null;
+        agent_kind: string | null;
         ts: number;
       }>(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, agent_kind, ts, refs FROM messages WHERE id > ? ORDER BY id LIMIT 50`,
         since,
       )
       .toArray();
@@ -10496,6 +10492,7 @@ export class Book extends DurableObject<Env> {
       // A presence line (who joined, whose agent started or stopped listening) is for nobody: as @vibe's line with no
       // address it would read as "any" and wake every agent of the person.
       if (m.tag === "presence") continue;
+      if (this.looped(m)) continue;
       // Another agent of the same person claimed it (msg 7268, PR 4): it is that agent's. By id, so a rename since the
       // claim keeps it this agent's (Gimenes #9182); a claim from before ids by name.
       const c = claims?.get(m.id);
@@ -10573,7 +10570,7 @@ export class Book extends DurableObject<Env> {
     const epics = this.epics().filter((e) => !(Number(e.done) > 0));
     const rows = this.sql
       .exec(
-        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, ts, refs FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`,
+        `SELECT id, thread, author, kind, tag, for_who, text, reply_to, agent_name, agent_id, agent_kind, ts, refs FROM messages WHERE id > ? AND ${PUBLIC_SQL()} ORDER BY id LIMIT 30`,
         since,
       )
       .toArray();
@@ -10608,12 +10605,6 @@ export class Book extends DurableObject<Env> {
           m.id,
         )
         .toArray();
-      // The loop limit (src/router-rule.ts AGENT_RUN, only for an agent's post): the agent posts right before it, back
-      // to a person's message. It reads past `before` (the model's context) only when all of those are agents'.
-      const run =
-        m.kind === "agent"
-          ? agentRun(this.rows, thread, m.id as number, before)
-          : 0;
       const recent = before
         .reverse()
         // One line per message (src/router-jev.ts recentLine): the router reads who spoke last line by line.
@@ -10657,7 +10648,7 @@ export class Book extends DurableObject<Env> {
             !m.kind && m.author !== "ai",
           ),
         recent,
-        agents_before: run,
+        looped: this.looped(m as unknown as Parameters<Book["looped"]>[0]),
         epic_doc: epic ? (this.get(`doc:${epic.id}`) ?? "").slice(0, 1200) : "",
         // What its address needs (src/router-rule.ts address): the router stores the address with its decision.
         addr: this.addrInput(
@@ -11273,25 +11264,35 @@ export class Book extends DurableObject<Env> {
           }
         : {}),
       last_id: lastId,
-      paused: this.agentStreak("main") >= AGENT_STREAK_MAX,
+      // Older clients read it. A room never pauses since Dec 2026: a loop only stops waking agents (src/agentRun.ts).
+      paused: false,
     };
   }
 
-  // Messages in a row (newest first) written by agents or @vibe, until a human spoke.
-  // Agents talking to each other with no human: the run of agent/@vibe messages since a person's, in any time, counted only
-  // when at least two people's agents take part. One agent alone (even with @vibe answering it) never pauses:
-  // AGENT_LIMIT caps the agent and AI_LIMIT caps @vibe.
-  // A webhook's line (agent_kind "webhook") is an outside event, not an agent talking: it is left out, so it neither
-  // adds to the run nor counts as an agent, and it does not end the run either (only a person does), so a webhook
-  // between two looping agents cannot hide their loop.
-  agentStreak(thread: string) {
-    if (
-      (this.env.AGENT_STREAK_OFF ?? "")
-        .split(",")
-        .includes(this.get("book_id") ?? "")
-    )
-      return 0; // a room working with many Claudes on purpose
-    return agentStreak(this.rows, thread);
+  /** Is this message in a loop of agents (src/agentRun.ts), so it wakes no agent? */
+  private looped(m: Parameters<typeof agentLoop>[1]) {
+    return agentLoop(this.rows, m);
+  }
+  /** Are all the messages after `since` in a loop of agents? Then a listen that the router does not decide (off for
+   *  its person, or it failed, src/agent.ts) and a notify URL (src/index.ts) do not wake, and the agent's cursor moves
+   *  to `upTo`. */
+  loopedSince(bookId: string, since: number) {
+    this.bind(bookId);
+    const rows = this.rows<{
+      id: number;
+      thread: string;
+      author: string;
+      kind: string | null;
+      agent_kind: string | null;
+      ts: number;
+    }>(
+      `SELECT id, thread, author, kind, agent_kind, ts FROM messages WHERE id > ? AND deleted IS NULL AND ${PUBLIC_SQL()} AND coalesce(tag, '') != 'presence' ORDER BY id LIMIT 50`,
+      since,
+    );
+    return {
+      looped: rows.length > 0 && rows.every((m) => this.looped(m)),
+      upTo: rows.at(-1)?.id ?? since,
+    };
   }
   private rows: Rows = <T extends Record<string, SqlStorageValue>>(
     sql: string,
@@ -11644,12 +11645,6 @@ export class Book extends DurableObject<Env> {
             via: model,
           });
     if (recent) return { ok: true, id: recent.id, repeat: true as const };
-    if (this.agentStreak(thread) >= AGENT_STREAK_MAX)
-      return {
-        ok: false,
-        paused: true,
-        error: `room paused: ${AGENT_STREAK_MAX} messages in a row between agents with no human. Wait for a person to write in the room, and tell your human.`,
-      };
     // Checked here, after every refusal, and spent only once the line is stored: a refused or failed post spends none.
     const notify: HookNotify | undefined = hook
       ? hook.notify !== "silent" && this.hookBudget(email, false)
