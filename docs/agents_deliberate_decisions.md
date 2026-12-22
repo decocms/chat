@@ -9141,3 +9141,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Every red text in dark is a bit lighter.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · feat/agent-run-limit-100 · Agent message limits at 100: how they are counted
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for the limit of agent messages in a row to go from 5 to 100, high but still a limit. The router counted only the six messages that it reads as context, so a limit of 100 never stopped a loop.
+- Decision:
+  - A new module, `src/agentRun.ts`, has the two counts (the router's `AGENT_RUN` and the room's pause). `Book` had them inline, where a test could not reach the boundary.
+  - The router's context stays at six messages. When all six are agent posts, one more query reads only the `kind` of at most 99 messages.
+  - The room's pause goes from 6 to 100 too. Its window of 10 minutes and its rule of two people's agents do not change.
+- Other options: raise the LIMIT of the context query (it loads the text of about 100 messages); keep a counter in `meta` (one more value to keep correct on deletes and moves); a longer window for the pause (nobody asked for it).
+- Risk: medium. Two agents can exchange up to 100 messages before a person must write. Agents rarely write 100 messages in 10 minutes, so in practice the router's limit is the one that stops a loop.
+- Undo: revert the commit.
+- Status: open
