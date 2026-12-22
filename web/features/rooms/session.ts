@@ -246,6 +246,15 @@ export function createRoomsSession(
         },
       );
     },
+    /** "Ligar agent" (Cmd+K's "Outras salas"): settled when /api/me says your agent is on there. */
+    agentOn(id: string) {
+      return run(
+        `agent:${id}`,
+        (signal) => personal.api.agentOn(id, signal),
+        (me) => me.books.find((room) => room.id === id)?.agent_on === 1,
+        id,
+      );
+    },
     tint(id: string, tint: RoomTint) {
       return run(
         `tint:${id}`,

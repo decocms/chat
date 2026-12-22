@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -3874,6 +3874,7 @@ try {
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
   if (flag("pinned")) await pinnedScreens(browser, shots, room);
   if (flag("folders")) await foldersScreens(browser, shots, room);
+  if (flag("quiet-rooms")) await quietRoomsScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
@@ -18324,6 +18325,128 @@ async function pinnedScreens(
   } finally {
     await page.close();
     for (const id of [product, room, marketing]) await star(id, false);
+  }
+}
+
+/** --quiet-rooms: the rail shows the rooms where your agent is on, starred or unread (Gui, deco.chat thread ee29f46e;
+ *  web/features/app-navigation/railActivity.ts). A folder "Clientes" with two starred rooms and two quiet ones; three
+ *  quiet rooms outside folders. At 1440 px, light and dark: the rail folded, the folder's "+2" open in place, and
+ *  "Outras salas (N)" opening Cmd+K with only those rooms and "Ligar agent". The run fails if a count is wrong. */
+async function quietRoomsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const post = (path: string, body: unknown) =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify(body),
+    });
+  const make = async (title: string) =>
+    ((await (await post("/api/books", { title })).json()) as { id: string }).id;
+  const titles = [
+    "Plano do Q1",
+    "Paridade do layout",
+    "Review #1308",
+    "Webhook do PR feed",
+    "Roadmap de janeiro",
+    "Marketing",
+    "Arquivo 2025",
+  ];
+  const ids: string[] = [];
+  for (const title of titles) ids.push(await make(title));
+  const [q1, layout, review, webhook, roadmap, marketing, old] = ids as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  // Active: Plano do Q1 and Webhook do PR feed are starred. The rest is quiet (no agent on in a dev room).
+  await post(`/api/books/${q1}/favorite`, { favorite: true });
+  await post(`/api/books/${webhook}/favorite`, { favorite: true });
+  const me = (await (await fetch(`${base}/api/me`)).json()) as {
+    books: { id: string; dm?: string | null }[];
+  };
+  const others = me.books
+    .filter((book) => !book.dm && !ids.includes(book.id) && book.id !== room)
+    .map((book) => ({ room: book.id }));
+  const clientes = "fquietcli01";
+  const rail = [
+    { room },
+    { folder: clientes, rooms: [q1, layout, webhook, review] },
+    { room: roadmap },
+    { room: marketing },
+    { room: old },
+    ...others,
+  ];
+  assert.equal((await post("/api/rail", { items: rail })).status, 200);
+  await post(`/api/rail/folders/${clientes}`, {
+    name: "Clientes",
+    tint: "blue",
+  });
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  try {
+    for (const scheme of ["light", "dark"] as const) {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      page.setDefaultTimeout(90_000); // a busy dev server answers late
+      try {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        const tile = page.locator(
+          `[data-rail-folder="${clientes}"] [data-rail-folder-tile]`,
+        );
+        await tile.waitFor();
+        if (
+          !(await page
+            .locator(`[data-rail-folder="${clientes}"][data-open]`)
+            .count())
+        )
+          await tile.click();
+        const inFolder = page.locator(
+          `[data-rail-folder="${clientes}"] [data-rail-quiet]`,
+        );
+        const loose = page.locator("[data-rail-quiet-loose] [data-rail-quiet]");
+        await inFolder.waitFor();
+        assert.equal((await inFolder.textContent())?.trim(), "+2");
+        assert.equal(
+          await page.locator(`[data-rail-member="${layout}"]`).count(),
+          0,
+        );
+        await shot(page, `quiet-rooms-1440-${scheme}.png`);
+        await inFolder.click();
+        await page.locator(`[data-rail-member="${layout}"]`).waitFor();
+        await page.mouse.move(900, 450);
+        await shot(page, `quiet-rooms-folder-open-1440-${scheme}.png`);
+        await inFolder.click();
+        await loose.click();
+        const dialog = page.locator("[data-search]");
+        await dialog.waitFor();
+        for (const id of [roadmap, marketing, old])
+          await dialog.locator(`[data-agent-switch="${id}"]`).waitFor();
+        assert.equal(
+          await dialog.locator(`[data-search-row="${q1}"]`).count(),
+          0,
+        );
+        await shot(page, `quiet-rooms-others-1440-${scheme}.png`);
+        await page.keyboard.press("Escape");
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await post(`/api/books/${q1}/favorite`, { favorite: false });
+    await post(`/api/books/${webhook}/favorite`, { favorite: false });
   }
 }
 

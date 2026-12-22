@@ -8783,6 +8783,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Match the full form in SQL in `bindAgent` (the handle comes from `users`, and the fold is in TypeScript). Keep the old fallthrough for an unknown name.
 - Risk: low. An unknown name now fails instead of a "não deu para pegar" line. Each unlinked answer reads the person's seats in the room once more.
 - Undo: Revert the pull request.
+
+### 2026-12-21 · feat/sidebar-agent-on · The rail shows the rooms where your agent is on; the rest behind "+N" and "Outras salas (N)"
+
+- Agent: claude-opus-5-5
+- Context: Gui (deco.chat msg 5229) asked for the sidebar to be the rooms where his agent is on, shipped with the defaults of his mock (thread ee29f46e, msg 3786), whose questions he never answered. Pamela's PR #1546 ("+N", agent_on and posted_at in /api/me) already did most of it, with a 24 h "you wrote here" window. This builds on #1546.
+- Decision:
+  - Active: agent on, star, unread/@mention/news, or the open room. No "you wrote in the last 24 h" (Gui's mock), so `members.posted_at` and its write in `Book.touch` are dropped: one D1 write less per human message.
+  - Folders keep Pamela's "+N" that opens in place. The rooms outside folders fold into one "Outras salas (N)" that opens Cmd+K with only them (search.ts `only`), each row with "Ligar agent" (the room header's `POST /claude`) or "Ligado".
+  - `agent_on` counts any live seat of yours that is on in the room (`room_agents.on_`), as in #1546.
+  - Rooms with news and no agent stay in their place on the rail (not on top like DMs, Gimenes msg 3913): the rail already marks them.
+- Other options: Pamela's 24 h window (a superset: fewer rooms fold). One "Outras salas" for folders too (folders would lose their rooms).
+- Risk: low. Fewer rooms on the rail than #1546 for someone who writes in many rooms without an agent. An older server sends no agent_on: only star, unread and the open room keep a room.
+- Undo: Revert the pull request.
 - Status: open
 
 ### 2026-12-21 · fix/badge-for-you · A mention is an @mention or a reply; it is marked and first in its list

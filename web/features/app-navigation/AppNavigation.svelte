@@ -17,6 +17,8 @@
   import RailDm from "./RailDm.svelte";
   import RoomMenu from "./RoomMenu.svelte";
   import RailFolder from "./RailFolder.svelte";
+  import RailQuiet from "./RailQuiet.svelte";
+  import { foldQuiet, isActiveRoom } from "./railActivity";
   import FolderMenu from "./FolderMenu.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
@@ -47,6 +49,7 @@
     isGroupRoom,
     roomsOnly,
     roomRailTint,
+    type RoomSummary,
   } from "../home/model";
   import { homeText, type HomeLanguage } from "../home/copy";
   import { createApplicationCopy } from "../application/copy";
@@ -211,15 +214,53 @@
       return [{ kind: "folder", folder, rooms }];
     }),
   );
+  // The rooms with no activity for you fold (railActivity.ts): a "+N" at the end of each folder opens its rooms in
+  // their places until you fold them again (this tab only); "Outras salas (N)" at the end of the rooms outside folders
+  // opens Cmd+K with only them, each with "Ligar agent" (Gui, thread ee29f46e). The rail's order and a drop still work
+  // on every room (`shape`); only the drawing leaves the quiet ones out.
+  let quietOpen = $state<Record<string, boolean>>({});
+  const isActive = (room: RoomSummary) =>
+    isActiveRoom(room, {
+      open: $nav.roomId === room.id,
+      row: roomRowById.get(room.id),
+    });
+  const looseQuiet = $derived(
+    entries.flatMap((entry) =>
+      entry.kind === "room" && !isActive(entry.room) ? [entry.room.id] : [],
+    ),
+  );
+  const drawn = $derived(
+    entries.flatMap(
+      (
+        entry,
+      ): (
+        | Extract<RailEntry, { kind: "room" }>
+        | (Extract<RailEntry, { kind: "folder" }> & {
+            shown: RoomSummary[];
+            quiet: number;
+          })
+      )[] => {
+        if (entry.kind === "room") return isActive(entry.room) ? [entry] : [];
+        const { shown, quiet } = foldQuiet(
+          entry.rooms,
+          isActive,
+          !!quietOpen[entry.folder.id],
+        );
+        return [{ ...entry, shown, quiet }];
+      },
+    ),
+  );
+  const toggleQuiet = (key: string) =>
+    (quietOpen = { ...quietOpen, [key]: !quietOpen[key] });
   // Neighbours of one colour stand as a group on a tinted backdrop; a folder breaks the run. Each tile carries its
   // run's tint, with the run's corners on its first and last tile.
   const tiles = $derived(
-    entries.map((entry, index) => {
-      const tintOf = (other: RailEntry | undefined) =>
+    drawn.map((entry, index) => {
+      const tintOf = (other: (typeof drawn)[number] | undefined) =>
         other?.kind === "room" ? roomRailTint(other.room) : undefined;
       const tint = tintOf(entry),
-        before = tintOf(entries[index - 1]),
-        after = tintOf(entries[index + 1]);
+        before = tintOf(drawn[index - 1]),
+        after = tintOf(drawn[index + 1]);
       const joinsBefore = !!tint && before === tint,
         joinsAfter = !!tint && after === tint;
       return {
@@ -233,10 +274,10 @@
     }),
   );
   const railIds = $derived(
-    entries.flatMap((entry) =>
+    drawn.flatMap((entry) =>
       entry.kind === "room"
         ? [entry.room.id]
-        : [entry.folder.id, ...entry.rooms.map((room) => room.id)],
+        : [entry.folder.id, ...entry.shown.map((room) => room.id)],
     ),
   );
   const folderIds = $derived(
@@ -577,7 +618,7 @@
               onname={(typed) => controller.saveFolderName(folder.id, typed)}
               oncancelname={() => controller.cancelFolderName(folder.id)}
             >
-              {#each tile.entry.rooms as room, at (room.id)}<SortableItem
+              {#each tile.entry.shown as room, at (room.id)}<SortableItem
                   sortId={room.id}
                   index={at}
                   group={folder.id}
@@ -598,9 +639,33 @@
                     onmenu={controller.openMenu}
                   />
                 </SortableItem>{/each}
+              {#if tile.entry.quiet}<div
+                  role="listitem"
+                  class="mt-1.5 flex shrink-0 justify-center"
+                >
+                  <RailQuiet
+                    count={tile.entry.quiet}
+                    open={!!quietOpen[folder.id]}
+                    {lang}
+                    ontoggle={() => toggleQuiet(folder.id)}
+                  />
+                </div>{/if}
             </RailFolder>{/if}
         </SortableItem>{/each}
     </SortableList>
+    {#if looseQuiet.length}<div
+        role="listitem"
+        data-rail-quiet-loose
+        class="mt-2.5 flex shrink-0 justify-center"
+      >
+        <RailQuiet
+          count={looseQuiet.length}
+          open={false}
+          others
+          {lang}
+          ontoggle={(element) => controller.openSearch(element, looseQuiet)}
+        />
+      </div>{/if}
   </div>
   {#if dropHint && pointer}<!-- Positioned by the popover's floating layer at the pointer, each frame; it takes no focus or pointer. --><Popover
       open

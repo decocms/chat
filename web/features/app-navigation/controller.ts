@@ -432,9 +432,10 @@ export function createAppNavigationSession(
       editAfterOpen = null;
       if (edit && roomIdFromPath(url.pathname) === edit) openEdit(edit);
     },
-    openSearch(element?: HTMLElement) {
+    /** Opens Cmd+K; `only`: just these rooms (the rail's "Outras salas (N)"), each with "Ligar agent". */
+    openSearch(element?: HTMLElement, only?: readonly string[]) {
       trigger = element ?? null;
-      search.open();
+      search.open(false, only);
     },
     openCreate(element?: HTMLElement) {
       trigger = element ?? null;
@@ -618,6 +619,9 @@ export function createAppNavigationSession(
       state.update((s) => ({ ...s, menu: null, deleteId: id }));
     },
     /** The star: the room joins or leaves your Favoritos on top of the desktop sidebar (yours only). */
+    agentOn(id: string) {
+      if (active) void rooms.agentOn(id);
+    },
     favorite(id: string, on: boolean) {
       if (active) void rooms.favorite(id, on);
     },
