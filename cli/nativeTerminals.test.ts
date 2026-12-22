@@ -69,6 +69,29 @@ describe.skipIf(!!nativeUnsupported())("nativeTerminals (PTY)", () => {
     expect(t.ls()).toEqual([]);
   });
 
+  test("tap right after a chunk came in: what xterm has not drawn yet is not lost", async () => {
+    const t = await nativeTerminals({ dir });
+    const { address } = t.run(spec(["bash", "--norc", "--noprofile", "-c", "read x; echo late-line; sleep 5"]));
+    let got: { screen: string; undrawn: string } | null = null;
+    t.tap(address, (d) => {
+      // After this chunk's own delivery, before xterm parses it (a timer).
+      if (Buffer.from(d).includes("late-line"))
+        queueMicrotask(() => {
+          const tap = t.tap(address, () => {});
+          got = { screen: tap.screen, undrawn: Buffer.concat(tap.undrawn).toString("utf8") };
+        });
+    });
+    t.write(address, "go\r");
+    await until(() => !!got);
+    expect(got!.screen).not.toContain("late-line");
+    expect(got!.undrawn).toContain("late-line");
+    await t.flush(address);
+    const after = t.tap(address, () => {});
+    expect(after.screen).toContain("late-line");
+    expect(after.undrawn).toEqual([]);
+    t.kill(address);
+  });
+
   test("kill hangs up the program", async () => {
     const t = await nativeTerminals({ dir });
     const { address } = t.run(spec(["sleep", "30"]));

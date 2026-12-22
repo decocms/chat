@@ -980,6 +980,10 @@ try {
         )
         .click();
       await wizard.locator("[data-agent-add-save]").click();
+      // Where the runner opened it, and how to see its terminal.
+      await wizard.locator("[data-agent-added-mac]").waitFor();
+      await shot("added-where");
+      await wizard.locator("[data-agent-added-done]").click();
       await wizard.waitFor({ state: "detached" });
       await foot.locator('[data-agent="a_new"]').waitFor();
       await shot("added");

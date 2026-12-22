@@ -92,6 +92,7 @@ export function serveAttach(
         off = tap.off;
         sock.write(`${JSON.stringify({ ok: true, address: found, name: t.ls().find((r) => r.address === found)?.name ?? null } satisfies AttachReply)}\n`);
         sock.write(`\x1b[2J\x1b[H${tap.screen}`);
+        for (const d of tap.undrawn) sock.write(d);
         // Its program draws again for the attached terminal's size.
         if (typeof hello.cols === "number" && typeof hello.rows === "number") t.resize(found, hello.cols, hello.rows);
         log?.(`attached to terminal ${found}`);

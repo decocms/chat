@@ -14,7 +14,8 @@ if (process.env.CI !== "true") throw new Error("only on CI: this runner would en
 const root = join(import.meta.dir, "..", "..");
 const win = process.platform === "win32";
 const exe = win ? ".exe" : "";
-const work = mkdtempSync(join(tmpdir(), "dc-e2e-"));
+// macOS: a socket path has at most 104 characters, and its temp folder alone has 50.
+const work = mkdtempSync(join(win ? tmpdir() : "/tmp", "dc-e2e-"));
 const bin = join(work, "bin");
 mkdirSync(bin);
 const build = (args: string[]) => {
@@ -234,7 +235,7 @@ if (process.env.HC_BIN) {
     expect(!alive(s!.pid), "not twice: the one in hc ended before");
     expect(c.starts()[1]!.resumed && c.starts()[1]!.session === s!.session, "with its conversation");
     const ls = c.hc("ls").stdout.toString();
-    expect(ls.includes("mine") && !ls.includes("dc-"), `the person's own terminal stays in hc: ${ls}`);
+    expect(ls.includes('"name":"mine"') && !ls.includes('"name":"dc-'), `the person's own terminal stays in hc: ${ls}`);
     await n.stop();
   });
 

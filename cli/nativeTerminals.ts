@@ -104,6 +104,8 @@ type Entry = {
   started_at: number;
   /** Bytes from the PTY go to these too (an attached terminal), and the news of its end. */
   taps: Set<Tap>;
+  /** Bytes that the screen got and has not drawn yet (xterm parses a moment later), oldest first. */
+  undrawn: Uint8Array[];
 };
 
 /** The parts of @xterm/headless's Terminal that this file uses. */
@@ -129,8 +131,9 @@ export type NativeTerminals = Terminals & {
   readonly dir: string;
   /** Wait until every PTY byte read so far is on its screen (tests, and a read right after a write). */
   flush(address: string): Promise<void>;
-  /** Follow a terminal: its screen so far (ANSI, to repaint), then every new byte, then its end. Returns the unfollow. */
-  tap(address: string, data: (d: Uint8Array) => void, end?: () => void): { screen: string; off: () => void };
+  /** Follow a terminal: its screen so far (ANSI, to repaint) and the bytes that are not on it yet (`undrawn`, to show
+   *  after it), then every new byte, then its end. Returns the unfollow. */
+  tap(address: string, data: (d: Uint8Array) => void, end?: () => void): { screen: string; undrawn: Uint8Array[]; off: () => void };
   /** Type raw bytes (an attached person's keys). */
   write(address: string, data: string | Uint8Array): void;
   /** Resize its PTY and screen. */
@@ -234,6 +237,7 @@ export async function nativeTerminals(o: {
       const serializer = new SerializeAddon();
       screen.loadAddon(serializer);
       const taps = new Set<Tap>();
+      const undrawn: Uint8Array[] = [];
       const proc = spawn(spec.argv, {
         cwd: spec.cwd,
         env: env(),
@@ -242,7 +246,8 @@ export async function nativeTerminals(o: {
           rows: ROWS,
           name: "xterm-256color",
           data: (_t, d) => {
-            screen.write(d);
+            undrawn.push(d);
+            screen.write(d, () => void undrawn.shift());
             for (const t of taps) t.data(d);
           },
         },
@@ -252,7 +257,7 @@ export async function nativeTerminals(o: {
       screen.onData((d) => {
         if (!taps.size && live.has(address)) proc.terminal?.write(d);
       });
-      const e: Entry = { address, spec, labels: { ...spec.labels }, proc, screen, status: "idle", started_at: Date.now(), taps };
+      const e: Entry = { address, spec, labels: { ...spec.labels }, proc, screen, status: "idle", started_at: Date.now(), taps, undrawn };
       live.set(address, e);
       serializers.set(address, serializer);
       save(e);
@@ -305,7 +310,7 @@ export async function nativeTerminals(o: {
       const e = must(address);
       const t: Tap = { data, end };
       e.taps.add(t);
-      return { screen: serializers.get(address)?.serialize() ?? "", off: () => void e.taps.delete(t) };
+      return { screen: serializers.get(address)?.serialize() ?? "", undrawn: [...e.undrawn], off: () => void e.taps.delete(t) };
     },
     write: (address, data) => void must(address).proc.terminal?.write(data),
     resize(address, cols, rows) {
