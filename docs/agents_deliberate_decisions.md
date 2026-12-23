@@ -9489,6 +9489,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-23 · feat/rail-room-names · The web rail with names, as the deco.chat app's
+
+- Agent: claude-opus-5-5
+- Context: Pamela (room b1e9be13fb69, thread 1cc52090): the web had no way to show the rooms' names on the rail, the deco.chat app has (chat-desktop #464 option B, #468). Same control, place and behavior; kept per device. Her mock "rail-open" puts you as a row over the foot when names are on.
+- Decision:
+  - The rows keep each tile in the icons' column (16 px from the rail's edge), so a switch does not move the icons; the edge mark stays where it was. The rail is 232 px with names, as the app's.
+  - The cube's row says "Inbox" (or "Início"), as the web's tooltip, not the app's "Caixa de entrada". A folder's "+N" has no words beside it; only "Outras salas" has, as in the app.
+  - ⌘⇧D (Ctrl+Shift+D) switches it on a computer, as in the app, also from a text field. It takes the browser's own ⌘⇧D (Chrome: bookmark all tabs; Safari: reading list).
+  - The `track()` event is the Settings usage route's (`POST /api/me/settings-usage`, `settings_usage` with section `rail_names`, kind `show` or `hide`, via `button` or `keys`): it is typed, same-origin and rate limited. No new route.
+- Other options: a new route only for this event (more surface for one counter); no event (AGENTS.md rule 9); keep the setting on the server (the other layout choices are per device).
+- Risk: low. A layout choice on one browser; off by default.
+- Undo: Revert the pull request.
+
 ### 2026-12-23 · perf/phone-slide-first · A room on a phone starts as a phone
 
 - Agent: Claude
