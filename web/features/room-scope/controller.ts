@@ -557,12 +557,24 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         : undefined,
     );
   }
+  /** Closes the open sheet before a navigation; true: the navigation takes its history entry. With `native_back`, the
+   *  phone's threads list is the page that slides away: it stays until the route changes, which closes it. */
+  function leaveSheet() {
+    const { route } = get(services.state),
+      list =
+        route.kind === "room" &&
+        !!route.target.threads &&
+        selected() === "main" &&
+        layout.read().mobile &&
+        layout.read().sheet === "side" &&
+        get(services.personal.state).me?.flags?.native_back === true;
+    return !list && layout.takeSheetEntry();
+  }
   function pickThread(thread: string) {
     if (!current() || defer(() => pickThread(thread))) return;
     const value = room()!;
     if (!suggestionAt(value, thread) && !roomHasThread(value, thread)) return;
-    const replace = layout.takeSheetEntry();
-    services.actions.selectThread(thread, { replace });
+    services.actions.selectThread(thread, { replace: leaveSheet() });
   }
   function navigateMessage(id: number, thread?: string) {
     if (
@@ -581,7 +593,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         thread: message?.thread ?? thread ?? selected(),
         messageId: id,
       },
-      layout.takeSheetEntry(),
+      leaveSheet(),
     );
   }
   function openSideFile(file: SideFileInput): boolean {
@@ -2254,6 +2266,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       ),
     deferNavigation: (callback) => defer(callback),
     onTarget: target,
+    opensAfter: (thread) => viewport.opensAfter(thread),
+    revealThreads: () => layout.showThreads(),
     onTransition: transition,
     onTerminal: dispose,
   });

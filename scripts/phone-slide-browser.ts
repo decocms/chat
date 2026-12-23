@@ -32,6 +32,11 @@ type Sample = {
   rows: number;
   /** The computer's threads bar was built on this phone, also when it went away before a frame. */
   desktop: boolean;
+  /** The page slid as a quick picture, and how far its rows moved when the page took its place (px). */
+  preview: boolean;
+  shift: number | null;
+  /** What only one of the two had. */
+  missing: string[];
   longest: number;
   trace?: unknown;
 };
@@ -45,6 +50,9 @@ declare global {
       usable: number | null;
       rowsAtStart: number;
       desktop: boolean;
+      preview: boolean;
+      shift: number | null;
+      missing: string[];
       longest: number;
     };
   }
@@ -166,6 +174,16 @@ function explain(raw: Buffer, from: string, to: string) {
     events: sums,
     self: top(own, 25),
     inclusive: top(inclusive, 110),
+    // The frames on the screen while the page slides, from its start (ms).
+    frames: events
+      .filter(
+        (event) =>
+          event.name === "Display::DrawAndSwap" &&
+          event.ph !== "E" &&
+          event.ts >= end.ts &&
+          event.ts < end.ts + 300_000,
+      )
+      .map((event) => Math.round((event.ts - end.ts) / 1000)),
   };
 }
 
@@ -196,6 +214,9 @@ try {
       usable: null,
       rowsAtStart: 0,
       desktop: false,
+      preview: false,
+      shift: null,
+      missing: [],
       longest: 0,
     };
     const rows = () => document.querySelectorAll("[data-chat-row]").length;
@@ -211,6 +232,9 @@ try {
           usable: null,
           rowsAtStart: 0,
           desktop: false,
+          preview: false,
+          shift: null,
+          missing: [],
           longest: 0,
         };
       },
@@ -228,6 +252,9 @@ try {
           usable: null,
           rowsAtStart: 0,
           desktop: false,
+          preview: false,
+          shift: null,
+          missing: [],
           longest: 0,
         };
       },
@@ -251,9 +278,13 @@ try {
                     one.effect as KeyframeEffect | null
                   )?.pseudoElement?.startsWith("::view-transition"),
                 );
-              void slide.at(-1)?.ready.then((one) => {
-                mine.moves = Number(one.startTime) - mine.tap;
-              });
+              void slide.at(-1)?.ready.then(
+                (one) => {
+                  mine.moves = Number(one.startTime) - mine.tap;
+                  // A touch ended the slide before its first frame.
+                },
+                () => {},
+              );
             });
           },
           () => {},
@@ -276,7 +307,85 @@ try {
       )
         window.__slide.desktop = true;
     }).observe(document, { childList: true, subtree: true });
+    // The parts of the picture, then the same parts of the page, in the frame that has it.
+    const places = (from: string) =>
+      new Map(
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            [
+              "[data-chat-row]",
+              "[data-inbox-row]",
+              "[data-list-pill]",
+              "[data-phone-title]",
+              "[data-ask-pill]",
+              "[data-chat-box-skeleton], [data-room-composer] [data-composer-field]",
+            ]
+              .flatMap((one) => one.split(", "))
+              .map((one) => `${from} ${one}`)
+              .join(),
+          ),
+        ]
+          .filter((part) => part.checkVisibility({ visibilityProperty: true }))
+          .map((part) => [
+            part.dataset.chatRow ??
+              part.dataset.inboxRow ??
+              part.dataset.listPill ??
+              (part.dataset.phoneTitle !== undefined
+                ? "title"
+                : part.dataset.askPill !== undefined
+                  ? "wait"
+                  : "composer"),
+            part.getBoundingClientRect(),
+          ]),
+      );
+    const line = (from: string) =>
+      document
+        .querySelector(`${from} [data-unread-divider]`)
+        ?.getBoundingClientRect().top ?? null;
+    let picture: Map<string, DOMRect> | null = null,
+      pictureLine: number | null = null;
+    const compare = () => {
+      const mine = window.__slide;
+      if (document.querySelector("[data-page-preview]")) {
+        mine.preview = true;
+        picture = places("[data-page-preview]");
+        pictureLine = line("[data-page-preview]");
+      } else if (picture) {
+        const page = places("[data-room-root]"),
+          under = Math.max(
+            0,
+            ...[...document.querySelectorAll("[data-room-chat]")].map(
+              (chat) => chat.getBoundingClientRect().top,
+            ),
+          );
+        let most = 0,
+          same = 0;
+        for (const [id, was] of picture) {
+          const now = page.get(id);
+          // A row under the top bar is not in view.
+          if (/^\d+$/.test(id) && was.bottom <= under) continue;
+          if (was.top > innerHeight) continue;
+          if (!now)
+            mine.missing.push(
+              `${id} at ${Math.round(was.top)}-${Math.round(was.bottom)}`,
+            );
+          else {
+            same++;
+            most = Math.max(most, Math.abs(now.top - was.top));
+          }
+        }
+        // The unread line, on both or on none.
+        const now = line("[data-room-chat]");
+        if ((now === null) !== (pictureLine === null))
+          mine.missing.push("unread line");
+        else if (now !== null)
+          most = Math.max(most, Math.abs(now - pictureLine!));
+        picture = null;
+        mine.shift = same ? most : null;
+      }
+    };
     const watch = () => {
+      compare();
       const mine = window.__slide,
         field = document.querySelector<HTMLElement>(
           "[data-room-chat] ~ * [data-composer] textarea, [data-composer] textarea, [data-composer] #input",
@@ -297,7 +406,10 @@ try {
   });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  let step = "start";
+  page.on("pageerror", (error) =>
+    errors.push(`${step}: ${error.stack || error.message}`),
+  );
   await page.goto(base);
   const me = await page.evaluate(
     async () => (await fetch("/api/me")).json() as Promise<any>,
@@ -354,6 +466,11 @@ try {
       await say(other, id, count);
     }
 
+  const asked = await thread("Com pedido");
+  await say(page, asked, 30);
+  const late = [await thread("Chegou agora 1"), await thread("Chegou agora 2")];
+  for (const id of late) await say(page, id, 8);
+
   const cdp = await context.newCDPSession(page);
   const settle = async () => {
     await page.waitForTimeout(1_200);
@@ -370,6 +487,8 @@ try {
           "blink.user_timing",
           "v8.execute",
           "disabled-by-default-v8.cpu_profiler",
+          "viz",
+          "cc",
         ],
       });
     await page.evaluate(() => {
@@ -393,6 +512,9 @@ try {
       rowsAtStart: got.rowsAtStart,
       rows: got.rows,
       desktop: got.desktop,
+      preview: got.preview,
+      missing: got.missing,
+      shift: got.shift === null ? null : Math.round(got.shift * 10) / 10,
       longest: Math.round(got.longest),
       ...(trace ? { trace: explain(trace, "slide-tap", "slide-ready") } : {}),
     };
@@ -477,7 +599,162 @@ try {
       await measure("thread > Inbox (back)", back);
       await expect(inboxRow).toBeVisible();
     }
+  // Threads that got their messages after this phone last had the room: each opens at its first unread one, with the
+  // picture and without it (a draft: its composer can be taller).
+  for (const [name, id, draft] of [
+    ["Inbox > thread, 60 unread", late[0]!, false],
+    ["Inbox > thread, 60 unread, draft", late[1]!, true],
+  ] as const) {
+    await page.goto(base);
+    await page.locator("[data-phone-tab=threads]").tap();
+    await say(other, id, 60);
+    if (draft)
+      await page.evaluate(
+        ([key]) =>
+          localStorage.setItem(
+            `vb:draft:${key}`,
+            JSON.stringify({ text: "rascunho", at: Date.now() }),
+          ),
+        [JSON.stringify([me.email, room, id])],
+      );
+    await page.waitForTimeout(4_000);
+    const row = page.locator(
+      `[data-home-layout=chats] [data-thread-inbox-row="${room}/${id}"]`,
+    );
+    await expect(row).toBeVisible();
+    await measure(name, () => row.tap());
+    await chat();
+    // Where the line is later is not checked: when this phone's copy of the room lacks a part of the unread messages,
+    // they come after the first draw and move it, with the picture or without it.
+    await page.screenshot({
+      path: `${output}/late${draft ? "-draft" : ""}.png`,
+    });
+    assert.equal(samples[name]![0]!.preview, !draft);
+  }
+  // What waits for you in the thread: a mention goes as the thread opens, an agent that is stuck keeps its row over the
+  // composer. The picture is as the page in both.
+  const asks = async (name: string, pill: number) => {
+    step = name;
+    await page.goto(`${base}/b/${room}?threads=1`);
+    await panel();
+    await all();
+    await settle();
+    await measure(name, () => inPanel(asked).tap());
+    await expect(page.locator("[data-room-root] [data-ask-pill]")).toHaveCount(
+      pill,
+    );
+    assert(samples[name]![0]!.preview, `${name}: it slides as its picture`);
+  };
+  await json(other, `/api/books/${room}/post`, {
+    thread: asked,
+    text: `@${me.email.split("@")[0]} pode ver?`,
+  });
+  await asks("threads list > thread, a mention", 0);
+  const account = /\/api\/me(\?|$)/;
+  await page.route(account, async (route) => {
+    // The whole answer, not "not modified".
+    const { "if-none-match": _, ...headers } = route.request().headers(),
+      response = await route.fetch({ headers }),
+      value = await response.json();
+    value.waits = [
+      ...value.waits,
+      {
+        ref: "b1",
+        book_id: room,
+        room: "Sala do slide",
+        thread: asked,
+        topic: null,
+        author_name: null,
+        text: "O agent parou",
+        author: me.email,
+        ts: Date.now(),
+      },
+    ];
+    await route.fulfill({ response, json: value });
+  });
+  await asks("threads list > thread, an agent is stuck", 1);
+  await page.unroute(account);
+  step = "tap in a slide";
+  // A tap on the composer while the page slides goes to the composer of the thread, not to its picture.
+  await page.goto(`${base}/b/${room}?threads=1`);
+  await panel();
+  await all();
+  await settle();
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
+  await inPanel(read).tap();
+  await page.waitForFunction(() => window.__slide.ready !== null);
+  await page.touchscreen.tap(150, 746);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => !!document.activeElement?.closest("[data-room-composer]"),
+      ),
+    )
+    .toBe(true);
+  assert.equal(await page.locator("[data-page-preview]").count(), 0);
+  step = "Back in a slide";
+  // Back as soon as the address changes: the list is on screen again and no picture stays.
+  await back();
+  await panel();
+  await settle();
+  await inPanel(read).tap();
+  await page.waitForFunction(() => location.search.startsWith("?t="));
+  await back();
+  await panel();
+  await page.waitForTimeout(1_500);
+  assert.equal(await page.locator("[data-page-preview]").count(), 0);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  step = "the two held still";
+  // The picture and the page that takes its place, held still to look at.
+  await page.evaluate(() => {
+    document.startViewTransition = ((update: () => Promise<void>) => {
+      const never = new Promise<void>(() => {});
+      void update();
+      return { ready: never, finished: never, skipTransition() {} };
+    }) as unknown as typeof document.startViewTransition;
+  });
+  const pair = async (name: string) => {
+    await expect(page.locator("[data-page-preview]")).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${output}/${name}-picture.png` });
+    await page.evaluate(() =>
+      document.dispatchEvent(new PointerEvent("pointerdown")),
+    );
+    await expect(page.locator("[data-page-preview]")).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    await page.screenshot({ path: `${output}/${name}-page.png` });
+  };
+  await inPanel(read).tap();
+  await pair("thread");
+  await page.evaluate(() => history.back());
+  await page.waitForTimeout(500);
+  await page.evaluate(() =>
+    document.dispatchEvent(new PointerEvent("pointerdown")),
+  );
+  await panel();
+  await page.goto(base);
+  await page.locator("[data-phone-tab=rooms]").tap();
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(4_000);
+  await page.evaluate(() => {
+    document.startViewTransition = ((update: () => Promise<void>) => {
+      const never = new Promise<void>(() => {});
+      void update();
+      return { ready: never, finished: never, skipTransition() {} };
+    }) as unknown as typeof document.startViewTransition;
+  });
+  await row.tap();
+  await pair("threads-list");
   assert.deepEqual(errors, []);
+  for (const [name, list] of Object.entries(samples))
+    for (const [index, one] of list.entries())
+      assert(
+        !one.preview ||
+          // The room's first open: this phone has 5 of the thread's 8 messages, and the others can come in the middle.
+          (name === "Inbox > thread" && index === 0) ||
+          ((one.shift ?? 0) <= 1 && !one.missing.length),
+        `The page is not as its picture: ${name}, ${one.shift} px, ${one.missing}`,
+      );
   assert.deepEqual(
     Object.keys(samples).filter((name) =>
       samples[name]!.some((one) => one.desktop),

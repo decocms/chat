@@ -125,6 +125,12 @@ export function createState(
   const pending = new Map<string, Child>();
   const timers = new Set<unknown>();
   let active = true;
+  const pointNow = (room: string) => {
+    const value = get(drawn);
+    return !savedMe && value.conversations.has(`${room}/main`)
+      ? readPoint(value, room, "main")
+      : undefined;
+  };
   let openedAt: { room: string; point: number | undefined } | null = null;
   /** The account's facts are its saved copy: its read points are older than the server's. */
   let savedMe = false;
@@ -291,15 +297,10 @@ export function createState(
     /** A room opens (the root room session's `onOpen`, before this open reads anything): its read point now is where
      *  its unread line goes (`openedReadPoint`). Your reads a moment ago count; this open's do not. */
     opened(room: string) {
-      const value = get(drawn);
-      openedAt = {
-        room,
-        point:
-          !savedMe && value.conversations.has(`${room}/main`)
-            ? readPoint(value, room, "main")
-            : undefined,
-      };
+      openedAt = { room, point: pointNow(room) };
     },
+    /** The read point that `opened` would take if the room opened now. */
+    pointNow,
     /** The read point of the room as it opened (`opened`). A room the account did not know then (a reload: /api/me
      *  came after the room): the server's read point, without this open's read. Undefined while nobody knows it. */
     openedReadPoint(room: string) {

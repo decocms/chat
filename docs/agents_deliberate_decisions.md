@@ -9512,6 +9512,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request.
 - Status: open
 
+### 2026-12-23 · perf/phone-slide-preview · A page slides in as a picture, and the room is built under it
+
+- Agent: Claude
+- Context: On a phone with the flag `native_back`, the slide waited for the whole first draw of the room. The browser cannot start it earlier. The message rows are a small part of that draw.
+- Decision: Draw the first screen of the thread, or of the threads list, from the room in memory, slide it, and build the room while the slide runs. The room takes the picture's place in one draw. When the picture cannot show what the room will show, the room is built first, as before.
+- Other options: Build the room in parts (chat first, composer later). Each part of the scene then needs a state for "not here yet", and the first part alone was still over the goal. Draw fewer unread messages at first and more on scroll: the slide no longer waits for them, and a fast scroll would stop at each step. Start the slide with an empty page: the owner does not want a skeleton.
+- Risk: medium. Two components draw the same first screen, so a change of the room's top bar, rows or composer must keep both equal. The CI script `scripts/phone-slide-browser.ts` fails if a row or the unread line moves by more than 1 px. Only phones in the `native_back` trial change.
+- Undo: revert the pull request.
+- Status: open
+
 ### 2026-12-23 · feat/ok-jumps-to-ask · "Pedido de ok": the chip goes to the ask; each task has its own ask
 
 - Agent: claude-opus-5-5

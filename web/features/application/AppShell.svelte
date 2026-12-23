@@ -17,6 +17,8 @@
   import { createApplicationShellEffects } from "./shellBrowser";
   import { BACK_AT_LIST_MS, createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
+  import RoomSkeleton from "../room-shell/RoomSkeleton.svelte";
+  import ThreadsPreview from "../room-shell/ThreadsPreview.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
@@ -130,6 +132,7 @@
     drafts?: ComposerDrafts;
   } = $props();
   const application = untrack(() => services.state),
+    pagePreview = untrack(() => services.pagePreview),
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
     room = untrack(() => services.rootRoom.state),
@@ -1339,6 +1342,28 @@
         </div>{/if}
     </div>
   {/if}
+  {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
+        room={$pagePreview.list}
+        {services}
+        {drafts}
+      />{/if}{/snippet}
+  <!-- A phone, flag `native_back`: the picture of the thread that slides in, over the page that it leaves. The thread
+    itself is built under it and takes its place (services `pagePreview`). -->
+  {#if $pagePreview}<div
+      inert
+      aria-hidden="true"
+      data-page-preview
+      class="fixed inset-0 z-50 bg-background"
+    >
+      {#key $pagePreview}<RoomSkeleton
+          roomId={$pagePreview.roomId}
+          thread={$pagePreview.thread}
+          kept={$pagePreview.saved}
+          panel={$pagePreview.list ? threadsPicture : undefined}
+          {services}
+          onhome={() => {}}
+        />{/key}
+    </div>{/if}
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs

@@ -439,6 +439,12 @@ export function createRootRoomSession(options: {
       delete: (id: string) => cache.delete(id),
       clear: () => cache.clear(),
     },
+    /** The room on screen, or the one kept in memory, without opening it. */
+    kept(roomId: string, who: string | null): Room | null {
+      const open = read(),
+        room = open.roomId === roomId ? open.room : cache.get(roomId);
+      return room && who && room.me === who && isRoomMember(room) ? room : null;
+    },
     /** Brings the room that is about to open from IndexedDB into memory, so its first draw is the room and not the
      *  loading state for one frame. `who`: the account that /api/me answered, null while it is not known (then nothing
      *  is read). It never waits for the network; `open` resumes from it as from any kept room. */
