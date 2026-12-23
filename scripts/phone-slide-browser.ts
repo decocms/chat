@@ -35,6 +35,8 @@ type Sample = {
   /** The page slid as a quick picture, and how far its rows moved when the page took its place (px). */
   preview: boolean;
   shift: number | null;
+  /** What only one of the two had. */
+  missing: string[];
   longest: number;
   trace?: unknown;
 };
@@ -50,6 +52,7 @@ declare global {
       desktop: boolean;
       preview: boolean;
       shift: number | null;
+      missing: string[];
       longest: number;
     };
   }
@@ -213,6 +216,7 @@ try {
       desktop: false,
       preview: false,
       shift: null,
+      missing: [],
       longest: 0,
     };
     const rows = () => document.querySelectorAll("[data-chat-row]").length;
@@ -230,6 +234,7 @@ try {
           desktop: false,
           preview: false,
           shift: null,
+          missing: [],
           longest: 0,
         };
       },
@@ -249,6 +254,7 @@ try {
           desktop: false,
           preview: false,
           shift: null,
+          missing: [],
           longest: 0,
         };
       },
@@ -342,7 +348,7 @@ try {
         for (const [id, was] of picture) {
           const now = page.get(id);
           if (was.bottom < 0 || was.top > innerHeight) continue;
-          if (!now) most = Infinity;
+          if (!now) mine.missing.push(id);
           else {
             same++;
             most = Math.max(most, Math.abs(now.top - was.top));
@@ -350,7 +356,8 @@ try {
         }
         // The unread line, on both or on none.
         const now = line("[data-room-chat]");
-        if ((now === null) !== (pictureLine === null)) most = Infinity;
+        if ((now === null) !== (pictureLine === null))
+          mine.missing.push("unread line");
         else if (now !== null)
           most = Math.max(most, Math.abs(now - pictureLine!));
         picture = null;
@@ -481,11 +488,8 @@ try {
       rows: got.rows,
       desktop: got.desktop,
       preview: got.preview,
-      // JSON has no Infinity: a row or the unread line that is only on one side.
-      shift:
-        got.shift === null
-          ? null
-          : Math.min(9_999, Math.round(got.shift * 10) / 10),
+      missing: got.missing,
+      shift: got.shift === null ? null : Math.round(got.shift * 10) / 10,
       longest: Math.round(got.longest),
       ...(trace ? { trace: explain(trace, "slide-tap", "slide-ready") } : {}),
     };
@@ -595,16 +599,8 @@ try {
     await expect(row).toBeVisible();
     await measure(name, () => row.tap());
     await chat();
-    // The unread line near the top of the chat, not the end of the thread. A line of "seen" faces that comes later can
-    // move it down by its height.
-    const line = await page.evaluate(
-      () =>
-        document
-          .querySelector("[data-room-chat] [data-unread-divider]")!
-          .getBoundingClientRect().top -
-        document.querySelector("[data-room-chat]")!.getBoundingClientRect().top,
-    );
-    assert(line >= 40 && line <= 90, `The unread line is at ${line} px`);
+    // Where the line is later is not checked: when this phone's copy of the room lacks a part of the unread messages,
+    // they come after the first draw and move it, with the picture or without it.
     await page.screenshot({
       path: `${output}/late${draft ? "-draft" : ""}.png`,
     });
@@ -682,8 +678,8 @@ try {
   for (const [name, list] of Object.entries(samples))
     for (const one of list)
       assert(
-        !one.preview || (one.shift ?? 0) <= 1,
-        `The rows moved when the page took its picture's place: ${name}, ${one.shift} px`,
+        !one.preview || ((one.shift ?? 0) <= 1 && !one.missing.length),
+        `The page is not as its picture: ${name}, ${one.shift} px, ${one.missing}`,
       );
   assert.deepEqual(
     Object.keys(samples).filter((name) =>
