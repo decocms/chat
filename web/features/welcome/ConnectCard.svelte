@@ -10,7 +10,7 @@
   /**
    * The guide's first ask (Rafael, msg 265; Pamela, Dec 2026: "Qual IA você usa?"): one button per AI (Claude,
    * ChatGPT) with the tool it opens under its name, filled with that agent's color (the avatar tokens:
-   * Claude's orange, Codex black or white by theme) and its tile, then "Pular por agora". Once you picked or skipped, the
+   * Claude's orange, Codex black or white by theme) and its tile, then "Conectar depois". Once you picked or skipped, the
    * card stays in the conversation with your answer marked.
    */
   let {
@@ -76,14 +76,13 @@
       </button>
     {/each}
   </div>
-  {#if !picked && !online}<div class="-mt-2 -mb-2 flex justify-end">
-      <Button
-        size="xs"
-        variant="ghost"
-        class="text-muted-foreground hover:text-foreground"
-        aria-pressed={skipped}
-        data-welcome-skip
-        onclick={onskip}>{say("skip")}</Button
-      >
-    </div>{/if}
+  <!-- "Conectar depois" (Pamela, thread 84a670d1): a clear way on, weaker than the two AIs (outline, not their color). -->
+  {#if !picked && !online}<Button
+      size="lg"
+      variant="outline"
+      class="w-full"
+      aria-pressed={skipped}
+      data-welcome-skip
+      onclick={onskip}>{say("skip")}</Button
+    >{/if}
 </div>
