@@ -22,7 +22,9 @@ function setup(total: number, room?: string, opaque = false) {
   const timers = new Set<{ run: () => void; ms: number; at: number }>();
   let now = 0,
     flying = 0,
+    waiting = 0,
     late = false;
+  const gone = new Map<string, InboxThread>();
   // A read can be late, or fail.
   let hold: (read: number) => Promise<void> = async () => {};
   let wait = 0;
@@ -181,10 +183,17 @@ function setup(total: number, room?: string, opaque = false) {
     async settle() {
       for (let calm = 0; calm < 3; calm++) {
         await new Promise((done) => setTimeout(done, 0));
-        if (flying) calm = -1;
+        if (flying > waiting) calm = -1;
       }
     },
-    /** This much time passes, with every timer that ends in it (not the reads' own time limit: they end first). */
+    now: () => now,
+    /** An answer that takes this long, on the test's clock. */
+    async delay(ms: number) {
+      waiting++;
+      await new Promise<void>((run) => timers.add({ run, ms, at: now + ms }));
+      waiting--;
+    },
+    /** This much time passes, with every timer that ends in it. */
     async pass(ms: number) {
       const until = now + ms;
       for (;;) {
@@ -216,7 +225,15 @@ function setup(total: number, room?: string, opaque = false) {
       });
     },
     remove(id: string) {
+      const row = threads.find((row) => row.thread === id);
+      if (row) gone.set(id, row);
       threads = threads.filter((row) => row.thread !== id);
+    },
+    gone: () => [...gone.keys()],
+    /** A done thread is open again: at its old place, with its old time. */
+    reopen(id: string) {
+      threads.push(gone.get(id)!);
+      gone.delete(id);
     },
   };
 }
@@ -373,8 +390,10 @@ for (const room of [undefined, "room"])
           const now = new Set(ids),
             still = mine();
           if (now.size !== ids.length) problems.push("a row is there twice");
+          const lost = new Set(list.hidden());
           for (const id of had)
-            if (still.has(id) && !now.has(id)) problems.push(`${id} went away`);
+            if (still.has(id) && !now.has(id) && lost.has(id))
+              problems.push(`${id} went away`);
           had = ids;
         });
         for (let step = 0; step < 25; step++) {
@@ -400,20 +419,27 @@ for (const room of [undefined, "room"])
             await list.wait(some());
           } else await list.wait(some());
           const now = new Set(list.ids());
-          expect(before.filter((id) => mine().has(id) && !now.has(id))).toEqual(
-            [],
-          );
+          const lost = list.hidden();
+          expect(
+            before.filter((id) => !now.has(id) && lost.includes(id)),
+          ).toEqual([]);
           expect(now.size).toBe(list.ids().length);
           expect(problems).toEqual([]);
           const times = list.view().threads.map((row) => row.ts);
           expect(times).toEqual([...times].sort((a, b) => b - a));
         }
-        for (let turn = 0; turn < 30; turn++) await list.wait("t1");
+        // Down the whole list, and a refresh; what it did not have goes.
+        for (let turn = 0; turn < 2; turn++) {
+          await list.wait("t1");
+          for (let page = 0; page < 40 && list.view().next; page++)
+            await list.more();
+        }
         expect(problems).toEqual([]);
         stop();
         const truth = new Map(list.server().map((row) => [row.thread, row]));
-        for (const row of list.view().threads)
-          expect(row).toEqual(truth.get(row.thread)!);
+        expect(
+          new Map(list.view().threads.map((row) => [row.thread, row])),
+        ).toEqual(truth);
       }
     }, 30_000);
     test("a cursor that the web cannot read is still the next page", async () => {
@@ -612,6 +638,129 @@ for (const room of [undefined, "room"])
       expect(list.view().error).toBeNull();
       expect(list.ids()).toHaveLength(110);
     });
+    test("an old thread that opens again between the refresh's end and the old end is on a next page", async () => {
+      const list = setup(401, room);
+      list.remove("t216");
+      list.owner.open();
+      await list.rest();
+      for (let page = 0; page < 5; page++) await list.more();
+      expect(list.ids()).toHaveLength(260);
+      // The same time as before: it does not go to the top.
+      list.reopen("t216");
+      await list.wait("t1");
+      expect(list.ids()).toHaveLength(260);
+      expect(list.hidden()).toEqual([]);
+      while (list.view().next) await list.more();
+      expect(list.ids()).toHaveLength(401);
+      expect(new Set(list.ids()).size).toBe(401);
+    });
+    test("a thread done elsewhere, far down: it goes after its place was read again", async () => {
+      const list = setup(400, room);
+      list.owner.open();
+      await list.rest();
+      for (let page = 0; page < 6; page++) await list.more();
+      list.remove("t240");
+      await list.wait("t1");
+      // The refresh did not read its place.
+      expect(list.ids()).toContain("t240");
+      await list.more();
+      expect(list.ids()).toContain("t240");
+      await list.wait("t1");
+      expect(list.ids()).not.toContain("t240");
+      expect(list.ids()).toContain("t310");
+    });
+    test("a slow refresh ends at 20 s for all its pages, and the rows stay", async () => {
+      const list = setup(300, room);
+      list.owner.open();
+      await list.rest();
+      for (let page = 0; page < 3; page++) await list.more();
+      list.hold(() => list.delay(8000));
+      list.poke("t3");
+      await list.pass(19_000);
+      expect(list.view().phase).toBe("loading");
+      await list.pass(1000);
+      expect(list.view().phase).toBe("error");
+      expect(list.view().error).toBe("timeout");
+      expect(list.ids()).toHaveLength(160);
+      // The first pages' new data stays, and a late answer changes nothing.
+      expect(list.ids()[0]).toBe("t3");
+      await list.pass(60_000);
+      expect(list.view().phase).toBe("error");
+      expect(list.reads.filter((read) => !read.cursor)).toHaveLength(2);
+    });
+    test("a click during a refresh runs before the refresh that waits", async () => {
+      const list = setup(300, room);
+      list.owner.open();
+      await list.rest();
+      await list.more();
+      list.hold(() => list.delay(5000));
+      list.poke("t1");
+      await list.pass(1000);
+      list.poke("t2");
+      const { next } = list.view();
+      list.reads.length = 0;
+      // More clicks are one request.
+      for (let click = 0; click < 3; click++)
+        void list.owner.loadMore(list.view().binding!, true);
+      await list.pass(60_000);
+      const asked = list.reads.map((read) => read.cursor);
+      expect(asked.filter((cursor) => cursor === next)).toHaveLength(1);
+      expect(asked.indexOf(next!)).toBeLessThan(asked.indexOf(undefined));
+      expect(list.ids()[0]).toBe("t2");
+      expect(list.ids()).toHaveLength(70);
+    });
+    test("a click during a refresh that fails is not lost", async () => {
+      const list = setup(300, room);
+      list.owner.open();
+      await list.rest();
+      list.hold(async () => {
+        await list.delay(1000);
+        throw Error("no network");
+      });
+      list.poke("t1");
+      await list.pass(500);
+      void list.owner.loadMore(list.view().binding!, true);
+      await list.pass(10_000);
+      expect(list.view().phase).toBe("error");
+      expect(list.ids()).toHaveLength(10);
+      list.hold(async () => {});
+      list.owner.retry(list.view().binding!);
+      await list.pass(10_000);
+      expect(list.ids()).toHaveLength(20);
+    });
+    test("Tentar de novo of a refresh does not ask for the page that failed before", async () => {
+      const list = setup(300, room);
+      const foot = footOf(list, () => true);
+      let broken: "pages" | "all" | "no" = "pages";
+      list.hold(async () => {
+        if (
+          broken === "all" ||
+          (broken === "pages" && list.reads.at(-1)!.cursor)
+        )
+          throw Error("no network");
+      });
+      list.owner.open();
+      await list.settle();
+      expect(list.view().moreFailed).toBe(true);
+      broken = "all";
+      list.poke("t1");
+      await list.pass(5000);
+      expect(list.view().phase).toBe("error");
+      broken = "no";
+      list.reads.length = 0;
+      list.owner.retry(list.view().binding!);
+      await list.pass(60_000);
+      expect(list.view().phase).toBe("ready");
+      expect(list.view().moreFailed).toBe(true);
+      expect(list.reads).toHaveLength(1);
+      expect(list.reads[0]!.cursor).toBeUndefined();
+      // Its own click.
+      list.owner.retry(list.view().binding!);
+      await list.pass(60_000);
+      expect(list.view().moreFailed).toBe(false);
+      expect(list.reads[1]!.cursor).toBeDefined();
+      foot.stop();
+    });
     test("with the foot in view, failures, clicks and time: no row goes, the reads end, the button stays", async () => {
       let seed = 31;
       const random = (below: number) =>
@@ -625,8 +774,11 @@ for (const room of [undefined, "room"])
           clicked = false,
           had: string[] = [],
           lastFailed = false,
-          failedAt: string | null = null;
+          failedAt: string | null = null,
+          slow = 0,
+          loadingFrom: number | null = null;
         list.hold(async () => {
+          if (slow) await list.delay(1 + random(slow));
           lastFailed =
             broken === "all" ||
             (broken === "pages" && !!list.reads.at(-1)!.cursor);
@@ -639,11 +791,17 @@ for (const room of [undefined, "room"])
             now = new Set(ids),
             mine = new Set(list.server().map((row) => row.thread));
           if (now.size !== ids.length) problems.push("a row is there twice");
+          const lost = new Set(list.hidden());
           for (const id of had)
-            if (mine.has(id) && !now.has(id)) problems.push(`${id} went away`);
+            if (mine.has(id) && !now.has(id) && lost.has(id))
+              problems.push(`${id} went away`);
           if (failedAt && value.next && !value.moreFailed && !clicked)
             problems.push("the button went away");
           failedAt = value.moreFailed ? value.next : null;
+          if (value.phase !== "loading") loadingFrom = null;
+          else loadingFrom ??= list.now();
+          if (loadingFrom !== null && list.now() - loadingFrom > 20_000)
+            problems.push("a refresh is longer than 20 s");
           clicked = false;
           had = ids;
         });
@@ -655,8 +813,14 @@ for (const room of [undefined, "room"])
             list.server()[random(list.server().length)]!.thread;
           const events = 1 + random(4);
           for (let event = 0; event < events; event++) {
-            const kind = random(8);
-            if (kind < 3) list.poke(some());
+            const kind = random(11);
+            if (kind === 8) slow = [0, 4000, 19_900, 24_000][random(4)]!;
+            else if (kind === 9) await list.pass(random(21_000));
+            else if (kind === 10) {
+              const back = list.gone();
+              if (back.length) list.reopen(back[random(back.length)]!);
+              list.poke(some());
+            } else if (kind < 3) list.poke(some());
             else if (kind === 3) list.remove(some());
             else if (kind === 4)
               broken = (["no", "pages", "all"] as const)[random(3)]!;
@@ -676,7 +840,7 @@ for (const room of [undefined, "room"])
             }
             if (random(2)) await new Promise((done) => setTimeout(done, 0));
           }
-          await list.pass(60_000);
+          await list.pass(600_000);
           // Four reads for a refresh, and the pages up to the pause for each time the foot starts to look.
           expect(list.reads.length).toBeLessThanOrEqual(events * (2 * 4 + 12));
           // Then time alone reads nothing.
@@ -691,15 +855,30 @@ for (const room of [undefined, "room"])
           if (!failed) expect(list.hidden()).toEqual([]);
           expect(list.view().more).toBe(false);
         }
+        // With a good network, the pages end at the server's list, whatever came before.
         broken = "no";
-        for (let turn = 0; turn < 20 + list.ids().length / 20; turn++) {
-          list.poke("t1");
-          await list.pass(3000);
+        slow = 0;
+        const calm = async () => {
+          list.poke(list.server()[0]!.thread);
+          await list.pass(600_000);
+        };
+        await calm();
+        if (list.view().moreFailed) {
+          clicked = true;
+          list.owner.retry(list.view().binding!);
+          await list.pass(600_000);
         }
+        for (let page = 0; page < 40 && list.view().next; page++)
+          await list.more();
+        await calm();
+        for (let page = 0; page < 40 && list.view().next; page++)
+          await list.more();
         expect(problems).toEqual([]);
-        const truth = new Map(list.server().map((row) => [row.thread, row]));
-        for (const row of list.view().threads)
-          expect(row).toEqual(truth.get(row.thread)!);
+        const byName = (a: InboxThread, b: InboxThread) =>
+          a.thread < b.thread ? -1 : 1;
+        expect([...list.view().threads].sort(byName)).toEqual(
+          [...list.server()].sort(byName),
+        );
         stop();
         foot.stop();
       }

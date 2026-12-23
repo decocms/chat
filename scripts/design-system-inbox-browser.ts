@@ -397,6 +397,46 @@ export async function auditDesignSystemInbox(
     }
     result.phases.push(result.phase);
 
+    result.phase =
+      "a refresh that fails keeps the phone's rows, under its notice";
+    if (phoneSize) await page.setViewportSize(phoneSize);
+    later = {};
+    data = { ...data, next: null, threads: [...data.threads, old] };
+    await openInbox();
+    await expect(rows).toHaveCount(3);
+    readFailures = Number.POSITIVE_INFINITY;
+    // "Not interested" takes its row out and reads the list again.
+    await rows
+      .filter({ hasText: "Cross-room target message" })
+      .click({ button: "right" });
+    await page.locator("[data-thread-menu-dismiss]").click();
+    await expect(list.getByRole("alert")).toContainText(
+      "Couldn't load your inbox.",
+    );
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const text of ["Please review the typed UI", "Read long ago"])
+        await expect(rows.filter({ hasText: text })).toBeVisible();
+      await settleAnimations(page);
+      const failed = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze();
+      assert.deepEqual(failed.violations, [], colorScheme);
+      await page.screenshot({
+        path: `${output}/thread-inbox-refresh-failed-${colorScheme}.png`,
+        fullPage: true,
+      });
+    }
+    await page.emulateMedia({ colorScheme: null });
+    readFailures = 0;
+    await list
+      .getByRole("alert")
+      .getByRole("button", { name: "Try again", exact: true })
+      .click();
+    await expect(list.getByRole("alert")).toHaveCount(0);
+    await expect(rows.first()).toBeVisible();
+    result.phases.push(result.phase);
+
     // Search still closes with Escape.
     result.phase = "search Escape";
     await page.keyboard.press("Control+k");
