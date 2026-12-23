@@ -160,7 +160,7 @@
           compact
           onretry={() => {
             const binding = owns();
-            if (binding) void owner.refresh(binding);
+            if (binding) owner.retry(binding);
           }}
           retryLabel={t("Tentar de novo")}
         />{/if}

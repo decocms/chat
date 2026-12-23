@@ -136,6 +136,30 @@ function setup(total: number, room?: string, opaque = false) {
       );
     },
     server: () => threads,
+    /** The server's threads that are not in the list, and that no next page has. */
+    hidden() {
+      const { threads: rows, next } = get(owner.state);
+      const loaded = new Set(rows.map((row) => row.thread)),
+        end = decodeCursor(next);
+      return threads
+        .filter(
+          (row) =>
+            !loaded.has(row.thread) &&
+            !(
+              end &&
+              cursorAfter(
+                { ts: row.ts, book: row.book_id, thread: row.thread },
+                end,
+              )
+            ),
+        )
+        .map((row) => row.thread);
+    },
+    /** Threads that are yours now, with a new message each. */
+    add(ids: string[]) {
+      for (const id of ids)
+        threads.push({ ...thread(0), thread: id, ts: 200_000 + ++wait });
+    },
     hold(late: typeof hold) {
       hold = late;
     },
@@ -261,7 +285,8 @@ for (const room of [undefined, "room"])
       expect(list.ids().sort()).toEqual(
         [...Array.from({ length: 10 }, (_, at) => `t${at + 1}`), "t25"].sort(),
       );
-      expect(list.reads).toHaveLength(2);
+      // The open, the first page, and the row after it.
+      expect(list.reads).toHaveLength(3);
     });
     test("a list read to its end stays at its end", async () => {
       const list = setup(70, room);
@@ -514,14 +539,15 @@ for (const room of [undefined, "room"])
       const foot = footOf(list, () => true);
       let broken = true;
       list.hold(async () => {
-        if (broken && list.reads.at(-1)!.cursor) throw Error("no network");
+        if (broken && list.reads.at(-1)!.cursor === list.view().next)
+          throw Error("no network");
       });
       list.owner.open();
       await list.settle();
       expect(list.view().moreFailed).toBe(true);
       list.reads.length = 0;
       for (let second = 0; second < 18; second += 3) {
-        list.poke(`t${second + 1}`);
+        list.poke(`t${(second % 10) + 1}`);
         await list.pass(3000);
         expect(list.view().moreFailed).toBe(true);
       }
@@ -538,6 +564,54 @@ for (const room of [undefined, "room"])
       expect(list.reads.some((read) => read.cursor)).toBe(true);
       foot.stop();
     });
+    for (const [had, came] of [
+      [9, 11],
+      [9, 230],
+      [20, 25],
+      [70, 60],
+      [230, 200],
+    ] as const)
+      test(`${came} new threads on a list of ${had}: each one is there, or a next page has it`, async () => {
+        const list = setup(had + came, room);
+        const all = list.server().map((row) => row.thread);
+        // The new ones are not yours yet.
+        for (const id of all.slice(had)) list.remove(id);
+        list.owner.open();
+        await list.settle();
+        while (list.view().next) await list.more();
+        expect(list.ids()).toHaveLength(had);
+        list.add(all.slice(had));
+        list.poke("t1");
+        await list.pass(10_000);
+        for (let page = 0; page < 30 && list.view().next; page++)
+          await list.more();
+        expect(list.view().next).toBeNull();
+        expect(new Set(list.ids())).toEqual(new Set(all));
+      });
+    test("a refresh that fails after its first page says so, and keeps the rows", async () => {
+      const list = setup(300, room);
+      list.owner.open();
+      await list.rest();
+      await list.more();
+      await list.more();
+      list.reads.length = 0;
+      let broken = true;
+      list.hold(async (read) => {
+        if (broken && read > 1) throw Error("503");
+      });
+      await list.wait("t3");
+      expect(list.view().phase).toBe("error");
+      expect(list.ids()).toHaveLength(110);
+      expect(list.ids()[0]).toBe("t3");
+      await list.pass(60_000);
+      expect(list.reads).toHaveLength(2);
+      broken = false;
+      list.owner.retry(list.view().binding!);
+      await list.settle();
+      expect(list.view().phase).toBe("ready");
+      expect(list.view().error).toBeNull();
+      expect(list.ids()).toHaveLength(110);
+    });
     test("with the foot in view, failures, clicks and time: no row goes, the reads end, the button stays", async () => {
       let seed = 31;
       const random = (below: number) =>
@@ -550,13 +624,13 @@ for (const room of [undefined, "room"])
         let broken: "no" | "pages" | "all" = "no",
           clicked = false,
           had: string[] = [],
+          lastFailed = false,
           failedAt: string | null = null;
         list.hold(async () => {
-          if (
+          lastFailed =
             broken === "all" ||
-            (broken === "pages" && list.reads.at(-1)!.cursor)
-          )
-            throw Error("no network");
+            (broken === "pages" && !!list.reads.at(-1)!.cursor);
+          if (lastFailed) throw Error("no network");
         });
         const problems: string[] = [];
         const stop = list.owner.state.subscribe((value) => {
@@ -567,12 +641,7 @@ for (const room of [undefined, "room"])
           if (now.size !== ids.length) problems.push("a row is there twice");
           for (const id of had)
             if (mine.has(id) && !now.has(id)) problems.push(`${id} went away`);
-          if (
-            failedAt &&
-            failedAt === value.next &&
-            !value.moreFailed &&
-            !clicked
-          )
+          if (failedAt && value.next && !value.moreFailed && !clicked)
             problems.push("the button went away");
           failedAt = value.moreFailed ? value.next : null;
           clicked = false;
@@ -616,10 +685,14 @@ for (const room of [undefined, "room"])
           expect(list.reads).toEqual([]);
           expect(problems).toEqual([]);
           expect(list.view().phase).not.toBe("loading");
+          const view = list.view(),
+            failed = view.phase === "error" || !!view.moreFailed;
+          if (lastFailed) expect(failed).toBe(true);
+          if (!failed) expect(list.hidden()).toEqual([]);
           expect(list.view().more).toBe(false);
         }
         broken = "no";
-        for (let turn = 0; turn < 40; turn++) {
+        for (let turn = 0; turn < 20 + list.ids().length / 20; turn++) {
           list.poke("t1");
           await list.pass(3000);
         }
