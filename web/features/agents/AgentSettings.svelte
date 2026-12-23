@@ -8,7 +8,13 @@
   import Checkbox from "../../lib/studio/Checkbox.svelte";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
   import SetupInstructions from "./SetupInstructions.svelte";
-  let { owner, origin, vb, lang = "pt" }: AgentSettingsProps = $props();
+  let {
+    owner,
+    origin,
+    vb,
+    lang = "pt",
+    email = "",
+  }: AgentSettingsProps = $props();
   const view = untrack(() => owner.state),
     text = (key: Parameters<typeof agentText>[1]) => agentText(lang, key);
   const groups = $derived(
@@ -166,6 +172,7 @@
     </div>
   {:else if $view.grants}<SetupInstructions
       {origin}
+      {email}
       {lang}
       current={owner.current}
     />{/if}
