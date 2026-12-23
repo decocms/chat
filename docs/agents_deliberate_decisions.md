@@ -9394,16 +9394,26 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request.
 - Status: open
 
+### 2026-12-22 · feat/phone-motion-2 · The kept Inbox list reads again after Back, and a tap in the slide counts
+
+- Agent: claude-opus-5-6
+- Context: The phone's lists stay built under the page they opened (flag `native_back`). A check of the edge cases found three defects. A thread deleted or done in a room stayed in the Inbox's list after Back, because no event told the list. A read again kept only the first 50 threads, so a list scrolled further became shorter while it was not on screen. A tap in the slide ended the slide and did nothing else.
+- Decision: 500 ms after Back, the Inbox reads again under the drawn rows. A kept list reads as many pages as it shows, at most four pages of 50. The click of a press that began on the pictures goes to what is under the finger.
+- Other options: an event for each change of a thread of the Inbox (a change of the server for everyone); keep the old rows past the first page (a deleted one would stay).
+- Risk: low. A Back to the Inbox costs one read, as before the lists were kept; a list scrolled past 50 threads costs up to four.
+- Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
+- Status: open
+
 ### 2026-12-22 · fix/inbox-keep-reached-pages · A refresh keeps the Inbox's pages already read
 
 - Agent: claude-opus-5-6
 - Context: A refresh read the first page again (50 threads at most) and put it in the place of the whole list. A thread that "Não lidas" had found further down went away, and the search stayed stopped until "Mostrar mais". In a short list, a new thread on top pushed the last row out.
 - Decision:
-  - A refresh replaces only the part of the list that its page covers. The rows after it stay, down to where the list was read, and the next page goes on from there. The web reads the page's cursor to know this (`shared/inboxCursor.ts`).
-  - Each read gives its rows their new data, also when the list had them at another place.
-  - A list with more than 50 rows also reads one page of the kept rows after each refresh, in turn. A row that a read does not have at its place can be gone, or can have moved to a page not read yet. It goes only when a second pass, from the start of the kept rows, does not find it. A thread done or dismissed on another device can thus stay in the far part of the list for some refreshes.
+  - One rule for each list, with and without the flag `native_back`; `keepsPages` of `feat/phone-motion-2` is removed. A refresh reads again the pages that the list reached, from the top, one after the other, four at most (200 threads). Each read gives its rows their new data, and a thread that is no longer there goes.
+  - A longer list keeps its far rows. The fourth read takes one page of them in turn, and a far row goes only when a second turn does not find it. A thread done or dismissed on another device can thus stay in the far part for some refreshes.
+  - The first page shows as soon as it comes, before the other pages. The web reads the page's cursor to know which rows a page covers (`shared/inboxCursor.ts`).
   - The saved copy that a reload draws first is still replaced by the first page.
-- Other options: read all the pages again on each refresh (a list of 500 rows makes 10 reads each time something waits on you); start the search again after a refresh (the row goes and comes back, with the same reads).
-- Risk: low
+- Other options: read all the pages on each refresh (a list of 500 rows makes 10 reads each time something waits on you); two reads at most, with all the rows after the first page in turn (a deleted thread stays longer after Back on the phone); start the search again after a refresh (the row goes and comes back).
+- Risk: low. A computer's list scrolled past 50 threads now costs up to four reads for each refresh, not one.
 - Undo: revert the pull request.
 - Status: open

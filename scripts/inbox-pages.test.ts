@@ -129,8 +129,8 @@ for (const room of [undefined, "room"])
       expect(list.ids()).toHaveLength(110);
       expect(list.ids()[0]).toBe("t3");
       expect(list.view().next).toBe(next);
-      // The first page and one page of the rest, whatever the length.
-      expect(list.reads).toHaveLength(2);
+      // The pages reached, one after the other.
+      expect(list.reads).toHaveLength(3);
       // The next page goes on from there.
       await list.more();
       expect(list.ids()).toHaveLength(160);

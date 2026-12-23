@@ -638,8 +638,8 @@ try {
     "The unread row never leaves the list",
   );
   assert(
-    (await reads()) - beforeWait <= 2,
-    "A refresh reads two pages at most",
+    (await reads()) - beforeWait <= 4,
+    "A refresh reads four pages at most",
   );
   // A room's Pra você has the same rules.
   await openPages("list=room&fail=2");
