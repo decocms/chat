@@ -720,6 +720,37 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               },
               () => false,
             ),
+          // "Dispensar até precisar de você": a thread is dismissed for you only, with no line in the room (private); a
+          // room's main has no dismissal, so its waits are cleared and its next ask brings it back.
+          dismiss: async (rows, via) => {
+            const api = services.personal.api;
+            const threads = await Promise.all(
+              rows
+                .filter((r) => r.thread !== "main")
+                .map((r) =>
+                  sendRoomCommandOnceHttp(r.book, r.thread, {
+                    t: "thread.dismiss",
+                    id: r.thread,
+                    private: true,
+                    ...(via ? { via } : {}),
+                    client_id: crypto.randomUUID(),
+                  }).catch(() => false),
+                ),
+            );
+            const refs = rows
+              .filter((r) => r.thread === "main")
+              .flatMap((r) =>
+                (r.refs ?? []).map((ref) => ({ book_id: r.book, ref })),
+              );
+            const cleared = refs.length
+              ? await api.resolveMany(refs).then(
+                  () => true,
+                  () => false,
+                )
+              : true;
+            if (rows.length) void services.personal.refresh();
+            return cleared && threads.every(Boolean);
+          },
           snooze: (row, until) =>
             services.personal.api.smartSnooze(row.book, row.thread, until).then(
               () => true,

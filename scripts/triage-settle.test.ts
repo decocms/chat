@@ -48,6 +48,25 @@ describe("canSettle", () => {
   });
 });
 
+describe("D: Dispensar", () => {
+  test("an open item can be dismissed; a dismissed one can only still be concluded", () => {
+    expect(canSettle(null, "dismissed")).toBe(true);
+    expect(canSettle("dismissed", "done")).toBe(true);
+    for (const kind of ["dismissed", "snoozed", "kept"] as const)
+      expect(canSettle("dismissed", kind)).toBe(false);
+  });
+  test("a concluded thread opens again before D (a done thread cannot be dismissed)", () => {
+    expect(settleSteps("done", "dismissed", "e1", 9)).toEqual([
+      { t: "reopen" },
+      { t: "dismissed" },
+    ]);
+    expect(settleSteps("snoozed", "dismissed", "e1", 9)).toEqual([
+      { t: "unsnooze" },
+      { t: "dismissed" },
+    ]);
+  });
+});
+
 describe("settleSteps", () => {
   test("an open item: only the action", () => {
     expect(settleSteps(null, "done", "e1", 9)).toEqual([{ t: "done" }]);
@@ -112,6 +131,9 @@ describe("sendSettle", () => {
         done: (rows: readonly { thread: string; refs?: readonly string[] }[]) =>
           next(`done ${rows[0]!.thread} ${rows[0]!.refs?.join()}`),
         keep: (r: { thread: string }) => next(`keep ${r.thread}`),
+        dismiss: (
+          rows: readonly { thread: string; refs?: readonly string[] }[],
+        ) => next(`dismiss ${rows[0]!.thread} ${rows[0]!.refs?.join()}`),
       },
     };
   };
@@ -143,6 +165,11 @@ describe("sendSettle", () => {
       settleSteps("done", "snoozed", "e1", 9),
     );
     expect(out).toEqual({ ok: false, back: true });
+  });
+  test("D sends the row's waits too (a room's main clears them)", async () => {
+    const f = fake();
+    await sendSettle(f.port, row, settleSteps(null, "dismissed", "e1", 9));
+    expect(f.calls).toEqual(["dismiss e1 m1"]);
   });
   test("a snooze ends at now before E, with the row's waits", async () => {
     const f = fake();

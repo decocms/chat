@@ -5,7 +5,11 @@
   import { createApplicationCopy } from "../../features/application/copy";
   import AppSnackbar from "../../features/snackbar/AppSnackbar.svelte";
   import SmartBrief from "../../features/smart-inbox/SmartBrief.svelte";
-  import type { InboxBriefPort } from "../../features/smart-inbox/brief";
+  import {
+    saveBriefLocal,
+    type InboxBriefPort,
+    type Receipt,
+  } from "../../features/smart-inbox/brief";
   import type {
     TriagePeekItem,
     TriageThreadResult,
@@ -13,7 +17,8 @@
   import AvatarTile from "../../lib/studio/AvatarTile.svelte";
   // chat's summary of the day in the Inbox, with test data and a port that answers at once, for the triage's
   // screenshots and design review (`dev/gallery.html?probe=triage&theme=dark&lang=en`): the frame as the app draws
-  // it (rail, sidebar, the "chat" conversation), so "Triar agora" opens the focus mode over it.
+  // it (rail, sidebar, the "chat" conversation), so "Triar agora" opens the focus mode over it. `?state=` starts the
+  // summary somewhere else: `end` ("Tudo em dia"), `endline` (it, once seen: one line), `partial` (stopped midway).
   const params = new URL(location.href).searchParams;
   const language = params.get("lang") === "en" ? "en" : "pt";
   document.documentElement.dataset.theme =
@@ -51,6 +56,43 @@
         line: "Ana, confirma o preço do plano anual?",
         refs: ["m3"],
       },
+      {
+        key: "r3/t5",
+        book: "r3",
+        room: "Time",
+        thread: "t5",
+        title: "Escala de plantão de janeiro",
+        since: now - 3 * 60 * min,
+        verb: "approve",
+        who: "Claude de Ana",
+        line: "Montei a escala; posso publicar?",
+        refs: ["a12"],
+        back: "agent",
+      },
+      {
+        key: "r3/t6",
+        book: "r3",
+        room: "Time",
+        thread: "t6",
+        title: "Retro da sprint 48",
+        since: now - 3 * 24 * 60 * min,
+        verb: "reply",
+        who: "Caio Reis",
+        line: "Alguém quer puxar a retro?",
+        refs: ["u40"],
+      },
+      {
+        key: "r2/t7",
+        book: "r2",
+        room: "Loja",
+        thread: "t7",
+        title: "Fotos novas da vitrine",
+        since: now - 4 * 24 * 60 * min,
+        verb: "reply",
+        who: "Bia Souza",
+        line: "Ficou bom assim?",
+        refs: ["u55"],
+      },
     ],
     done: [
       {
@@ -72,9 +114,69 @@
         since: now - 5 * 60 * min,
         proof: "delivered",
       },
+      {
+        key: "r1/t8",
+        book: "r1",
+        room: "Produto",
+        thread: "t8",
+        title: "Copy do onboarding",
+        since: now - 7 * 60 * min,
+        proof: "tasks",
+      },
     ],
-    stuck: [],
-    total: { needs: 2, done: 2, stuck: 0 },
+    stuck: [
+      {
+        key: "r2/t9",
+        book: "r2",
+        room: "Loja",
+        thread: "t9",
+        title: "Frete grátis acima de R$ 200",
+        since: now - 3 * 24 * 60 * min,
+        who: { name: "Caio", email: "caio@example.test", handle: "caio" },
+        line: "Consegue ver isso até sexta?",
+      },
+      {
+        key: "r3/t10",
+        book: "r3",
+        room: "Time",
+        thread: "t10",
+        title: "Onboarding da Duda",
+        since: now - 4 * 24 * 60 * min,
+      },
+      {
+        key: "r1/t11",
+        book: "r1",
+        room: "Produto",
+        thread: "t11",
+        title: "Pesquisa com clientes",
+        since: now - 5 * 24 * 60 * min,
+      },
+    ],
+    total: { needs: 5, done: 3, stuck: 3 },
+    sweep: [
+      {
+        key: "r3/t6",
+        book: "r3",
+        room: "Time",
+        thread: "t6",
+        title: "Retro da sprint 48",
+        since: now - 3 * 24 * 60 * min,
+        verb: "reply",
+        refs: ["u40"],
+        why: "moved",
+      },
+      {
+        key: "r2/t7",
+        book: "r2",
+        room: "Loja",
+        thread: "t7",
+        title: "Fotos novas da vitrine",
+        since: now - 4 * 24 * 60 * min,
+        verb: "reply",
+        refs: ["u55"],
+        why: "read",
+      },
+    ],
   };
   const EMPTY = {
     summary: null,
@@ -233,6 +335,7 @@
     reopen: saved,
     snooze: saved,
     keep: saved,
+    dismiss: saved,
     remind: ok,
     // What POST /api/smart-inbox/triage answers (Book.triagePeek), test data; ?peek=0 shows the triage without it.
     peek: (rows) =>
@@ -269,6 +372,42 @@
       return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
     },
   } as unknown as ChatBridge;
+  // ?state=: the summary after a triage, as the app keeps it (brief.ts BriefLocal) under its message.
+  const state = params.get("state");
+  if (state === "end" || state === "endline" || state === "partial") {
+    const keys = [
+      "r1/t1",
+      "r1/t2",
+      "r3/t5",
+      "r3/t6",
+      "r2/t7",
+      "r2/t3",
+      "r2/t4",
+      "r1/t8",
+    ];
+    const did: Receipt["did"][] = [
+      "done",
+      "replied",
+      "dismissed",
+      "dismissed",
+      "snoozed",
+      "done",
+      "done",
+      "kept",
+    ];
+    const upto = state === "partial" ? 3 : keys.length;
+    const receipts: Receipt[] = keys
+      .slice(0, upto)
+      .map((key, i) => ({ key, title: key, did: did[i]! }));
+    saveBriefLocal(`inbox:${message.id}`, {
+      gone: keys.slice(0, upto),
+      receipts,
+      triage: null,
+      end: true,
+      last: { keys, started: now - 4 * min, took: 4 },
+      ...(state === "endline" ? { endSeen: true } : {}),
+    });
+  }
   const rows = [
     "Plano do Q1: qual canal entra primeiro",
     "Preço do plano anual",
