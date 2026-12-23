@@ -1,5 +1,5 @@
-/** Where a phone's home list was when you opened something from it. The page of the home is built again on Back, and
- *  the browser restores its scroll before the rows are there. */
+/** Where a phone's home list was when you opened something from it. The home stays built under the page it opened, but
+ *  it scrolls with the window, and the page over it had its own scroll. */
 export function createListPlace(win: Window, doc: Document) {
   let top = 0;
   return {

@@ -47,6 +47,10 @@ export type InboxSnapshot = {
 export const INBOX_PAGE = 10;
 /** The longest page of GET /api/inbox/threads (src/forYou.ts FOR_YOU_PAGE_MAX). */
 const LONG_PAGE = 50;
+/** A kept list reads again at most this many long pages. */
+const KEPT_PAGES = 4;
+/** Back at a kept list: its rows are drawn at once, and it reads again when the slide is over. */
+export const BACK_AT_LIST_MS = 500;
 /** After a room wrote a thread for you (`followingProjected`) or a change from the Home's open thread, the Inbox's
  *  threads read again once this quiet time passed (a burst = one read). A change of /api/me's waits reads at once. */
 export const THREADS_AGAIN_MS = 2000;
@@ -78,6 +82,9 @@ export function createApplicationInbox(
   >,
   clock?: AuthClock,
   room?: string,
+  /** The list stays under the page it opened (a phone, flag `native_back`): a read again keeps every page you scrolled
+   *  to, so Back finds the row you opened. Else it keeps the first 50 threads. */
+  keepsPages: () => boolean = () => false,
 ) {
   const state = writable<InboxSnapshot>({
     binding: null,
@@ -148,12 +155,12 @@ export function createApplicationInbox(
           wait.thread_dismissed,
         ]),
     );
-  function refreshSoon(binding: InboxBinding) {
+  function refreshSoon(binding: InboxBinding, wait = THREADS_AGAIN_MS) {
     timers.cancel(again);
     again = timers.schedule(() => {
       again = undefined;
       if (owns(binding)) void refresh(binding);
-    }, THREADS_AGAIN_MS);
+    }, wait);
   }
   const stopPersonal = services.personal.state.subscribe((value) => {
     const binding = get(state).binding;
@@ -219,14 +226,34 @@ export function createApplicationInbox(
       // One D1 read (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out). The first page, as
       // long as what the list already shows (a read after a change keeps the pages you scrolled to).
       const shown = get(state).threads.length;
-      const read = await reader.run(
-        (signal) =>
-          services.personal.api.inboxThreads(signal, {
-            limit: Math.min(LONG_PAGE, Math.max(INBOX_PAGE, shown)),
+      const read = await reader.run(async (signal) => {
+        const first = await services.personal.api.inboxThreads(signal, {
+          limit: Math.min(LONG_PAGE, Math.max(INBOX_PAGE, shown)),
+          ...(room ? { room } : {}),
+        });
+        if (!keepsPages()) return first;
+        const threads = new Map(
+          first.threads.map((row) => [`${row.book_id}/${row.thread}`, row]),
+        );
+        let next = first.next;
+        for (
+          let page = 1;
+          next && threads.size < shown && page < KEPT_PAGES;
+          page++
+        ) {
+          const more = await services.personal.api.inboxThreads(signal, {
+            limit: LONG_PAGE,
+            cursor: next,
             ...(room ? { room } : {}),
-          }),
-        AUTH_REQUEST_TIMEOUT,
-      );
+          });
+          for (const row of more.threads) {
+            const key = `${row.book_id}/${row.thread}`;
+            if (!threads.has(key)) threads.set(key, row);
+          }
+          next = more.next;
+        }
+        return { ...first, threads: [...threads.values()], next };
+      }, AUTH_REQUEST_TIMEOUT);
       if (!owns(binding) || ticket !== readRevision) return;
       services.stateModule.setThreads(read.threads);
       const matchesScope =
