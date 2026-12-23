@@ -602,6 +602,40 @@ try {
       return pages.locator("[data-thread-inbox-row]").count();
     })
     .toBe(1);
+  // The list found an unread thread on a later page and stopped. Then something waits on you in another thread: the
+  // list reads again, and keeps the row, the stop and the button.
+  await openPages("unread=84&total=1000&delay=5");
+  const found = pages.locator('[data-thread-inbox-row="fixture/t84"]');
+  await expect(found).toBeVisible();
+  await expect(next).toBeVisible();
+  await settled();
+  const beforeWait = await reads();
+  await found.evaluate((row) => {
+    const seen = window as unknown as { rowGone?: boolean };
+    new MutationObserver(() => {
+      if (!document.querySelector('[data-thread-inbox-row="fixture/t84"]'))
+        seen.rowGone = true;
+    }).observe(document.body, { childList: true, subtree: true });
+    void row;
+  });
+  await pages.locator("[data-inbox-pages-wait]").evaluate((button) => {
+    (button as HTMLButtonElement).click();
+  });
+  await expect.poll(reads).toBeGreaterThan(beforeWait);
+  await settled();
+  await expect(found).toBeVisible();
+  await expect(next).toBeVisible();
+  assert.equal(
+    await tab.evaluate(
+      () => (window as unknown as { rowGone?: boolean }).rowGone ?? false,
+    ),
+    false,
+    "The unread row never leaves the list",
+  );
+  assert(
+    (await reads()) - beforeWait <= 2,
+    "A refresh reads two pages at most",
+  );
   // A room's Pra você has the same rules.
   await openPages("list=room&fail=2");
   await expect(retry).toBeVisible();

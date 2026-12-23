@@ -9,6 +9,7 @@ import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
 import { dismissThread, threadDone } from "../state/threads";
 import { threadKey } from "./threadInbox";
+import { cursorAfter, decodeCursor } from "../../../shared/inboxCursor";
 export type InboxBinding = {
   account: string;
   revision: number;
@@ -60,6 +61,20 @@ function reuseThreads(previous: readonly InboxThread[], next: InboxThread[]) {
     return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
   });
 }
+/** A row is after a page's end (`cursor`; null: the list's end, so no row is). */
+function rowAfter(row: InboxThread, cursor: string | null) {
+  const end = decodeCursor(cursor);
+  return (
+    !!end &&
+    cursorAfter({ ts: row.ts, book: row.book_id, thread: row.thread }, end)
+  );
+}
+/** The end that is further down the list (null: the list's end). */
+function furtherEnd(a: string | null, b: string | null) {
+  const x = decodeCursor(a),
+    y = decodeCursor(b);
+  return x && y ? (cursorAfter(x, y) ? a : b) : null;
+}
 /** The global Inbox (Gimenes, mock inbox-ux): the threads that are for you, read for one account and opening. It
  *  owns no waits (the red numbers are /api/me's) and has no action of its own: opening a thread reads it in its room
  *  (the room beside the list, or the room). Every callback belongs to one account/opening. */
@@ -94,6 +109,10 @@ export function createApplicationInbox(
   let active = true,
     generation = 0,
     readRevision = 0;
+  // The server answered this opening: `next` is where its pages end. A saved copy's `next` is not known.
+  let answered = false;
+  // Where the next check of the rest begins (`checkRest`); null: after the first page.
+  let checkFrom: string | null = null;
   const reader = createAgentLease(
     clock ? { ...clock, now: () => Date.now() } : undefined,
   );
@@ -122,6 +141,8 @@ export function createApplicationInbox(
     reader.cancel();
     timers.cancel(again);
     again = undefined;
+    answered = false;
+    checkFrom = null;
     state.update((value) => ({
       ...value,
       binding: null,
@@ -217,7 +238,8 @@ export function createApplicationInbox(
     if (!owns(binding) || ticket !== readRevision) return;
     try {
       // One D1 read (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out). The first page, as
-      // long as what the list already shows (a read after a change keeps the pages you scrolled to).
+      // long as what the list already shows, up to the server's longest page. The rows after it, down to where the list
+      // was read, stay: a row you can see never goes because the page is short.
       const shown = get(state).threads.length;
       const read = await reader.run(
         (signal) =>
@@ -231,15 +253,31 @@ export function createApplicationInbox(
       services.stateModule.setThreads(read.threads);
       const matchesScope =
         !room || read.threads.every((row) => row.book_id === room);
+      const first = get(state),
+        end = matchesScope ? (read.next ?? null) : null,
+        reached = answered ? first.next : end;
+      const listed = new Set(read.threads.map(threadKey));
+      const rest = answered
+        ? first.threads.filter(
+            (row) =>
+              rowAfter(row, end) &&
+              !rowAfter(row, reached) &&
+              !listed.has(threadKey(row)),
+          )
+        : [];
+      answered = true;
       state.update((value) => ({
         ...value,
-        threads: reuseThreads(
-          value.threads,
-          room
-            ? read.threads.filter((row) => row.book_id === room)
-            : read.threads,
-        ),
-        next: matchesScope ? (read.next ?? null) : null,
+        threads: [
+          ...reuseThreads(
+            value.threads,
+            room
+              ? read.threads.filter((row) => row.book_id === room)
+              : read.threads,
+          ),
+          ...rest,
+        ],
+        next: end && furtherEnd(end, reached),
         phase: "ready",
         error: null,
         loaded: true,
@@ -247,6 +285,9 @@ export function createApplicationInbox(
       }));
       if (!room)
         services.accountCopy?.inbox(binding.account, get(state).threads);
+      // Up to one long page, the next refresh reads all the rows again.
+      if (end && rest.length && shown > LONG_PAGE)
+        void checkRest(binding, ticket, end);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -261,6 +302,56 @@ export function createApplicationInbox(
               : "read",
         }));
     }
+  }
+  /** After a refresh, one page of the rows that it kept, from where the last check ended: a thread that is no longer
+   *  for you (done, dismissed on another device) goes, in turn. One read for each refresh, whatever the list's length.
+   *  A new refresh or a next page takes its place, and a failure leaves the rows as they are. */
+  async function checkRest(binding: InboxBinding, ticket: number, end: string) {
+    const reached = get(state).next;
+    const saved = decodeCursor(checkFrom),
+      from = decodeCursor(end),
+      stop = decodeCursor(reached);
+    const cursor =
+      saved &&
+      from &&
+      cursorAfter(saved, from) &&
+      !(stop && !cursorAfter(stop, saved))
+        ? checkFrom!
+        : end;
+    const read = await reader
+      .run(
+        (signal) =>
+          services.personal.api.inboxThreads(signal, {
+            limit: LONG_PAGE,
+            cursor,
+            ...(room ? { room } : {}),
+          }),
+        AUTH_REQUEST_TIMEOUT,
+      )
+      .catch(() => null);
+    if (!read || !owns(binding) || ticket !== readRevision) return;
+    if (room && read.threads.some((row) => row.book_id !== room)) return;
+    services.stateModule.setThreads(read.threads);
+    const to = read.next ?? null;
+    checkFrom = to;
+    state.update((value) => {
+      const listed = new Set(value.threads.map(threadKey)),
+        found = new Set(read.threads.map(threadKey));
+      return {
+        ...value,
+        threads: [
+          ...value.threads.filter(
+            (row) =>
+              found.has(threadKey(row)) ||
+              !rowAfter(row, cursor) ||
+              rowAfter(row, to),
+          ),
+          ...read.threads.filter((row) => !listed.has(threadKey(row))),
+        ],
+        next: furtherEnd(value.next, to),
+      };
+    });
+    if (!room) services.accountCopy?.inbox(binding.account, get(state).threads);
   }
   /** The next page (the list's foot came into view): its rows join the list, once each. */
   async function loadMore(binding: InboxBinding, long = false) {

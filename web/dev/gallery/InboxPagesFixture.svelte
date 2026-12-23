@@ -12,10 +12,16 @@
   import { createApplicationCopy } from "../../features/application/copy";
   import type { ListFilter } from "../../features/list-pills/model";
   import type { InboxThread } from "../../../shared/schemas";
+  import {
+    cursorAfter,
+    decodeCursor,
+    encodeCursor,
+  } from "../../../shared/inboxCursor";
   import type { Epic, Message, Room } from "../../../shared/room";
   // The Inbox's pages under a pill: the real owner (createApplicationInbox) and the real lists over a slow, fake
   // server. `dev/gallery.html?probe=inbox-pages&unread=25`: 35 threads, unread at those places (`unread=all`: each one).
   // `total=`, `delay=` ms, `fail=2`: the second read fails once, `filter=all|unread`, `list=room`: a room's Pra você.
+  // The button "Novidade" (`data-inbox-pages-wait`): something waits on you in thread 5, so the list reads again.
   // The room layout browser suite uses it.
   const params = new URL(location.href).searchParams;
   const number = (key: string, or: number) => Number(params.get(key) ?? or);
@@ -65,21 +71,39 @@
     await new Promise((done) => setTimeout(done, delay));
     flying--;
     if (mine === fail) throw Error("Controlled page failure");
-    const from = Number(page?.cursor ?? 0),
-      to = from + (page?.limit ?? INBOX_PAGE);
+    const place = (row: InboxThread) => ({
+      ts: row.ts,
+      book: row.book_id,
+      thread: row.thread,
+    });
+    const after = decodeCursor(page?.cursor);
+    const rest = threads
+      .toSorted((a, b) => b.ts - a.ts)
+      .filter((row) => !after || cursorAfter(place(row), after));
+    const limit = page?.limit ?? INBOX_PAGE;
+    const rows = rest.slice(0, limit);
     return {
-      threads: threads.slice(from, to),
-      next: to < total ? String(to) : null,
+      threads: rows,
+      next: rest.length > limit ? encodeCursor(place(rows.at(-1)!)) : null,
     };
   };
-  const me = { email: ME, waits: [] };
+  const me = { email: ME, waits: [] as unknown[] };
+  const server = writable(me);
+  function wait() {
+    const ts = Date.now();
+    threads[4] = { ...threads[4]!, ts };
+    server.set({
+      ...me,
+      waits: [{ book_id: "fixture", thread: "t4", ref: "u", ts }],
+    });
+  }
   const owner = createApplicationInbox({
     active: () => true,
     state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
     stateModule: { setThreads() {} },
     personal: {
       state: writable({ me, identityRevision: 1 }),
-      server: writable(me),
+      server,
       followingProjected: writable(null),
       peek: () => me,
       invalidate() {},
@@ -158,6 +182,9 @@
   data-flying={flying}
   class="flex h-dvh flex-col bg-sidebar font-sans text-sidebar-foreground max-md:bg-background"
 >
+  <button type="button" data-inbox-pages-wait class="sr-only" onclick={wait}
+    >Novidade</button
+  >
   <div class="min-h-0 w-full flex-1 overflow-y-auto md:w-72">
     {#if inRoom}<InboxList
         {room}
