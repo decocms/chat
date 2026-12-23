@@ -9263,3 +9263,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Only the doc preview under 600 px changes. Messages, questions and the file viewer do not pass `tableCards`.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · codex/hub-supervised-runner-6465 · Probe supervision before terminal control
+
+- Agent: Codex
+- Context: The current runner accepts unscoped snapshots and can identify terminals by name alone. The first pilot must preserve running processes.
+- Decision: Use the hub's exclusive loopback bind and a child pipe to verify supervision. Require authenticated local consent for each login. Keep the probe out of reconciliation until it can verify fresh state and terminal ownership.
+- Other options: The current PID files permit inspection. They cannot prove ownership for handoff or terminal actions.
+- Risk: low
+- Undo: Run `deco-chat runner-pilot disable` and open `watch` again to use its existing runner.
+- Status: open

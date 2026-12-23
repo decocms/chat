@@ -55,6 +55,7 @@ import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { codexListenPrompt, launchPrompt, listenPrompt } from "./listenPrompt";
 import { hubWake } from "./hubWake";
+import { runnerPilot, runnerPilotPort, sameRunnerScope, type RunnerGrant, type RunnerPilotState, type RunnerScope } from "./runnerPilot";
 import { claudeTranscript, type Listener, listenerAlive, ownAgentPid } from "./clientPid";
 import {
   codexNewsKey,
@@ -146,8 +147,8 @@ import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 import { attach, serveAttach } from "./attach";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.195" */
-const VERSION = "1.10.195";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.196" */
+const VERSION = "1.10.196";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -172,6 +173,12 @@ const OWNER_APP = COMPILED
 /** The command name to show and type. */
 const CLI_NAME = () => "deco-chat";
 const SESSION = join(HOME, "session.json");
+const RUNNER_PILOT = join(HOME, "runner-pilot.json");
+const RUNNER_CONSENT = join(HOME, "runner-pilot-consent.json");
+const clearRunnerPilot = () => {
+  rmSync(RUNNER_CONSENT, { force: true });
+  rmSync(RUNNER_PILOT, { force: true });
+};
 /** Written by `watch` when its runner stops on a refused login (NEEDS_LOGIN), deleted by a login: the deco.chat app reads
  *  it to ask its person to log in again (docs/machine-hub.md). Never a token. */
 const NEEDS_LOGIN_FILE = join(HOME, "needs-login.json");
@@ -505,6 +512,7 @@ async function exchange(
     refresh_token?: string;
     expires_in?: number;
   };
+  clearRunnerPilot();
   writePrivate(SESSION, {
     origin,
     client_id,
@@ -3754,6 +3762,9 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
   deco-chat login                connect this machine (opens the browser; once per machine)
   deco-chat logout
   deco-chat status               who/where: origin, this folder's room and agent
+  deco-chat runner-pilot <enable|disable|status>
+                                 test runner supervision for this login. The test does not run or stop agents.
+                                 testa a supervisão neste login. O teste não abre nem encerra agents.
   deco-chat tools [filter]       list the room tools
   deco-chat describe <tool>      a tool's arguments
   deco-chat call <tool> ['{json}' | -d @file | -d @-]
@@ -3827,9 +3838,34 @@ function hubNotice(
 // that names the agents a message is for (`to`) wakes only their listeners (&self=<agent id>, cli/hubWake.ts). Node
 // without WebSocket (<22), or no hub: the old long-poll.
 const HUB = join(HOME, "hub.json");
+const RUNNER_PID_FILE = join(HOME, "herdr.pid");
+type HubOwner = { pid: number; port: number; v?: string; pilotGeneration?: string };
+const runnerConsent = () => readJson<{ nonce?: string } | null>(RUNNER_CONSENT, null)?.nonce;
+const runnerPilotGrant = () => {
+  const grant = readJson<RunnerGrant | null>(RUNNER_PILOT, null);
+  return grant && typeof grant.consent === "string" && grant.consent === runnerConsent() ? grant : null;
+};
+function runnerScope(s = readJson<Session | null>(SESSION, null)): RunnerScope | null {
+  if (typeof s?.access_token !== "string" || typeof s.client_id !== "string" || !s.client_id) return null;
+  const account = loggedInAs(s)?.toLowerCase();
+  const grant = s.access_token.split(":")[1];
+  const machine = readJson<{ id?: string } | null>(MACHINE, null)?.id;
+  if (!account || !grant || !machine || !/^m_[a-f0-9]{32}$/.test(machine)) return null;
+  try {
+    return {
+      account,
+      origin: new URL(s.origin).origin,
+      machine,
+      login: createHash("sha256").update(JSON.stringify([s.client_id, grant])).digest("hex"),
+    };
+  } catch {
+    return null;
+  }
+}
 const hubPort = () => {
-  const h = readJson<{ pid: number; port: number } | null>(HUB, null);
-  if (!h) return null;
+  const h = readJson<HubOwner | null>(HUB, null);
+  if (!h || !Number.isSafeInteger(h.pid) || h.pid <= 1 ||
+      !Number.isSafeInteger(h.port) || h.port < 1 || h.port > 65535) return null;
   try {
     process.kill(h.pid, 0);
     return h.port;
@@ -3883,19 +3919,17 @@ const hubFetch = (port: number, path: string, init: RequestInit = {}) =>
         readJson<{ token?: string } | null>(HUB, null)?.token ?? "",
     },
   });
-async function ensureHub(): Promise<number | null> {
-  // A hub of another CLI version (hubs run for days and never update) is replaced: an old one could have stopped
-  // reconnecting for good (before 1.7.4). Its listeners fall back to the server long-poll and come back next time.
-  // Only an OLDER hub: a newer CLI's hub stays (an older listen and a newer runner killed each other's hub, Dec 2026).
-  const h = readJson<{ pid: number; v?: string } | null>(HUB, null);
-  if (h && olderHub(h.v, VERSION) && hubPort()) {
-    try {
-      process.kill(h.pid, "SIGTERM");
-    } catch {}
-    for (let i = 0; i < 20 && hubPort(); i++)
-      await new Promise((r) => setTimeout(r, 100));
-  }
+async function ensureHub(rotate = true): Promise<number | null> {
+  // A newer CLI can ask a hub to retire itself through its authenticated loopback socket. Hubs that do not know
+  // the request continue serving until they exit normally. A file that names a PID cannot prove process ownership.
+  const h = readJson<HubOwner | null>(HUB, null);
   let port = hubPort();
+  if (port && h && rotate && !runnerPilotGrant() && olderHub(h.v, VERSION) &&
+      await requestRunnerPilot(port, "rotate")) {
+    for (let i = 0; i < 20 && hubPort() === port; i++)
+      await new Promise((r) => setTimeout(r, 100));
+    port = hubPort();
+  }
   if (port) return port;
   // The binary can be missing for a moment (setup.sh swaps the app's bundle): the next try starts it.
   spawn(process.execPath, [...SELF, "hub"], {
@@ -3939,6 +3973,48 @@ async function hubPublic(path: string): Promise<Response | null> {
     signal: AbortSignal.timeout(15_000),
   });
 }
+type PilotReply = { pilot: true; state: RunnerPilotState; managed_execution: false };
+async function requestRunnerPilot(port: number, action: string, consent?: string): Promise<PilotReply | null> {
+  try {
+    const query = new URLSearchParams({ action, version: VERSION, ...(consent ? { consent } : {}) });
+    const r = await hubFetch(port, `/runner-pilot?${query}`, {
+      method: action === "status" ? "GET" : "POST",
+      signal: AbortSignal.timeout(18_000),
+    });
+    const answer = await r.json() as PilotReply;
+    return r.ok && answer.pilot === true ? answer : null;
+  } catch {
+    return null;
+  }
+}
+async function ensureRunnerPilot(): Promise<RunnerPilotState | "hub-unavailable"> {
+  if (!runnerPilotGrant()) return "disabled";
+  const port = await ensureHub(false).catch(() => null);
+  if (!port) return "hub-unavailable";
+  const answer = await requestRunnerPilot(port, "ensure");
+  if (answer?.state !== "hub-restart") return answer?.state ?? "hub-unavailable";
+  if (!await requestRunnerPilot(port, "rotate")) return "hub-restart";
+  for (let i = 0; i < 30 && hubPort() === port; i++)
+    await new Promise((r) => setTimeout(r, 100));
+  const next = await ensureHub(false).catch(() => null);
+  return (next ? await requestRunnerPilot(next, "ensure") : null)?.state ?? "hub-unavailable";
+}
+function runRunnerProbe(generation: string | undefined, consent: string | undefined) {
+  const valid = () => {
+    const owner = readJson<HubOwner | null>(HUB, null);
+    const grant = runnerPilotGrant();
+    return !!generation && owner?.pilotGeneration === generation && owner.pid === process.ppid &&
+      !!grant && grant.consent === consent && sameRunnerScope(grant, runnerScope());
+  };
+  if (!valid()) return;
+  const exit = () => process.exit(0);
+  process.stdin.on("end", exit).on("close", exit).on("error", exit).resume();
+  setInterval(() => {
+    if (!valid()) exit();
+  }, 1_000).unref();
+  process.stdout.write("1");
+}
+
 const CODEX_LISTENER_ENV = [
   "PATH",
   "CODEX_HOME",
@@ -3981,6 +4057,9 @@ function spawnCodexListener(
 async function hub() {
   if (hubPort()) return; // one per machine
   dieThrows = true;
+  const profile = runnerPilotGrant() ? realpathSync(HOME) : null;
+  const pilotPort = profile ? runnerPilotPort(process.platform === "win32" ? profile.toLowerCase() : profile) : 0;
+  const pilotGeneration = pilotPort ? randomUUID() : undefined;
   // deco.chat's /mcp for every CLI process of this machine (cli/hubProxy.ts), with the hub's session.
   const proxy = hubProxy({ session: () => session(), machine: machineHeaders });
   let lastUse = Date.now(),
@@ -4092,6 +4171,43 @@ async function hub() {
   // it as "no hub" and falls back to the server's long-poll, instead of looping on an error.
   const token = newHubToken();
   let port = 0;
+  let quitting = false;
+  const authenticatePilot = async (expected: RunnerScope | null) => {
+    if (!expected) return false;
+    const s = await session().catch(() => null);
+    if (!s || !sameRunnerScope(expected, runnerScope(s))) return false;
+    // This OAuth-protected ping tests the same credential whose local scope we checked above.
+    const id = randomUUID();
+    const r = await fetch(`${expected.origin}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${s.access_token}`, ...machineHeaders() },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method: "ping" }),
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    if (!r?.ok) return false;
+    try {
+      const json = await r.json();
+      return json.id === id && "result" in json && !json.error && sameRunnerScope(expected, runnerScope());
+    } catch {
+      return false;
+    }
+  };
+  const pilot = runnerPilot({
+    grant: runnerPilotGrant,
+    scope: runnerScope,
+    exclusive: () => !!pilotGeneration && !quitting &&
+      readJson<HubOwner | null>(HUB, null)?.pilotGeneration === pilotGeneration,
+    // A surviving legacy runner (or stale PID) is ambiguous. Require a clean pilot profile.
+    legacy: () => existsSync(RUNNER_PID_FILE),
+    authenticate: authenticatePilot,
+    spawnProbe: (grant) => spawn(process.execPath, [
+      ...SELF, "runner-pilot-probe", `--generation=${pilotGeneration}`, `--consent=${grant.consent}`,
+    ], {
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    }),
+  });
   const server = createServer((req, res) => {
     if (!hubRequestOk(req.headers, port, token)) {
       res.writeHead(401, { "content-type": "text/plain" });
@@ -4131,6 +4247,42 @@ async function hub() {
         if (n <= max) then(Buffer.concat(parts));
       });
     };
+    if (u.pathname === "/runner-pilot") {
+      const action = u.searchParams.get("action");
+      const send = (state: RunnerPilotState, status = 200) =>
+        reply({ status, body: JSON.stringify({ pilot: true, state, managed_execution: false }), contentType: "application/json" });
+      if (action === "status" && req.method === "GET") return send(pilot.state());
+      if (req.method !== "POST" || quitting) return send("unavailable", 405);
+      if (action === "enable") {
+        const consent = u.searchParams.get("consent");
+        if (!consent || consent !== runnerConsent()) return send("unavailable", 409);
+        machineId();
+        const expected = runnerScope();
+        void authenticatePilot(expected).then((ok) => {
+          if (!ok || quitting || !expected || consent !== runnerConsent() || !sameRunnerScope(expected, runnerScope()))
+            return send("signed-out", 409);
+          writePrivate(RUNNER_PILOT, { ...expected, consent } satisfies RunnerGrant);
+          send("idle");
+        }).catch(() => send("unavailable", 500));
+        return;
+      }
+      if (action === "ensure") {
+        const version = u.searchParams.get("version");
+        if (runnerPilotGrant() && version && olderHub(VERSION, version)) return send("hub-restart");
+        return send(pilot.ensure());
+      }
+      if (action === "rotate") {
+        const version = u.searchParams.get("version");
+        const grant = runnerPilotGrant();
+        const configure = !pilotGeneration && sameRunnerScope(grant, runnerScope());
+        const upgrade = version && olderHub(VERSION, version) && (!grant || sameRunnerScope(grant, runnerScope()));
+        if (!configure && !upgrade) return send("unavailable", 409);
+        quitting = true;
+        res.once("finish", quit);
+        return send("hub-restart");
+      }
+      return send("unavailable", 404);
+    }
     // Start listeners from the machine hub, outside the Codex turn that registered them.
     if (u.pathname === "/codex-listen" && req.method === "POST") {
       readBody(64 << 10, (b) => {
@@ -4404,6 +4556,7 @@ async function hub() {
         saveLive();
         sendLive();
       }
+      if (u.pathname === "/wait" && pilotGeneration && runnerPilotGrant()) pilot.ensure();
     }
     const answer = (timeout = false) => {
       res.writeHead(200, { "content-type": "application/json" });
@@ -4429,7 +4582,15 @@ async function hub() {
       if (waiters.delete(w)) clearTimeout(timer);
     });
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen({ port: pilotPort, host: "127.0.0.1", exclusive: true }, resolve);
+  }).catch((error: NodeJS.ErrnoException) => {
+    // The pilot port has an owner. Keep the existing hub record.
+    if (pilotPort && error.code === "EADDRINUSE") return;
+    throw error;
+  });
+  if (!server.listening) return;
   port = (server.address() as { port: number }).port;
   // socket: false = a Node without WebSocket (<22) or DECO_CHAT_NO_HUB: the hub still carries every call, but hears no
   // pokes, so listeners long-poll the server through it (wait_for_messages with a timeout).
@@ -4441,10 +4602,13 @@ async function hub() {
     v: VERSION,
     token,
     socket,
+    ...(pilotGeneration ? { pilotGeneration } : {}),
     ...(replicaMode ? { replica: "shadow" } : {}),
   });
   note({ kind: "start", v: VERSION, pid: process.pid });
   const quit = () => {
+    quitting = true;
+    pilot.stop();
     try {
       if (readJson<{ pid: number } | null>(HUB, null)?.pid === process.pid)
         unlinkSync(HUB);
@@ -4452,11 +4616,13 @@ async function hub() {
     process.exit(0);
   };
   process.on("SIGTERM", quit).on("SIGINT", quit);
+  if (pilotGeneration) setInterval(() => void pilot.tick(), 1_000).unref();
   // Nobody listening for 15 min: go away (the next listener starts a fresh one).
   setInterval(() => {
     if (
       !waiters.size &&
       !desiredWaiters.size &&
+      !pilot.active() &&
       Date.now() - lastUse > 15 * 60_000
     )
       quit();
@@ -4678,6 +4844,7 @@ async function main() {
     return;
   }
   const cmd = flags.version ? "version" : pos[0];
+  if (cmd === "runner-pilot-probe") return runRunnerProbe(flag("generation"), flag("consent"));
   if (cmd === "statusline") return statusline();
   if (cmd === "hook") return runHook(pos[1] ?? "");
   // Before the setup below: without --fix, the doctor only looks.
@@ -4716,9 +4883,33 @@ async function main() {
       return;
     }
     case "logout":
+      clearRunnerPilot();
       writePrivate(SESSION, null);
       process.stdout.write("Desconectado nesta máquina.\n");
       return;
+    case "runner-pilot": {
+      const action = pos[1];
+      if (action === "disable") {
+        clearRunnerPilot();
+        process.stdout.write("Piloto desativado. / Pilot disabled.\n");
+        return;
+      }
+      if (action === "status") {
+        const port = hubPort();
+        const status = port ? await requestRunnerPilot(port, action) : null;
+        process.stdout.write(`${JSON.stringify({ state: status?.state ?? (runnerPilotGrant() ? "hub-unavailable" : "disabled"), managed_execution: false })}\n`);
+        return;
+      }
+      if (action !== "enable") return die("Use deco-chat runner-pilot enable, disable ou/or status.");
+      const port = await ensureHub(false).catch(() => null);
+      if (!port) return die("O hub do deco.chat está indisponível. / The local deco.chat hub is unavailable.");
+      const consent = randomUUID();
+      writePrivate(RUNNER_CONSENT, { nonce: consent });
+      const r = await requestRunnerPilot(port, action, consent);
+      if (!r) return die("O piloto precisa de um login ativo e um hub atualizado. / The pilot needs an active login and an up-to-date hub.");
+      process.stdout.write("Piloto habilitado para supervisionar, sem abrir agents. / Supervision pilot enabled. It does not open agents.\n");
+      return;
+    }
     case "status": {
       const s = readJson<Session | null>(SESSION, null);
       process.stdout.write(
@@ -4776,6 +4967,7 @@ async function main() {
       // One-shot: returns when a room has messages this agent hasn't read (run it in the background and start it
       // again after handling). Network trouble waits and retries; only a rejected session stops it.
       const room = flag("room") ?? roomHere(root);
+      if (!flags.once && runnerPilotGrant()) await ensureRunnerPilot();
       // Codex has no background command whose end starts a new turn (Claude Code's run_in_background does): a listen
       // that printed and exited woke nobody, and Codex killed it at the end of the turn (Viktor, 25/11). Inside Codex,
       // listen starts itself detached with --codex-wake and returns at once. That child stays, and on news it queues a
@@ -5266,6 +5458,28 @@ async function main() {
       }
     }
     case "watch": {
+      if (runnerPilotGrant()) {
+        const appMode = flags.app !== undefined || flags.menu !== undefined;
+        if (appMode) logTo = process.stderr;
+        let printed: string | undefined;
+        let checking = false;
+        const observe = async () => {
+          if (checking) return;
+          checking = true;
+          try {
+            const state = await ensureRunnerPilot();
+            if (printed === state) return;
+            printed = state;
+            log("info", "runner", "piloto de supervisão / supervision pilot", { state, managed_execution: false });
+          } finally {
+            checking = false;
+          }
+        };
+        const view = appMode ? watchApp() : new Promise<void>(() => {});
+        void observe();
+        setInterval(() => void observe(), 5_000);
+        return view;
+      }
       // One process for this machine (Gimenes #5054, #5117; owner, Dec 2026: only herdr-core): the runner
       // (`deco-chat herdr --core`, which reconciles the server's desired list) as a child; with --app (or
       // --menu, its old name) it ends with the deco.chat app that runs it (watchApp). herdr-core (`hc`, Gimenes #6147): an installed hc first (it is the one the person's Herdr
@@ -5543,7 +5757,7 @@ async function main() {
         }
       }
       // One runner per machine: the pid file is released on exit; a stale one (dead pid) is taken over.
-      const lock = join(HOME, "herdr.pid");
+      const lock = RUNNER_PID_FILE;
       const other = Number(existsSync(lock) ? readFileSync(lock, "utf8") : 0);
       if (other && other !== process.pid) {
         let alive = true;

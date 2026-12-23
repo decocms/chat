@@ -53,6 +53,23 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 - A Node without WebSocket (< 22) or `DECO_CHAT_NO_HUB`: the hub still carries every call, but opens no socket (`hub.json` `socket: false`), so listeners long-poll `wait_for_messages` through it.
 - Not in scope: clients that are not the CLI (an MCP-only client, a cloud sandbox) call deco.chat directly.
 
+## Runner supervision pilot
+
+Use a separate CLI profile for the pilot. Run `deco-chat runner-pilot enable` after login.
+The hub verifies the OAuth grant against its origin. The local consent applies to that login, account, machine and profile.
+
+`watch` and `listen` can ask the authenticated loopback hub to supervise a probe. `runner-pilot status` reports its state.
+`call` and `status` keep their communication roles. The probe checks supervision only. It has no access to terminal operations or reconciliation.
+The pilot reports `managed_execution: false` until reconciliation can verify fresh state and terminal ownership for that scope.
+
+- The hub uses its existing loopback HTTP server and binds one port for the profile. The OS resolves simultaneous starts.
+- A busy port leaves the pilot unavailable. A legacy runner PID file blocks the probe, including when its owner is unknown.
+- A hub that supports rotation can retire itself after an authenticated request. An older hub waits for its normal exit.
+- `watch --app` keeps its stdin and stdout contract. When the watch ends, the hub can continue to serve listeners.
+- Run `deco-chat runner-pilot disable` to revoke consent. CLI logout and a new CLI login also revoke consent.
+- The hub stops the probe through its parent pipe. The probe also stops if the profile or hub generation changes.
+- With the pilot disabled, a new `watch` uses the existing runner. This includes the existing choice of terminal host.
+
 ## Changes (first estimate)
 
 - **Done (CLI 1.7.3):** each CLI call sends the machine ID and the computer name (`x-deco-chat-machine`, `x-deco-chat-machine-name`). The server registers the machine for the person, keeps it online while its agents call, and relates each agent to it. The pane shows agents only under their machine. There is no "Other agents" group.

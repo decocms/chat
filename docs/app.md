@@ -25,6 +25,9 @@ The app builds its menu and does its updates. The deco-chat CLI (`cli/deco-chat.
 4. With `--app` the CLI has no menu: it writes nothing to stdout, does no update check, and ends when its stdin ends (the app quit, crashed or was killed) or it reads `{"click":"quit"}` (`cli/appCore.ts`). On macOS it links `~/.local/bin/deco-chat` to the app's binary. `--menu` is the old name of `--app` and does the same: the CLI no longer writes a menu (an app before 1.11.x keeps the CLI it shipped with, which still does).
 5. When the CLI stops ("Sair", or a crash), the app stops. herdr-core continues, with the Claudes in it.
 
+The optional [runner supervision pilot](machine-hub.md#runner-supervision-pilot) uses the same stdin and stdout contract.
+With the pilot enabled, `watch --app` requests supervision and follows its state. The probe does not control agent terminals.
+
 The words of the menu are in Portuguese or English: the app picks them from `LC_ALL`, `LC_MESSAGES` or `LANG` (chat-desktop `src/i18n.rs`).
 
 To try it without the app, run `deco-chat watch --app`: it prints nothing on stdout, logs on stderr, and ends when you close its stdin (Ctrl-D). To give the app another command, set `DECO_CHAT_TRAY_CORE` to the full command (for example `bun cli/deco-chat.ts watch --app`). There is no `deco-chat tray` command.
