@@ -50,6 +50,7 @@ import {
   type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
 import { createPrefetchGate, type PrefetchGate } from "../thread-prefetch/gate";
+import { savedThread, type SavedThread } from "../room-shell/savedThread";
 import { threadPrefetched } from "../rum/browser";
 import { clientClock } from "../../lib/client/clock";
 import { ringNotice } from "../call/ring";
@@ -295,6 +296,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
+  /** The saved messages changed, or a room refused you: the loading screen reads them again. */
+  const savedThreadsChanged = writable(0);
+  /** The room that ended as removed or not available: nothing saved of it draws until the server sends it again. */
+  let refusedRoom: string | null = null;
   // The threads you are likely to open, read before you open them: only for the people with the flag.
   const prefetch: PrefetchGate | null =
     options.threadPrefetch && options.contentRpc
@@ -320,6 +325,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
               else options.roomCache?.drop(roomId);
             },
             opened: threadPrefetched,
+            changed: () => savedThreadsChanged.update((n) => n + 1),
           },
         })
       : null;
@@ -512,6 +518,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       flushTarget();
     },
     onTerminal(snapshot) {
+      refusedRoom = snapshot.roomId;
+      savedThreadsChanged.update((n) => n + 1);
       if (snapshot.roomId && snapshot.phase === "removed")
         prefetch?.lose(snapshot.roomId);
       pending = null;
@@ -525,6 +533,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   });
   const stopRoomFacts = root.state.subscribe((snapshot) => {
     stateModule.setRoom(snapshot.room);
+    if (snapshot.room?.id === refusedRoom) refusedRoom = null;
     prefetch?.shown(snapshot);
   });
   const navigation = createAppNavigationSession(
@@ -1299,6 +1308,27 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         });
       }
       return authority.owner;
+    },
+    /** What the loading screen of a room that is not on this phone draws of the thread you opened (flag `native_back`):
+     *  its saved messages, to look at only. It never enters the room session, so it is never saved, resumed from, or
+     *  used to send or to allow something. Null: the loading screen as it was. */
+    savedThread: {
+      changed: readonly(savedThreadsChanged),
+      /** The rows that it had on screen, for the first frame of the room that replaces it. */
+      shown: null as { roomId: string; thread: string; rows: number } | null,
+      read(roomId: string, thread: string): SavedThread | null {
+        const { me, fromCopy } = get(personal.state),
+          window = prefetch?.window(roomId, thread);
+        if (!active || sessionDenied || !nativeBack()) return null;
+        if (!me || fromCopy || !window || roomId === refusedRoom) return null;
+        return savedThread({
+          me,
+          window,
+          title: get(stateModule.server).threads.get(`${roomId}/${thread}`)
+            ?.title,
+          readFrom: stateModule.openedReadPoint(roomId),
+        });
+      },
     },
     attachRoom(scope: ApplicationRoomScope, adapter: ApplicationRoomAdapter) {
       if (!owns(scope)) return () => {};
