@@ -107,6 +107,8 @@ export function createPrefetchGate(options: {
     },
     fill: (room: Room, thread: string) =>
       guarded(room, (value) => value.fill(room, thread)),
+    window: (room: string, thread: string) =>
+      guarded(null, (value) => value.window(room, thread)),
     notice(notice: RoomNotice) {
       if (account && !inner && notice.change !== "state") {
         if (early.length < 500) early.push(notice);

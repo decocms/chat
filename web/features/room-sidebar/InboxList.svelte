@@ -31,6 +31,7 @@
   import { windowStyle } from "./windowStyle";
   import { createFlipList } from "../../lib/components/flipList";
   import Button from "../../lib/studio/Button.svelte";
+  import { FOOT_AT_REST, nearEnd } from "./nearEnd";
   import type { RoomSearchResult } from "../../../shared/schemas";
   import {
     NO_SEARCH,
@@ -257,33 +258,6 @@
     if (scopedForYou?.paging) return;
     if (localMore) localPages++;
     else scopedForYou?.more?.();
-  }
-  /** Calls `ask` when the node comes into view (or near it). A new `key` (a page landed, the paging ended) looks
-   *  again, so a short list fills the screen; with no next page the node is gone, so it never asks in a loop. */
-  function nearEnd(
-    node: HTMLElement,
-    params: { ask: () => void; key: string },
-  ) {
-    let current = params;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) current.ask();
-      },
-      { rootMargin: "0px 0px 240px 0px" },
-    );
-    observer.observe(node);
-    return {
-      update(next: { ask: () => void; key: string }) {
-        const again = next.key !== current.key;
-        current = next;
-        if (!again) return;
-        observer.unobserve(node);
-        observer.observe(node);
-      },
-      destroy() {
-        observer.disconnect();
-      },
-    };
   }
   /** What waits on you in the thread, as the Inbox says it. A done or dismissed thread asks nothing. */
   const askOf = (row: InboxRowData) =>
@@ -707,9 +681,10 @@
       <div
         data-inbox-more
         role="status"
+        class={scopedForYou?.paging ? undefined : FOOT_AT_REST}
         use:nearEnd={{
           ask: nextPage,
-          key: `${room.id}/${scopedForYou?.paging}/${view.rows.length}`,
+          key: `${room.id}/${scopedForYou?.paging}/${localPages}/${view.rows.length}`,
         }}
         aria-label={vb.t("Carregando…")}
       >

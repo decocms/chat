@@ -27,6 +27,7 @@
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import SavedThread from "./SavedThread.svelte";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
   import { createRoomLayoutBrowser } from "../room-layout/browser";
@@ -122,6 +123,13 @@
   // Phone: the foot bar Doc · Threads · Chat · Apps · Arquivos, in a room's threads and its main chat (RoomHeader's
   // footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes leave the top bar.
   const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
+  // The thread's messages that this phone has, while the room is on its way (savedThread.ts).
+  const savedChanged = untrack(() => services.savedThread.changed);
+  const saved = $derived.by(() => {
+    $savedChanged;
+    $personal;
+    return roomId ? services.savedThread.read(roomId, thread) : null;
+  });
   // The foot bar's panes after Chat (RoomHeader's FOOT_PANES).
   const FOOT_SKELETON = ["apps", "files"] as const;
 </script>
@@ -366,7 +374,10 @@
                   >{:else if title}<span class="truncate">{title}</span
                   >{:else}{@render line("w-20", "h-2.5")}{/if}</span
               ><span class="flex h-5 max-w-full min-w-0 items-center"
-                >{@render line("w-32 max-w-full")}</span
+                >{#if saved?.title}<b
+                    class="truncate text-base leading-5 font-semibold"
+                    >{saved.title}</b
+                  >{:else}{@render line("w-32 max-w-full")}{/if}</span
               ></span
             >{:else}<span class="flex min-w-0 flex-col items-start">
               <span
@@ -398,46 +409,48 @@
         </span>
       </header>
 
-      <div class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 md:px-6">
-        <div
-          class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
+      {#if saved}<SavedThread {saved} {services} />{:else}<div
+          class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 md:px-6"
         >
-          {@render mark("size-12", "rounded-xl")}
-          <!-- The name's line is there before the name lands, so "Carregando…" does not move. -->
-          <p class="m-0 min-h-6 max-w-full truncate text-base font-semibold">
-            {title}
-          </p>
-          <p
-            role="status"
-            class="m-0 text-muted-foreground motion-safe:animate-pulse"
+          <div
+            class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
           >
-            {t("Carregando…")}
-          </p>
-        </div>
-        <!-- Messages as Message.svelte draws them: a 40px avatar, the name and time, the text (room-shell/shape.ts). -->
-        <div aria-hidden="true" class="flex flex-col gap-1 pb-4">
-          {#each [["w-24", "w-3/5", "w-2/5"], ["w-32", "w-4/5", ""], ["w-20", "w-1/2", ""]] as [name, body, more] (name)}
-            <!-- mt-5 pt-1: a message group's gap (chat/Message.svelte). -->
-            <div class="mt-5 px-3 pt-1">
-              <div class={MESSAGE_ROW}>
-                <div class={MESSAGE_AVATAR}>
-                  <Skeleton class={HEADER_PHONE_ICON} />
-                </div>
-                <div class="flex min-w-0 flex-1 flex-col gap-2 pt-1">
-                  <span class="flex items-center gap-2"
-                    >{@render line(name, "h-3")}{@render line(
-                      "w-10",
-                      "h-2.5",
-                    )}</span
-                  >
-                  {@render line(body)}
-                  {#if more}{@render line(more)}{/if}
+            {@render mark("size-12", "rounded-xl")}
+            <!-- The name's line is there before the name lands, so "Carregando…" does not move. -->
+            <p class="m-0 min-h-6 max-w-full truncate text-base font-semibold">
+              {title}
+            </p>
+            <p
+              role="status"
+              class="m-0 text-muted-foreground motion-safe:animate-pulse"
+            >
+              {t("Carregando…")}
+            </p>
+          </div>
+          <!-- Messages as Message.svelte draws them: a 40px avatar, the name and time, the text (room-shell/shape.ts). -->
+          <div aria-hidden="true" class="flex flex-col gap-1 pb-4">
+            {#each [["w-24", "w-3/5", "w-2/5"], ["w-32", "w-4/5", ""], ["w-20", "w-1/2", ""]] as [name, body, more] (name)}
+              <!-- mt-5 pt-1: a message group's gap (chat/Message.svelte). -->
+              <div class="mt-5 px-3 pt-1">
+                <div class={MESSAGE_ROW}>
+                  <div class={MESSAGE_AVATAR}>
+                    <Skeleton class={HEADER_PHONE_ICON} />
+                  </div>
+                  <div class="flex min-w-0 flex-1 flex-col gap-2 pt-1">
+                    <span class="flex items-center gap-2"
+                      >{@render line(name, "h-3")}{@render line(
+                        "w-10",
+                        "h-2.5",
+                      )}</span
+                    >
+                    {@render line(body)}
+                    {#if more}{@render line(more)}{/if}
+                  </div>
                 </div>
               </div>
-            </div>
-          {/each}
-        </div>
-      </div>
+            {/each}
+          </div>
+        </div>{/if}
 
       <!-- The composer, alone at the bottom on phones: it carries the home-bar inset. -->
       <div

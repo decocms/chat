@@ -8,6 +8,7 @@ import SnackbarFixture from "./SnackbarFixture.svelte";
 import TaskDoingFixture from "./TaskDoingFixture.svelte";
 import ResumeFixture from "./ResumeFixture.svelte";
 import RowEndFixture from "./RowEndFixture.svelte";
+import InboxPagesFixture from "./InboxPagesFixture.svelte";
 import TriageFixture from "./TriageFixture.svelte";
 
 export function mountGallery(target: Element) {
@@ -29,9 +30,11 @@ export function mountGallery(target: Element) {
                   ? ResumeFixture
                   : probe === "row-end"
                     ? RowEndFixture
-                    : probe === "triage"
-                      ? TriageFixture
-                      : Gallery,
+                    : probe === "inbox-pages"
+                      ? InboxPagesFixture
+                      : probe === "triage"
+                        ? TriageFixture
+                        : Gallery,
     { target },
   );
   return () => unmount(instance);
