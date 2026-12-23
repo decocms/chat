@@ -10028,6 +10028,39 @@ export class Book extends DurableObject<Env> {
     this.readThread(email, thread);
     await this.unreadQ;
   }
+  /** "Marcar como não lida" (a thread's menu; a room's menu: "main"): the conversation is unread for this person
+   *  again, as a task in review makes it (pingUnread `action`): its u row, so its red number and bold in every list,
+   *  until they open it (readThread passes the newest message and clears it). Their read point stays. No push, no
+   *  chime. The row has no text: the newest line can be private to someone else. False: no such conversation. */
+  async markThreadUnread(bookId: string, email: string, thread: string) {
+    this.bind(bookId);
+    if (!this.knownThread(thread)) return false;
+    // The newest message's time, so the row keeps its place in the lists (it is not new activity).
+    const last = this.sql
+      .exec<{ id: number; ts: number }>(
+        `SELECT id, ts FROM messages WHERE thread = ? ORDER BY id DESC LIMIT 1`,
+        thread,
+      )
+      .toArray()[0];
+    const topic =
+      thread === "main"
+        ? ""
+        : (this.sql
+            .exec<{ title: string }>(
+              `SELECT title FROM epics WHERE id = ?`,
+              thread,
+            )
+            .toArray()[0]?.title ?? "");
+    await this.pingUnread(
+      [email],
+      thread,
+      last?.id ?? 0,
+      { topic, author: "", text: "", ts: last?.ts ?? Date.now() },
+      { action: true, poke: true },
+    );
+    await this.unreadQ;
+    return true;
+  }
   /** "Marcar como lida" on a room: every conversation is read for this person, and its u and m rows go. What waits on
    *  them to act (t, a, b, e) stays, in "Pra fazer". The Book is the one writer of the read state. */
   async markRoomRead(bookId: string, email: string) {
