@@ -62,7 +62,7 @@
   const words = $derived(room ? room.value : searching ? $view.query : "");
   /** The entry's words on screen: the search in place with them, or the list. */
   let shown = false;
-  async function sync() {
+  async function sync(returned = false) {
     if (!search || away) return;
     const words = kept();
     if (words === null) {
@@ -75,7 +75,7 @@
       return;
     }
     shown = true;
-    if (!searching && search.reopen(words)) return;
+    if (returned && !searching && search.reopen(words)) return;
     if (!searching) search?.open(true);
     if ($view.query !== words) search?.edit(words);
   }
@@ -85,7 +85,7 @@
     if (away) left = true;
     else if (left) {
       left = false;
-      untrack(() => void sync());
+      untrack(() => void sync(true));
     }
   });
   onMount(() => {
