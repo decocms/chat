@@ -873,7 +873,7 @@ export class Book extends DurableObject<Env> {
       ["messages", "sent_via TEXT"],
       // A quiet line (addMessage extra.quiet): never the room list's last line (relast). Not `quiet`: the wire's boolean.
       ["messages", "quiet_line INTEGER"],
-      // "Matar thread" (shared/threadKill.ts): when and by whom a thread was killed (NULL = alive), and who made it.
+      // "Deletar thread" (shared/threadKill.ts): when and by whom a thread was killed (NULL = alive), and who made it.
       ["epics", "killed INTEGER"],
       ["epics", "killed_by TEXT"],
       ["epics", "created_by TEXT"],
@@ -7723,7 +7723,7 @@ export class Book extends DurableObject<Env> {
         .toArray()[0]?.id ?? null
     );
   }
-  /** "Matar thread" (Viktor, 2026-12-10). The thread leaves every list (epics() skips it), its tasks leave the board
+  /** "Deletar thread" (Viktor, 2026-12-10). The thread leaves every list (epics() skips it), its tasks leave the board
    *  and the waits in it go; its messages stay, so restoreThread brings it back. Only threadKillers may do it. */
   killThread(id: string, email: string, via = "app") {
     const killers = this.threadKillersOf(id);

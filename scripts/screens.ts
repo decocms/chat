@@ -5403,7 +5403,7 @@ try {
           `${where}: the composer is ${box.y - composer.y - composer.height}px over the bar`,
         );
         // The foot bar's Apps and Arquivos open their panes (Gimenes, df22340d msgs 3268, 5130, 5160). ⋮ has sections
-        // (msg 5130): the thread's (Link, Status, Renomear, Matar), the call's (the call and "Call sem gravar", where the
+        // (msg 5130): the thread's (Link, Status, Renomear, Deletar), the call's (the call and "Call sem gravar", where the
         // room can start one), then the panes not in the bar (Equipe in a room, msg 5160; Lembretes).
         const barPanes = ["apps", "files"];
         const others =
@@ -9648,11 +9648,12 @@ async function threadReadDmScreens(
 }
 
 /**
- * "Matar thread" (--kill-thread, shared/threadKill.ts): the test person's agent starts a thread from its own line by
- * mistake. At 1440 px, a right-click on the thread's card in main shows "Matar thread" (danger), then a right-click on
- * its row in the sidebar; "Matar thread" there removes the row at once and the notice says "Thread morta" with
- * "Desfazer". "Desfazer" brings the row back; a second kill stays. The agent's post into the killed thread is refused
- * with thread_killed and a message for the agent.
+ * "Deletar thread" (--kill-thread, shared/threadKill.ts): the test person's agent starts a thread from its own line by
+ * mistake. At 1440 px in dark, it saves the card's and the row's menu (the item must say "Deletar thread"). In light, a
+ * right-click on the thread's card in main shows "Deletar thread" (danger), then a right-click on its row in the
+ * sidebar; "Deletar thread" there removes the row at once and the notice says "Thread deletada" with "Desfazer".
+ * "Desfazer" brings the row back; a second kill stays. The agent's post into the killed thread is refused with
+ * thread_killed and a message for the agent.
  * The run fails if the row stays after the kill, does not come back after "Desfazer", or the agent's post is not
  * refused.
  */
@@ -9697,11 +9698,39 @@ async function killThreadScreens(
     page.locator(`[data-room-sidebar-panel] [data-inbox-row="${epic}"]`);
   const menu = (page: Page, epic: string) =>
     page.locator(`[data-thread-menu="${epic}"]`);
+  // Dark first (the light run kills the thread): the card's and the row's menu, with the label "Deletar thread".
+  const dark = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+    colorScheme: "dark",
+  });
+  await dark.goto(`${base}/b/${room_id}`, {
+    waitUntil: "networkidle",
+    timeout: 90_000,
+  });
+  await dark.locator("[data-list-pill=all]").click();
+  await row(dark, wrong).waitFor();
+  await dark
+    .locator(`[data-thread-card="${wrong}"]`)
+    .click({ button: "right" });
+  await menu(dark, wrong).locator("[data-thread-menu-kill]").waitFor();
+  await shot(dark, "kill-thread-card-menu-1440-dark.png");
+  await dark.keyboard.press("Escape");
+  await row(dark, wrong).click({ button: "right" });
+  const darkKill = menu(dark, wrong).locator("[data-thread-menu-kill]");
+  await darkKill.waitFor();
+  if (!(await darkKill.innerText()).includes("Deletar thread"))
+    throw new Error("kill-thread: the menu item does not say Deletar thread");
+  await shot(dark, "kill-thread-menu-1440-dark.png");
+  await dark.close();
   const desk = await browser.newPage({
     viewport: { width: 1440, height: 900 },
     locale: "pt-BR",
   });
-  await desk.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+  await desk.goto(`${base}/b/${room_id}`, {
+    waitUntil: "networkidle",
+    timeout: 90_000,
+  });
   await desk.locator("[data-list-pill=all]").click();
   await row(desk, wrong).waitFor();
   // The thread's card under its message in main.
@@ -9717,7 +9746,7 @@ async function killThreadScreens(
   await shot(desk, "kill-thread-menu-1440.png");
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
   const notice = desk.locator('[data-room-snackbar="notice"]', {
-    hasText: "Thread morta",
+    hasText: "Thread deletada",
   });
   await notice.locator("[data-snackbar-action]").waitFor();
   await row(desk, wrong).waitFor({ state: "detached" });
@@ -9732,10 +9761,15 @@ async function killThreadScreens(
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
   await row(desk, wrong).waitFor({ state: "detached" });
   await desk
-    .locator('[data-room-snackbar="notice"]', { hasText: "Thread morta" })
+    .locator('[data-room-snackbar="notice"]', { hasText: "Thread deletada" })
     .waitFor({ state: "detached" });
-  if (await desk.locator(`[data-thread-card="${wrong}"]`).count())
-    throw new Error("kill-thread: the thread's card is still in main");
+  // The card leaves with the room's next copy: wait for it (a busy machine is slow), then fail.
+  await desk
+    .locator(`[data-thread-card="${wrong}"]`)
+    .waitFor({ state: "detached", timeout: 15_000 })
+    .catch(() => {
+      throw new Error("kill-thread: the thread's card is still in main");
+    });
   await shot(desk, "kill-thread-gone-1440.png");
   // The agent can no longer write there, and is told why.
   const refused = (await tool("post", {
@@ -9801,7 +9835,10 @@ async function docClickScreens(
     });
     if (!made.ok) throw new Error(`doc-click: create room: ${made.status}`);
     const { id: room_id } = (await made.json()) as { id: string };
-    await desk.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+    await desk.goto(`${base}/b/${room_id}`, {
+      waitUntil: "networkidle",
+      timeout: 90_000,
+    });
     await commands(desk, room_id, [{ t: "doc", text: doc }]);
     const pane = desk.locator("[data-room-document]"),
       button = desk.locator('[data-room-pane-button="doc"]:visible'),

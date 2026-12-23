@@ -272,7 +272,7 @@
   const phoneRenamable = $derived(
     !!phoneEpic && canRenameThread(header.room, header.thread),
   );
-  // Phone: "Matar thread" in ⋮ for the open thread, only for the people who can (shared/threadKill.ts).
+  // Phone: "Deletar thread" in ⋮ for the open thread, only for the people who can (shared/threadKill.ts).
   const phoneKillable = $derived(
     !!phoneEpic && canKillThread(phoneEpic, header.room.me),
   );
@@ -1031,7 +1031,7 @@
             data-phone-more-item="kill"
             variant="destructive"
             onSelect={killOpenThread}
-            ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+            ><Icon icon="trash-01" />{t("Deletar thread")}</DropdownMenuItem
           >{/if}{/if}</DropdownMenuGroup
     >{/if}{#if onstartcall}{#if footBar || phoneEpic}<DropdownMenuSeparator
       />{/if}<DropdownMenuGroup data-phone-more-section="call"

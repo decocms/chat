@@ -834,8 +834,8 @@ const EN: Readonly<Record<string, string>> = {
   "Os avisos de threads paradas continuam ligados até você escolher um nível.":
     "Stalled-thread alerts stay on until you choose a level.",
   "Notificações dispensadas": "Notifications dismissed",
-  "Matar thread": "Kill thread",
-  "Thread morta": "Thread killed",
+  "Deletar thread": "Delete thread",
+  "Thread deletada": "Thread deleted",
   "Thread de volta": "Thread restored",
   Webhooks: "Webhooks",
   Webhook: "Webhook",
@@ -2124,7 +2124,7 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu para desfazer.": "Couldn't undo.",
   "Não deu para dispensar as notificações.":
     "Couldn't dismiss the notifications.",
-  "Não deu para matar a thread.": "Couldn't kill the thread.",
+  "Não deu para deletar a thread.": "Couldn't delete the thread.",
   "Não deu para reabrir a thread.": "Couldn't reopen the thread.",
   "Não deu para marcar como feita.": "Couldn't mark it as done.",
   "Não deu para mudar de página.": "Couldn't change the page.",
