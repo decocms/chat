@@ -943,7 +943,7 @@ export const TOOLS = [
   {
     name: "usage_backfill",
     description:
-      "Used by the deco-chat CLI, not by you: the tokens this computer's older Claude Code sessions spent, per UTC day, so your human's profile counts them. Each day is kept at the largest value sent for that machine, so sending again never counts twice.",
+      "Used by the deco-chat CLI, not by you: the tokens this computer's Claude Code (or Codex) sessions spent, per UTC day, so your human's profile counts them. Each day is kept at the largest value sent for that machine and provider, so sending again never counts twice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -958,6 +958,12 @@ export const TOOLS = [
             properties: { day: { type: "string" }, tokens: { type: "number" } },
             required: ["day", "tokens"],
           },
+        },
+        provider: {
+          type: "string",
+          enum: ["claude", "codex"],
+          description:
+            "the continuous scanner's totals (each day's whole total); without it, the one-time backfill",
         },
         model: { type: "string" },
       },
@@ -3617,9 +3623,21 @@ async function call(
     case "usage_backfill": {
       if (!MACHINE_ID.test(str(a.machine)))
         throw new Error("machine must be this computer's id");
+      if (
+        a.provider !== undefined &&
+        a.provider !== "claude" &&
+        a.provider !== "codex"
+      )
+        throw new Error("provider must be claude or codex");
       return {
         ok: true,
-        days: await recordBackfill(db, me.email, str(a.machine), a.days),
+        days: await recordBackfill(
+          db,
+          me.email,
+          str(a.machine),
+          a.days,
+          a.provider,
+        ),
       };
     }
     case "report_issue": {

@@ -9488,3 +9488,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A new route and a new item; the read and the numbers keep their rules.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/usage-tokens-by-provider · Continuous token scanner, Claude and Codex
+
+- Agent: claude-opus-5-5
+- Context: Usage view plan, PR 3 (Pedro): tokens per person, day and provider, from a scanner that runs all the time, in `usage_backfill` with a provider, sent as each day's whole total. `usage_backfill`'s primary key is `(email, machine, day)`, and D1 cannot change a primary key, so a unique index with the provider cannot hold two rows for one day.
+- Decision:
+  - `ALTER TABLE usage_backfill ADD COLUMN provider TEXT DEFAULT 'claude'`. The scanner's rows have the machine `<id>:claude` or `<id>:codex`. The one-time backfill's rows keep `<id>`. Thus the scanner's day totals never share a row, or a largest value, with the backfill's totals.
+  - Behind `DECO_CHAT_USAGE_SCAN=1` (off by default) until the consent PR. `deco-chat maintain` (started by `listen`) runs one pass at most once per 15 min, after the one-time backfill is done, with a lock file. A pass reads at most 64 MB, newest files first. It sends only the days whose total changed. A failed send waits 30 min, then doubles, up to a day.
+  - No double count: the scanner counts only what nobody counted. For Claude it uses the same read point as the live counter and the backfill (`~/.deco-chat/usage/<session>.json`), so each byte is counted once, by whichever reads it first. With the flag on, the CLI stops sending `x-deco-chat-usage`, so the scanner is the only counter on that machine. Old CLIs and machines without the flag keep the live counter. The profile already sums `user_stats` and all of `usage_backfill`, so it does not change.
+  - Codex: tokens = the growth of `total_token_usage` (input + output) in each rollout under `~/.codex/sessions`. A fork (`session_meta.forked_from_id`) starts from its parent's total. The parent's `token_count` lines that the fork copies (written up to 1 s after its `session_meta`) only set the start.
+  - The profile total now also includes Codex for a machine with the flag on.
+  - `tokensByDay` (src/profile.ts) returns tokens per person, day and provider for the Usage view (PR 4). Nothing calls it yet.
+- Other options: A new table `usage_tokens` with the provider in the primary key: clean, but the owner asked for no new table. One column per provider (`codex`): the scanner's Claude totals would still share a row with the backfill's totals, and the largest of the two would drop the smaller. A scanner that recounts all history and subtracts what the live counter counted: correct, but much more code and a full read of every transcript again. Keep the live counter on with the scanner: correct with the shared read point, but two processes then write the same file.
+- Risk: low. Off by default. With the flag on, the profile updates every 15 min, not at each call. A Codex fork whose first own call ends less than 1 s after the fork starts is counted from that call's end. A Codex rollout that is archived and then restored is counted again.
+- Undo: Revert the pull request; `DELETE FROM usage_backfill WHERE machine LIKE '%:%'`.
+- Status: open

@@ -478,6 +478,9 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN org_open INTEGER`,
   `ALTER TABLE books ADD COLUMN org_open_by TEXT`,
   `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
+  // usage_backfill's tool (src/profile.ts recordBackfill): claude or codex. The continuous scanner's rows have the
+  // machine `<id>:<provider>`, so they never meet the one-time backfill's rows (`<id>`, all claude).
+  `ALTER TABLE usage_backfill ADD COLUMN provider TEXT DEFAULT 'claude'`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [

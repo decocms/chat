@@ -65,12 +65,16 @@ export function recordUsage(
 
 /** usage_backfill from the CLI: tokens per UTC day from this machine's Claude Code transcripts older than the live
  *  counter. Set per (person, machine, day) to the largest value seen: rerunning never adds twice. Only the last 2 years,
- *  no future days, at most 1e11 a day (a model can't spend more). Returns how many days were kept. */
+ *  no future days, at most 1e11 a day (a model can't spend more). Returns how many days were kept.
+ *  With a provider: the continuous scanner's totals (cli/backfill.ts scanPass), kept under the machine
+ *  `<id>:<provider>`. They count only what the live counter and the one-time backfill did not, so they never share a
+ *  row (or a largest value) with those. */
 export async function recordBackfill(
   db: Db,
   email: string,
   machine: string,
   days: unknown,
+  provider?: "claude" | "codex",
 ): Promise<number> {
   if (!Array.isArray(days))
     throw new Error("days must be a list of {day, tokens}");
@@ -95,12 +99,33 @@ export async function recordBackfill(
         .map((d) =>
           db
             .prepare(
-              `INSERT INTO usage_backfill (email, machine, day, tokens) VALUES (?, ?, ?, ?) ON CONFLICT(email, machine, day) DO UPDATE SET tokens = max(tokens, excluded.tokens)`,
+              `INSERT INTO usage_backfill (email, machine, day, tokens, provider) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email, machine, day) DO UPDATE SET tokens = max(tokens, excluded.tokens)`,
             )
-            .bind(email, machine, d.day, d.tokens),
+            .bind(
+              email,
+              provider ? `${machine}:${provider}` : machine,
+              d.day,
+              d.tokens,
+              provider ?? "claude",
+            ),
         ),
     );
   return ok.length;
+}
+
+/** Tokens per person, UTC day and provider from `since` (YYYY-MM-DD) on, for the company's Usage view: claude = the
+ *  live counter (Claude Code only) and the machines' claude rows, codex = the machines' codex rows. */
+export async function tokensByDay(db: Db, emails: string[], since: string) {
+  const r = await db
+    .prepare(
+      `SELECT email, day, provider, sum(tokens) AS tokens FROM (
+         SELECT email, day, 'claude' AS provider, tokens FROM user_stats WHERE email IN (SELECT value FROM json_each(?1)) AND day >= ?2
+         UNION ALL SELECT email, day, coalesce(provider, 'claude'), tokens FROM usage_backfill WHERE email IN (SELECT value FROM json_each(?1)) AND day >= ?2
+       ) WHERE tokens > 0 GROUP BY email, day, provider ORDER BY email, day, provider`,
+    )
+    .bind(JSON.stringify(emails), since)
+    .all<{ email: string; day: string; provider: string; tokens: number }>();
+  return r.results;
 }
 
 /** A plan limit at 100% counts once per window (its reset time). `limits` = the validated JSON the agent row keeps. */
@@ -236,7 +261,7 @@ export async function profileFor(
   const handle = await ensureHandle(db, u.email, u.name, u.handle);
   const since = new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10);
   const [tot, days, agent, hits] = await Promise.all([
-    // Tokens = the live counter plus what each machine's old transcripts had (usage_backfill).
+    // Tokens = the live counter plus each machine's transcripts (usage_backfill: the one-time backfill and the scanner).
     db
       .prepare(
         `SELECT coalesce(sum(tokens), 0) + coalesce((SELECT sum(tokens) FROM usage_backfill WHERE email = ?1), 0) AS tokens, sum(messages) AS messages, sum(deploys) AS deploys, sum(limits_hit) AS limits FROM user_stats WHERE email = ?1`,
