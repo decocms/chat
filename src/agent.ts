@@ -45,13 +45,14 @@ import {
 } from "./roomAgents";
 import {
   AgentRefused,
+  canAdopt,
   evictedIn,
   noAgentWords,
   personAgents,
   removedIn,
   removedWords,
   takeName,
-  unlinkedWords,
+  unlinkedNote,
 } from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
 import { baseName } from "../shared/agentNames";
@@ -1828,7 +1829,25 @@ async function call(
     // Switched off here (src/delivery.ts): out of the room, for every room tool but the ones that turn it on.
     if (!OFF_OK.has(name)) {
       const off = await offIn(db, me.agent, id);
-      if (off) throw new OffRoom(id, off.name);
+      // A new session that listen would link (src/agentEntity.ts adoptAgent) reads as off until then: the answer says so,
+      // and nothing is made here.
+      if (off)
+        throw new OffRoom(
+          id,
+          off.name,
+          !me.sandbox &&
+            !me.delegated &&
+            (await canAdopt(
+              db,
+              {
+                email: me.email,
+                conn: me.agent,
+                session: me.session ?? null,
+                token: me.seat ?? null,
+              },
+              id,
+            )),
+        );
     }
     // Archived for everyone: read-only, for agents too (one D1 read, only for a tool that writes).
     if (
@@ -1927,13 +1946,14 @@ async function call(
         // listen there and gets no @name. The CLI's listen says how to link it and stops.
         if (only && !me.sandbox) {
           try {
-            const self = await selfIn(db, me, only);
+            // A new session with no agent here gets its person's first one (src/agentEntity.ts adoptAgent).
+            const self = await selfIn(db, me, only, Date.now(), { adopt: true });
             if (!self)
               return {
                 new: [],
                 unlinked: true,
                 room_id: only,
-                error: unlinkedWords(await personAgents(db, me.email, only)),
+                error: await unlinkedNote(db, me.email, only),
                 next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do.",
               };
             selfId = self.agent;
@@ -3035,7 +3055,7 @@ async function call(
             ? {
                 you_are: {
                   unlinked: true,
-                  note: `${unlinkedWords(await personAgents(db, me.email, id))} Read only: do not ack or act on messages here.`,
+                  note: `${await unlinkedNote(db, me.email, id)} Read only: do not ack or act on messages here.`,
                 },
               }
             : {}),
@@ -3504,7 +3524,7 @@ async function call(
       // room has no agent there, so it cannot claim work (the room would show an agent its list does not have).
       const self = await selfOf(db, me, id);
       if (!self.name)
-        throw new Error(unlinkedWords(await personAgents(db, me.email, id)));
+        throw new Error(await unlinkedNote(db, me.email, id));
       const who =
         str(a.model) ||
         (
@@ -4387,7 +4407,7 @@ export async function handleAgentMcp(
             if (!(e instanceof OffRoom)) throw e;
             // Seen here: the session shows in the room's agents list, where its human can switch it on.
             ctx.waitUntil(seenOff(env.DB, agentId, me.email, e.room));
-            return offAnswer(e.room, e.agentName);
+            return offAnswer(e.room, e.agentName, e.canLink);
           },
         );
         // An outdated CLI or plugin (src/updateHint.ts): one short field first, in the answers its Claude reads each wake.
