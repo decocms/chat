@@ -173,6 +173,7 @@ import type {
   Poll,
   Suggestion,
   EpicStatus,
+  Epic,
 } from "../shared/room";
 import { RoomEventSchemas, type RoomStateEvent } from "../shared/events";
 import { parseRoomCall } from "../shared/validation";
@@ -866,6 +867,10 @@ export class Book extends DurableObject<Env> {
       ["thread_reads", "ping_id INTEGER"],
       ["thread_reads", "direct_alert_id INTEGER"],
       ["thread_dismissals", "revision INTEGER"],
+      // Why a dismissed thread came back for the person (shared/inboxBrief.ts BriefBack: mention, agent, review, task,
+      // reminder, broadcast) and when; NULL = it did not come back, or they came back by writing there.
+      ["thread_dismissals", "back TEXT"],
+      ["thread_dismissals", "back_at INTEGER"],
       // The read point that D1 for_you has for the person (src/forYou.ts read_id), as the mirror's why: Book.forYouReads
       // writes only a change that the Inbox draws. NULL = D1 has none.
       ["for_you_people", "read_id INTEGER"],
@@ -1534,6 +1539,7 @@ export class Book extends DurableObject<Env> {
     const roomTasks = this.roomTasks();
     this.pushEpics(epics, roomTasks);
     this.forYouEpics(epics);
+    this.tasksGiven(epics);
     const id = this.get("book_id");
     if (!id) return;
     // "Esperando você": a task in review waits on its owner, unless the owner already cleared it (src/reviewWaits.ts).
@@ -1617,14 +1623,16 @@ export class Book extends DurableObject<Env> {
           // an @mention or a reply to you is a notification (Viktor, 2026-12-16 and 2026-12-21). The t row is in
           // "Pra fazer" and the thread in the Inbox (need) at every level.
           review.forEach(({ t, e }, i) => {
-            if (out[3 + i]?.meta.changes)
-              void this.actionUnread(
-                t.owner,
-                e.id,
-                t.title,
-                undefined,
-                "activity",
-              ).catch((err) => console.error("review unread", String(err)));
+            if (!out[3 + i]?.meta.changes) return;
+            // A thread its owner dismissed in the smart Inbox comes back: a task of theirs is in review there.
+            this.restoreForNeed(t.owner, e.id, "review");
+            void this.actionUnread(
+              t.owner,
+              e.id,
+              t.title,
+              undefined,
+              "activity",
+            ).catch((err) => console.error("review unread", String(err)));
           });
           this.pokeMembers(false, { activity: true });
         })
@@ -1632,6 +1640,32 @@ export class Book extends DurableObject<Env> {
     );
     // Something changed on the board: @vibe grades it again (debounced, on the alarm).
     this.ctx.waitUntil(this.wakeAt(Date.now() + CLASSIFY_DELAY_MS));
+  }
+  /** A task given to a person (its owner set or changed to them, in an open thread) brings back a thread they dismissed
+   *  in the smart Inbox (restoreForNeed "task"). The open tasks' owners of the last pass are kept (meta task_owners);
+   *  the first pass only writes them down. */
+  tasksGiven(epics: readonly Epic[]) {
+    const now: Record<string, string> = {};
+    for (const e of epics)
+      if (!e.done && e.id !== "main")
+        for (const t of e.tasks)
+          if (t.owner && t.status !== "done") now[t.id] = `${e.id}|${t.owner}`;
+    const text = JSON.stringify(now);
+    const raw = this.get("task_owners");
+    if (raw === text) return;
+    this.set("task_owners", text);
+    if (raw === null) return;
+    let before: Record<string, string> = {};
+    try {
+      before = JSON.parse(raw) as Record<string, string>;
+    } catch {
+      return;
+    }
+    for (const [id, value] of Object.entries(now)) {
+      if (before[id] === value) continue;
+      const cut = value.indexOf("|");
+      this.restoreForNeed(value.slice(cut + 1), value.slice(0, cut), "task");
+    }
   }
   /** What each task in review asks of its owner (shared/reviewAsk.ts): who put it there, one line of what it delivered
    *  and the link, from the newest posts of that agent in the task's thread (any agent's when a person put it there).
@@ -3724,6 +3758,10 @@ export class Book extends DurableObject<Env> {
     thread: string,
     clientId: string,
     seenId?: number,
+    /** The smart Inbox's "Dispensar": no line in the room (shared/commands.ts thread.dismiss `private`). */
+    quiet = false,
+    /** Where a private dismissal came from (its analytics event). */
+    via?: "row" | "triage" | "sweep",
   ) {
     const [members, names, handles, uids, noticeId] = await Promise.all([
       this.members(),
@@ -3751,7 +3789,10 @@ export class Book extends DurableObject<Env> {
       .toArray()[0];
     const receiptKey = `thread_dismiss_revision:${noticeId}`;
     let revision: number | undefined;
-    if (recent) {
+    // A private dismissal leaves no notice: its receipt alone says that this client_id was already done.
+    const already = quiet ? this.get(receiptKey) : null;
+    if (already !== null) revision = Number(already);
+    else if (recent) {
       const saved = this.get(receiptKey);
       if (saved !== null) revision = Number(saved);
       else if (state?.dismissed) revision = state.revision;
@@ -3809,41 +3850,103 @@ export class Book extends DurableObject<Env> {
         if (threadReason({ ...row, mentions }, email))
           return new Refused("thread changed");
       }
-      // A regular system line for every reader. The at sign is an instruction to the reader.
-      const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
-      const text = this.en
-        ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
-        : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
-      const line = this.vibeSay("thread_dismiss", thread, text, {
-        tag: "presence",
-        quiet: true,
-        clientId: noticeId,
-      });
-      if (!line) return new Refused("notice unavailable");
-      revision = this.sql
-        .exec<{ revision: number }>(
-          `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced, revision) VALUES (?, ?, ?, 1, 0, ?)
-         ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0,
-           revision = max(coalesce(thread_dismissals.revision, thread_dismissals.marker) + 1, excluded.revision)
-         RETURNING revision`,
-          email,
-          thread,
-          seen + 1,
-          line.id,
-        )
-        .one().revision;
-      this.set(receiptKey, String(revision));
-      this.readThread(email, thread, seen, line.id);
-      this.threadFollowChanged(email);
+      if (quiet) {
+        revision = this.dismissQuietly(email, thread, seen);
+        this.set(receiptKey, String(revision));
+      } else {
+        // A regular system line for every reader. The at sign is an instruction to the reader.
+        const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
+        const text = this.en
+          ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
+          : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
+        const line = this.vibeSay("thread_dismiss", thread, text, {
+          tag: "presence",
+          quiet: true,
+          clientId: noticeId,
+        });
+        if (!line) return new Refused("notice unavailable");
+        revision = this.sql
+          .exec<{ revision: number }>(
+            `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced, revision) VALUES (?, ?, ?, 1, 0, ?)
+           ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0,
+             revision = max(coalesce(thread_dismissals.revision, thread_dismissals.marker) + 1, excluded.revision),
+             back = NULL, back_at = NULL
+           RETURNING revision`,
+            email,
+            thread,
+            seen + 1,
+            line.id,
+          )
+          .one().revision;
+        this.set(receiptKey, String(revision));
+        this.readThread(email, thread, seen, line.id);
+        this.threadFollowChanged(email);
+      }
       this.ctx.waitUntil(
         track(this.env, "thread_dismiss", {
           user: email,
-          dims: { book: this.get("book_id") ?? undefined },
+          dims: {
+            book: this.get("book_id") ?? undefined,
+            ...(quiet ? { via: `inbox_brief_${via ?? "row"}` } : {}),
+          },
         }),
       );
     }
     await this.syncThreadDismissals();
     if (revision !== undefined) return new DismissedThread(revision);
+  }
+  /** The smart Inbox's "Dispensar até precisar de você" (deco.chat thread 732daf8a): dismissed for this person only,
+   *  with no line in the room. Read up to `seen`, so the red number has no conversation left for it. Its revision is
+   *  past what they saw: a message after it, or a need (restoreForNeed), brings the thread back. */
+  dismissQuietly(email: string, thread: string, seen: number) {
+    const revision = this.sql
+      .exec<{ revision: number }>(
+        `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced, revision, back, back_at)
+         VALUES (?1, ?2, ?3, 1, 0, ?4, NULL, NULL)
+         ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0,
+           revision = max(coalesce(thread_dismissals.revision, thread_dismissals.marker) + 1, excluded.revision),
+           back = NULL, back_at = NULL
+         RETURNING revision`,
+        email,
+        thread,
+        seen + 1,
+        seen,
+      )
+      .one().revision;
+    this.readThread(email, thread, seen);
+    this.threadFollowChanged(email);
+    return revision;
+  }
+  /** Something needs this person in a thread they dismissed (deco.chat thread 732daf8a, "O que volta a trazer a
+   *  thread"): their agent asks (agent), a task of theirs is in review (review) or was given to them (task), a reminder
+   *  (reminder) or a broadcast (broadcast) is for them. The thread comes back to their Inbox and "Pra você", with why
+   *  (the brief's "voltou: …"). `after`: the message that asks; a dismissal newer than it stays (the same ask again).
+   *  A mention comes back through restoreThreadFollowing. True: it came back. */
+  restoreForNeed(
+    email: string,
+    thread: string,
+    back: "agent" | "review" | "task" | "reminder" | "broadcast",
+    after?: number,
+  ) {
+    if (!thread || thread === "main" || email === "ai") return false;
+    const restored = this.sql
+      .exec<{ email: string }>(
+        `UPDATE thread_dismissals
+         SET dismissed = 0, synced = 0, revision = coalesce(revision, marker) + 1, back = ?3, back_at = ?4
+         WHERE email = ?1 AND thread = ?2 AND dismissed = 1 AND (?5 IS NULL OR coalesce(revision, marker) < ?5)
+         RETURNING email`,
+        email,
+        thread,
+        back,
+        Date.now(),
+        after ?? null,
+      )
+      .toArray();
+    if (!restored.length) return false;
+    this.threadFollowChanged(email);
+    this.ctx.waitUntil(this.syncThreadDismissals());
+    this.ctx.waitUntil(this.wakeAt(Date.now() + 1_000));
+    return true;
   }
   /** A post the menu had not shown can restore following, even if its mention resolved after dismissal. */
   private restoreThreadFollowing(
@@ -3855,15 +3958,23 @@ export class Book extends DurableObject<Env> {
       (email) => email !== "ai" && threadReason(line, email),
     );
     if (!emails.length) return;
+    // A mention says why in the brief ("voltou: …"); your own words need no reason.
+    const mentioned = emails.filter(
+      (email) => threadReason(line, email) === "mentioned",
+    );
     const restored = this.sql
       .exec<{ email: string }>(
         `UPDATE thread_dismissals
-         SET marker = ?1, dismissed = 0, synced = 0, revision = max(coalesce(revision, marker) + 1, ?1)
+         SET marker = ?1, dismissed = 0, synced = 0, revision = max(coalesce(revision, marker) + 1, ?1),
+           back = CASE WHEN email IN (SELECT value FROM json_each(?4)) THEN 'mention' END,
+           back_at = CASE WHEN email IN (SELECT value FROM json_each(?4)) THEN ?5 END
          WHERE thread = ?2 AND dismissed = 1 AND marker <= ?1 AND email IN (SELECT value FROM json_each(?3))
          RETURNING email`,
         line.id,
         line.thread,
         JSON.stringify(emails),
+        JSON.stringify(mentioned),
+        Date.now(),
       )
       .toArray();
     if (!restored.length) return;
@@ -3897,8 +4008,10 @@ export class Book extends DurableObject<Env> {
           marker: number;
           dismissed: number;
           revision: number;
+          back: string | null;
+          back_at: number | null;
         }>(
-          `SELECT email, thread, marker, dismissed, coalesce(revision, marker) AS revision
+          `SELECT email, thread, marker, dismissed, coalesce(revision, marker) AS revision, back, back_at
            FROM thread_dismissals WHERE synced = 0 LIMIT 25`,
         )
         .toArray();
@@ -3906,16 +4019,17 @@ export class Book extends DurableObject<Env> {
       const db = this.env.DB;
       try {
         await db.batch(
-          rows.flatMap(({ email, thread, marker, dismissed, revision }) => [
+          rows.flatMap(({ email, thread, marker, dismissed, revision, back, back_at }) => [
             db
               .prepare(
-                `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision)
-               SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
+                `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
                ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker,
-                 dismissed = excluded.dismissed, revision = excluded.revision
+                 dismissed = excluded.dismissed, revision = excluded.revision, back = excluded.back,
+                 back_at = excluded.back_at
                WHERE coalesce(thread_dismissals.revision, thread_dismissals.marker) <= excluded.revision`,
               )
-              .bind(book, thread, email, marker, dismissed, revision),
+              .bind(book, thread, email, marker, dismissed, revision, back, back_at),
             ...(dismissed
               ? [
                   db
@@ -6650,6 +6764,7 @@ export class Book extends DurableObject<Env> {
       // The task waits on its recipient (c<task>, epicsChanged), and the thread is in their Inbox from now.
       this.epicsChanged();
       void this.forYouDirty(thread, { add: [[d.recipient, "need"]] });
+      this.restoreForNeed(d.recipient, thread, "broadcast");
       if (quiet) this.set("bc_quiet", "1");
       row = this.broadcastOf(thread)!;
     }
@@ -10483,8 +10598,11 @@ export class Book extends DurableObject<Env> {
       msg: m.id,
     };
     // A reminder is for one person only (its for_who), as its bold is.
-    if (m.for_who)
+    if (m.for_who) {
       void this.forYouDirty(m.thread, { add: [[m.for_who, "need"]] });
+      // A thread they dismissed in the smart Inbox comes back: the reminder is for them.
+      this.restoreForNeed(m.for_who, m.thread, "reminder", m.id);
+    }
     if (m.for_who)
       return this.pingUnread(
         allowed.filter((e) => e === m.for_who),
@@ -12966,6 +13084,8 @@ export class Book extends DurableObject<Env> {
       )
       .run();
     await poke(this.env, [email], { t: "me" });
+    // A thread you dismissed in the smart Inbox comes back: your agent waits for you there.
+    this.restoreForNeed(email, m?.thread ?? "main", "agent", msgId);
     // The push goes only if this made the conversation unread for you (pingUnread).
     await this.actionUnread(
       email,
@@ -13019,6 +13139,8 @@ export class Book extends DurableObject<Env> {
       )
       .run();
     await poke(this.env, [email], { t: "me" });
+    // A thread you dismissed in the smart Inbox comes back: your agent asks you there.
+    this.restoreForNeed(email, thread || "main", "agent", msgId);
     // The push goes only if this made the conversation unread for you (pingUnread).
     await this.actionUnread(email, thread || "main", text, {
       title: (en) =>
@@ -15362,7 +15484,14 @@ export class Book extends DurableObject<Env> {
       }
       case "thread.dismiss":
         // The private live event carries this state. An RPC echo can arrive after a newer live update.
-        return this.dismissThread(email, m.id, m.client_id, m.seen_id);
+        return this.dismissThread(
+          email,
+          m.id,
+          m.client_id,
+          m.seen_id,
+          m.private === true,
+          m.via,
+        );
       case "typing.start":
       case "typing.end": {
         // Passed on to the others, never stored (the clients forget a typingStart after 5 s). One indexed read, not
