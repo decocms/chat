@@ -971,6 +971,42 @@ export function dayLabel(
   });
 }
 
+/** The floating day pill's text (DayPill, as the desktop app's dayline.rs pill_label, WhatsApp's): "Hoje", "Ontem", the
+ *  weekday within the last week ("Terça"), else the date ("29 dez", "29 dez 2021"; English "Dec 29", "Dec 29, 2021"). */
+export function pillLabel(
+  ts: number,
+  now: number,
+  locale: string | undefined,
+  t: (text: string) => string,
+) {
+  const d = new Date(ts),
+    today = new Date(now);
+  if (d.toDateString() === today.toDateString()) return t("Hoje");
+  const midnight = (x: Date) =>
+    new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(today) - midnight(d)) / 864e5);
+  if (days === 1) return t("Ontem");
+  // 2 to 6 days ago: its weekday is unambiguous (7 days ago is today's weekday).
+  if (days >= 2 && days <= 6) {
+    const w = d.toLocaleDateString(locale, { weekday: "long" });
+    const day = w.replace(/-feira$/, "");
+    return day.charAt(0).toLocaleUpperCase(locale) + day.slice(1);
+  }
+  const year = d.getFullYear() !== today.getFullYear();
+  const parts = new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    ...(year ? { year: "numeric" } : {}),
+  }).formatToParts(d);
+  // Portuguese without its "de" and its period: "29 dez 2021", not "29 de dez. de 2021".
+  if (parts.some((p) => p.type === "literal" && p.value.includes("de")))
+    return parts
+      .filter((p) => p.type !== "literal")
+      .map((p) => p.value.replace(/\.$/, ""))
+      .join(" ");
+  return parts.map((p) => p.value).join("");
+}
+
 /** Who wrote a message, as its row names them and as a copy of it reads. */
 export function messageAuthor(
   message: ChatMessage,
