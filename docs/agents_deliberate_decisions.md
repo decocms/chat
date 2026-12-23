@@ -9622,4 +9622,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Remove the flag from the client now (then there is no kill switch). Turn on `thread_prefetch` too (it adds requests, and it is a decision of its own). Run the CI script only without the prefetch (the trial then has no browser check).
 - Risk: medium. All phones change at once, and no one tested a real iPhone.
 - Undo: set `NATIVE_BACK` to `off`, or revert the pull request.
+
+### 2026-12-23 · feat/web-sticky-day · The day of the messages in view, pinned at the top of the chat while you scroll
+
+- Agent: claude-opus-5-5
+- Context: Pamela (room b1e9be13fb69, thread a87db314, m7636): copy the desktop app's floating day pill (decocms/chat-desktop `src/dayline.rs`) to the web.
+- Decision:
+  - A new component, `web/features/chat/DayPill.svelte`, sticky at the top of the chat's timeline, as `JumpToLatest` is at its foot. It is an overlay pill, not a sticky day divider: each divider is inside its own row (`data-chat-row`), so `position: sticky` on it stops at the end of its row.
+  - The same behavior as the desktop: the day of the topmost row in view (`data-chat-ts`), shown only by a scroll that the person made (a wheel, a touch, a key or a drag of the scrollbar), gone 5 s after the scroll stops, 150 ms fade in and 400 ms fade out, no pill over a day divider and no pill in a chat that does not scroll.
+  - Its text is `pillLabel` (`model.ts`), as the desktop's `pill_label`: "Hoje", "Ontem", the weekday for 2 to 6 days ago ("Domingo"), else the date ("16 dez", "29 dez 2021").
+- Other options: a sticky day divider (needs one wrapper per day around the rows, which changes the row window of chat-viewport); an always-visible pill (the desktop and WhatsApp hide it).
+- Risk: low. The pill has no height and no pointer events. It does not move the rows.
+- Undo: Revert the pull request.
 - Status: open

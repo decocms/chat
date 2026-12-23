@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -2091,6 +2091,159 @@ try {
     await desk.screenshot({ path: join(out, "thread-react-hover-1440.png") });
     shots.push("thread-react-hover-1440.png");
     await desk.mouse.move(0, 0);
+  }
+  if (flag("sticky-day")) {
+    // The day pinned at the top of the chat while you scroll (DayPill, Pamela a87db314 m7046), as the desktop app's:
+    // a room and a thread with messages over four days, at 1440 px and 390 px in light and dark, scrolled by the
+    // wheel to the middle of a day 3 days ago. The server stamps each message now, so the page sees its messages
+    // moved back by their day (the RPC answers and the room's socket frames, by text). DAY_BEFORE=1 names the files
+    // "-before" and does not ask for the pill (a run on main).
+    const before = !!process.env.DAY_BEFORE;
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: "Sala dos dias" }),
+    });
+    if (!made.ok) throw new Error(`create room: ${made.status}`);
+    const { id: daysRoom } = (await made.json()) as { id: string };
+    const daysThread = crypto.randomUUID().slice(0, 8);
+    const ago = new Map<string, number>();
+    const lines = (where: string) =>
+      [5, 3, 1, 0].flatMap((days) =>
+        Array.from({ length: 7 }, (_, k) => {
+          const text = `${where}: recado ${k + 1} de 7, de ${days === 0 ? "hoje" : `${days} dia(s) atrás`}. Um texto de teste com duas linhas numa tela estreita, para a conversa rolar.`;
+          ago.set(text, days);
+          return text;
+        }),
+      );
+    const seed = await browser.newPage();
+    await seed.goto(`${base}/b/${daysRoom}`, { waitUntil: "networkidle" });
+    await commands(seed, daysRoom, [
+      ...lines("Sala").map((text) => ({
+        t: "msg",
+        thread: "main",
+        text,
+        client_id: crypto.randomUUID(),
+      })),
+      { t: "epic", title: "Thread dos dias", id: daysThread },
+      ...lines("Thread").map((text) => ({
+        t: "msg",
+        thread: daysThread,
+        text,
+        client_id: crypto.randomUUID(),
+      })),
+    ]);
+    await seed.close();
+    const back = (value: unknown): void => {
+      if (Array.isArray(value)) return value.forEach(back);
+      if (!value || typeof value !== "object") return;
+      const item = value as Record<string, unknown>;
+      const days =
+        typeof item.text === "string" ? ago.get(item.text) : undefined;
+      if (days && typeof item.ts === "number") item.ts -= days * 864e5;
+      Object.values(item).forEach(back);
+    };
+    const moved = (body: string) => {
+      try {
+        const json: unknown = JSON.parse(body);
+        back(json);
+        return JSON.stringify(json);
+      } catch {
+        return body;
+      }
+    };
+    for (const scheme of ["dark", "light"] as const)
+      for (const width of [1440, 390]) {
+        const phone = width === 390;
+        const context = await browser.newContext({
+          viewport: { width, height: phone ? 844 : 900 },
+          colorScheme: scheme,
+          locale: "pt-BR",
+          ...(phone ? { isMobile: true, hasTouch: true } : {}),
+        });
+        await context.route("**/api/rpc", async (route) => {
+          const response = await route.fetch();
+          await route.fulfill({ response, body: moved(await response.text()) });
+        });
+        await context.routeWebSocket(
+          (url) => url.pathname === `/ws/${daysRoom}`,
+          (socket) => {
+            const server = socket.connectToServer();
+            socket.onMessage((frame) => server.send(frame));
+            server.onMessage((frame) =>
+              socket.send(typeof frame === "string" ? moved(frame) : frame),
+            );
+          },
+        );
+        const page = await context.newPage();
+        for (const [where, path] of [
+          ["room", `/b/${daysRoom}`],
+          ["thread", `/b/${daysRoom}?t=${daysThread}`],
+        ] as const) {
+          await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
+          const prefix = where === "room" ? "Sala" : "Thread";
+          await page
+            .locator("[data-chat-message]:visible", {
+              hasText: `${prefix}: recado`,
+            })
+            .first()
+            .waitFor();
+          // The middle of the day 3 days ago: its 4th message at the top (older pages load on the way up), then a
+          // wheel of yours.
+          const chat = page.locator("[data-room-chat]:visible").first();
+          const target = page
+            .locator("[data-chat-message]", {
+              hasText: `${prefix}: recado 4 de 7, de 3 dia(s)`,
+            })
+            .first();
+          for (let step = 0; step < 40; step++) {
+            if (await target.count()) {
+              await target.evaluate((node) =>
+                node.scrollIntoView({ block: "start" }),
+              );
+              await page.waitForTimeout(600);
+              const off = await target.evaluate(
+                (node) =>
+                  node.getBoundingClientRect().top -
+                  node.closest("[data-room-chat]")!.getBoundingClientRect().top,
+              );
+              if (Math.abs(off) < 60) break;
+            } else {
+              await chat.evaluate((node) => (node.scrollTop = 0));
+              await page.waitForTimeout(600);
+            }
+          }
+          const box = (await chat.boundingBox())!;
+          // On the chat's left gutter: no message's hover bar in the shot.
+          await page.mouse.move(box.x + 6, box.y + box.height / 2);
+          await page.mouse.wheel(0, 40);
+          await page.waitForTimeout(500);
+          const pill = page.locator(
+            "[data-day-pill-label][data-shown]:visible",
+          );
+          if (!before) {
+            await pill.waitFor({ timeout: 3000 });
+            const text = (await pill.innerText()).trim();
+            assert.ok(
+              text && text !== "Hoje" && text !== "Ontem",
+              `sticky-day ${where} ${width}: the pill says "${text}", not the day 3 days ago`,
+            );
+          }
+          const file = `sticky-day-${where}-${width}-${scheme}${before ? "-before" : ""}.png`;
+          await page.screenshot({ path: join(out, file) });
+          shots.push(file);
+          if (!before && where === "room" && width === 1440) {
+            // Gone 5 s after the scroll stops.
+            await page.waitForTimeout(5800);
+            assert.equal(
+              await pill.count(),
+              0,
+              "sticky-day: the pill stays after 5 s",
+            );
+          }
+        }
+        await context.close();
+      }
   }
   if (flag("react")) {
     // The first quick reaction of the hover toolbar, clicked: it should turn into a chip under the message.

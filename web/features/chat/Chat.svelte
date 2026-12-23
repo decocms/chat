@@ -10,6 +10,7 @@
   } from "./arrivals";
   import Message from "./Message.svelte";
   import JumpToLatest from "./JumpToLatest.svelte";
+  import DayPill from "./DayPill.svelte";
   import UnreadDivider from "./UnreadDivider.svelte";
   import CallLine from "./CallLine.svelte";
   import SystemLine from "./SystemLine.svelte";
@@ -343,6 +344,7 @@
     class="mt-auto flex min-h-full shrink-0 flex-col justify-end pb-6 font-sans text-sm text-foreground"
     oncopy={copySelection}
   >
+    <DayPill {vb} />
     <!-- Older messages: a quiet line, not a button that stands out (Gimenes #6064). It loads them when it comes into
          view (an IntersectionObserver in chat-viewport/surface.ts, Gimenes #6078); a click does too. -->
     <!-- One line per page of history: older messages land under it, and the next page gets a new line over them, so
@@ -419,6 +421,7 @@
              clipped only while it opens. -->
         <div
           data-chat-row={message.id}
+          data-chat-ts={message.ts}
           data-chat-arrive={arriving || undefined}
           class={[
             "grid grid-cols-[minmax(0,1fr)] origin-top",
