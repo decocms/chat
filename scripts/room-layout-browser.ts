@@ -471,7 +471,7 @@ try {
   const lists = page.locator("[data-row-end-probe]");
   await expect(
     lists.locator('[data-row-end-list="room"] [data-inbox-row]'),
-  ).toHaveCount(9);
+  ).toHaveCount(10);
   const slots = (list: "room" | "inbox") =>
     lists.locator(`[data-row-end-list="${list}"]`).evaluate((root) =>
       [
@@ -503,10 +503,10 @@ try {
     inboxSlots = await slots("inbox");
   report.rowEnds = { room: roomSlots, inbox: inboxSlots };
   // The Inbox lists open threads only: the two done ones, last, are the room's.
-  assert.equal(inboxSlots.length, 7);
+  assert.equal(inboxSlots.length, 8);
   assert.deepEqual(
     inboxSlots,
-    roomSlots.slice(0, 7),
+    roomSlots.slice(0, 8),
     "Both lists draw the same end slot",
   );
   assert.deepEqual(
@@ -516,6 +516,7 @@ try {
       selected: "menção pra você",
       number: "1 conversa não lida pra você",
       long: "1 conversa não lida pra você",
+      question: "2/6 tarefas",
       progress: "3/7 tarefas",
       complete: "5/5 tarefas",
       nothing: null,
@@ -523,6 +524,20 @@ try {
       done: "Feito",
     },
   );
+  // What waits on you takes the last line's place beside the slot, with the same words in both lists.
+  for (const [id, words] of [
+    ["mention", "Bruno pede algo a você"],
+    ["selected", "Carla pede algo a você"],
+    ["question", "Seu agent pergunta"],
+  ] as const)
+    for (const row of [
+      `[data-inbox-row="${id}"]`,
+      `[data-thread-inbox-row="fixture/${id}"]`,
+    ])
+      await expect(lists.locator(`${row} [data-inbox-reason]`)).toHaveText(
+        words,
+      );
+  await expect(lists.locator("[data-inbox-reason]")).toHaveCount(6);
   for (const slot of roomSlots) {
     assert.equal(slot.count, slot.id === "nothing" ? 0 : 1, slot.id);
     assert.equal(slot.height, roomSlots[0]!.height, slot.id);

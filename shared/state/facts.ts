@@ -285,7 +285,8 @@ export function facts(server: Server): Facts {
         epic.created ?? 0,
       );
       one.done = epicStatus(epic) === "done";
-      // Its head: the room's title, and its newest line when the room has a newer one than the page (the page is a
+      // Its head: the room's title, state and task count (so "3/7" changes at once in the Inbox beside the thread, as in
+      // the room), and its newest line when the room has a newer one than the page (the page is a
       // projection the room writes later).
       const head = one.head;
       if (!head) continue;
@@ -294,6 +295,13 @@ export function facts(server: Server): Facts {
       one.head = {
         ...head,
         title: epic.title,
+        done: !!epic.done,
+        status: epic.status ?? head.status,
+        tasks: {
+          done: epic.tasks.filter((task) => task.done || task.status === "done")
+            .length,
+          total: epic.tasks.length,
+        },
         ts: (one.at = Math.max(head.ts, one.at)),
         last:
           newer && line

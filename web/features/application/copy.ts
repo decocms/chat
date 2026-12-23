@@ -280,7 +280,6 @@ const EN: Readonly<Record<string, string>> = {
   "Boa noite": "Good evening",
   "Nas suas salas": "In your rooms",
   "Pra você": "For you",
-  "precisa de você": "needs you",
   "você foi mencionado": "you were mentioned",
   "Nada pra você agora.": "Nothing for you now.",
   // The sidebar's top bar and pills (version B, list-pills).
@@ -315,7 +314,6 @@ const EN: Readonly<Record<string, string>> = {
   "Próxima:": "Next:",
   "Todas feitas": "All done",
   "Dono:": "Owner:",
-  "Espera você:": "Waiting on you:",
   "Seu agent está travado no terminal, esperando sua permissão":
     "Your agent is stuck in the terminal, waiting for your permission",
   "{n} agents seus travados no terminal":
@@ -357,11 +355,6 @@ const EN: Readonly<Record<string, string>> = {
   "Pra você:": "For you:",
   "você escreveu": "you wrote",
   "seu agent escreveu": "your agent wrote",
-  "uma pergunta pra você": "a question for you",
-  "uma tarefa sua em revisão": "your task in review",
-  "seu agent espera você": "your agent is waiting",
-  "sua thread aberta": "your open thread",
-  "uma resposta pra você": "an answer for you",
   "aberta há {ago}": "opened {ago} ago",
   "Fechar busca": "Close search",
   "Buscar no Inbox": "Search the Inbox",

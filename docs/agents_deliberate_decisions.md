@@ -9323,3 +9323,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Only for the people with the flag `thread_prefetch`.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-22 · feat/room-row-asks · A room's thread row says what waits on you, as the Inbox does
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: a room's list is the Inbox filtered by one room, so only what locates the room can be different. The decision of `feat/shared-thread-row` kept what waits on you in the Inbox only. This entry replaces that part.
+- Decision:
+  - One path, `room-sidebar/threadAsk.ts`, changes the waits of a thread (`/api/me`) into the row's text, the tooltip and the message that "Dispensar" has seen. `ThreadRow` calls it for the two lists. The room's own tooltip words ("Espera você: uma pergunta pra você") are removed.
+  - In a room, what waits on you hides the last line and your draft, as in the Inbox. A done or dismissed thread has none.
+  - A thread that is for you with no known reason says "você acompanha esta thread" in the two lists. "precisa de você" is removed: the ask says it.
+  - The room's "Não lidas" pill shows the bold rows, as the Inbox's pill does. The Inbox's bold row says "Mensagens novas" in its tooltip, as the room's row does.
+  - The open room gives its threads' state and task count to the Inbox's rows (`shared/state/facts.ts`), so "3/7" changes at once for a thread of the open room. Other rooms' counts change on the next read of the Inbox.
+  - The two lists use one skeleton (`InboxSkeleton`), for the first load and for the next page. The room's "Mostrar mais" text is gone: the list loads the next page with no click.
+- Other options: keep the last line and put what waits on you in a third line (the row keeps two lines). Make the pills, the empty states and the j/k keys the same too (the pills are version B, a recorded choice; the keys need the rows that the room's list does not draw).
+- Risk: low to medium. In a room, the last message of a thread that waits on you is not in the list.
+- Undo: revert the commit.
+- Status: open

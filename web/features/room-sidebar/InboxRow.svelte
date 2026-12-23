@@ -1,6 +1,6 @@
 <script lang="ts">
   // One row of an inbox: a thread (always through ThreadRow, in a room and in the Inbox) or a DM (DmNav). The thread
-  // passes its task count and status tooltip; a DM is the simple variant, with neither. A thread of the Inbox that
+  // passes its task count and status tooltip; a DM is the simple variant, with neither. A thread that
   // waits on you (`ask`) says why in the row; what is asked and what to do next are in its tooltip.
   import type { Snippet } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -94,7 +94,7 @@
      *  the row), its keys for `aria-keyshortcuts`, and the tooltip's line. The modifier with the digit opens the row
      *  (rowKeys.ts, in InboxList and ThreadInbox). */
     shortcut?: { hint: string; aria: string; tip: string } | null;
-    /** What waits on you here (the Inbox's "Esperam por você"): the reason takes the preview's place after the room.
+    /** What waits on you here (threadAsk.ts askView): the reason takes the preview's place after the room.
      *  No priority pill (Pamela, 2026-12-17: the priority shows only in chat's summary). The request's words and the
      *  next action are in the tooltip: the row keeps two lines (Gimenes #12975). */
     ask?: {
