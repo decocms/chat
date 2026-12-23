@@ -1,7 +1,5 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
-  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
@@ -103,6 +101,7 @@
   const tabs = $derived($view.mobile && !!props.tabbar);
   // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
   const overComposer = $derived($view.mobile && $view.pane === "doc" && !tabs);
+  // A phone keeps the threads panel under the thread it opened, so Back finds its rows, its scroll and its pill.
   const threadsShown = $derived($view.active && $view.sheet === "side");
   let threadsOpened = $state(false);
   $effect(() => {
@@ -110,12 +109,9 @@
   });
   const docPresented = $derived($view.presentedSheet === "doc");
   const docLive = $derived(!$view.mobile || $view.sheet === "doc");
-  // The media query is ready before the geometry reads its mounted nodes. Keep those nodes even before the phone opens
-  // the sheet. After first use, keep the pane's state as before.
-  const phone = new MediaQuery(MOBILE_QUERY);
-  const documentRequested = $derived(
-    !phone.current || $view.sheet === "doc" || docPresented,
-  );
+  // A phone builds the sheet's content when it first opens, then keeps its state. The cells around it are always there:
+  // the geometry reads them.
+  const documentRequested = $derived(docLive || docPresented);
   let documentOpened = $state(false);
   $effect(() => {
     if (documentRequested) documentOpened = true;
@@ -258,7 +254,7 @@
            the chat's place under the top bar, the foot bar stays, and the top bar names it ("Threads", the room under
            it) with ← to close. The foot bar's Threads opens it. Closing it goes through the room's history, so Back
            closes it too. -->
-      {#if threadsShown || (props.keepThreads && threadsOpened && $view.active)}<section
+      {#if threadsShown || (threadsOpened && $view.active)}<section
           data-room-sidebar={threadsShown ? "" : undefined}
           data-room-threads-panel={threadsShown ? "" : undefined}
           data-room-threads-kept={threadsShown ? undefined : ""}
@@ -266,9 +262,7 @@
           aria-label={props.labels.threads}
           class={[
             "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background",
-            props.keepThreads
-              ? !threadsShown && "invisible"
-              : "animate-in duration-150 fade-in motion-reduce:animate-none",
+            !threadsShown && "invisible",
             tabs ? "row-end-6" : "row-end-6 pb-[env(safe-area-inset-bottom)]",
           ]}
         >
@@ -529,7 +523,7 @@
             props.launcher && !$view.mobile && columnShown ? "hidden" : "flex",
           ]}
         >
-          {#if !props.deferPhoneDocument || documentOpened || documentRequested}{@render props.document()}{/if}
+          {#if documentOpened || documentRequested}{@render props.document()}{/if}
         </div>
       </div>
     </section>

@@ -181,14 +181,8 @@
     ),
     view = owner.state,
     geometry = layout.state;
-  // Flag `native_back`: a phone draws no computer layout first. After the room's own start, which read the link that
-  // opened it as before.
-  const phoneFirst = untrack(
-    () =>
-      get(personal).me?.flags?.native_back === true &&
-      window.matchMedia(MOBILE_QUERY).matches,
-  );
-  if (phoneFirst) layout.startAsPhone();
+  // A phone draws no computer layout first. After the room's own start, which read the link that opened it.
+  if (window.matchMedia(MOBILE_QUERY).matches) layout.startAsPhone();
   // A room archived for everyone (shared/roomArchive.ts): read-only, with who and when on top and "Restaurar" (any
   // member) in the banner and in the composer's place. The room's meta carries it (Book.roomSnapshot, the meta event).
   const archived = $derived($view?.header.room.book.archived ?? null);
@@ -255,6 +249,7 @@
       if (one.room === captured.roomId && one.dismissed) out.add(one.thread);
     return out;
   });
+  // Read with the room, on a phone too, so its threads panel opens with rows.
   const canShowRoomInbox = $derived(
     !conversation &&
       !smartRoom &&
@@ -262,11 +257,6 @@
       !channelRoom &&
       $application.route.kind === "room" &&
       $application.route.target.roomId === captured.roomId &&
-      // `phoneFirst`: the list is read with the room, as the computer layout did, so the threads panel opens with rows.
-      (!$geometry.mobile ||
-        phoneFirst ||
-        $geometry.sheet === "side" ||
-        !!$roomInboxView.binding) &&
       !!$view &&
       $view.sidebar.room.members.includes($view.sidebar.room.me) &&
       !!$personal.me &&
@@ -1097,8 +1087,6 @@
   launcher={$view && showLauncher ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
-  keepThreads={$personal.me?.flags?.native_back === true}
-  deferPhoneDocument={$personal.me?.flags?.native_back === true}
   tabbar={threadBarSpace ? threadBarRow : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar

@@ -1,4 +1,4 @@
-// A phone with the flag `native_back` starts a room as a phone (web/features/room-layout/controller.ts `startAsPhone`),
+// A phone starts a room as a phone (web/features/room-layout/controller.ts `startAsPhone`),
 // so the frame does not build the computer's cells first.
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";

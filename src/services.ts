@@ -273,7 +273,7 @@ export async function meFor(
         show_message_via: true,
         v: await currentVersion(env, req.url),
         cached: true,
-        flags: await meFlags(env, email),
+        flags: meFlags(env, email),
       };
   }
   // A miss after activity pokes only (a message, an unread, a read, a ✻: src/person.ts, src/meKeep.ts): the Person DO
@@ -563,7 +563,7 @@ export async function meFor(
   return MeResult.parse({
     ...out,
     v: await currentVersion(env, req.url),
-    flags: await meFlags(env, email),
+    flags: meFlags(env, email),
   });
 }
 

@@ -1,11 +1,11 @@
-// The picture of a page that slides in on a phone while the page is built (flag `native_back`): what it may show
-// (web/features/room-shell/savedThread.ts `keptThread`), when the page takes its place (web/features/navigation/slide.ts),
+// The picture of a page that slides in on a phone while the page is built: what it may show
+// (web/features/room-shell/keptThread.ts), when the page takes its place (web/features/navigation/slide.ts),
 // and that the room draws at the same place (chat-viewport `opensAfter`).
 import { expect, test } from "bun:test";
 import type { Message, Room } from "../shared/room";
 import { createChatViewport } from "../web/features/chat-viewport/controller";
 import { slidePages } from "../web/features/navigation/slide";
-import { keptThread } from "../web/features/room-shell/savedThread";
+import { keptThread } from "../web/features/room-shell/keptThread";
 
 const ME = "ana@example.com",
   BRUNO = "bruno@example.com";
@@ -40,7 +40,7 @@ test("a read thread shows its end, an unread one its first unread message", () =
   expect(end.unread).toBeNull();
   expect(end.list.at(-1)!.id).toBe(100);
   expect(end.more).toBe(true);
-  expect(end.kept!.tasks).toEqual({ done: 1, total: 2 });
+  expect(end.tasks).toEqual({ done: 1, total: 2 });
   const unread = picture(room(), 30)!;
   expect(unread.unread).toEqual({ id: 31, count: 70 });
   expect(unread.list[0]!.id).toBe(28);
@@ -135,4 +135,17 @@ test("a slide that the browser refuses still brings the page", async () => {
   const { log } = page(Promise.reject(new Error("skipped")));
   await wait();
   expect(log).toEqual(["picture", "page"]);
+});
+
+test("the picture is one to look at: nothing in it takes text, and the messages are inert", async () => {
+  const read = (name: string) =>
+    Bun.file(`web/features/room-shell/${name}.svelte`).text();
+  const [skeleton, thread] = await Promise.all([
+    read("RoomSkeleton"),
+    read("KeptThread"),
+  ]);
+  expect(skeleton).not.toMatch(/<(input|textarea)|contenteditable|<Composer/);
+  expect(thread).toMatch(/use:land\s+inert/);
+  // The chat gets actions that do nothing: no command leaves from here.
+  expect(thread).not.toMatch(/services\.(actions|rootRoom)/);
 });

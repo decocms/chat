@@ -69,6 +69,7 @@
     "check:protocol": "bun scripts/protocol-check.ts",
     "test:browser": "bun scripts/browser-check.ts",
     "test:room-layout:browser": "bun scripts/room-layout-browser.ts",
+    "test:triage-reply:browser": "bun scripts/triage-reply-browser.ts",
     "check:room-layout": "node node_modules/@typescript/native/bin/tsc -p tsconfig.room-layout-tools.json && svelte-check --tsconfig web/tsconfig.room-layout.json",
     "check:backend": "node node_modules/@typescript/native/bin/tsc --noEmit && node node_modules/@typescript/native/bin/tsc --ignoreConfig --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --lib es2022,dom --skipLibCheck mcp-app/app.ts && node node_modules/@typescript/native/bin/tsc --ignoreConfig --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --types node --skipLibCheck cli/deco-chat.ts cli/replicaStore.ts && bun scripts/i18n-check.ts",
     "check:bundle": "bun run build:ui",
