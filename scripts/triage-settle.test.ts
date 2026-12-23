@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   canSettle,
+  focusHere,
   sendSettle,
   settleLocal,
   settleSteps,
@@ -198,5 +199,30 @@ describe("unsettleLocal", () => {
     );
     expect(next.gone).toEqual(["b"]);
     expect(next.receipts).toEqual([r("b", "snoozed", 9)]);
+  });
+});
+
+describe("focusHere", () => {
+  const tr = { keys: ["a", "b"] };
+  test("the answer's item is on screen, same triage: move on", () => {
+    expect(focusHere(tr, tr, "a", "a")).toBe(true);
+  });
+  test("you moved to another item while it was on its way: stay", () => {
+    expect(focusHere(tr, tr, "b", "a")).toBe(false);
+  });
+  test("you left, or started another triage: stay", () => {
+    expect(focusHere(null, tr, "a", "a")).toBe(false);
+    expect(focusHere({ keys: ["a", "b"] }, tr, "a", "a")).toBe(false);
+  });
+});
+
+describe("a reply and an action on the same item", () => {
+  test("the item keeps one receipt: the last answer", () => {
+    const after = settleLocal(
+      settleLocal({ gone: [], receipts: [] }, r("a", "replied")),
+      r("a", "done"),
+    );
+    expect(after.receipts).toEqual([r("a", "done")]);
+    expect(after.gone).toEqual(["a"]);
   });
 });

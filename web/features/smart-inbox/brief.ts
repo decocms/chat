@@ -244,6 +244,17 @@ export async function sendSettle(
   return { ok: true, back };
 }
 
+/** An answer (E, S, M or a reply) moves the triage on only when its item is still the one on screen, in the same
+ *  triage: you may have moved to another item, or left, while it was on its way. */
+export function focusHere(
+  now: { keys: readonly string[] } | null,
+  sent: { keys: readonly string[] } | null,
+  onScreen: string | undefined,
+  key: string,
+): boolean {
+  return !!now && !!sent && now.keys === sent.keys && onScreen === key;
+}
+
 /** The summary's state once you settle an item in the triage, or change what you did with it: it is out of the queue,
  *  and its one receipt is the new one. */
 export function settleLocal(

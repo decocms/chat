@@ -32,6 +32,7 @@
     settleLocal,
     settleSteps,
     sendSettle,
+    focusHere,
     unsettleLocal,
     stepRow,
     tomorrowAt9,
@@ -453,10 +454,12 @@
         .catch(() => ({ ok: false, back: false }))
         .then(({ ok, back }) => {
           saving = saving.filter((k) => k !== row.key);
-          const here =
-            !!local.triage &&
-            local.triage.keys === tr?.keys &&
-            focusItems[focusAt]?.key === row.key;
+          const here = focusHere(
+            local.triage,
+            tr,
+            focusItems[focusAt]?.key,
+            row.key,
+          );
           if (ok) {
             Object.assign(local, settleLocal(local, receipt));
             // An answer after you left: the summary shows its receipt and the end.
@@ -472,20 +475,25 @@
     },
     async reply(text) {
       const item = focusItems[focusAt];
-      if (!item || item.did) return false;
-      const row = item.row;
+      // One request an item at a time, as E, S and M: a reply on its way holds the item's other actions too.
+      if (!item || item.did || saving.includes(item.key)) return false;
+      const row = item.row,
+        tr = local.triage;
       setFocusError(row.key, null);
+      saving = [...saving, row.key];
       const ok = await port.remind(row, text).catch(() => false);
+      saving = saving.filter((k) => k !== row.key);
       if (!ok) {
         setFocusError(row.key, t("Não deu para enviar."));
         return false;
       }
-      local.gone = [...local.gone, row.key];
-      local.receipts = [
-        ...local.receipts,
-        { key: row.key, title: row.title, did: "replied" },
-      ];
-      advance();
+      Object.assign(
+        local,
+        settleLocal(local, { key: row.key, title: row.title, did: "replied" }),
+      );
+      if (!local.triage) local.end = true;
+      else if (focusHere(local.triage, tr, focusItems[focusAt]?.key, row.key))
+        advance();
       return true;
     },
     go,
