@@ -1,7 +1,7 @@
 import type { ListFilter } from "../list-pills/model";
 
 /** Pages in a row with no row for the pill, after which the list stops. */
-export const DRY_PAGES = 10;
+const DRY_PAGES = 10;
 /** A pill can hide every row of a page, so the list goes on to the next one until the screen is full or the pages end.
  *  After DRY_PAGES pages in a row with no new row it stops, and "Mostrar mais" goes on. */
 export function createPageSearch() {
