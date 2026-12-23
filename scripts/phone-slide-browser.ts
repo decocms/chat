@@ -177,6 +177,13 @@ try {
   context.setDefaultTimeout(30_000);
   await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
   await context.addInitScript(() => {
+    // Not the first run's welcome (web/features/welcome): the app's own lists.
+    try {
+      localStorage.setItem("vb:preview-welcome", "0");
+      localStorage.setItem("vb:welcome-done", "1");
+    } catch {
+      /* about:blank has no storage. */
+    }
     const start = document.startViewTransition?.bind(document);
     window.__slide = {
       tap: 0,
@@ -387,7 +394,7 @@ try {
   const panel = () =>
     expect(page.locator("[data-room-threads-panel]")).toBeVisible();
 
-  await page.goto(base);
+  await page.goto(`${base}/?inbox`);
   await page.locator("[data-phone-tab=rooms]").tap();
   const row = page
     .locator("[data-home-chat]")
@@ -438,7 +445,7 @@ try {
     dispatchEvent(new PopStateEvent("popstate", { state: null }));
   }, `/b/${room}?t=${read}`);
   await chat();
-  await page.goto(base);
+  await page.goto(`${base}/?inbox`);
   await page.locator("[data-phone-tab=threads]").tap();
   const inboxRow = page
     .locator("[data-home-layout=chats] [data-thread-inbox-row]")
@@ -457,8 +464,8 @@ try {
   report.failure = error instanceof Error ? error.message : String(error);
   console.log(report.failure);
   process.exitCode = 1;
-  for (const context of browser.contexts())
-    for (const [index, page] of context.pages().entries())
+  for (const [index, context] of browser.contexts().entries())
+    for (const page of context.pages())
       await page
         .screenshot({ path: `${output}/failure-${index}.png` })
         .catch(() => {});
