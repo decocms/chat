@@ -1085,6 +1085,7 @@
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
   keepThreads={$personal.me?.flags?.native_back === true}
+  deferPhoneDocument={$personal.me?.flags?.native_back === true}
   tabbar={threadBarSpace ? threadBarRow : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar

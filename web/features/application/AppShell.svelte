@@ -1015,6 +1015,7 @@
   {#if !$application.sessionDenied}
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
+        showDesktopRail={!phone.current || !$personal.me.flags?.native_back}
         inRoom={roomPage}
         accountCurrent={settings}
         away={reveal === 0 || phoneWelcome}

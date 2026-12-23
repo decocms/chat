@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
@@ -108,6 +110,16 @@
   });
   const docPresented = $derived($view.presentedSheet === "doc");
   const docLive = $derived(!$view.mobile || $view.sheet === "doc");
+  // The media query is ready before the geometry reads its mounted nodes. Keep those nodes even before the phone opens
+  // the sheet. After first use, keep the pane's state as before.
+  const phone = new MediaQuery(MOBILE_QUERY);
+  const documentRequested = $derived(
+    !phone.current || $view.sheet === "doc" || docPresented,
+  );
+  let documentOpened = $state(false);
+  $effect(() => {
+    if (documentRequested) documentOpened = true;
+  });
   const rightVisible = $derived($view.documentVisible);
   // A column that slides shut stays drawn until it is gone, so the chat widens with it.
   const columnShown = $derived(
@@ -514,7 +526,7 @@
             props.launcher && !$view.mobile && columnShown ? "hidden" : "flex",
           ]}
         >
-          {@render props.document()}
+          {#if !props.deferPhoneDocument || documentOpened || documentRequested}{@render props.document()}{/if}
         </div>
       </div>
     </section>
