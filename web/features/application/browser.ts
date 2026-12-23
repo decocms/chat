@@ -106,7 +106,10 @@ export function createBrowserApplicationServices(options: {
         ready &&
         Promise.race([
           ready(),
-          new Promise((done) => win.setTimeout(done, 120)),
+          // Two steps: when the page is busy, the first timer is late and comes with the read's answer, or before it.
+          new Promise((done) =>
+            win.setTimeout(() => win.setTimeout(done, 60), 120),
+          ),
         ]);
       const run = async () => {
         await saved;

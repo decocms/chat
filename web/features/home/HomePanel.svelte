@@ -477,7 +477,7 @@
             )
           : text("chatsTitle")}
       </h1>
-      {#if search}<HomeSearch {search} {lang} />{:else}<button
+      {#if search}<HomeSearch {search} {lang} {away} />{:else}<button
           type="button"
           data-home-search
           class={[
