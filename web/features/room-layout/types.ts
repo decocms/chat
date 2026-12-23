@@ -106,11 +106,6 @@ export type RoomLayoutProps = {
   focusPeek?: Snippet;
   /** The phone's bottom tab bar, a row under the composer on phones only. */
   tabbar?: Snippet;
-  /** With the flag `native_back`: a phone keeps the threads panel under the thread it opened, so Back finds its rows,
-   *  its scroll and its pill as they were. */
-  keepThreads?: boolean;
-  /** With `native_back`, build the phone's sheet content only when it first opens. */
-  deferPhoneDocument?: boolean;
   documentToolbar: Snippet;
   document: Snippet;
   /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */

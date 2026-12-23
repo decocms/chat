@@ -25,7 +25,6 @@ import type { RoomNotice } from "../home/connection";
 import { errorCode, type ErrorCode } from "../../../shared/errorCodes";
 import { isRoomEventValue, type RoomStateEvent } from "../../../shared/events";
 import type { ReplicaStorage } from "../../../shared/replica/storage";
-import { isRoomMember } from "../../../shared/call";
 
 const KEY = "deco-dataflow";
 
@@ -214,9 +213,6 @@ export function createDataflowHub(options: {
   account(): string | null;
   followingProjected?(book: string): void;
   storage?: SeqStorage;
-  /** Each new notice about messages, and a gap in the log (web/features/thread-prefetch). */
-  onNotice?(notice: RoomNotice): void;
-  onResync?(): void;
 }) {
   const listeners = new Map<string, Set<RoomListener>>();
   // Who follows a room's live events without having it open (the app's call): a room's notices still go to the
@@ -278,7 +274,6 @@ export function createDataflowHub(options: {
         options.followingProjected?.(notice.book);
         return;
       }
-      if (notice.change !== "state") options.onNotice?.(notice);
       const open = listeners.get(notice.book);
       if (open?.size) {
         for (const listener of open) listener.notice(notice);
@@ -306,7 +301,6 @@ export function createDataflowHub(options: {
     resync(next: number) {
       loadSeq();
       saveSeq(next);
-      options.onResync?.();
       for (const set of listeners.values())
         for (const listener of set) listener.resync();
       for (const set of watchers.values())

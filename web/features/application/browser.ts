@@ -13,6 +13,7 @@ import { createAuthLogoutApi } from "../auth/api";
 import { createAgentsApi } from "../agents/api";
 import { createMessagesApi } from "../root-room/api";
 import { createRoomCache } from "../room-cache/store";
+import { dropThreadWindows } from "../room-cache/threadWindows";
 import { readAccountCopy } from "../state/accountCache";
 import { createContentRpcClient } from "../../../shared/contentRpc";
 import { pwaLogoutWarning, pwaLogoutFailure, pwaReload } from "../pwa/copy";
@@ -35,21 +36,6 @@ function readIndexedDb(win: Window): IDBFactory | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The page is on screen, online, and the connection does not ask to save data (web/features/thread-prefetch). */
-function prefetchAllowed(win: Window): boolean {
-  const connection: unknown = Reflect.get(win.navigator, "connection");
-  const say = (name: string) =>
-    connection && typeof connection === "object"
-      ? Reflect.get(connection, name)
-      : undefined;
-  return (
-    win.document.visibilityState === "visible" &&
-    win.navigator.onLine !== false &&
-    say("saveData") !== true &&
-    !/2g$/.test(String(say("effectiveType") ?? ""))
-  );
 }
 
 /** The production document binds browser effects once. Core services have no
@@ -274,10 +260,7 @@ export function createBrowserApplicationServices(options: {
     messagesApi: createMessagesApi(fetcher),
     contentRpc: createContentRpcClient(fetcher),
     roomCache: createRoomCache(readIndexedDb(win), { onKept: roomsCovered }),
-    threadPrefetch: {
-      idb: readIndexedDb(win),
-      allowed: () => prefetchAllowed(win),
-    },
+    dropThreadWindows: () => dropThreadWindows(readIndexedDb(win), storage),
     accountCopy: readAccountCopy(win),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,

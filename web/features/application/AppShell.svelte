@@ -290,23 +290,19 @@
   const phoneHome = $derived(
     $application.route.kind === "home" && phone.current && !homeInbox,
   );
-  // With the flag `native_back` (src/flags.ts), a phone keeps its lists under the page they opened, not drawn: building
-  // them again on Back was a skeleton until the network answered. Started in a room (a link, the foot bar's Inbox), they
-  // are built once the page is quiet, so the first way back, or a tap on Threads, finds them too.
+  // A phone keeps its lists under the page they opened, not drawn: building them again on Back was a skeleton until the
+  // network answered. Started in a room (a link, the foot bar's Inbox), they are built once your account is here and the
+  // page is quiet, so the first way back, or a tap on Threads, finds them too.
   const HOME_READY_MS = 2000;
   let homeBuilt = $state(false);
-  const homeKept = $derived(
-    (homeBuilt || phoneHome) &&
-      phone.current &&
-      !!$personal.me?.flags?.native_back,
-  );
+  const homeKept = $derived((homeBuilt || phoneHome) && phone.current);
   $effect(() => {
-    if (homeBuilt || !phone.current || !$personal.me?.flags?.native_back)
-      return;
+    if (homeBuilt || !phone.current) return;
     if (phoneHome) {
       homeBuilt = true;
       return;
     }
+    if (!$personal.me) return;
     const timer = setTimeout(() => {
       void homeModule.ensure();
       homeBuilt = true;
@@ -1021,7 +1017,6 @@
   {#if !$application.sessionDenied}
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
-        showDesktopRail={!phone.current || !$personal.me.flags?.native_back}
         inRoom={roomPage}
         accountCurrent={settings}
         away={reveal === 0 || phoneWelcome}
@@ -1347,7 +1342,7 @@
         {services}
         {drafts}
       />{/if}{/snippet}
-  <!-- A phone, flag `native_back`: the picture of the thread that slides in, over the page that it leaves. The thread
+  <!-- A phone: the picture of the thread that slides in, over the page that it leaves. The thread
     itself is built under it and takes its place (services `pagePreview`). -->
   {#if $pagePreview}<div
       inert

@@ -318,9 +318,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     count: 0,
     mentions: 0,
   });
-  /** The rows of this thread that the loading screen had drawn from the phone's saved messages (flag `native_back`). */
-  const savedRows = () => {
-    const shown = services.savedThread.shown,
+  /** The rows of this thread that its picture had on screen: none of them goes and comes back. */
+  const pictureRows = () => {
+    const shown = services.keptThread.shown,
       { roomId, thread } = services.rootRoom.read();
     return shown?.roomId === roomId && shown.thread === thread ? shown.rows : 0;
   };
@@ -328,7 +328,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     current,
     size: () =>
       browser.phone?.()
-        ? Math.max(CHAT_WINDOW_PHONE, savedRows())
+        ? Math.max(CHAT_WINDOW_PHONE, pictureRows())
         : CHAT_WINDOW_DRAW,
     below: (value) => below.set(value),
     // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
@@ -557,7 +557,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         : undefined,
     );
   }
-  /** Closes the open sheet before a navigation; true: the navigation takes its history entry. With `native_back`, the
+  /** Closes the open sheet before a navigation; true: the navigation takes its history entry. The
    *  phone's threads list is the page that slides away: it stays until the route changes, which closes it. */
   function leaveSheet() {
     const { route } = get(services.state),
@@ -566,8 +566,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         !!route.target.threads &&
         selected() === "main" &&
         layout.read().mobile &&
-        layout.read().sheet === "side" &&
-        get(services.personal.state).me?.flags?.native_back === true;
+        layout.read().sheet === "side";
     return !list && layout.takeSheetEntry();
   }
   function pickThread(thread: string) {
