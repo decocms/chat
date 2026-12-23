@@ -159,6 +159,17 @@ A room keeps the newest five messages of each thread, so a click on a thread fir
 - **When you lose a room.** A refusal of any of these reads takes the room off the screen as every refusal does (`denyMembership`), deletes its saved copy and all its rows, and tells the other tabs of the browser (`BroadcastChannel`), which do the same. None of them saves it again until the server lets you read it, or it leaves your list. A refusal can be an old answer: when the room opened again, or a read of it was allowed, after the refused read was asked, one new `messages.list` decides. A tab tells the others when it asked, because the generation of a room is for one tab only.
 - **How it is measured.** Browser RUM: the sources `prefetch_hit` and `prefetch_miss` of a switch (`nav:thread:…`), and `nav_fill:<source>`, the time from the click to a full screen (15 messages) for everybody's threads. No room, thread or person is in a report.
 
+### The phone's pages
+
+With the flag `native_back` (`/api/me` `flags`, `src/flags.ts`), the web app on a phone moves between its pages as Android and iOS do, and a page that you go back to is there as you left it. It is a trial for one person. A computer does not change.
+
+- **The flag.** The Worker var `NATIVE_BACK`, with the values of `THREAD_PREFETCH`. Without the flag, the app is as before.
+- **One rule.** Each navigation has a kind: `push`, `up` (the top bar's back with no page of the app before), `replace`, `back` or `forward`. `pageMotion` (`web/features/navigation/motion.ts`) gives the motion from the two routes and the kind: a step forward comes in, a step back goes out. The tabs of the foot bar, a page in another's place and a move in the same page do not slide. To add a page, add it to `phonePage`. Settings and the archive are not there yet.
+- **Back or Forward.** Each history entry that the router pushes has its place (`vbAt`, `web/features/navigation/back.ts`). A `popstate` with a lower place is Back.
+- **The slide** (`slide.ts`) is a view transition of the whole screen, 260 ms, with transform and opacity only. There is none with `prefers-reduced-motion`, without `startViewTransition`, or when the browser already animated the gesture (`hasUAVisualTransition`). A touch ends it.
+- **The lists stay.** The phone's home (`AppShell` `homeKept`) and a room's threads panel (`RoomLayoutFrame` `keepThreads`) stay built under the page that they opened, not drawn and not reachable. The global Inbox stays open, as on a computer. So Back draws the same rows with no read. `listPlace.ts` puts back the home's scroll, because the home scrolls with the window. If you start in a room, the home is built 2 seconds later.
+- **What the screen waits for.** Only for the room saved on this device: at most 120 ms (`createRootRoomSession` `warm`), so the first draw is the room and not its loading state. The network never holds the screen. A room that is not saved comes in as its loading state.
+
 ### The room replica
 
 A room replica is a copy of a room that a client builds from room events. The language-neutral specification, for the native clients too, is [replica.md](replica.md). The browser and the CLI use the same code for it, in `shared/replica/`. This code is isomorphic: it has no Svelte, no DOM and no `node:` imports.

@@ -97,6 +97,7 @@
     oncompanyclose,
     inbox,
     smartTab,
+    away = false,
   }: HomeBridge = $props();
   const account = $derived(personal.state),
     facts = $derived(personal.facts);
@@ -205,7 +206,9 @@
   const installed = new MediaQuery(INSTALLED_QUERY, false);
   // The tab's icon carries a red dot while the title shows "(n)".
   const waiting = $derived(badge($facts, "all"));
-  $effect(() => setFaviconBadge(waiting > 0));
+  $effect(() => {
+    if (!away) setFaviconBadge(waiting > 0);
+  });
   onDestroy(() => setFaviconBadge(false));
   // Triage filters over the cards; a filter with nothing in it hides. Picking
   // one scrolls down to the cards, so they deal out already filtered.
@@ -369,6 +372,15 @@
       clearTimeout(agentTimer);
     };
   });
+  // Back on screen: your account again, as when the page is built.
+  let left = false;
+  $effect(() => {
+    if (away) left = true;
+    else if (left) {
+      left = false;
+      untrack(() => void personal.refresh());
+    }
+  });
   const setup = $derived(setupPrompt(location.origin));
   async function copy() {
     try {
@@ -425,7 +437,8 @@
   </div>{/snippet}
 
 <svelte:head
-  ><title>{tabTitle("", waiting, installed.current)}</title></svelte:head
+  >{#if !away}<title>{tabTitle("", waiting, installed.current)}</title
+    >{/if}</svelte:head
 >
 {#if mobile.current && ((!$account.me && !$account.error) || threadsLoading)}
   <!-- A phone while your account loads, and on Threads until the list's first page too: the search, rows and + where

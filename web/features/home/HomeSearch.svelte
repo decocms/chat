@@ -101,7 +101,11 @@
     shown = true;
     // Where the list was, kept on its own entry for the way back.
     history.replaceState({ ...fields(), [SCROLL]: scrollY }, "", url);
-    history.pushState({ ...inAppEntry(), [WORDS]: words }, "", url);
+    history.pushState(
+      { ...inAppEntry(history.state), [WORDS]: words },
+      "",
+      url,
+    );
     scrollTo({ top: 0 });
   }
   /** × and Esc: back to the list (Back pops the search's entry; with none, the search just closes). */

@@ -1,3 +1,4 @@
+import type { createListPlace } from "../navigation/listPlace";
 import type { RoomTarget } from "../home/model";
 import type { ApplicationRoute } from "../app-navigation/router";
 import type {
@@ -53,12 +54,24 @@ export type ApplicationBrowser = {
   /** The tab shows and its window has focus (application/seen.ts): only then does the open room read. */
   seen(): boolean;
   listenSeen(callback: () => void): () => void;
-  listenPop(callback: () => void): () => void;
+  /** `drawn`: the browser already animated this Back or Forward (an edge swipe). */
+  listenPop(callback: (drawn?: boolean) => void): () => void;
   enqueue(callback: () => void): void;
   /** Runs `update` inside a view transition when the browser has them (and
    * motion is allowed), holding the old screen until it settles (≤300 ms);
    * otherwise runs it at once. */
   viewTransition?(update: () => Promise<void> | void): void;
+  /** A phone's step between two pages (navigation/motion.ts): `ready` (what the device saved of the page, at most
+   *  120 ms), `update`, then `drawn` after the draw. `still`: no motion. Where the browser has no view transitions, or
+   *  motion is reduced, the page changes with no motion. */
+  slide?(
+    motion: "in" | "out",
+    ready: (() => Promise<void>) | null,
+    update: () => void,
+    options: { still: boolean; drawn(): void },
+  ): void;
+  /** The home list's scroll and the row you opened (navigation/listPlace.ts). */
+  listPlace?: ReturnType<typeof createListPlace>;
   navigateDocument(href: string): void;
   reload(): void;
   logoutPost(all: boolean): Promise<{ ok: boolean }>;
