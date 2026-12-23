@@ -1,0 +1,119 @@
+// The Inbox's list that a phone keeps under the page it opened (flag `native_back`): a read again keeps the pages you
+// scrolled to, and takes out a thread that is gone (web/features/application/inbox.ts).
+import { describe, expect, test } from "bun:test";
+import { get, writable } from "svelte/store";
+import type { InboxThread } from "../shared/schemas";
+import { createApplicationInbox } from "../web/features/application/inbox";
+
+const ME = "ana@example.com";
+function inbox(total: number, kept: boolean) {
+  let rows = Array.from(
+    { length: total },
+    (_, at) => ({ book_id: "r", thread: `t${at}`, ts: total - at }) as never,
+  ) as InboxThread[];
+  const reads: { limit: number; cursor?: string | null }[] = [],
+    timers: { run: () => void; ms: number }[] = [];
+  const me = { email: ME, waits: [] };
+  const owner = createApplicationInbox(
+    {
+      active: () => true,
+      state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
+      stateModule: { setThreads() {} },
+      personal: {
+        state: writable({ me, identityRevision: 1 }),
+        server: writable(me),
+        followingProjected: writable(null),
+        peek: () => me,
+        invalidate() {},
+        api: {
+          inboxThreads: async (
+            _signal: AbortSignal,
+            page: { limit: number; cursor?: string | null },
+          ) => {
+            reads.push(page);
+            const from = Number(page.cursor ?? 0),
+              to = from + page.limit;
+            return {
+              threads: rows.slice(from, to),
+              next: to < rows.length ? String(to) : null,
+            };
+          },
+        },
+      },
+      actions: { sessionLost() {} },
+      rootRoom: { state: writable(null) },
+      roomScope: () => null,
+      ownsRoom: () => true,
+    } as unknown as Parameters<typeof createApplicationInbox>[0],
+    {
+      schedule: (run: () => void, ms: number) => timers.push({ run, ms }),
+      cancel() {},
+    } as never,
+    undefined,
+    () => kept,
+  );
+  const settle = () => new Promise((done) => setTimeout(done, 0));
+  return {
+    owner,
+    reads,
+    timers,
+    remove: (thread: string) =>
+      void (rows = rows.filter((row) => row.thread !== thread)),
+    shown: () => get(owner.state).threads.map((row) => row.thread),
+    binding: () => get(owner.state).binding!,
+    settle,
+    async scroll(pages: number) {
+      owner.open();
+      await settle();
+      for (let page = 0; page < pages; page++) {
+        await owner.loadMore(get(owner.state).binding!);
+        await settle();
+      }
+    },
+  };
+}
+
+describe("the kept Inbox list", () => {
+  test("a read again keeps the 90 rows you scrolled to, without the one that is gone", async () => {
+    const list = inbox(120, true);
+    await list.scroll(8);
+    expect(list.shown()).toHaveLength(90);
+    list.remove("t70");
+    list.reads.length = 0;
+    await list.owner.refresh(list.binding());
+    expect(list.reads.map((read) => read.cursor)).toEqual([undefined, "50"]);
+    expect(list.shown()).not.toContain("t70");
+    expect(list.shown()).toContain("t89");
+    expect(new Set(list.shown()).size).toBe(list.shown().length);
+    // The next page follows the last row.
+    expect(get(list.owner.state).next).toBe("100");
+  });
+  test("a very long list reads at most four pages", async () => {
+    const list = inbox(400, true);
+    await list.scroll(24);
+    expect(list.shown()).toHaveLength(250);
+    list.reads.length = 0;
+    await list.owner.refresh(list.binding());
+    expect(list.reads).toHaveLength(4);
+  });
+  test("a list that is not kept reads one page, as before", async () => {
+    const list = inbox(120, false);
+    await list.scroll(8);
+    list.reads.length = 0;
+    await list.owner.refresh(list.binding());
+    expect(list.reads).toHaveLength(1);
+    expect(list.shown()).toHaveLength(50);
+  });
+  test("back at the list, the read waits for the time it is given", async () => {
+    const list = inbox(20, true);
+    await list.scroll(0);
+    list.reads.length = 0;
+    list.owner.refreshSoon(list.binding(), 500);
+    expect(list.reads).toHaveLength(0);
+    const timer = list.timers.at(-1)!;
+    expect(timer.ms).toBe(500);
+    timer.run();
+    await list.settle();
+    expect(list.reads).toHaveLength(1);
+  });
+});
