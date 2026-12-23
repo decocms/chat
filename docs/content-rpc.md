@@ -28,6 +28,7 @@ This document describes the content API and the ws-me data flow (the realtime da
 3. The app reads the messages with `messages.getMany`. It applies the message as it is now (added if it is not there, then every field), so events that arrive out of order still end on the newest message. It writes them to the open room and to IndexedDB. A saved room that is not open is also updated (background prefetch), but never over a room that opened meanwhile.
 4. The open room has no `/ws/:id` socket:
    - It reads the room with `room.get` (resumed from the room it has). Every other event for that room waits until this read is applied, and the reads run one after the other, so an older read never overwrites a newer one.
+   - A `room.get` that answers FORBIDDEN or NOT_FOUND ends the room when `/api/me` does not list it: "Você não tem acesso a esta sala.", or "Você foi removido desta sala." when the room was on screen or saved. When `/api/me` lists the room, the app reads `/api/me` again and asks the room again. Every other failure (no network, a timeout, an HTTP status such as 401, 403, 404, 429 or 5xx) is only asked again: those say nothing about the room.
    - It sends `room.here` now and every 30 seconds, and `here: false` when it leaves. While it is here, the room counts the person as online, reads what arrives in that thread for them, and sends them its live events over `/realtime`:
 
      ```json

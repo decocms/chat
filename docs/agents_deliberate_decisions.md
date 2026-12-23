@@ -9439,3 +9439,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A layout choice on one browser.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-23 · fix/refused-room-screen · A room that refuses you says so, and does not load forever
+
+- Agent: claude-opus-5-6
+- Context: On the ws-me data flow, a room opened from a link in the app that you are not in showed the loading screen forever, with a new `room.get` every few seconds. The data flow made every failure of `room.get` the same. The old room socket did show the refusal. The owner asked for a fix for everyone.
+- Decision: Only the content API's own codes FORBIDDEN and NOT_FOUND are a refusal, and only when the last `/api/me` answer does not list the room. If it lists the room, the app reads `/api/me` again and keeps asking. A room that does not exist shows the same sentence, because the server gives the same answer for it and must not say which one it is. An HTTP 403 or 404 of `/api/rpc` is not a refusal of a room: it is a cross-site guard, or the content API that is off for the person.
+- Other options: end on every 403 and 404 (a switched-off API would close every room); end on the first refusal without `/api/me` (a member could lose the room on screen on one wrong answer).
+- Risk: low. A member who was removed sees the loading screen or the saved room until the next `/api/me` answer, usually one retry.
+- Undo: revert the pull request.
+- Status: open
