@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { Message, Room } from "../../../shared/room";
   import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
-  import type { TriageRoom } from "../../features/smart-inbox/triageReply";
+  import type {
+    TriageRoom,
+    TriageRoomPort,
+  } from "../../features/smart-inbox/triageReply";
   import type { InboxBrief } from "../../../shared/inboxBrief";
   import type { ChatBridge } from "../../app/chatTypes";
   import { createApplicationCopy } from "../../features/application/copy";
@@ -330,7 +333,8 @@
     save === "wait"
       ? new Promise<boolean>(() => {})
       : Promise.resolve(save !== "fail");
-  const port: InboxBriefPort & { icon(book: string): string | null } = {
+  const port: InboxBriefPort &
+    TriageRoomPort & { icon(book: string): string | null } = {
     icon: () => null,
     open: () => {},
     done: saved,

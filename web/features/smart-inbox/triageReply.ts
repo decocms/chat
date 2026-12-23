@@ -24,6 +24,13 @@ export type TriageRoom = LauncherRoom &
     colleagues: readonly ComposerColleague[];
   }>;
 
+/** The summary's port (brief.ts InboxBriefPort) plus the triage's "Responder": the item's room for the room's own
+ *  composer, over HTTP. Null: it cannot be read (the reply field says so). Kept out of brief.ts, which the Worker's
+ *  tests read without the browser's types. */
+export type TriageRoomPort = {
+  room?(row: { book: string; thread: string }): Promise<TriageRoom | null>;
+};
+
 /** After the server took a reply and the thread's copy of it is drawn, the triage stays on the item this long, so you
  *  see your reply land, then goes on ("Enter sends and goes on"). */
 export const REPLY_BEAT_MS = 900;

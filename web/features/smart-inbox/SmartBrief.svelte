@@ -54,7 +54,11 @@
     type Receipt,
     type ReceiptCounts,
   } from "./brief";
-  import { REPLY_BEAT_MS, type TriageRoom } from "./triageReply";
+  import {
+    REPLY_BEAT_MS,
+    type TriageRoom,
+    type TriageRoomPort,
+  } from "./triageReply";
   /**
    * chat's summary of the day in the smart Inbox (shared/inboxBrief.ts; approved mock v5, Pamela m7690, deco.chat
    * thread 2ab5c1c0): the greeting with the counts, "Triar agora" on top (optional), then every box at once, each one
@@ -76,7 +80,8 @@
     brief: InboxBrief;
     message: Message;
     roomId: string;
-    port: InboxBriefPort & { icon?: (book: string) => string | null };
+    port: InboxBriefPort &
+      TriageRoomPort & { icon?: (book: string) => string | null };
     vb: ChatBridge;
   } = $props();
   const t = (pt: string, vars?: Record<string, string | number>) =>

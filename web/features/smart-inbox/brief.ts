@@ -12,7 +12,6 @@ import type {
   TriagePeekItem,
   TriageThreadResult,
 } from "../../../shared/schemas";
-import type { TriageRoom } from "./triageReply";
 
 /** What SmartBrief does outside its room: the room-scope controller gives it, only in a smart Inbox. */
 export type InboxBriefPort = {
@@ -55,9 +54,6 @@ export type InboxBriefPort = {
     book: string;
     thread: string;
   }): Promise<TriageThreadResult | null>;
-  /** The triage's "Responder": the item's room for the room's own composer (triageReply.ts), over HTTP. Null: it
-   *  cannot be read (the reply field says so). */
-  room?(row: { book: string; thread: string }): Promise<TriageRoom | null>;
 };
 
 export type BriefRow =
