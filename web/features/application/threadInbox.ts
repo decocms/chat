@@ -143,9 +143,16 @@ export function keepOpen<T extends { key: string }>(
 
 /** Where a row opens: its thread, by the one open rule (chat-viewport): at what you last read, under the unread
  *  line, else at the end. Never at the message that asks you (Gimenes, deco.chat df22340d msg 3748). */
-export const inboxTarget = (row: Pick<ThreadInboxRow, "item">) => ({
+/** Where a row opens: the thread, as every open (at what you last read). A task of yours in review opens at the
+ *  agent's message that asks for the ok, lit (Pamela, deco.chat thread 3bf05c29). */
+export const inboxTarget = (
+  row: Pick<ThreadInboxRow, "item"> & { ask?: ThreadInboxRow["ask"] },
+) => ({
   roomId: row.item.book_id,
   thread: row.item.thread,
+  ...(row.ask?.kind === "review" && row.ask.messageId
+    ? { messageId: row.ask.messageId }
+    : {}),
 });
 
 /** The rooms with a thread unread for you that mentions you: the phone's "Todas" shows "@" on them. */

@@ -11,7 +11,8 @@
   import {
     doneTitle,
     firstDone,
-    reviewPill,
+    reviewChip,
+    reviewJumps,
     type DoneWait,
   } from "../waits/doneAction";
   import { BADGE_ICON, type BadgeKind } from "../waits/badge";
@@ -61,8 +62,24 @@
   } | null>(null);
   const waits = $derived(props.hidden ? [] : (props.waits ?? []));
   const waitHere = $derived(
-    asks.length ? undefined : firstDone(waits, ["b", "m", "t"]),
+    asks.length ? undefined : firstDone(waits, ["b", "m"]),
   );
+  // "Pedido de ok" (Pamela, deco.chat thread 3bf05c29): a task of yours in review is no card. Its chip goes to the
+  // agent's message that asks for the ok, lit, as a #m link does; with several, each click goes to the next one, the
+  // oldest first. You answer there, in the conversation, and the room takes the task out of review.
+  const jumps = $derived(reviewJumps(waits));
+  let jumpAt = $state(0);
+  const jumpKey = $derived(jumps.map((jump) => jump.msg).join(","));
+  $effect(() => {
+    void jumpKey;
+    untrack(() => (jumpAt = 0));
+  });
+  function jump() {
+    const next = jumps[jumpAt % jumps.length];
+    if (!next) return;
+    jumpAt = (jumpAt + 1) % jumps.length;
+    props.navigate(next.msg);
+  }
   function settleUndo() {
     if (!undo) return;
     clearTimeout(undo.timer);
@@ -103,6 +120,10 @@
   /** A wait of the thread: collapsed to the pill until a click opens it. */
   const folded = $derived(!asks.length && !!waitHere && opened !== scope);
   const chatting = $derived(chatIn === scope || folded);
+  /** The row over the box: the request's pill (a question or a wait, folded), and the review chip. */
+  const pillRow = $derived(
+    (holding && chatting) || (jumps.length > 0 && !holding),
+  );
   /** The question that the composer answers now (its draft replies to it), if any. Its answer is private
    *  (src/privateAsk.ts), so the composer sends no typing.start for it. */
   let answering = $state<number | null>(null);
@@ -168,34 +189,28 @@
         ontype={(ask, prefill) => void type(ask, prefill)}
         onsent={(ids) => (sent = [...sent, ...ids])}
         onsend={props.onsend}
-      />{/if}{#if holding && chatting}<div
+      />{/if}{#if pillRow}<div
         class="relative flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 md:px-2"
       >
         {#if typingNow}<TypingLine text={typingNow} />{/if}
-        <button
-          type="button"
-          data-ask-pill
-          class="flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 font-sans text-xs font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={() => {
-            if (answering !== null) entry.clearReply();
-            chatIn = "";
-            opened = scope;
-          }}
-          ><Icon
-            icon={first
-              ? "clock"
-              : waitHere
-                ? BADGE_ICON[waitHere.ref[0] as BadgeKind]
-                : "check-circle"}
-            size={12}
-          /><span class="truncate"
-            >{!first && waitHere?.ref.startsWith("t")
-              ? reviewPill(
-                  waitHere,
-                  waits.filter((wait) => wait.ref.startsWith("t")).length,
-                  props.vb.t,
-                )
-              : !first && waitHere
+        {#if holding && chatting}<button
+            type="button"
+            data-ask-pill
+            class="flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 font-sans text-xs font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+            onclick={() => {
+              if (answering !== null) entry.clearReply();
+              chatIn = "";
+              opened = scope;
+            }}
+            ><Icon
+              icon={first
+                ? "clock"
+                : waitHere
+                  ? BADGE_ICON[waitHere.ref[0] as BadgeKind]
+                  : "check-circle"}
+              size={12}
+            /><span class="truncate"
+              >{!first && waitHere
                 ? props.vb.t(doneTitle(waitHere))
                 : !first
                   ? props.vb.t("Isso foi entregue")
@@ -204,19 +219,30 @@
                     : first.kind === "permission"
                       ? props.vb.t("Seu Claude pede permissão")
                       : props.vb.t("Seu Claude pergunta")}{first?.header
-              ? ` · ${first.header}`
-              : ""}</span
-          >{#if asks.length > 1}<span
-              class="shrink-0 rounded-full bg-foreground px-1.5 text-background"
-              >{asks.length}</span
-            >{/if}<span class="shrink-0 text-muted-foreground"
-            >{answering !== null
-              ? props.vb.t("voltar pro pedido")
-              : !first && waitHere?.ref.startsWith("t")
-                ? props.vb.t("Revisar")
+                ? ` · ${first.header}`
+                : ""}</span
+            >{#if asks.length > 1}<span
+                class="shrink-0 rounded-full bg-foreground px-1.5 text-background"
+                >{asks.length}</span
+              >{/if}<span class="shrink-0 text-muted-foreground"
+              >{answering !== null
+                ? props.vb.t("voltar pro pedido")
                 : props.vb.t("Responder")}</span
-          ></button
-        >{#if answering !== null && first && first.kind !== "question"}<small
+            ></button
+          >{/if}{#if jumps.length}<button
+            type="button"
+            data-review-chip
+            data-review-jump={jumps[jumpAt % jumps.length]?.msg}
+            class="flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 font-sans text-xs font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+            onclick={jump}
+            ><Icon icon={BADGE_ICON.t} size={12} /><span class="truncate"
+              >{reviewChip(jumps, props.vb.t)}</span
+            ><span class="shrink-0 text-muted-foreground"
+              >{jumps.length > 1 && jumpAt > 0
+                ? props.vb.t("Próximo")
+                : props.vb.t("Ver")}</span
+            ></button
+          >{/if}{#if holding && chatting && answering !== null && first && first.kind !== "question"}<small
             data-ask-deny-hint
             class="text-xs text-muted-foreground"
             >{props.vb.t(
@@ -228,9 +254,7 @@
         data-done-undo={undo.key}
         class="relative flex min-w-0 items-center gap-2 px-3 pt-2 font-sans text-xs text-muted-foreground md:px-2"
       >
-        {#if typingNow && !(holding && chatting)}<TypingLine
-            text={typingNow}
-          />{/if}
+        {#if typingNow && !pillRow}<TypingLine text={typingNow} />{/if}
         <Icon icon="check" size={12} /><span>{props.vb.t("Feito")}</span>
         <button
           type="button"
@@ -241,6 +265,6 @@
       </div>{/if}<ComposerForm
       {...props}
       hidden={props.hidden || (holding && !chatting)}
-      typing={holding || undo ? [] : props.typing}
+      typing={holding || undo || pillRow ? [] : props.typing}
       sendTyping={answering === null ? props.sendTyping : undefined}
     />{/key}{/key}

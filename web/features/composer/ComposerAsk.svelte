@@ -9,7 +9,6 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
-  import Input from "../../lib/studio/Input.svelte";
   import { cn } from "../../lib/studio/utils";
   import RichContent from "../rich-text/RichContent.svelte";
   import { permissionParts } from "../chat-interactive/permissionInput";
@@ -26,14 +25,9 @@
     doneActions,
     doneTitle,
     firstDone,
-    reviewWho,
     type DoneAction,
     type DoneWait,
   } from "../waits/doneAction";
-  import { reviewAsk } from "../../../shared/reviewAsk";
-  import Avatar from "../../lib/components/Avatar.svelte";
-  import { agentVia } from "../../lib/components/agent";
-  import { KBD_CLASS } from "../app-navigation/shortcut";
   import { BADGE_ICON, type BadgeKind } from "../waits/badge";
   const BADGE_ICON_OF = (ref: string) =>
     BADGE_ICON[(ref[0] ?? "m") as BadgeKind] ?? BADGE_ICON.m;
@@ -46,11 +40,9 @@
    * the request without an answer (Valls, Dec 2026: Esc is leave): the room marks its questions closed "dismissed"
    * (ask.dismiss), so they do not come back on reload or on another device. Several questions are a slider: ←/→ move, an answer goes to the next one, and
    * "Revisar" shows every answer before "Enviar tudo". One question alone is sent at once (no confirmation, #718).
-   * With no question of your Claude, the thread's other waits on you (`waits`: b, m, t, r) come first, the highest
-   * one, with its actions from waits/doneAction.ts: Responder / ✓ Feito (m, b). A task of yours in review (t) is its
-   * own card ("Pedido de ok", Pamela, deco.chat thread 3bf05c29): who asks, the task, one line of what was delivered
-   * and the link (shared/reviewAsk.ts), then Aprovar (1), Pedir ajuste (2: a one-line reason to the agent, and the task
-   * goes back to doing) and Depois (Esc: back to the pill). With no link, "Pedir o link" asks the agent for it.
+   * With no question of your Claude, the thread's other waits on you (`waits`: b, m) come first, the highest one, with
+   * its actions from waits/doneAction.ts: Responder / ✓ Feito. A task of yours in review (t) has no card here: its chip
+   * over the composer goes to the agent's message that asks for the ok (Composer, Pamela, deco.chat thread 3bf05c29).
    */
   let {
     asks,
@@ -80,10 +72,10 @@
     onsent: (ids: number[]) => void;
     /** The composer's own send hook (the room asks for notifications on the first send). */
     onsend?: () => void;
-    /** The thread's waits on you that the bar handles (b, m, t: waits/doneAction.ts), yours alone. */
+    /** The thread's waits on you that the bar handles (b, m: waits/doneAction.ts), yours alone. */
     waits?: readonly DoneWait[];
     /** A wait is done: "undo" (✓ Feito, with Desfazer), "now" (✓ Ciente), "done" (the room already took the command
-     *  that clears it: Aprovar, Devolver). */
+     *  that clears it). */
     onresolve?: (wait: DoneWait, how: "undo" | "now" | "done") => void;
     /** The x or Esc on a wait (not a question): it folds back to its pill over the composer. */
     onclose?: () => void;
@@ -111,51 +103,15 @@
     active = false;
   });
   const open = $derived(asks);
-  /** The thread's highest wait on you, with no question of your Claude waiting (b › m › t › r). */
+  /** The thread's highest wait on you, with no question of your Claude waiting (b › m). */
   const waitNow = $derived(
-    open.length ? undefined : firstDone(waits, ["b", "m", "t"]),
+    open.length ? undefined : firstDone(waits, ["b", "m"]),
   );
-  /** A task of yours in review: its card, not the list (Pedido de ok). */
-  const review = $derived(!!waitNow?.ref.startsWith("t"));
-  const ask = $derived(review ? reviewAsk(waitNow?.about) : {});
-  const who = $derived(waitNow ? reviewWho(waitNow) : undefined);
-  const whoName = $derived(who ? (who.known ? who.name : vb.t(who.name)) : "");
-  /** The agent's post the card read (its avatar), when the room has it loaded. */
-  const askPost = $derived(
-    ask.msg === undefined
-      ? undefined
-      : room.messages.find((item) => item.id === ask.msg && !item.deleted),
-  );
-  const askLink = $derived.by(() => {
-    if (!ask.url) return undefined;
-    const gh =
-      /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)(?:\/(?:pull|issues)\/(\d+))?/.exec(
-        ask.url,
-      );
-    return gh
-      ? {
-          kind: "github" as const,
-          label: gh[3] ? `${gh[1]}/${gh[2]} #${gh[3]}` : `${gh[1]}/${gh[2]}`,
-        }
-      : { kind: "preview" as const, label: vb.t("Prévia") };
-  });
-  /** "Pedir ajuste" open: the reason's field takes the buttons' place. */
-  let adjusting = $state(false),
-    reason = $state(""),
-    linkAsked = $state(""),
-    reasonField = $state<HTMLInputElement | null>(null);
-  $effect(() => {
-    const ref = waitNow?.ref;
-    untrack(() => {
-      if (adjusting && !ref?.startsWith("t")) adjusting = false;
-      if (linkAsked && linkAsked !== ref) linkAsked = "";
-    });
-  });
   /** Its actions; "Outra coisa…" last when none of them hands over to the composer. */
   const waitActions = $derived.by((): DoneAction[] => {
     if (!waitNow) return [];
     const list = doneActions(waitNow);
-    return review || list.some((action) => action.effect.kind === "compose")
+    return list.some((action) => action.effect.kind === "compose")
       ? list
       : [...list, { label: "Outra coisa…", effect: { kind: "compose" } }];
   });
@@ -371,15 +327,6 @@
       onresolve?.(wait, effect.undo ? "undo" : "now");
       return;
     }
-    if (effect.kind === "adjust") {
-      adjusting = true;
-      reason = "";
-      failed = "";
-      again = null;
-      await tick();
-      reasonField?.focus();
-      return;
-    }
     if (effect.kind === "dismiss") {
       onclose?.();
       return;
@@ -399,91 +346,6 @@
       return;
     }
     onresolve?.(wait, "done");
-  }
-  /** A line to the agent in the task's thread, as a reply to the post the card read (so the agent gets it). */
-  const lineIds = new Map<string, string>();
-  async function toAgent(wait: DoneWait, text: string, key: string) {
-    return request({
-      t: "msg",
-      thread: wait.thread,
-      text,
-      files: [],
-      ...(ask.msg !== undefined ? { reply_to: ask.msg } : {}),
-      client_id:
-        lineIds.get(key) ?? lineIds.set(key, crypto.randomUUID()).get(key)!,
-      sent_via: "web",
-    }).catch((error: unknown) => ({
-      ok: false as const,
-      error: error instanceof Error ? error.message : "failed",
-    }));
-  }
-  /** Pedir ajuste → Enviar: "“<task>”: <reason>" to the agent, then the task goes back to doing. */
-  async function sendAdjust() {
-    const wait = waitNow,
-      text = reason.trim();
-    if (!wait || !text || sending) return;
-    onsend?.();
-    sending = true;
-    failed = "";
-    again = null;
-    const sent = await toAgent(
-      wait,
-      `“${wait.text}”: ${text}`,
-      `adjust:${wait.ref}:${text}`,
-    );
-    if (!active) return;
-    if (!sent.ok) {
-      sending = false;
-      fail(sent.error, "Não enviada", () => void sendAdjust());
-      return;
-    }
-    const back = () =>
-      request({
-        t: "task.status",
-        id: wait.ref.slice(1),
-        status: "doing",
-      }).catch((error: unknown) => ({
-        ok: false as const,
-        error: error instanceof Error ? error.message : "failed",
-      }));
-    const moved = await back();
-    if (!active) return;
-    sending = false;
-    if (!moved.ok) {
-      // The line went: only the task's move is tried again.
-      fail(moved.error, "Não deu para mover a tarefa.", () => {
-        sending = true;
-        void back().then((result) => {
-          if (!active) return;
-          sending = false;
-          if (result.ok) onresolve?.(wait, "done");
-          else fail(result.error, "Não deu para mover a tarefa.", () => {});
-        });
-      });
-      return;
-    }
-    adjusting = false;
-    onresolve?.(wait, "done");
-  }
-  /** "Pedir o link": the agent is asked for the delivery's link in the thread. */
-  async function askLinkOf() {
-    const wait = waitNow;
-    if (!wait || sending) return;
-    sending = true;
-    failed = "";
-    again = null;
-    const sent = await toAgent(
-      wait,
-      vb.t("“{title}”: manda o link da entrega?", { title: wait.text }),
-      `link:${wait.ref}`,
-    );
-    if (!active) return;
-    sending = false;
-    if (!sent.ok) {
-      fail(sent.error, "Não enviada", () => void askLinkOf());
-      return;
-    }
-    linkAsked = wait.ref;
   }
   function choose(index: number) {
     if (waitNow) {
@@ -618,17 +480,6 @@
     )
       return;
     const key = event.key;
-    // The reason's field keeps its keys: Esc goes back to the buttons, Enter sends (its form).
-    if (adjusting) {
-      if (key === "Escape" && !sending) {
-        event.preventDefault();
-        adjusting = false;
-        failed = "";
-        again = null;
-        void focusOption(1);
-      }
-      return;
-    }
     if (key === "Escape") {
       event.preventDefault();
       void dismiss();
@@ -643,13 +494,6 @@
       if (key === "Enter" && someAnswered) {
         event.preventDefault();
         sendAll();
-      }
-      return;
-    }
-    if (review) {
-      if (key === "1" || key === "2") {
-        event.preventDefault();
-        choose(Number(key) - 1);
       }
       return;
     }
@@ -726,11 +570,7 @@
   bind:this={root}
   hidden={away}
   data-composer-ask
-  aria-label={review
-    ? `${whoName} ${vb.t("terminou uma tarefa sua e pede seu ok")}`
-    : waitNow
-      ? vb.t(doneTitle(waitNow))
-      : vb.t("Pedido do seu Claude")}
+  aria-label={waitNow ? vb.t(doneTitle(waitNow)) : vb.t("Pedido do seu Claude")}
   class={cn(
     "relative flex shrink-0 flex-col bg-background font-sans text-sm text-foreground",
     COMPOSER_FRAME,
@@ -742,14 +582,14 @@
       "relative flex min-w-0 flex-col gap-3 p-3 animate-step-in motion-reduce:animate-none",
     )}
   >
-    {#if !review}<IconButton
-        label={waitNow ? vb.t("Fechar") : vb.t("Fechar sem responder")}
-        size="icon-xs"
-        data-ask-close
-        disabled={sending}
-        class="absolute top-2.5 right-2.5 text-muted-foreground hover:bg-secondary-hover hover:text-foreground"
-        onclick={() => void dismiss()}><Icon icon="x" size={14} /></IconButton
-      >{/if}
+    <IconButton
+      label={waitNow ? vb.t("Fechar") : vb.t("Fechar sem responder")}
+      size="icon-xs"
+      data-ask-close
+      disabled={sending}
+      class="absolute top-2.5 right-2.5 text-muted-foreground hover:bg-secondary-hover hover:text-foreground"
+      onclick={() => void dismiss()}><Icon icon="x" size={14} /></IconButton
+    >
     {#if slider}<div
         role="tablist"
         aria-label={vb.t("Pedidos do seu Claude")}
@@ -791,182 +631,7 @@
         >
       </div>{/if}
 
-    {#if waitNow && review}<div
-        data-ask-wait={waitNow.ref}
-        data-review-card
-        role="group"
-        aria-labelledby="{uid}-title"
-        class="flex min-w-0 flex-col gap-3"
-      >
-        <div class="flex min-w-0 flex-col gap-1">
-          <div
-            class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
-          >
-            <Avatar
-              subject={{
-                kind: "agent",
-                via: askPost ? agentVia(askPost) : null,
-              }}
-              size="2xs"
-            /><span id="{uid}-title" class="min-w-0 flex-1 truncate"
-              ><span class="font-medium text-foreground">{whoName}</span>
-              {vb.t("terminou uma tarefa sua e pede seu ok")}</span
-            >{#if waitNow.ts}<time
-                class="shrink-0 tabular-nums"
-                datetime={new Date(waitNow.ts).toISOString()}
-                >{vb.hhmm(waitNow.ts)}</time
-              >{/if}
-          </div>
-          <p
-            data-review-title
-            class="m-0 break-words text-sm leading-6 font-medium text-foreground"
-          >
-            {waitNow.text}
-          </p>
-        </div>
-        <div class="flex min-w-0 flex-col gap-2">
-          {#if ask.summary}<p
-              data-review-summary
-              class="m-0 line-clamp-2 break-words text-sm text-muted-foreground"
-            >
-              {ask.summary}
-            </p>{/if}
-          {#if ask.url && askLink}<div
-              data-review-link
-              class="flex min-w-0 items-center gap-2"
-            >
-              {#if askLink.kind === "github"}<a
-                  href={ask.url}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow ugc"
-                  data-rich-link="github"
-                  class="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-foreground underline decoration-current/35 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
-                  ><svg
-                    aria-hidden="true"
-                    viewBox="0 0 16 16"
-                    fill="currentColor"
-                    class="size-4 shrink-0"
-                    ><path
-                      d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
-                    ></path></svg
-                  ><span class="truncate">{askLink.label}</span></a
-                >{:else}<Button
-                  variant="link"
-                  size="xs"
-                  href={ask.url}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow ugc"
-                  data-review-preview
-                  class="h-auto px-0"
-                  >{askLink.label}<Icon
-                    icon="link-external-01"
-                    size={12}
-                  /></Button
-                >{/if}
-            </div>{:else}<div
-              data-review-nolink
-              class="flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground"
-            >
-              <Icon icon="link-01" size={12} /><span
-                >{vb.t("Sem link da entrega")} ·</span
-              >{#if linkAsked === waitNow.ref}<span data-review-link-asked
-                  >{vb.t("Pedido enviado")}</span
-                >{:else}<Button
-                  variant="link"
-                  size="xs"
-                  data-review-ask-link
-                  class="h-auto px-0 text-xs font-medium"
-                  disabled={sending}
-                  onclick={() => void askLinkOf()}
-                  >{vb.t("Pedir o link")}</Button
-                >{/if}
-            </div>{/if}
-        </div>
-        {#if adjusting}<form
-            data-review-adjust-form
-            class="flex min-w-0 flex-col gap-1.5"
-            onsubmit={(event) => {
-              event.preventDefault();
-              void sendAdjust();
-            }}
-          >
-            <div class="flex min-w-0 items-center gap-2">
-              <Input
-                bind:ref={reasonField}
-                bind:value={reason}
-                data-review-reason
-                placeholder={vb.t("O que ajustar?")}
-                aria-label={vb.t("O que ajustar?")}
-                disabled={sending}
-                class="h-9 min-w-0 flex-1"
-              /><Button
-                type="submit"
-                data-review-adjust-send
-                disabled={sending || !reason.trim()}
-                aria-busy={sending || undefined}
-                class="h-9"
-                >{#if sending}<Spinner size="sm" />{/if}{vb.t("Enviar")}</Button
-              ><Button
-                variant="ghost"
-                data-review-adjust-cancel
-                disabled={sending}
-                class="h-9 md:hidden"
-                onclick={() => {
-                  adjusting = false;
-                  failed = "";
-                  again = null;
-                }}>{vb.t("Cancelar")}</Button
-              >
-            </div>
-            <small class="text-xs text-muted-foreground"
-              >{who?.known
-                ? vb.t("Vai pro {name} nesta thread · Esc cancela", {
-                    name: whoName,
-                  })
-                : vb.t("Vai pro agent nesta thread · Esc cancela")}</small
-            >
-          </form>{:else}<div
-            data-ask-options
-            class="flex min-w-0 flex-wrap items-center gap-2"
-          >
-            <Button
-              size="sm"
-              data-ask-option="0"
-              data-review-approve
-              disabled={sending}
-              class="max-md:h-10"
-              onclick={() => choose(0)}
-              >{vb.t("Aprovar")}<kbd
-                aria-hidden="true"
-                class={cn(
-                  KBD_CLASS,
-                  "hidden border-primary-foreground/30 bg-transparent text-primary-foreground/80 md:inline",
-                )}>1</kbd
-              ></Button
-            ><Button
-              size="sm"
-              variant="outline"
-              data-ask-option="1"
-              data-review-adjust
-              disabled={sending}
-              class="max-md:h-10"
-              onclick={() => choose(1)}
-              >{vb.t("Pedir ajuste")}<kbd
-                aria-hidden="true"
-                class={cn(KBD_CLASS, "hidden md:inline")}>2</kbd
-              ></Button
-            ><span class="flex-1"></span><Button
-              size="sm"
-              variant="ghost"
-              data-ask-option="2"
-              data-review-later
-              disabled={sending}
-              class="max-md:h-10"
-              onclick={() => choose(2)}>{vb.t("Depois")}</Button
-            >
-          </div>{/if}
-      </div>
-    {:else if waitNow}<div
+    {#if waitNow}<div
         data-ask-wait={waitNow.ref}
         role="group"
         aria-labelledby="{uid}-title"

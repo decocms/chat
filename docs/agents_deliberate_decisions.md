@@ -9521,3 +9521,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Two components draw the same first screen, so a change of the room's top bar, rows or composer must keep both equal. The CI script `scripts/phone-slide-browser.ts` fails if a row or the unread line moves by more than 1 px. Only phones in the `native_back` trial change.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/ok-jumps-to-ask · "Pedido de ok": the chip goes to the ask; each task has its own ask
+
+- Agent: claude-opus-5-5
+- Context: Pamela (room b1e9be13fb69, thread 3bf05c29, m7324–m7341): no review card; the chip goes to the agent's message that asks for the ok; asks are per task; a reply resolves its task; a loose message resolves the only waiting ask, and with two or more the agent decides. Some details were left open.
+- Decision:
+  - The approving choice (a reply to the ask whose text is one of its choices and starts like "Aprovar", "Pode…", "Ok", "Sim", "Approve", "LGTM", "Merge") makes the task done, as the card's Aprovar did. Any other answer moves it to doing, owned by the agent's human.
+  - Which task a new ask is about, when the agent does not name it: the agent's task in review with no ask yet (the newest), else its only one, else the one whose title the text says or whose ask has the same link; else none (every task keeps its ask).
+  - At `set_task_status review` with no `message_id`: the agent's newest ask in the thread that no other task holds, that the owner did not reply to, and that is newer than the owner's last message there.
+  - A task that an agent put in review waits (has a `t` row) only while it has an ask. A review a person chose, an older row, and the main thread keep the old rule (a wait with no ask).
+  - The chip shows only the waits that have a message to go to. Its words: one ask, "<agent> pede seu ok · <task>" and "Ver"; two or more, "{n} esperando você" (its English copy already says "waiting on you") and "Próximo" after the first click. The Inbox row of such a thread opens at its newest ask; the brief and the digest at the ask of their row.
+- Other options: approve always to doing (the agent marks done after the merge); a separate "approve" flag on choices (a new field the agents must send); keep a wait with no ask until the 3 minutes end (a chip with nowhere to go).
+- Risk: medium. A task can leave review on a message that did not mean to answer it (a reply to the ask, or the only ask). The agent rule says to set review again when the next step is still the person's.
+- Undo: Revert the pull request.
+- Status: open
