@@ -422,6 +422,9 @@ const ALTERS = [
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
   `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
+  // Why a dismissed thread came back (src/book.ts restoreForNeed), for the brief's "voltou: …" (shared/inboxBrief.ts).
+  `ALTER TABLE thread_dismissals ADD COLUMN back TEXT`,
+  `ALTER TABLE thread_dismissals ADD COLUMN back_at INTEGER`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,

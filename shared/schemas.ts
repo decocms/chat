@@ -1333,6 +1333,8 @@ export const MeWait = z.object({
   via: z.optional(str),
   /** The person still has the wait, but the thread is hidden from their Inbox. */
   thread_dismissed: z.optional(z.nullable(z.literal(1))),
+  /** The thread came back after you dismissed it (last 7 days): why (shared/inboxBrief.ts BriefBack). */
+  thread_back: z.optional(str),
 });
 export const NotificationLevel = z.enum(["mentions", "activity", "verbose"]);
 export type NotificationLevel = z.infer<typeof NotificationLevel>;

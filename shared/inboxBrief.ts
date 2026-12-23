@@ -23,7 +23,57 @@ export const BRIEF_STATE_KEY = "inbox_brief";
 /** An open thread where you wrote last is stuck after this long with no answer. */
 export const STUCK_MS = 2 * 864e5;
 /** The most rows of each group that the brief keeps (its card state must stay under 20 KB, shared/card.ts). */
-export const BRIEF_MAX = { needs: 12, done: 40, stuck: 5 } as const;
+export const BRIEF_MAX = { needs: 12, done: 40, stuck: 5, sweep: 30 } as const;
+/** "Dispensar N paradas…" offers a row only when its newest ask is at least this old: a floor under the signals of
+ *  sweepWhy, not the rule (Dex, thread 732daf8a: a fixed 3 days alone does not survive a long weekend). */
+export const SWEEP_QUIET_MS = 2 * 864e5;
+/** The asker's last line says it is solved ("resolvido", "feito", "obrigada", "valeu", "fechado", "done", …). */
+const SOLVED =
+  /\b(?:resolvid[oa]s?|feit[oa]s?|obrigad[oa]s?|valeu|fechado|fechada|j[aá] (?:foi|deu|resolvi|resolveu)|solved|done|thanks|thank you|sorted)\b/i;
+
+/** The asker's last line says it is solved, and not that it is not ("ainda não foi feito"). */
+function solved(text: string) {
+  const flat = flatChars(text, 400);
+  const m = SOLVED.exec(flat);
+  if (!m) return saidDone(text) !== null;
+  return !NEGATED.test(flat.slice(Math.max(0, m.index - 30), m.index));
+}
+
+/** Why a row of "Precisa de você" may go with "Dispensar N paradas…" (deco.chat thread 732daf8a, the rule Pamela saw:
+ *  only "responder" or "revisar", when you read the ask and moved on, the conversation went on without you, or the
+ *  person who asked already solved it), or null. Conservative: never "decidir", "aprovar", "fazer" or "confirmar";
+ *  never a room's main (no read point to compare), a row that just came back, or an ask newer than SWEEP_QUIET_MS.
+ *  `thread`: the conversation's for_you row (none: null). `newest`, `asker`: the row's newest wait and who wrote the
+ *  newest wait that is not "unread for you". */
+export function sweepWhy(
+  need: Pick<BriefNeed, "thread" | "verb" | "refs" | "back">,
+  thread: InboxThread | null,
+  newest: number,
+  asker: string | null,
+  me: string,
+  now: number,
+): BriefSweepWhy | null {
+  if (need.verb !== "reply" && need.verb !== "review") return null;
+  if (!need.refs.every((r) => /^[umrt]/.test(r))) return null;
+  if (need.thread === "main" || need.back || !thread?.last) return null;
+  if (now - newest < SWEEP_QUIET_MS) return null;
+  const last = thread.last;
+  const after = thread.ts > newest;
+  if (
+    after &&
+    asker &&
+    asker !== me &&
+    last.author === asker &&
+    solved(last.text) // raw-text: for_you.last_text, read flat in solved
+  )
+    return "resolved";
+  // Unread for you (u): you did not see it yet, so it did not go on "without you".
+  const unread = need.refs.some((r) => r.startsWith("u"));
+  if (after && !unread && last.author !== me) return "moved";
+  if (!unread && thread.read_id !== undefined && thread.read_id >= last.id)
+    return "read";
+  return null;
+}
 
 /** do and confirm: a broadcast to mark done ("Feito") or read ("Ciente"), shared/broadcast.ts. */
 export type BriefVerb =
@@ -48,8 +98,22 @@ type Place = {
   /** ms: the oldest ask (needs), the last line (done, stuck). */
   since: number;
 };
+/** Why a thread you dismissed came back (src/book.ts restoreForNeed, restoreThreadFollowing): a mention of you, your
+ *  agent's ask, a task of yours in review, a task given to you, a reminder or a broadcast for you. */
+export type BriefBack =
+  "mention" | "agent" | "review" | "task" | "reminder" | "broadcast";
+const BACKS: readonly BriefBack[] = [
+  "mention",
+  "agent",
+  "review",
+  "task",
+  "reminder",
+  "broadcast",
+];
 export type BriefNeed = Place & {
   verb: BriefVerb;
+  /** You dismissed it, and it came back (the row's "voltou: …"). */
+  back?: BriefBack;
   /** Who asked (a name), and what (one flat line). */
   who?: string;
   line?: string;
@@ -67,6 +131,15 @@ export type BriefStuck = Place & {
   /** Your last line. */
   line?: string;
 };
+/** Why a row of "Precisa de você" is offered to "Dispensar N paradas…" (sweepWhy): you read it and moved on, the
+ *  conversation went on without you, or the person who asked already solved it. */
+export type BriefSweepWhy = "read" | "moved" | "resolved";
+export type BriefSweep = Place & {
+  verb: BriefVerb;
+  why: BriefSweepWhy;
+  /** The waits it clears on a room's main (shared/schemas.ts ResolveWaitBody refs); a thread is dismissed instead. */
+  refs: string[];
+};
 export type InboxBrief = {
   v: 1;
   /** São Paulo's day (briefDay). */
@@ -79,6 +152,9 @@ export type InboxBrief = {
   stuck: BriefStuck[];
   /** How many there are in all (the lists are capped at BRIEF_MAX). */
   total: { needs: number; done: number; stuck: number };
+  /** "Dispensar N paradas…" (deco.chat thread 732daf8a, C): the rows of "Precisa de você" that the rule offers, also
+   *  those past the card's 12, oldest first. Absent on a brief from before it. */
+  sweep?: BriefSweep[];
 };
 
 /** The day of the summary, in São Paulo (UTC-3, no DST), as the catch-up e-mail's (src/digest.ts): "2026-12-17". */
@@ -152,8 +228,15 @@ export function classifyBrief(input: {
   // needs: one row per conversation, its most urgent verb, since its oldest ask.
   const needs = new Map<string, BriefNeed>();
   const doneWaits = new Map<string, Wait>();
+  /** Per row: its newest wait, and who wrote the newest one that is not "unread for you" (sweepWhy). */
+  const newest = new Map<
+    string,
+    { ts: number; askTs: number; asker: string | null }
+  >();
   for (const w of input.waits) {
     if (outside(w.book_id, w)) continue;
+    // Dismissed in the smart Inbox ("Dispensar até precisar de você"): out until something brings it back.
+    if (w.thread_dismissed) continue;
     const thread = w.thread || "main";
     const key = `${w.book_id}/${thread}`;
     if (hidden(key)) continue;
@@ -164,6 +247,14 @@ export function classifyBrief(input: {
     }
     const verb = waitVerb(w);
     if (!verb) continue;
+    const seen = newest.get(key) ?? { ts: 0, askTs: 0, asker: null };
+    seen.ts = Math.max(seen.ts, w.ts);
+    if (!w.ref.startsWith("u") && w.author && w.ts >= seen.askTs) {
+      seen.askTs = w.ts;
+      seen.asker = w.author;
+    }
+    newest.set(key, seen);
+    const back = BACKS.find((b) => b === w.thread_back);
     // A task in review: the agent's message that asks for the ok (shared/reviewAsk.ts).
     const msg = /^[mab]\d+$/.test(w.ref)
       ? Number(w.ref.slice(1))
@@ -200,10 +291,12 @@ export function classifyBrief(input: {
         ...(line ? { line } : {}),
         refs: [w.ref],
         ...(msg ? { msg } : {}),
+        ...(back ? { back } : {}),
       });
       continue;
     }
     known.refs.push(w.ref);
+    if (back && !known.back) known.back = back;
     if (VERB_ORDER.indexOf(verb) < VERB_ORDER.indexOf(known.verb)) {
       known.verb = verb;
       if (line) known.line = line;
@@ -277,6 +370,21 @@ export function classifyBrief(input: {
   );
   const doneList = [...done.values()].sort((a, b) => b.since - a.since);
   stuck.sort((a, b) => a.since - b.since);
+  const byKey = new Map<string, InboxThread>(
+    input.threads.map((t) => [`${t.book_id}/${t.thread}`, t]),
+  );
+  const sweep = needList
+    .flatMap((n): BriefSweep[] => {
+      const at = newest.get(n.key);
+      const why = at
+        ? sweepWhy(n, byKey.get(n.key) ?? null, at.ts, at.asker, me, now)
+        : null;
+      if (!why) return [];
+      const { key, book, room, thread, title, since, verb, refs } = n;
+      return [{ key, book, room, thread, title, since, verb, refs, why }];
+    })
+    .sort((a, b) => a.since - b.since)
+    .slice(0, BRIEF_MAX.sweep);
   return {
     v: 1,
     day: briefDay(now),
@@ -291,16 +399,18 @@ export function classifyBrief(input: {
       done: doneList.length,
       stuck: stuck.length,
     },
+    sweep,
   };
 }
 
 /** What changes the brief: the rows of each group (not their ages). An open with the same rows changes nothing. */
 export const briefSig = (brief: InboxBrief) =>
   JSON.stringify([
-    brief.needs.map((n) => `${n.key}:${n.verb}`),
+    brief.needs.map((n) => `${n.key}:${n.verb}:${n.back ?? ""}`),
     brief.done.map((d) => d.key),
     brief.stuck.map((s) => `${s.key}:${s.who?.email ?? ""}`),
     brief.total,
+    (brief.sweep ?? []).map((s) => s.key),
   ]);
 
 /** The brief of a message's card (its state), or null: not a brief. The web draws it as SmartBrief. */
@@ -471,5 +581,7 @@ export function fitBrief(brief: InboxBrief, max = 18_000): InboxBrief {
       needs: out.needs.map(({ line: _line, ...n }) => n),
       stuck: out.stuck.map(({ line: _line, ...s }) => s),
     };
+  if (JSON.stringify(out).length > max && (out.sweep?.length ?? 0) > 10)
+    out = { ...out, sweep: out.sweep!.slice(0, 10) };
   return out;
 }

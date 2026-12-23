@@ -607,13 +607,17 @@ export const threadWaitsFor = async (db: D1Database, email: string) =>
 /** A hook question lives at most 630 s. The row it leaves behind expires after ASK_LIFE_MS (15 min). */
 export const hookWaitCutoff = (now = Date.now()) => now - ASK_LIFE_MS;
 
+/** A thread that came back after "Dispensar" says why (thread_back, the brief's "voltou: …") for this long. */
+const BACK_SHOWN_MS = 7 * 864e5;
 /** One half of waitsFor: the news (u) or the rest, newest first, ≤60. ORDER BY ts alone walks waits_email (email, ts)
  *  from the newest row and stops at 60 rows. */
 const waitsHalf = (news: boolean) =>
   // raw-text: waits.text, flattened when written
   `SELECT w.book_id, b.title AS room, w.ref, w.thread, w.topic, w.author, u.name AS author_name, w.text, w.ts, w.about, w.via,
     (SELECT 1 FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
-      AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed
+      AND d.email = w.email AND d.dismissed = 1) AS thread_dismissed,
+    (SELECT d.back FROM thread_dismissals d WHERE d.book_id = w.book_id AND d.thread = w.thread
+      AND d.email = w.email AND d.dismissed = 0 AND d.back_at > ?4) AS thread_back
    FROM waits w JOIN members m ON m.book_id = w.book_id AND m.email = w.email JOIN books b ON b.id = w.book_id
    LEFT JOIN users u ON u.email = w.author
    WHERE w.email = ?1 AND m.archived_at IS NULL AND b.archived_at IS NULL AND (?2 IS NULL OR w.book_id = ?2)
@@ -634,7 +638,7 @@ export const waitsFor = async (
         `SELECT * FROM (SELECT * FROM (${waitsHalf(false)}) UNION ALL SELECT * FROM (${waitsHalf(true)}))
          ORDER BY ref LIKE 'u%', ts DESC LIMIT 60`,
       )
-      .bind(email, bookId ?? null, hookWaitCutoff())
+      .bind(email, bookId ?? null, hookWaitCutoff(), Date.now() - BACK_SHOWN_MS)
       .all<{
         book_id: string;
         room: string;
@@ -648,6 +652,7 @@ export const waitsFor = async (
         about: string | null;
         via: string | null;
         thread_dismissed: 1 | null;
+        thread_back: string | null;
       }>()
   ).results;
 

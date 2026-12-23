@@ -152,6 +152,11 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     id,
     client_id: ClientIdSchema,
     seen_id: z.optional(z.int().check(z.nonnegative())),
+    // "Dispensar até precisar de você" in the smart Inbox's summary (deco.chat thread 732daf8a, Dex: A + C, private):
+    // no line in the room, and it comes back on a mention, your agent's ask, a task of yours in review or given to you,
+    // or a reminder or broadcast for you (Book.restoreForNeed). Without it: the sidebar's "Não tenho interesse", with
+    // its public line.
+    private: z.optional(z.boolean()),
   }),
   z.object({
     t: z.literal("epic.done"),

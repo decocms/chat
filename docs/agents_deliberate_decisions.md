@@ -9659,5 +9659,36 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - No `track()` event: the browser app has no event path (see the entries above). The server cannot see the answer, because the switch is per browser (`localStorage`).
 - Other options: The machines of the menu bar app (`machines` kind `app`): they also count `deco-chat herdr` runs, and the Windows app does not check in there. A new "last seen" stamp for person grants: a write on each request of the app. Ask on every computer of the account with no signal (an ask for an app that is not there).
 - Risk: low. A wrong `desktop` shows one ask that the person can decline. A failed grant read is false (no ask).
+
+### 2026-12-23 · feat/inbox-dismiss-server · Private dismiss on thread_dismissals, return by hooks
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the v5 mock of the Inbox summary (room b1e9be13fb69, thread 2ab5c1c0, m7690). Dex chose "A + C, private per person" for "Dispensar" (thread 732daf8a). That thread's analysis suggested a new D1 table (`inbox_hides`) with the return computed on each read. The task asked to reuse `thread_dismissals`, `thread.dismiss` and `restoreThreadFollowing`, and to wire the writes of a need to the restore.
+- Decision:
+  - `thread.dismiss` gets `private: true`. It uses the same `thread_dismissals` rows, with no line in the room. So the thread also leaves the room's own "Pra você", which the D1 table would not do.
+  - The return is written where the need is written (`Book.restoreForNeed`): your agent's ask, a task of yours that goes into review, a task given to you, a reminder or a broadcast for you. A mention already comes back through `restoreThreadFollowing`. A message that Jev reads as a question to you, with no mention, does not bring it back (not in the list of 732daf8a).
+  - An agent's ask comes back only when its message is newer than the dismissal, so the same ask written again does not undo it.
+  - "Task given to you" is a mirror of the open tasks' owners in the room's meta (`task_owners`), compared on each board change. Its first pass only writes the mirror.
+  - Why it came back is two new columns (`back`, `back_at`) on `thread_dismissals`, in the room and in D1 (two `ALTER TABLE ... ADD COLUMN`, as the other columns of this table). The row shows it for 7 days.
+  - A room's main cannot be dismissed (`thread_dismissals` refuses it). "Dispensar" on a main row clears its waits, as "Concluir" does there; the next ask writes a new wait, so it comes back the same way.
+- Other options: the `inbox_hides` table of 732daf8a (one more table and a `NOT EXISTS` on each Inbox read, and the room's "Pra você" still shows the thread); compute "why it came back" from the waits (the brief cannot tell a returned row from a new one).
+- Risk: medium. Seven write paths call the restore; a path that is missing keeps a thread hidden until a mention.
+- Undo: Revert the pull request. The two columns can stay.
+- Status: open
+
+### 2026-12-23 · feat/inbox-dismiss-server · Conservative rule for "Dispensar N paradas…"
+
+- Agent: claude-opus-5-5
+- Context: The C rule that Pamela saw (thread 732daf8a, m6516): only "responder" or "revisar" rows, where you read the ask and moved on, the conversation went on without you, or the asker already solved it. "Decidir", "aprovar" and "confirmar" never. Dex rejected a fixed 3 days alone. The task asked for a conservative version.
+- Decision:
+  - `sweepWhy` (`shared/inboxBrief.ts`): every wait of the row is `u`, `m`, `r` or `t`, so "fazer" never goes either.
+  - A floor: the row's newest ask is 2 days old or more (`SWEEP_QUIET_MS`, the same as "Paradas"). It is a floor under the signals, not the rule.
+  - "resolved": the last line is by the person who asked, after the ask, and says that it is solved ("resolvido", "feito", "obrigada", "valeu", "fechado", "done", "thanks", or the done words of "Parecem concluídas"), not negated.
+  - "moved": the last line is after the ask, by someone else, and nothing there is unread for you (no `u` wait).
+  - "read": nothing unread for you and your read point is at the thread's last line.
+  - Never a room's main (no read point to compare), and never a row that came back after a dismissal.
+  - The server computes it in the brief (`InboxBrief.sweep`, at most 30 rows), on all the rows of "Precisa de você", not only the 12 of the card. No new route.
+- Other options: a `GET /api/smart-inbox/sweep` route (one more route for the apps); a fixed age only (Dex said no); include "fazer" (a broadcast has a due date).
+- Risk: low. The list opens for review with each row checked, and you can uncheck any.
 - Undo: Revert the pull request.
 - Status: open
