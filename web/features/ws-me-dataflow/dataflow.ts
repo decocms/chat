@@ -121,15 +121,22 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
     async room(roomId, thread, resume) {
       let refused = false;
       const state = await readRoomState(
-        client,
+        {
+          ...client,
+          async call(method, params) {
+            const out = await client.call(method, params);
+            // Only the method's own codes. An HTTP 403 or 404 closes the whole API (src/index.ts, src/api.ts), not a
+            // room.
+            refused =
+              !out.ok &&
+              (out.error.code === ContentErrorCode.FORBIDDEN ||
+                out.error.code === ContentErrorCode.NOT_FOUND);
+            return out;
+          },
+        },
         roomId,
         thread,
         resume,
-        // Only the method's own codes. An HTTP 403 or 404 closes the whole API (src/index.ts, src/api.ts), not a room.
-        (error) =>
-          (refused =
-            error.code === ContentErrorCode.FORBIDDEN ||
-            error.code === ContentErrorCode.NOT_FOUND),
       );
       return refused ? "refused" : state;
     },

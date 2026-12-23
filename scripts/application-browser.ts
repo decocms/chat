@@ -1347,14 +1347,30 @@ try {
       }, path);
     const status = (phase: string) =>
       page.locator(`[data-room-status="${phase}"]`);
-    const room = CreateRoomResult.parse(
-      await (
-        await owner.context.request.post(`${base}/api/books`, {
-          headers: { origin: base },
-          data: { title: `Refused room ${token}` },
-        })
-      ).json(),
-    ).id;
+    const newRoom = async () =>
+      CreateRoomResult.parse(
+        await (
+          await owner.context.request.post(`${base}/api/books`, {
+            headers: { origin: base },
+            data: { title: `Refused room ${token}` },
+          })
+        ).json(),
+      ).id;
+    const letIn = async (id: string) => {
+      for (const [context, path, data] of [
+        [owner.context, "members", { email: peerEmail }],
+        [peer.context, "invite", { yes: true }],
+      ] as const)
+        assert(
+          (
+            await context.request.post(`${base}/api/books/${id}/${path}`, {
+              headers: { origin: base },
+              data,
+            })
+          ).ok(),
+        );
+    };
+    const room = await newRoom();
     await step("a room that refuses you says so, and asks once", async () => {
       await page.goto(base);
       await expect(page.locator("[data-app-shell]")).toBeVisible();
@@ -1372,18 +1388,7 @@ try {
       assert.equal(asked, before, "A refused room is not asked again");
     });
     await step("invited, Try again opens it", async () => {
-      for (const [context, path, data] of [
-        [owner.context, "members", { email: peerEmail }],
-        [peer.context, "invite", { yes: true }],
-      ] as const)
-        assert(
-          (
-            await context.request.post(`${base}/api/books/${room}/${path}`, {
-              headers: { origin: base },
-              data,
-            })
-          ).ok(),
-        );
+      await letIn(room);
       await status("unavailable")
         .getByRole("button", { name: /^(Try again|Tentar de novo)$/ })
         .click();
@@ -1392,8 +1397,11 @@ try {
     await step(
       "no network is not a refusal: it loads, then opens",
       async () => {
+        // Never opened here: a room with a saved copy shows it without the network.
+        const other = await newRoom();
+        await letIn(other);
         await page.route("**/api/rpc", (route) => route.abort());
-        await go(`/b/${roomA}?t=main`);
+        await go(`/b/${other}?t=main`);
         await expect(status("loading")).toBeVisible();
         await page.waitForTimeout(2_500);
         await expect(status("loading")).toBeVisible();

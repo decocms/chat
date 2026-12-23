@@ -1,7 +1,7 @@
 // Sync helpers for a room replica (docs/content-rpc.md): read messages by id over the content API and turn them into
 // room events for the shared reducer (shared/replica/reduce.ts). The browser's ws-me data flow uses them; the CLI can
 // use the same ones. Isomorphic: no DOM, no node:.
-import type { ContentError, ContentRpcClient } from "../contentRpc";
+import type { ContentRpcClient } from "../contentRpc";
 import { isRoomEventValue, type RoomStateEvent } from "../events";
 import type { Ack, Message, Room, RoomEvent } from "../room";
 
@@ -25,14 +25,12 @@ export async function readRoomState(
   roomId: string,
   thread = "main",
   resume?: Resume,
-  onError?: (error: ContentError) => void,
 ): Promise<RoomStateEvent | null> {
   const out = await client.call("room.get", {
     room: roomId,
     thread,
     ...(resume ? { resume } : {}),
   });
-  if (!out.ok) onError?.(out.error);
   return out.ok && isRoomEventValue(out.result) && out.result.t === "state"
     ? out.result
     : null;
