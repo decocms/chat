@@ -37,7 +37,6 @@ type Sample = {
   shift: number | null;
   /** What only one of the two had. */
   missing: string[];
-  arrived: number;
   longest: number;
   trace?: unknown;
 };
@@ -54,7 +53,6 @@ declare global {
       preview: boolean;
       shift: number | null;
       missing: string[];
-      arrived: number;
       longest: number;
     };
   }
@@ -219,7 +217,6 @@ try {
       preview: false,
       shift: null,
       missing: [],
-      arrived: 0,
       longest: 0,
     };
     const rows = () => document.querySelectorAll("[data-chat-row]").length;
@@ -238,7 +235,6 @@ try {
           preview: false,
           shift: null,
           missing: [],
-          arrived: 0,
           longest: 0,
         };
       },
@@ -259,7 +255,6 @@ try {
           preview: false,
           shift: null,
           missing: [],
-          arrived: 0,
           longest: 0,
         };
       },
@@ -353,13 +348,7 @@ try {
             ...[...document.querySelectorAll("[data-room-chat]")].map(
               (chat) => chat.getBoundingClientRect().top,
             ),
-          ),
-          first = Math.min(...[...picture.keys()].map(Number).filter(Boolean)),
-          had = picture;
-        // Messages that came from the server in the meantime move the rows, with a picture or without it.
-        mine.arrived = [...page.keys()].filter(
-          (id) => Number(id) > first && !had.has(id),
-        ).length;
+          );
         let most = 0,
           same = 0;
         for (const [id, was] of picture) {
@@ -408,7 +397,10 @@ try {
   });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.stack ?? error.message));
+  let step = "start";
+  page.on("pageerror", (error) =>
+    errors.push(`${step}: ${error.stack || error.message}`),
+  );
   await page.goto(base);
   const me = await page.evaluate(
     async () => (await fetch("/api/me")).json() as Promise<any>,
@@ -511,7 +503,6 @@ try {
       desktop: got.desktop,
       preview: got.preview,
       missing: got.missing,
-      arrived: got.arrived,
       shift: got.shift === null ? null : Math.round(got.shift * 10) / 10,
       longest: Math.round(got.longest),
       ...(trace ? { trace: explain(trace, "slide-tap", "slide-ready") } : {}),
@@ -629,6 +620,7 @@ try {
     });
     assert.equal(samples[name]![0]!.preview, !draft);
   }
+  step = "tap in a slide";
   // A tap on the composer while the page slides goes to the composer of the thread, not to its picture.
   await page.goto(`${base}/b/${room}?threads=1`);
   await panel();
@@ -646,6 +638,7 @@ try {
     )
     .toBe(true);
   assert.equal(await page.locator("[data-page-preview]").count(), 0);
+  step = "Back in a slide";
   // Back as soon as the address changes: the list is on screen again and no picture stays.
   await back();
   await panel();
@@ -657,6 +650,7 @@ try {
   await page.waitForTimeout(1_500);
   assert.equal(await page.locator("[data-page-preview]").count(), 0);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  step = "the two held still";
   // The picture and the page that takes its place, held still to look at.
   await page.evaluate(() => {
     document.startViewTransition = ((update: () => Promise<void>) => {
@@ -701,9 +695,7 @@ try {
   for (const [name, list] of Object.entries(samples))
     for (const one of list)
       assert(
-        !one.preview ||
-          one.arrived > 0 ||
-          ((one.shift ?? 0) <= 1 && !one.missing.length),
+        !one.preview || ((one.shift ?? 0) <= 1 && !one.missing.length),
         `The page is not as its picture: ${name}, ${one.shift} px, ${one.missing}`,
       );
   assert.deepEqual(
