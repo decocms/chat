@@ -76,6 +76,8 @@ export const LIMITS = {
   chars: 2_000_000,
   /** Between two passes. */
   passMs: 15_000,
+  /** Before a pass for a list or a room that just came: on a phone, the tap comes soon after it. */
+  soonMs: 1_000,
   maxBackoffMs: 10 * 60_000,
   /** A thread with this many messages in the room opens full already. */
   screen: 60,
@@ -128,9 +130,10 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
   const tabs = (env.tabs ?? browserTabs)();
   let dead = false,
     ready = false,
-    timer = false,
+    timer: { ms: number } | null = null,
+    seen = "",
     running = false,
-    again = false,
+    again: number | null = null,
     saving = false,
     failures = 0,
     hour = { start: now(), requests: 0, chars: 0 },
@@ -345,17 +348,19 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     for (const window of old.slice(0, windows.size - LIMITS.windows))
       set(window.key, null);
   }
+  /** A pass in `ms`, or earlier when one is due earlier. A timer that a nearer one passed does nothing. */
   function next(ms: number) {
-    if (dead || timer) return;
+    if (dead) return;
     // Something changed during a pass: another one follows it.
     if (running) {
-      again = true;
+      again = Math.min(again ?? ms, ms);
       return;
     }
-    timer = true;
+    if (timer && timer.ms <= ms) return;
+    const mine = (timer = { ms });
     env.schedule(() => {
-      timer = false;
-      if (dead) return;
+      if (dead || timer !== mine) return;
+      timer = null;
       running = true;
       let wait: number | null = null;
       void pass()
@@ -364,11 +369,22 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
         .catch(() => (wait = LIMITS.maxBackoffMs))
         .finally(() => {
           running = false;
-          if (wait !== null) next(wait);
-          else if (again) next(LIMITS.passMs);
-          again = false;
+          const after = wait ?? again;
+          again = null;
+          if (after !== null) next(after);
         });
     }, ms);
+  }
+  /** Something changed in the lists. The Inbox's list or another room that just came is read soon: on a phone the tap
+   *  comes right after it. Never before the wait that a failure asks for. */
+  function wake() {
+    if (dead) return;
+    const { room, threads } = env.server(),
+      came = `${room?.id ?? ""}/${threads.size > 0}`,
+      fresh = came !== seen && (threads.size > 0 || !!room);
+    seen = came;
+    if (failures && timer) return;
+    next(fresh ? LIMITS.soonMs : LIMITS.passMs);
   }
 
   /** The room session read these messages (a live message, an edit): the windows have them too. */
@@ -554,7 +570,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       unseen.set(notice.book, ids);
       // Too many to read one by one: its windows are read again when a list wants them.
       if (ids.size > 200) forget(notice.book);
-      this.wake();
+      wake();
     },
     read,
     /** The place in what this tab heard: taken before a read is asked, given back with its answer. */
@@ -564,7 +580,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       unseen.clear();
       for (const [key, window] of windows)
         windows.set(key, { ...window, at: -1 });
-      this.wake();
+      wake();
     },
     keep(list: readonly string[]) {
       const mine = (rooms = new Set(list));
@@ -578,7 +594,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     lose: (room: string) => lose(room, 0),
     asking: moment,
     authorized,
-    wake: () => next(LIMITS.passMs),
+    wake,
     stop() {
       dead = true;
       windows.clear();

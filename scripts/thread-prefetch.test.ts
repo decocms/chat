@@ -627,6 +627,56 @@ describe("the prefetch", () => {
     ]);
     expect(r.state.room.unread).toEqual(unread);
   });
+  test("a list or a room that just came is read soon, not at the next slow pass; after a failure it waits", async () => {
+    const waits: number[] = [];
+    const queue: (() => void)[] = [];
+    let threads = new Map() as Server["threads"];
+    const r = rig({
+      schedule: (fn, ms) => {
+        waits.push(ms);
+        queue.push(fn);
+      },
+      server: () => server({ threads }),
+    });
+    const p = r.start();
+    const run = async () => {
+      await tick();
+      for (const fn of queue.splice(0)) fn();
+      await tick();
+    };
+    await run();
+    // The phone's Inbox: no thread list yet, and a slow pass is on its way.
+    p.wake();
+    expect(waits.at(-1)).toBe(LIMITS.passMs);
+    const list = (id: string) =>
+      new Map([
+        [
+          id,
+          { book_id: ROOM, thread: id, ts: 5, done: false, last: { id: 90 } },
+        ],
+      ]) as unknown as Server["threads"];
+    threads = list("t1");
+    p.wake();
+    expect(waits.at(-1)).toBe(LIMITS.soonMs);
+    await run();
+    // Once: the slow timer that it passed does nothing.
+    expect(r.calls.filter((c) => c.method === "messages.list")).toHaveLength(1);
+    // The same list again: the slow pass.
+    p.wake();
+    expect(waits.at(-1)).toBe(LIMITS.passMs);
+    threads = new Map();
+    p.wake();
+    r.state.refuse = -32603;
+    threads = list("t2");
+    p.wake();
+    await run();
+    const n = waits.length;
+    threads = new Map();
+    p.wake();
+    threads = list("t3");
+    p.wake();
+    expect(waits.slice(n)).toEqual([]);
+  });
   test("its hourly budget", async () => {
     const r = rig();
     const p = r.start();
@@ -1074,7 +1124,9 @@ describe("two tabs with the same room open, and you lose it", () => {
     await a.run();
     server$.hold = null;
     server$.refuse = true;
-    b.tell({ account: ME, lost: ROOM, asked: Date.now() });
+    // Its room session closed it, so the time of the read is not known.
+    b.tell({ account: ME, lost: ROOM, asked: 0 });
+    expect(phases(b)).toEqual(["live"]);
     answer();
     // No timer: not the next pass of the prefetch, which would find it too.
     await tick();
