@@ -462,6 +462,78 @@ try {
   assert.equal(loadedFaces.length, 5, JSON.stringify(loadedFaces));
   sameFaces(loadedFaces);
   report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
+
+  // A thread row's one end slot (RowEnd): a red @, else the red number, else the tasks, else a done thread's ✓. The
+  // same in the room's list and in the Inbox, on one axis, and hover moves nothing.
+  await page.goto(`${base}${galleryPath}?probe=row-end`, {
+    waitUntil: "domcontentloaded",
+  });
+  const lists = page.locator("[data-row-end-probe]");
+  await expect(
+    lists.locator('[data-row-end-list="room"] [data-inbox-row]'),
+  ).toHaveCount(9);
+  const slots = (list: "room" | "inbox") =>
+    lists.locator(`[data-row-end-list="${list}"]`).evaluate((root) =>
+      [
+        ...root.querySelectorAll<HTMLElement>(
+          "[data-inbox-row], [data-thread-inbox-row]",
+        ),
+      ].map((row) => {
+        const line = row.querySelector("[data-inbox-preview-line]")!;
+        const end = [...line.children].slice(1);
+        const box = end[0]?.getBoundingClientRect();
+        return {
+          id: (row.dataset.inboxRow ?? row.dataset.threadInboxRow)!
+            .split("/")
+            .at(-1)!,
+          count: end.length,
+          html: end.map((one) => one.outerHTML).join(""),
+          label:
+            end[0]?.getAttribute("aria-label") ??
+            end[0]?.querySelector("[aria-label]")?.getAttribute("aria-label") ??
+            null,
+          fromRight: box
+            ? line.getBoundingClientRect().right - (box.x + box.width / 2)
+            : null,
+          height: row.getBoundingClientRect().height,
+        };
+      }),
+    );
+  const roomSlots = await slots("room"),
+    inboxSlots = await slots("inbox");
+  report.rowEnds = { room: roomSlots, inbox: inboxSlots };
+  // The Inbox lists open threads only: the two done ones, last, are the room's.
+  assert.equal(inboxSlots.length, 7);
+  assert.deepEqual(
+    inboxSlots,
+    roomSlots.slice(0, 7),
+    "Both lists draw the same end slot",
+  );
+  assert.deepEqual(
+    Object.fromEntries(roomSlots.map((slot) => [slot.id, slot.label])),
+    {
+      mention: "menção pra você",
+      selected: "menção pra você",
+      number: "1 conversa não lida pra você",
+      long: "1 conversa não lida pra você",
+      progress: "3/7 tarefas",
+      complete: "5/5 tarefas",
+      nothing: null,
+      "done-tasks": "4/4 tarefas",
+      done: "Feito",
+    },
+  );
+  for (const slot of roomSlots) {
+    assert.equal(slot.count, slot.id === "nothing" ? 0 : 1, slot.id);
+    assert.equal(slot.height, roomSlots[0]!.height, slot.id);
+    if (["mention", "selected", "number", "long", "done"].includes(slot.id))
+      assert.equal(slot.fromRight, 9, `${slot.id} is off the number's axis`);
+  }
+  await lists.locator('[data-inbox-row="mention"]').hover();
+  await expect(
+    lists.locator('[data-inbox-row="mention"] [data-inbox-digit]'),
+  ).toHaveCSS("opacity", "1");
+  assert.deepEqual(await slots("room"), roomSlots, "Hover moves no end slot");
   assert.deepEqual(errors, []);
 
   report.status = "passed";

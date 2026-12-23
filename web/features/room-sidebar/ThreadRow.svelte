@@ -8,7 +8,8 @@
   import Avatar from "../../lib/components/Avatar.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import InboxRow from "./InboxRow.svelte";
-  import { inboxCreatorAvatar, inboxTaskCount } from "./inbox";
+  import RowEnd from "./RowEnd.svelte";
+  import { inboxCreatorAvatar } from "./inbox";
   import {
     threadPreview,
     threadTip,
@@ -22,6 +23,7 @@
     at,
     done,
     progress,
+    badge,
     creator,
     last,
     replies = 0,
@@ -80,6 +82,7 @@
 
 <InboxRow
   {...rest}
+  badge={done ? null : badge}
   {title}
   {time}
   {done}
@@ -97,11 +100,11 @@
           who: null,
         }
       : null}
-  tasks={inboxTaskCount(progress, done)}
   tip={threadTip({ title, progress, last: time, ...about }, t)}
   labels={{ you: t("Você") }}
   {t}
 >
+  {#snippet end()}<RowEnd {badge} {progress} {done} {t} />{/snippet}
   {#snippet avatar()}<span class="relative block size-8 max-md:size-10"
       ><Avatar
         subject={face.agent ?? face.person}

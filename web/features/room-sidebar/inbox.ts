@@ -106,7 +106,7 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
 }
 
 /**
- * A thread row's task count at the end of its preview line ("3/7"), in place of the progress bar (Pamela, 2026-12-17:
+ * A thread row's task count, for its end slot (rowEnd.ts) ("3/7"), in place of the progress bar (Pamela, 2026-12-17:
  * as the desktop app, chat-desktop `row_count`). None without tasks. `complete`: every task is done on a thread that
  * is still open, drawn in the success green. A done thread keeps its count muted: it has nothing left to mark.
  */

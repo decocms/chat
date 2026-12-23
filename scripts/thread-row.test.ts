@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { InboxThread } from "../shared/schemas";
 import { inboxThreadRows } from "../web/features/application/threadInbox";
 import { DIGIT_ROWS, digitRow } from "../web/features/room-sidebar/inbox";
+import { rowEnd } from "../web/features/room-sidebar/rowEnd";
 import {
   rowShortcut,
   threadPreview,
@@ -107,6 +108,59 @@ describe("the tooltip", () => {
   });
   test("a reason this app does not know gives no line", () => {
     expect(threadWhy(["later"], t)).toBeNull();
+  });
+});
+
+describe("the one end slot", () => {
+  const progress = { done: 3, total: 7 };
+  const none = { done: 0, total: 0 };
+  const m = [{ ref: "m1", text: "Viu?", author: "bruno@example.test" }];
+  const u = [{ ref: "ut1", text: "Oi", author: "bruno@example.test" }];
+  const badge = (waits: typeof m, count: number) => ({
+    waits,
+    count,
+    level: "mentions" as const,
+  });
+  test("a mention, else the number, else the tasks, else the ✓, else nothing", () => {
+    expect(rowEnd({ badge: badge(m, 1), progress, done: false })).toEqual({
+      kind: "mention",
+    });
+    expect(rowEnd({ badge: badge(u, 1), progress, done: false })).toEqual({
+      kind: "unread",
+      badge: badge(u, 1),
+    });
+    expect(rowEnd({ badge: badge([], 0), progress, done: false })).toEqual({
+      kind: "tasks",
+      text: "3/7",
+      complete: false,
+    });
+    expect(rowEnd({ badge: badge([], 0), progress: none, done: true })).toEqual(
+      { kind: "done" },
+    );
+    expect(
+      rowEnd({ badge: badge([], 0), progress: none, done: false }),
+    ).toBeNull();
+  });
+  test("a mention whose number is already read is still the @", () => {
+    expect(rowEnd({ badge: badge(m, 0), progress, done: false })?.kind).toBe(
+      "mention",
+    );
+  });
+  test("a done thread: its tasks in place of the ✓, and nothing that asks for you", () => {
+    expect(rowEnd({ badge: badge(m, 1), progress, done: true })).toEqual({
+      kind: "tasks",
+      text: "3/7",
+      complete: false,
+    });
+    expect(rowEnd({ badge: badge(m, 1), progress: none, done: true })).toEqual({
+      kind: "done",
+    });
+  });
+  test("the level does not change it, also before /api/me gives one", () => {
+    for (const level of ["activity", "mentions", undefined] as const)
+      expect(
+        rowEnd({ badge: { waits: m, count: 1, level }, progress, done: false }),
+      ).toEqual({ kind: "mention" });
   });
 });
 
