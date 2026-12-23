@@ -77,11 +77,11 @@
     ago?: (ts: number) => string;
     /** The wizard is a bottom drawer on a phone. */
     phone?: boolean;
-    /** The Equipe pane, under your name: the list always open, no summary row, and "Conectar agent" at its end. */
+    /** The Equipe pane, under your name: the list always open, no summary row, and "Adicionar agent" at its end. */
     inline?: boolean;
     /** The smart Inbox: the row opens "Seus agents" (SmartAgents), not the accordion. */
     onsummary?: () => void;
-    /** Equipe, under your name: only a quiet "Conectar agent" row that opens the wizard. Your agents are marks on your
+    /** Equipe, under your name: only a quiet "Adicionar agent" row that opens the wizard. Your agents are marks on your
      *  row, and their switches stay in "Seus agents" at the foot of the sidebar (Pamela, mock v3). */
     connect?: boolean;
     /** With `connect`: your agents with their switches here, open (Equipe: a click on your row, Pamela, mock v4). A

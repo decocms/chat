@@ -23,7 +23,7 @@
     sidebar: SidebarProps;
     /** Desktop: the pane beside the chat, laid out like a member list. */
     members?: boolean;
-    /** Equipe: under your name, "Conectar agent" (RoomScene). */
+    /** Equipe: under your name, "Adicionar agent" (RoomScene). */
     mine?: Snippet;
     /** Equipe: a click or tap on your row opens your agents with their switches (RoomScene, mock v4). */
     onself?: (anchor: HTMLElement) => void;
@@ -44,7 +44,7 @@
       activeApp={sidebar.activePinApp}
       t={sidebar.vb.t}
     />{:else}
-    <!-- Equipe (members): each person's agents as one chip on the right of their row, and only "Conectar agent" under
+    <!-- Equipe (members): each person's agents as one chip on the right of their row, and only "Adicionar agent" under
          yours (Pamela, mock "B" v3). The sidebar: the agents' rows under each name. -->
     {#snippet marks(email: string)}<AgentMarks
         presence={sidebar.presence ?? { agents: [], sandboxes: [] }}

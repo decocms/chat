@@ -989,7 +989,7 @@
         room={$view.sidebar.room.book.title}
       />
     </div>{/if}{/snippet}
-<!-- "Fila e status" at the foot of "Conectar agent": what you asked here that no agent closed, and your rules. -->
+<!-- "Fila e status" at the foot of "Adicionar agent": what you asked here that no agent closed, and your rules. -->
 {#snippet queuePanel()}{#if $view?.agents}<AgentQueue
       {...$view.agents}
     />{/if}{/snippet}
@@ -1416,8 +1416,8 @@
           />{/if}
       </div>
       <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
-           their agents as marks on the right of the row, and only "Conectar agent" under yours. A click on your row opens
-           your agents with their switches (mock v4); the queue is in "Conectar agent" (Pamela, mock v3). -->
+           their agents as marks on the right of the row, and only "Adicionar agent" under yours. A click on your row opens
+           your agents with their switches (mock v4); the queue is in "Adicionar agent" (Pamela, mock v3). -->
       {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
           <PhoneRoomSection
             part="people"
