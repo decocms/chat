@@ -52,7 +52,6 @@ export function threadPreview(
 }
 
 const REASON: Readonly<Record<string, string>> = {
-  need: "precisa de você",
   mentioned: "você foi mencionado",
   wrote: "você escreveu",
   agent: "seu agent escreveu",
@@ -71,8 +70,9 @@ export type ThreadRowAbout = {
   owner?: string | null;
   /** The agent that works on it now, in words. */
   busy?: string | null;
-  /** Why it is on your list, or what it asks of you. */
-  why?: readonly string[];
+  /** Why it is for you (the reasons' keys); null: it is not. What waits on you takes its place (threadAsk.ts
+   *  whyLines). */
+  why?: readonly string[] | null;
   /** When it was opened, as the row's time ("3 h"). */
   opened?: string | null;
 };
@@ -84,7 +84,9 @@ export function threadTip(
     title: string;
     progress: { done: number; total: number };
     last?: string | null;
-  } & ThreadRowAbout,
+    /** Why the row is there (threadAsk.ts whyLines). */
+    why?: readonly string[];
+  } & Omit<ThreadRowAbout, "why">,
   t: ThreadRowCopy,
 ): string[] {
   const { done, total } = row.progress;
