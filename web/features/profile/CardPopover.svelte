@@ -20,7 +20,7 @@
   import type { BotInfo } from "./botInfo";
   import { channelBotId } from "../../../shared/channelBot";
   import { isBotOwner } from "../chat/model";
-  import { agentRoom } from "./agentLive";
+  import { agentRoom, type AgentLive } from "./agentLive";
   import Self from "./CardPopover.svelte";
 
   /** An avatar, name, or mention opens the same card on click, tap, or Enter. The card opens in a
@@ -74,9 +74,12 @@
         : `${email}/${agent.name}`
       : email,
   );
-  const live = $derived(
-    open && agent ? (room?.live(email, agent.name) ?? null) : null,
-  );
+  // The drawer still draws the card while it slides out: it keeps the last answer, so the card does not shrink.
+  let lastLive: AgentLive | null = null;
+  const live = $derived.by(() => {
+    if (open) lastLive = agent ? (room?.live(email, agent.name) ?? null) : null;
+    return lastLive;
+  });
   function toggle(event: Event) {
     event.preventDefault();
     event.stopPropagation();
@@ -102,9 +105,9 @@
   onkeydown={(event) => {
     if (event.key === "Enter" || event.key === " ") toggle(event);
   }}>{@render children()}</span
->
-
-{#if phone.current}<Drawer bind:open>
+><!-- No space here: in a sentence it would show after a mention ("@ana ,"). -->{#if phone.current}<Drawer
+    bind:open
+  >
     <DrawerContent
       side="bottom"
       closeLabel={profileText(language, "close")}
@@ -164,7 +167,13 @@
       >{#snippet ownerTrigger(face)}<Self
           {email}
           lang={language}
-          {ondm}
+          ondm={ondm
+            ? (person) => {
+                // Their card is over this one: both close.
+                closeForNavigation();
+                ondm(person);
+              }
+            : undefined}
           class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
           >{@render face()}</Self
         >{/snippet}</AgentCard

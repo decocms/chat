@@ -22,7 +22,8 @@
 //     that message shows the @name and keeps the chip
 //  l  copy gives text/plain with the @name and text/markdown with the link; pasting that markdown brings the chip back
 //  m  the Home's composer (an Inbox item open in its workspace) offers the room's agents in its @ list
-//  n  an avatar: the mouse resting on it opens the person's card, a click opens the DM with them (as a name, a mention)
+//  n  an avatar or a mention: a click opens the card, a popover on a computer and a bottom drawer on a phone (Escape,
+//     focus, a card over a card, the DM button and the browser's history)
 //  i  a link to an agent ([@label](/a/<id>)) is a chip under its current full form, after a rename too
 //  j  hovering an author's name opens their card (the avatar's), with no layout shift; Escape closes it
 //  p  a rename (PATCH room-agents) reaches another member's open tab with no reload: their @ list has the new name
@@ -691,7 +692,7 @@ try {
     });
     const said = JSON.parse(
       await post(ana, `/api/books/${room}/post`, {
-        text: `ncase oi [@x](${base}/a/${agent})`,
+        text: `ncase oi [@x](${base}/a/${agent}), veja`,
         client_id: `chips-n-${Date.now()}`,
       }),
     ) as { ok: boolean };
@@ -719,6 +720,8 @@ try {
     await bia.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
     const chip = row.locator("[data-rich-agent-mention]");
+    // The card's trigger adds no space to the sentence.
+    await expect(row).toContainText("-revisor, veja");
     await chip.hover();
     await bia.waitForTimeout(700);
     await expect(bia.locator("[data-card-content]")).toHaveCount(0);
@@ -741,9 +744,40 @@ try {
     await expect(card).toHaveAttribute("data-slot", "drawer-content");
     await expect(card).toHaveAttribute("data-side", "bottom");
     await expect(card.locator(`[data-card-dm="${email}"]`)).toBeVisible();
+    await bia.waitForTimeout(500);
+    await bia.screenshot({ path: `${output}/n-card-phone.png` });
     await bia.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
     await expect(avatar).toBeFocused();
+
+    // The person's card opens over the agent's: Escape closes only the one on top.
+    await chip.click();
+    await expect(agentCard).toBeVisible();
+    await bia.waitForTimeout(500);
+    await bia.screenshot({ path: `${output}/n-agent-card-phone.png` });
+    const owner = agentCard.locator(`[data-card-trigger="${email}"]`);
+    await owner.click();
+    await expect(card).toBeVisible();
+    await bia.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await expect(agentCard).toBeVisible();
+    await expect(owner).toBeFocused();
+    // Their DM closes both.
+    await owner.click();
+    await card.locator(`[data-card-dm="${email}"]`).click();
+    await expect(bia).toHaveURL(/\/b\/dm[0-9a-f]{20}/);
+    await expect(bia.locator("[data-card-content]")).toHaveCount(0);
+    // A move in the history (Back, Forward) leaves no drawer over the next page, and that page scrolls and clicks.
+    await bia.goBack();
+    await expect(avatar).toBeVisible();
+    await avatar.click();
+    await expect(card).toBeVisible();
+    await bia.goForward();
+    await expect(bia).toHaveURL(/\/b\/dm[0-9a-f]{20}/);
+    await expect(bia.locator("[data-card-content]")).toHaveCount(0);
+    await expect
+      .poll(() => bia.evaluate(() => document.body.style.pointerEvents))
+      .not.toBe("none");
   });
 
   await run("i-link-chip-current-name", async () => {
