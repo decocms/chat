@@ -15,7 +15,7 @@ import {
  * catalogue below, or to its own sentence when the room refused it for a known reason (refusals.ts: "Você só pode
  * apagar…"), and the reason itself goes to the console only.
  */
-/** `notice`: a line of the room that is not a failure ("Copiado", "Thread morta" with "Desfazer"), with its own time. */
+/** `notice`: a line of the room that is not a failure ("Copiado", "Thread deletada" with "Desfazer"), with its own time. */
 export type SnackKind = "answer" | "rate" | "generic" | "notice";
 /** The catalogue, as `t()` keys (application/copy.ts has the English). Same words on web, desktop, iOS and Android.
  *  `generic` and `notice` have no line of their own: each failure names its action ("Não deu para <ação>.",

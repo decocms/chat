@@ -28,8 +28,8 @@
   // The room's notices and the composer's lines, now in the same snackbar (warnings pass 2): text, then its button.
   const notices: [string, string?][] = [
     ["Copiado"],
-    ["Thread morta", "Desfazer"],
-    ["Não deu para matar a thread.", "Tentar de novo"],
+    ["Thread deletada", "Desfazer"],
+    ["Não deu para deletar a thread.", "Tentar de novo"],
     ["O arquivo não fechou.", "Recarregar"],
     ["Arquivo grande demais."],
     ["Segredos não entram na sala."],

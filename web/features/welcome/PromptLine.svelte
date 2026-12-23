@@ -44,7 +44,9 @@
 
 <div
   class={[
-    "flex min-w-0 gap-2",
+    // contain:inline-size: the prompt's length never widens the modal, card or page around it; only the line is cut
+    // (Pamela, thread 84a670d1: the "Bem-vindo" modal scrolled sideways by the whole prompt).
+    "flex w-full min-w-0 gap-2 [contain:inline-size]",
     copied === "failed" ? "flex-col items-stretch" : "items-center",
   ]}
 >

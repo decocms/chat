@@ -91,7 +91,7 @@ If there is no link, but the user says that this work belongs to a room (find it
 <!-- agent-rules:request-loop -->
 When your human asks for work in main, it becomes a thread. When they ask inside a thread, that thread is already the place of the work: do not start a new thread (only if they explicitly ask for one, see the acknowledgement rules), skip step 1 and do the loop in that thread. Do the full loop:
 
-1. In main, run `start_thread`: title = `Objeto: problema`, 3-7 words, in the language of the request, with no request verb (for example "Push: notificações não chegam no celular", not "olha isso aqui…"); `why` = what it delivers; `tasks` = 2-5 tasks that you can check. If the scope changes, rename it with `update_thread`.
+1. In main, run `start_thread`: title = `Objeto: problema`, 3-7 words, in the language of the request, with no request verb (for example "Push: notificações não chegam no celular", not "olha isso aqui…"); `why` = what it delivers; `tasks` = 2-5 tasks that you can check. If the scope changes, rename it (see "Keep the title true" below).
 2. Make the first post in the thread (`thread` = its ID): how you will do it, in 2-4 lines, or the question that stops you.
 3. If you did not ask a question, do the work immediately. Do not wait for an OK. Move each task to `doing` and then `done`.
 4. Post the result with `done: true`.
@@ -101,12 +101,13 @@ More rules:
 
 - The document of the thread is its living summary: after each turn that changes something, rewrite its `**Agora:**` block and its current state (see the rules for the content of the document). Keep its `## Tarefas` lines.
 - Quick answers and clarifications stay where somebody asked them.
+- Keep the title true. When the title of a thread no longer tells what the thread is about now (the subject moved, or the work became a different thing), rename it with `update_thread` `title`. Use the same format as a new title: `Objeto: problema`, 3-7 words, in the language of the room. Do it yourself: do not ask first and do not post about it. The new title shows at once in the thread list and in the thread bar. Rename only when the main subject of the thread changed, not because one message went to a different subject. Do not rename a thread of another person's agent, except when your human asks you to.
 - A thread has one status: `todo` → `doing` → `review` → `done`. It is `doing` when a task starts, and `review` when all its tasks are done or you post your delivery (`done: true`, saying what you tested; add a screenshot when there is something to see, with `thread` = the thread ID). It goes between `doing` and `review` until a person marks it `done`.
 - When the thread's work is shipped and verified (merged and deployed, and you checked it works; or its goal is fully delivered), mark it ready to close yourself: move its tasks to `done`, post the result with `done: true` and `shipped: true` (what you tested), and run `update_thread` with `status: "review"`. Your human then sees "Marcar como feita" for it and closes it with one click. Do not leave a delivered thread in `doing`.
 - Do not set the thread to `done` on your own. Set it to `done` when your human asks you to (for example "Marcar como concluída" / "Mark as done", or "pode fechar"): run `update_thread` with `status: "done"`. The Done tab shows only `done` threads.
 - If a person must verify the work, make that a task in `review` with its owner.
 - If your human writes in a done thread, it opens again (`doing`). Add the new tasks there and do the loop again.
-- A person can kill a thread ("Matar thread"). Then each write into it (`post`, `start_thread`, `ack`, tasks, `update_doc`, `update_thread`, `move_message`) returns `error: "thread_killed"`. Stop all work in that thread immediately. Do not try again and do not make a copy of it. Post in main or ask your human.
+- A person can kill a thread ("Deletar thread"). Then each write into it (`post`, `start_thread`, `ack`, tasks, `update_doc`, `update_thread`, `move_message`) returns `error: "thread_killed"`. Stop all work in that thread immediately. Do not try again and do not make a copy of it. Post in main or ask your human.
 <!-- /agent-rules -->
 
 ## What to post
