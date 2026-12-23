@@ -342,9 +342,12 @@
         data-room-surface="chat"
         class={[
           "pointer-events-none col-start-1 row-start-1 row-end-6 my-2 mr-2 bg-background",
-          // Beside the app shell's list, that surface's right half: its frame and corners are the shell's.
+          // Beside the app shell's list (the Inbox, a DM, a group), that surface's right half: its corners are the shell's.
+          // Its edge too: this room's own bg-sidebar covers the shell surface's ring, so it draws the ring on its top,
+          // right and bottom (the left one falls outside the room and is cut; the list's border-r is that side), as a
+          // room's surface and the desktop app have it (Pamela, deco.chat thread fec75e0e).
           props.noSidebar
-            ? "rounded-r-surface"
+            ? "rounded-r-surface shadow-edge"
             : "ml-px rounded-surface shadow-edge",
           split || props.overlayOpen || carded ? "col-end-4" : "col-end-3",
         ]}
