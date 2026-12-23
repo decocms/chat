@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -298,6 +298,61 @@ try {
     await desk.waitForTimeout(400);
     await desk.screenshot({ path: join(out, "hover-1440.png") });
     shots.push("hover-1440.png");
+  }
+  if (flag("welcome-connect")) {
+    // The welcome's first ask (web/features/welcome/ConnectCard.svelte), for a new person, light and dark: the picker
+    // with "Conectar depois", the wait for Claude after the pick (its card with "Conectar depois" too), and the guide
+    // going on after "Conectar depois" with Claude still picked (Pamela, deco.chat thread 84a670d1).
+    const run = Date.now().toString(36);
+    for (const scheme of ["dark", "light"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([
+        { name: "vb_lang", value: "pt", url: base },
+        {
+          name: "dev_as",
+          value: `welcome-${scheme}-${run}@example.test`,
+          url: base,
+        },
+      ]);
+      const named = await context.request.post(`${base}/api/me`, {
+        data: { name: "Ana Teste" },
+        headers: { origin: base },
+      });
+      assert(named.ok(), `welcome-connect: /api/me ${named.status()}`);
+      const page = await context.newPage();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      const chat = page.locator("[data-welcome]");
+      const card = chat.locator("[data-welcome-connect]");
+      await card.waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(800);
+      const picker = `welcome-picker-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, picker) });
+      shots.push(picker);
+      await card.locator('[data-welcome-agent="claude"]').click();
+      await chat.locator("[data-welcome-prompt]").waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(800);
+      const waiting = `welcome-waiting-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, waiting) });
+      shots.push(waiting);
+      const later = chat.locator("[data-welcome-later]");
+      if (await later.count()) {
+        await later.click();
+        await chat
+          .locator("[data-welcome-rooms], [data-welcome-create], form")
+          .first()
+          .waitFor({ timeout: 20_000 });
+        await page.waitForTimeout(1_500);
+        const after = `welcome-later-1440-${scheme}.png`;
+        await page.screenshot({ path: join(out, after) });
+        shots.push(after);
+      }
+      await context.close();
+    }
   }
   if (flag("landing")) {
     // The welcome's end (web/features/welcome/WelcomeLanding.svelte): a new person picks Claude, makes a room, and lands
