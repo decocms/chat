@@ -1,4 +1,4 @@
-// How long a phone's page waits before it moves, in real Chromium against the real local Worker (flag `native_back`):
+// How long a phone's page waits before it moves, in real Chromium against the real local Worker:
 // from the tap to the first frame of the slide, with the CPU 4x slower, and how many message rows are built by then.
 // CI runs it after the application suite (scripts/application-ci.ts). The numbers are of a CI machine, not of a phone:
 // compare two runs, do not read them as what a person sees. TEST_SLIDE_TRACE=1 also says where the time goes.
@@ -14,11 +14,8 @@ assert(
 );
 const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-phone-slide";
 const traced = process.env.TEST_SLIDE_TRACE === "1";
-// TEST_SLIDE_PREFETCH=0: a person as almost everyone is, with the slide and without the thread prefetch, which the
-// Worker's own person (DEV_EMAIL) has.
-const prefetch = process.env.TEST_SLIDE_PREFETCH !== "0";
 const CPU = 4,
-  PEER = prefetch ? "bruno-slide@example.test" : "caio-slide@example.test";
+  PEER = "bruno-slide@example.test";
 await mkdir(output, { recursive: true });
 
 type Sample = {
@@ -47,6 +44,7 @@ type Sample = {
 };
 declare global {
   interface Window {
+    __computerBar: boolean;
     __slide: {
       tap: number;
       ready: number | null;
@@ -193,16 +191,17 @@ function explain(raw: Buffer, from: string, to: string) {
 }
 
 try {
-  const context = await browser.newContext({
+  const phone = {
     locale: "pt-BR",
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
     isMobile: true,
     hasTouch: true,
-  });
+  };
+  const context = await browser.newContext(phone);
   context.setDefaultTimeout(30_000);
   await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
-  await context.addInitScript(() => {
+  const watch = () => {
     // Not the first run's welcome (web/features/welcome): the app's own lists.
     try {
       localStorage.setItem("vb:preview-welcome", "0");
@@ -299,18 +298,21 @@ try {
         });
         return transition;
       };
+    // The same from the page's start, for a page that no tap opened.
+    window.__computerBar = false;
     const bar = (node: Node) =>
       node instanceof Element &&
       (node.matches("aside[data-room-sidebar]") ||
         !!node.querySelector("aside[data-room-sidebar]"));
     new MutationObserver((changes) => {
       if (
-        window.__slide.tap &&
-        changes.some((change) =>
+        !changes.some((change) =>
           [...change.addedNodes, ...change.removedNodes].some(bar),
         )
       )
-        window.__slide.desktop = true;
+        return;
+      window.__computerBar = true;
+      if (window.__slide.tap) window.__slide.desktop = true;
     }).observe(document, { childList: true, subtree: true });
     // The parts of the picture, then the same parts of the page, in the frame that has it.
     const places = (from: string) =>
@@ -389,7 +391,7 @@ try {
         mine.shift = same ? most : null;
       }
     };
-    const watch = () => {
+    const frame = () => {
       compare();
       const mine = window.__slide,
         field = document.querySelector<HTMLElement>(
@@ -397,9 +399,9 @@ try {
         );
       if (mine.tap && mine.ready !== null && mine.usable === null && field)
         mine.usable = performance.now() - mine.tap;
-      requestAnimationFrame(watch);
+      requestAnimationFrame(frame);
     };
-    requestAnimationFrame(watch);
+    requestAnimationFrame(frame);
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries())
         if (entry.startTime + entry.duration > window.__slide.tap)
@@ -408,7 +410,8 @@ try {
             entry.duration,
           );
     }).observe({ type: "longtask" });
-  });
+  };
+  await context.addInitScript(watch);
   const page = await context.newPage();
   const errors: string[] = [];
   let step = "start";
@@ -428,14 +431,10 @@ try {
         : [];
     requests.push([request.method(), pathname, ...methods].join(" "));
   });
-  await page.goto(
-    prefetch ? base : `${base}/api/dev/as?email=ana-slide@example.test`,
-  );
+  await page.goto(`${base}/api/dev/as?email=ana-slide@example.test`);
   const me = await page.evaluate(
     async () => (await fetch("/api/me")).json() as Promise<any>,
   );
-  assert(me.flags?.native_back, "The test person has the flag native_back");
-  assert.equal(!!me.flags.thread_prefetch, prefetch);
   const other = await (
     await browser.newContext({ viewport: { width: 1200, height: 800 } })
   ).newPage();
@@ -713,6 +712,47 @@ try {
     requests.filter((request) => request === "GET /api/agents"),
     [],
   );
+  // The start of the app on a phone that has nothing saved, while /api/me is on its way: no computer layout, and the
+  // home that draws first is the home that stays.
+  step = "a start before /api/me answers";
+  for (const path of ["/", `/b/${room}?threads=1`]) {
+    const fresh = await browser.newContext({
+      ...phone,
+      storageState: await context.storageState(),
+    });
+    fresh.setDefaultTimeout(30_000);
+    await fresh.addInitScript(watch);
+    const early = await fresh.newPage();
+    early.on("pageerror", (error) =>
+      errors.push(`${step}: ${error.stack || error.message}`),
+    );
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    await early.route(account, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await early.goto(`${base}${path}`);
+    // HomePanel's own box (AppShell): what is in it changes when the account comes, and the box stays.
+    if (path === "/")
+      await early
+        .locator("div.contents:has(> [data-home-layout])")
+        .evaluate((node) => (node.id = "first-home"));
+    else await early.waitForTimeout(2_000);
+    answer();
+    if (path === "/")
+      await expect(early.locator("#first-home [data-home-bar]")).toBeVisible();
+    else await expect(early.locator("[data-room-threads-panel]")).toBeVisible();
+    assert.equal(
+      await early.evaluate(
+        () =>
+          window.__computerBar || !!document.querySelector("[data-rail-item]"),
+      ),
+      false,
+      `${path}: a phone starts as a phone`,
+    );
+    await fresh.close();
+  }
   step = "tap in a slide";
   // A tap on the composer while the page slides goes to the composer of the thread, not to its picture.
   await page.goto(`${base}/b/${room}?threads=1`);
