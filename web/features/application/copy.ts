@@ -195,7 +195,6 @@ const EN: Readonly<Record<string, string>> = {
   "Trabalho em uma subthread": "Work in a sub-thread",
   "Ações da thread": "Thread actions",
   "Mover para cima": "Move up",
-  "Marcar como lido": "Mark as read",
   Favoritos: "Favorites",
   "Favoritar sala": "Add room to favorites",
   "Tirar dos favoritos": "Remove from favorites",
@@ -376,6 +375,8 @@ const EN: Readonly<Record<string, string>> = {
   Mensagens: "Messages",
   "Não lidas": "Unread",
   "Marcar como lida": "Mark as read",
+  "Marcar como não lida": "Mark as unread",
+  "Não deu para marcar como não lida.": "Couldn't mark as unread.",
   "Marcada como lida": "Marked as read",
   "você pediu:": "you asked:",
   "Tarefa aprovada": "Task approved",
@@ -445,6 +446,10 @@ const EN: Readonly<Record<string, string>> = {
   "{tool} em {host}": "{tool} on {host}",
   "{tool}, qualquer entrada": "{tool}, any input",
   Devolver: "Send back",
+  // A task of yours in review: the chip over the composer that goes to the agent's ask (composer/Composer.svelte,
+  // waits/doneAction.ts reviewChip, "Pedido de ok"). Two or more: "{n} esperando você".
+  "Um agent": "An agent",
+  "{name} pede seu ok": "{name} asks for your ok",
   // The request in the composer (ComposerAsk) and its line in the thread (AskLine).
   "Seu Claude quer seguir com este plano":
     "Your Claude wants to go ahead with this plan",
@@ -803,6 +808,8 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu para carregar suas threads.": "Couldn't load your threads.",
   "Abrir sala": "Open room",
   "Salas fixadas": "Pinned rooms",
+  "Mostrar nomes": "Show names",
+  "Esconder nomes": "Hide names",
   "Pronta pra fechar": "Ready to close",
   "Parada há 3 dias": "Stalled for 3 days",
   "Em andamento": "In progress",
@@ -1051,8 +1058,9 @@ const EN: Readonly<Record<string, string>> = {
   "Seu agent já está conectado.": "Your agent is already connected.",
   "Ligue ele nesta sala com ✻ Ligar agent, no topo.":
     "Turn it on in this room with ✻ Turn on agent, at the top.",
-  "Abrir menu": "Open menu",
-  "{n} pedindo pra entrar": "{n} asking to join",
+  "Mostrar threads": "Show threads",
+  "Recolher threads": "Hide threads",
+  "Fixar a barra aberta": "Keep the bar open",
   "O chat sugere uma thread": "chat suggests a thread",
   "Ele viu isso na conversa e acha que vale virar uma thread, com as tarefas abaixo.":
     "It saw this in the conversation and thinks it's worth a thread, with the tasks below.",
@@ -1885,19 +1893,17 @@ const EN: Readonly<Record<string, string>> = {
   "voltar ao resumo": "back to the summary",
   // The triage as a focus mode (mock v8, deco.chat thread 2ab5c1c0).
   Triagem: "Triage",
-  "Triagem: {did}": "Triage: {did}",
-  "Não deu para salvar a triagem.": "Couldn't save the triage.",
   amanhã: "tomorrow",
   "adiada até {d}": "snoozed until {d}",
   adiada: "snoozed",
   respondida: "replied",
-  "1 mantida aberta": "1 kept open",
-  "{n} mantidas abertas": "{n} kept open",
   "Anterior (K)": "Previous (K)",
   "Próxima (J)": "Next (J)",
   "Resumo da thread": "Thread summary",
   "Abra a thread para ver as mensagens.":
     "Open the thread to see its messages.",
+  "Mensagens anteriores estão na thread": "Earlier messages are in the thread",
+  "Abra a thread para agir.": "Open the thread to act.",
   "Amanhã 9h": "Tomorrow 9am",
   "Segunda 9h": "Monday 9am",
   "Escolher…": "Pick a day…",
@@ -1912,6 +1918,7 @@ const EN: Readonly<Record<string, string>> = {
   "Pode fechar.": "You can close it.",
   "Falta algo?": "Is anything missing?",
   "Ainda precisa disso?": "Do you still need this?",
+  "Pull request": "Pull request",
   // "Parecem concluídas", one by one, and the triage on them (mock chat-inbox-v3, items 2 and 3).
   "Clique numa para abrir a thread": "Click one to open its thread",
   "Concluir todas ({n})": "Complete all ({n})",

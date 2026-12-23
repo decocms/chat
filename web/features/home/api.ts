@@ -16,6 +16,8 @@ import {
   RoomSearchResult,
   StartRoomResult,
   TINTS,
+  TriagePeekResult,
+  TriageThreadResult,
   type RailItem,
 } from "../../../shared/schemas";
 export type RoomTint = (typeof TINTS)[number] | null;
@@ -132,6 +134,25 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"].keep
         .$post({ json: { book_id, thread } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** The triage's focus mode: the summary, last lines, pull requests and files of each row, in one request (POST
+     *  /api/smart-inbox/triage). */
+    smartTriage: (
+      items: { book_id: string; thread: string }[],
+      signal?: AbortSignal,
+    ) =>
+      api["smart-inbox"].triage
+        .$post({ json: { items } }, { init: { signal } })
+        .then((response) => read(response, TriagePeekResult)),
+    /** The triage's preview of one row's thread: its newest messages, names and whether older ones exist (POST
+     *  /api/smart-inbox/triage/thread). */
+    smartTriageThread: (
+      book_id: string,
+      thread: string,
+      signal?: AbortSignal,
+    ) =>
+      api["smart-inbox"].triage.thread
+        .$post({ json: { book_id, thread } }, { init: { signal } })
+        .then((response) => read(response, TriageThreadResult)),
     /** `org`: one of your deco organizations (DecoOrg.id); the room starts private inside it. */
     startRoom: (text: string, signal?: AbortSignal, org?: string) =>
       api.books.start
@@ -171,6 +192,23 @@ export function createHomeApi(fetcher?: FetchLike) {
     read: (id: string, signal?: AbortSignal) =>
       room.read
         .$post({ param: param(id) }, { init: { signal } })
+        .then((response) => read(response, OkResult)),
+    /** "Marcar como lida" / "Marcar como não lida" on one conversation, for you only (POST
+     *  /api/books/:id/threads/:thread/read). */
+    threadRead: (
+      id: string,
+      thread: string,
+      unread: boolean,
+      signal?: AbortSignal,
+    ) =>
+      room.threads[":thread"].read
+        .$post(
+          {
+            param: { ...param(id), thread: encodeURIComponent(thread) },
+            json: { read: !unread },
+          },
+          { init: { signal } },
+        )
         .then((response) => read(response, OkResult)),
     order: (ids: string[], signal?: AbortSignal) =>
       api.rooms.order

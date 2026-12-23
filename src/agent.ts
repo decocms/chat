@@ -634,6 +634,11 @@ export const TOOLS = [
           description:
             "with choices: they can pick several (checkboxes) instead of one",
         },
+        task_id: {
+          type: "string",
+          description:
+            "with choices or done: the task in review this message asks the ok about. A newer ask about the same task replaces the older one; asks about other tasks stay. Without it: your task in review here with no ask yet, or the only one",
+        },
         done: {
           type: "boolean",
           description:
@@ -1004,6 +1009,11 @@ export const TOOLS = [
         room_id: { type: "string" },
         task_id: { type: "string" },
         status: { type: "string", enum: ["todo", "doing", "review", "done"] },
+        message_id: {
+          type: "number",
+          description:
+            "with review: your message that asks for the ok (its choices or its done: true delivery). Without it, your newest open ask in the thread, or the next one you post",
+        },
       },
       required: ["room_id", "task_id", "status"],
     },
@@ -3125,6 +3135,7 @@ async function call(
           // The hook's `permission` (claude-plugin/hooks/permission.sh, not in the tool's schema: only the hook sends
           // it): the tool and URL hosts that this person's "Aprovar sempre" rules in the room match.
           permissionTarget(a.permission),
+          str(a.task_id) || undefined,
         );
       const posted = await sendAsk(
         !!choices && isPermissionAsk(str(a.text).trim()), // raw-text: the hook's opener prefix of a tool's input
@@ -3698,6 +3709,7 @@ async function call(
         str(a.status),
         me.email,
         { name: self.name, kind: self.kind },
+        Number(a.message_id) || undefined,
       );
     }
     case "start_thread": {

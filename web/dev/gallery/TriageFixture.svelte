@@ -6,6 +6,10 @@
   import AppSnackbar from "../../features/snackbar/AppSnackbar.svelte";
   import SmartBrief from "../../features/smart-inbox/SmartBrief.svelte";
   import type { InboxBriefPort } from "../../features/smart-inbox/brief";
+  import type {
+    TriagePeekItem,
+    TriageThreadResult,
+  } from "../../../shared/schemas";
   import AvatarTile from "../../lib/studio/AvatarTile.svelte";
   // chat's summary of the day in the Inbox, with test data and a port that answers at once, for the triage's
   // screenshots and design review (`dev/gallery.html?probe=triage&theme=dark&lang=en`): the frame as the app draws
@@ -72,6 +76,142 @@
     stuck: [],
     total: { needs: 2, done: 2, stuck: 0 },
   };
+  const EMPTY = {
+    summary: null,
+    summary_ts: null,
+    last_ts: now,
+    stale: true,
+    prs: [],
+    files: [],
+  };
+  // The threads (POST /api/smart-inbox/triage/thread), as the room sends its messages: people, agents, markdown, a
+  // file, and more than fits, so the preview scrolls and t1 shows "Mensagens anteriores estão na thread" at its top.
+  const ME = "ana@example.test",
+    BIA = "bia@example.test";
+  const line = (
+    id: number,
+    author: string,
+    minutes: number,
+    text: string,
+    extra: Partial<Message> = {},
+  ): Message => ({
+    id,
+    thread: "t",
+    author,
+    ts: now - minutes * min,
+    text,
+    ...extra,
+  });
+  const claude: Partial<Message> = {
+    kind: "agent",
+    agent_name: "claude",
+    via: "claude",
+  };
+  const THREADS: Record<string, TriageThreadResult> = {
+    "r1/t1": {
+      me: ME,
+      names: { [ME]: "Ana Lima", [BIA]: "Bia Souza" },
+      more: true,
+      messages: [
+        line(
+          10,
+          ME,
+          26 * 60,
+          "@claude compara Pix e boleto pro lançamento do Q1? Quero saber prazo, custo e o que depende de terceiros.",
+        ),
+        line(
+          11,
+          ME,
+          26 * 60 - 1,
+          "Pode trazer opções, não só uma recomendação.",
+        ),
+        line(
+          12,
+          ME,
+          25 * 60,
+          "Comecei a comparar. Até agora:\n\n- **Pix**: a integração com o PSP já existe no checkout; falta a tela de QR e o webhook de confirmação.\n- **Boleto**: depende do contrato com o banco e da homologação do arquivo de remessa.\n\nVolto com prazos assim que a Bia confirmar com o banco.",
+          claude,
+        ),
+        line(
+          13,
+          BIA,
+          90,
+          "Pelo que vi, o banco só libera o boleto em fevereiro. O contrato ainda está no jurídico.",
+        ),
+        line(14, BIA, 89, "Mandei o print da tela do banco aqui.", {
+          files: [
+            {
+              id: "f1",
+              name: "fluxo-pix.png",
+              type: "image/png",
+              size: 120_000,
+              author: BIA,
+              ts: now - 89 * min,
+            },
+          ],
+        }),
+        line(
+          15,
+          ME,
+          40,
+          "Comparei os dois com o que a Bia trouxe:\n\n| | Pix | Boleto |\n|---|---|---|\n| Prazo | 2 dias | fevereiro |\n| Depende de | nada | contrato com o banco |\n| Custo | R$ 0,99 por pagamento | R$ 2,50 por boleto |\n\nO PR do QR já está aberto: https://github.com/example/loja/pull/412",
+          claude,
+        ),
+        line(
+          16,
+          ME,
+          18,
+          "**Pix ou boleto primeiro?** Sigo com o que você escolher. Se for Pix, eu já começo o webhook hoje e deixo o boleto preparado para quando o contrato sair.",
+          claude,
+        ),
+      ],
+    },
+    "r1/t2": {
+      me: ME,
+      names: { [ME]: "Ana Lima", [BIA]: "Bia Souza" },
+      more: false,
+      messages: [
+        line(21, BIA, 60, "Montei a página do plano anual."),
+        line(
+          22,
+          BIA,
+          40,
+          "@ana, confirma o preço do plano anual? 12 × R$ 49 com 2 meses grátis.",
+        ),
+      ],
+    },
+  };
+  const PEEKS: Record<string, Omit<TriagePeekItem, "book_id" | "thread">> = {
+    "r1/t1": {
+      summary:
+        "O Pix fica pronto em 2 dias; o boleto depende do banco e entra só em fevereiro. Falta você decidir qual canal entra primeiro no Q1.",
+      summary_ts: now - 20 * min,
+      last_ts: now - 18 * min,
+      stale: false,
+      prs: [
+        {
+          url: "https://github.com/example/loja/pull/412",
+          repo: "loja",
+          n: 412,
+        },
+        {
+          url: "https://github.com/example/loja/pull/415",
+          repo: "loja",
+          n: 415,
+        },
+      ],
+      files: [{ id: "f1", name: "fluxo-pix.png", type: "image/png" }],
+    },
+    "r1/t2": {
+      summary:
+        "O plano anual sai por 12 × R$ 49 com 2 meses grátis. A Bia precisa da sua confirmação para publicar a página.",
+      summary_ts: now - 60 * min,
+      last_ts: now - 40 * min,
+      stale: false,
+      prs: [],
+      files: [{ id: "f2", name: "precos.pdf", type: "application/pdf" }],
+    },
+  };
   const message = {
     id: 1,
     ts: new Date().setHours(8, 0, 0, 0),
@@ -86,9 +226,35 @@
     snooze: ok,
     keep: ok,
     remind: ok,
+    // What POST /api/smart-inbox/triage answers (Book.triagePeek), test data; ?peek=0 shows the triage without it.
+    peek: (rows) =>
+      Promise.resolve(
+        params.get("peek") === "0"
+          ? null
+          : rows.map((r) => ({
+              book_id: r.book,
+              thread: r.thread,
+              ...(PEEKS[`${r.book}/${r.thread}`] ?? EMPTY),
+            })),
+      ),
+    thread: (r) =>
+      Promise.resolve(
+        params.get("peek") === "0"
+          ? null
+          : (THREADS[`${r.book}/${r.thread}`] ?? null),
+      ),
   };
   const vb = {
     t,
+    name: (email: string) => email.split("@")[0]!,
+    avatarVersion: () => null,
+    hhmm: (ts: number) =>
+      new Date(ts).toLocaleTimeString(language === "en" ? "en-US" : "pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }),
+    waiting: () => false,
     locale: language === "en" ? "en-US" : "pt-BR",
     ago: (ts: number) => {
       const m = Math.max(1, Math.round((Date.now() - ts) / min));

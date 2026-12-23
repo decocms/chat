@@ -492,9 +492,8 @@ export async function openIntegratedSidebar(page: Page) {
     await expect.poll(() => layout.getAttribute("data-sheet")).toBe(sheet);
     await expect(page.locator("[data-room-sidebar]")).toHaveCount(0);
   } else {
-    const expand = page
-      .locator("[data-room-sidebar-panel]")
-      .getByRole("button", { name: /^(Open menu|Abrir menu)$/ });
+    // The threads bar closed (◧, B): ◧ pins it open again.
+    const expand = page.locator("[data-threads-toggle][data-closed]");
     if (await expand.isVisible()) await expand.click();
   }
 }
@@ -1333,6 +1332,83 @@ try {
       "passed",
       "Document answer consistency audit must pass",
     );
+  });
+  await independentAudit("refused-room", async () => {
+    const page = await peer.context.newPage();
+    page.on("pageerror", (error) =>
+      errors.push(localBrowserError(error, base)),
+    );
+    // As a link in the app does: no reload, so the server's page for people outside the room does not answer.
+    const go = (path: string) =>
+      page.evaluate((path) => {
+        history.pushState(null, "", path);
+        dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      }, path);
+    const status = (phase: string) =>
+      page.locator(`[data-room-status="${phase}"]`);
+    const newRoom = async () =>
+      CreateRoomResult.parse(
+        await (
+          await owner.context.request.post(`${base}/api/books`, {
+            headers: { origin: base },
+            data: { title: `Refused room ${token}` },
+          })
+        ).json(),
+      ).id;
+    const letIn = async (id: string) => {
+      for (const [context, path, data] of [
+        [owner.context, "members", { email: peerEmail }],
+        [peer.context, "invite", { yes: true }],
+      ] as const)
+        assert(
+          (
+            await context.request.post(`${base}/api/books/${id}/${path}`, {
+              headers: { origin: base },
+              data,
+            })
+          ).ok(),
+        );
+    };
+    const room = await newRoom();
+    await step("a room that refuses you says so, and asks once", async () => {
+      await page.goto(base);
+      await expect(page.locator("[data-app-shell]")).toBeVisible();
+      let asked = 0;
+      page.on("request", (request) => {
+        if (request.postData()?.includes('"room.get"')) asked++;
+      });
+      await go(`/b/${room}?t=main`);
+      await expect(status("unavailable")).toBeVisible();
+      await expect(status("unavailable")).toContainText(
+        /You do not have access to this room\.|Você não tem acesso a esta sala\./,
+      );
+      const before = asked;
+      await page.waitForTimeout(2_500);
+      assert.equal(asked, before, "A refused room is not asked again");
+    });
+    await step("invited, Try again opens it", async () => {
+      await letIn(room);
+      await status("unavailable")
+        .getByRole("button", { name: /^(Try again|Tentar de novo)$/ })
+        .click();
+      await expect(page.locator("[data-room-layout]")).toBeVisible();
+    });
+    await step(
+      "no network is not a refusal: it loads, then opens",
+      async () => {
+        // Never opened here: a room with a saved copy shows it without the network.
+        const other = await newRoom();
+        await letIn(other);
+        await page.route("**/api/rpc", (route) => route.abort());
+        await go(`/b/${other}?t=main`);
+        await expect(status("loading")).toBeVisible();
+        await page.waitForTimeout(2_500);
+        await expect(status("loading")).toBeVisible();
+        await page.unroute("**/api/rpc");
+        await expect(page.locator("[data-room-layout]")).toBeVisible();
+      },
+    );
+    await page.close();
   });
   await independentAudit("page-errors", async () => {
     assert.deepEqual(errors, []);

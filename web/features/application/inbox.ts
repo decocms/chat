@@ -79,6 +79,7 @@ export function createApplicationInbox(
     | "roomScope"
     | "ownsRoom"
     | "accountCopy"
+    | "rooms"
   >,
   clock?: AuthClock,
   room?: string,
@@ -414,6 +415,16 @@ export function createApplicationInbox(
       if (!owns(binding)) return;
       const cut = key.indexOf("/");
       threadDone(services.stateModule, key.slice(0, cut), key.slice(cut + 1));
+      changed(binding);
+    },
+    /** "Marcar como lida" / "Marcar como não lida" on a row: every list and number at once (rooms `threadRead`). */
+    markRead(
+      binding: InboxBinding,
+      row: Pick<InboxThread, "book_id" | "thread">,
+      read: boolean,
+    ) {
+      if (!owns(binding)) return;
+      void services.rooms.threadRead(row.book_id, row.thread, !read);
       changed(binding);
     },
     /** "Dispensar notificações": out of every list at once (the state module's `dismiss`), the server keeps it. */

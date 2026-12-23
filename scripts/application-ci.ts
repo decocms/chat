@@ -296,6 +296,13 @@ try {
               args: [],
               output: reportDirectory,
             },
+            // How long a phone waits before a page moves (CI numbers, to compare two runs).
+            {
+              name: "phone page slide timing",
+              script: "scripts/phone-slide-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "phone-slide"),
+            },
           ]
         : [
             {
