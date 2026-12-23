@@ -157,6 +157,9 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     // or a reminder or broadcast for you (Book.restoreForNeed). Without it: the sidebar's "Não tenho interesse", with
     // its public line.
     private: z.optional(z.boolean()),
+    // Where a private dismissal came from, for its analytics event only: a row of the summary, the triage (D), or
+    // "Dispensar N paradas…".
+    via: z.optional(z.enum(["row", "triage", "sweep"])),
   }),
   z.object({
     t: z.literal("epic.done"),

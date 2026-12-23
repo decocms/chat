@@ -3760,6 +3760,8 @@ export class Book extends DurableObject<Env> {
     seenId?: number,
     /** The smart Inbox's "Dispensar": no line in the room (shared/commands.ts thread.dismiss `private`). */
     quiet = false,
+    /** Where a private dismissal came from (its analytics event). */
+    via?: "row" | "triage" | "sweep",
   ) {
     const [members, names, handles, uids, noticeId] = await Promise.all([
       this.members(),
@@ -3885,7 +3887,7 @@ export class Book extends DurableObject<Env> {
           user: email,
           dims: {
             book: this.get("book_id") ?? undefined,
-            ...(quiet ? { via: "inbox_brief" } : {}),
+            ...(quiet ? { via: `inbox_brief_${via ?? "row"}` } : {}),
           },
         }),
       );
@@ -15488,6 +15490,7 @@ export class Book extends DurableObject<Env> {
           m.client_id,
           m.seen_id,
           m.private === true,
+          m.via,
         );
       case "typing.start":
       case "typing.end": {

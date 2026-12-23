@@ -10,8 +10,16 @@ import { classifyBrief, SWEEP_QUIET_MS, sweepWhy } from "../shared/inboxBrief";
 import type { InboxThread, MeWait } from "../shared/schemas";
 import type { z } from "zod/mini";
 
+// The same stub as the other room tests (scripts/inbox-brief-open.test.ts): one module for every file of a `bun test` run.
 mock.module("cloudflare:workers", () => ({
-  DurableObject: class {},
+  DurableObject: class {
+    ctx: unknown;
+    env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  },
   WorkerEntrypoint: class {},
   WorkflowEntrypoint: class {},
   env: {},
