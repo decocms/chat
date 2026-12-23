@@ -22,7 +22,8 @@ export type InboxBriefPort = {
     row: { book: string; thread: string },
     until: number,
   ): Promise<boolean>;
-  /** "Lembrar": your short line in the thread, after your confirm (room.command msg). */
+  /** "Lembrar": your short line in the thread, after your confirm (room.command msg). The triage's "Responder" sends
+   *  its reply the same way. */
   remind(row: { book: string; thread: string }, text: string): Promise<boolean>;
   /** "Não fechar" on a "parece concluída" row: not offered as done again until a newer line (POST
    *  /api/smart-inbox/keep). */
@@ -43,6 +44,8 @@ export type Receipt = {
   n?: number;
   /** Who "Lembrar" called. */
   who?: string;
+  /** "Adiar": until when (ms). */
+  until?: number;
 };
 
 /** The local state of one summary (its message): kept per message in this tab, so a reply in a thread and back finds
@@ -51,13 +54,16 @@ export type BriefLocal = {
   /** Keys that left the summary here (done, snoozed, reminded). */
   gone: string[];
   receipts: Receipt[];
-  /** The triage: the keys in order when it started, and where it is. null: not triaging. */
+  /** The triage (focus mode, TriageFocus): the keys in order when it started, and where it is. null: not triaging. */
   triage: { keys: string[]; at: number } | null;
+  /** After a triage: the summary shows its receipts and its end line in place, until "voltar ao resumo". */
+  end: boolean;
 };
 export const emptyLocal = (): BriefLocal => ({
   gone: [],
   receipts: [],
   triage: null,
+  end: false,
 });
 
 /** The groups minus what left here. */
@@ -118,6 +124,7 @@ export function receiptCounts(receipts: readonly Receipt[]) {
     done: sum(["done"]),
     snoozed: sum(["snoozed"]),
     replied: sum(["replied", "reminded"]),
+    kept: sum(["kept"]),
   };
 }
 
@@ -127,6 +134,27 @@ export function tomorrowAt9(now = new Date()) {
   d.setDate(d.getDate() + 1);
   d.setHours(9, 0, 0, 0);
   return d.getTime();
+}
+
+/** "Adiar · Segunda 9h": the next Monday (never today), 9h on this computer. */
+export function nextMondayAt9(now = new Date()) {
+  const d = new Date(now);
+  d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
+  d.setHours(9, 0, 0, 0);
+  return d.getTime();
+}
+
+/** In the triage, the item after `at` that is still open (wrapping around); -1: none left. */
+export function nextOpen(
+  keys: readonly string[],
+  at: number,
+  open: (key: string) => boolean,
+) {
+  for (let step = 1; step <= keys.length; step++) {
+    const i = (at + step) % keys.length;
+    if (open(keys[i]!)) return i;
+  }
+  return -1;
 }
 
 /** The mention that "Lembrar" writes: the person's @handle (or the first part of their e-mail). */

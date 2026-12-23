@@ -9308,6 +9308,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - A bot is an author whose login ends with `[bot]` or whose type is `Bot`. No repository has pull requests from a release bot: version bumps are commits or pull requests by people.
 - Other options: a required check (a branch protection setting, for a human); a check that the chat-ux pull request exists (chat-ux is private, so it needs a token with access to it).
 - Risk: low. A new workflow that is not required. It reads only the event.
+
+### 2026-12-22 · feat/triage-focus-mode · "Triar agora" opens a focus mode (TriageFocus)
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock v8 (deco.chat room b1e9be13fb69, thread 2ab5c1c0, m5999): the brief stays as it is, "Triar agora" opens a focus mode. Spec: decocms/chat-ux `inbox.triage-focus`.
+- Decision:
+  - A new component `web/features/smart-inbox/TriageFocus.svelte`: no existing one draws a full-frame view over the sidebar with the rail still visible. It is a bits-ui `Portal` at `left-[68px]` (the rail's width), not a change to AppShell's grid, so the brief keeps its state in one place (SmartBrief).
+  - E, S and M wait until the exit: the snackbar "Triagem: … · Desfazer" (8 s) undoes them all, then they go to the server. A reply goes at once (it cannot be taken back).
+  - The reply's 2–3 suggestions are fixed short lines per kind of row ("Pode seguir.", "Pode fechar.", the "Lembrar" line), until the server can propose them.
+  - "Resumo da thread" is the ask's one line, and the thread column shows that line, until the server sends the thread doc's **Agora:** paragraph and the last messages (phase 2).
+  - An item that was handled stays in the dots with its stamp; its buttons are off (K goes back to it without undoing it).
+- Other options: collapse the sidebar in AppShell (a store shared with the brief); send each action after 5 s, as before.
+- Risk: medium. Closing the tab in the 8 s after the exit loses the E/S/M of that triage (they were not sent yet).
 - Undo: Revert the pull request.
 - Status: open
 
