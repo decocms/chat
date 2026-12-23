@@ -1,21 +1,17 @@
 import type { ChatUnread } from "../chat-viewport/controller";
-import type { ThreadWindow } from "../thread-prefetch/store";
-import type { MeResult } from "../../../shared/schemas";
 import type { Message, Room } from "../../../shared/room";
 import { roomHasThread } from "../../../shared/call";
 import { visibleChatMessages, visibleMessage } from "../chat/privacy";
 import { localTimes } from "../chat/time";
 import { replyIndex } from "../chat-interactive/eligibility";
 import { heldByComposer, threadBody } from "../composer/asks";
-import { forOtherView, privateForOther } from "../../../shared/replica/privacy";
 
 /** Enough lines of one row for the tallest phone: it does not scroll, so the rest would only cost its first frame. */
 const SCREEN_ROWS = 40;
 
-/** The saved messages of a thread (web/features/thread-prefetch) as the loading screen draws them (SavedThread.svelte)
- *  while its room is on its way. `room` is made here, only to draw: it has your name, the members that /api/me says and
- *  these messages. It says nothing of the tasks, the doc or the files, and it is never given to the room session. */
-export type SavedThread = {
+/** A thread of a room that is on this phone, as the picture that slides in draws it (KeptThread.svelte). `room` is the
+ *  room's own copy. */
+export type KeptThread = {
   room: Room;
   thread: string;
   title: string | undefined;
@@ -26,12 +22,10 @@ export type SavedThread = {
   unread: ChatUnread | null;
   /** The thread has messages before these. */
   more: boolean;
-  /** The room itself, as it will draw (`keptThread`), and what its chat and its top bar say of the thread. */
-  kept?: {
-    origin: Message | null;
-    replyCount: number;
-    tasks: { done: number; total: number } | null;
-  };
+  /** What the room's chat and its top bar say of the thread. */
+  origin: Message | null;
+  replyCount: number;
+  tasks: { done: number; total: number } | null;
 };
 
 /** The part of a thread that a phone draws first, and where it opens. */
@@ -69,7 +63,7 @@ export function keptThread(from: {
   room: Room;
   thread: string;
   readFrom?: number;
-}): SavedThread | null {
+}): KeptThread | null {
   const { room, thread } = from;
   if (!roomHasThread(room, thread) || room.book.archived || room.call?.length)
     return null;
@@ -89,68 +83,21 @@ export function keptThread(from: {
     title: epic ? localTimes(epic.title) : undefined,
     ...shown,
     more: start > 0 || !(room.complete || room.full?.includes(thread)),
-    kept: {
-      origin:
-        (source &&
-          room.messages.find(
-            (message) => message.id === source && visibleMessage(room, message),
-          )) ||
-        null,
-      replyCount: room.counts
-        ? (room.counts[thread] ?? 0) +
-          visible.filter((message) => message.id > (room.countsAt ?? 0)).length
-        : visible.length,
-      tasks: epic?.tasks.length
-        ? {
-            done: epic.tasks.filter((task) => task.done).length,
-            total: epic.tasks.length,
-          }
-        : null,
-    },
-  };
-}
-
-export function savedThread(from: {
-  me: MeResult;
-  window: Pick<
-    ThreadWindow,
-    "account" | "room" | "thread" | "messages" | "acks"
-  >;
-  title?: string;
-  readFrom?: number;
-}): SavedThread | null {
-  const { me, window, readFrom } = from,
-    book = me.books.find((one) => one.id === window.room),
-    members = book?.members?.split(",") ?? [];
-  // Only of the account that saved it, in a room that it is in now.
-  if (!book || window.account !== me.email || !members.includes(me.email))
-    return null;
-  const bare = {
-    id: window.room,
-    me: me.email,
-    book: { title: book.title ?? "", ...(book.dm ? { dm: true } : {}) },
-    messages: window.messages,
-    acks: window.acks,
-    epics: [],
-    members,
-    online: [],
-    suggestions: [],
-    typing: {},
-  } as unknown as Room;
-  const room: Room = {
-    ...bare,
-    messages: bare.messages.map((message) =>
-      privateForOther(bare, message) ? forOtherView(message) : message,
-    ),
-  };
-  const list = visibleChatMessages(room, window.thread);
-  if (!list.length) return null;
-  const { start: _, ...shown } = opening(room, list, readFrom);
-  return {
-    room,
-    thread: window.thread,
-    title: from.title,
-    ...shown,
-    more: true,
+    origin:
+      (source &&
+        room.messages.find(
+          (message) => message.id === source && visibleMessage(room, message),
+        )) ||
+      null,
+    replyCount: room.counts
+      ? (room.counts[thread] ?? 0) +
+        visible.filter((message) => message.id > (room.countsAt ?? 0)).length
+      : visible.length,
+    tasks: epic?.tasks.length
+      ? {
+          done: epic.tasks.filter((task) => task.done).length,
+          total: epic.tasks.length,
+        }
+      : null,
   };
 }

@@ -1,4 +1,4 @@
-// A phone's Back with the flag `native_back`: the address is the list's before the slide starts. An event of the room
+// A phone's Back: the address is the list's before the slide starts. An event of the room
 // in that moment must leave the room on screen, because the browser's picture of the page is still to come.
 import { expect, test } from "bun:test";
 import type { HomeApi } from "../web/features/home/api";
@@ -25,7 +25,6 @@ function app() {
         books: [],
         waits: [],
         v: "1",
-        flags: { native_back: true },
       };
     },
   });

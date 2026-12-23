@@ -5,7 +5,7 @@ import type { PersonalSession } from "../web/features/home/personal";
 import { createSearchSession } from "../web/features/app-navigation/search";
 
 const ROOM = "aaaaaaaaaaaa";
-function phone(flag: boolean) {
+function phone() {
   let searches = 0,
     open: boolean | null = null;
   const personal = {
@@ -14,7 +14,6 @@ function phone(flag: boolean) {
       me: {
         email: "ana@example.com",
         books: [{ id: ROOM, title: "Sala" }],
-        flags: flag ? { native_back: true } : {},
       },
     }),
     api: {
@@ -42,8 +41,8 @@ function phone(flag: boolean) {
     searches: () => searches,
     /** Was the search open when the page changed? */
     openThen: () => open,
-    async type(words: string) {
-      search.open(true);
+    async type(words: string, inline = true) {
+      search.open(inline);
       search.edit(words);
       // The first timer is the wait after the last letter; the next one is the request's limit.
       timers.splice(0)[0]?.();
@@ -53,7 +52,7 @@ function phone(flag: boolean) {
 }
 
 test("the same words open again with their results, and no new search", async () => {
-  const { search, read, searches, type } = phone(true);
+  const { search, read, searches, type } = phone();
   await type("sala");
   expect(searches()).toBe(1);
   search.close();
@@ -63,7 +62,7 @@ test("the same words open again with their results, and no new search", async ()
   expect(searches()).toBe(1);
 });
 test("other words, or a search with no answer, do not", async () => {
-  const { search, type } = phone(true);
+  const { search, type } = phone();
   search.open(true);
   search.close();
   expect(search.reopen("")).toBe(false);
@@ -71,11 +70,11 @@ test("other words, or a search with no answer, do not", async () => {
   search.close();
   expect(search.reopen("outra")).toBe(false);
 });
-test("with the flag, the results are on screen until the page changes", async () => {
-  for (const flag of [true, false]) {
-    const { search, type, openThen } = phone(flag);
-    await type("sala");
+test("the results in the page are on screen until it changes, and the dialog closes first", async () => {
+  for (const inline of [true, false]) {
+    const { search, type, openThen } = phone();
+    await type("sala", inline);
     search.activateTarget({ roomId: ROOM });
-    expect(openThen()).toBe(flag);
+    expect(openThen()).toBe(inline);
   }
 });

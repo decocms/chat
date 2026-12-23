@@ -27,9 +27,9 @@
   import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import SavedThread from "./SavedThread.svelte";
+  import KeptThread from "./KeptThread.svelte";
   import WaitRow from "./WaitRow.svelte";
-  import type { SavedThread as SavedThreadData } from "./savedThread";
+  import type { KeptThread as KeptThreadData } from "./keptThread";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
   import { createRoomLayoutBrowser } from "../room-layout/browser";
@@ -80,8 +80,8 @@
     beside?: boolean;
     /** The thread the URL opens (?t=): on a phone, main reads the room's name at once. */
     thread?: string;
-    /** The thread of a room that is on this phone (savedThread.ts `keptThread`): the picture that slides in. */
-    kept?: SavedThreadData;
+    /** The thread of a room that is on this phone (keptThread.ts): the picture that slides in. */
+    kept?: KeptThreadData;
     services: BrowserApplicationServices;
     onhome(event: MouseEvent): void;
   } = $props();
@@ -139,14 +139,6 @@
   // Phone: the foot bar Doc · Threads · Chat · Apps · Arquivos, in a room's threads and its main chat (RoomHeader's
   // footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes leave the top bar.
   const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
-  // The thread's messages that this phone has, while the room is on its way (savedThread.ts).
-  const savedChanged = untrack(() => services.savedThread.changed);
-  const saved = $derived.by(() => {
-    if (kept) return kept;
-    $savedChanged;
-    $personal;
-    return roomId ? services.savedThread.read(roomId, thread) : null;
-  });
   // The foot bar's panes after Chat (RoomHeader's FOOT_PANES).
   const FOOT_SKELETON = ["apps", "files"] as const;
 </script>
@@ -383,17 +375,17 @@
                   >{:else}{@render line(
                     "w-20",
                     "h-2.5",
-                  )}{/if}{#if saved?.kept?.tasks}<Icon
+                  )}{/if}{#if kept?.tasks}<Icon
                     icon="chevron-right"
                     size={12}
                     class="shrink-0 text-subtle-foreground"
                   /><span class="min-w-0 shrink-[2] truncate font-normal"
-                    >{t("{done} de {total} tarefas", saved.kept.tasks)}</span
+                    >{t("{done} de {total} tarefas", kept.tasks)}</span
                   >{/if}</span
               ><span class="flex h-5 max-w-full min-w-0 items-center"
-                >{#if saved?.title}<b
+                >{#if kept?.title}<b
                     class="truncate text-base leading-5 font-semibold"
-                    >{saved.title}</b
+                    >{kept.title}</b
                   >{:else}{@render line("w-32 max-w-full")}{/if}</span
               ></span
             >{:else}<span class="flex min-w-0 flex-col items-start">
@@ -431,8 +423,8 @@
         </span>
       </header>
 
-      {#if panel}{@render panel()}{:else if saved}<SavedThread
-          {saved}
+      {#if panel}{@render panel()}{:else if kept}<KeptThread
+          {kept}
           {services}
         />{:else}<div
           class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 md:px-6"

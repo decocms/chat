@@ -9728,7 +9728,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Agent: claude-opus-5-6
 - Context: A refresh read the first page again (50 threads at most) and put it in the place of the whole list. A thread that "Não lidas" had found further down went away, and the search stayed stopped until "Mostrar mais". In a short list, a new thread on top pushed the last row out.
 - Decision:
-  - One rule for each list, with and without the flag `native_back`; `keepsPages` of `feat/phone-motion-2` is removed. A refresh reads the list again from the top, in pages, down to its last row, four pages at most (200 threads).
+  - One rule for each list, on a phone and on a computer; `keepsPages` of `feat/phone-motion-2` is removed. A refresh reads the list again from the top, in pages, down to its last row, four pages at most (200 threads).
   - After a refresh, the next page always starts where the refresh stopped. In a longer list, the rows after that place stay on screen as they were. When the list's foot comes into view, the next pages read them again, 50 at a time, and each row is there once. Before, the web tried to join the two parts and go on from the old end; a thread opened again in the part between them was then in no page.
   - Each page gives rows their new data and adds rows. Rows go only at the end of a refresh, when the pages that it read should have them and do not. A next page only notes the rows that it did not find; the next refresh takes them out. A thread that you mark done in the list goes with the next refresh, wherever it is. So in a list of more than 200 rows, a thread that is done or dismissed on another device, or deleted, can stay after that place until you scroll to it again, or open the list again.
   - A row whose last message was deleted can move down past the place where the refresh stopped. It goes from the screen, and a next page has it.
@@ -9750,4 +9750,35 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: read all the pages on each refresh (a list of 500 rows makes 10 reads each time something waits on you); one page of the far rows in turn on each refresh (built first: it needed a rule to join the two parts, and that rule had gaps); start the search again after a refresh (the row goes and comes back).
 - Risk: low. A computer's list scrolled past 50 threads now costs up to four reads for each refresh, not one.
 - Undo: revert the pull request.
+- Status: open
+
+### 2026-12-23 · refactor/phone-nav-no-flag · The phone's pages have no flag
+
+- Agent: claude-opus-5-6
+- Context: A human asked to simplify the phone's code, because the old pages are not needed. The client read `native_back`, which was false until the account was here. Without it, the new pages start at the first draw.
+- Decision:
+  - The client does not read `native_back`, and the Worker var `NATIVE_BACK` is gone. This replaces the part of "2026-12-23 · feat/native-back-everyone" that kept both. `/api/me` still says `native_back: true` for open tabs with an older app, until 2027-01-15.
+  - Before `/api/me` answers, a phone draws its layout, its kept home and its slides. A slide then has no picture, because the picture needs the account's answer.
+  - A home that is not on screen still waits for the account before it is built, so a link to a room loads nothing more at the start.
+  - `AppNavigation` finds the phone itself. It has no `showDesktopRail` option. `RoomLayoutFrame` has no `keepThreads` and no `deferPhoneDocument` option.
+  - The threads list of a room is read with the room on each screen, not only on a computer or on a phone that started as one.
+- Other options: Keep each part off until the account is here (the home is then built two times, and the condition stays in the code). Remove `native_back` from `/api/me` now (open tabs then go back to the old pages).
+- Risk: medium. There is no switch on the server now, and no one tested a real iPhone.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-23 · refactor/phone-nav-no-flag · The thread prefetch is gone
+
+- Agent: claude-opus-5-6
+- Context: A human asked to remove the thread prefetch, a trial for one person. Some code was near it but not only for it.
+- Decision:
+  - All of `web/features/thread-prefetch/`, the flag `thread_prefetch`, the var `THREAD_PREFETCH` and the saved messages in the loading screen are gone. The older entries about them stay as history.
+  - The picture of a page stays. It uses only the room's own copy (`room-shell/keptThread.ts`, before `savedThread.ts`).
+  - A room that refused you had a mark that stopped its picture. The mark is gone too: the page draws the same copy of the room, and a refusal that ends the room deletes it.
+  - The database `deco-thread-windows` is deleted at the next start, and at a sign-out, the end of a session and another account (`room-cache/threadWindows.ts`, TEMPORARY until 2027-01-15).
+  - The server still takes the RUM sources `prefetch_hit` and `prefetch_miss` until 2027-01-15, because a report with an unknown source is refused whole. The app does not send them.
+  - `nav_fill` stays: it measures the threads of everybody.
+- Other options: Delete the database with no mark on each start (a call for everybody, for one device). Remove the RUM sources now (open tabs lose their reports).
+- Risk: low. Only one person had the prefetch. For that person, a thread again opens with the five messages that the room keeps.
+- Undo: revert the commit.
 - Status: open
