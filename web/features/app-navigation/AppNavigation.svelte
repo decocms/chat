@@ -233,15 +233,18 @@
       return [{ kind: "folder", folder, rooms }];
     }),
   );
-  // The rooms with no activity for you fold (railActivity.ts): a "+N" at the end of each folder opens its rooms in
+  // The rooms with no activity for you fold (railActivity.ts; a room you opened in the last 24 h stays): a "+N" at the end of each folder opens its rooms in
   // their places until you fold them again (this tab only); "Outras salas (N)" at the end of the rooms outside folders
   // opens Cmd+K with only them, each with "Ligar agent" (Gui, thread ee29f46e). The rail's order and a drop still work
   // on every room (`shape`); only the drawing leaves the quiet ones out.
   let quietOpen = $state<Record<string, boolean>>({});
+  // The 24 h window (RECENT_OPEN_MS) is read against the clock each time /api/me or a room's row changes, which is
+  // often: a room leaves the rail at the next change after its window ends.
   const isActive = (room: RoomSummary) =>
     isActiveRoom(room, {
       open: $nav.roomId === room.id,
       row: roomRowById.get(room.id),
+      now: Date.now(),
     });
   const looseQuiet = $derived(
     entries.flatMap((entry) =>

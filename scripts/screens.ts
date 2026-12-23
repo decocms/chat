@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4349,6 +4349,7 @@ try {
   if (flag("pinned")) await pinnedScreens(browser, shots, room);
   if (flag("folders")) await foldersScreens(browser, shots, room);
   if (flag("quiet-rooms")) await quietRoomsScreens(browser, shots, room);
+  if (flag("opened-rooms")) await openedRoomsScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
@@ -19571,6 +19572,63 @@ async function quietRoomsScreens(
   } finally {
     await post(`/api/books/${q1}/favorite`, { favorite: false });
     await post(`/api/books/${webhook}/favorite`, { favorite: false });
+  }
+}
+
+/** --opened-rooms: a room that you opened in the last 24 h stays on the rail (Rafael's case, thread ee29f46e, Pamela
+ *  msg m7666; railActivity.ts). A new room "Sala do link", with no agent and no star, is opened by its link and left.
+ *  At 1440 px, dark then light: the rail back in the test room, and "Outras salas (N)" open. Run it on main with
+ *  `--name <before>` for the before: there the room is only in "Outras salas". The run logs where the room is. */
+async function openedRoomsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const linked = (
+    (await (
+      await fetch(`${base}/api/books`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ title: "Sala do link" }),
+      })
+    ).json()) as { id: string }
+  ).id;
+  for (const scheme of ["dark", "light"] as const) {
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    page.setDefaultTimeout(90_000); // a busy dev server answers late
+    try {
+      // Opened by its link, then left: the open writes opened_at (src/index.ts /ws/:id, room.here).
+      await page.goto(`${base}/b/${linked}`, { waitUntil: "networkidle" });
+      await page.waitForTimeout(1500);
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await page.waitForTimeout(1500);
+      const tile = page.locator(`[data-rail-item="${linked}"]`);
+      console.log(
+        `opened-rooms ${scheme}: "Sala do link" on the rail = ${(await tile.count()) > 0}`,
+      );
+      await page.mouse.move(900, 450);
+      await page.screenshot({
+        path: join(out, `opened-rooms-1440-${scheme}.png`),
+      });
+      shots.push(`opened-rooms-1440-${scheme}.png`);
+      const loose = page.locator("[data-rail-quiet-loose] [data-rail-quiet]");
+      if (await loose.count()) {
+        await loose.click();
+        await page.locator("[data-search]").waitFor();
+        await page.waitForTimeout(350);
+        await page.screenshot({
+          path: join(out, `opened-rooms-others-1440-${scheme}.png`),
+        });
+        shots.push(`opened-rooms-others-1440-${scheme}.png`);
+        await page.keyboard.press("Escape");
+      }
+    } finally {
+      await page.close();
+    }
   }
 }
 
