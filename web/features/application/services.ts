@@ -46,9 +46,12 @@ import {
   dataflowOverride,
   rememberDataflow,
   rememberedDataflow,
+  type DataflowApi,
+  type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
-import { createPrefetchGate } from "../thread-prefetch/gate";
+import { createPrefetchGate, type PrefetchGate } from "../thread-prefetch/gate";
 import { threadPrefetched } from "../rum/browser";
+import { clientClock } from "../../lib/client/clock";
 import { ringNotice } from "../call/ring";
 import {
   releaseCallChannel,
@@ -292,12 +295,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       : rememberedDataflow(browser.storage);
   };
   // The threads you are likely to open, read before you open them: only for the people with the flag.
-  const prefetch =
+  const prefetch: PrefetchGate | null =
     options.threadPrefetch && options.contentRpc
       ? createPrefetchGate({
           idb: options.threadPrefetch.idb,
-          storage: browser.storage,
-          schedule: (fn, ms) => browser.clock.schedule(fn, ms),
+          storage: browser.storage ?? null,
+          schedule: (browser.clock ?? clientClock).schedule,
           environment: {
             rpc: options.contentRpc,
             server: () => get(stateModule.server),
@@ -322,7 +325,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   const plainApi = options.contentRpc
     ? createDataflowApi(options.contentRpc)
     : null;
-  const dataflowApi =
+  const dataflowApi: DataflowApi | null =
     plainApi && prefetch
       ? {
           ...plainApi,
@@ -343,7 +346,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         stateModule.server.subscribe(() => prefetch.wake()),
       ]
     : [];
-  const dataflow = dataflowApi
+  const dataflow: DataflowHub | null = dataflowApi
     ? createDataflowHub({
         api: dataflowApi,
         cache: options.roomCache,

@@ -145,6 +145,18 @@ The account's copy is saved too, in the rooms' database (`deco-room-cache` versi
 - An `/api/me` answer for another account replaces the identity (`acceptIdentity`), and the copy is deleted. A sign-out and a refused session delete it too.
 - Without IndexedDB, or while another tab holds version 1, the account is in memory only, as before.
 
+### The thread prefetch
+
+A room keeps the newest five messages of each thread, so a click on a thread first draws those and then waits for the server. With the flag `thread_prefetch` (`/api/me` `flags`, `src/flags.ts`), the web app reads the newest 60 messages of the threads that you are likely to open before you click (`web/features/thread-prefetch/`). It is a trial for one person.
+
+- **The flag.** The Worker var `THREAD_PREFETCH`: `off` = nobody (the kill switch), `on` = everyone, emails = only those people. Not set or empty = the list of email hashes in the code, and `DEV_EMAIL` in local development. The app follows it at the next `/api/me`. Other clients ignore it.
+- **Without the flag** the app has only the door (`gate.ts`). The rest is a chunk of its own that is not requested. No timer starts and no database opens.
+- **What it reads.** Two seconds after `/api/me`, then when the lists change, at most every 15 seconds: up to 6 threads of the open room, 10 of the Inbox and the main chat of the 4 newest rooms, with `messages.list`, two at a time. It also saves at most 4 rooms that this device never opened (`room.get`, `DataflowHub.warm`). It stops at 120 requests or 2 million characters in an hour, on a hidden page, offline, and with Save-Data or a 2G connection. A failed read waits longer each time.
+- **Where it saves.** The database `deco-thread-windows`, one row for each thread, at most 24, for 7 days, with the account (the rules of [replica.md](replica.md)). A sign-out, another account, an ended session and the flag going off delete the database. A room that you left, or that refuses a read, loses its rows. It is not in `deco-room-cache`: a new version of that database would touch the saved rooms of everyone.
+- **What it draws.** `createRootRoomSession` `prefetched` adds the saved messages to the room before the first frame of the thread, with the reducer's `older` rule: the room's own copy of a message wins. It shows them under the same conditions as the room's saved copy, with no wait. It does not add a message newer than the room's newest one (the room resumes from that one), nor lines that could have a gap before the room's own. It does not say that the thread is whole: older pages load as before. Without a saved copy, the messages request goes out at once, as today.
+- **How it stays true.** `/realtime` notices and the messages that the app reads for them update the rows. A row with a message that was edited or deleted and not read yet does not draw. After a draw, one `messages.list` compares the thread with the server and applies what differs; a refusal there deletes the room's rows.
+- **How it is measured.** Browser RUM: the sources `prefetch_hit` and `prefetch_miss` of a switch (`nav:thread:…`), and `nav_fill:<source>`, the time from the click to a full screen (15 messages) for everybody's threads. No room, thread or person is in a report.
+
 ### The room replica
 
 A room replica is a copy of a room that a client builds from room events. The language-neutral specification, for the native clients too, is [replica.md](replica.md). The browser and the CLI use the same code for it, in `shared/replica/`. This code is isomorphic: it has no Svelte, no DOM and no `node:` imports.

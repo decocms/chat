@@ -75,6 +75,9 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
   /** Reads that landed while a window was on its way: it can be older than them. */
   const flights = new Map<string, MessagesByIds[]>();
   const warmed = new Set<string>();
+  /** Threads with no message for you, at that activity; and rooms that refused you: not asked again for it. */
+  const empty = new Map<string, number>();
+  const refused = new Set<string>();
   const dirty = new Set<string>();
   let dead = false,
     ready = false,
@@ -141,11 +144,13 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       spend(0);
       if (out.error.code !== ContentErrorCode.FORBIDDEN) return false;
       forget(c.room);
+      refused.add(c.room);
       env.denied(c.room);
       return true;
     }
     spend(JSON.stringify(out.result.items).length);
     if (!mine) return true;
+    if (!out.result.items.length) empty.set(key, c.at);
     let window: ThreadWindow = {
       key,
       account: env.account,
@@ -184,8 +189,9 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       for (const m of room.messages) if (m.thread === c.thread) have++;
       if (have >= LIMITS.screen) return false;
     }
-    const window = windows.get(windowKey(c.room, c.thread));
-    if (!window) return true;
+    const key = windowKey(c.room, c.thread),
+      window = windows.get(key);
+    if (!window) return !refused.has(c.room) && (empty.get(key) ?? -1) < c.at;
     return c.lastId !== undefined
       ? c.lastId > window.messages.at(-1)!.id || window.at < 0
       : c.at > window.at;
@@ -206,6 +212,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     );
     for (const c of list) {
       if (dead || !ok || broke() || !env.allowed()) break;
+      if (refused.has(c.room)) continue;
       if (warmed.has(c.room) || warmed.size >= LIMITS.rooms) continue;
       if (env.open().roomId === c.room) continue;
       warmed.add(c.room);

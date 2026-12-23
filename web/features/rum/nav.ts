@@ -158,10 +158,6 @@ export function createNavTracker(env: NavEnvironment) {
         idb = p.kind === "thread" ? undefined : opens.get(p.roomId)?.idbMs,
         dataAt = p.dataAt ?? env.now();
       prefetch = undefined;
-      if (thread !== "main") {
-        filling = { key, start: p.start, src };
-        fill(rows);
-      }
       env.afterPaint(() => {
         if (pending !== p) return;
         pending = undefined;
@@ -172,6 +168,10 @@ export function createNavTracker(env: NavEnvironment) {
           rows,
         });
       });
+      if (thread !== "main") {
+        filling = { key, start: p.start, src };
+        fill(rows);
+      }
     },
     /** The chat of `roomId` and `thread` left the screen: the next chat, even the same room, is a switch. Only when
      *  it is still the one on record (the next chat can mount before this one goes). */

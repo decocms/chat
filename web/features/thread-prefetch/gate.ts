@@ -15,7 +15,7 @@ export const START_MS = 2_000;
 
 export function createPrefetchGate(options: {
   idb: IDBFactory | undefined;
-  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+  storage: Pick<Storage, "getItem" | "setItem"> | null;
   schedule(fn: () => void, ms: number): unknown;
   environment: Omit<PrefetchEnvironment, "account" | "idb" | "schedule">;
   load?: () => Promise<{
@@ -39,8 +39,8 @@ export function createPrefetchGate(options: {
   }
   function wipe() {
     try {
-      if (!options.storage?.getItem(MARK)) return;
-      options.storage.removeItem(MARK);
+      if (options.storage && options.storage.getItem(MARK) !== "1") return;
+      options.storage?.setItem(MARK, "0");
     } catch {
       /* No storage: nothing says that there is no copy, so it is deleted. */
     }
