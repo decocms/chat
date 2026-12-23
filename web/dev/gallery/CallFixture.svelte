@@ -257,6 +257,17 @@
             text.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? ""))}
         />
       </div>
+      <div data-fixture-rail class="flex w-12 flex-col items-center gap-2">
+        <CallSidebarRow
+          {call}
+          peers={room.call}
+          collapsed
+          avatar={() => null}
+          {name}
+          t={(text, vars) =>
+            text.replace(/\{(\w+)\}/g, (_, key) => String(vars?.[key] ?? ""))}
+        />
+      </div>
       <div data-fixture-top class="flex items-center gap-2">
         <CallControls
           {call}
@@ -270,6 +281,16 @@
           {name}
           onopen={() => (stageOpen = true)}
           t={(text) => text}
+        />
+      </div>
+      <div data-fixture-panel-rail class="flex w-12 justify-center">
+        <CallPanel
+          {call}
+          title="Call · 25/11 14:30"
+          collapsed
+          onopen={() => (stageOpen = true)}
+          oncamera={() => (cameraOpen = true)}
+          {t}
         />
       </div>
       <div data-fixture-panel class="mt-auto">

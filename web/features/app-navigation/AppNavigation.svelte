@@ -70,7 +70,7 @@
     lang,
     onreload = () => location.reload(),
     inRoom = false,
-    accountCurrent = false,
+    accountInSidebar = false,
     onback,
     pinned,
     away = false,
@@ -81,8 +81,8 @@
     lang: HomeLanguage;
     onreload?: () => void;
     inRoom?: boolean;
-    /** Settings is open: your face at the rail's foot reads as the current page. */
-    accountCurrent?: boolean;
+    /** Desktop: you sit at the foot of the page's own sidebar (the home's DM list), so the rail leaves you out. */
+    accountInSidebar?: boolean;
     /** Phones: the bar is only this back (Settings, Gimenes #4068). */
     onback?: () => void;
     /** Desktop: the rooms you starred, right under the cube (application/PinnedRooms). */
@@ -764,18 +764,19 @@
       }}
     />
   </div>
-  {#if $personal.me}<!-- You, at the foot of the rail on a computer (in a room too: the sidebar's user center no longer
-       has you), with the online dot; a click opens Settings. A phone's bar has you after search and +. -->
-    <span
-      aria-hidden="true"
-      class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:h-px md:w-6"
-    ></span>
-    <div
-      data-rail-account
-      class={cn("flex shrink-0", onback && "max-md:hidden")}
-    >
-      <AccountRow me={$personal.me} row={false} rail current={accountCurrent} />
-    </div>
+  {#if $personal.me}<!-- In a room, and on the home's desktop, your account row (a link to Settings) sits in the user center. -->{#if !inRoom}{#if !accountInSidebar}<span
+          aria-hidden="true"
+          class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:h-px md:w-6"
+        ></span>{/if}
+      <div
+        class={cn(
+          "flex shrink-0", // phones: after search and +, at the right
+          accountInSidebar && "md:hidden",
+          onback && "max-md:hidden",
+        )}
+      >
+        <AccountRow me={$personal.me} row={false} />
+      </div>{/if}
     <RoomSwitcher
       bind:open={switcher}
       rooms={roomsOnly($personal.me.books)}

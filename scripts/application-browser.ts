@@ -492,8 +492,9 @@ export async function openIntegratedSidebar(page: Page) {
     await expect.poll(() => layout.getAttribute("data-sheet")).toBe(sheet);
     await expect(page.locator("[data-room-sidebar]")).toHaveCount(0);
   } else {
-    // The threads bar closed (◧, B): ◧ pins it open again.
-    const expand = page.locator("[data-threads-toggle][data-closed]");
+    const expand = page
+      .locator("[data-room-sidebar-panel]")
+      .getByRole("button", { name: /^(Open menu|Abrir menu)$/ });
     if (await expand.isVisible()) await expand.click();
   }
 }

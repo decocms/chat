@@ -670,6 +670,7 @@
     "Liberation Mono", "Courier New", monospace;
   --spacing: 0.25rem;
   --spacing-room-sidebar: 272px;
+  --spacing-room-sidebar-rail: 68px;
   /* The room's top bar and the side panel's header: one height, so their bottom borders line up (Valls, msg 444). */
   --spacing-room-header: 52px;
   /* A finger's target on a phone: a menu item is at least this tall (Apple HIG 44 pt; Gimenes, df22340d msg 3266). */
@@ -831,8 +832,8 @@
   --animate-drawer-scrim: vb-drawer-scrim 1s linear both paused;
   --animate-room-pane: vb-room-pane 1s linear both paused;
   --animate-room-document-width: vb-room-document-width 1s linear both paused;
-  --animate-room-document-width-closed: vb-room-document-width-closed 1s linear
-    both paused;
+  --animate-room-document-width-rail: vb-room-document-width-rail 1s linear both
+    paused;
   --animate-room-viewport: vb-room-viewport 1s linear both paused;
   @keyframes vb-drawer-top {
     from {
@@ -893,13 +894,12 @@
       width: max(260px, calc(100cqw - 592px));
     }
   }
-  /* The threads bar closed (B, 0 px): the chat's 320 px minimum is all that is left beside the pane. */
-  @keyframes vb-room-document-width-closed {
+  @keyframes vb-room-document-width-rail {
     from {
       width: 260px;
     }
     to {
-      width: max(260px, calc(100cqw - 320px));
+      width: max(260px, calc(100cqw - 388px));
     }
   }
   @keyframes vb-room-viewport {

@@ -6,13 +6,13 @@ This document gives the layout rules of the browser app (`web/`). Read it before
 
 The room screen has five areas, from left to right.
 
-| Area      | Component                                       | Contents                                                                                                                                                                                                                           |
-| --------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rail      | `AppNavigation`                                 | The cube (Início: the home's DM list, with the Inbox's red number), the star with your starred rooms in its folder (`PinnedRooms`), your rooms, search, new room, then you at its foot (`AccountRow rail`: your face with the online dot, opens Settings). |
-| Sidebar   | `Sidebar` (room-sidebar)                        | The top bar (`ListTopBar`) has the search, always open (`/`), and + (Nova thread in this room). Under it, the pills (`ListPills`): Pra você, Todas, Não lidas and Fixados. A done thread stays in Todas, muted. The thread list (`InboxList`) goes above the user center (`UserCenter`). ◧ closes it and pins it open again: see "The threads bar". |
-| Top bar   | `RoomHeader` (room-shell)                       | ◧ (the threads bar), the room name and thread breadcrumb, view controls, room actions, invite, call and panel button. See "The side panel" for pane buttons.                                                                                            |
-| Main view | `RoomScene`                                     | The chat of a thread.                                                                                                                                                                                                              |
-| Pane      | `SidePanelCard`, `SidePanelHeader` and the pane | No pane open: a card with every pane. A pane open: a full-height column with its own header (chips, "+", expand, ✕), then the doc, the files, the apps or Equipe.                                                                  |
+| Area      | Component                                       | Contents                                                                                                                                                                                                                                                                                 |
+| --------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rail      | `AppNavigation`                                 | The cube (Início: the home's DM list, with the Inbox's red number), the star with your starred rooms in its folder (`PinnedRooms`), your rooms, search, new room.                                                                                                                        |
+| Sidebar   | `Sidebar` (room-sidebar)                        | The top bar (`ListTopBar`) has the search, always open (`/`), and + (Nova thread in this room). Under it, the pills (`ListPills`): Pra você, Todas, Não lidas and Fixados. A done thread stays in Todas, muted. The thread list (`InboxList`) goes above the user center (`UserCenter`). |
+| Top bar   | `RoomHeader` (room-shell)                       | The room name and thread breadcrumb, view controls, room actions, invite, call and panel button. See "The side panel" for pane buttons.                                                                                                                                                  |
+| Main view | `RoomScene`                                     | The chat of a thread.                                                                                                                                                                                                                                                                    |
+| Pane      | `SidePanelCard`, `SidePanelHeader` and the pane | No pane open: a card with every pane. A pane open: a full-height column with its own header (chips, "+", expand, ✕), then the doc, the files, the apps or Equipe.                                                                                                                        |
 
 The central top bar names the room. In a thread, it shows the room name as a link and then the thread title. The room name link has no red badge, in a room and in the Inbox (Gimenes, 2026-12-18).
 
@@ -130,23 +130,13 @@ Everyone sees the approved mock v5 (Pamela, 2026-12-15; for everyone the same da
    - The keys work only when focus is not in a text field, and only for the newest summary on screen.
 8. The rows of Conversas have no priority pill ("Alta", "Média"; Pamela, 2026-12-17). The priority still orders what waits on you, and it shows only in chat's summary.
 
-## The threads bar
-
-Pamela's approved mock "J evoluída" (deco.chat b1e9be13fb69, thread 1cc52090, 2026-12-22). Computer only; a phone keeps its threads panel.
-
-1. ◧ is the first button of a room's top bar (`RoomHeader`, `data-threads-toggle`), before the room's name. It switches two states. A: the threads bar is open, 272 px, as before. B: the bar is closed, 0 px, and the chat takes its place. ⌘\ (Ctrl+\) does the same. The choice is kept per browser (`vb.threadsClosed`, `room-layout/model.ts`), as the pane's (`vb.docClosed`), and the loading room (`RoomSkeleton`) draws it the same. The old narrow column of thumbnails is gone. A DM, a group, the smart Inbox and a thread beside the Inbox's list have no ◧: their list is the app shell's.
-2. In B, the pointer resting 150 ms on ◧, on the room's name in the top bar or on the chat's left 8 px opens the bar over the chat (`sidebarPeek`), under the top bar; the chat does not move. Leaving it closes it after 300 ms, so the pointer can go from ◧ or the name into the bar. A click on the room's name still opens the room. A click on ◧, the pin in the bar's top bar (`data-threads-pin`) or ⌘\ pins it open again (A). A thread picked in it closes it.
-3. Touch: a tap on ◧ opens it, a tap outside closes it. Keyboard: focus on ◧ opens it, Tab goes into its search, Esc closes it and puts the focus back on ◧, and "/" opens it with its search focused.
-4. In B the top bar adds no count or dot for new threads (Pamela, m6849): the list's own signals are enough.
-5. The person is the avatar at the foot of the rail (`AccountRow rail`), with the online dot and "Nome · Online" in its tooltip; a click opens Settings, as the user center's row did. "Seus agents" stays at the foot of the threads bar, unchanged. The rail's room list scrolls, so a short window keeps the avatar in view.
-
 ## The user center
 
-The user center (`web/features/user-center/`, `UserCenter`) is the box at the bottom of the sidebar, in a room and on the home. It shows what is about the person, not about a room. It does not hold the person: on a computer the person is the avatar at the foot of the rail (see "The threads bar"). With no row, the box is not drawn.
+The user center (`web/features/user-center/`, `UserCenter`) is the box at the bottom of the sidebar, in a room and on the home. It shows what is about the person, not about a room.
 
-- Each item is one row in the box: an icon tile, a title, one line under it and, if necessary, one button on the right. The rows have the same height and the same background as "Your agent" (`AgentFoot`).
+- Each item is one row in the box: an icon tile, a title, one line under it and, if necessary, one button on the right. The rows have the same height and the same background as "Your agent" (`AgentFoot`) and your account (`AccountRow`).
 - The new version (`UpdateRow`) is the only row with the brand color.
-- The order is: the new version, then the person's notices, then "Your agent" ("Seus agents", with its expand).
+- The order is: the new version, then the person's notices, then "Your agent", then the person.
 - A notice row goes away when the person does its action.
 - Your agents' questions from any room (permissions, plans, questions) are one quiet line, "N precisam de você · Abrir Inbox" (`InboxShortcut`), that opens the smart Inbox. It answers nothing: chat's summary there is the one place to act on them, and each question also stays in its room's composer (Pamela, 2026-12-17). The smart Inbox itself does not show the line. It replaced "Seu agent precisa de você" (`AskRow`, Gimenes #6617), whose inline Aprovar, Negar and Responder repeated the Inbox. It is not a card over the chat.
 - Do not put a notice about a room in the user center. For example, a request to join a room stays in the room.
@@ -299,7 +289,7 @@ The top bar on phones has no space for the controls of a view. That is why the v
 
 While a person is in the room's call, the call takes the view (`CallStage`, the `stage` of `RoomLayout`):
 
-1. Desktop: the stage is at the left and the chat is a column at the right. The pane closes. When the person leaves the call, the sidebar and the pane come back as they were.
+1. Desktop: the stage is at the left and the chat is a column at the right. The sidebar goes to its rail and the pane closes. When the person leaves the call, the sidebar and the pane come back as they were.
 2. The stage shows the shared screen, or a grid of the people (camera or face). A click on a person puts that person on the stage, with the others in a row of small tiles.
 3. The controls are under the stage, with their text: microphone, camera, screen, full screen, chat, leave. They are not in the top bar, because they are more than three.
 4. A green ring marks who speaks. An icon marks a microphone that is off and a screen that is shared.
