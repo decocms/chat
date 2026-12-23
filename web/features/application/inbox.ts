@@ -83,8 +83,8 @@ export function createApplicationInbox(
   >,
   clock?: AuthClock,
   room?: string,
-  /** The list stays under the page it opened (a phone, flag `native_back`): a read again keeps every page you scrolled
-   *  to, so Back finds the row you opened. Else it keeps the first 50 threads. */
+  /** The list stays under the page it opened (a phone): a read again keeps every page you scrolled to,
+   *  so Back finds the row you opened. Else it keeps the first 50 threads. */
   keepsPages: () => boolean = () => false,
 ) {
   const state = writable<InboxSnapshot>({

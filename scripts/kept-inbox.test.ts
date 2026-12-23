@@ -1,4 +1,4 @@
-// The Inbox's list that a phone keeps under the page it opened (flag `native_back`): a read again keeps the pages you
+// The Inbox's list that a phone keeps under the page it opened: a read again keeps the pages you
 // scrolled to, and takes out a thread that is gone (web/features/application/inbox.ts).
 import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";

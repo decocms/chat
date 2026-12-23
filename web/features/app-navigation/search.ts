@@ -224,10 +224,7 @@ export function createSearchSession(
       )
         return;
       // A phone's slide takes its picture of the results first; the route change then closes the search (syncPath).
-      const slides =
-        get(state).inline &&
-        get(personal.state).me?.flags?.native_back === true;
-      if (!slides) this.close();
+      if (!get(state).inline) this.close();
       navigate(target);
     },
     activate(index = get(state).selected) {

@@ -62,6 +62,7 @@
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
+  import { MediaQuery } from "svelte/reactivity";
   import { untrack, type Snippet } from "svelte";
   import type { AppNavigationSession } from "./controller";
   import { railNamesShortcut, searchShortcut } from "./shortcut";
@@ -71,7 +72,6 @@
     controller,
     lang,
     onreload = () => location.reload(),
-    showDesktopRail = true,
     inRoom = false,
     accountCurrent = false,
     onback,
@@ -83,8 +83,6 @@
     controller: AppNavigationSession;
     lang: HomeLanguage;
     onreload?: () => void;
-    /** The phone's layout pilot does not build the desktop rail. The shared navigation still owns dialogs and shortcuts. */
-    showDesktopRail?: boolean;
     inRoom?: boolean;
     /** Settings is open: your face at the rail's foot reads as the current page. */
     accountCurrent?: boolean;
@@ -154,16 +152,14 @@
     presentation.dispose();
     controller.pageLeft();
   });
+  // A phone does not build the desktop rail. This component still owns its dialogs and shortcuts.
+  const phone = new MediaQuery(MOBILE_QUERY);
+  const showDesktopRail = $derived(!phone.current);
   // The rail with names (railNames.ts, the deco.chat app's ⌘⇧D): a computer only; a phone's bar does not change.
   const named = $derived($railNames && showDesktopRail);
   onMount(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (
-        isRailNamesShortcut(event) &&
-        showDesktopRail &&
-        !away &&
-        !window.matchMedia(MOBILE_QUERY).matches
-      ) {
+      if (isRailNamesShortcut(event) && showDesktopRail && !away) {
         event.preventDefault();
         railNames.toggle("keys");
         return;
