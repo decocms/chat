@@ -297,13 +297,31 @@ try {
       )
         window.__slide.desktop = true;
     }).observe(document, { childList: true, subtree: true });
-    // The rows of the picture, then the same rows of the page, in the frame that has it.
+    // The parts of the picture, then the same parts of the page, in the frame that has it.
     const places = (from: string) =>
       new Map(
-        [...document.querySelectorAll<HTMLElement>(from)].map((row) => [
-          row.dataset.chatRow!,
-          row.getBoundingClientRect(),
-        ]),
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            [
+              "[data-chat-row]",
+              "[data-inbox-row]",
+              "[data-list-pill]",
+              "[data-phone-title]",
+              "[data-chat-box-skeleton], [data-room-composer] [data-composer-field]",
+            ]
+              .flatMap((one) => one.split(", "))
+              .map((one) => `${from} ${one}`)
+              .join(),
+          ),
+        ]
+          .filter((part) => part.checkVisibility({ visibilityProperty: true }))
+          .map((part) => [
+            part.dataset.chatRow ??
+              part.dataset.inboxRow ??
+              part.dataset.listPill ??
+              (part.dataset.phoneTitle === undefined ? "composer" : "title"),
+            part.getBoundingClientRect(),
+          ]),
       );
     const line = (from: string) =>
       document
@@ -315,15 +333,15 @@ try {
       const mine = window.__slide;
       if (document.querySelector("[data-page-preview]")) {
         mine.preview = true;
-        picture = places("[data-page-preview] [data-chat-row]");
+        picture = places("[data-page-preview]");
         pictureLine = line("[data-page-preview]");
       } else if (picture) {
-        const page = places("[data-room-chat] [data-chat-row]");
+        const page = places("[data-room-root]");
         let most = 0,
           same = 0;
         for (const [id, was] of picture) {
           const now = page.get(id);
-          if (was.bottom < 80 || was.top > innerHeight - 160) continue;
+          if (was.bottom < 0 || was.top > innerHeight) continue;
           if (!now) most = Infinity;
           else {
             same++;
@@ -577,32 +595,16 @@ try {
     await expect(row).toBeVisible();
     await measure(name, () => row.tap());
     await chat();
-    console.log(
-      name,
-      JSON.stringify(
-        await page.evaluate((id) => {
-          const box = document.querySelector<HTMLElement>("[data-room-chat]")!,
-            rows = [...box.querySelectorAll<HTMLElement>("[data-chat-row]")],
-            line = box.querySelector("[data-unread-divider]");
-          return {
-            top: box.scrollTop,
-            height: box.scrollHeight,
-            client: box.clientHeight,
-            rows: [
-              rows.length,
-              rows[0]?.innerText.slice(0, 40),
-              rows.at(-1)?.innerText.slice(0, 40),
-            ],
-            line: line && [
-              line.textContent?.trim(),
-              line.getBoundingClientRect().top -
-                box.getBoundingClientRect().top,
-            ],
-            id,
-          };
-        }, id),
-      ),
+    // The unread line near the top of the chat, not the end of the thread. A line of "seen" faces that comes later can
+    // move it down by its height.
+    const line = await page.evaluate(
+      () =>
+        document
+          .querySelector("[data-room-chat] [data-unread-divider]")!
+          .getBoundingClientRect().top -
+        document.querySelector("[data-room-chat]")!.getBoundingClientRect().top,
     );
+    assert(line >= 40 && line <= 90, `The unread line is at ${line} px`);
     await page.screenshot({
       path: `${output}/late${draft ? "-draft" : ""}.png`,
     });
@@ -636,6 +638,46 @@ try {
   await page.waitForTimeout(1_500);
   assert.equal(await page.locator("[data-page-preview]").count(), 0);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  // The picture and the page that takes its place, held still to look at.
+  await page.evaluate(() => {
+    document.startViewTransition = ((update: () => Promise<void>) => {
+      const never = new Promise<void>(() => {});
+      void update();
+      return { ready: never, finished: never, skipTransition() {} };
+    }) as unknown as typeof document.startViewTransition;
+  });
+  const pair = async (name: string) => {
+    await expect(page.locator("[data-page-preview]")).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${output}/${name}-picture.png` });
+    await page.evaluate(() =>
+      document.dispatchEvent(new PointerEvent("pointerdown")),
+    );
+    await expect(page.locator("[data-page-preview]")).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    await page.screenshot({ path: `${output}/${name}-page.png` });
+  };
+  await inPanel(read).tap();
+  await pair("thread");
+  await page.evaluate(() => history.back());
+  await page.waitForTimeout(500);
+  await page.evaluate(() =>
+    document.dispatchEvent(new PointerEvent("pointerdown")),
+  );
+  await panel();
+  await page.goto(base);
+  await page.locator("[data-phone-tab=rooms]").tap();
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(4_000);
+  await page.evaluate(() => {
+    document.startViewTransition = ((update: () => Promise<void>) => {
+      const never = new Promise<void>(() => {});
+      void update();
+      return { ready: never, finished: never, skipTransition() {} };
+    }) as unknown as typeof document.startViewTransition;
+  });
+  await row.tap();
+  await pair("threads-list");
   assert.deepEqual(errors, []);
   for (const [name, list] of Object.entries(samples))
     for (const one of list)

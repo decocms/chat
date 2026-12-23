@@ -150,6 +150,10 @@
   const FOOT_SKELETON = ["apps", "files"] as const;
 </script>
 
+{#snippet composerIcon(icon: IconName)}<span
+    class="flex size-8 shrink-0 items-center justify-center"
+    ><Icon {icon} size={16} /></span
+  >{/snippet}
 {#snippet mark(size: string, square = "")}
   {#if peer}<Avatar
       subject={{ kind: "person", email: peer.email, version: peer.version }}
@@ -487,18 +491,29 @@
               <div
                 data-chat-box-skeleton
                 class={[
-                  "flex items-center gap-2 text-muted-foreground",
+                  "flex items-center text-muted-foreground",
+                  picture ? "gap-0.5" : "gap-2",
                   COMPOSER_BOX,
                   COMPOSER_ROW,
                 ]}
               >
-                <span
-                  class={[
-                    "flex min-w-0 flex-1 items-center truncate pl-2.5",
-                    COMPOSER_LINE,
-                  ]}>{t("Mensagem…")}</span
-                >
-                <Skeleton class="h-8 w-16 rounded-full" />
+                {#if picture}<!-- As ChatField draws it with no text. -->{@render composerIcon(
+                    "plus",
+                  )}<span
+                    class={[
+                      "flex min-w-0 flex-1 items-center truncate px-1.5 text-[17px] leading-6 text-subtle-foreground",
+                      COMPOSER_LINE,
+                    ]}>{t("Mensagem…")}</span
+                  >{@render composerIcon("face-smile")}{@render composerIcon(
+                    "microphone-01",
+                  )}{:else}
+                  <span
+                    class={[
+                      "flex min-w-0 flex-1 items-center truncate pl-2.5",
+                      COMPOSER_LINE,
+                    ]}>{t("Mensagem…")}</span
+                  >
+                  <Skeleton class="h-8 w-16 rounded-full" />{/if}
               </div>
             </div>
           </div>{/if}
