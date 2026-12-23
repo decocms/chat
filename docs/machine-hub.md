@@ -53,6 +53,18 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 - A Node without WebSocket (< 22) or `DECO_CHAT_NO_HUB`: the hub still carries every call, but opens no socket (`hub.json` `socket: false`), so listeners long-poll `wait_for_messages` through it.
 - Not in scope: clients that are not the CLI (an MCP-only client, a cloud sandbox) call deco.chat directly.
 
+## Runner supervision pilot
+
+A manual `listen` or a `watch` gives the hub permission to start a supervision probe. The hub verifies the OAuth grant with its origin.
+The request applies to that local profile, login, account, origin and machine. The hub keeps this permission in memory.
+
+- A call, status read, `listen --once`, managed agent listener or Codex wake receives communication only. They do not request the probe.
+- The hub uses its existing HTTP server on loopback. One exclusive port per profile can supervise a probe. A port conflict still permits communication on another port.
+- A hub that supports rotation retires itself on an authenticated request from a newer CLI. An older hub exits on its normal schedule.
+- `watch --app` keeps its stdin, stdout and runner lifetime. The probe uses its own pipe and can run next to the legacy runner.
+- Logout revokes the login's request. A change of account, origin, machine, login or hub generation ends the probe. A fresh invocation requests it again.
+- The probe reports `managed_execution: false`. Terminal control requires a future phase that can verify fresh state and terminal ownership.
+
 ## Changes (first estimate)
 
 - **Done (CLI 1.7.3):** each CLI call sends the machine ID and the computer name (`x-deco-chat-machine`, `x-deco-chat-machine-name`). The server registers the machine for the person, keeps it online while its agents call, and relates each agent to it. The pane shows agents only under their machine. There is no "Other agents" group.
