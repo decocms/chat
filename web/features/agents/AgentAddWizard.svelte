@@ -19,7 +19,11 @@
   import { settingsHref } from "../account/settings";
   import type { RoomAgentSession } from "./room";
   import { callableOf, connectPrompt } from "./model";
-  import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
+  import {
+    PROFILE_ERROR_TEXT,
+    roomAgentText,
+    type RoomAgentCopyKey,
+  } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
   import AgentFolderField from "./AgentFolderField.svelte";
   import { avatarProblem } from "../hooks/api";
@@ -29,6 +33,7 @@
     onThisComputer,
     runnerPath,
     runnerStateOf,
+    type FolderChange,
     type FolderError,
   } from "./runner";
   import { KIND_NAME, machineLabel, wizardCards } from "./wizard";
@@ -48,6 +53,7 @@
    * no restart: the runner did not open it, so a hint says the folder is for the agents the runner opens here.
    * Opening the dialog reads this computer's runner (owner.askRunner): that request is what makes the browser ask for
    * the local network permission, so the folder can show.
+   * Under the folder of a Claude that the runner opens: its Claude Code profile (optional), saved with the folder.
    */
   let {
     open = $bindable(false),
@@ -101,7 +107,11 @@
     folderError = $state<FolderError | null>(null),
     /** Edit: the folder was saved while the agent runs in another one (POST /folder `running`). */
     running = $state(false),
-    savedFolder = "",
+    /** The Claude Code profile typed here; null: the runner's saved one shows. */
+    profile = $state<string | null>(null),
+    profileError = $state<FolderError | null>(null),
+    /** What the last save changed: "Religar" sends it again with restart. */
+    saved = $state<FolderChange>({}),
     /** The folder field was filled from the runner's answer (it can come after the dialog opened). */
     filled = false,
     picker = $state<HTMLInputElement>(),
@@ -130,6 +140,16 @@
   );
   /** Edit: an agent that a session opened by hand runs (not the runner): it has no "Religar nessa pasta". */
   const hand = $derived(step === "edit" && !!editing && !editing.managed);
+  /** The profile field: a Claude that this computer's runner opens, and a runner that has profiles. */
+  const profiles = $derived(
+    local &&
+      kind === "claude" &&
+      !hand &&
+      typeof $runner.where?.profile === "string",
+  );
+  const savedProfile = $derived(
+    runnerPath($runner.where, $runner.where?.profile ?? ""),
+  );
   /** Read this computer's runner now (the browser's local network prompt comes with this click, never on page load).
    *  Not on a phone (it has no runner), not for a cloud sandbox. */
   const ask = (m: string | null | undefined) => {
@@ -141,8 +161,10 @@
       untrack(() => {
         error = "";
         busy = false;
-        folderError = null;
+        folderError = profileError = null;
         running = false;
+        saved = {};
+        profile = null;
         if (editing) {
           machine = editing.machine ?? "";
           kind = editing.kind;
@@ -182,8 +204,9 @@
     name = freeName(k, taken);
     error = "";
     folder = folderPrefill(get(runner).where);
+    profile = null;
     filled = !!folder;
-    folderError = null;
+    folderError = profileError = null;
     step = "name";
     ask(m);
   }
@@ -193,23 +216,40 @@
       : status === 400
         ? text("agentNameBad")
         : text("agentFailed");
+  /** Save the folder and the profile that changed on this computer's runner. False: refused (the field says why). */
+  async function saveHere(): Promise<boolean> {
+    folderError = profileError = null;
+    const where = get(runner).where;
+    const path = folder.trim();
+    const change: FolderChange = {};
+    if (local && path && path !== runnerPath(where)) change.path = path;
+    if (profiles && profile !== null && profile.trim() !== savedProfile)
+      change.profile = profile.trim();
+    if (!Object.keys(change).length) return true;
+    const result = await owner.runner.saveFolder(owner.roomId, change);
+    if (!active) return false;
+    if (!result.ok) {
+      if (result.field === "profile") profileError = result.error;
+      else folderError = result.error;
+      return false;
+    }
+    if (result.folder) change.path = result.folder;
+    saved = { ...saved, ...change };
+    profile = null;
+    // The runner restarts only an agent it opened: one opened by hand stays in its terminal.
+    running = result.running && !hand;
+    if (result.folder) folder = runnerPath(where, result.folder);
+    return true;
+  }
   async function add() {
     const wanted = name.trim().replace(/^@/, "");
     if (!machine || !wanted || busy) return;
     busy = true;
     error = "";
-    folderError = null;
-    // A changed folder first, so the runner opens the new agent in it.
-    const where = get(runner).where;
-    const path = folder.trim();
-    if (local && path && path !== runnerPath(where)) {
-      const saved = await owner.runner.saveFolder(owner.roomId, path);
-      if (!active) return;
-      if (!saved.ok) {
-        busy = false;
-        folderError = saved.error;
-        return;
-      }
+    // A changed folder or profile first, so the runner opens the new agent with it.
+    if (!(await saveHere())) {
+      busy = false;
+      return;
     }
     const status = await owner.addAgent({ machine, kind, name: wanted });
     if (!active) return;
@@ -226,26 +266,15 @@
       step = "added";
     }
   }
-  /** Edit: a changed folder first (a refusal stops here, nothing renamed), then a changed name. */
+  /** Edit: a changed folder or profile first (a refusal stops here, nothing renamed), then a changed name. */
   async function save() {
     const wanted = name.trim().replace(/^@/, "");
     if (!editing || !wanted || busy) return;
     busy = true;
     error = "";
-    folderError = null;
-    const path = folder.trim();
-    if (local && path && path !== runnerPath(get(runner).where)) {
-      const saved = await owner.runner.saveFolder(owner.roomId, path);
-      if (!active) return;
-      if (!saved.ok) {
-        busy = false;
-        folderError = saved.error;
-        return;
-      }
-      savedFolder = saved.folder;
-      // The runner restarts only an agent it opened: one opened by hand stays in its terminal.
-      running = saved.running && !hand;
-      folder = runnerPath(get(runner).where, saved.folder);
+    if (!(await saveHere())) {
+      busy = false;
+      return;
     }
     if (wanted !== editing.name) {
       const status = await owner.renameAgent(editing.id, wanted);
@@ -257,23 +286,20 @@
       }
     }
     busy = false;
-    // It runs in another folder: the dialog stays, with "Religar nessa pasta".
+    // It runs in another folder or profile: the dialog stays, with "Religar nessa pasta".
     if (!running) open = false;
   }
-  /** "Religar nessa pasta": the runner reopens the room's agent in the saved folder. */
+  /** "Religar nessa pasta": the runner reopens the room's agent in the saved folder, with the saved profile. */
   async function restart() {
-    if (busy || !savedFolder) return;
+    if (busy || !Object.keys(saved).length) return;
     busy = true;
-    folderError = null;
-    const result = await owner.runner.saveFolder(
-      owner.roomId,
-      savedFolder,
-      true,
-    );
+    folderError = profileError = null;
+    const result = await owner.runner.saveFolder(owner.roomId, saved, true);
     if (!active) return;
     busy = false;
     if (!result.ok) {
-      folderError = result.error;
+      if (result.field === "profile") profileError = result.error;
+      else folderError = result.error;
       return;
     }
     open = false;
@@ -399,7 +425,33 @@
         class="px-0.5 text-xs text-muted-foreground"
         >{text(hand ? "folderHand" : "folderHint")}</span
       >{/if}
-  </div>{/snippet}
+  </div>
+  {#if profiles}<label data-agent-profile class="grid gap-1.5">
+      <span class="px-0.5 text-xs font-medium text-muted-foreground"
+        >{text("profileLabel")}</span
+      ><Input
+        size="sm"
+        value={profile ?? savedProfile}
+        placeholder="~/.claude"
+        aria-invalid={profileError ? true : undefined}
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck={false}
+        disabled={busy}
+        class="font-mono text-xs"
+        oninput={(event) => {
+          profile = event.currentTarget.value;
+          profileError = null;
+          running = false;
+        }}
+      />{#if profileError}<span
+          role="alert"
+          class="px-0.5 text-xs text-destructive-text"
+          >{text(PROFILE_ERROR_TEXT[profileError])}</span
+        >{:else}<span class="px-0.5 text-xs text-muted-foreground"
+          >{text("profileHint")}</span
+        >{/if}
+    </label>{/if}{/snippet}
 
 {#snippet pickedChip()}<div
     data-agent-wizard-picked
@@ -732,14 +784,23 @@
                 class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[0.625rem] bg-muted px-2.5 py-2 text-xs"
               >
                 <p role="status" class="m-0 min-w-0 flex-1 text-foreground">
-                  {text("folderRunning")}
+                  {text(
+                    saved.profile === undefined
+                      ? "folderRunning"
+                      : "profileRunning",
+                  )}
                 </p>
                 <Button
                   variant="outline"
                   size="xs"
                   disabled={busy}
                   data-folder-restart
-                  onclick={() => void restart()}>{text("folderRestart")}</Button
+                  onclick={() => void restart()}
+                  >{text(
+                    saved.profile === undefined
+                      ? "folderRestart"
+                      : "profileRestart",
+                  )}</Button
                 >
               </div>{/if}
             {#if error}<p
