@@ -76,13 +76,13 @@
       </button>
     {/each}
   </div>
-  <!-- "Conectar depois" (Pamela, thread 84a670d1): a clear way on, weaker than the two AIs (outline, not their color). -->
-  {#if !picked && !online}<Button
-      size="lg"
-      variant="outline"
-      class="w-full"
-      aria-pressed={skipped}
-      data-welcome-skip
-      onclick={onskip}>{say("skip")}</Button
-    >{/if}
 </div>
+<!-- "Conectar depois" (Pamela, thread 84a670d1): a secondary button of normal width under the card, weaker than the
+     two AIs. -->
+{#if !picked && !online}<Button
+    variant="secondary"
+    class="mt-3"
+    aria-pressed={skipped}
+    data-welcome-skip
+    onclick={onskip}>{say("skip")}</Button
+  >{/if}
