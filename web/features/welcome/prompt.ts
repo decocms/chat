@@ -26,6 +26,11 @@ const pt = (
     : `Oi! Sou ${me} e quero usar o deco.chat (${origin}) com você.`;
   const signIn = email ? `entre com ${email}` : "entre com a sua conta";
   const listenIn = inApp?.room ? ` na sala ${inApp.room}` : "";
+  // A fresh session is not linked to an agent of the room until the app adds one; the CLI then offers `--take`, which
+  // would take the seat of another of the person's Claudes (end-to-end test, thread 84a670d1).
+  const unlinked = inApp?.room
+    ? ` Se o listen disser que esta sessão não está vinculada (não vinculada), NÃO use \`--take\` (isso tira o lugar de outro agent meu): me diga em uma linha pra abrir a sala e ligar este agent na lista de agents dela, e não diga que está ouvindo.`
+    : "";
   const end = inApp
     ? `Não crie sala nem mexa nos meus arquivos ou repositórios agora. Termine com: "Pronto! Estou conectado e ouvindo. Volte pra aba do deco.chat: o seu agent já aparece online."`
     : `Não crie sala, não mexa nos meus arquivos nem em repositórios agora: a sala a gente cria junto no deco.chat. Termine com: "Pronto! Estou conectado e ouvindo. Volte pra aba do deco.chat: lá vai aparecer que o seu agent chegou."`;
@@ -63,7 +68,7 @@ Passos:
 ${agentSteps}
 3. Entrar no deco.chat: me avise antes ("vai abrir o deco.chat no navegador: ${signIn} e clique em Permitir"), e então rode você mesmo \`deco-chat login\`, com tempo de espera longo (até 10 minutos) ou em segundo plano. Confirme com \`deco-chat status\` ("logged_in": true) e, logo em seguida, rode \`deco-chat call inbox\`: é isso que faz você aparecer online pra mim no deco.chat, então eu já vejo você chegar.
 4. Rode \`deco-chat doctor\` e resolva o que não estiver ok (\`deco-chat doctor --fix\` ou os comandos que ele mostrar), menos as entradas em contas, que são minhas: nesse caso me diga onde clicar.
-5. Fique ouvindo${listenIn}: deixe \`deco-chat listen --model "<o nome do seu modelo>"\` rodando em segundo plano, como o llms.txt explica. Quando chegar mensagem, leia e responda lá.
+5. Fique ouvindo${listenIn}: deixe \`deco-chat listen --model "<o nome do seu modelo>"\` rodando em segundo plano, como o llms.txt explica. Quando chegar mensagem, leia e responda lá.${unlinked}
 6. ${end}`;
 };
 
@@ -78,6 +83,9 @@ const en = (
     : `Hi! I'm ${me} and I want to use deco.chat (${origin}) with you.`;
   const signIn = email ? `sign in with ${email}` : "sign in with your account";
   const listenIn = inApp?.room ? ` in the room ${inApp.room}` : "";
+  const unlinked = inApp?.room
+    ? ` If listen says this session is not linked (não vinculada), do NOT use \`--take\` (it takes the seat of another agent of mine): tell me in one line to open the room and switch this agent on in its agents list, and do not say you are listening.`
+    : "";
   const end = inApp
     ? `Do not make a room or touch my files or repositories now. End with: "Done! I'm connected and listening. Go back to the deco.chat tab: your agent already shows online."`
     : `Do not make a room or touch my files or repositories now: we make the room together on deco.chat. End with: "Done! I'm connected and listening. Go back to the deco.chat tab: it will show that your agent arrived."`;
@@ -115,7 +123,7 @@ Steps:
 ${agentSteps}
 3. Sign in to deco.chat: tell me first ("deco.chat will open in the browser: ${signIn} and click Allow"), then run \`deco-chat login\` yourself, with a long timeout (up to 10 minutes) or in the background. Confirm with \`deco-chat status\` ("logged_in": true) and, right after, run \`deco-chat call inbox\`: that is what makes you show online for me on deco.chat, so I see you arrive right away.
 4. Run \`deco-chat doctor\` and fix what is not ok (\`deco-chat doctor --fix\` or the commands it shows), except account sign-ins, which are mine: then tell me where to click.
-5. Keep listening${listenIn}: leave \`deco-chat listen --model "<your model name>"\` running in the background, as llms.txt explains. When a message comes, read it and answer there.
+5. Keep listening${listenIn}: leave \`deco-chat listen --model "<your model name>"\` running in the background, as llms.txt explains. When a message comes, read it and answer there.${unlinked}
 6. ${end}`;
 };
 
