@@ -9449,3 +9449,27 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A member who was removed sees the loading screen or the saved room until the next `/api/me` answer, usually one retry.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/triage-preview-real-thread · Triage preview: the room's message rows, and how much
+
+- Agent: claude-opus-5-5
+- Context: Pamela (deco.chat b1e9be13fb69, thread 2ab5c1c0, msgs 7007, 7010 and 7011): the triage's thread preview must look like the real thread, scroll, load enough context without the whole thread, and show a clear limit at the top, like WhatsApp desktop.
+- Decision:
+  - The preview draws each message with the room's own `chat/Message.svelte` in `still` mode (no hover actions), folded by `foldMessages`, with the room's day dividers, as the welcome guide does. It does not use `Chat.svelte`: that one brings the hover toolbar, forward, the outbox and the read receipts, which a read-only preview does not have. A click that would act in the room (a quote, a file, a card's button) opens the thread.
+  - How much: the last 30 messages, and all the messages of the last 2 days when there are more, up to 80 (`shared/triagePeek.ts`). 30 is about one screen and a half of the thread; 2 days keeps a busy thread's day; 80 caps the payload.
+  - The thread comes in its own request, one thread at a time (POST /api/smart-inbox/triage/thread), for the item on screen and the next one. The triage's first request (POST /api/smart-inbox/triage) no longer sends its 5 flattened lines: nothing else read them.
+  - The top of the loaded messages has a quiet notice, "Mensagens anteriores estão na thread", not a divider or a button: the header's "Abrir a thread" opens it (Pamela, m7044). The older messages do not load in the preview.
+- Other options: all of the thread's messages in the first request (20 threads × 30 full messages in one answer); `GET /api/books/:id/messages` (it does not send the names of the room's people, which the Inbox's chat does not know); a lighter look of our own (what Pamela asked to remove).
+- Risk: low. The web app is the only client of the triage's requests.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-23 · fix/phone-pilot-hidden-desktop · Keep the document after first use
+
+- Agent: Codex
+- Context: The phone navigation trial opens a chat while building content for the closed document sheet.
+- Decision: Build the sheet content when it first opens. Keep it mounted for the life of the room view after that.
+- Other options: Mount it with the room, as before, or remove it on every close. The first spends time before the person opens it. The second resets the sheet's scroll and view state on reopen.
+- Risk: low. The change applies only to phones in the existing `native_back` trial.
+- Undo: revert the pull request.
+- Status: open

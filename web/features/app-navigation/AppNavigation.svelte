@@ -69,6 +69,7 @@
     controller,
     lang,
     onreload = () => location.reload(),
+    showDesktopRail = true,
     inRoom = false,
     accountCurrent = false,
     onback,
@@ -80,6 +81,8 @@
     controller: AppNavigationSession;
     lang: HomeLanguage;
     onreload?: () => void;
+    /** The phone's layout pilot does not build the desktop rail. The shared navigation still owns dialogs and shortcuts. */
+    showDesktopRail?: boolean;
     inRoom?: boolean;
     /** Settings is open: your face at the rail's foot reads as the current page. */
     accountCurrent?: boolean;
@@ -122,7 +125,8 @@
   const renameRoom = $derived(
     $personal.me?.books.find((room) => room.id === $nav.renameId),
   );
-  let homeButton = $state<HTMLButtonElement | null>(null);
+  let homeButton = $state<HTMLButtonElement | null>(null),
+    phoneButton = $state<HTMLElement | null>(null);
   const presentation = untrack(() =>
     createNavigationPresentation(controller, loadDialogs),
   );
@@ -174,7 +178,8 @@
       document.removeEventListener("keydown", shortcut);
     };
   });
-  const focusBack = () => controller.returnFocus(homeButton);
+  const fallback = () =>
+    showDesktopRail ? homeButton : !inRoom && !away ? phoneButton : null;
   // Neighbours of one colour stand as a group on a tinted backdrop; everything else stands alone.
   // Your rail: rooms and your folders (railFolders.ts), as drawn: a drop shows
   // at once everywhere (the state module's `rail` intent, until /api/me has
@@ -352,12 +357,15 @@
       dragging = null;
       pointer = null;
       dragShape = null;
-      if (canceled || !from || !last) return;
+      if (canceled || !showDesktopRail || !from || !last) return;
       const next = applyIntent(from, id, last, newFolderId());
       if (sameShape(next, from)) return;
       controller.rail(next);
     },
   };
+  $effect(() => {
+    if (!showDesktopRail && dragging) drag.drop(dragging, true);
+  });
   // What the drop would do, drawn on the rail: the room or folder it would go into gets an outline.
   const into = $derived(
     !dragging || !intent
@@ -482,60 +490,62 @@
   <!-- Desktop: the logo sits in a band as tall as a room's header; the divider below it keeps 8px above and below (mock "rail-ajuste", A). -->
   <!-- The cube opens the desktop's Home, the DM list (Início; Gimenes's Inbox v3), and carries what waits on you in the
        Inbox (Gimenes #3967); it turns while an agent works. -->
-  <span class="max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center"
-    ><span class="relative flex" data-tour="inbox"
-      ><RailButton
-        bind:ref={homeButton}
-        label={working
-          ? `${smart ? "Inbox" : text("startTitle")} · ${text("agentsWorking")}`
-          : smart
-            ? "Inbox"
-            : text("startTitle")}
-        current={atHome}
-        onclick={(event) => {
-          if (!event.currentTarget.isConnected) return;
-          // The smart Inbox's first open makes the room: if it fails, the Home opens. On a computer, out of your DMs,
-          // the cube reopens the DM you had open last (services.ts `cube`).
-          if (smart && controller.callbacks.smartInbox)
-            void (
-              controller.callbacks.cube ?? controller.callbacks.smartInbox
-            )().catch(() => controller.callbacks.home());
-          else controller.callbacks.home();
-        }}><RailCube {working} /></RailButton
-      ><StateBadge
-        input={{ count: badge($facts, "threads") }}
-        {lang}
-        size="tray"
-        class={cn("pointer-events-none", RAIL_COUNT_AT)}
-      /></span
-    ></span
-  >
-  {@render pinned?.()}
-  <span
-    aria-hidden="true"
-    class="h-6 w-px shrink-0 bg-border max-md:hidden md:-mb-1.5 md:h-px md:w-9"
-  ></span>
-  <!-- Desktop: DMs with something new, right under Home (like Discord); the room tiles follow. -->
-  {#if freshDms.length}<div
-      data-rail-dms
-      class="flex shrink-0 flex-col items-center gap-2.5 py-1.5 max-md:hidden"
+  {#if showDesktopRail}<span
+      class="max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center"
+      ><span class="relative flex" data-tour="inbox"
+        ><RailButton
+          bind:ref={homeButton}
+          label={working
+            ? `${smart ? "Inbox" : text("startTitle")} · ${text("agentsWorking")}`
+            : smart
+              ? "Inbox"
+              : text("startTitle")}
+          current={atHome}
+          onclick={(event) => {
+            if (!event.currentTarget.isConnected) return;
+            // The smart Inbox's first open makes the room: if it fails, the Home opens. On a computer, out of your DMs,
+            // the cube reopens the DM you had open last (services.ts `cube`).
+            if (smart && controller.callbacks.smartInbox)
+              void (
+                controller.callbacks.cube ?? controller.callbacks.smartInbox
+              )().catch(() => controller.callbacks.home());
+            else controller.callbacks.home();
+          }}><RailCube {working} /></RailButton
+        ><StateBadge
+          input={{ count: badge($facts, "threads") }}
+          {lang}
+          size="tray"
+          class={cn("pointer-events-none", RAIL_COUNT_AT)}
+        /></span
+      ></span
     >
-      <div
-        role="list"
-        aria-label={text("dms")}
-        class="flex flex-col items-center gap-2.5"
+    {@render pinned?.()}
+    <span
+      aria-hidden="true"
+      class="h-6 w-px shrink-0 bg-border max-md:hidden md:-mb-1.5 md:h-px md:w-9"
+    ></span>
+    <!-- Desktop: DMs with something new, right under Home (like Discord); the room tiles follow. -->
+    {#if freshDms.length}<div
+        data-rail-dms
+        class="flex shrink-0 flex-col items-center gap-2.5 py-1.5 max-md:hidden"
       >
-        {#each freshDms as { row, entry } (row.room.id)}<RailDm
-            {entry}
-            {row}
-            {lang}
-            onnavigate={controller.callbacks.navigate}
-            onmenu={controller.openMenu}
-          />{/each}
-      </div>
-      <span aria-hidden="true" class="h-px w-9 bg-border"></span>
-    </div>{/if}
+        <div
+          role="list"
+          aria-label={text("dms")}
+          class="flex flex-col items-center gap-2.5"
+        >
+          {#each freshDms as { row, entry } (row.room.id)}<RailDm
+              {entry}
+              {row}
+              {lang}
+              onnavigate={controller.callbacks.navigate}
+              onmenu={controller.openMenu}
+            />{/each}
+        </div>
+        <span aria-hidden="true" class="h-px w-9 bg-border"></span>
+      </div>{/if}{/if}
   {#if onback}<IconButton
+      bind:ref={phoneButton}
       label={text("back")}
       data-phone-back
       size="icon"
@@ -544,6 +554,7 @@
         if (event.currentTarget.isConnected) onback();
       }}><Icon icon="arrow-left" size={20} /></IconButton
     >{:else}<Button
+      bind:ref={phoneButton}
       variant="ghost"
       data-room-switcher
       aria-haspopup="dialog"
@@ -555,141 +566,141 @@
         class="shrink-0 text-muted-foreground"
       /></Button
     >{/if}
-  <div
-    class="flex min-h-0 min-w-0 flex-1 flex-row items-center self-stretch overflow-x-auto max-md:hidden px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:-mx-2 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:px-2"
-    role="list"
-    aria-label={text("home")}
-    data-tour="rooms"
-    bind:this={railList}
-  >
-    <SortableList ids={railIds} onmove={() => {}} manual={drag}>
-      {#each tiles as tile, index (tile.id)}<SortableItem
-          sortId={tile.id}
-          {index}
-          role="listitem"
-          data-rail-item={tile.id}
-          data-rail-kind={tile.entry.kind}
-          data-tint-run={tile.tint ? "" : undefined}
-          class={cn(
-            "shrink-0",
-            !tile.first && !tile.joinsBefore && "mt-2.5",
-            tile.tint && [tile.tint, "px-1.5"],
-            tile.tint && !tile.joinsBefore && "rounded-t-2xl pt-1.5",
-            tile.tint && !tile.joinsAfter && "rounded-b-2xl pb-1.5",
-            tile.joinsAfter && "pb-2.5",
-          )}
-        >
-          {#if tile.entry.kind === "room"}<div
-              data-rail-target={into === tile.id || undefined}
-              class={cn(
-                "rounded-xl outline-offset-2",
-                into === tile.id &&
-                  "outline-2 outline-solid outline-foreground",
-              )}
-            >
-              <RailRoom
-                room={tile.entry.room}
-                {lang}
-                now={$personal.now}
-                selected={$nav.roomId === tile.entry.room.id}
-                news={roomRowById.get(tile.entry.room.id)?.news ?? null}
-                waiting={roomRowById.get(tile.entry.room.id)?.red ?? 0}
-                onnavigate={controller.callbacks.navigate}
-                onmenu={controller.openMenu}
-              />
-            </div>{:else}{@const folder = tile.entry.folder}{@const open =
-              $openFolders.has(folder.id)}<RailFolder
-              {folder}
-              rooms={tile.entry.rooms}
-              {open}
-              {lang}
-              facts={$facts}
-              selected={tile.entry.rooms.some(
-                (room) => room.id === $nav.roomId,
-              )}
-              target={into === folder.id}
-              ontoggle={() => controller.toggleFolder(folder.id)}
-              onmenu={(trigger, point) =>
-                controller.openFolderMenu(folder.id, trigger, point)}
-              naming={$nav.folderName?.id === folder.id
-                ? $nav.folderName
-                : null}
-              onrename={() => controller.renameFolder(folder.id)}
-              onname={(typed) => controller.saveFolderName(folder.id, typed)}
-              oncancelname={() => controller.cancelFolderName(folder.id)}
-            >
-              {#each tile.entry.shown as room, at (room.id)}<SortableItem
-                  sortId={room.id}
-                  index={at}
-                  group={folder.id}
-                  disabled={!open}
-                  role="listitem"
-                  data-rail-member={room.id}
-                  data-rail-in={folder.id}
-                  class="mt-1.5 shrink-0"
-                >
-                  <RailRoom
-                    {room}
-                    {lang}
-                    now={$personal.now}
-                    selected={$nav.roomId === room.id}
-                    news={roomRowById.get(room.id)?.news ?? null}
-                    waiting={roomRowById.get(room.id)?.red ?? 0}
-                    onnavigate={controller.callbacks.navigate}
-                    onmenu={controller.openMenu}
-                  />
-                </SortableItem>{/each}
-              {#if tile.entry.quiet}<div
-                  role="listitem"
-                  class="mt-1.5 flex shrink-0 justify-center"
-                >
-                  <RailQuiet
-                    count={tile.entry.quiet}
-                    open={!!quietOpen[folder.id]}
-                    {lang}
-                    ontoggle={() => toggleQuiet(folder.id)}
-                  />
-                </div>{/if}
-            </RailFolder>{/if}
-        </SortableItem>{/each}
-    </SortableList>
-    {#if looseQuiet.length}<div
-        role="listitem"
-        data-rail-quiet-loose
-        class="mt-2.5 flex shrink-0 justify-center"
-      >
-        <RailQuiet
-          count={looseQuiet.length}
-          open={false}
-          others
-          {lang}
-          ontoggle={(element) => controller.openSearch(element, looseQuiet)}
-        />
-      </div>{/if}
-  </div>
-  {#if dropHint && pointer}<!-- Positioned by the popover's floating layer at the pointer, each frame; it takes no focus or pointer. --><Popover
-      open
+  {#if showDesktopRail}<div
+      class="flex min-h-0 min-w-0 flex-1 flex-row items-center self-stretch overflow-x-auto max-md:hidden px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:-mx-2 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:px-2"
+      role="list"
+      aria-label={text("home")}
+      data-tour="rooms"
+      bind:this={railList}
     >
-      <PopoverContent
-        customAnchor={pointerAnchor}
-        side="right"
-        align="center"
-        sideOffset={16}
-        updatePositionStrategy="always"
-        trapFocus={false}
-        interactOutsideBehavior="ignore"
-        escapeKeydownBehavior="ignore"
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        data-rail-drop-hint
-        role="status"
-        class="pointer-events-none flex w-auto max-w-72 items-center gap-1.5 rounded-md border-0 bg-foreground px-2 py-1 font-sans text-xs font-medium text-background shadow-lg"
-      >
-        <Icon icon={dropHint.icon} class="size-3.5 shrink-0" /><span
-          class="truncate">{dropHint.text}</span
+      <SortableList ids={railIds} onmove={() => {}} manual={drag}>
+        {#each tiles as tile, index (tile.id)}<SortableItem
+            sortId={tile.id}
+            {index}
+            role="listitem"
+            data-rail-item={tile.id}
+            data-rail-kind={tile.entry.kind}
+            data-tint-run={tile.tint ? "" : undefined}
+            class={cn(
+              "shrink-0",
+              !tile.first && !tile.joinsBefore && "mt-2.5",
+              tile.tint && [tile.tint, "px-1.5"],
+              tile.tint && !tile.joinsBefore && "rounded-t-2xl pt-1.5",
+              tile.tint && !tile.joinsAfter && "rounded-b-2xl pb-1.5",
+              tile.joinsAfter && "pb-2.5",
+            )}
+          >
+            {#if tile.entry.kind === "room"}<div
+                data-rail-target={into === tile.id || undefined}
+                class={cn(
+                  "rounded-xl outline-offset-2",
+                  into === tile.id &&
+                    "outline-2 outline-solid outline-foreground",
+                )}
+              >
+                <RailRoom
+                  room={tile.entry.room}
+                  {lang}
+                  now={$personal.now}
+                  selected={$nav.roomId === tile.entry.room.id}
+                  news={roomRowById.get(tile.entry.room.id)?.news ?? null}
+                  waiting={roomRowById.get(tile.entry.room.id)?.red ?? 0}
+                  onnavigate={controller.callbacks.navigate}
+                  onmenu={controller.openMenu}
+                />
+              </div>{:else}{@const folder = tile.entry.folder}{@const open =
+                $openFolders.has(folder.id)}<RailFolder
+                {folder}
+                rooms={tile.entry.rooms}
+                {open}
+                {lang}
+                facts={$facts}
+                selected={tile.entry.rooms.some(
+                  (room) => room.id === $nav.roomId,
+                )}
+                target={into === folder.id}
+                ontoggle={() => controller.toggleFolder(folder.id)}
+                onmenu={(trigger, point) =>
+                  controller.openFolderMenu(folder.id, trigger, point)}
+                naming={$nav.folderName?.id === folder.id
+                  ? $nav.folderName
+                  : null}
+                onrename={() => controller.renameFolder(folder.id)}
+                onname={(typed) => controller.saveFolderName(folder.id, typed)}
+                oncancelname={() => controller.cancelFolderName(folder.id)}
+              >
+                {#each tile.entry.shown as room, at (room.id)}<SortableItem
+                    sortId={room.id}
+                    index={at}
+                    group={folder.id}
+                    disabled={!open}
+                    role="listitem"
+                    data-rail-member={room.id}
+                    data-rail-in={folder.id}
+                    class="mt-1.5 shrink-0"
+                  >
+                    <RailRoom
+                      {room}
+                      {lang}
+                      now={$personal.now}
+                      selected={$nav.roomId === room.id}
+                      news={roomRowById.get(room.id)?.news ?? null}
+                      waiting={roomRowById.get(room.id)?.red ?? 0}
+                      onnavigate={controller.callbacks.navigate}
+                      onmenu={controller.openMenu}
+                    />
+                  </SortableItem>{/each}
+                {#if tile.entry.quiet}<div
+                    role="listitem"
+                    class="mt-1.5 flex shrink-0 justify-center"
+                  >
+                    <RailQuiet
+                      count={tile.entry.quiet}
+                      open={!!quietOpen[folder.id]}
+                      {lang}
+                      ontoggle={() => toggleQuiet(folder.id)}
+                    />
+                  </div>{/if}
+              </RailFolder>{/if}
+          </SortableItem>{/each}
+      </SortableList>
+      {#if looseQuiet.length}<div
+          role="listitem"
+          data-rail-quiet-loose
+          class="mt-2.5 flex shrink-0 justify-center"
         >
-      </PopoverContent>
-    </Popover>{/if}
+          <RailQuiet
+            count={looseQuiet.length}
+            open={false}
+            others
+            {lang}
+            ontoggle={(element) => controller.openSearch(element, looseQuiet)}
+          />
+        </div>{/if}
+    </div>
+    {#if dropHint && pointer}<!-- Positioned by the popover's floating layer at the pointer, each frame; it takes no focus or pointer. --><Popover
+        open
+      >
+        <PopoverContent
+          customAnchor={pointerAnchor}
+          side="right"
+          align="center"
+          sideOffset={16}
+          updatePositionStrategy="always"
+          trapFocus={false}
+          interactOutsideBehavior="ignore"
+          escapeKeydownBehavior="ignore"
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          data-rail-drop-hint
+          role="status"
+          class="pointer-events-none flex w-auto max-w-72 items-center gap-1.5 rounded-md border-0 bg-foreground px-2 py-1 font-sans text-xs font-medium text-background shadow-lg"
+        >
+          <Icon icon={dropHint.icon} class="size-3.5 shrink-0" /><span
+            class="truncate">{dropHint.text}</span
+          >
+        </PopoverContent>
+      </Popover>{/if}{/if}
   <div
     class={cn(
       "flex shrink-0 flex-row items-center gap-1 md:flex-col",
@@ -766,10 +777,10 @@
   </div>
   {#if $personal.me}<!-- You, at the foot of the rail on a computer (in a room too: the sidebar's user center no longer
        has you), with the online dot; a click opens Settings. A phone's bar has you after search and +. -->
-    <span
-      aria-hidden="true"
-      class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:h-px md:w-6"
-    ></span>
+    {#if showDesktopRail}<span
+        aria-hidden="true"
+        class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:h-px md:w-6"
+      ></span>{/if}
     <div
       data-rail-account
       class={cn("flex shrink-0", onback && "max-md:hidden")}
@@ -794,7 +805,7 @@
     {controller}
     {lang}
     {presentation}
-    fallback={() => homeButton}
+    {fallback}
   />{:else if $presentationView}{#key $presentationView}<Snapshot
       value={$presentationView}
       >{#snippet children(intent)}<TitledDialog
@@ -808,7 +819,7 @@
           returnFocus={() =>
             get(moduleView).phase === "ready"
               ? null
-              : presentation.returnFocus(intent, homeButton)}
+              : presentation.returnFocus(intent, fallback())}
           ><DeferredViewStatus
             phase={$moduleView.phase}
             {lang}

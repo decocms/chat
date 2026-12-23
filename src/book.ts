@@ -276,13 +276,14 @@ import { reviewDay, reviewDue } from "./smartInbox";
 import { buildBrief, type WhoCache } from "./inboxBrief";
 import {
   agoraOf,
-  peekText,
   prsOf,
   TRIAGE_PEEK_FILES,
   TRIAGE_PEEK_MAX,
-  TRIAGE_PEEK_MESSAGES,
   TRIAGE_PEEK_PRS,
   TRIAGE_STALE_MS,
+  TRIAGE_THREAD_MAX,
+  TRIAGE_THREAD_RECENT_MS,
+  triageThreadCount,
 } from "../shared/triagePeek";
 import {
   briefCardSpec,
@@ -4577,8 +4578,8 @@ export class Book extends DurableObject<Env> {
     return row?.author ?? null;
   }
   /** What the smart Inbox's triage shows of `threads` (shared/triagePeek.ts, POST /api/smart-inbox/triage): the doc's
-   *  **Agora:** paragraph and when the doc changed, the last lines `me` may see, the pull requests the thread and its
-   *  doc name, and its files. Reads only this room's SQLite. The route checked membership. */
+   *  **Agora:** paragraph and when the doc changed, the pull requests the thread and its doc name, and its files.
+   *  Reads only this room's SQLite. The route checked membership. */
   triagePeek(bookId: string, threads: readonly string[], me: string) {
     this.bind(bookId);
     return threads.slice(0, TRIAGE_PEEK_MAX).map((thread) => {
@@ -4593,30 +4594,15 @@ export class Book extends DurableObject<Env> {
           .one().ts as number | null) ?? null;
       const rows = this.sql
         .exec<{
-          id: number;
-          author: string;
-          agent_name: string | null;
           ts: number;
           text: string | null;
           files: string | null;
         }>(
-          `SELECT id, author, agent_name, ts, text, files FROM messages WHERE thread = ? AND deleted IS NULL AND ${VISIBLE_SQL()} ORDER BY id DESC LIMIT 200`,
+          `SELECT ts, text, files FROM messages WHERE thread = ? AND deleted IS NULL AND ${VISIBLE_SQL()} ORDER BY id DESC LIMIT 200`,
           thread,
           me,
         )
         .toArray();
-      const last = rows
-        // raw-text: only asks whether the line has any text; it is flattened below.
-        .filter((m) => (m.text ?? "").trim())
-        .slice(0, TRIAGE_PEEK_MESSAGES)
-        .reverse()
-        .map((m) => ({
-          id: m.id,
-          author: m.author,
-          agent_name: m.agent_name,
-          ts: m.ts,
-          text: peekText(flatText(m.text ?? "")),
-        }));
       const prs = prsOf(
         [doc, ...rows.map((m) => flatText(m.text ?? ""))].join("\n"),
       ).slice(0, TRIAGE_PEEK_PRS);
@@ -4637,11 +4623,32 @@ export class Book extends DurableObject<Env> {
         last_ts: lastTs,
         stale:
           !summary || (docTs !== null && lastTs - docTs >= TRIAGE_STALE_MS),
-        messages: last,
         prs,
         files,
       };
     });
+  }
+  /** The thread of one triage row (POST /api/smart-inbox/triage/thread): its newest messages that `me` may see, as the
+   *  room sends them (messageRows), oldest first; how many: shared/triagePeek.ts triageThreadCount. The route checked
+   *  membership. */
+  triageThread(bookId: string, thread: string, me: string) {
+    this.bind(bookId);
+    const rows = this.sql
+      .exec(
+        `SELECT * FROM messages WHERE thread = ? AND ${VISIBLE_SQL()} ORDER BY id DESC LIMIT ?`,
+        thread,
+        me,
+        TRIAGE_THREAD_MAX + 1,
+      )
+      .toArray();
+    const n = triageThreadCount(
+      rows.map((r) => Number(r.ts)),
+      Date.now() - TRIAGE_THREAD_RECENT_MS,
+    );
+    return {
+      messages: this.messageRows(rows.slice(0, n)).reverse(),
+      more: rows.length > n,
+    };
   }
   online() {
     // The call's recorder has the room open, and is not a person.

@@ -36,12 +36,25 @@
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { briefKey, nextMondayAt9, tomorrowAt9 } from "./brief";
-  import type { TriagePeekItem } from "../../../shared/schemas";
+  import type {
+    TriagePeekItem,
+    TriageThreadResult,
+  } from "../../../shared/schemas";
+  import type { Room } from "../../../shared/room";
+  import type {
+    ChatActions,
+    ChatBridge,
+    ChatMessage,
+  } from "../../app/chatTypes";
+  import Message from "../chat/Message.svelte";
+  import { dayLabel, foldMessages, newDay } from "../chat/model";
   import { swipeStyle } from "./swipeStyle";
   /**
    * "Triar agora" as a focus mode (mock v8, deco.chat thread 2ab5c1c0; spec chat-ux inbox.triage-focus): one item at a
    * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ dots › "k de n", "esc Sair". Center: the
-   * room and what to do, the title and "Resumo da thread". Right: the thread (its last line for now) and a reply field.
+   * room and what to do, the title and "Resumo da thread". Right: the thread, its newest messages drawn as the room draws
+   * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with a quiet "Mensagens anteriores estão
+   * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and a reply field.
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
    * "parece concluída", J/K and ← → move, Esc leaves. On a phone (max-md): a full-screen sheet, swipe to move, buttons for
    * the keys. It draws and listens; SmartBrief keeps the state.
@@ -58,7 +71,8 @@
     proof,
     remindText,
     peeks = {},
-    peeking = false,
+    threads = {},
+    vb,
     error = null,
   }: {
     items: FocusItem[];
@@ -73,7 +87,10 @@
     remindText: (row: BriefRow) => string;
     /** What the server sent of each row (POST /api/smart-inbox/triage), by key. */
     peeks?: Record<string, TriagePeekItem>;
-    peeking?: boolean;
+    /** The thread of each row (POST /api/smart-inbox/triage/thread), by key; null: it did not come. */
+    threads?: Record<string, TriageThreadResult | null>;
+    /** The Inbox chat's formatting (names, times, copy): the thread's messages use it, with their room's names. */
+    vb: ChatBridge;
     error?: string | null;
   } = $props();
 
@@ -109,6 +126,64 @@
   const fileSrc = (book: string, id: string) =>
     `/api/books/${encodeURIComponent(book)}/files/${encodeURIComponent(id)}`;
   const isImage = (type: string) => type.startsWith("image/");
+  // ---- the thread: the room's own message rows, read-only ----
+  /** The rows as the room's chat folds them (chat/model.ts foldMessages: a run of system lines is one line). */
+  const rowsOf = (got: TriageThreadResult): ChatMessage[] =>
+    foldMessages(got.messages);
+  /** The bridge of the thread's room: its people's names; nothing waits, no roster of the Inbox's agents. */
+  const bridgeOf = (got: TriageThreadResult): ChatBridge => ({
+    ...vb,
+    name: (email) => got.names[email] ?? vb.name(email),
+    knownNames: { ...vb.knownNames, ...got.names },
+    agentsById: undefined,
+    agentsByFull: undefined,
+    waiting: () => false,
+    typingNote: undefined,
+    unreadIn: undefined,
+  });
+  /** The thread's room as the message rows read it: its id (files, avatars), you, and these messages (quotes). */
+  const roomOf = (r: BriefRow, got: TriageThreadResult) =>
+    ({
+      id: r.book,
+      me: got.me,
+      book: { title: r.room, owner: "" },
+      members: [],
+      online: [],
+      messages: got.messages,
+      typing: {},
+      acks: [],
+      suggestions: [],
+      epics: [],
+    }) as unknown as Room;
+  /** Read-only: what a message would do in the room opens the thread instead. */
+  const stillActions: ChatActions = {
+    request: async () => ({ ok: false, error: t("Abra a thread para agir.") }),
+    draftReply: () => actions.open(),
+    reply: () => actions.open(),
+    navigate: () => actions.open(),
+    openFile: () => actions.open(),
+    openThread: () => actions.open(),
+  };
+  // Opens at the newest message, like the room, and stays there while images load, until you scroll up.
+  let scroller = $state<HTMLElement | null>(null),
+    stick = true;
+  function onscroll() {
+    if (!scroller) return;
+    stick =
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 8;
+  }
+  function follow(node: HTMLElement) {
+    const toEnd = () => {
+      if (stick && scroller) scroller.scrollTop = scroller.scrollHeight;
+    };
+    const observer = new ResizeObserver(toEnd);
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
+  $effect(() => {
+    void item?.key;
+    stick = true;
+  });
   /** The thread's last line we know of: who wrote it, when, what. */
   const last = (r: BriefRow) =>
     r.group === "needs"
@@ -426,28 +501,38 @@
       </div>
     </div>{/if}{/snippet}
 
-{#snippet thread(r: BriefRow)}{@const p = peekOf(r)}{@const line = last(r)}
-  {#if p?.messages.length}<div data-triage-thread class="flex flex-col gap-3">
-      {#each p.messages as m, i (m.id)}{@const cont =
-          i > 0 && p.messages[i - 1]!.name === m.name}
-        <div class={cn("flex items-start gap-2.5", cont && "-mt-2")}>
-          {#if cont}<span class="w-7 shrink-0"></span>{:else}<Avatar
-              subject={m.agent
-                ? { kind: "agent" }
-                : { kind: "person", email: m.email ?? null, name: m.name }}
-              size="sm"
-              class="size-7"
-            />{/if}
-          <div class="min-w-0 flex-1">
-            {#if !cont}<div
-                class="flex gap-2 text-xs leading-5 text-muted-foreground"
-              >
-                <b class="font-medium text-foreground">{m.name}</b>{age(m.ts)}
-              </div>{/if}
-            <p class="m-0 break-words">{m.text}</p>
-          </div>
-        </div>{/each}
-    </div>{:else if line}<div
+{#snippet thread(r: BriefRow)}{@const got = threads[r.key]}{@const line =
+    last(r)}
+  {#if got?.messages.length}{@const rows = rowsOf(got)}{@const room = roomOf(
+      r,
+      got,
+    )}{@const bridge = bridgeOf(got)}
+    <div data-triage-thread class="flex flex-col pb-2">
+      {#if got.more}<p
+          data-triage-older
+          class="m-0 flex items-center justify-center gap-1.5 px-3 pt-2 pb-1 text-xs text-muted-foreground"
+        >
+          <Icon icon="info-circle" size={12} />{t(
+            "Mensagens anteriores estão na thread",
+          )}
+        </p>{/if}
+      {#each rows as m, i (m.id)}{@const before = rows[i - 1]}
+        {#if newDay(before, m)}<div
+            data-day-divider
+            role="separator"
+            class="my-3 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
+          >
+            {dayLabel(m.ts, Date.now(), bridge.locale, (text) => t(text))}
+          </div>{/if}
+        <Message
+          message={m}
+          previous={newDay(before, m) || before?.system ? undefined : before}
+          vb={bridge}
+          {room}
+          actions={stillActions}
+          still
+        />{/each}
+    </div>{:else if line && got !== undefined}<div
       data-triage-thread
       class="flex items-start gap-2.5"
     >
@@ -462,7 +547,9 @@
         </div>
         <p class="m-0 break-words">{line.text}</p>
       </div>
-    </div>{:else if !peeking}<p class="m-0 text-xs text-muted-foreground">
+    </div>{:else if got !== undefined}<p
+      class="m-0 text-xs text-muted-foreground"
+    >
       {t("Abra a thread para ver as mensagens.")}
     </p>{/if}{/snippet}
 
@@ -655,10 +742,17 @@
               /></Button
             >
           </div>
+          <!-- The newest message at the bottom: mt-auto on the column, not justify-end on the scroller, which makes the
+               start of a long thread unreachable (the same as the room's chat). -->
           <div
-            class="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 pt-12 pb-3"
+            bind:this={scroller}
+            {onscroll}
+            data-triage-scroller
+            class="flex min-h-0 flex-1 flex-col overflow-y-auto px-1"
           >
-            {#if row}{@render thread(row)}{/if}
+            <div class="mt-auto" use:follow>
+              {#if row}{#key item?.key}{@render thread(row)}{/key}{/if}
+            </div>
           </div>
           <div class="shrink-0 px-3 pt-2 pb-3">
             {#if row}{@render reply(row)}{/if}

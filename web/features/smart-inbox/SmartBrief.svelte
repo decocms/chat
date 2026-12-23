@@ -3,7 +3,10 @@
   import type { Message } from "../../../shared/room";
   import type { BriefDone, InboxBrief } from "../../../shared/inboxBrief";
   import type { ChatBridge } from "../../app/chatTypes";
-  import type { TriagePeekItem } from "../../../shared/schemas";
+  import type {
+    TriagePeekItem,
+    TriageThreadResult,
+  } from "../../../shared/schemas";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -380,21 +383,33 @@
     local.triage = { keys: queue.map((r) => r.key), at: 0 };
     void loadPeeks(queue);
   }
-  // What the focus mode shows of each row beyond the brief (summary, last lines, PRs, files): one request per triage.
-  let peeks = $state<Record<string, TriagePeekItem>>({}),
-    peeking = $state(false);
+  // What the focus mode shows of each row beyond the brief (summary, PRs, files): one request per triage.
+  let peeks = $state<Record<string, TriagePeekItem>>({});
   async function loadPeeks(rows: readonly BriefRow[]) {
     if (!port.peek) return;
     const want = rows.filter((r) => !peeks[r.key]);
     if (!want.length) return;
-    peeking = true;
     const got = await port.peek(want).catch(() => null);
-    peeking = false;
     if (!got) return;
     const next = { ...peeks };
     for (const p of got) next[`${p.book_id}/${p.thread}`] = p;
     peeks = next;
   }
+  // The thread of the item on screen, and of the next one, drawn as the room draws it: one request per thread, kept for
+  // the triage. null: it did not come (the brief's own line shows).
+  let threads = $state<Record<string, TriageThreadResult | null>>({});
+  const asked = new Set<string>();
+  async function loadThread(row: BriefRow | undefined) {
+    if (!row || !port.thread || asked.has(row.key)) return;
+    asked.add(row.key);
+    const got = await port.thread(row).catch(() => null);
+    threads = { ...threads, [row.key]: got };
+  }
+  $effect(() => {
+    if (!local.triage) return;
+    void loadThread(focusItems[focusAt]?.row);
+    void loadThread(focusItems[focusAt + 1]?.row);
+  });
   /** On from the current item to the next one still open; none left: the triage ends by itself. */
   function advance() {
     const tr = local.triage;
@@ -940,6 +955,7 @@
     proof={proofText}
     {remindText}
     {peeks}
-    {peeking}
+    {threads}
+    {vb}
     error={focusError}
   />{/if}

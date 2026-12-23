@@ -27,7 +27,7 @@ import {
 } from "./person";
 import { EMAIL_RE } from "./auth";
 import { asLang, cookieLang, reqLang } from "./lang";
-import { triagePeek } from "./triagePeek";
+import { triagePeek, triageThread } from "./triagePeek";
 import {
   MeBook,
   MeData,
@@ -1204,6 +1204,8 @@ export function services(
       return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
     },
     triagePeek: (items) => triagePeek(env, email, items),
+    triageThread: (book_id, thread) =>
+      triageThread(env, email, book_id, thread),
     broadcasts: {
       preview: async (audience) => {
         const r = await resolveAudience(env.DB, email, audience);

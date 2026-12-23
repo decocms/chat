@@ -7,7 +7,10 @@ import type {
   BriefStuck,
   InboxBrief,
 } from "../../../shared/inboxBrief";
-import type { TriagePeekItem } from "../../../shared/schemas";
+import type {
+  TriagePeekItem,
+  TriageThreadResult,
+} from "../../../shared/schemas";
 
 /** What SmartBrief does outside its room: the room-scope controller gives it, only in a smart Inbox. */
 export type InboxBriefPort = {
@@ -34,6 +37,12 @@ export type InboxBriefPort = {
   peek?(
     rows: readonly { book: string; thread: string }[],
   ): Promise<TriagePeekItem[] | null>;
+  /** The triage's preview of one row's thread (POST /api/smart-inbox/triage/thread). Null: it did not come; the
+   *  triage shows the brief's own line. */
+  thread?(row: {
+    book: string;
+    thread: string;
+  }): Promise<TriageThreadResult | null>;
 };
 
 export type BriefRow =
