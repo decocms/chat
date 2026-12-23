@@ -8,7 +8,11 @@
   import { agentLive, provideAgentRoom } from "../profile/agentLive";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import type { ApplicationRoomScope } from "../application/types";
-  import { createApplicationInbox, INBOX_PAGE } from "../application/inbox";
+  import {
+    createApplicationInbox,
+    INBOX_PAGE,
+    inboxFoot,
+  } from "../application/inbox";
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScope, RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
@@ -311,11 +315,8 @@
                 }
               : undefined,
           retry:
-            $roomInboxView.phase === "error"
-              ? () => {
-                  const binding = get(roomInboxView).binding;
-                  if (binding) void roomInbox.refresh(binding);
-                }
+            $roomInboxView.phase === "error" || $roomInboxView.moreFailed
+              ? () => inboxFoot(roomInbox, get(roomInboxView)).onretry()
               : undefined,
           more:
             $roomInboxView.phase === "ready" && $roomInboxView.next

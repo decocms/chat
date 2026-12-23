@@ -546,13 +546,6 @@ export const nextTask = (epic: Pick<Epic, "tasks">) =>
  *  to room. */
 export const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all"];
 export const inboxChips = (): readonly InboxFilter[] => INBOX_CHIPS;
-/** The chip a room opens on: the chip you last picked, but "Todas" when "Pra você" has nothing (Pamela, 2026-12-16).
- *  There is no per-room memory of the chip: the last pick follows you from room to room, as before. */
-export const inboxLanding = (
-  picked: InboxFilter,
-  counts: { you: number },
-): InboxFilter => (picked === "you" && !counts.you ? "all" : picked);
-
 /** One face of the open-threads pill: a person, an agent (by its person and its name) or a bot. */
 export type InboxFace = {
   key: string;

@@ -116,12 +116,18 @@ export async function auditDesignSystemInbox(
         });
         return;
       }
-      await route.fulfill({ response, json: InboxThreadsResult.parse(data) });
+      const cursor = new URL(route.request().url()).searchParams.get("cursor");
+      await route.fulfill({
+        response,
+        json: InboxThreadsResult.parse((cursor && later[cursor]) || data),
+      });
     } catch (error) {
       if (!tearingDown) throw error;
     }
   };
   let data: InboxThreadsResult = { threads: [] };
+  /** The next pages, by their cursor. */
+  let later: Record<string, InboxThreadsResult> = {};
   let waits: MeResult["waits"] = [];
   const meUrl = (url: URL) => url.pathname === "/api/me";
   // The web reads pages (?limit=10&cursor=…): match the path, whatever the query.
@@ -349,7 +355,46 @@ export async function auditDesignSystemInbox(
         url === inboxUrl ? 1 : 0,
       );
     }
-    if (phoneSize) await page.setViewportSize(phoneSize);
+    result.phases.push(result.phase);
+
+    result.phase = "Unread finds a thread of a later page, and stops loading";
+    // Page two has no unread thread; page three has one, and is the last.
+    waits = [];
+    data = { ...data, next: "page-2" };
+    const old = thread(first, "Read long ago", now - 180_000, {
+      thread: "e0000002",
+      read_id: 1,
+    });
+    later = {
+      "page-2": { threads: [old], next: "page-3" },
+      "page-3": {
+        threads: [
+          thread(second, "Unread on page three", now - 240_000, {
+            thread: "e0000003",
+            read_id: 0,
+            last: { ...old.last!, id: 999_999, text: "Unread on page three" },
+          }),
+        ],
+        next: null,
+      },
+    };
+    for (const [size, url, root] of [
+      [page.viewportSize(), inboxUrl, "[data-inbox-nav]"],
+      [phoneSize, `${base}/`, "[data-home-inbox-list]"],
+    ] as const) {
+      if (size) await page.setViewportSize(size);
+      await page.goto(url);
+      await page.locator('[data-list-pill="unread"]:visible').click();
+      const inbox = page.locator(root);
+      await expect(
+        inbox.locator(`[data-thread-inbox-row="${second.id}/e0000003"]`),
+      ).toBeVisible();
+      await expect(
+        inbox.locator(`[data-thread-inbox-row="${first.id}/e0000002"]`),
+      ).toHaveCount(0);
+      await expect(inbox.locator("[data-inbox-skeleton]")).toHaveCount(0);
+      await page.locator('[data-list-pill="all"]:visible').click();
+    }
     result.phases.push(result.phase);
 
     // Search still closes with Escape.

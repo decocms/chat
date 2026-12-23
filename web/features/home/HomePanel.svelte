@@ -69,6 +69,7 @@
     inboxThreadRows,
     threadKey,
   } from "../application/threadInbox";
+  import { inboxFoot } from "../application/inbox";
   let {
     pwa,
     personal,
@@ -609,12 +610,7 @@
           roomIcon={roomIconById($account.me)}
           {lang}
           onopen={(row) => onnavigate(inboxTarget(row))}
-          more={!!$inboxView?.next}
-          onmore={() => {
-            const binding = $inboxView?.binding;
-            if (inbox && binding && inbox.owns(binding))
-              void inbox.loadMore(binding);
-          }}
+          {...inboxFoot(inbox, $inboxView)}
           empty={threadsPill === "unread"
             ? appText("Nada novo agora.")
             : threadsPill === "waiting"
