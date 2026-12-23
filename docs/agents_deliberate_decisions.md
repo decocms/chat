@@ -9311,6 +9311,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-22 · fix/thread-prefetch-late-refusal · An old refusal asks again
+
+- Agent: claude-opus-5-6
+- Context: A review of #1629 found that a refused read could close a room that you had opened again after it was asked, in every tab.
+- Decision:
+  - A refusal acts at once only when nothing in the tab is newer than its read. Else one new read decides. To ignore it would miss a real loss that happened after you came back.
+  - Between tabs, the word has the time of the read (`Date.now`), and each tab compares it with what it knows. When the room session closed the room, that time is not known, so the other tabs ask.
+  - Not covered, because the server corrects it at the next answer: a tab that did not open the room again still closes it on an old refusal, and deletes the shared saved copies. The other tab stays open and saves them again as it goes.
+- Other options: compare the session's generation only (it does not see an allowed read in the same opening, and it means nothing in another tab); ask again for every refusal (a real loss would hide one round trip later).
+- Risk: low. Only for the people with the flag `thread_prefetch`.
+- Undo: revert the pull request.
+- Status: open
+
 ### 2026-12-22 · feat/room-row-asks · A room's thread row says what waits on you, as the Inbox does
 
 - Agent: claude-opus-5-6
