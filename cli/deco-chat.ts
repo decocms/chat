@@ -56,6 +56,7 @@ import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { codexListenPrompt, launchPrompt, listenPrompt } from "./listenPrompt";
 import { hubWake } from "./hubWake";
+import { checkInDesiredFrame, runnerDesired } from "./runnerDesired";
 import { runnerPilot, runnerPilotPort, runnerScopeKey, type RunnerPilotState, type RunnerScope } from "./runnerPilot";
 import { claudeTranscript, type Listener, listenerAlive, ownAgentPid } from "./clientPid";
 import {
@@ -4062,8 +4063,6 @@ async function hub() {
   const profile = realpathSync(HOME);
   const pilotPort = runnerPilotPort(process.platform === "win32" ? profile.toLowerCase() : profile);
   const pilotGeneration = randomUUID();
-  // deco.chat's /mcp for every CLI process of this machine (cli/hubProxy.ts), with the hub's session.
-  const proxy = hubProxy({ session: () => session(), machine: machineHeaders });
   let lastUse = Date.now(),
     backoff = 1000,
     // A socket of this hub opened before: the next open is a reconnect (after a deploy every hub reconnects at once).
@@ -4159,16 +4158,31 @@ async function hub() {
       w();
     }
   };
-  // The machine's desired list (src/desiredState.ts), as the server last sent it ({t:"desired"}): the runner reads it
-  // here (GET /desired?since=<gen>&wait=<ms>, a long-poll until a newer list) instead of asking the server. gen -1:
-  // none yet (the socket did not open, or the server is older). Memory only: a new hub asks for it when it connects.
-  // kill: the removed agents whose process tree the runner kills (src/desiredState.ts killFor; an older server sends none).
-  let desired: { gen: number; agents: unknown[]; kill: unknown[] } = {
+  // The legacy runner keeps its existing transport. The scoped pilot only observes
+  // until it can verify terminal ownership independently of dc-/vb- naming.
+  let legacyDesired: { gen: number; agents: unknown[]; kill: unknown[] } = {
     gen: -1,
     agents: [],
     kill: [],
   };
   const desiredWaiters = new Set<() => void>();
+  const desiredScope = () => {
+    const s = readJson<Session | null>(SESSION, null);
+    return s && s.expires_at > Date.now() ? runnerScopeKey(runnerScope(s)) : null;
+  };
+  const desired = runnerDesired(desiredScope);
+  // Observe the real runner's check-in without extra upstream calls from the probe.
+  const proxy = hubProxy({
+    session: () => session(),
+    machine: machineHeaders,
+    observeCheckIn: (session, machine, id) => {
+      const scope = runnerScope(session);
+      if (scope?.machine !== machine) return;
+      const attempt = desired.begin(scope, "http");
+      if (attempt)
+        return (text) => desired.publish(attempt, checkInDesiredFrame(text, id));
+    },
+  });
   // Only a local caller with the token (cli/hubAuth.ts). A refusal is plain text: an older CLI's listen (no token) reads
   // it as "no hub" and falls back to the server's long-poll, instead of looping on an error.
   const token = newHubToken();
@@ -4250,7 +4264,25 @@ async function hub() {
       const action = u.searchParams.get("action");
       const send = (state: RunnerPilotState, status = 200) =>
         reply({ status, body: JSON.stringify({ pilot: true, state, managed_execution: false }), contentType: "application/json" });
-      if (action === "status" && req.method === "GET") return send(pilot.state());
+      if (action === "status" && req.method === "GET") {
+        const state = pilot.state();
+        if (state !== "observing") return send(state);
+        const snapshot = pilot.observes(desiredScope()) ? desired.current() : null;
+        const content = snapshot
+          ? snapshot.agents.length || snapshot.kill.length ? "present" : "empty"
+          : "unknown";
+        return reply({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            pilot: true,
+            state,
+            managed_execution: false,
+            desired: content,
+            ...(snapshot ? { desired_source: snapshot.source } : {}),
+          }),
+        });
+      }
       if (req.method !== "POST" || quitting) return send("unavailable", 405);
       if (action === "start") {
         readBody(64, (body) => {
@@ -4262,6 +4294,7 @@ async function hub() {
       if (action === "revoke") {
         readBody(64, (body) => {
           pilot.revoke(body.toString());
+          desired.reset();
           send(pilot.state());
         });
         return;
@@ -4432,9 +4465,9 @@ async function hub() {
         );
       const send = () => {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify(desired));
+        res.end(JSON.stringify(legacyDesired));
       };
-      if (desired.gen !== since || !wait) return send();
+      if (legacyDesired.gen !== since || !wait) return send();
       const done = () => {
         clearTimeout(t);
         send();
@@ -4626,7 +4659,12 @@ async function hub() {
     process.exit(0);
   };
   process.on("SIGTERM", quit).on("SIGINT", quit);
-  if (port === pilotPort) setInterval(() => void pilot.tick(), 1_000).unref();
+  if (port === pilotPort) {
+    setInterval(() => {
+      desired.sync();
+      void pilot.tick();
+    }, 1_000).unref();
+  }
   // Nobody listening for 15 min: go away (the next listener starts a fresh one).
   setInterval(() => {
     if (
@@ -4673,16 +4711,21 @@ async function hub() {
         store: createFileReplicaStore(replicaDir(HOME), { delayMs: 0 }),
         note: (kind, book) => note({ kind, book }),
       });
+    const headers = machineHeaders();
+    const localScope = runnerScope(s);
+    const scope = localScope?.machine === headers["x-deco-chat-machine"] ? localScope : null;
     const ws = new (WebSocket as any)(
       `${s.origin.replace(/^http/, "ws")}/mcp?wire=jsonrpc${replica ? "&rooms=1" : ""}`,
       {
         headers: {
           authorization: `Bearer ${s.access_token}`,
-          ...machineHeaders(),
+          ...headers,
         },
       },
     ) as WebSocket;
     sock = ws;
+    desired.reset();
+    const ticket = desired.begin(scope, "ws");
     let closed = false,
       heard = Date.now();
     let openedAt = 0;
@@ -4691,6 +4734,7 @@ async function hub() {
     const again = () => {
       if (closed) return;
       closed = true;
+      if (sock === ws) desired.reset();
       if (openedAt && Date.now() - openedAt > 60_000) backoff = 1000;
       try {
         ws.close();
@@ -4770,15 +4814,17 @@ async function hub() {
             ),
             kind: m.kind as "new" | "edit" | "delete" | "state",
           });
+        if (m.t === "desired" && !closed && sock === ws && ws.readyState === 1)
+          desired.publish(ticket, m);
         if (m.t === "desired" && Array.isArray(m.agents)) {
-          desired = {
-            gen: desired.gen + 1,
+          legacyDesired = {
+            gen: legacyDesired.gen + 1,
             agents: m.agents,
             kill: Array.isArray(m.kill) ? m.kill : [],
           };
-          for (const w of [...desiredWaiters]) {
-            desiredWaiters.delete(w);
-            w();
+          for (const waiter of [...desiredWaiters]) {
+            desiredWaiters.delete(waiter);
+            waiter();
           }
           note({ kind: "desired" });
         }

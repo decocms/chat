@@ -20,6 +20,8 @@ const RUNTIME = process.env.DECO_PILOT_TEST_RUNTIME ?? process.execPath;
 const ROOM = "fixture12345";
 const OWNER = "pilot@example.test";
 const TOKEN = `${OWNER}:grant-a:fixture-secret`;
+const MACHINE = `m_${"a".repeat(32)}`;
+const OTHER_TOKEN = "other@example.test:grant-b:fixture-other-secret";
 
 async function eventually<T>(
   read: () => T | Promise<T | undefined> | undefined,
@@ -88,12 +90,18 @@ function setup() {
   };
   let pings = 0;
   let replyToPing: () => boolean | Promise<boolean> = () => true;
+  let replyToCheckIn: () => unknown = () => ({});
+  const sockets = new Set<import("bun").ServerWebSocket<unknown>>();
   const tools: string[] = [];
   const upstream = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req, server) {
-      if (req.headers.get("authorization") !== `Bearer ${TOKEN}`)
+      if (
+        ![TOKEN, OTHER_TOKEN].some(
+          (token) => req.headers.get("authorization") === `Bearer ${token}`,
+        )
+      )
         return new Response(null, { status: 401 });
       if (server.upgrade(req)) return;
       const rpc = (await req.json()) as {
@@ -110,16 +118,31 @@ function setup() {
         return Response.json({
           jsonrpc: "2.0",
           id: rpc.id,
-          result: { tools: [{ name: "wait_for_messages", inputSchema: {} }] },
+          result: {
+            tools: ["wait_for_messages", "claude_rooms"].map((name) => ({
+              name,
+              inputSchema: {},
+            })),
+          },
         });
       tools.push(rpc.params?.name ?? "unknown");
+      const result =
+        rpc.params?.name === "claude_rooms" ? await replyToCheckIn() : {};
       return Response.json({
         jsonrpc: "2.0",
         id: rpc.id,
-        result: { content: [{ type: "text", text: "{}" }] },
+        result: { content: [{ type: "text", text: JSON.stringify(result) }] },
       });
     },
-    websocket: { message() {} },
+    websocket: {
+      message() {},
+      open: (socket) => {
+        sockets.add(socket);
+      },
+      close: (socket) => {
+        sockets.delete(socket);
+      },
+    },
   });
   const session = {
     origin: upstream.url.origin,
@@ -137,6 +160,7 @@ function setup() {
     }
   };
   save("session.json", session);
+  save("machine.json", { id: MACHINE });
   save("backfill.json", { done: Date.now() });
   save("update.json", { at: Date.now() });
   writeFileSync(
@@ -185,6 +209,8 @@ function setup() {
     return response.json() as Promise<{
       state: string;
       managed_execution: boolean;
+      desired?: string;
+      desired_source?: string;
     }>;
   };
   return {
@@ -199,6 +225,10 @@ function setup() {
     owner,
     control,
     tools,
+    sockets,
+    onCheckIn: (reply: typeof replyToCheckIn) => {
+      replyToCheckIn = reply;
+    },
     pings: () => pings,
     onPing: (reply: typeof replyToPing) => {
       replyToPing = reply;
@@ -463,5 +493,87 @@ test("an older hub keeps serving listen when it has no authenticated supervisor 
     } finally {
       await hub.stop(true);
     }
+  });
+}, 12_000);
+
+test("real hub scopes both transports and gives the probe only a readiness summary", async () => {
+  await fixture(async (f) => {
+    await bootPilot(f);
+    f.start("listen", "--room", ROOM);
+    expect(await f.waitFor("observing")).toMatchObject({
+      desired: "unknown",
+      managed_execution: false,
+    });
+    const socket = await eventually(() => [...f.sockets][0]);
+    socket.send(
+      JSON.stringify({ t: "desired", machine: MACHINE, agents: [], kill: [] }),
+    );
+    await eventually(async () =>
+      (await f.control("status")).desired_source === "ws" ? true : undefined,
+    );
+    expect(await f.control("status")).toMatchObject({
+      desired: "empty",
+      desired_source: "ws",
+    });
+    socket.send(
+      JSON.stringify({
+        t: "desired",
+        machine: MACHINE,
+        agents: [],
+        kill: [{ agent_id: `a_${"d".repeat(32)}`, epoch: 1 }],
+      }),
+    );
+    await eventually(async () =>
+      (await f.control("status")).desired === "present" ? true : undefined,
+    );
+
+    socket.close();
+    await eventually(async () =>
+      (await f.control("status")).desired === "unknown" ? true : undefined,
+    );
+    const args = JSON.stringify({
+      machine: { id: MACHINE, name: "Synthetic fixture" },
+    });
+    const checkIn = () => f.start("call", "claude_rooms", args).done;
+    f.onCheckIn(() => ({ desired_machine: MACHINE, desired: [] }));
+    expect((await checkIn()).code).toBe(0);
+    expect(await f.control("status")).toMatchObject({
+      desired: "empty",
+      desired_source: "http",
+    });
+
+    f.onCheckIn(() => ({ desired: [] }));
+    expect((await checkIn()).code).toBe(0);
+    expect(await f.control("status")).toMatchObject({ desired: "unknown" });
+
+    let finish: ((result: unknown) => void) | undefined;
+    f.onCheckIn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const delayed = checkIn();
+    const complete = await eventually(() => finish);
+    f.save("session.json", { ...f.session, access_token: OTHER_TOKEN });
+    expect((await f.control("status")).desired_source).toBeUndefined();
+    await f.waitFor("idle");
+    f.start("listen", "--room", "fixture67890");
+    expect(await f.waitFor("observing")).toMatchObject({
+      desired: "unknown",
+      managed_execution: false,
+    });
+    complete({
+      desired_machine: MACHINE,
+      desired: [],
+      kill: [{ agent_id: `a_${"d".repeat(32)}`, epoch: 1 }],
+    });
+    expect((await delayed).code).toBe(0);
+    expect(await f.control("status")).toMatchObject({
+      desired: "unknown",
+      managed_execution: false,
+    });
+    expect(f.read("herdr.pid")).toBeUndefined();
+    expect(existsSync(join(f.dir, "terminal-ops"))).toBe(false);
   });
 }, 12_000);

@@ -2568,7 +2568,8 @@ async function call(
         desiredFor(db, me.email, mid),
         killFor(db, me.email, mid),
       ]);
-      return { desired, kill, rooms: [], agents: [] };
+      // Only an authorized check-in can identify an empty list for this machine.
+      return { desired_machine: mid, desired, kill, rooms: [], agents: [] };
     }
     case "switch_claude": {
       const id = await room();

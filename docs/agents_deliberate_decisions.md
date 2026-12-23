@@ -9372,3 +9372,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · codex/hub-desired-scope-6652 · Pilot observes scoped runner snapshots
+
+- Agent: gpt-6.2-sol
+- Context: The Herdr supervision pilot needs to distinguish a fresh empty list from an unknown list before it can supervise execution.
+- Decision: Use a dedicated in-memory store to fence desired snapshots from the authenticated socket and the existing runner check-in. Keep the status to readiness and source, and expire the HTTP fallback four minutes from dispatch.
+- Other options: An independent polling endpoint would add upstream calls. Feeding the scoped cache into the existing reconciler would let a new account's empty list affect terminals whose ownership remains unverified.
+- Risk: low
+- Undo: Revert the scoped observer and the optional machine field in the check-in response.
+- Status: open

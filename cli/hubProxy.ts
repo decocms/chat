@@ -57,9 +57,17 @@ export type ProxyAnswer = {
   error?: HubError;
 };
 
-export function hubProxy(deps: {
+export function hubProxy<
+  S extends { origin: string; access_token: string },
+>(deps: {
   /** The hub's session: throws with a message a person can act on (not logged in, refresh refused). */
-  session: () => Promise<{ origin: string; access_token: string }>;
+  session: () => Promise<S>;
+  // Observe successful runner check-ins with the exact credential and machine sent upstream.
+  observeCheckIn?: (
+    session: S,
+    machine: string,
+    rpcId: unknown,
+  ) => ((text: string) => void) | undefined;
   machine: () => Record<string, string>;
   fetch?: typeof fetch;
   now?: () => number;
@@ -98,7 +106,11 @@ export function hubProxy(deps: {
       incoming: Record<string, string | string[] | undefined>,
     ): Promise<ProxyAnswer> {
       const headers = forwardHeaders(incoming);
-      let msg: { id?: unknown; method?: unknown };
+      let msg: {
+        id?: unknown;
+        method?: unknown;
+        params?: { name?: unknown; arguments?: { machine?: { id?: unknown } } };
+      };
       try {
         msg = JSON.parse(body) as typeof msg;
       } catch {
@@ -116,12 +128,21 @@ export function hubProxy(deps: {
           upstream: true,
         };
       }
-      let s: { origin: string; access_token: string };
+      let s: S;
       try {
         s = await deps.session();
       } catch (e) {
         return sessionError(e);
       }
+      const machineHeaders = deps.machine();
+      const machine = machineHeaders["x-deco-chat-machine"];
+      const observe =
+        machine &&
+        msg.method === "tools/call" &&
+        msg.params?.name === "claude_rooms" &&
+        msg.params.arguments?.machine?.id === machine
+          ? deps.observeCheckIn?.(s, machine, msg.id)
+          : undefined;
       let r: Response;
       try {
         r = await doFetch(`${s.origin}/mcp`, {
@@ -130,7 +151,7 @@ export function hubProxy(deps: {
             "content-type": "application/json",
             ...headers,
             authorization: `Bearer ${s.access_token}`,
-            ...deps.machine(),
+            ...machineHeaders,
           },
           body,
         });
@@ -142,6 +163,7 @@ export function hubProxy(deps: {
         );
       }
       const text = await r.text();
+      if (r.ok && !r.redirected) observe?.(text);
       if (key && r.ok) {
         try {
           if (

@@ -125,6 +125,7 @@ export function runnerPilot(deps: {
     },
     tick,
     state,
+    observes: (key: string | null) => !!key && requested?.key === key && state() === "observing",
     active: () => !!child || verifying,
     stop,
   };
