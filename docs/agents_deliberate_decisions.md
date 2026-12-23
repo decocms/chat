@@ -9264,6 +9264,95 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-22 · feat/thread-prefetch-flag · Threads read before the click, behind a flag
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked to try the thread download in production for one person, behind `src/flags.ts` (room b1e9be13fb69, thread a42b173d, msg 6439). The prototype has its own sync core; the app has its session, reducer and data flow. The repository is public.
+- Decision:
+  - The prototype's core is not used. The app's session stays the truth, and saved messages only join the room before the first frame. A failure is "no saved copy".
+  - The flag is `thread_prefetch`, a SHA-256 of the email in the code (as the smart Inbox had), with the Worker var `THREAD_PREFETCH` to turn it off or widen it.
+  - A saved thread shows under the same conditions as the app's saved room, without waiting for an access check. The prototype's stricter rule made a click at the start of the page wait one round trip.
+  - Each draw from a saved copy is checked with one read. It replaces the page that the click asks for today, so a hit does not cost more requests than a normal open.
+  - The background reads are `messages.list` and `messages.getMany` only. Reading whole rooms that this device never opened (`room.get`) was removed: it can write a first read point for the person. So the first open of such a room is as today.
+  - A refused read of a room takes it off the screen in every tab of the browser, through a `BroadcastChannel` that only the flag's chunk opens. Without it, a second tab kept the room until its own next refusal and could save it again.
+  - A database of its own, not a new store in `deco-room-cache`: that version change would touch everyone.
+  - No holdout. With one person it would make some of their clicks slow and still give few samples. The comparison is `nav_fill`: `prefetch_hit` against `prefetch_miss`, and against the other sources, which are the people without the flag.
+- Other options: put the messages in the saved rooms (the 400-message limit cuts exactly the older threads); memory only (a reload starts again from nothing); replace the session's sync with the prototype's core (a large change before there is a result).
+- Risk: medium for the person with the flag (a stale line can show until the check ends). Low for the others: the door does nothing, and the session's new hook is not set or returns the same room.
+- Undo: set `THREAD_PREFETCH` to `off`, or revert the pull request.
+- Status: open
+
+### 2026-12-22 · feat/thread-row-end-slot · One slot at the end of a thread row
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved the mock (option A, `@` in the center): one slot at the end of a thread row, with a mention, else the number, else the tasks, the same in a room and in the Inbox. The mock does not say these details.
+- Decision:
+  - A new component, `RowEnd`, with a pure rule, `rowEnd`. `StateBadge` does not change, because rooms, DMs, folders and the tray use it. `InboxRow` takes the slot as a snippet (`end`).
+  - A done thread has no mention and no number, in both lists. The room's list did this already.
+  - A done thread with tasks shows its count, not the ✓. The ✓ is the `check` icon (rule 13), in the same 18px box as the number.
+  - The `@` uses `text-destructive-text`. In light, its contrast is under 4.5:1 on a row under the pointer and on the selected row. No existing token is a darker red.
+  - The gallery has the two real lists with the same threads (`?probe=row-end`). The room layout browser suite compares them.
+- Other options: change `StateBadge` for all its users (Gimenes asked only for thread rows); a new darker red token (it changes the approved color).
+- Risk: low. A row with a mention or a number does not show its tasks: they are in the tooltip, and a phone has no tooltip.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · 0485e782/chat-ux-check · chat-ux sync check on feature pull requests
+
+- Agent: claude-opus-5-5
+- Context: Dex asked for a pull request check, the same in chat, chat-desktop, chat-ios and chat-android: a feature pull request (branch `feat/`, `uxp/` or `parity/`, or a title that starts with `feat`) links its decocms/chat-ux pull request or has a line `chat-ux: n/a — <reason>`. Bots and the label `chat-ux:skip` are out of scope. The details below are not in the request.
+- Decision:
+  - The scope also has the branches `uxparity/`, `parity` without a slash (`parity1015/`, `parity-1815-…`), `port/` and `port-`. In the last 100 merged pull requests of the four repositories, these branches carry the parity work of the native apps.
+  - The rule is one POSIX sh script with its tests in `.github/chat-ux-sync/`, not a TypeScript script in `scripts/`: the three other repositories have no Bun, and the four copies stay identical. The workflow runs the tests before the check.
+  - The check ignores text in HTML comments, so the hints of the pull request template do not pass it. The reason must have 10 characters or more, counted as characters, and a `<…>` placeholder does not count.
+  - A bot is an author whose login ends with `[bot]` or whose type is `Bot`. No repository has pull requests from a release bot: version bumps are commits or pull requests by people.
+- Other options: a required check (a branch protection setting, for a human); a check that the chat-ux pull request exists (chat-ux is private, so it needs a token with access to it).
+- Risk: low. A new workflow that is not required. It reads only the event.
+
+### 2026-12-22 · feat/triage-focus-mode · "Triar agora" opens a focus mode (TriageFocus)
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock v8 (deco.chat room b1e9be13fb69, thread 2ab5c1c0, m5999): the brief stays as it is, "Triar agora" opens a focus mode. Spec: decocms/chat-ux `inbox.triage-focus`.
+- Decision:
+  - A new component `web/features/smart-inbox/TriageFocus.svelte`: no existing one draws a full-frame view over the sidebar with the rail still visible. It is a bits-ui `Portal` at `left-[68px]` (the rail's width), not a change to AppShell's grid, so the brief keeps its state in one place (SmartBrief).
+  - E, S and M wait until the exit: the snackbar "Triagem: … · Desfazer" (8 s) undoes them all, then they go to the server. A reply goes at once (it cannot be taken back).
+  - The reply's 2–3 suggestions are fixed short lines per kind of row ("Pode seguir.", "Pode fechar.", the "Lembrar" line), until the server can propose them.
+  - "Resumo da thread" is the ask's one line, and the thread column shows that line, until the server sends the thread doc's **Agora:** paragraph and the last messages (phase 2).
+  - An item that was handled stays in the dots with its stamp; its buttons are off (K goes back to it without undoing it).
+- Other options: collapse the sidebar in AppShell (a store shared with the brief); send each action after 5 s, as before.
+- Risk: medium. Closing the tab in the 8 s after the exit loses the E/S/M of that triage (they were not sent yet).
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-22 · fix/thread-prefetch-late-refusal · An old refusal asks again
+
+- Agent: claude-opus-5-6
+- Context: A review of #1629 found that a refused read could close a room that you had opened again after it was asked, in every tab.
+- Decision:
+  - A refusal acts at once only when nothing in the tab is newer than its read. Else one new read decides. To ignore it would miss a real loss that happened after you came back.
+  - Between tabs, the word has the time of the read (`Date.now`), and each tab compares it with what it knows. When the room session closed the room, that time is not known, so the other tabs ask.
+  - Not covered, because the server corrects it at the next answer: a tab that did not open the room again still closes it on an old refusal, and deletes the shared saved copies. The other tab stays open and saves them again as it goes.
+- Other options: compare the session's generation only (it does not see an allowed read in the same opening, and it means nothing in another tab); ask again for every refusal (a real loss would hide one round trip later).
+- Risk: low. Only for the people with the flag `thread_prefetch`.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-22 · feat/room-row-asks · A room's thread row says what waits on you, as the Inbox does
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: a room's list is the Inbox filtered by one room, so only what locates the room can be different. The decision of `feat/shared-thread-row` kept what waits on you in the Inbox only. This entry replaces that part.
+- Decision:
+  - One path, `room-sidebar/threadAsk.ts`, changes the waits of a thread (`/api/me`) into the row's text, the tooltip and the message that "Dispensar" has seen. `ThreadRow` calls it for the two lists. The room's own tooltip words ("Espera você: uma pergunta pra você") are removed.
+  - In a room, what waits on you hides the last line and your draft, as in the Inbox. A done or dismissed thread has none.
+  - A thread that is for you with no known reason says "você acompanha esta thread" in the two lists. "precisa de você" is removed: the ask says it.
+  - The room's "Não lidas" pill shows the bold rows, as the Inbox's pill does. The Inbox's bold row says "Mensagens novas" in its tooltip, as the room's row does.
+  - The open room gives its threads' state and task count to the Inbox's rows (`shared/state/facts.ts`), so "3/7" changes at once for a thread of the open room. Other rooms' counts change on the next read of the Inbox.
+  - The two lists use one skeleton (`InboxSkeleton`), for the first load and for the next page. The room's "Mostrar mais" text is gone: the list loads the next page with no click.
+- Other options: keep the last line and put what waits on you in a third line (the row keeps two lines). Make the pills, the empty states and the j/k keys the same too (the pills are version B, a recorded choice; the keys need the rows that the room's list does not draw).
+- Risk: low to medium. In a room, the last message of a thread that waits on you is not in the list.
+- Undo: revert the commit.
+- Status: open
+
 ### 2026-12-22 · codex/hub-supervised-runner-6465 · Probe supervision before terminal control
 
 - Agent: Codex

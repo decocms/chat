@@ -39,6 +39,12 @@ export function roomSynced(roomId: string, newMessages: number | null) {
     tracker?.answered(roomId, newMessages);
   } catch {}
 }
+/** With the flag `thread_prefetch`: the thread about to open had its messages read before (`hit`), or not. */
+export function threadPrefetched(roomId: string, thread: string, hit: boolean) {
+  try {
+    tracker?.prefetched(roomId, thread, hit);
+  } catch {}
+}
 /** The share of your rooms and DMs saved in IndexedDB (web/features/room-cache/store.ts keep). The first one counts. */
 export function roomsCovered(
   wanted: readonly string[],
@@ -198,6 +204,7 @@ function install(win: Window & typeof globalThis): Rum {
     afterPaint: (fn) => win.requestAnimationFrame(() => win.setTimeout(fn, 0)),
     started: () => r.navStarted(),
     measured: (kind, src, ms, more) => r.navMeasured(kind, src, ms, more),
+    filled: (src, ms) => r.navFilled(src, ms),
     synced: (kind, fresh) => r.synced(kind, fresh),
   });
   const nav = tracker;

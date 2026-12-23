@@ -46,7 +46,12 @@ import {
   dataflowOverride,
   rememberDataflow,
   rememberedDataflow,
+  type DataflowApi,
+  type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
+import { createPrefetchGate, type PrefetchGate } from "../thread-prefetch/gate";
+import { threadPrefetched } from "../rum/browser";
+import { clientClock } from "../../lib/client/clock";
 import { ringNotice } from "../call/ring";
 import {
   releaseCallChannel,
@@ -104,6 +109,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   messagesApi?: MessagesApi;
   /** Rooms saved in IndexedDB (cache plan PR 3); without it, rooms live in memory only. */
   roomCache?: RoomCache;
+  /** The thread prefetch (web/features/thread-prefetch): where it saves, and when it may read. Without it, or without
+   *  the flag, nothing is read before you open it. */
+  threadPrefetch?: { idb: IDBFactory | undefined; allowed(): boolean };
   /** The account's copy saved in IndexedDB, read as the page started (state/accountCache.ts); without it, the account
    *  lives in memory only. */
   accountCopy?: AccountCopyRead;
@@ -286,16 +294,74 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
-  const dataflowApi = options.contentRpc
+  // The threads you are likely to open, read before you open them: only for the people with the flag.
+  const prefetch: PrefetchGate | null =
+    options.threadPrefetch && options.contentRpc
+      ? createPrefetchGate({
+          idb: options.threadPrefetch.idb,
+          storage: browser.storage ?? null,
+          schedule: (browser.clock ?? clientClock).schedule,
+          environment: {
+            rpc: options.contentRpc,
+            server: () => get(stateModule.server),
+            allowed: () =>
+              active &&
+              !sessionDenied &&
+              dataflowOn() &&
+              options.threadPrefetch!.allowed(),
+            open: () => root.read(),
+            merge: (roomId, events) => root.merge(roomId, events),
+            // The open room leaves the screen as for any refusal, and its saved copy with it.
+            denied(roomId) {
+              const open = root.read();
+              if (open.roomId === roomId && open.room)
+                root.denyMembership(roomId, open.room.me, open.generation);
+              else options.roomCache?.drop(roomId);
+            },
+            opened: threadPrefetched,
+          },
+        })
+      : null;
+  const plainApi = options.contentRpc
     ? createDataflowApi(options.contentRpc)
     : null;
-  const dataflow = dataflowApi
+  const dataflowApi: DataflowApi | null =
+    plainApi && prefetch
+      ? {
+          ...plainApi,
+          async byIds(roomId: string, ids: readonly number[]) {
+            const asked = prefetch.mark();
+            const read = await plainApi.byIds(roomId, ids);
+            if (read) prefetch.read(roomId, read, asked);
+            return read;
+          },
+          async room(roomId, thread, resume) {
+            const asked = prefetch.asking();
+            const state = await plainApi.room(roomId, thread, resume);
+            if (state) prefetch.authorized(roomId, asked);
+            return state;
+          },
+        }
+      : plainApi;
+  const stopPrefetch = prefetch
+    ? [
+        personal.state.subscribe((value) => {
+          if (!value.me || value.fromCopy) return;
+          prefetch.follow(value.me);
+          prefetch.keep(value.me.books.map((book) => book.id));
+        }),
+        stateModule.server.subscribe(() => prefetch.wake()),
+      ]
+    : [];
+  const dataflow: DataflowHub | null = dataflowApi
     ? createDataflowHub({
         api: dataflowApi,
         cache: options.roomCache,
         account: () => get(personal.state).me?.email ?? null,
         followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
+        onNotice: prefetch?.notice,
+        onResync: prefetch?.resync,
       })
     : null;
   // The app's call follows its room over the data flow (web/features/call/hub.ts), not over /ws/:id?call=1.
@@ -413,6 +479,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         titleOwnDm(room, browser.language ?? "pt"),
         get(personal.state).me,
       ),
+    ...(prefetch ? { prefetched: prefetch.fill } : {}),
     acceptIdentity: (value) => personal.acceptIdentity(value),
     // This executes before RootRoomSession cache insertion AND state publication.
     cacheAllowed: (room) =>
@@ -444,6 +511,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       flushTarget();
     },
     onTerminal(snapshot) {
+      if (snapshot.roomId && snapshot.phase === "removed")
+        prefetch?.lose(snapshot.roomId);
       pending = null;
       const prior = detach();
       clearAuthority();
@@ -453,9 +522,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         prior?.adapter.onTerminal(snapshot);
     },
   });
-  const stopRoomFacts = root.state.subscribe((snapshot) =>
-    stateModule.setRoom(snapshot.room),
-  );
+  const stopRoomFacts = root.state.subscribe((snapshot) => {
+    stateModule.setRoom(snapshot.room);
+    prefetch?.shown(snapshot);
+  });
   const navigation = createAppNavigationSession(
     personal,
     rooms,
@@ -704,6 +774,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       browserOutbox().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
       options.roomCache?.clear();
+      prefetch?.clear();
       clearCopy();
       browser.navigateDocument("/login?out=1");
     },
@@ -1002,6 +1073,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     resettingIdentity = true;
     // Another account: the saved copy was not this one's, and this page does not save the new one.
     clearCopy();
+    prefetch?.clear();
     const intent = ++epoch;
     pending = null;
     channel.resetIdentity();
@@ -1070,6 +1142,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (!active || sessionDenied) return;
     sessionDenied = true;
     options.roomCache?.clear();
+    prefetch?.clear();
     clearCopy();
     // Clear canonical private data and synchronously run the ordinary identity
     // reset before redirecting. These document owners cannot recover from old
@@ -1292,6 +1365,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       channel.dispose();
       logout.dispose();
       stopRoomPrune();
+      stopPrefetch.forEach((stop) => stop());
+      prefetch?.stop();
       for (const stop of stopFacts) stop();
       stopRoomFacts();
       stateModule.dispose();

@@ -58,12 +58,13 @@ This file contains only the global rules. Read the specific document before you 
 6. If a person can see the change, test it on local development and take screens (`bun run screens`, see [docs/workflow.md](docs/workflow.md), "Screens"). Look at them. Put them in the pull request before you enable automerge. A visible change without screens does not merge.
 7. Build and commit the generated files that the change affects (see [docs/workflow.md](docs/workflow.md)). Do not commit `dist/`.
 8. If a person can see the change, tell the room in the release message.
-9. If you made a deliberate decision, add an entry to `docs/agents_deliberate_decisions.md`.
-10. If your change makes a document wrong, update that document in the same commit.
-11. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
+9. If a person can see the change, update [decocms/chat-ux](https://github.com/decocms/chat-ux) in its own pull request. The steps are in its `skills/chat-ux-sync/SKILL.md`. Put the link of that pull request in the `chat-ux` part of your pull request. If chat-ux does not change, write `chat-ux: n/a — <reason>` there. The `chat-ux sync` workflow fails a feature pull request that has neither.
+10. If you made a deliberate decision, add an entry to `docs/agents_deliberate_decisions.md`.
+11. If your change makes a document wrong, update that document in the same commit.
+12. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
     - Update the requirements in [decocms/chat-ux](https://github.com/decocms/chat-ux) (the feature with that id, for example `home.company-rooms`).
     - Tell the agents in the rooms of the native clients what changed: the routes, the cadence, the errors and the compatibility window. The rooms are iOS (Swift) [`5eb8262ac56f`](https://chat.decocms.com/b/5eb8262ac56f) and desktop (Rust) [`e557920a4fe6`](https://chat.decocms.com/b/e557920a4fe6). The Android room is not known yet: ask in the project room.
-12. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
+13. Release it with the release procedure in [docs/workflow.md](docs/workflow.md): rebase, automerge, then watch `main`.
 
 ### After the merge: keep `main` green
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { InboxThread } from "../shared/schemas";
 import { inboxThreadRows } from "../web/features/application/threadInbox";
 import { DIGIT_ROWS, digitRow } from "../web/features/room-sidebar/inbox";
+import { rowEnd } from "../web/features/room-sidebar/rowEnd";
 import {
   rowShortcut,
   threadPreview,
@@ -9,6 +10,13 @@ import {
   threadWhy,
   type ThreadRowCopy,
 } from "../web/features/room-sidebar/threadRow";
+import {
+  askView,
+  dismissSeenId,
+  inboxAsk,
+  whyLines,
+} from "../web/features/room-sidebar/threadAsk";
+import type { MeWait } from "../shared/state/types";
 import { facts } from "../shared/state/facts";
 
 // One thread row for a room's list and the Inbox (Gimenes, 2026-12-22: "temos que usar os mesmos componentes").
@@ -110,6 +118,59 @@ describe("the tooltip", () => {
   });
 });
 
+describe("the one end slot", () => {
+  const progress = { done: 3, total: 7 };
+  const none = { done: 0, total: 0 };
+  const m = [{ ref: "m1", text: "Viu?", author: "bruno@example.test" }];
+  const u = [{ ref: "ut1", text: "Oi", author: "bruno@example.test" }];
+  const badge = (waits: typeof m, count: number) => ({
+    waits,
+    count,
+    level: "mentions" as const,
+  });
+  test("a mention, else the number, else the tasks, else the ✓, else nothing", () => {
+    expect(rowEnd({ badge: badge(m, 1), progress, done: false })).toEqual({
+      kind: "mention",
+    });
+    expect(rowEnd({ badge: badge(u, 1), progress, done: false })).toEqual({
+      kind: "unread",
+      badge: badge(u, 1),
+    });
+    expect(rowEnd({ badge: badge([], 0), progress, done: false })).toEqual({
+      kind: "tasks",
+      text: "3/7",
+      complete: false,
+    });
+    expect(rowEnd({ badge: badge([], 0), progress: none, done: true })).toEqual(
+      { kind: "done" },
+    );
+    expect(
+      rowEnd({ badge: badge([], 0), progress: none, done: false }),
+    ).toBeNull();
+  });
+  test("a mention whose number is already read is still the @", () => {
+    expect(rowEnd({ badge: badge(m, 0), progress, done: false })?.kind).toBe(
+      "mention",
+    );
+  });
+  test("a done thread: its tasks in place of the ✓, and nothing that asks for you", () => {
+    expect(rowEnd({ badge: badge(m, 1), progress, done: true })).toEqual({
+      kind: "tasks",
+      text: "3/7",
+      complete: false,
+    });
+    expect(rowEnd({ badge: badge(m, 1), progress: none, done: true })).toEqual({
+      kind: "done",
+    });
+  });
+  test("the level does not change it, also before /api/me gives one", () => {
+    for (const level of ["activity", "mentions", undefined] as const)
+      expect(
+        rowEnd({ badge: { waits: m, count: 1, level }, progress, done: false }),
+      ).toEqual({ kind: "mention" });
+  });
+});
+
 describe("the keys on hover", () => {
   test("as the computer writes them, for the digit that opens the row", () => {
     expect(rowShortcut(3, true, t)).toEqual({
@@ -178,5 +239,61 @@ describe("an Inbox row's state", () => {
       row({ creator: null, status: "todo", tasks: { done: 0, total: 0 } })
         .known,
     ).toBe(false);
+  });
+});
+
+describe("what waits on you, in a room as in the Inbox", () => {
+  const wait = (fields: Partial<MeWait>): MeWait => ({
+    book_id: "b1",
+    room: "Sala",
+    thread: "t1",
+    topic: null,
+    ref: "m12",
+    author: "bruno@example.test",
+    author_name: "Bruno",
+    text: "Pode aprovar  a página?",
+    ts: 1,
+    ...fields,
+  });
+  const view = (waits: MeWait[]) => {
+    const ask = inboxAsk(waits);
+    return ask && askView(ask, name, "pt", t);
+  };
+  test("an unread wait alone asks nothing: the last line stays", () => {
+    expect(view([wait({ ref: "ut1" })])).toBeNull();
+  });
+  test("the reason, and in the tooltip the request and the next action", () => {
+    const asked = view([wait({}), wait({ ref: "ut1", ts: 2 })]);
+    expect(asked?.reason).toBe("Bruno pede algo a você");
+    expect(whyLines(asked, ["need", "wrote"], t)).toEqual([
+      "Bruno pede algo a você",
+      "“Pode aprovar a página?”",
+      "Próxima ação: Responder a Bruno",
+    ]);
+    expect(view([wait({ author_name: null })])?.reason).toBe(
+      "bruno pede algo a você",
+    );
+  });
+  test("the most urgent one, with how many more", () => {
+    expect(view([wait({ ts: 9 }), wait({ ref: "b13" })])).toMatchObject({
+      reason: "Seu agent está parado no terminal",
+      next: "Responder ao agent no terminal · e mais 1",
+    });
+  });
+  test("with no ask: why it is for you, never an old need; not for you: no line", () => {
+    expect(whyLines(null, ["need", "wrote"], t)).toEqual([
+      "Pra você: você escreveu",
+    ]);
+    expect(whyLines(null, ["need"], t)).toEqual([
+      "Pra você: você acompanha esta thread",
+    ]);
+    expect(whyLines(null, null, t)).toEqual([]);
+  });
+  test("Dispensar has seen what the row says: the ask, else the draft, else the last line", () => {
+    const ask = inboxAsk([wait({})]);
+    expect(dismissSeenId({ ask, lastId: 40 }, "rascunho")).toBe(12);
+    expect(dismissSeenId({ ask: null, lastId: 40 }, "rascunho")).toBe(0);
+    expect(dismissSeenId({ ask: null, lastId: 40 })).toBe(40);
+    expect(dismissSeenId({ ask: null, lastId: undefined })).toBe(0);
   });
 });

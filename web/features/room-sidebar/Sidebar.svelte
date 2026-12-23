@@ -304,6 +304,7 @@
           room={drawnRoom}
           {thread}
           {vb}
+          lang={locale?.startsWith("en") ? "en" : "pt"}
           drafts={unsent}
           {sending}
           onopen={open}
