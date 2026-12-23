@@ -1075,8 +1075,6 @@ const EN: Readonly<Record<string, string>> = {
   "Mostrar threads": "Show threads",
   "Recolher threads": "Hide threads",
   "Fixar a barra aberta": "Keep the bar open",
-  "{n} threads com novidade": "{n} threads with news",
-  novas: "new",
   "O chat sugere uma thread": "chat suggests a thread",
   "Ele viu isso na conversa e acha que vale virar uma thread, com as tarefas abaixo.":
     "It saw this in the conversation and thinks it's worth a thread, with the tasks below.",

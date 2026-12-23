@@ -191,19 +191,6 @@
     !$geometry.mobile && !conversation && !list && !solo,
   );
   const barClosed = $derived(threadsBar && $geometry.sidebarCollapsed);
-  // The room's threads with something new for you, as the list's "Não lidas" counts them: "N novas" in the crumb and a
-  // dot on ◧ while the bar is closed.
-  const newThreads = $derived(
-    barClosed
-      ? header.room.epics.filter(
-          (epic) =>
-            epic.id !== header.thread &&
-            !epic.done &&
-            !!header.room.unread?.includes(epic.id) &&
-            !header.room.dismissedThreads?.includes(epic.id),
-        ).length
-      : 0,
-  );
   // A tap on ◧ shows the bar over the chat; a click pins it (A). The pointer's kind comes with pointerdown.
   let toggleTouch = false;
   const peekTrigger = {
@@ -772,12 +759,7 @@
         }}
         onclick={(event: MouseEvent) => {
           if (live(event)) toggleThreads();
-        }}
-        ><Icon icon="layout-left" size={18} />{#if newThreads}<span
-            data-threads-dot
-            aria-hidden="true"
-            class="absolute top-1.5 right-1.5 size-2 rounded-full bg-destructive ring-2 ring-background"
-          ></span>{/if}</IconButton
+        }}><Icon icon="layout-left" size={18} /></IconButton
       >{/if}
     <div
       data-header-title
@@ -805,7 +787,7 @@
           {list}
           roomIcon={header.roomIcon}
           lang={en ? "en" : "pt"}
-          threads={barClosed ? { news: newThreads, ...peekTrigger } : undefined}
+          threads={barClosed ? peekTrigger : undefined}
         />{/if}
     </div>
   </div>
