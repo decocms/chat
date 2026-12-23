@@ -31,6 +31,8 @@ export type InboxSnapshot = {
   next: string | null;
   /** A next page is on its way. */
   more: boolean;
+  /** The last next page failed: the list's foot says so, and asks again only on "Tentar de novo". */
+  moreFailed?: boolean;
   /** "loading": a page is on its way. The list keeps the order it drew until it comes (ThreadInbox `holding`). */
   phase: "idle" | "loading" | "ready" | "error";
   /** This binding's first page came. Before it the list draws no row (ThreadInbox `loading`): /api/me's waits alone
@@ -43,6 +45,8 @@ export type InboxSnapshot = {
 /** The Inbox reads about this many threads at a time, and the next ones as you scroll (Gimenes: "load about 10
  *  and do infinite scroll"). */
 export const INBOX_PAGE = 10;
+/** The longest page of GET /api/inbox/threads (src/forYou.ts FOR_YOU_PAGE_MAX). */
+const LONG_PAGE = 50;
 /** After a room wrote a thread for you (`followingProjected`) or a change from the Home's open thread, the Inbox's
  *  threads read again once this quiet time passed (a burst = one read). A change of /api/me's waits reads at once. */
 export const THREADS_AGAIN_MS = 2000;
@@ -208,6 +212,7 @@ export function createApplicationInbox(
       phase: "loading",
       error: null,
       more: false,
+      moreFailed: false,
     }));
     if (!owns(binding) || ticket !== readRevision) return;
     try {
@@ -217,7 +222,7 @@ export function createApplicationInbox(
       const read = await reader.run(
         (signal) =>
           services.personal.api.inboxThreads(signal, {
-            limit: Math.min(50, Math.max(INBOX_PAGE, shown)),
+            limit: Math.min(LONG_PAGE, Math.max(INBOX_PAGE, shown)),
             ...(room ? { room } : {}),
           }),
         AUTH_REQUEST_TIMEOUT,
@@ -258,18 +263,18 @@ export function createApplicationInbox(
     }
   }
   /** The next page (the list's foot came into view): its rows join the list, once each. */
-  async function loadMore(binding: InboxBinding) {
+  async function loadMore(binding: InboxBinding, long = false) {
     const now = get(state);
     if (!owns(binding) || !now.next || now.more || now.phase !== "ready")
       return;
     const cursor = now.next,
       ticket = readRevision;
-    state.update((value) => ({ ...value, more: true }));
+    state.update((value) => ({ ...value, more: true, moreFailed: false }));
     try {
       const read = await reader.run(
         (signal) =>
           services.personal.api.inboxThreads(signal, {
-            limit: INBOX_PAGE,
+            limit: long ? LONG_PAGE : INBOX_PAGE,
             cursor,
             ...(room ? { room } : {}),
           }),
@@ -301,7 +306,8 @@ export function createApplicationInbox(
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
         services.actions.sessionLost();
-      else state.update((value) => ({ ...value, more: false }));
+      else
+        state.update((value) => ({ ...value, more: false, moreFailed: true }));
     }
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
@@ -432,3 +438,26 @@ export function createApplicationInbox(
   };
 }
 export type ApplicationInbox = ReturnType<typeof createApplicationInbox>;
+
+/** The foot of a list of this owner's pages (ThreadInbox): the next page, or what failed and its "Tentar de novo". */
+export function inboxFoot(
+  owner: ApplicationInbox | undefined,
+  view: InboxSnapshot | undefined,
+) {
+  const binding = view?.binding;
+  const run = (act: (owner: ApplicationInbox, binding: InboxBinding) => void) =>
+    owner && binding && owner.owns(binding) && act(owner, binding);
+  return {
+    more: !!view?.next,
+    paging: !!view?.more,
+    failed: !!view && (view.phase === "error" || !!view.moreFailed),
+    onmore: (long?: boolean) =>
+      void run((owner, binding) => void owner.loadMore(binding, long)),
+    onretry: () =>
+      void run((owner, binding) =>
+        view?.phase === "error"
+          ? void owner.refresh(binding)
+          : void owner.loadMore(binding),
+      ),
+  };
+}

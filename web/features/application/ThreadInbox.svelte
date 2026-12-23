@@ -8,6 +8,8 @@
   // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
   // (threadInbox.ts inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
   import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
+  import { FOOT_AT_REST, nearEnd } from "../room-sidebar/nearEnd";
+  import Button from "../../lib/studio/Button.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
@@ -51,7 +53,10 @@
     onopen,
     empty,
     more = false,
+    paging = false,
+    failed = false,
     onmore,
+    onretry,
     roomIcon,
     lang,
     menuOwner,
@@ -80,7 +85,13 @@
     empty: string;
     /** More rows wait on the server: the foot of the list asks for them (onmore). */
     more?: boolean;
-    onmore?: () => void;
+    /** `long`: the last page had no row for the pill, so ask for a longer one. */
+    onmore?: (long?: boolean) => void;
+    /** The next page is on its way: the loading row at the foot. */
+    paging?: boolean;
+    /** The last read failed: the foot says so, with "Tentar de novo" (`onretry`). */
+    failed?: boolean;
+    onretry?: () => void;
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. Required, as `lang`: a
      *  list that left it out drew every room's marble on a phone where the computer drew its icon (Gimenes, df22340d
      *  msg 3484). Pass home/model.ts `roomIconById`. */
@@ -298,24 +309,24 @@
     void order;
     untrack(flip.play);
   });
-  /** Calls onmore when the node scrolls into view (or near it), and again each time it comes back. */
-  function nearEnd(node: HTMLElement, ask: (() => void) | undefined) {
-    let current = ask;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) current?.();
-      },
-      { rootMargin: "0px 0px 240px 0px" },
-    );
-    observer.observe(node);
-    return {
-      update(next: (() => void) | undefined) {
-        current = next;
-      },
-      destroy() {
-        observer.disconnect();
-      },
-    };
+  // A pill can hide every row of a page, so the list goes on to the next one until the screen is full or the pages end.
+  // After DRY_PAGES pages in a row with no row for the pill it stops, and a button goes on.
+  const DRY_PAGES = 10;
+  let asked: { rows: number; filter: ListFilter } | null = null;
+  let dry = 0;
+  let stopped = $state<ListFilter | null>(null);
+  const paused = $derived(stopped === filter);
+  const foot = $derived(more && !!onmore);
+  function nextPage() {
+    if (paging || holding || failed) return;
+    dry = asked?.filter === filter && lines.length <= asked.rows ? dry + 1 : 0;
+    asked = { rows: lines.length, filter };
+    if (dry >= DRY_PAGES) stopped = filter;
+    else onmore?.(dry > 0);
+  }
+  function goOn() {
+    stopped = asked = null;
+    nextPage();
   }
 </script>
 
@@ -323,7 +334,8 @@
 
 {#if loading}<ThreadInboxSkeleton
     label={t("Carregando…")}
-  />{:else if !lines.length}<p
+  />{:else if !lines.length && (failed || (foot && !paused))}<!-- The foot says it. -->
+{:else if !lines.length}<p
     data-thread-inbox-empty
     role="status"
     class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
@@ -356,17 +368,33 @@
         </div>
       </div>
     {/each}
-    <!-- One loading row per page: the next page's rows take its place and a new row follows them, so the row
-         never moves down (a moved row counts as a layout shift; Gimenes, df22340d msg 3296). -->
-    {#if more && onmore}{#key lines.length}<div
-          data-thread-inbox-more
-          use:nearEnd={onmore}
-          role="status"
-          aria-label={t("Carregando…")}
-        >
-          <InboxSkeleton rows={1} />
-        </div>{/key}{/if}
   </div>{/if}
+{#if loading}{:else if failed}<div
+    data-thread-inbox-failed
+    role="status"
+    class="flex flex-col items-center gap-1 px-4 py-4 text-center text-sm text-muted-foreground"
+  >
+    {t("Não deu para carregar as threads.")}
+    {#if onretry}<Button variant="ghost" size="sm" onclick={onretry}
+        >{t("Tentar de novo")}</Button
+      >{/if}
+  </div>{:else if foot && paused}<div class="flex justify-center py-2">
+    <Button variant="ghost" size="sm" onclick={goOn}>{t("Mostrar mais")}</Button
+    >
+  </div>{:else if foot}<!-- One loading row per page: the next page's rows take its place and a new row follows
+         them, so the row never moves down (a moved row counts as a layout shift; Gimenes, df22340d msg 3296). -->
+  {#key lines.length}<div
+      data-thread-inbox-more
+      use:nearEnd={{
+        ask: nextPage,
+        key: `${paging}/${holding}/${filter}`,
+      }}
+      role="status"
+      class={paging ? undefined : FOOT_AT_REST}
+      aria-label={t("Carregando…")}
+    >
+      <InboxSkeleton rows={1} />
+    </div>{/key}{/if}
 
 {#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const last =
     item.last}<ThreadRow

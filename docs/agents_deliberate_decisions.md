@@ -9362,3 +9362,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · fix/inbox-unread-skeleton · A pill reads the next pages until it has rows, and then stops
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: with "Não lidas" in the Inbox, a last loading row stays forever. The pill filters in the browser, and the pages come from the server without the filter. The list's foot asked for a page only when the number of rows on screen changed, so a page with no unread thread stopped it. With no row at all, the list did not ask for the next page.
+- Decision:
+  - The foot looks again after each page (`room-sidebar/nearEnd.ts`, the same for a room's list and the Inbox). The loading row shows only while a page is on its way.
+  - After a page with no row for the pill, the next page has 50 threads. After 10 such pages in a row the list stops and shows "Mostrar mais".
+  - A failed page shows "Não deu para carregar as threads." with "Tentar de novo". In a room, a failed page was read again with no limit.
+  - The empty sentence shows only when the pages end, or when the list stopped.
+- Other options: a filter on the server (`GET /api/inbox/threads?unread=1`), which needs the read points and the red numbers in the query, for the two other pills too; remove the loading row only (an unread thread of a later page stays hidden).
+- Risk: low. A pill with few rows reads more pages than before, one at a time.
+- Undo: revert the pull request.
+- Status: open

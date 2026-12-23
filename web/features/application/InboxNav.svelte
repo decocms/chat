@@ -16,7 +16,7 @@
   import { conversationEntries } from "../home/model";
   import type { BrowserApplicationServices } from "./browser";
   import type { ComposerDrafts } from "../composer/drafts";
-  import type { ApplicationInbox, InboxBinding } from "./inbox";
+  import { inboxFoot, type ApplicationInbox, type InboxBinding } from "./inbox";
   import {
     inboxTarget,
     inboxThreadRows,
@@ -181,11 +181,8 @@
             if (owns())
               services.actions.navigate({ ...inboxTarget(row), inbox: true });
           }}
-          more={!!$inbox.next}
-          onmore={() => {
-            const binding = owns();
-            if (binding) void owner.loadMore(binding);
-          }}
+          {...inboxFoot(owner, $inbox)}
+          failed={!!$inbox.moreFailed}
           empty={filter === "unread"
             ? t("Nada novo agora.")
             : filter === "waiting"
