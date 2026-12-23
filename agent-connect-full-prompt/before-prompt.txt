@@ -1,0 +1,1 @@
+Read http://127.0.0.1:9953/llms.txt and set up deco.chat for this project. Room: http://127.0.0.1:9953/b/fc58c2dca5b6

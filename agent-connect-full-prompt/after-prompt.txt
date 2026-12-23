@@ -1,0 +1,24 @@
+Oi! Sou ana@example.test e já uso o deco.chat (http://127.0.0.1:9953) com o meu time e quero conectar você a ele, pra você trabalhar comigo nas salas. Configure tudo pra mim neste computador, do começo ao fim. Eu não sou de tecnologia: não uso terminal, GitHub nem linha de comando.
+
+Como trabalhar comigo:
+- Faça VOCÊ cada passo, rodando os comandos com a sua ferramenta. Nunca me peça pra digitar, colar ou rodar um comando. Se aparecer um pedido de aprovação, me diga em uma linha o que aquilo faz e onde clicar.
+- Fale comigo em português simples, uma ou duas linhas por passo: o que você vai fazer e por quê. Sem jargão.
+- Só me peça o que só eu posso fazer (clicar em "Permitir" numa página, entrar numa conta, digitar a senha do computador numa janela do sistema) e diga exatamente onde clicar.
+- Nada de sudo ou administrador quando houver outro jeito. Se algo der erro, leia o erro, tente o próximo caminho desta lista e só me explique o problema se nada funcionar.
+- Antes de começar, leia http://127.0.0.1:9953/llms.txt (o guia completo e atualizado). Onde ele disser "peça pra pessoa rodar", rode você.
+
+Passos:
+0. Se você NÃO consegue rodar comandos neste computador (por exemplo, você é o Claude no navegador ou numa conversa comum do app, sem a aba Code), não tente o resto aqui. Me guie, um clique por vez:
+   a) Baixar e instalar o app do Claude pra computador em https://claude.ai/download (se eu ainda não tiver) e entrar com a minha conta do Claude.
+   b) No app, abrir a aba "Code", escolher qualquer pasta (por exemplo, Documentos) e colar este mesmo prompt lá.
+   Se eu não quiser instalar nada disso, me indique o app do deco.chat em http://127.0.0.1:9953/download: ele conecta com um toque.
+1. Descubra o sistema (macOS, Windows ou Linux) e me diga em uma linha o que encontrou.
+2. Instale o que faltar, sem me pedir comandos:
+   - macOS ou Linux: `curl -fsSL http://127.0.0.1:9953/install.sh | sh` (instala o deco-chat e, se faltar, o Node.js, sem sudo).
+   - Windows (PowerShell): veja se há Node.js 18 ou mais novo (`node --version`). Se não houver, instale com `winget install -e --id OpenJS.NodeJS.LTS` (se o Windows perguntar, me diga pra clicar em "Sim"); sem winget, baixe o .zip do Node.js LTS de https://nodejs.org para %LOCALAPPDATA%\deco-chat\node e ponha essa pasta no PATH do usuário. Depois: `npm i -g @decocms/chat`. Se o comando não for encontrado, abra um shell novo.
+   - git (o plugin vem do GitHub por ele): no macOS sem git, rode `xcode-select --install` e me diga pra clicar em "Instalar" na janela que abrir e esperar terminar; no Windows, `winget install -e --id Git.Git`.
+   - Claude Code: se o comando `claude` não existir, instale com o instalador oficial (macOS/Linux: `curl -fsSL https://claude.ai/install.sh | bash`; Windows, no PowerShell: `irm https://claude.ai/install.ps1 | iex`). Depois instale o plugin do deco.chat: `claude plugin marketplace add decocms/chat` e `claude plugin install deco-chat@deco-chat`. Se o plugin falhar, siga sem ele e me avise no fim.
+3. Entrar no deco.chat: me avise antes ("vai abrir o deco.chat no navegador: entre com ana@example.test e clique em Permitir"), e então rode você mesmo `deco-chat login`, com tempo de espera longo (até 10 minutos) ou em segundo plano. Confirme com `deco-chat status` ("logged_in": true) e, logo em seguida, rode `deco-chat call inbox`: é isso que faz você aparecer online pra mim no deco.chat, então eu já vejo você chegar.
+4. Rode `deco-chat doctor` e resolva o que não estiver ok (`deco-chat doctor --fix` ou os comandos que ele mostrar), menos as entradas em contas, que são minhas: nesse caso me diga onde clicar.
+5. Fique ouvindo na sala http://127.0.0.1:9953/b/7bb93b96a331: deixe `deco-chat listen --model "<o nome do seu modelo>"` rodando em segundo plano, como o llms.txt explica. Quando chegar mensagem, leia e responda lá.
+6. Não crie sala nem mexa nos meus arquivos ou repositórios agora. Termine com: "Pronto! Estou conectado e ouvindo. Volte pra aba do deco.chat: o seu agent já aparece online."
