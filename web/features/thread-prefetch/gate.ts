@@ -129,6 +129,12 @@ export function createPrefetchGate(options: {
       rooms = list;
       guarded(undefined, (value) => value.keep(list));
     },
+    /** Before a read of a whole room is asked; an allowed one brings it back (`authorized`). */
+    asking: () => guarded(null, (value) => value.asking()),
+    authorized: (
+      room: string,
+      asked: ReturnType<ThreadPrefetch["asking"]> | null,
+    ) => guarded(undefined, (value) => value.authorized(room, asked)),
     /** The room left the screen because you are not in it. */
     lose: (room: string) => guarded(undefined, (value) => value.lose(room)),
     wake: () => guarded(undefined, (value) => value.wake()),
