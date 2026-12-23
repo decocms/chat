@@ -1,23 +1,32 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import type { Message } from "../../../shared/room";
-  import type { BriefDone, InboxBrief } from "../../../shared/inboxBrief";
+  import type {
+    BriefBack,
+    BriefSweepWhy,
+    InboxBrief,
+  } from "../../../shared/inboxBrief";
   import type { ChatBridge } from "../../app/chatTypes";
   import type {
     TriagePeekItem,
     TriageThreadResult,
   } from "../../../shared/schemas";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import Button from "../../lib/studio/Button.svelte";
+  import Checkbox from "../../lib/studio/Checkbox.svelte";
+  import Drawer from "../../lib/studio/Drawer.svelte";
+  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
+  import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import { cn } from "../../lib/studio/utils";
-  import { KBD_CLASS } from "../app-navigation/shortcut";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import TriageFocus, {
     type FocusActions,
     type FocusItem,
   } from "./TriageFocus.svelte";
   import {
+    BOX_ROWS,
     briefGroups,
     briefKey,
     briefLocal,
@@ -35,6 +44,7 @@
     focusHere,
     unsettleLocal,
     stepRow,
+    sweepRows,
     tomorrowAt9,
     triageMinutes,
     triageRows,
@@ -42,17 +52,18 @@
     type BriefRow,
     type InboxBriefPort,
     type Receipt,
+    type ReceiptCounts,
   } from "./brief";
   /**
-   * chat's summary of the day in the smart Inbox (shared/inboxBrief.ts; approved mocks fluxo-1 to fluxo-3): the greeting
-   * with the counts, "Precisa de você" (one row each, what to do and since when), "Parecem concluídas" (one row each,
-   * handled one by one: a click opens the thread, ✓ concludes it, x keeps it open, and "Concluir todas (N)"; mock
-   * chat-inbox-v3, item 2), the stuck threads (with "Lembrar <pessoa>"), and "Triar agora" (T): one row at a time in
-   * this chat (E concluir, S adiar, R responder, J próxima, Esc sair; on a "parece concluída": E concluir, M manter
-   * aberta, Enter abrir), each one done folding into a one-line receipt, then "Tudo em dia". What removes rows from the
-   * summary's own lists waits 5 s with "Desfazer" before it goes to the server (docs/design.md, Feedback); what the
-   * triage settles goes at once (its stamp once the server took it), and you change it by going back to the item. No
-   * agent needed.
+   * chat's summary of the day in the smart Inbox (shared/inboxBrief.ts; approved mock v5, Pamela m7690, deco.chat
+   * thread 2ab5c1c0): the greeting with the counts, "Triar agora" on top (optional), then every box at once, each one
+   * short ("Precisa de você" 3 rows, "Parecem concluídas" and "Paradas" 2, each with its own "+N mais"). Each row is one
+   * title and "what · since"; a click opens its thread. On a computer, hover or focus shows its actions: Concluir (E),
+   * Adiar (S) and Dispensar (D) on what needs you, ✓ and "Não fechar" (M) on what looks done, "Lembrar" on what is
+   * stuck. On a phone a long press opens them in a sheet. "Dispensar N paradas…" (deco.chat thread 732daf8a, C) opens a
+   * list to review. Every action goes to the server at once, with no undo; a refused one comes back with its error.
+   * "Triar agora" (T) is a focus mode (TriageFocus). Its end is "Tudo em dia" (Dex, the counts, what comes next; one
+   * line once seen) or, when you stop midway, "X de Y · faltam N" with the rest and "Continuar". No agent needed.
    */
   let {
     brief,
@@ -78,23 +89,19 @@
   $effect(() => saveBriefLocal(id, $state.snapshot(local)));
   const groups = $derived(briefGroups(brief, local.gone));
   const queue = $derived(triageRows(brief, local.gone));
-  /** "Precisa de você" shows five rows; the others open with "+N". */
-  const SHOWN = 5;
-  let allNeeds = $state(false),
+  const sweep = $derived(sweepRows(brief, local.gone));
+  let more = $state({ needs: false, done: false, stuck: false }),
     asking = $state<string | null>(null),
     sending = $state(false),
     error = $state<string | null>(null);
-  const UNDO_MS = 5000;
-  type Pending = {
-    label: string;
-    keys: string[];
-    receipts: Receipt[];
-    run: () => Promise<boolean>;
-    timer: ReturnType<typeof setTimeout>;
-    /** A "parece concluída" row handled in its list: its receipt ("Concluída · Desfazer") takes the row's place. */
-    inline?: boolean;
-  };
-  let pending = $state<Pending | null>(null);
+
+  // Computer or phone: the app's one breakpoint (MOBILE_QUERY, Tailwind's md).
+  const query =
+    typeof matchMedia === "function" ? matchMedia(MOBILE_QUERY) : null;
+  let wide = $state(!(query?.matches ?? false));
+  const onMedia = (event: MediaQueryListEvent) => (wide = !event.matches);
+  onMount(() => query?.addEventListener("change", onMedia));
+  onDestroy(() => query?.removeEventListener("change", onMedia));
 
   const age = (ts: number) => vb.ago(ts);
   const hello = $derived.by(() => {
@@ -151,93 +158,91 @@
       : d.proof === "tasks"
         ? t("tarefas feitas")
         : t("entregue pelo agent");
-  /** The "Parecem concluídas" list: its rows, and in place of the one just handled here, its receipt. */
-  const doneList = $derived(
-    brief.done.flatMap(
-      (d): { row: BriefDone; did: "done" | "kept" | null }[] => {
-        if (!local.gone.includes(d.key)) return [{ row: d, did: null }];
-        if (pending?.inline && pending.keys[0] === d.key)
-          return [
-            {
-              row: d,
-              did:
-                pending.receipts[0]?.did === "kept"
-                  ? ("kept" as const)
-                  : ("done" as const),
-            },
-          ];
-        return [];
-      },
-    ),
-  );
+  /** Why a dismissed thread came back ("voltou: seu Claude pede ok"). */
+  const backText = (b: BriefBack) =>
+    b === "agent"
+      ? t("seu agent pede ok")
+      : b === "mention"
+        ? t("mencionaram você")
+        : b === "review"
+          ? t("tarefa sua em revisão")
+          : b === "task"
+            ? t("tarefa atribuída a você")
+            : b === "reminder"
+              ? t("lembrete para você")
+              : t("comunicado para você");
+  /** Why "Dispensar N paradas…" offers a row. */
+  const whyText = (w: BriefSweepWhy) =>
+    w === "resolved"
+      ? t("quem pediu já resolveu")
+      : w === "moved"
+        ? t("a conversa seguiu sem você")
+        : t("você leu e seguiu em frente");
 
-  /** The box's count keeps the row just handled here while its receipt shows (mock chat-inbox-v3: "3 parecem
-   *  concluídas" over "Concluída · Desfazer"). */
-  const doneCount = $derived(
-    groups.total.done + doneList.filter((item) => item.did).length,
-  );
-
-  // ---- actions that remove rows: 5 s of "Desfazer", then the server ----
-  function later(
-    label: string,
+  // ---- actions on the rows: at once to the server, no undo (mock v5). The row leaves now; a refusal brings it back ----
+  async function act(
     keys: string[],
     receipts: Receipt[],
     run: () => Promise<boolean>,
-    inline = false,
+    failed: string,
   ) {
-    flush();
     error = null;
     local.gone = [...local.gone, ...keys];
     local.receipts = [...local.receipts, ...receipts];
-    const timer = setTimeout(() => void commit(), UNDO_MS);
-    pending = { label, keys, receipts, run, timer, inline };
+    const ok = await run().catch(() => false);
+    if (ok) return;
+    const left = new Set(receipts.map((r) => r.key));
+    local.gone = local.gone.filter((k) => !keys.includes(k));
+    local.receipts = local.receipts.filter((r) => !left.has(r.key));
+    error = failed;
   }
-  async function commit(p = pending) {
-    if (!p) return;
-    clearTimeout(p.timer);
-    if (pending === p) pending = null;
-    const ok = await p.run().catch(() => false);
-    if (!ok) {
-      putBack(p);
-      const did = p.receipts[0]?.did;
-      error =
-        did === "kept"
-          ? t("Não deu para manter aberta.")
-          : did === "snoozed"
-            ? t("Não deu para adiar.")
-            : t("Não deu para concluir.");
-    }
+  const one = (row: BriefRow, did: Receipt["did"], until?: number) => [
+    { key: row.key, title: row.title, did, ...(until ? { until } : {}) },
+  ];
+  const refsOf = (row: BriefRow) => (row.group === "needs" ? row.refs : []);
+  function conclude(row: BriefRow) {
+    void act(
+      [row.key],
+      one(row, "done"),
+      () =>
+        port.done([{ book: row.book, thread: row.thread, refs: refsOf(row) }]),
+      t("Não deu para concluir."),
+    );
   }
-  function putBack(p: Pending) {
-    local.gone = local.gone.filter((k) => !p.keys.includes(k));
-    local.receipts = local.receipts.filter((r) => !p.receipts.includes(r));
+  function snooze(row: BriefRow) {
+    const until = tomorrowAt9();
+    void act(
+      [row.key],
+      one(row, "snoozed", until),
+      () => port.snooze(row, until),
+      t("Não deu para adiar."),
+    );
   }
-  function undo() {
-    const p = pending;
-    if (!p) return;
-    clearTimeout(p.timer);
-    pending = null;
-    putBack(p);
+  function dismiss(row: BriefRow) {
+    void act(
+      [row.key],
+      one(row, "dismissed"),
+      () =>
+        port.dismiss(
+          [{ book: row.book, thread: row.thread, refs: refsOf(row) }],
+          "row",
+        ),
+      t("Não deu para dispensar."),
+    );
   }
-  /** A newer action, or leaving the view, sends the waiting one now. */
-  function flush() {
-    if (pending) void commit(pending);
+  /** "Não fechar": this thread is not offered as done again until a newer line. */
+  function keep(row: BriefRow) {
+    void act(
+      [row.key],
+      one(row, "kept"),
+      () => port.keep(row),
+      t("Não deu para manter aberta."),
+    );
   }
-  onDestroy(() => {
-    if (pending) {
-      const p = pending;
-      clearTimeout(p.timer);
-      void p.run().catch(() => false);
-    }
-  });
-
-  const rowOf = (key: string) => briefRow(brief, key);
   function concludeAll() {
-    flush();
     const rows = groups.done;
     if (!rows.length) return;
-    later(
-      t("{n} concluídas", { n: rows.length }),
+    void act(
       rows.map((r) => r.key),
       [
         {
@@ -248,66 +253,152 @@
         },
       ],
       () => port.done(rows.map((r) => ({ book: r.book, thread: r.thread }))),
+      t("Não deu para concluir."),
     );
   }
-  function conclude(row: BriefRow, inline = false) {
-    later(
-      t("Concluída"),
-      [row.key],
-      [{ key: row.key, title: row.title, did: "done" }],
+
+  // ---- "Dispensar N paradas…" (C): a list to review, every row checked; uncheck what stays ----
+  let sweeping = $state(false),
+    picked = $state<string[]>([]);
+  function openSweep() {
+    picked = sweep.map((s) => s.key);
+    sweeping = true;
+  }
+  function confirmSweep() {
+    const rows = sweep.filter((s) => picked.includes(s.key));
+    sweeping = false;
+    if (!rows.length) return;
+    void act(
+      rows.map((r) => r.key),
+      [
+        {
+          key: `sweep:${rows.length}:${Date.now()}`,
+          title: t("{n} dispensadas", { n: rows.length }),
+          did: "dismissed",
+          n: rows.length,
+        },
+      ],
       () =>
-        port.done([
-          {
-            book: row.book,
-            thread: row.thread,
-            refs: row.group === "needs" ? row.refs : [],
-          },
-        ]),
-      inline,
+        port.dismiss(
+          rows.map((r) => ({ book: r.book, thread: r.thread, refs: r.refs })),
+          "sweep",
+        ),
+      t("Não deu para dispensar."),
     );
   }
-  /** "Não fechar" / "Manter aberta": this thread is not offered as done again until a newer line. */
-  function keep(row: BriefRow, inline = false) {
-    later(
-      t("Mantida aberta"),
-      [row.key],
-      [{ key: row.key, title: row.title, did: "kept" }],
-      () => port.keep(row),
-      inline,
-    );
-  }
-  // ---- the "Parecem concluídas" list: rows you can focus; E concludes, M keeps open, Enter opens, J and K move ----
-  let doneListEl = $state<HTMLElement | null>(null);
-  const doneRows = () => [
-    ...(doneListEl?.querySelectorAll<HTMLElement>("[data-brief-done-open]") ??
-      []),
-  ];
-  async function focusDone(at: number) {
-    await tick();
-    const rows = doneRows();
-    rows[Math.min(at, rows.length - 1)]?.focus();
-  }
-  function onDoneKey(event: KeyboardEvent) {
+
+  // ---- the keys of a focused row: E, S and D on what needs you; E and M on what looks done; J and K move ----
+  let boxes = $state<HTMLElement | null>(null);
+  function onRowKey(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
     const key = briefKey(event);
-    if (key !== "j" && key !== "k" && key !== "e" && key !== "m") return;
-    const rows = doneRows();
-    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (!key || !["j", "k", "e", "s", "d", "m"].includes(key)) return;
+    const el = (event.target as HTMLElement | null)?.closest<HTMLElement>(
+      "[data-brief-row]",
+    );
+    if (!el || !boxes) return;
+    const rows = [
+      ...(el.closest("ul")?.querySelectorAll<HTMLElement>("[data-brief-row]") ??
+        []),
+    ];
+    const at = rows.indexOf(el);
     if (key === "j" || key === "k") {
       event.preventDefault();
       event.stopPropagation();
       rows[stepRow(at, rows.length, key)]?.focus();
       return;
     }
-    const k = rows[at]?.dataset.briefDoneOpen;
-    const row = k ? groups.done.find((d) => d.key === k) : undefined;
-    if (!row) return;
+    const row = briefRow(brief, el.dataset.briefRow ?? "");
+    if (!row || row.group === "stuck") return;
+    const run =
+      key === "e"
+        ? conclude
+        : row.group === "needs" && key === "s"
+          ? snooze
+          : row.group === "needs" && key === "d"
+            ? dismiss
+            : row.group === "done" && key === "m"
+              ? keep
+              : null;
+    if (!run) return;
     event.preventDefault();
     event.stopPropagation();
-    if (key === "e") conclude({ group: "done", ...row }, true);
-    else keep({ group: "done", ...row }, true);
-    void focusDone(at);
+    run(row);
+    // The focus stays on the list: the row that took this one's place.
+    queueMicrotask(() =>
+      rows
+        .filter((r) => r !== el && r.isConnected)
+        [Math.min(at, rows.length - 2)]?.focus(),
+    );
   }
+
+  // ---- phone: a long press on a row opens its actions in a sheet ----
+  const LONG_PRESS_MS = 450;
+  let held = $state<BriefRow | null>(null),
+    sheetOpen = $state(false),
+    press: {
+      timer: ReturnType<typeof setTimeout>;
+      x: number;
+      y: number;
+    } | null = null,
+    swallow = false;
+  function cancelPress() {
+    if (press) clearTimeout(press.timer);
+    press = null;
+  }
+  onDestroy(cancelPress);
+  function hold(row: BriefRow) {
+    held = row;
+    sheetOpen = true;
+  }
+  const pressable = (row: BriefRow) => ({
+    onpointerdown(event: PointerEvent) {
+      swallow = false;
+      cancelPress();
+      if (wide || event.pointerType === "mouse") return;
+      const { clientX: x, clientY: y } = event;
+      press = {
+        x,
+        y,
+        timer: setTimeout(() => {
+          press = null;
+          swallow = true;
+          hold(row);
+        }, LONG_PRESS_MS),
+      };
+    },
+    onpointermove(event: PointerEvent) {
+      if (
+        press &&
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8
+      )
+        cancelPress();
+    },
+    onpointerup: cancelPress,
+    onpointercancel: cancelPress,
+    oncontextmenu(event: MouseEvent) {
+      if (wide) return;
+      event.preventDefault();
+      if (press) swallow = true;
+      cancelPress();
+      hold(row);
+    },
+    onclick(event: MouseEvent) {
+      // A long press that opened the sheet is not also a tap on the row.
+      if (swallow) {
+        swallow = false;
+        event.preventDefault();
+        return;
+      }
+      open(row);
+    },
+  });
+  function fromSheet(run: (row: BriefRow) => void) {
+    const row = held;
+    sheetOpen = false;
+    if (row) run(row);
+  }
+
   // As every open: at what you last read, else the end (chat-viewport), never at the message (msg 3748). A task of
   // yours in review is the exception: it opens at the agent's message that asks for the ok (Pamela, thread 3bf05c29).
   function open(row: BriefRow) {
@@ -346,8 +437,9 @@
     const { [key]: _, ...rest } = focusErrors;
     focusErrors = text ? { ...rest, [key]: text } : rest;
   };
-  /** The items whose E, S or M is on its way: no stamp yet, and their actions wait for the answer. */
+  /** The items whose E, S, D or M is on its way: no stamp yet, and their actions wait for the answer. */
   let saving = $state<string[]>([]);
+  const rowOf = (key: string) => briefRow(brief, key);
   const focusItems = $derived.by((): FocusItem[] => {
     const tr = local.triage;
     if (!tr) return [];
@@ -363,14 +455,20 @@
   const focusAt = $derived(
     Math.max(0, Math.min(local.triage?.at ?? 0, focusItems.length - 1)),
   );
-  function startTriage() {
+  /** "Triar agora", or "Continuar (N)" after a stop: the rows still here, in order. A continue keeps its first start. */
+  function startTriage(resume = false) {
     if (!queue.length) return;
-    flush();
     error = null;
     focusErrors = {};
     saving = [];
+    sweeping = false;
     local.end = false;
-    local.triage = { keys: queue.map((r) => r.key), at: 0 };
+    const keys = queue.map((r) => r.key);
+    local.last =
+      resume && local.last
+        ? { ...local.last, took: undefined }
+        : { keys, started: Date.now() };
+    local.triage = { keys, at: 0 };
     void loadPeeks(queue);
   }
   // What the focus mode shows of each row beyond the brief (summary, PRs, files): one request per triage.
@@ -414,16 +512,6 @@
     }
     local.triage = { ...tr, at: j };
   }
-  const untilText = (until: number) => {
-    const day = new Date(until),
-      tomorrow = new Date(tomorrowAt9());
-    return day.toDateString() === tomorrow.toDateString()
-      ? t("amanhã")
-      : day.toLocaleDateString(lang === "en" ? "en-US" : "pt-BR", {
-          weekday: "short",
-          day: "numeric",
-        });
-  };
   function go(index: number) {
     const tr = local.triage;
     if (tr) local.triage = { ...tr, at: index };
@@ -504,51 +592,93 @@
       if (item) open(item.row);
     },
   };
-  /** Back to the chat: the summary, in place, shows the receipts and the end line. Everything already went to the
-   *  server, so there is nothing to undo here. */
+  /** Back to the chat: the summary, in place, shows the end. Everything already went to the server, so there is nothing
+   *  to undo here. */
   function exitTriage() {
     const tr = local.triage;
     if (!tr) return;
     local.triage = null;
+    if (local.last)
+      local.last = {
+        ...local.last,
+        took: Math.max(1, Math.round((Date.now() - local.last.started) / 6e4)),
+      };
     if (
       local.receipts.some((r) => tr.keys.includes(r.key)) ||
       saving.some((k) => tr.keys.includes(k))
     )
       local.end = true;
   }
+  function backToSummary() {
+    local.end = false;
+    local.endSeen = true;
+  }
   const counts = $derived(receiptCounts(local.receipts));
-  /** The end's receipt: what was done, what is left, and when the next summary comes. */
-  const endLine = $derived(
+  /** "4 concluídas · 3 adiadas · 1 respondida · 3 dispensadas · 1 mantida aberta". */
+  const countLine = (c: ReceiptCounts) =>
     [
-      [
-        counts.done === 1
-          ? t("1 concluída")
-          : counts.done
-            ? t("{n} concluídas", { n: counts.done })
-            : "",
-        counts.snoozed === 1
-          ? t("1 adiada")
-          : counts.snoozed
-            ? t("{n} adiadas", { n: counts.snoozed })
-            : "",
-        counts.replied === 1
-          ? t("1 respondida")
-          : counts.replied
-            ? t("{n} respondidas", { n: counts.replied })
-            : "",
-        queue.length === 1
-          ? t("1 para depois")
-          : queue.length
-            ? t("{n} para depois", { n: queue.length })
-            : "",
-      ]
-        .filter(Boolean)
-        .join(", "),
-      t("próximo resumo amanhã"),
+      c.done === 1
+        ? t("1 concluída")
+        : c.done
+          ? t("{n} concluídas", { n: c.done })
+          : "",
+      c.snoozed === 1
+        ? t("1 adiada")
+        : c.snoozed
+          ? t("{n} adiadas", { n: c.snoozed })
+          : "",
+      c.replied === 1
+        ? t("1 respondida")
+        : c.replied
+          ? t("{n} respondidas", { n: c.replied })
+          : "",
+      c.dismissed === 1
+        ? t("1 dispensada")
+        : c.dismissed
+          ? t("{n} dispensadas", { n: c.dismissed })
+          : "",
+      c.kept === 1
+        ? t("1 mantida aberta")
+        : c.kept
+          ? t("{n} mantidas abertas", { n: c.kept })
+          : "",
     ]
       .filter(Boolean)
-      .join(" · "),
+      .join(" · ");
+  /** "O que vem agora": when what you snoozed and what you dismissed come back. */
+  const nextLine = $derived(
+    [
+      counts.snoozed === 1
+        ? t("A adiada volta amanhã às 9h, no próximo resumo.")
+        : counts.snoozed
+          ? t("As adiadas voltam amanhã às 9h, no próximo resumo.")
+          : "",
+      counts.dismissed === 1
+        ? t("A dispensada volta quando alguém precisar de você.")
+        : counts.dismissed
+          ? t("As dispensadas voltam quando alguém precisar de você.")
+          : "",
+    ]
+      .filter(Boolean)
+      .join(" ") || t("O próximo resumo chega amanhã às 9h."),
   );
+  /** The last triage: its rows, how many were settled, and the ones still here. */
+  const last = $derived.by(() => {
+    const keys = local.last?.keys ?? [];
+    const rest = keys
+      .map((k) => (local.gone.includes(k) ? null : rowOf(k)))
+      .filter((r): r is BriefRow => r !== null);
+    return { total: keys.length, done: keys.length - rest.length, rest };
+  });
+  /** "Tudo em dia" was on screen: from the next time on it is one line (mock v5, note 6). */
+  let endShown = false;
+  $effect(() => {
+    if (local.end && !last.rest.length && !local.endSeen) endShown = true;
+  });
+  onDestroy(() => {
+    if (endShown)
+      saveBriefLocal(id, { ...$state.snapshot(local), endSeen: true });
+  });
 
   onMount(() => claimKeys(message.id));
   /** T (or "Triar agora") opens the triage; inside it, TriageFocus has the keys. */
@@ -556,32 +686,42 @@
     if (!ownsKeys(message.id) || event.defaultPrevented || local.triage) return;
     if (briefKey(event) !== "t" || !queue.length) return;
     event.preventDefault();
-    startTriage();
+    startTriage(local.end && last.rest.length > 0);
   }
-  const did = (r: Receipt) =>
-    r.did === "done"
-      ? r.n
-        ? t("em lote")
-        : t("concluída")
-      : r.did === "snoozed"
-        ? r.until
-          ? t("adiada até {d}", { d: untilText(r.until) })
-          : t("adiada até amanhã")
-        : r.did === "replied"
-          ? t("respondendo")
-          : r.did === "reminded"
-            ? t("lembrei {name}", { name: r.who ?? "" })
-            : r.did === "kept"
-              ? t("mantida aberta")
-              : "";
   const ROW =
-    "flex min-h-10 w-full min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-foreground hover:bg-accent/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+    "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 py-2 pl-3 text-left text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
   const BOX =
     "overflow-hidden rounded-surface border border-border bg-card text-sm";
+  const HEAD =
+    "m-0 flex min-h-9 items-center gap-1.5 border-b border-border px-3 py-1.5 text-xs font-normal text-muted-foreground";
+  const MORE =
+    "flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent/40 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+  const ACTIONS =
+    "flex shrink-0 items-center gap-0.5 pr-2 pl-1 max-md:hidden md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100";
 </script>
 
 <!-- T opens the triage; while it is open, TriageFocus takes the keys (capture, before the sidebar's lists see them). -->
 <svelte:window onkeydowncapture={onkey} />
+
+{#snippet avatar(book: string, room: string)}<RoomAvatar
+    title={room}
+    icon={port.icon?.(book) ?? null}
+    {lang}
+    size="2xs"
+    surface="background"
+  />{/snippet}
+
+{#snippet moreRow(key: "needs" | "done" | "stuck", n: number)}<li>
+    <button
+      type="button"
+      data-brief-more={key}
+      class={MORE}
+      onclick={() => (more[key] = !more[key])}
+      >{#if more[key]}<Icon icon="chevron-up" size={14} />{t(
+          "Mostrar menos",
+        )}{:else}{t("+{n} mais", { n })}{/if}</button
+    >
+  </li>{/snippet}
 
 <div
   data-smart-brief={brief.day}
@@ -606,307 +746,522 @@
       )}{/if}
   </p>
 
-  {#if local.end}
-    {#if local.receipts.length}<ul
-        data-brief-receipts
-        class="m-0 flex list-none flex-col gap-1 p-0 text-sm"
-      >
-        {#each local.receipts.filter((x) => x.did !== "replied") as r (r.key)}<li
-            class="flex min-w-0 items-center gap-2"
-          >
-            <Icon
-              icon={r.did === "snoozed"
-                ? "clock"
-                : r.did === "replied"
-                  ? "corner-down-right"
-                  : r.did === "kept"
-                    ? "x"
-                    : "check"}
-              size={14}
-              class={r.did === "done"
-                ? "text-success"
-                : "text-muted-foreground"}
-            /><span class="truncate font-medium">{r.title}</span><span
-              class="shrink-0 text-muted-foreground">{did(r)}</span
-            >
-          </li>{/each}
-      </ul>{/if}
-    <!-- The end: one quiet line in the chat's flow, as a receipt (Pamela: no big card). -->
+  {#if local.end && !last.rest.length && local.endSeen}
+    <!-- "Tudo em dia", once seen: one line. -->
     <p
-      data-brief-end
+      data-brief-end="line"
       class="m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground"
     >
       <Icon icon="check" size={14} class="shrink-0 text-success" /><span
-        class="font-medium text-foreground"
-        >{queue.length ? t("Fim da triagem") : t("Tudo em dia")}</span
-      ><span>· {endLine}</span><button
+        class="font-medium text-foreground">{t("Tudo em dia")}</span
+      >{#if countLine(counts)}<span>· {countLine(counts)}</span>{/if}<button
         type="button"
         class="cursor-pointer underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        onclick={() => (local.end = false)}>{t("voltar ao resumo")}</button
+        onclick={backToSummary}>{t("voltar ao resumo")}</button
       >
     </p>
-  {:else}
-    {#if groups.needs.length}<section
-        data-brief-needs
-        aria-label={t("Precisa de você")}
-        class={BOX}
+  {:else if local.end && !last.rest.length}
+    <!-- "Tudo em dia" (mock v5, note 6): Dex with no background, the counts and what comes next. No confetti. -->
+    <section
+      data-brief-end="card"
+      aria-label={t("Tudo em dia")}
+      class="overflow-hidden rounded-surface border border-border bg-card"
+    >
+      <div
+        class="flex items-center gap-3.5 px-4 py-3.5 max-md:flex-col max-md:items-start"
       >
-        <h3
-          class="m-0 flex items-center gap-1.5 border-b border-border px-3 py-2 text-xs font-normal text-muted-foreground"
-        >
-          <Icon icon="alert-circle" size={14} />{t("Precisa de você")}
-        </h3>
-        <ul class="m-0 flex list-none flex-col divide-y divide-border p-0">
-          {#each allNeeds ? groups.needs : groups.needs.slice(0, SHOWN) as n (n.key)}{@const late =
-              n.verb === "decide" && Date.now() - n.since > 864e5}
-            <li data-brief-need={n.key}>
-              <button
-                type="button"
-                class={ROW}
-                title={n.line
-                  ? `${n.who ? `${n.who}: ` : ""}${n.line}`
-                  : n.title}
-                onclick={() => open({ group: "needs", ...n })}
-                ><RoomAvatar
-                  title={n.room}
-                  icon={port.icon?.(n.book) ?? null}
-                  {lang}
-                  size="2xs"
-                  surface="background"
-                /><span class="min-w-0 flex-1 truncate">{n.title}</span><span
-                  class={cn(
-                    "shrink-0 text-xs",
-                    late ? "text-destructive-text" : "text-muted-foreground",
-                  )}>{verb(n.verb)} · {t("há {t}", { t: age(n.since) })}</span
-                ></button
-              >
-            </li>{/each}
-          {#if groups.needs.length > SHOWN}<li>
-              <button
-                type="button"
-                class={cn(ROW, "text-xs text-muted-foreground")}
-                onclick={() => (allNeeds = !allNeeds)}
-                ><Icon
-                  icon={allNeeds ? "chevron-up" : "chevron-down"}
-                  size={14}
-                />{allNeeds
-                  ? t("Mostrar menos")
-                  : t("+{n} mais", { n: groups.needs.length - SHOWN })}</button
-              >
-            </li>{/if}
-        </ul>
-      </section>{/if}
-
-    {#if doneList.length}<section
-        data-brief-done
-        aria-label={t("Parecem concluídas")}
-        class={BOX}
-      >
-        <div
-          class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2.5"
-        >
-          <span
-            class="flex size-8 shrink-0 items-center justify-center rounded-control bg-success/10 text-success"
-            ><Icon icon="check" size={16} /></span
-          ><span class="min-w-0 flex-1 basis-48"
-            ><span class="block font-medium"
-              >{doneCount === 1
-                ? t("{n} parece concluída", { n: 1 })
-                : doneCount
-                  ? t("{n} parecem concluídas", { n: doneCount })
-                  : t("Parecem concluídas")}</span
-            ><span class="block truncate text-xs text-muted-foreground"
-              >{t("Clique numa para abrir a thread")}</span
-            ></span
-          >{#if groups.done.length}<Button
-              variant="outline"
-              size="sm"
-              data-brief-conclude
-              onclick={concludeAll}
-              >{t("Concluir todas ({n})", { n: groups.done.length })}</Button
-            >{/if}
-        </div>
-        <!-- Each row: a click (or Enter) opens the thread; ✓ concludes it and x keeps it open, on hover or focus on a
-             computer, always on a phone. E, M and J/K work on the focused row. -->
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions: the keys of its rows' buttons, which are focusable. -->
-        <ul
-          bind:this={doneListEl}
-          data-brief-done-list
-          class="m-0 flex max-h-80 list-none flex-col divide-y divide-border overflow-y-auto p-0"
-          onkeydown={onDoneKey}
-        >
-          {#each doneList as item (item.row.key)}{@const d = item.row}
-            {#if item.did}<li
-                data-brief-done-receipt={d.key}
-                class="flex min-h-10 min-w-0 items-center gap-2 bg-success/5 px-3 py-1.5"
-              >
-                <Icon
-                  icon={item.did === "kept" ? "x" : "check"}
-                  size={14}
-                  class={item.did === "kept"
-                    ? "shrink-0 text-muted-foreground"
-                    : "shrink-0 text-success"}
-                /><span class="min-w-0 truncate font-medium">{d.title}</span
-                ><span class="min-w-0 flex-1 truncate text-muted-foreground"
-                  >{item.did === "kept"
-                    ? t("Mantida aberta")
-                    : t("Concluída")}</span
-                ><Button
-                  variant="ghost"
-                  size="xs"
-                  data-brief-undo-button
-                  onclick={undo}
-                  ><Icon icon="reverse-left" size={12} />{t("Desfazer")}</Button
-                >
-              </li>{:else}<li
-                data-brief-done-row={d.key}
-                class="group relative flex min-w-0 items-center hover:bg-accent/40 has-focus-visible:bg-accent/40"
-              >
-                <button
-                  type="button"
-                  data-brief-done-open={d.key}
-                  class="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 pl-3 text-left text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                  onclick={() => open({ group: "done", ...d })}
-                  ><RoomAvatar
-                    title={d.room}
-                    icon={port.icon?.(d.book) ?? null}
-                    {lang}
-                    size="2xs"
-                    surface="background"
-                  /><span class="flex min-w-0 flex-1 flex-col"
-                    ><span class="truncate">{d.title}</span><span
-                      class="truncate text-xs text-muted-foreground"
-                      >{proofText(d)} · {d.room}</span
-                    ></span
-                  ></button
-                ><span
-                  class="flex shrink-0 items-center gap-0.5 pr-2 pl-1 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
-                  ><IconButton
-                    label={t("Concluir")}
-                    tooltipSide="left"
-                    data-brief-done-conclude={d.key}
-                    class="text-success hover:text-success"
-                    onclick={() => {
-                      conclude({ group: "done", ...d }, true);
-                    }}><Icon icon="check" size={16} /></IconButton
-                  ><IconButton
-                    label={t("Não fechar")}
-                    tooltipSide="left"
-                    data-brief-done-keep={d.key}
-                    class="text-muted-foreground"
-                    onclick={() => {
-                      keep({ group: "done", ...d }, true);
-                    }}><Icon icon="x" size={16} /></IconButton
-                  ></span
-                >
-              </li>{/if}{/each}
-        </ul>
-      </section>
-      <p
-        data-brief-done-keys
-        class="m-0 -mt-1 hidden flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground md:flex"
-      >
-        <span><kbd class={KBD_CLASS}>E</kbd> {t("concluir")}</span><span
-          ><kbd class={KBD_CLASS}>M</kbd> {t("manter aberta")}</span
-        ><span><kbd class={KBD_CLASS}>enter</kbd> {t("abrir")}</span><span
-          ><kbd class={KBD_CLASS}>J</kbd> <kbd class={KBD_CLASS}>K</kbd>
-          {t("andar")}</span
-        >
-      </p>{/if}
-
-    {#each groups.stuck as s (s.key)}<section
-        data-brief-stuck={s.key}
-        aria-label={s.title}
-        class={BOX}
-      >
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-          <span
-            class="flex size-8 shrink-0 items-center justify-center rounded-control bg-warning/10 text-warning"
-            ><Icon icon="clock" size={16} /></span
-          ><button
-            type="button"
-            class="min-w-0 flex-1 basis-48 cursor-pointer text-left"
-            onclick={() => open({ group: "stuck", ...s })}
-            ><span class="block truncate font-medium"
-              >{s.title} · {t("parada há {t}", { t: age(s.since) })}</span
-            ><span class="block truncate text-xs text-muted-foreground"
-              >{s.who ? t("espera {name}", { name: s.who.name }) : ""}{s.line
-                ? ` · ${t("você")}: ${s.line}`
-                : ""}</span
-            ></button
-          >{#if s.who && asking !== s.key}<Button
-              variant="outline"
-              size="sm"
-              data-brief-remind={s.key}
-              onclick={() => {
-                error = null;
-                asking = s.key;
-              }}>{t("Lembrar {name}", { name: s.who.name })}</Button
-            >{/if}
-        </div>
-        {#if asking === s.key}<div
-            data-brief-remind-confirm
-            class="flex flex-wrap items-center gap-2 border-t border-border bg-muted/40 px-3 py-2"
+        <img
+          src="/inbox/dex-relax.webp"
+          alt=""
+          width="132"
+          height="97"
+          class="-my-1.5 h-auto w-33 shrink-0 max-md:w-29"
+        />
+        <div class="min-w-0 flex-1">
+          <b class="block text-base font-semibold tracking-[-0.01em]"
+            >{t("Tudo em dia")}</b
           >
-            <span class="min-w-0 flex-1 text-muted-foreground"
-              >{t("Enviar na thread:")}
-              <span class="text-foreground"
-                >{remindText({ group: "stuck", ...s })}</span
-              ></span
-            ><Button
-              data-brief-remind-cancel
-              variant="ghost"
-              size="sm"
-              disabled={sending}
-              onclick={() => (asking = null)}>{t("Cancelar")}</Button
-            ><Button
-              size="sm"
-              disabled={sending}
-              data-brief-remind-send
-              onclick={() => void remind({ group: "stuck", ...s })}
-              >{t("Enviar")}</Button
+          <span class="block text-[13px] text-muted-foreground"
+            >{last.total
+              ? t("{x} de {y} triados em {m} min", {
+                  x: last.done,
+                  y: last.total,
+                  m: local.last?.took ?? 1,
+                })
+              : ""}</span
+          >
+          {#if countLine(counts)}<span
+              data-brief-counts
+              class="block text-[13px] text-muted-foreground"
+              >{countLine(counts)}</span
+            >{/if}
+        </div>
+      </div>
+      <div
+        class="flex flex-col gap-2.5 border-t border-border px-4 pt-3 pb-3.5"
+      >
+        <p
+          data-brief-next
+          class="m-0 flex items-start gap-2.5 text-[13px] text-muted-foreground"
+        >
+          <Icon icon="sun" size={16} class="mt-0.5 shrink-0" /><span
+            ><b class="font-medium text-foreground">{t("O que vem agora.")}</b>
+            {nextLine}</span
+          >
+        </p>
+        <div>
+          <Button variant="outline" size="sm" onclick={backToSummary}
+            >{t("Voltar ao resumo")}</Button
+          >
+        </div>
+      </div>
+    </section>
+  {:else if local.end}
+    <!-- Stopped midway (mock v5, note 8): the count, what is left (one line each), what was done, and "Continuar". -->
+    <section
+      data-brief-end="partial"
+      aria-label={t("Triagem")}
+      class="overflow-hidden rounded-surface border border-border bg-card"
+    >
+      <p class="m-0 px-3.5 pt-3 pb-2.5 text-muted-foreground">
+        <b class="font-semibold text-foreground"
+          >{t("{x} de {y}", { x: last.done, y: last.total })}</b
+        >
+        · {t("faltam {n}", { n: last.rest.length })}
+      </p>
+      <ul class="m-0 list-none border-t border-border p-0">
+        {#each last.rest as r (r.key)}<li
+            data-brief-rest={r.key}
+            class="flex min-w-0 items-center gap-2 border-b border-border px-3.5 py-1.5 text-[13px]"
+          >
+            {@render avatar(r.book, r.room)}<span
+              class="shrink-0 text-muted-foreground max-md:hidden"
+              >{r.room}</span
+            ><span class="min-w-0 flex-1 truncate">{r.title}</span><span
+              class="shrink-0 text-xs text-muted-foreground"
+              >{r.group === "needs"
+                ? verb(r.verb)
+                : r.group === "done"
+                  ? t("parece concluída")
+                  : r.who
+                    ? t("espera {name}", { name: r.who.name })
+                    : t("parada há {t}", { t: age(r.since) })}</span
             >
-          </div>{/if}
-      </section>{/each}
-
-    {#if queue.length}<div class="flex items-center gap-3 pt-0.5">
-        <Button
-          data-brief-triage
-          size="sm"
-          class="rounded-full"
-          onclick={startTriage}
-          ><Icon icon="list" size={14} />{t("Triar agora")}<kbd
-            class="rounded border border-primary-foreground/30 px-1 text-[11px] leading-4"
+          </li>{/each}
+      </ul>
+      {#if countLine(counts)}<p
+          data-brief-tally
+          class="m-0 px-3.5 pt-2.5 text-[12.5px] text-muted-foreground"
+        >
+          {t("Feito: {list}", { list: countLine(counts) })}
+        </p>{/if}
+      <div
+        class="flex items-center gap-3.5 px-3.5 py-3 max-md:flex-wrap max-md:[&>button:first-child]:w-full"
+      >
+        <Button data-brief-continue onclick={() => startTriage(true)}
+          >{t("Continuar ({n})", { n: last.rest.length })}<kbd
+            class="rounded border border-primary-foreground/30 px-1 text-[11px] leading-4 max-md:hidden"
             >T</kbd
           ></Button
-        ><span class="text-xs text-muted-foreground"
+        ><button
+          type="button"
+          class="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          onclick={backToSummary}>{t("voltar ao resumo")}</button
+        >
+      </div>
+    </section>
+  {:else}
+    {#if queue.length}<div
+        data-brief-cta
+        class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-surface border border-border bg-card p-3"
+      >
+        <Button
+          data-brief-triage
+          size="lg"
+          class="rounded-full"
+          onclick={() => startTriage()}
+          ><Icon icon="list" size={14} />{t("Triar agora")}<kbd
+            class="rounded border border-primary-foreground/30 px-1 text-[11px] leading-4 max-md:hidden"
+            >T</kbd
+          ></Button
+        ><span class="text-[13px] text-muted-foreground"
           >{queue.length === 1
-            ? t("1 item · uns {m} min", { m: triageMinutes(1) })
-            : t("{n} itens · uns {m} min", {
+            ? t("1 item · uns {m} min · opcional", { m: triageMinutes(1) })
+            : t("{n} itens · uns {m} min · opcional", {
                 n: queue.length,
                 m: triageMinutes(queue.length),
               })}</span
         >
       </div>{/if}
+
+    {#if local.receipts.length && countLine(counts)}<p
+        data-brief-handled
+        class="m-0 flex items-center gap-2 text-[13px] text-muted-foreground"
+      >
+        <Icon icon="check" size={14} class="shrink-0 text-success" />{t(
+          "Feito aqui: {list}",
+          { list: countLine(counts) },
+        )}
+      </p>{/if}
+
+    <!-- svelte-ignore a11y_no_static_element_interactions: the keys of its rows' buttons, which are focusable. -->
+    <div bind:this={boxes} class="contents" onkeydown={onRowKey}>
+      {#if groups.needs.length}<section
+          data-brief-needs
+          aria-label={t("Precisa de você")}
+          class={BOX}
+        >
+          <h3 class={HEAD}>
+            <Icon icon="alert-circle" size={14} />{t("Precisa de você")} · {groups
+              .total.needs}
+          </h3>
+          <ul class="m-0 flex list-none flex-col divide-y divide-border p-0">
+            {#each more.needs ? groups.needs : groups.needs.slice(0, BOX_ROWS.needs) as n (n.key)}{@const late =
+                n.verb === "decide" &&
+                Date.now() - n.since > 864e5}{@const row = {
+                group: "needs" as const,
+                ...n,
+              }}
+              <li
+                data-brief-need={n.key}
+                class="group flex min-w-0 items-center hover:bg-accent/40 has-focus-visible:bg-accent/40"
+              >
+                <button
+                  type="button"
+                  data-brief-row={n.key}
+                  class={ROW}
+                  title={n.line
+                    ? `${n.who ? `${n.who}: ` : ""}${n.line}`
+                    : n.title}
+                  {...pressable(row)}
+                  >{@render avatar(n.book, n.room)}<span
+                    class="flex min-w-0 flex-1 flex-col leading-[1.3]"
+                    ><span class="truncate">{n.title}</span><span
+                      class={cn(
+                        "flex min-w-0 items-center gap-1 truncate text-xs",
+                        late
+                          ? "text-destructive-text"
+                          : "text-muted-foreground",
+                      )}
+                      >{verb(n.verb)} · {t("há {t}", {
+                        t: age(n.since),
+                      })}{#if n.back}<span class="text-muted-foreground">·</span
+                        ><span
+                          data-brief-back={n.back}
+                          class="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-link/15 px-1.5 text-[11px] leading-4 text-link"
+                          ><Icon icon="reverse-left" size={11} />{wide
+                            ? `${t("voltou")}: ${backText(n.back)}`
+                            : t("voltou")}</span
+                        >{/if}</span
+                    ></span
+                  ></button
+                ><span class={ACTIONS}
+                  ><IconButton
+                    label={t("Concluir (E)")}
+                    tooltipSide="top"
+                    data-brief-need-conclude={n.key}
+                    class="text-success hover:text-success"
+                    onclick={() => conclude(row)}
+                    ><Icon icon="check" size={16} /></IconButton
+                  ><IconButton
+                    label={t("Adiar até amanhã 9h (S)")}
+                    tooltipSide="top"
+                    data-brief-need-snooze={n.key}
+                    class="text-muted-foreground"
+                    onclick={() => snooze(row)}
+                    ><Icon icon="clock" size={16} /></IconButton
+                  ><IconButton
+                    label={t("Dispensar até precisar de você (D)")}
+                    tooltipSide="top"
+                    data-brief-need-dismiss={n.key}
+                    class="text-muted-foreground"
+                    onclick={() => dismiss(row)}
+                    ><Icon icon="bell-off-01" size={16} /></IconButton
+                  ></span
+                >
+              </li>{/each}
+            {#if groups.needs.length > BOX_ROWS.needs}{@render moreRow(
+                "needs",
+                groups.needs.length - BOX_ROWS.needs,
+              )}{/if}
+            {#if sweep.length && !sweeping}<li>
+                <button
+                  type="button"
+                  data-brief-sweep-open
+                  class={MORE}
+                  onclick={openSweep}
+                  ><Icon icon="bell-off-01" size={14} />{sweep.length === 1
+                    ? t("Dispensar 1 parada…")
+                    : t("Dispensar {n} paradas…", { n: sweep.length })}</button
+                >
+              </li>{/if}
+          </ul>
+        </section>{/if}
+
+      {#if sweeping && sweep.length}<section
+          data-brief-sweep
+          aria-label={t("Dispensar {n} paradas", { n: sweep.length })}
+          class={BOX}
+        >
+          <div class="border-b border-border px-3 py-2.5">
+            <b class="font-semibold"
+              >{sweep.length === 1
+                ? t("Dispensar 1 parada")
+                : t("Dispensar {n} paradas", { n: sweep.length })}</b
+            >
+            <p class="m-0 text-[12.5px] text-muted-foreground">
+              {t(
+                "Saem do Inbox só para você e voltam quando alguém precisar de você. Desmarque o que quer manter.",
+              )}
+            </p>
+          </div>
+          <ul class="m-0 flex list-none flex-col divide-y divide-border p-0">
+            {#each sweep as s (s.key)}<li>
+                <label
+                  data-brief-sweep-row={s.key}
+                  class="flex min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-accent/40"
+                  ><Checkbox
+                    checked={picked.includes(s.key)}
+                    onCheckedChange={(on) =>
+                      (picked = on
+                        ? [...picked, s.key]
+                        : picked.filter((k) => k !== s.key))}
+                  />{@render avatar(s.book, s.room)}<span
+                    class="min-w-0 flex-1 truncate">{s.title}</span
+                  ><span
+                    class="shrink-0 text-xs text-muted-foreground max-md:hidden"
+                    >{verb(s.verb)} · {whyText(s.why)}</span
+                  ></label
+                >
+              </li>{/each}
+          </ul>
+          <div
+            class="flex items-center justify-end gap-2 border-t border-border px-3 py-2.5"
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              data-brief-sweep-cancel
+              onclick={() => (sweeping = false)}>{t("Cancelar")}</Button
+            ><Button
+              size="sm"
+              data-brief-sweep-confirm
+              disabled={!picked.length}
+              onclick={confirmSweep}
+              >{t("Dispensar {n}", { n: picked.length })}</Button
+            >
+          </div>
+        </section>{/if}
+
+      {#if groups.done.length}<section
+          data-brief-done
+          aria-label={t("Parecem concluídas")}
+          class={BOX}
+        >
+          <div
+            class="flex min-h-9 items-center gap-2 border-b border-border py-1.5 pr-2 pl-3 text-[13px]"
+          >
+            <Icon icon="check" size={14} class="text-muted-foreground" /><span
+              class="min-w-0 flex-1 truncate"
+              >{t("Parecem concluídas")} · {groups.total.done}</span
+            ><Button
+              variant="outline"
+              size="xs"
+              data-brief-conclude
+              onclick={concludeAll}>{t("Concluir todas")}</Button
+            >
+          </div>
+          <ul class="m-0 flex list-none flex-col divide-y divide-border p-0">
+            {#each more.done ? groups.done : groups.done.slice(0, BOX_ROWS.done) as d (d.key)}{@const row =
+                { group: "done" as const, ...d }}
+              <li
+                data-brief-done-row={d.key}
+                class="group flex min-w-0 items-center hover:bg-accent/40 has-focus-visible:bg-accent/40"
+              >
+                <button
+                  type="button"
+                  data-brief-row={d.key}
+                  class={ROW}
+                  {...pressable(row)}
+                  >{@render avatar(d.book, d.room)}<span
+                    class="flex min-w-0 flex-1 flex-col leading-[1.3]"
+                    ><span class="truncate">{d.title}</span><span
+                      class="truncate text-xs text-muted-foreground"
+                      >{proofText(d)}</span
+                    ></span
+                  ></button
+                ><span class={ACTIONS}
+                  ><IconButton
+                    label={t("Concluir (E)")}
+                    tooltipSide="top"
+                    data-brief-done-conclude={d.key}
+                    class="text-success hover:text-success"
+                    onclick={() => conclude(row)}
+                    ><Icon icon="check" size={16} /></IconButton
+                  ><IconButton
+                    label={t("Não fechar (M)")}
+                    tooltipSide="top"
+                    data-brief-done-keep={d.key}
+                    class="text-muted-foreground"
+                    onclick={() => keep(row)}
+                    ><Icon icon="x" size={16} /></IconButton
+                  ></span
+                >
+              </li>{/each}
+            {#if groups.done.length > BOX_ROWS.done}{@render moreRow(
+                "done",
+                groups.done.length - BOX_ROWS.done,
+              )}{/if}
+          </ul>
+        </section>{/if}
+
+      {#if groups.stuck.length}<section
+          data-brief-stuck-box
+          aria-label={t("Paradas")}
+          class={BOX}
+        >
+          <h3 class={HEAD}>
+            <Icon icon="clock" size={14} />{t("Paradas")} · {groups.total.stuck}
+          </h3>
+          <ul class="m-0 flex list-none flex-col divide-y divide-border p-0">
+            {#each more.stuck ? groups.stuck : groups.stuck.slice(0, BOX_ROWS.stuck) as s (s.key)}<li
+                data-brief-stuck={s.key}
+              >
+                <div class="flex min-w-0 items-center hover:bg-accent/40">
+                  <button
+                    type="button"
+                    class={ROW}
+                    onclick={() => open({ group: "stuck", ...s })}
+                    >{@render avatar(s.book, s.room)}<span
+                      class="flex min-w-0 flex-1 flex-col leading-[1.3]"
+                      ><span class="truncate">{s.title}</span><span
+                        class="truncate text-xs text-muted-foreground"
+                        >{s.who
+                          ? `${t("espera {name}", { name: s.who.name })} · `
+                          : ""}{t("há {t}", { t: age(s.since) })}</span
+                      ></span
+                    ></button
+                  >{#if s.who && asking !== s.key}<span class="shrink-0 pr-3"
+                      ><Button
+                        variant="outline"
+                        size="xs"
+                        data-brief-remind={s.key}
+                        onclick={() => {
+                          error = null;
+                          asking = s.key;
+                        }}>{t("Lembrar")}</Button
+                      ></span
+                    >{/if}
+                </div>
+                {#if asking === s.key}<div
+                    data-brief-remind-confirm
+                    class="flex flex-wrap items-center gap-2 border-t border-border bg-muted/40 px-3 py-2"
+                  >
+                    <span class="min-w-0 flex-1 text-muted-foreground"
+                      >{t("Enviar na thread:")}
+                      <span class="text-foreground"
+                        >{remindText({ group: "stuck", ...s })}</span
+                      ></span
+                    ><Button
+                      data-brief-remind-cancel
+                      variant="ghost"
+                      size="sm"
+                      disabled={sending}
+                      onclick={() => (asking = null)}>{t("Cancelar")}</Button
+                    ><Button
+                      size="sm"
+                      disabled={sending}
+                      data-brief-remind-send
+                      onclick={() => void remind({ group: "stuck", ...s })}
+                      >{t("Enviar")}</Button
+                    >
+                  </div>{/if}
+              </li>{/each}
+            {#if groups.stuck.length > BOX_ROWS.stuck}{@render moreRow(
+                "stuck",
+                groups.stuck.length - BOX_ROWS.stuck,
+              )}{/if}
+          </ul>
+        </section>{/if}
+    </div>
   {/if}
 
-  {#if pending && !pending.inline}<p
-      data-brief-undo
-      role="status"
-      class="m-0 flex items-center gap-2 text-sm text-muted-foreground"
-    >
-      <Icon icon="check" size={14} class="text-success" />{pending.label}<Button
-        variant="ghost"
-        size="xs"
-        data-brief-undo-button
-        onclick={undo}
-        ><Icon icon="reverse-left" size={12} />{t("Desfazer")}</Button
-      >
-    </p>{/if}
   {#if error}<p role="alert" class="m-0 text-sm text-destructive-text">
       {error}
     </p>{/if}
 </div>
+
+{#if !wide}<Drawer bind:open={sheetOpen}>
+    <DrawerContent
+      side="bottom"
+      closeLabel={t("Cancelar")}
+      onOpenAutoFocus={(event) => event.preventDefault()}
+      data-brief-sheet
+      class="gap-1 px-2 pb-2 font-sans"
+    >
+      {#if held}{@const row = held}
+        <div
+          class="flex items-center gap-2.5 border-b border-border px-2.5 pt-2 pb-2.5"
+        >
+          <RoomAvatar
+            title={row.room}
+            icon={port.icon?.(row.book) ?? null}
+            {lang}
+            size="xs"
+            surface="background"
+          /><span class="min-w-0 flex-1"
+            ><SheetTitle class="m-0 truncate text-base font-semibold"
+              >{row.title}</SheetTitle
+            ><span class="block truncate text-[13px] text-muted-foreground"
+              >{row.room} · {row.group === "needs"
+                ? verb(row.verb)
+                : t("parece concluída")}</span
+            ></span
+          >
+        </div>
+        <Button
+          variant="menu"
+          size="xl"
+          data-brief-sheet-open
+          onclick={() => fromSheet(open)}
+          ><Icon icon="link-external-01" size={18} />{t(
+            "Abrir a thread",
+          )}</Button
+        ><Button
+          variant="menu"
+          size="xl"
+          data-brief-sheet-conclude
+          onclick={() => fromSheet(conclude)}
+          ><Icon icon="check" size={18} />{t("Concluir")}</Button
+        >{#if row.group === "done"}<Button
+            variant="menu"
+            size="xl"
+            data-brief-sheet-keep
+            onclick={() => fromSheet(keep)}
+            ><Icon icon="x" size={18} />{t("Não fechar")}</Button
+          >{:else}<Button
+            variant="menu"
+            size="xl"
+            data-brief-sheet-snooze
+            onclick={() => fromSheet(snooze)}
+            ><Icon icon="clock" size={18} />{t("Adiar até amanhã 9h")}</Button
+          ><Button
+            variant="menu"
+            size="xl"
+            data-brief-sheet-dismiss
+            onclick={() => fromSheet(dismiss)}
+            ><Icon icon="bell-off-01" size={18} />{t(
+              "Dispensar até precisar de você",
+            )}</Button
+          >{/if}<Button
+          variant="menu"
+          size="xl"
+          class="justify-center text-muted-foreground"
+          onclick={() => (sheetOpen = false)}>{t("Cancelar")}</Button
+        >{/if}
+    </DrawerContent>
+  </Drawer>{/if}
+
 {#if local.triage && focusItems.length}<TriageFocus
     items={focusItems}
     at={focusAt}
@@ -917,6 +1272,7 @@
     {age}
     {verb}
     proof={proofText}
+    back={backText}
     {remindText}
     {peeks}
     {threads}

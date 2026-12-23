@@ -9692,3 +9692,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The list opens for review with each row checked, and you can uncheck any.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/inbox-triage-v5 · The summary's v5: no undo, the end once, and D in the triage
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock v5 of the summary and the triage (thread 2ab5c1c0, m7690). Some details were not in the mock.
+- Decision:
+  - Every action in the summary goes to the server at once, as in the triage. The 5-second "Desfazer" and its receipts in the rows are gone; a refused action puts the row back with "Não deu para …".
+  - "Tudo em dia" is a card the first time. It is one line after "Voltar ao resumo" or after the view closes (`BriefLocal.endSeen`, in memory, like the rest of the summary's local state).
+  - In the triage, a dismissed item can only still be concluded (`canSettle`). Dismissing a concluded thread opens it first, as the other actions do.
+  - M shows on every item, off with its reason ("M só vale para o que parece concluída") unless the item looks done. The phone bar is Concluir, Adiar, Responder, Dispensar, Manter; "Próxima" left the bar because swiping moves.
+  - The dots are one colour: done and current filled, the current one wider.
+  - The reason for "voltou" says "seu agent pede ok", not "seu Claude", because the agent may not be Claude.
+  - Dex is a 264 × 193 webp (14 KB) with no background, from the mock's keyed PNG, at `public/inbox/dex-relax.webp`.
+- Other options: keep "Desfazer" in the summary (the mock removed it); keep "Tudo em dia" as a card always (it repeats on each return).
+- Risk: low. It is the client only; the routes are the ones the triage already uses, plus `thread.dismiss` `private`.
+- Undo: Revert the pull request.
+- Status: open

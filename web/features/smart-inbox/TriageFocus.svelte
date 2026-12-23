@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { BriefRow, Receipt } from "./brief";
+  import type { BriefRow, Receipt, SettleKind } from "./brief";
   /** One item of the triage: its row in the summary and what you did with it here (null: still open). */
   export type FocusItem = {
     key: string;
@@ -8,10 +8,10 @@
   };
   /** What the triage asks of the summary (SmartBrief owns the state and the server). */
   export type FocusActions = {
-    /** E, M and S: SmartBrief sends it to the server at once; once the server took it, the item gets its stamp and the
-     *  triage goes on. On an item already settled, it changes what you did (canSettle: any other action; a concluded
-     *  thread opens again first). */
-    settle(kind: "done" | "kept" | "snoozed", until?: number): void;
+    /** E, M, S and D: SmartBrief sends it to the server at once; once the server took it, the item gets its stamp and
+     *  the triage goes on. On an item already settled, it changes what you did (canSettle: any other action; a
+     *  concluded thread opens again first; a dismissed one can only still be concluded). */
+    settle(kind: SettleKind, until?: number): void;
     /** R: your reply, sent now in the thread. False: it did not go. */
     reply(text: string): Promise<boolean>;
     go(index: number): void;
@@ -44,6 +44,7 @@
     TriageThreadResult,
   } from "../../../shared/schemas";
   import type { Room } from "../../../shared/room";
+  import type { BriefBack } from "../../../shared/inboxBrief";
   import type {
     ChatActions,
     ChatBridge,
@@ -59,7 +60,9 @@
    * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with a quiet "Mensagens anteriores estão
    * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and a reply field.
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
-   * "parece concluída", J/K and ← → move, Esc leaves. Each action goes to the server at once (no undo on exit); while it
+   * "parece concluída" (shown on every item, off with its reason elsewhere), D dispensar até precisar de você (private;
+   * deco.chat thread 732daf8a), J/K and ← → move, Esc leaves. The dots are one colour: done and current filled, the
+   * current one wider (mock v5). Each action goes to the server at once (no undo on exit); while it
    * is on its way the item's actions wait, and its stamp shows once the server took it. Back on a settled item (‹ or K)
    * its stamp shows and another action can take its place (canSettle; a concluded thread opens again). On a phone (max-md): a full-screen sheet, swipe to move, buttons for the keys. It draws and listens; SmartBrief keeps the
    * state.
@@ -74,6 +77,7 @@
     age,
     verb,
     proof,
+    back,
     remindText,
     peeks = {},
     threads = {},
@@ -90,6 +94,8 @@
     age: (ts: number) => string;
     verb: (v: string) => string;
     proof: (d: { proof: string; quote?: string }) => string;
+    /** Why a dismissed thread came back ("seu Claude pede ok"). */
+    back: (b: BriefBack) => string;
     remindText: (row: BriefRow) => string;
     /** What the server sent of each row (POST /api/smart-inbox/triage), by key. */
     peeks?: Record<string, TriagePeekItem>;
@@ -229,7 +235,12 @@
         ? { icon: "clock" as const, text: t("adiada") }
         : did === "kept"
           ? { icon: "x" as const, text: t("mantida aberta") }
-          : { icon: "corner-down-right" as const, text: t("respondida") };
+          : did === "dismissed"
+            ? {
+                icon: "bell-off-01" as const,
+                text: t("dispensada até precisar de você"),
+              }
+            : { icon: "corner-down-right" as const, text: t("respondida") };
 
   // ---- snooze: Amanhã 9h, Segunda 9h, Escolher… (a day, at 9h) ----
   let snoozeOpen = $state(false),
@@ -305,18 +316,27 @@
   /** What this item lets you do: on one settled here, any other action (canSettle). Nothing while its last action is on
    *  its way. R only while it is open. */
   const did = $derived(item?.did ?? null);
-  const can = (kind: "done" | "kept" | "snoozed") =>
-    !saving && canSettle(did, kind);
-  function act(key: "e" | "s" | "r" | "m") {
+  const can = (kind: SettleKind) => !saving && canSettle(did, kind);
+  function act(key: "e" | "s" | "r" | "d" | "m") {
     if (!row) return;
     if (key === "e") {
       if (can("done")) actions.settle("done");
+    } else if (key === "d") {
+      if (can("dismissed")) actions.settle("dismissed");
     } else if (key === "m") {
       if (row.group === "done" && can("kept")) actions.settle("kept");
     } else if (key === "s") {
       if (can("snoozed")) snoozeOpen = !snoozeOpen;
     } else if (!did && !saving) void startReply();
   }
+  /** M is for what looks done: elsewhere it shows, off, with why. */
+  const keepHint = $derived(
+    row?.group === "done"
+      ? t("Manter aberta (M)")
+      : t("M só vale para o que parece concluída"),
+  );
+  // Phone bar: five actions side by side.
+  const BAR = "h-13 min-w-0 flex-1 flex-col gap-0.5 px-1 text-xs";
   // Capture: while the triage is open its keys are its own, before the chat and the sidebar's lists see them.
   function onkey(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
@@ -410,21 +430,23 @@
           tabindex="-1"
           data-triage-dot={i}
           aria-label={t("{i} de {n}", { i: i + 1, n: items.length })}
-          class="group/dot grid h-3 w-5 cursor-pointer place-items-center"
+          class={cn(
+            "group/dot grid h-3 cursor-pointer place-items-center",
+            i === at ? "w-7 max-md:w-5" : "w-4 max-md:w-2.5",
+          )}
           onclick={() => go(i)}
           ><i
             class={cn(
-              "block h-1 w-5 rounded-full transition-colors",
-              i === at
+              "block h-1 rounded-full transition-[width,background-color]",
+              i === at ? "w-7 max-md:w-5" : "w-4 max-md:w-2.5",
+              i === at || it.did
                 ? "bg-foreground"
-                : it.did
-                  ? "bg-muted-foreground"
-                  : "bg-accent group-hover/dot:bg-subtle-foreground",
+                : "bg-accent group-hover/dot:bg-subtle-foreground",
             )}
           ></i></button
         >{/each}</span
     >
-    <span data-triage-position
+    <span data-triage-position class="whitespace-nowrap"
       >{t("{i} de {n}", { i: at + 1, n: items.length })}</span
     >
     <IconButton
@@ -448,6 +470,13 @@
       size="2xs"
       surface="background"
     /><span class="min-w-0 truncate">{r.room} · {place(r)}</span>
+    {#if r.group === "needs" && r.back && !did}<span
+        data-triage-back={r.back}
+        class="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-link/15 px-1.5 text-[11px] leading-4 text-link"
+        ><Icon icon="reverse-left" size={11} />{t("voltou")}: {back(
+          r.back,
+        )}</span
+      >{/if}
     {#if did}{@const s = stamp(did)}<Badge
         variant="secondary"
         size="sm"
@@ -576,9 +605,7 @@
           size={wide ? "sm" : "default"}
           data-triage-key="S"
           disabled={!can("snoozed")}
-          class={wide
-            ? "font-normal"
-            : "h-13 w-20 flex-col gap-0.5 text-xs font-medium"}
+          class={wide ? "font-normal" : cn(BAR, "font-medium")}
           >{#if wide}<kbd class={KBD_CLASS}>S</kbd>{:else}<Icon
               icon="clock"
               size={20}
@@ -723,25 +750,39 @@
               onclick={() => act("r")}
               ><kbd class={KBD_CLASS}>R</kbd>{t("Responder")}</Button
             >
-            {#if row?.group === "done"}<Button
+            <Button
+              variant="ghost"
+              size="sm"
+              data-triage-key="D"
+              disabled={!can("dismissed")}
+              title={t(
+                "Sai do seu Inbox e volta quando alguém precisar de você",
+              )}
+              onclick={() => act("d")}
+              ><kbd class={KBD_CLASS}>D</kbd>{t("Dispensar")}</Button
+            >
+            <span title={keepHint} class="inline-flex"
+              ><Button
                 variant="ghost"
                 size="sm"
                 data-triage-key="M"
-                disabled={!can("kept")}
+                aria-label={keepHint}
+                disabled={row?.group !== "done" || !can("kept")}
                 class="font-normal text-muted-foreground"
                 onclick={() => act("m")}
                 ><kbd class={KBD_CLASS}>M</kbd>{t("Manter aberta")}</Button
-              >{/if}
+              ></span
+            >
             <span class="flex-1"></span>
             {#if error}<span role="alert" class="text-xs text-destructive-text"
                 >{error}</span
+              >{:else}<span
+                data-triage-hint
+                class="min-w-0 truncate text-xs text-muted-foreground"
+                >{t(
+                  "Dá para voltar a um item com K ou ← e escolher outra ação.",
+                )}</span
               >{/if}
-            <span
-              class="flex items-center gap-1.5 text-xs text-muted-foreground"
-              ><kbd class={KBD_CLASS}>K</kbd><kbd class={KBD_CLASS}>J</kbd>{t(
-                "navegar",
-              )}</span
-            >
           </footer>
         </div>
         <aside
@@ -854,11 +895,11 @@
           >
             {@render reply(row)}
           </div>{:else}<div
-            class="flex shrink-0 justify-around border-t border-border px-2 pt-1.5 pb-5.5"
+            class="flex shrink-0 justify-around gap-0.5 border-t border-border px-1.5 pt-1.5 pb-5.5"
           >
             <Button
               variant="ghost"
-              class="h-13 w-20 flex-col gap-0.5 text-xs"
+              class={BAR}
               data-triage-key="E"
               disabled={!can("done")}
               onclick={() => act("e")}
@@ -867,7 +908,7 @@
             {@render snoozeMenu()}
             <Button
               variant="ghost"
-              class="h-13 w-20 flex-col gap-0.5 text-xs"
+              class={BAR}
               data-triage-key="R"
               disabled={!!did || saving}
               onclick={() => act("r")}
@@ -877,11 +918,20 @@
             >
             <Button
               variant="ghost"
-              class="h-13 w-20 flex-col gap-0.5 text-xs"
-              data-triage-next-button
-              disabled={at >= items.length - 1}
-              onclick={() => go(at + 1)}
-              ><Icon icon="chevron-right" size={20} />{t("Próxima")}</Button
+              class={BAR}
+              data-triage-key="D"
+              disabled={!can("dismissed")}
+              onclick={() => act("d")}
+              ><Icon icon="bell-off-01" size={20} />{t("Dispensar")}</Button
+            >
+            <Button
+              variant="ghost"
+              class={BAR}
+              data-triage-key="M"
+              aria-label={keepHint}
+              disabled={row?.group !== "done" || !can("kept")}
+              onclick={() => act("m")}
+              ><Icon icon="x" size={20} />{t("Manter")}</Button
             >
           </div>{/if}
       </div>
