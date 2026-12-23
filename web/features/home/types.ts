@@ -1,4 +1,3 @@
-import type { InboxPill } from "../list-pills/model";
 import type { Readable } from "svelte/store";
 import type { DecoOrg, OrgRoom } from "../../../shared/schemas";
 import type { PwaService } from "../pwa/service";
@@ -60,6 +59,7 @@ export type HomeBridge = {
   /** A phone's foot bar tab (PhoneTabs, drawn by the shell). Threads: the threads for you; Salas: your rooms; DMs: your
    *  DMs and groups. No tab (no foot bar): every room, group and DM. */
   smartTab?: "threads" | "rooms" | "dms";
-  /** With the flag `native_back`: what the list keeps while you are in a room, so Back finds it as it was. */
-  kept?: { pill: Exclude<InboxPill, "dms"> };
+  /** With the flag `native_back`: another page is on screen, and the phone keeps this one under it, not drawn, so Back
+   *  finds its rows, its pill and its loaded pages as they were. */
+  away?: boolean;
 };

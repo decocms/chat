@@ -675,11 +675,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (motion) {
         browser.slide(
           motion,
+          to.kind === "room" ? () => root.warm(to.target.roomId) : null,
           () => {
             // A newer navigation came first: only the latest one runs.
-            if (!active || intent !== transitions) return;
-            run();
-            if (to.kind === "room") return root.saved();
+            if (active && intent === transitions) run();
           },
           {
             still,

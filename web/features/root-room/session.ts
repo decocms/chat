@@ -119,7 +119,6 @@ export function createRootRoomSession(options: {
   });
   const state = writable<RootRoomSnapshot>(blank(0));
   const cache = new Map<string, Room>();
-  let looked: Promise<void> = Promise.resolve();
   // In request order, for this room generation. A timeout still permits a late answer.
   type HistoryRead = {
     thread: string;
@@ -440,12 +439,21 @@ export function createRootRoomSession(options: {
       delete: (id: string) => cache.delete(id),
       clear: () => cache.clear(),
     },
-    /** Settles when what this device has of the room just opened (memory, else IndexedDB) is on, or it has nothing. */
-    saved: () => looked,
+    /** Brings the room that is about to open from IndexedDB into memory, so its first draw is the room and not the
+     *  loading state for one frame. It never waits for the network; `open` resumes from it as from any kept room. */
+    async warm(roomId: string) {
+      const persist = options.persist,
+        who = account;
+      if (!active || !persist || !who || read().roomId === roomId) return;
+      if (cache.has(roomId)) return;
+      const saved = await persist.load(who, roomId).catch(() => null);
+      if (!saved || !active || account !== who || read().roomId === roomId)
+        return;
+      if (cache.has(roomId) || saved.me !== who || !isRoomMember(saved)) return;
+      cache.set(roomId, options.present ? options.present(saved) : saved);
+    },
     open(roomId: string, selected = "main") {
       if (!active) return;
-      let found = () => {};
-      looked = new Promise((resolve) => (found = resolve));
       const intent = generation + 1;
       leave();
       if (!active || generation !== intent) return;
@@ -545,7 +553,6 @@ export function createRootRoomSession(options: {
       const whenAccount = options.whenAccount;
       if (room || !persist || (!account && !whenAccount)) {
         if (owns(ticket, connection)) connection.start();
-        found();
         return;
       }
       let started = false;
@@ -593,8 +600,7 @@ export function createRootRoomSession(options: {
               phase: "cached",
             }));
           start();
-        })
-        .finally(found);
+        });
     },
     selectThread(thread: string) {
       if (!active) return;

@@ -6,7 +6,7 @@ export function createListPlace(win: Window, doc: Document) {
     leave() {
       top = win.scrollY;
     },
-    /** After the list is drawn: its scroll, then the row you opened takes the focus (it does not scroll). */
+    /** After the list is drawn: its scroll, then the focus on the row you opened (it does not scroll). */
     restore(opened: { roomId: string; thread: string } | null, home: boolean) {
       if (home) win.scrollTo(0, top);
       if (!opened) return;
@@ -22,7 +22,16 @@ export function createListPlace(win: Window, doc: Document) {
       )
         .map((selector) => doc.querySelector<HTMLElement>(selector))
         .find((node) => !!node);
-      row?.focus({ preventScroll: true });
+      if (!row?.parentElement) return;
+      // Not the row itself: its tooltip opens on any focus, and stays over the list. From its box, a screen reader reads
+      // the row and Tab goes to it.
+      const box = row.parentElement;
+      box.tabIndex = -1;
+      box.classList.add("outline-none");
+      box.addEventListener("blur", () => box.removeAttribute("tabindex"), {
+        once: true,
+      });
+      box.focus({ preventScroll: true });
     },
   };
 }

@@ -100,13 +100,14 @@ export function createBrowserApplicationServices(options: {
     },
     enqueue: (callback) => win.queueMicrotask(callback),
     listPlace: createListPlace(win, doc),
-    slide(motion, update, { still, drawn }) {
+    slide(motion, ready, update, { still, drawn }) {
       const run = async () => {
-        // At most 120 ms for what this device saved of the page (services.ts `savedRoom`); the network never holds it.
-        await Promise.race([
-          update(),
-          new Promise((done) => win.setTimeout(done, 120)),
-        ]);
+        if (ready)
+          await Promise.race([
+            ready(),
+            new Promise((done) => win.setTimeout(done, 120)),
+          ]);
+        update();
         await tick();
         drawn();
       };

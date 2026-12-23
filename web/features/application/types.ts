@@ -61,11 +61,13 @@ export type ApplicationBrowser = {
    * motion is allowed), holding the old screen until it settles (≤300 ms);
    * otherwise runs it at once. */
   viewTransition?(update: () => Promise<void> | void): void;
-  /** A phone's step between two pages (navigation/motion.ts), after `update` and the draw. `still`: no motion. Where the
-   *  browser has no view transitions, or motion is reduced, the page changes at once. */
+  /** A phone's step between two pages (navigation/motion.ts): `ready` (what the device saved of the page, at most
+   *  120 ms), `update`, then `drawn` after the draw. `still`: no motion. Where the browser has no view transitions, or
+   *  motion is reduced, the page changes with no motion. */
   slide?(
     motion: "in" | "out",
-    update: () => Promise<void> | void,
+    ready: (() => Promise<void>) | null,
+    update: () => void,
     options: { still: boolean; drawn(): void },
   ): void;
   /** The home list's scroll and the row you opened (navigation/listPlace.ts). */

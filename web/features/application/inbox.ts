@@ -85,15 +85,6 @@ export function createApplicationInbox(
     loaded: false,
     scopeComplete: false,
   });
-  // With the flag `native_back`: the Home's list as it was when you left it for a room, so Back draws it at once.
-  let left: {
-    account: string;
-    threads: InboxThread[];
-    next: string | null;
-  } | null = null;
-  /** The list's foot came into view while the kept list was read again: its next page comes after that read. */
-  let moreAfter: InboxBinding | null = null,
-    kept: InboxBinding | null = null;
   const timers = clock ?? clientClock;
   let again: unknown;
   let active = true,
@@ -198,19 +189,8 @@ export function createApplicationInbox(
       (navigation !== value.navigationGeneration && !page?.(value.route)) ||
       value.sessionDenied ||
       value.lifecycle === "disposed"
-    ) {
-      const { binding, loaded, threads, next } = get(state);
-      if (value.sessionDenied || value.lifecycle === "disposed") left = null;
-      else if (
-        page &&
-        loaded &&
-        binding &&
-        !room &&
-        get(services.personal.state).me?.flags?.native_back
-      )
-        left = { account: binding.account, threads, next };
+    )
       close();
-    }
     navigation = value.navigationGeneration;
   });
   const stopRoom = services.rootRoom.state.subscribe(() => {
@@ -262,10 +242,6 @@ export function createApplicationInbox(
       }));
       if (!room)
         services.accountCopy?.inbox(binding.account, get(state).threads);
-      if (moreAfter === binding) {
-        moreAfter = null;
-        void loadMore(binding);
-      }
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -284,15 +260,6 @@ export function createApplicationInbox(
   /** The next page (the list's foot came into view): its rows join the list, once each. */
   async function loadMore(binding: InboxBinding) {
     const now = get(state);
-    if (
-      owns(binding) &&
-      now.next &&
-      now.phase === "loading" &&
-      kept === binding
-    ) {
-      moreAfter = binding;
-      return;
-    }
     if (!owns(binding) || !now.next || now.more || now.phase !== "ready")
       return;
     const cursor = now.next,
@@ -380,19 +347,14 @@ export function createApplicationInbox(
       };
       // After a reload, the global Inbox draws its saved first page at once (state/accountCache.ts), and keeps its
       // order while its first page is on its way (`phase` "loading": ThreadInbox `holding`).
-      const back = !room && left?.account === person.email ? left : null;
-      left = null;
-      kept = back ? binding : null;
       const saved = room
         ? null
-        : (back?.threads ??
-          services.accountCopy?.takeInbox(person.email) ??
-          null);
+        : (services.accountCopy?.takeInbox(person.email) ?? null);
       state.update((value) => ({
         ...value,
         binding,
         threads: saved ?? [],
-        next: back?.next ?? null,
+        next: null,
         more: false,
         phase: saved ? "loading" : "idle",
         error: null,
