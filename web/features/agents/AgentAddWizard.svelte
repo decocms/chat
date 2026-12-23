@@ -18,7 +18,8 @@
   import { get } from "svelte/store";
   import { settingsHref } from "../account/settings";
   import type { RoomAgentSession } from "./room";
-  import { callableOf, connectPrompt } from "./model";
+  import { callableOf } from "./model";
+  import { inAppPrompt } from "../welcome/prompt";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
   import AgentFolderField from "./AgentFolderField.svelte";
@@ -316,7 +317,14 @@
         ? text("copyFailed")
         : fallback;
   const install = $derived(`curl -fsSL ${origin}/setup.sh | sh`);
-  const prompt = $derived(connectPrompt(origin, owner.roomId));
+  // The onboarding's full prompt, for someone who already uses the chat (Pamela, thread 84a670d1).
+  const prompt = $derived(
+    inAppPrompt(lang, {
+      origin,
+      email: owner.account,
+      roomId: owner.roomId,
+    }),
+  );
   const cloud = $derived(settingsHref("cloud", owner.roomId));
   onDestroy(() => {
     active = false;

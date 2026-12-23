@@ -20,4 +20,4 @@
   const owner = untrack(() => agents.account(account));
 </script>
 
-{#if owner}<AgentSettings {owner} {origin} {lang} {vb} />{/if}
+{#if owner}<AgentSettings {owner} {origin} {lang} {vb} email={account} />{/if}

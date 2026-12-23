@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { connectPrompt } from "./model";
+  import { inAppPrompt } from "../welcome/prompt";
   import { agentText } from "./copy";
   import Button from "../../lib/studio/Button.svelte";
   import Heading from "../../lib/ui/Heading.svelte";
@@ -11,6 +11,7 @@
     waiting = true,
     current = () => true,
     intro = true,
+    email = "",
   }: {
     origin: string;
     roomId?: string;
@@ -18,9 +19,13 @@
     waiting?: boolean;
     current?: () => boolean;
     intro?: boolean;
+    /** Yours, for the prompt (who signs in). */
+    email?: string;
   } = $props();
   const text = (key: Parameters<typeof agentText>[1]) => agentText(lang, key);
   const install = $derived(`curl -fsSL ${origin}/setup.sh | sh`);
+  // The onboarding's full prompt, for someone who already uses the chat (Pamela, thread 84a670d1).
+  const prompt = $derived(inAppPrompt(lang, { origin, email, roomId }));
   let notice = $state("");
   let active = true,
     ticket = 0;
@@ -88,15 +93,16 @@
     >
     <div class="space-y-2 pt-2">
       <p class="m-0 text-muted-foreground">{text("sessionBody")}</p>
+      <!-- One line, like the welcome's prompt card: a click selects the whole prompt. -->
       <code
-        class="block select-text break-words rounded-control bg-muted p-3 font-mono text-xs"
-        >{connectPrompt(origin, roomId)}</code
+        data-setup-prompt
+        class="block truncate rounded-control bg-muted p-3 font-mono text-xs select-all"
+        >{prompt}</code
       ><Button
         variant="outline"
         size="sm"
         onclick={(event) => {
-          if (active && event.currentTarget.isConnected)
-            void copy(connectPrompt(origin, roomId));
+          if (active && event.currentTarget.isConnected) void copy(prompt);
         }}>{text("copy")}</Button
       >
     </div>
