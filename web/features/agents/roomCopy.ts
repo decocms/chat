@@ -17,6 +17,12 @@ const pt = {
   folderSuggestions: "Pastas sugeridas",
   folderRunning: "O agent está ligado em outra pasta.",
   folderRestart: "Religar nessa pasta",
+  profileLabel: "Perfil do Claude Code (opcional)",
+  profileHint:
+    "Pasta de configuração com outra conta do claude.ai. Vazio: ~/.claude. A conversa atual não vai junto.",
+  profileRunning: "O agent está ligado com a pasta ou o perfil de antes.",
+  profileRestart: "Religar agora",
+  profilePath: "Use o caminho completo do perfil, como ~/.claude-pessoal.",
   folderAbsolute: "Use o caminho completo, como ~/Projects/meu-repo.",
   folderMissing: "Essa pasta não existe neste computador.",
   folderNotDir: "Esse caminho é um arquivo, não uma pasta.",
@@ -235,6 +241,12 @@ const en: Record<RoomAgentCopyKey, string> = {
   folderSuggestions: "Suggested folders",
   folderRunning: "The agent is on in another folder.",
   folderRestart: "Restart in this folder",
+  profileLabel: "Claude Code profile (optional)",
+  profileHint:
+    "A configuration folder with another claude.ai account. Empty: ~/.claude. The current conversation does not move.",
+  profileRunning: "The agent is on with the folder or profile from before.",
+  profileRestart: "Turn on again now",
+  profilePath: "Use the full path of the profile, like ~/.claude-personal.",
   folderAbsolute: "Use the full path, like ~/Projects/my-repo.",
   folderMissing: "This folder does not exist on this computer.",
   folderNotDir: "This path is a file, not a folder.",
@@ -470,4 +482,10 @@ export const FOLDER_ERROR_TEXT: Record<FolderError, RoomAgentCopyKey> = {
   home: "folderHome",
   otherRoom: "folderOtherRoom",
   failed: "folderFailed",
+};
+/** The same for a Claude Code profile, where the folder's words name the repo. */
+export const PROFILE_ERROR_TEXT: Record<FolderError, RoomAgentCopyKey> = {
+  ...FOLDER_ERROR_TEXT,
+  absolute: "profilePath",
+  home: "profilePath",
 };

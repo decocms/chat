@@ -12,13 +12,18 @@ const Where = z.object({
   suggestions: z.optional(z.nullable(z.array(z.string()))),
   /** The runner's machine (`m_…`), so the app puts the folder on that machine's agent row. */
   machine: z.optional(z.nullable(z.string())),
+  /** The room's Claude Code profile (CLAUDE_CONFIG_DIR; "" = ~/.claude). None: this runner has no profiles. */
+  profile: z.optional(z.nullable(z.string())),
 });
 const FolderSaved = z.object({
-  folder: z.string(),
+  folder: z.optional(z.string()),
   running: z.optional(z.boolean()),
   restarting: z.optional(z.boolean()),
 });
-const FolderRefused = z.object({ error: z.string() });
+const FolderRefused = z.object({
+  error: z.string(),
+  field: z.optional(z.string()),
+});
 /** Why the runner refused a folder (cli/roomFolder.ts checkFolder), or `failed` (no answer, or one it cannot read). */
 export const FOLDER_ERRORS = [
   "absolute",
@@ -31,8 +36,15 @@ export const FOLDER_ERRORS = [
 ] as const;
 export type FolderError = (typeof FOLDER_ERRORS)[number];
 export type FolderSave =
-  | { ok: true; folder: string; running: boolean; restarting: boolean }
-  | { ok: false; error: FolderError };
+  | {
+      ok: true;
+      folder?: string;
+      running: boolean;
+      restarting: boolean;
+    }
+  | { ok: false; error: FolderError; field: "folder" | "profile" };
+/** What to save: only what changed. */
+export type FolderChange = { path?: string; profile?: string };
 /** The emerging permission name is not in every installed DOM declaration.
  * Query the actual browser method with its original receiver, then narrow its
  * result; no permission request, network probe or assertion is substituted. */
@@ -212,18 +224,18 @@ export function createLocalRunner(
       probing = job;
       return job;
     },
-    /** Save the folder of this room's agent on the runner (POST /folder), then read /where again. Only after a local
+    /** Save the folder of this room's agent, its Claude Code profile, or the two on the runner (POST /folder), then read /where again. Only after a local
      * network permission grant, or after an `ask` read reached the runner, like the hints. `restart`: reopen a running
-     * agent of the room there. */
+     * agent of the room with them. */
     async saveFolder(
       roomId: string,
-      path: string,
+      change: FolderChange,
       restart = false,
     ): Promise<FolderSave> {
-      if (!active) return { ok: false, error: "failed" };
+      if (!active) return { ok: false, error: "failed", field: "folder" };
       const permission = await (options.permission ?? localNetworkPermission)();
       if (permission === "denied" || (permission !== "granted" && !reached))
-        return { ok: false, error: "failed" };
+        return { ok: false, error: "failed", field: "folder" };
       let result: FolderSave;
       try {
         const response = await fetcher(
@@ -233,7 +245,7 @@ export function createLocalRunner(
             credentials: "omit",
             cache: "no-store",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ path, restart }),
+            body: JSON.stringify({ ...change, restart }),
             signal: AbortSignal.timeout(10_000),
           },
         );
@@ -247,14 +259,15 @@ export function createLocalRunner(
             restarting: saved.restarting === true,
           };
         } else {
-          const code = FolderRefused.parse(value).error;
+          const { error: code, field } = FolderRefused.parse(value);
           result = {
             ok: false,
             error: FOLDER_ERRORS.find((e) => e === code) ?? "failed",
+            field: field === "profile" ? "profile" : "folder",
           };
         }
       } catch {
-        result = { ok: false, error: "failed" };
+        result = { ok: false, error: "failed", field: "folder" };
       }
       if (result.ok && active && lastProbe?.[0] === roomId) {
         cachedWhere = -Infinity;

@@ -3410,6 +3410,7 @@ try {
                   how: "used",
                   suggestions: [],
                   machine: mac,
+                  profile: "",
                 }
               : {
                   folder: `${home}/Projects/minha-sala`,
@@ -3420,6 +3421,7 @@ try {
                     `${home}/conductor/workspaces/meu-repo/lisboa`,
                   ],
                   machine: mac,
+                  profile: "",
                 },
           });
         if (path === "/folder" && request.method() === "POST") {
