@@ -179,6 +179,7 @@ import {
   TINTS,
   TintBody,
   FavoriteBody,
+  ThreadReadBody,
   ForwardedBody,
   FileSourceBody,
   ShareBody,
@@ -340,6 +341,9 @@ export interface ApiServices {
   roomRead(roomId: string): Promise<void>;
   /** A ✓ on what is unread for you: the room reads that conversation for you (its u wait goes). */
   threadRead(roomId: string, thread: string): Promise<void>;
+  /** "Marcar como não lida": the conversation is unread for you again until you open it (Book.markThreadUnread).
+   *  False: the room has no such conversation. */
+  threadUnread(roomId: string, thread: string): Promise<boolean>;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
   waitCleared(bookId: string, ref: string): void;
   vapidKey: string | null;
@@ -1157,6 +1161,28 @@ export const api = roomPosts
     await svc.pokeMe();
     return c.json(ok, 200);
   })
+  // "Marcar como lida" / "Marcar como não lida" in a thread's menu (a room's menu: thread "main"), for you only. Unread
+  // is the u wait a task in review makes (Book.markThreadUnread): bold and in the numbers until you open it.
+  .post(
+    "/api/books/:id/threads/:thread/read",
+    body(ThreadReadBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id"),
+        thread = c.req.param("thread");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const { read } = c.req.valid("json");
+      if (read) await svc.threadRead(id, thread);
+      else if (!(await svc.threadUnread(id, thread)))
+        return c.json({ error: "no thread" } satisfies ErrorBody, 404);
+      await svc.pokeMe();
+      svc.track(read ? "thread_marked_read" : "thread_marked_unread", {
+        book: id,
+        thread: thread === "main" ? "main" : "epic",
+      });
+      return c.json(ok, 200);
+    },
+  )
   // The rail's order, per person (drag a tile).
   .post("/api/rooms/order", body(RoomOrderBody), async (c) => {
     const list = c.req

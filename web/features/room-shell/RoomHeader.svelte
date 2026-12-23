@@ -62,14 +62,12 @@
     canRenameThread,
     copyThreadLink,
     killThread,
-    renamedTitle,
     renameThread,
     toggleThreadDone,
   } from "../room-sidebar/threadActions";
   import { canKillThread } from "../../../shared/threadKill";
-  import TitledDialog from "../../lib/components/TitledDialog.svelte";
+  import ThreadRenameDialog from "../room-sidebar/ThreadRenameDialog.svelte";
   import { localTimes } from "../chat/time";
-  import Input from "../../lib/studio/Input.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
@@ -304,22 +302,16 @@
     );
   }
   let renameOpen = $state(false),
-    renameDraft = $state(""),
     renameShown = $state(""),
-    renameThreadId = $state(""),
-    renameField = $state<HTMLInputElement | null>(null);
+    renameThreadId = $state("");
   function openRename() {
     if (!current() || !phoneEpic || !phoneRenamable) return;
     renameShown = localTimes(header.owner.drawn(phoneEpic).title);
     renameThreadId = phoneEpic.id;
-    renameDraft = renameShown;
     renameOpen = true;
   }
-  function saveRename() {
-    renameOpen = false;
-    if (!current() || renameThreadId !== header.thread) return;
-    const title = renamedTitle(renameDraft, renameShown);
-    if (title)
+  function saveRename(title: string) {
+    if (current() && renameThreadId === header.thread)
       void renameThread(
         header.owner,
         { id: renameThreadId },
@@ -1122,40 +1114,9 @@
         }}
       />{/each}</PhoneBar
   >{/if}
-{#if phoneRenamable}<TitledDialog
+{#if phoneRenamable}<ThreadRenameDialog
     bind:open={renameOpen}
-    title={t("Renomear thread")}
-    closeLabel={t("Fechar")}
-    initialFocus={() => renameField}
-  >
-    <form
-      data-thread-rename-form
-      class="space-y-3"
-      onsubmit={(event) => {
-        event.preventDefault();
-        if (event.currentTarget.isConnected) saveRename();
-      }}
-    >
-      <Input
-        bind:ref={renameField}
-        bind:value={renameDraft}
-        data-thread-rename-input
-        aria-label={t("Nome da thread")}
-        required
-        maxlength={200}
-        autocomplete="off"
-      />
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button
-          variant="outline"
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) renameOpen = false;
-          }}>{t("Cancelar")}</Button
-        ><Button
-          type="submit"
-          disabled={!renamedTitle(renameDraft, renameShown)}
-          >{t("Salvar")}</Button
-        >
-      </div>
-    </form>
-  </TitledDialog>{/if}
+    title={renameShown}
+    {t}
+    onsave={saveRename}
+  />{/if}

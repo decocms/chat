@@ -575,7 +575,7 @@ export function createAppNavigationSession(
     },
     /** The notice's time is up, or its × closed it. */
     forgetDeleted,
-    /** "Marcar pasta como lida": each of its rooms, as "Marcar como lido" does one. */
+    /** "Marcar pasta como lida": each of its rooms, as "Marcar como lida" does one. */
     markFolderRead(id: string) {
       if (!active) return;
       for (const room of get(personal.state).me?.books ?? [])
@@ -628,6 +628,10 @@ export function createAppNavigationSession(
     /** The room's dot goes now; the server keeps it for your other tabs and devices. */
     markRead(id: string) {
       if (active) void rooms.read(id);
+    },
+    /** "Marcar como não lida": the room's own conversation is unread for you again until you open it. */
+    markUnread(id: string) {
+      if (active) void rooms.threadRead(id, "main", true);
     },
     confirmArchive() {
       const id = get(state).archiveId;

@@ -802,6 +802,8 @@ export function services(
       bookStub(env, bookId)
         .readThreadFor(bookId, email, thread)
         .catch((e) => console.error("thread read", String(e))),
+    threadUnread: (bookId, thread) =>
+      bookStub(env, bookId).markThreadUnread(bookId, email, thread),
     waitCleared: (bookId, ref) =>
       ctx.waitUntil(
         bookStub(env, bookId)
