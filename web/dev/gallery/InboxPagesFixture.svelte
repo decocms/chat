@@ -6,6 +6,7 @@
   import {
     createApplicationInbox,
     INBOX_PAGE,
+    inboxFoot,
   } from "../../features/application/inbox";
   import type { ThreadInboxRow } from "../../features/application/threadInbox";
   import { createApplicationCopy } from "../../features/application/copy";
@@ -108,10 +109,7 @@
     }),
   );
   const ago = (ts: number) => `${Math.round((now - ts) / 60_000)} min`;
-  const more = () => {
-    const binding = $view.binding;
-    if (binding) void owner.loadMore(binding);
-  };
+  const foot = $derived(inboxFoot(owner, $view));
   const room = {
     id: "fixture",
     title: "Site",
@@ -173,7 +171,8 @@
           previewLimit: INBOX_PAGE,
           loading: !$view.loaded,
           paging: $view.more,
-          more: $view.phase === "ready" && $view.next ? more : undefined,
+          more: $view.phase === "ready" && $view.next ? foot.onmore : undefined,
+          retry: foot.failed ? foot.onretry : undefined,
         }}
       />{:else}<InboxNavList
         {rows}
@@ -188,8 +187,7 @@
         onopen={() => {}}
         roomIcon={() => null}
         lang="pt"
-        more={!!$view.next}
-        onmore={more}
+        {...foot}
         empty="Nada novo agora."
       />{/if}
   </div>

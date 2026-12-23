@@ -553,17 +553,18 @@ try {
   // The Inbox's next pages under a pill (InboxPagesFixture): 35 threads on a server, 10 at a time. A page with no row
   // for the pill does not stop the list, and the loading row is in view only while a read is on its way.
   checkpoint("desktop/inbox-pages");
-  const pages = page.locator("[data-inbox-pages-probe]");
+  const tab = page;
+  const pages = tab.locator("[data-inbox-pages-probe]");
   const loadingRow = pages.locator("[data-inbox-skeleton]:visible");
   const openPages = (query: string) =>
-    page.goto(`${base}${galleryPath}?probe=inbox-pages&${query}`, {
+    tab.goto(`${base}${galleryPath}?probe=inbox-pages&${query}`, {
       waitUntil: "domcontentloaded",
     });
   const reads = async () => Number(await pages.getAttribute("data-reads"));
   const settled = async () => {
     await expect(loadingRow).toHaveCount(0);
     const before = await reads();
-    await page.waitForTimeout(400);
+    await tab.waitForTimeout(400);
     await expect(loadingRow).toHaveCount(0);
     assert.equal(await reads(), before, "The list at rest reads nothing");
   };
