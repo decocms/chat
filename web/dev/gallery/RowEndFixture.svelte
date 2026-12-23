@@ -3,10 +3,13 @@
   import ThreadInbox from "../../features/application/ThreadInbox.svelte";
   import type { ThreadInboxRow } from "../../features/application/threadInbox";
   import { createApplicationCopy } from "../../features/application/copy";
+  import { inboxAsk } from "../../features/room-sidebar/threadAsk";
   import type { Epic, Message, Room } from "../../../shared/room";
+  import type { MeWait } from "../../../shared/state/types";
   import { cn } from "../../lib/studio/utils";
   // The one slot at the end of a thread row (RowEnd), in the two real lists with the same threads: a room's
-  // (InboxList) and the Inbox's (ThreadInbox). `dev/gallery.html?probe=row-end&theme=dark&lang=en`. The room layout
+  // (InboxList) and the Inbox's (ThreadInbox). A mention and an agent's question also say what they ask, in the last
+  // line's place (threadAsk.ts). `dev/gallery.html?probe=row-end&theme=dark&lang=en`. The room layout
   // browser suite compares the two lists here. `only=room` or `only=inbox`: one list at the page's width (a phone).
   const params = new URL(location.href).searchParams;
   const lang = params.get("lang") === "en" ? "en" : "pt";
@@ -30,6 +33,8 @@
     minutes: number;
     tasks: [done: number, total: number];
     mention?: boolean;
+    /** Your agent asks you something. */
+    question?: boolean;
     red?: number;
     done?: boolean;
   };
@@ -71,6 +76,15 @@
       minutes: 20,
       tasks: [12, 14],
       red: 1,
+    },
+    {
+      id: "question",
+      title: "Atualizar as dependências",
+      who: ME,
+      text: "Atualizo o Svelte agora ou depois da release?",
+      minutes: 22,
+      tasks: [2, 6],
+      question: true,
     },
     {
       id: "progress",
@@ -117,13 +131,19 @@
   ];
   const byId = new Map(THREADS.map((one) => [one.id, one]));
   const at = (one: Fixture) => now - one.minutes * 60_000;
-  const waits = (one?: Fixture) =>
-    one?.mention
+  const waits = (one?: Fixture): MeWait[] =>
+    one?.mention || one?.question
       ? [
           {
-            ref: "m1",
-            text: one.text,
+            book_id: "fixture",
+            room: "Site",
+            ref: one.mention ? "m1" : "a1",
+            thread: one.id,
+            topic: null,
             author: one.who,
+            author_name: NAMES[one.who] ?? null,
+            text: one.text,
+            ts: at(one),
           },
         ]
       : [];
@@ -189,7 +209,7 @@
     known: true,
     strong: !!one.red,
     badge: { waits: waits(one), count: one.red ?? 0, level: "mentions" },
-    ask: null,
+    ask: inboxAsk(waits(one)),
   }));
   const ago = (ts: number) => {
     const minutes = Math.round((now - ts) / 60_000);
@@ -228,7 +248,7 @@
       data-row-end-list="room"
       class={cn("flex flex-col", only ? "w-full" : "h-[760px] w-72 shrink-0")}
     >
-      <InboxList {room} thread="selected" {vb} onopen={() => {}} />
+      <InboxList {room} thread="selected" {vb} {lang} onopen={() => {}} />
     </section>{/if}
   {#if only !== "room"}<section
       data-row-end-list="inbox"

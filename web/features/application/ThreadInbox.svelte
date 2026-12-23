@@ -3,11 +3,11 @@
   // (InboxRow) and with the room's own thread row (ThreadRow, as InboxList): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
   // list, newest first (msg 4594), through the pill's filter (`filter`, list-pills): the threads where you wrote, were mentioned or your agent spoke; one that
-  // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
+  // asks something of you (threadAsk.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
   // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
   // (threadInbox.ts inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
-  import Skeleton from "../../lib/studio/Skeleton.svelte";
+  import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
@@ -19,29 +19,22 @@
   } from "../list-pills/model";
   import { createFlipList } from "../../lib/components/flipList";
   import ThreadRow from "../room-sidebar/ThreadRow.svelte";
-  import {
-    rowShortcut,
-    threadWhy,
-    type RowShortcut,
-    type ThreadRowAbout,
-  } from "../room-sidebar/threadRow";
+  import { rowShortcut, type RowShortcut } from "../room-sidebar/threadRow";
+  import { dismissSeenId } from "../room-sidebar/threadAsk";
   import { digitTarget } from "../room-sidebar/rowKeys";
   import { macKeys } from "../app-navigation/shortcut";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
   import { copyThreadLink } from "../room-sidebar/threadActions";
   import type { BadgeCopy } from "../waits/badge";
   import {
-    inboxDismissSeenId,
     keepOpen,
     openPlace,
     threadFacts,
-    type InboxAsk,
     type OpenPlace,
     type ThreadInboxRow,
   } from "./threadInbox";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
-  import { dueLabel } from "../broadcasts/model";
   let {
     rows,
     drafts,
@@ -138,7 +131,10 @@
       menu = {
         binding,
         row,
-        seenId: inboxDismissSeenId(row, drafts?.get(row.key)),
+        seenId: dismissSeenId(
+          { ask: row.ask, lastId: row.item.last?.id },
+          drafts?.get(row.key),
+        ),
         trigger,
         point: point ?? { x: box.left + 12, y: box.bottom },
         keyboard: !point,
@@ -321,79 +317,6 @@
       },
     };
   }
-  /** Who asks, by name: the wait's, else the address book's. */
-  const asker = (ask: InboxAsk) =>
-    ask.from ? ask.from.name || name(ask.from.email) : null;
-  /** A row that waits on you, in words: why (who asks what), the request, and what you do next. No priority pill:
-   *  the priority shows only in chat's summary of the day (Pamela, 2026-12-17); it still orders the rows. */
-  function askView(ask: InboxAsk) {
-    const who = asker(ask);
-    const [reason, next] =
-      ask.kind === "blocked"
-        ? [
-            t("Seu agent está parado no terminal"),
-            t("Responder ao agent no terminal"),
-          ]
-        : ask.kind === "question"
-          ? [t("Seu agent pergunta"), t("Responder ao agent")]
-          : ask.kind === "ask"
-            ? who
-              ? [
-                  t("{name} pede algo a você", { name: who }),
-                  t("Responder a {name}", { name: who }),
-                ]
-              : [t("Pedem algo a você"), t("Responder")]
-            : ask.kind === "review"
-              ? [t("Sua tarefa está em revisão"), t("Revisar a tarefa")]
-              : ask.kind === "broadcast"
-                ? [
-                    [
-                      t("Comunicado de {name}", { name: who ?? "" }),
-                      ask.broadcast?.due
-                        ? t("prazo {date}", {
-                            date: dueLabel(ask.broadcast.due, lang),
-                          })
-                        : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · "),
-                    ask.broadcast?.mode === "ack"
-                      ? t("Marcar como ciente")
-                      : t("Marcar como feito"),
-                  ]
-                : ask.kind === "stale"
-                  ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
-                  : [t("Pronta pra fechar"), t("Marcar como feita")];
-    return {
-      reason,
-      text: ask.text,
-      next: ask.more ? `${next} · ${t("e mais {n}", { n: ask.more })}` : next,
-      nextLabel: t("Próxima ação"),
-    };
-  }
-  /** What the row's tooltip says from what the Inbox knows: the thread's state, and what is asked of you and what you
-   *  do next, or why the thread is here. "need" is not a reason: a thread that waits on you now has its ask, and an
-   *  old "need" (it only grows) says nothing about now. */
-  function about(
-    row: ThreadInboxRow,
-    ask: ReturnType<typeof askView> | null,
-  ): ThreadRowAbout {
-    return {
-      status: row.known ? row.status : null,
-      why: ask
-        ? [
-            ask.reason,
-            ...(ask.text ? [`“${ask.text.replace(/\s+/g, " ").trim()}”`] : []),
-            `${ask.nextLabel}: ${ask.next}`,
-          ]
-        : [
-            threadWhy(
-              row.item.why.filter((why) => why !== "need"),
-              t,
-            ) ?? `${t("Pra você:")} ${t("você acompanha esta thread")}`,
-          ],
-    };
-  }
 </script>
 
 <svelte:window onkeydown={onwindowkey} />
@@ -440,16 +363,13 @@
           use:nearEnd={onmore}
           role="status"
           aria-label={t("Carregando…")}
-          class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
         >
-          <Skeleton class="size-8 rounded-full" />
-          <Skeleton class="h-3.5 w-2/5 self-center" />
-          <Skeleton class="col-start-2 h-3 w-3/4" />
+          <InboxSkeleton rows={1} />
         </div>{/key}{/if}
   </div>{/if}
 
 {#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const last =
-    item.last}{@const ask = row.ask ? askView(row.ask) : null}<ThreadRow
+    item.last}<ThreadRow
     data-thread-inbox-row={row.key}
     data-inbox-open=""
     data-done={row.done ? "" : undefined}
@@ -468,11 +388,12 @@
       agentName: last.name,
       via: last.via,
     }}
-    about={about(row, ask)}
+    about={{ status: row.known ? row.status : null, why: item.why }}
     draft={drafts?.get(row.key)}
     badge={row.badge}
-    {ask}
-    room={{ title: item.room, icon: roomIcon(item.book_id), lang }}
+    ask={row.ask}
+    {lang}
+    room={{ title: item.room, icon: roomIcon(item.book_id) }}
     {me}
     name={(email) =>
       (email === last?.author && last.author_name) || name(email)}
