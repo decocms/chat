@@ -1,15 +1,16 @@
 <script lang="ts">
   // A thread's row, the one component of every list of threads: a room's (InboxList) and the Inbox's (ThreadInbox:
   // the sidebar, a phone's Threads, a pinned room's). It draws InboxRow (the row's box, which a DM uses too) with what
-  // a thread has: who opened it, its last line, its tasks as "3/7", its tooltip and its keys (⌘1, on hover).
-  // A list changes only small parts: `room` (the Inbox: the room's name before the last line, and its tile in the
-  // avatar's corner in place of the person's face) and `ask` (the Inbox: what waits on you, in the last line's place).
+  // a thread has: who opened it, its last line, its one end slot (RowEnd), its tooltip and its keys (⌘1, on hover).
+  // What waits on you there (`ask`) takes the last line's place. A list changes only what locates the room, `room` (the
+  // Inbox: the room's name before the last line, and its tile in the avatar's corner in place of the person's face).
   import type { ComponentProps } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import InboxRow from "./InboxRow.svelte";
   import RowEnd from "./RowEnd.svelte";
   import { inboxCreatorAvatar } from "./inbox";
+  import { askView, whyLines, type InboxAsk } from "./threadAsk";
   import {
     threadPreview,
     threadTip,
@@ -30,6 +31,8 @@
     about,
     draft,
     room,
+    ask,
+    lang,
     me,
     name,
     avatarVersion,
@@ -41,7 +44,6 @@
     | "selected"
     | "strong"
     | "badge"
-    | "ask"
     | "onopen"
     | "menu"
     | "menuOpen"
@@ -65,7 +67,10 @@
     /** Your unsent draft there, on this device. */
     draft?: string;
     /** The thread's room, in a list of more than one room. */
-    room?: { title: string; icon: string | null; lang: "pt" | "en" };
+    room?: { title: string; icon: string | null };
+    /** What waits on you there (threadAsk.ts inboxAsk), or null. */
+    ask: InboxAsk | null;
+    lang: "pt" | "en";
     /** Your email. */
     me: string;
     name: (email: string) => string;
@@ -78,6 +83,7 @@
   const face = $derived(
     inboxCreatorAvatar(creator.author, creator.agent, avatarVersion),
   );
+  const asked = $derived(ask && askView(ask, name, lang, t));
 </script>
 
 <InboxRow
@@ -86,6 +92,7 @@
   {title}
   {time}
   {done}
+  ask={asked}
   muted={done}
   place={room?.title}
   draft={draft ? { label: t("Rascunho"), text: draft } : null}
@@ -100,7 +107,16 @@
           who: null,
         }
       : null}
-  tip={threadTip({ title, progress, last: time, ...about }, t)}
+  tip={threadTip(
+    {
+      ...about,
+      title,
+      progress,
+      last: time,
+      why: whyLines(asked, about.why, t),
+    },
+    t,
+  )}
   labels={{ you: t("Você") }}
   {t}
 >
@@ -115,7 +131,7 @@
       />{#if room}<RoomAvatar
           title={room.title}
           icon={room.icon}
-          lang={room.lang}
+          {lang}
           size="2xs"
           class="absolute -right-1 -bottom-1 rounded-sm ring-2 ring-sidebar max-md:ring-background"
         />{:else if face.agent}<Avatar
