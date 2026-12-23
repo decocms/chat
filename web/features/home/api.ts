@@ -193,6 +193,23 @@ export function createHomeApi(fetcher?: FetchLike) {
       room.read
         .$post({ param: param(id) }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** "Marcar como lida" / "Marcar como não lida" on one conversation, for you only (POST
+     *  /api/books/:id/threads/:thread/read). */
+    threadRead: (
+      id: string,
+      thread: string,
+      unread: boolean,
+      signal?: AbortSignal,
+    ) =>
+      room.threads[":thread"].read
+        .$post(
+          {
+            param: { ...param(id), thread: encodeURIComponent(thread) },
+            json: { read: !unread },
+          },
+          { init: { signal } },
+        )
+        .then((response) => read(response, OkResult)),
     order: (ids: string[], signal?: AbortSignal) =>
       api.rooms.order
         .$post({ json: { ids } }, { init: { signal } })

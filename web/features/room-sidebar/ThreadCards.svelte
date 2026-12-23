@@ -230,6 +230,10 @@
         const id = epic.id;
         port.copy(id);
       }}
+      unread={port.unread?.(epic.id) ?? false}
+      onread={port.markRead
+        ? (read) => port.markRead?.(epic.id, read)
+        : undefined}
       ondismiss={!epic.done &&
       room.members.includes(room.me) &&
       !room.dismissedThreads?.includes(epic.id)

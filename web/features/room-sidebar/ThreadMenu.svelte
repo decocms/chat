@@ -22,6 +22,9 @@
     t,
     onclose,
     oncopy,
+    onrename,
+    unread = false,
+    onread,
     ondismiss,
     onstatus,
     onhooks,
@@ -33,6 +36,12 @@
     /** The menu closed (Escape, a click outside, or an item). */
     onclose: () => void;
     oncopy: () => void;
+    /** "Renomear thread": the rename dialog (ThreadRenameDialog). None: you can't rename it here. */
+    onrename?: () => void;
+    /** The thread has something new for you (select.ts threadBold): the read item marks it read, else unread. */
+    unread?: boolean;
+    /** "Marcar como lida" (true) or "Marcar como não lida" (false). None: no read item. */
+    onread?: (read: boolean) => void;
     ondismiss?: () => void;
     /** Done, or open again. None: no status item (the thread's card in the chat). */
     onstatus?: () => void;
@@ -82,6 +91,22 @@
     <DropdownMenuItem class={itemClass} data-thread-menu-link onSelect={oncopy}
       ><Icon icon="link-01" />{t("Copiar link da thread")}</DropdownMenuItem
     >
+    {#if onrename}<DropdownMenuItem
+        class={itemClass}
+        data-thread-menu-rename
+        onSelect={onrename}
+        ><Icon icon="pencil-01" />{t("Renomear thread")}</DropdownMenuItem
+      >{/if}
+    {#if onread}<DropdownMenuItem
+        class={itemClass}
+        data-thread-menu-read={unread ? "read" : "unread"}
+        onSelect={() => onread(unread)}
+        >{#if unread}<Icon icon="check-circle" />{t(
+            "Marcar como lida",
+          )}{:else}<Icon icon="mail-01" />{t(
+            "Marcar como não lida",
+          )}{/if}</DropdownMenuItem
+      >{/if}
     {#if ondismiss}<DropdownMenuItem
         class={itemClass}
         data-thread-menu-dismiss

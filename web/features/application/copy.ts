@@ -376,6 +376,8 @@ const EN: Readonly<Record<string, string>> = {
   Mensagens: "Messages",
   "Não lidas": "Unread",
   "Marcar como lida": "Mark as read",
+  "Marcar como não lida": "Mark as unread",
+  "Não deu para marcar como não lida.": "Couldn't mark as unread.",
   "Marcada como lida": "Marked as read",
   "você pediu:": "you asked:",
   "Tarefa aprovada": "Task approved",

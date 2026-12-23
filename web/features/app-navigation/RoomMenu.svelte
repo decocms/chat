@@ -116,7 +116,9 @@
         issue,
         key.startsWith("read:")
           ? "Não deu para marcar como lida."
-          : "Não deu para mover a sala.",
+          : key.startsWith("thread-read:")
+            ? "Não deu para marcar como não lida."
+            : "Não deu para mover a sala.",
       ),
       8_000,
     );
@@ -174,15 +176,29 @@
           controller.returnFocus(null)?.focus({ preventScroll: true });
         }}
       >
-        <DropdownMenuItem
-          class={itemClass}
-          disabled={!roomUnread($facts, id)}
-          onSelect={() => {
-            watching = `read:${id}`;
-            controller.markRead(id);
-          }}
-          ><Icon icon="check-circle" />{t("Marcar como lido")}</DropdownMenuItem
-        >
+        <!-- One read item, never a disabled one (Pamela, deco.chat thread 04b8d09e msg 6266): read, it marks the
+             room's own conversation unread for you until you open it. -->
+        {#if roomUnread($facts, id)}<DropdownMenuItem
+            class={itemClass}
+            data-room-menu-read="read"
+            onSelect={() => {
+              watching = `read:${id}`;
+              controller.markRead(id);
+            }}
+            ><Icon icon="check-circle" />{t(
+              "Marcar como lido",
+            )}</DropdownMenuItem
+          >{:else}<DropdownMenuItem
+            class={itemClass}
+            data-room-menu-read="unread"
+            onSelect={() => {
+              watching = `thread-read:${id}/main`;
+              controller.markUnread(id);
+            }}
+            ><Icon icon="mail-01" />{t(
+              "Marcar como não lida",
+            )}</DropdownMenuItem
+          >{/if}
         {#if !room.dm}<DropdownMenuSeparator />
           {#if controller.callbacks.rename}<DropdownMenuItem
               class={itemClass}

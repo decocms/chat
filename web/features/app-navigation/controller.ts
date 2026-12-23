@@ -629,6 +629,10 @@ export function createAppNavigationSession(
     markRead(id: string) {
       if (active) void rooms.read(id);
     },
+    /** "Marcar como não lida": the room's own conversation is unread for you again until you open it. */
+    markUnread(id: string) {
+      if (active) void rooms.threadRead(id, "main", true);
+    },
     confirmArchive() {
       const id = get(state).archiveId;
       if (id) void rooms.archive(id);

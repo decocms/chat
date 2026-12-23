@@ -165,6 +165,9 @@ export const RailFolderBody = z.object({
 export const TintBody = z.object({ tint: z.optional(z.nullable(z.string())) });
 /** The star on a room (POST /api/books/:id/favorite): yours only. Your favorite rooms are pinned on top of your sidebar. */
 export const FavoriteBody = z.object({ favorite: z.boolean() });
+/** "Marcar como lida" / "Marcar como não lida" on one conversation (POST /api/books/:id/threads/:thread/read): read
+ *  false makes it unread for you again until you open it; "main" is the room's own conversation. */
+export const ThreadReadBody = z.object({ read: z.boolean() });
 /** "Arquivar" (POST /api/books/:id/archive). scope "room": for everyone (a room, not a DM or a group); no scope or
  *  "me": only for you, as the released desktop and iOS apps send it. archived: false restores. */
 export const ArchiveBody = z.object({

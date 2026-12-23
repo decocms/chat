@@ -3943,6 +3943,7 @@ try {
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
+  if (flag("thread-read")) await threadReadScreens(browser, shots);
   if (flag("swipe-images")) await swipeImageScreens(browser, shots);
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
@@ -9247,6 +9248,112 @@ async function threadMenuScreens(
   await context.close();
 
   // Phones have no threads drawer (Gimenes, df22340d msg 3135): no long press on a row at 390 px.
+}
+
+/**
+ * The thread menu's "Renomear thread" and its one read item (--thread-read; Pamela, deco.chat thread 04b8d09e msgs
+ * 6263, 6266). At 1440 px, light and dark: a right-click on a read thread's row shows "Renomear thread" and "Marcar
+ * como não lida"; "Renomear thread" opens the rename dialog; "Marcar como não lida" makes the row bold, and its menu
+ * then says "Marcar como lida". The room's menu on the rail says "Marcar como não lida" for a read room. The run fails
+ * if a row does not turn bold, or if the room's menu has a disabled read item. `--before` saves only the two menus.
+ */
+async function threadReadScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("before");
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const colleague = `bia@${domain}`;
+  await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${colleague}', 'Bia de Teste')`}`.quiet();
+  // `--scheme dark` runs one scheme (a second room in one run can open before the dev server has it).
+  const only = value("scheme");
+  for (const scheme of (["light", "dark"] as const).filter(
+    (one) => !only || one === only,
+  )) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    const thread = "d0000002";
+    const id = await threadRoom(
+      `Sala de leitura ${scheme}`,
+      [
+        { id: "d0000001", title: "Revisar o fluxo de cadastro" },
+        { id: thread, title: "Preparar a demo de sexta", status: "doing" },
+        { id: "d0000003", title: "Escrever o guia de onboarding" },
+      ],
+      desk,
+      colleague,
+    );
+    const shot = async (file: string) => {
+      await desk.waitForTimeout(500);
+      await desk.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const row = () =>
+      desk.locator(`[data-room-sidebar-panel] [data-inbox-row="${thread}"]`);
+    const menu = () => desk.locator(`[data-thread-menu="${thread}"]`);
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    // A room made a moment ago can open before /api/me lists it: once more after a reload.
+    const all = desk.locator("[data-list-pill=all]");
+    if (
+      !(await all.waitFor({ timeout: 15_000 }).then(
+        () => true,
+        () => false,
+      ))
+    )
+      await desk.reload({ waitUntil: "networkidle" });
+    await all.click();
+    await row().waitFor();
+    await row().click({ button: "right" });
+    await menu().waitFor();
+    await shot(`thread-read-menu-1440-${scheme}${before ? "-before" : ""}.png`);
+    await desk.keyboard.press("Escape");
+    await menu().waitFor({ state: "hidden" });
+    const roomMenu = desk.locator(`[data-room-menu="${id}"]`);
+    await desk
+      .locator(`[data-app-navigation] [data-room-id="${id}"]`)
+      .first()
+      .click({ button: "right" });
+    await roomMenu.waitFor();
+    await shot(
+      `thread-read-room-menu-1440-${scheme}${before ? "-before" : ""}.png`,
+    );
+    if (!before && (await roomMenu.locator("[data-disabled]").count()) > 0)
+      throw new Error("the room's menu has a disabled item");
+    await desk.keyboard.press("Escape");
+    await roomMenu.waitFor({ state: "hidden" });
+    if (before) {
+      await context.close();
+      continue;
+    }
+    await row().click({ button: "right" });
+    await menu().locator("[data-thread-menu-rename]").click();
+    await desk.locator("[data-thread-rename-input]").waitFor();
+    await shot(`thread-read-rename-1440-${scheme}.png`);
+    await desk.keyboard.press("Escape");
+    await row().click({ button: "right" });
+    await menu().locator("[data-thread-menu-read=unread]").click();
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(1500);
+    await shot(`thread-read-unread-row-1440-${scheme}.png`);
+    await row().click({ button: "right" });
+    await menu().locator("[data-thread-menu-read=read]").waitFor();
+    await shot(`thread-read-menu-unread-1440-${scheme}.png`);
+    // Opening the thread reads it, as any unread: its number goes.
+    await desk.keyboard.press("Escape");
+    await menu().waitFor({ state: "hidden" });
+    await row().click();
+    await desk.waitForTimeout(3000);
+    await desk.mouse.move(0, 0);
+    await shot(`thread-read-opened-1440-${scheme}.png`);
+    await context.close();
+  }
 }
 
 /**

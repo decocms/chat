@@ -113,6 +113,10 @@ export type ChatActions = {
     copy: (id: string) => void;
     dismiss: (id: string, seenId: number) => void;
     kill: (id: string) => void;
+    /** The thread has something new for you (select.ts threadBold): its read item says "Marcar como lida". */
+    unread?: (id: string) => boolean;
+    /** "Marcar como lida" (true) / "Marcar como não lida" (false), for you only. */
+    markRead?: (id: string, read: boolean) => void;
   };
   /** A thread marked done from its card under its message (a broadcast's "Marcar como feito"): `done` is the room's
    *  threads done as drawn; `mark` answers false when it was refused. None: no such button. */
