@@ -39,6 +39,13 @@
     navigate: none,
     openFile: none,
   };
+  /** The rows drawn: a phone shows about ten. More come only while they do not fill it. */
+  const STEP = 12;
+  let count = $state(STEP);
+  const start = $derived(
+      saved.unread ? 0 : Math.max(0, saved.list.length - count),
+    ),
+    list = $derived(saved.list.slice(start, saved.unread ? count : undefined));
   /** The end, or the unread line, as the room's viewport puts it; again when an image changes a height. */
   function land(node: HTMLElement) {
     let last: { id: string; top: number } | null = null;
@@ -53,6 +60,14 @@
           (row) => row.getBoundingClientRect().bottom > top,
         ),
         shown = first < 0 ? undefined : (rows[first + 1] ?? rows[first]);
+      const box = node.getBoundingClientRect(),
+        full = saved.unread
+          ? (rows.at(-1)?.getBoundingClientRect().bottom ?? 0) > box.bottom
+          : (rows[0]?.getBoundingClientRect().top ?? 0) < box.top;
+      if (!full && count < saved.list.length) {
+        count += STEP;
+        void tick().then(() => node.isConnected && place());
+      }
       last = shown
         ? { id: shown.dataset.chatRow!, top: shown.getBoundingClientRect().top }
         : null;
@@ -60,7 +75,7 @@
       services.savedThread.shown = {
         roomId: saved.room.id,
         thread: saved.thread,
-        rows: first < 0 ? 0 : rows.length - first,
+        rows: first < 0 ? 0 : saved.list.length - start - first,
       };
     };
     place();
@@ -108,8 +123,8 @@
   <Chat
     room={saved.room}
     thread={saved.thread}
-    list={saved.list}
-    previous={saved.previous}
+    {list}
+    previous={saved.list[start - 1] ?? saved.previous}
     unread={saved.unread}
     more
     {vb}
