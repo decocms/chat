@@ -9364,6 +9364,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-22 · feat/phone-back-transition · The phone's pages slide, and its lists stay, behind a flag
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for Back and Forward on the phone as in a native app: a matching pair of motions, and never a skeleton for a list that the phone has. Before, leaving the phone's home closed the Inbox's list and destroyed the page. Back built it again: a skeleton until `/api/inbox/threads` answered, then the first page only, at the top. A room's threads panel lost its scroll.
+- Decision:
+  - The home and the threads panel stay built under the page that they opened. Keeping only the data was tried first: the 40 rows took about 400 ms to build again with a CPU 4 times slower.
+  - The Inbox's list stays open while you are in a room, as on a computer. It costs one `/api/inbox/threads` read each time that what waits on you changes.
+  - The direction comes from the history (`vbAt`), not from how deep a page is: a thread can open its room's list, and Back must still look like Back. The field is in the history entries of everyone and does nothing without the flag.
+  - The whole screen slides as two pictures. The bars move with their page.
+  - The slide ends when a finger touches the screen, because the pictures take no touch.
+  - After Back, the focus goes to the box around the row, not to the row: the row's tooltip opens on focus and would stay over the list.
+  - All of it is behind the flag, also the parts that are only a fix (the kept lists, the saved room before its first draw).
+- Other options: only the saved rows (above); a slide of the content under fixed bars (the bars of the home and of a room are different, so they would jump); a router library.
+- Risk: medium for the person with the flag (a page not drawn stays in memory and follows the live data). Low for the others.
+- Undo: set `NATIVE_BACK` to `off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-22 · feat/room-opens-on-for-you · A room's threads open on Pra você
 
 - Agent: claude-opus-5-5
@@ -9372,4 +9389,38 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Reset to "Pra você" on every room switch (her message is about the default, not the memory of a click). Keep the pick in `localStorage` (a reload would then not open on the default).
 - Risk: low
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-22 · fix/inbox-unread-skeleton · A pill reads the next pages until it has rows, and then stops
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: with "Não lidas" in the Inbox, a last loading row stays forever. The pill filters in the browser, and the pages come from the server without the filter. The list's foot asked for a page only when the number of rows on screen changed, so a page with no unread thread stopped it. With no row at all, the list did not ask for the next page.
+- Decision:
+  - The foot looks again after each page (`room-sidebar/nearEnd.ts`, the same for a room's list and the Inbox). The loading row shows only while a page is on its way.
+  - After a page with no row for the pill, the next page has 50 threads. After 10 such pages in a row the list stops and shows "Mostrar mais".
+  - A failed page shows "Não deu para carregar as threads." with "Tentar de novo". In a room, a failed page was read again with no limit.
+  - The empty sentence shows only when the pages end, or when the list stopped.
+- Other options: a filter on the server (`GET /api/inbox/threads?unread=1`), which needs the read points and the red numbers in the query, for the two other pills too; remove the loading row only (an unread thread of a later page stays hidden).
+- Risk: low. A pill with few rows reads more pages than before, one at a time.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-22 · feat/phone-motion-2 · The kept Inbox list reads again after Back, and a tap in the slide counts
+
+- Agent: claude-opus-5-6
+- Context: The phone's lists stay built under the page they opened (flag `native_back`). A check of the edge cases found three defects. A thread deleted or done in a room stayed in the Inbox's list after Back, because no event told the list. A read again kept only the first 50 threads, so a list scrolled further became shorter while it was not on screen. A tap in the slide ended the slide and did nothing else.
+- Decision: 500 ms after Back, the Inbox reads again under the drawn rows. A kept list reads as many pages as it shows, at most four pages of 50. The click of a press that began on the pictures goes to what is under the finger.
+- Other options: an event for each change of a thread of the Inbox (a change of the server for everyone); keep the old rows past the first page (a deleted one would stay).
+- Risk: low. A Back to the Inbox costs one read, as before the lists were kept; a list scrolled past 50 threads costs up to four.
+- Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
+- Status: open
+
+### 2026-12-23 · feat/phone-first-open · A thread of a room that is not on the phone draws its saved messages while it loads
+
+- Agent: claude-opus-5-6
+- Context: The first tap on a thread of a room that this phone never saved shows grey rows until the server answers (about 1.3 s with a slow processor and 250 ms of network). The thread prefetch often has that thread's messages in memory already, but the app draws them only inside a saved room. The owner asked that the phone draws what it has in IndexedDB.
+- Decision: With the flag `native_back`, on a phone, the loading screen draws those messages with the room's own chat, to look at only. The room session does not change: it never sees them. So they are never saved, never a point to resume from, and never used to send or to allow something. The composer does not take text until the room comes.
+- Other options: a temporary room in the session (each reader of the session would have to know that it is not real); save each room that has a prefetched thread (many more reads for rooms that you may not open); add the read receipts to `messages.list`, so the "seen" faces are there too (a change of the server for a line of 28 px).
+- Risk: low. It helps only for threads that the prefetch read, from about 2 seconds after the app starts.
+- Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
 - Status: open

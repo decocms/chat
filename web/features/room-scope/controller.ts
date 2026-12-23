@@ -317,9 +317,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     count: 0,
     mentions: 0,
   });
+  /** The rows of this thread that the loading screen had drawn from the phone's saved messages (flag `native_back`). */
+  const savedRows = () => {
+    const shown = services.savedThread.shown,
+      { roomId, thread } = services.rootRoom.read();
+    return shown?.roomId === roomId && shown.thread === thread ? shown.rows : 0;
+  };
   const viewport = createChatViewport({
     current,
-    size: () => (browser.phone?.() ? CHAT_WINDOW_PHONE : CHAT_WINDOW_DRAW),
+    size: () =>
+      browser.phone?.()
+        ? Math.max(CHAT_WINDOW_PHONE, savedRows())
+        : CHAT_WINDOW_DRAW,
     below: (value) => below.set(value),
     // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
     readPoint: (roomId) => services.stateModule.openedReadPoint(roomId),

@@ -14,7 +14,7 @@
     ApplicationTheme,
   } from "./shellTypes";
   import { createApplicationShellEffects } from "./shellBrowser";
-  import { createApplicationInbox } from "./inbox";
+  import { BACK_AT_LIST_MS, createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
   import DmNav from "../app-navigation/DmNav.svelte";
@@ -157,7 +157,9 @@
     calls.openStage(live.room, camera);
     services.actions.navigate(`/b/${live.room}`);
   }
-  const inbox = untrack(() => createApplicationInbox(services)),
+  const inbox = untrack(() =>
+      createApplicationInbox(services, undefined, undefined, () => homeKept),
+    ),
     inboxView = inbox.state;
   let active = true,
     theme = $state<ApplicationTheme>(untrack(() => effects.theme()));
@@ -270,7 +272,8 @@
     route.kind === "home" ||
     (listRoom(route) && !phone.current) ||
     // Conversas lists the Inbox's threads beside the smart Inbox and the DMs.
-    smartFramed(route);
+    smartFramed(route) ||
+    homeKept;
   // The rooms that are drawn as rooms (the room's own frame and sidebar), not inside the Home.
   const roomPage = $derived($application.route.kind === "room" && !listRoute);
   const homeInbox = $derived(
@@ -284,10 +287,48 @@
   const phoneHome = $derived(
     $application.route.kind === "home" && phone.current && !homeInbox,
   );
+  // With the flag `native_back` (src/flags.ts), a phone keeps its lists under the page they opened, not drawn: building
+  // them again on Back was a skeleton until the network answered. Started in a room (a link, the foot bar's Inbox), they
+  // are built once the page is quiet, so the first way back, or a tap on Threads, finds them too.
+  const HOME_READY_MS = 2000;
+  let homeBuilt = $state(false);
+  const homeKept = $derived(
+    (homeBuilt || phoneHome) &&
+      phone.current &&
+      !!$personal.me?.flags?.native_back,
+  );
+  $effect(() => {
+    if (homeBuilt || !phone.current || !$personal.me?.flags?.native_back)
+      return;
+    if (phoneHome) {
+      homeBuilt = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void homeModule.ensure();
+      homeBuilt = true;
+    }, HOME_READY_MS);
+    return () => clearTimeout(timer);
+  });
+  // Back at the kept list: a change that no event told it (a thread deleted or done in a room) comes with a new read,
+  // as before the list was kept. The rows stay drawn, and the read waits for the slide.
+  let homeLeft = false;
+  $effect(() => {
+    if (!homeKept) return;
+    if (!phoneHome) homeLeft = true;
+    else if (homeLeft) {
+      homeLeft = false;
+      untrack(() => {
+        const binding = $inboxView.binding;
+        if (binding) inbox.refreshSoon(binding, BACK_AT_LIST_MS);
+      });
+    }
+  });
   const pageInbox = $derived(
     homeInbox ||
       phoneHome ||
       smartFramed($application.route) ||
+      homeKept ||
       // The welcome's sidebar (its Boas-vindas row over the Inbox's list) on a computer: the list is read even with no
       // room yet, so it says it is empty instead of loading forever.
       (welcomeOn && $application.route.kind === "home" && !phone.current),
@@ -787,7 +828,8 @@
       if (current()) services.navigation.openMenu(id, trigger, point);
     },
     inbox,
-    smartTab: phoneTabs ? smartTab : undefined,
+    smartTab: phoneTabs || homeKept ? smartTab : undefined,
+    away: !phoneHome,
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },
@@ -1191,6 +1233,12 @@
                 : "md:col-start-2 md:ml-px md:rounded-surface md:bg-background md:shadow-edge",
             ]}
     >
+      {#if homeKept && Home && !welcomeShown && !welcomeFirstRun}<div
+          data-home-kept={phoneHome ? undefined : ""}
+          class={phoneHome ? "contents" : "hidden"}
+        >
+          <Home {...home} />
+        </div>{/if}
       {#if welcomeShown && welcome && $personal.me}<WelcomeChat
           session={welcome}
           me={$personal.me}
@@ -1227,7 +1275,7 @@
             }}
             {current}
           />{/if}
-      {:else if $application.route.kind === "home"}{#if Home}<Home
+      {:else if $application.route.kind === "home"}{#if homeKept && Home}<!-- Drawn above. -->{:else if Home}<Home
             {...home}
           />{:else if $homeModuleView.phase !== "error"}<HomeSkeleton
             page
