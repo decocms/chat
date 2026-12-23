@@ -129,6 +129,8 @@ export function createApplicationInbox(
   // without it (`dropMissed`): no state of the list is without a row that is still yours.
   const missed = new Map<string, number>();
   let round = 0;
+  // `readReached` is on its way.
+  let reading = false;
   const reader = createAgentLease(
     clock ? { ...clock, now: () => Date.now() } : undefined,
   );
@@ -190,7 +192,10 @@ export function createApplicationInbox(
     timers.cancel(again);
     again = timers.schedule(() => {
       again = undefined;
-      if (owns(binding)) void refresh(binding);
+      if (!owns(binding)) return;
+      // A next page on its way comes first: a refresh would cancel it.
+      if (get(state).more) refreshSoon(binding, wait);
+      else void refresh(binding);
     }, wait);
   }
   const stopPersonal = services.personal.state.subscribe((value) => {
@@ -328,7 +333,12 @@ export function createApplicationInbox(
       }));
       if (!room)
         services.accountCopy?.inbox(binding.account, get(state).threads);
-      if (end && !whole) await readReached(binding, ticket, end, shown);
+      if (end && !whole) {
+        reading = true;
+        await readReached(binding, ticket, end, shown).finally(() => {
+          reading = false;
+        });
+      }
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -436,7 +446,9 @@ export function createApplicationInbox(
     if (!owns(binding) || !now.next || now.more || now.phase !== "ready")
       return;
     const cursor = now.next,
-      ticket = readRevision;
+      ticket = readRevision,
+      // This page takes the place of the rest of a refresh: that refresh runs again when the list is quiet.
+      cut = reading;
     state.update((value) => ({ ...value, more: true, moreFailed: false }));
     try {
       const read = await reader.run(
@@ -473,6 +485,7 @@ export function createApplicationInbox(
       else
         state.update((value) => ({ ...value, more: false, moreFailed: true }));
     }
+    if (cut && owns(binding) && ticket === readRevision) refreshSoon(binding);
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
   function changed(binding: InboxBinding) {

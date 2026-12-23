@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
 import { cursorAfter, decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
-import { createApplicationInbox } from "../web/features/application/inbox";
+import {
+  createApplicationInbox,
+  THREADS_AGAIN_MS,
+} from "../web/features/application/inbox";
 
 // The Inbox's pages over a fake server that answers as src/rooms.ts inboxThreadsPage: a refresh keeps what the list
 // already reached.
@@ -15,6 +18,7 @@ function setup(total: number, room?: string, opaque = false) {
   const reads: { limit: number; cursor?: string }[] = [];
   const me = { email: ME, waits: [] as unknown[] };
   const server = writable(me);
+  const timers = new Set<{ run: () => void; ms: number }>();
   // A read can be late, or fail.
   let hold: (read: number) => Promise<void> = async () => {};
   let wait = 0;
@@ -73,7 +77,14 @@ function setup(total: number, room?: string, opaque = false) {
       roomScope: () => null,
       ownsRoom: () => true,
     } as unknown as Parameters<typeof createApplicationInbox>[0],
-    undefined,
+    {
+      schedule: (run: () => void, ms: number) => {
+        const timer = { run, ms };
+        timers.add(timer);
+        return timer;
+      },
+      cancel: (timer: unknown) => void timers.delete(timer as never),
+    } as never,
     room,
   );
   const rest = () => new Promise((done) => setTimeout(done, 5));
@@ -117,6 +128,16 @@ function setup(total: number, room?: string, opaque = false) {
     server: () => threads,
     hold(late: typeof hold) {
       hold = late;
+    },
+    /** The quiet time passes: a refresh that waits for it runs. Says how many did. */
+    async quiet() {
+      const due = [...timers].filter((timer) => timer.ms === THREADS_AGAIN_MS);
+      for (const timer of due) {
+        timers.delete(timer);
+        timer.run();
+      }
+      await rest();
+      return due.length;
     },
     /** Each state that the list publishes from now on. */
     watch(look: (ids: string[]) => void) {
@@ -345,4 +366,57 @@ for (const room of [undefined, "room"])
           list.view().threads.find((row) => row.thread === "t20")!.ts,
         ).toBe(fails ? 99_980 : 100_000 - 120.5);
       });
+    for (const next of ["loads", "fails", "is a new refresh"] as const)
+      test(`a cancelled refresh takes no row out and runs again: the next page ${next}`, async () => {
+        const list = setup(300, room);
+        list.owner.open();
+        await list.rest();
+        for (let page = 0; page < 2; page++) await list.more();
+        list.sink("t20", 100_000 - 105.5);
+        list.remove("t30");
+        list.reads.length = 0;
+        let absent = false;
+        list.watch((ids) => (absent ||= !ids.includes("t20")));
+        // The third page, which has t20, never comes.
+        list.hold((read) =>
+          read === 3
+            ? new Promise(() => {})
+            : read === 4 && next === "fails"
+              ? Promise.reject(Error("no network"))
+              : Promise.resolve(),
+        );
+        await list.wait("t1");
+        expect(list.reads).toHaveLength(3);
+        if (next === "is a new refresh") await list.wait("t2");
+        else {
+          await list.more();
+          expect(list.ids()).toContain("t20");
+          expect(list.ids()).toContain("t30");
+          expect(await list.quiet()).toBe(1);
+        }
+        expect(absent).toBe(false);
+        expect(list.ids()).not.toContain("t30");
+        expect(
+          list.view().threads.find((row) => row.thread === "t20")!.ts,
+        ).toBe(100_000 - 105.5);
+        // It ran once.
+        expect(await list.quiet()).toBe(0);
+      });
+    test("a refresh that waits does not cancel the next page on its way", async () => {
+      const list = setup(300, room);
+      list.owner.open();
+      await list.rest();
+      list.owner.refreshSoon(list.view().binding!);
+      let go = () => {};
+      list.hold(() => new Promise((done) => (go = done)));
+      await list.more();
+      expect(await list.quiet()).toBe(1);
+      expect(list.view().more).toBe(true);
+      list.hold(async () => {});
+      go();
+      await list.rest();
+      expect(list.ids()).toHaveLength(60);
+      expect(await list.quiet()).toBe(1);
+      expect(list.reads).toHaveLength(4);
+    });
   });
