@@ -71,6 +71,7 @@ import {
   THREAD_KILL_UNDO_MS,
   copyThreadLink,
   killThread,
+  renameThread,
   type NoticeAction,
 } from "../room-sidebar/threadActions";
 import { suggestionIdentity, suggestionAt } from "../room-sidebar/model";
@@ -317,9 +318,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     count: 0,
     mentions: 0,
   });
+  /** The rows of this thread that the loading screen had drawn from the phone's saved messages (flag `native_back`). */
+  const savedRows = () => {
+    const shown = services.savedThread.shown,
+      { roomId, thread } = services.rootRoom.read();
+    return shown?.roomId === roomId && shown.thread === thread ? shown.rows : 0;
+  };
   const viewport = createChatViewport({
     current,
-    size: () => (browser.phone?.() ? CHAT_WINDOW_PHONE : CHAT_WINDOW_DRAW),
+    size: () =>
+      browser.phone?.()
+        ? Math.max(CHAT_WINDOW_PHONE, savedRows())
+        : CHAT_WINDOW_DRAW,
     below: (value) => below.set(value),
     // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
     readPoint: (roomId) => services.stateModule.openedReadPoint(roomId),
@@ -694,6 +704,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               () => true,
               () => false,
             ),
+          peek: (rows) =>
+            services.personal.api
+              .smartTriage(
+                rows.map((r) => ({ book_id: r.book, thread: r.thread })),
+              )
+              .then(
+                (r) => r.items,
+                () => null,
+              ),
+          thread: (row) =>
+            services.personal.api
+              .smartTriageThread(row.book, row.thread)
+              .catch(() => null),
           remind: (row, text) =>
             sendRoomCommandOnceHttp(row.book, row.thread, {
               t: "msg",
@@ -1374,6 +1397,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             if (owned()) pickThread(id);
           },
           threadMenu: {
+            unread: (id) => {
+              const one = get(services.personal.facts).conversations.get(
+                `${value.id}/${id}`,
+              );
+              return !!one && threadBold(one);
+            },
+            markRead: (id, read) => {
+              if (owned()) void services.rooms.threadRead(value.id, id, !read);
+            },
             copy: (id) => {
               if (owned())
                 void copyThreadLink(
@@ -1421,6 +1453,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 () => {
                   if (selected() === id) pickThread("main");
                 },
+              );
+            },
+            rename: (id, title) => {
+              if (!owned()) return;
+              void renameThread(
+                mutations,
+                { id },
+                title,
+                (text, action) => {
+                  if (current())
+                    showNotice(text, action ? 8000 : 2500, action ?? null);
+                },
+                t,
               );
             },
           },
@@ -1585,6 +1630,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             );
             return !!one && threadBold(one);
           },
+          markRead: (target: string, read: boolean) => {
+            if (current())
+              void services.rooms.threadRead(value.id, target, !read);
+          },
           notificationLevel: () => me()?.notification_level ?? "mentions",
           notice: (text: string, action?: NoticeAction) => {
             // A notice with a button stays long enough to reach it (THREAD_KILL_UNDO_MS).
@@ -1625,7 +1674,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           sidebar: {
             room: value,
             thread,
-            collapsed: display.sidebarCollapsed && !display.mobile,
             roomIcon: icon,
             locale,
             mutations,
@@ -1637,14 +1685,21 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             request,
             friends: (me()?.people ?? []).map((person) => person.email),
             appNavigation: { controller: services.navigation, lang },
-            ontogglerail: () => {
-              if (current()) layout.toggleSidebar();
-            },
+            // The bar closed (B) shows only as a peek: its pin keeps it open again (A).
+            onpin:
+              display.sidebarCollapsed && !display.mobile
+                ? () => {
+                    if (current()) layout.toggleSidebar();
+                  }
+                : undefined,
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
             },
             onopen: (target) => {
-              if (current()) pickThread(target);
+              if (!current()) return;
+              // A thread picked in the peek: it closes, the thread shows.
+              layout.unpeekSidebar("now");
+              pickThread(target);
             },
             onopenpinfile: (file) => {
               if (current()) openFile(file);

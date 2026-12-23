@@ -22,6 +22,7 @@
     entry,
     row,
     lang,
+    named = false,
     onnavigate,
     onmenu,
   }: {
@@ -29,6 +30,8 @@
     /** Its row in the DM list. */
     row: Pick<RoomRow, "red" | "newCount">;
     lang: HomeLanguage;
+    /** The rail with names (railNames.ts): the whole row is the link, the person's name beside the picture. */
+    named?: boolean;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the DM's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
@@ -46,10 +49,28 @@
   );
 </script>
 
+{#snippet face()}
+  <Avatar
+    subject={{
+      kind: "person",
+      email: entry.email,
+      version: entry.version,
+    }}
+    size="md"
+  />
+  {#if row.red}<span data-rail-dm-count class={cn(RAIL_COUNT_AT, "flex")}
+      ><Count
+        value={row.red}
+        {label}
+        class={cn("ring-2 ring-sidebar", RAIL_COUNT)}
+      /></span
+    >{/if}
+{/snippet}
+
 <div
   role="listitem"
   data-rail-dm={entry.room.id}
-  class="relative"
+  class={cn("relative", named && "w-full")}
   use:roomMenuTrigger={onmenu
     ? (trigger, point) => onmenu(entry.room.id, trigger, point)
     : undefined}
@@ -61,7 +82,12 @@
           {...props}
           href={targetHref({ roomId: entry.room.id })}
           aria-label={label}
-          class="relative flex size-9 shrink-0 rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          class={cn(
+            "relative flex shrink-0 outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+            named
+              ? "h-9 w-full min-w-0 items-center gap-2.5 rounded-xl pr-2 pl-2 text-sm font-semibold text-sidebar-foreground no-underline transition-colors duration-150 hover:bg-sidebar-accent motion-reduce:transition-none"
+              : "size-9 rounded-full",
+          )}
           onclick={(event) => {
             if (
               !event.currentTarget.isConnected ||
@@ -76,23 +102,11 @@
             onnavigate({ roomId: entry.room.id });
           }}
         >
-          <Avatar
-            subject={{
-              kind: "person",
-              email: entry.email,
-              version: entry.version,
-            }}
-            size="md"
-          />
-          {#if row.red}<span
-              data-rail-dm-count
-              class={cn(RAIL_COUNT_AT, "flex")}
-              ><Count
-                value={row.red}
-                {label}
-                class={cn("ring-2 ring-sidebar", RAIL_COUNT)}
-              /></span
-            >{/if}
+          {#if named}<span class="relative flex size-9 shrink-0"
+              >{@render face()}</span
+            ><span class="min-w-0 truncate"
+              >{entry.self ? homeText(lang, "you") : entry.name}</span
+            >{:else}{@render face()}{/if}
         </a>
       {/snippet}
     </TooltipTrigger>

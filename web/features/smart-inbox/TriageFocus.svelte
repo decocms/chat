@@ -21,6 +21,7 @@
 <script lang="ts">
   import { getLocalTimeZone, type DateValue } from "@internationalized/date";
   import { Portal } from "bits-ui";
+  import { railNames } from "../app-navigation/railNames";
   import { onDestroy, onMount, tick } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
@@ -36,10 +37,25 @@
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { briefKey, nextMondayAt9, tomorrowAt9 } from "./brief";
+  import type {
+    TriagePeekItem,
+    TriageThreadResult,
+  } from "../../../shared/schemas";
+  import type { Room } from "../../../shared/room";
+  import type {
+    ChatActions,
+    ChatBridge,
+    ChatMessage,
+  } from "../../app/chatTypes";
+  import Message from "../chat/Message.svelte";
+  import { dayLabel, foldMessages, newDay } from "../chat/model";
+  import { swipeStyle } from "./swipeStyle";
   /**
    * "Triar agora" as a focus mode (mock v8, deco.chat thread 2ab5c1c0; spec chat-ux inbox.triage-focus): one item at a
    * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ dots › "k de n", "esc Sair". Center: the
-   * room and what to do, the title and "Resumo da thread". Right: the thread (its last line for now) and a reply field.
+   * room and what to do, the title and "Resumo da thread". Right: the thread, its newest messages drawn as the room draws
+   * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with a quiet "Mensagens anteriores estão
+   * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and a reply field.
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
    * "parece concluída", J/K and ← → move, Esc leaves. On a phone (max-md): a full-screen sheet, swipe to move, buttons for
    * the keys. It draws and listens; SmartBrief keeps the state.
@@ -55,6 +71,9 @@
     verb,
     proof,
     remindText,
+    peeks = {},
+    threads = {},
+    vb,
     error = null,
   }: {
     items: FocusItem[];
@@ -67,6 +86,12 @@
     verb: (v: string) => string;
     proof: (d: { proof: string; quote?: string }) => string;
     remindText: (row: BriefRow) => string;
+    /** What the server sent of each row (POST /api/smart-inbox/triage), by key. */
+    peeks?: Record<string, TriagePeekItem>;
+    /** The thread of each row (POST /api/smart-inbox/triage/thread), by key; null: it did not come. */
+    threads?: Record<string, TriageThreadResult | null>;
+    /** The Inbox chat's formatting (names, times, copy): the thread's messages use it, with their room's names. */
+    vb: ChatBridge;
     error?: string | null;
   } = $props();
 
@@ -83,10 +108,11 @@
   let root = $state<HTMLElement | null>(null);
   onMount(() => void tick().then(() => root?.focus()));
 
-  /** "Resumo da thread": for now the ask's one line (the thread doc's **Agora:** paragraph comes from the server in
-   *  phase 2). */
+  const peekOf = (r: BriefRow) => peeks[r.key] ?? null;
+  /** "Resumo da thread": the thread doc's **Agora:** paragraph from the server; without one, the brief's own line. */
   const summary = (r: BriefRow) =>
-    r.group === "needs"
+    peekOf(r)?.summary ||
+    (r.group === "needs"
       ? r.line
         ? `${r.who ? `${r.who}: ` : ""}${r.line}`
         : r.title
@@ -97,7 +123,68 @@
             r.line ? `${t("você")}: ${r.line}` : "",
           ]
             .filter(Boolean)
-            .join(" · ") || r.title;
+            .join(" · ") || r.title);
+  const fileSrc = (book: string, id: string) =>
+    `/api/books/${encodeURIComponent(book)}/files/${encodeURIComponent(id)}`;
+  const isImage = (type: string) => type.startsWith("image/");
+  // ---- the thread: the room's own message rows, read-only ----
+  /** The rows as the room's chat folds them (chat/model.ts foldMessages: a run of system lines is one line). */
+  const rowsOf = (got: TriageThreadResult): ChatMessage[] =>
+    foldMessages(got.messages);
+  /** The bridge of the thread's room: its people's names; nothing waits, no roster of the Inbox's agents. */
+  const bridgeOf = (got: TriageThreadResult): ChatBridge => ({
+    ...vb,
+    name: (email) => got.names[email] ?? vb.name(email),
+    knownNames: { ...vb.knownNames, ...got.names },
+    agentsById: undefined,
+    agentsByFull: undefined,
+    waiting: () => false,
+    typingNote: undefined,
+    unreadIn: undefined,
+  });
+  /** The thread's room as the message rows read it: its id (files, avatars), you, and these messages (quotes). */
+  const roomOf = (r: BriefRow, got: TriageThreadResult) =>
+    ({
+      id: r.book,
+      me: got.me,
+      book: { title: r.room, owner: "" },
+      members: [],
+      online: [],
+      messages: got.messages,
+      typing: {},
+      acks: [],
+      suggestions: [],
+      epics: [],
+    }) as unknown as Room;
+  /** Read-only: what a message would do in the room opens the thread instead. */
+  const stillActions: ChatActions = {
+    request: async () => ({ ok: false, error: t("Abra a thread para agir.") }),
+    draftReply: () => actions.open(),
+    reply: () => actions.open(),
+    navigate: () => actions.open(),
+    openFile: () => actions.open(),
+    openThread: () => actions.open(),
+  };
+  // Opens at the newest message, like the room, and stays there while images load, until you scroll up.
+  let scroller = $state<HTMLElement | null>(null),
+    stick = true;
+  function onscroll() {
+    if (!scroller) return;
+    stick =
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 8;
+  }
+  function follow(node: HTMLElement) {
+    const toEnd = () => {
+      if (stick && scroller) scroller.scrollTop = scroller.scrollHeight;
+    };
+    const observer = new ResizeObserver(toEnd);
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
+  $effect(() => {
+    void item?.key;
+    stick = true;
+  });
   /** The thread's last line we know of: who wrote it, when, what. */
   const last = (r: BriefRow) =>
     r.group === "needs"
@@ -260,7 +347,7 @@
 
   // ---- phone: swipe the item sideways to move ----
   let dx = $state(0),
-    x0: number | null = null,
+    x0 = $state<number | null>(null),
     y0 = 0,
     lock: "x" | "y" | null = null;
   function down(event: PointerEvent) {
@@ -367,10 +454,89 @@
     <p data-triage-summary class="m-0 text-[15px] leading-[23px]">
       {summary(r)}
     </p>
-  </div>{/snippet}
+  </div>
+  {#if peekOf(r)?.prs.length || peekOf(r)?.files.length}{@const p = peekOf(r)!}
+    <div class="flex flex-col gap-2">
+      <span class={LABEL}>{t("Arquivos")}</span>
+      <div
+        data-triage-files
+        class="flex gap-2.5 overflow-x-auto max-md:-mx-4 max-md:px-4 md:grid md:grid-cols-2"
+      >
+        {#each p.files.filter((f) => isImage(f.type)) as f (f.id)}<a
+            href={fileSrc(r.book, f.id)}
+            target="_blank"
+            rel="noreferrer"
+            data-triage-image
+            class="flex w-60 shrink-0 flex-col overflow-hidden rounded-xl bg-card shadow-edge md:w-auto"
+            ><img
+              src={fileSrc(r.book, f.id)}
+              alt={f.name}
+              loading="lazy"
+              class="h-32 w-full border-b border-border bg-muted object-cover object-top md:h-40"
+            /><span class="truncate px-3.5 py-2.5 font-medium">{f.name}</span
+            ></a
+          >{/each}
+        {#each p.prs as pr (pr.url)}<a
+            href={pr.url}
+            target="_blank"
+            rel="noreferrer"
+            data-triage-pr
+            class="flex w-60 shrink-0 flex-col gap-1 rounded-xl bg-card px-3.5 py-3 shadow-edge hover:bg-accent md:w-auto"
+            ><span
+              class="flex items-center gap-1.5 text-xs text-muted-foreground"
+              ><Icon icon="git-branch-01" size={12} />{pr.repo}#{pr.n}</span
+            ><span class="truncate font-medium">{t("Pull request")}</span></a
+          >{/each}
+        {#each p.files.filter((f) => !isImage(f.type)) as f (f.id)}<a
+            href={fileSrc(r.book, f.id)}
+            target="_blank"
+            rel="noreferrer"
+            data-triage-file
+            class="flex w-60 shrink-0 items-center gap-2 rounded-xl bg-card px-3.5 py-3 shadow-edge hover:bg-accent md:w-auto"
+            ><Icon
+              icon="file-06"
+              size={16}
+              class="shrink-0 text-muted-foreground"
+            /><span class="truncate">{f.name}</span></a
+          >{/each}
+      </div>
+    </div>{/if}{/snippet}
 
-{#snippet thread(r: BriefRow)}{@const line = last(r)}
-  {#if line}<div data-triage-thread class="flex items-start gap-2.5">
+{#snippet thread(r: BriefRow)}{@const got = threads[r.key]}{@const line =
+    last(r)}
+  {#if got?.messages.length}{@const rows = rowsOf(got)}{@const room = roomOf(
+      r,
+      got,
+    )}{@const bridge = bridgeOf(got)}
+    <div data-triage-thread class="flex flex-col pb-2">
+      {#if got.more}<p
+          data-triage-older
+          class="m-0 flex items-center justify-center gap-1.5 px-3 pt-2 pb-1 text-xs text-muted-foreground"
+        >
+          <Icon icon="info-circle" size={12} />{t(
+            "Mensagens anteriores estão na thread",
+          )}
+        </p>{/if}
+      {#each rows as m, i (m.id)}{@const before = rows[i - 1]}
+        {#if newDay(before, m)}<div
+            data-day-divider
+            role="separator"
+            class="my-3 flex items-center gap-3 px-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
+          >
+            {dayLabel(m.ts, Date.now(), bridge.locale, (text) => t(text))}
+          </div>{/if}
+        <Message
+          message={m}
+          previous={newDay(before, m) || before?.system ? undefined : before}
+          vb={bridge}
+          {room}
+          actions={stillActions}
+          still
+        />{/each}
+    </div>{:else if line && got !== undefined}<div
+      data-triage-thread
+      class="flex items-start gap-2.5"
+    >
       <Avatar
         subject={{ kind: "person", name: line.who }}
         size="sm"
@@ -382,7 +548,9 @@
         </div>
         <p class="m-0 break-words">{line.text}</p>
       </div>
-    </div>{:else}<p class="m-0 text-xs text-muted-foreground">
+    </div>{:else if got !== undefined}<p
+      class="m-0 text-xs text-muted-foreground"
+    >
       {t("Abra a thread para ver as mensagens.")}
     </p>{/if}{/snippet}
 
@@ -479,7 +647,7 @@
 
 <Portal>
   {#if wide}
-    <!-- Computer: over the sidebar and the room, the rail (68 px) still beside it. -->
+    <!-- Computer: over the sidebar and the room, the rail (68 px, 232 px with names) still beside it. -->
     <div
       bind:this={root}
       tabindex="-1"
@@ -487,7 +655,9 @@
       aria-modal="true"
       aria-label={t("Triagem")}
       data-triage-focus="wide"
-      class="fixed inset-y-2 right-2 left-[68px] z-50 flex min-w-0 animate-in flex-col overflow-hidden rounded-surface bg-background font-sans text-sm text-foreground shadow-edge outline-none fade-in-0 slide-in-from-bottom-1"
+      class="fixed inset-y-2 right-2 {$railNames
+        ? 'left-[232px]'
+        : 'left-[68px]'} z-50 flex min-w-0 animate-in flex-col overflow-hidden rounded-surface bg-background font-sans text-sm text-foreground shadow-edge outline-none fade-in-0 slide-in-from-bottom-1"
     >
       <header
         class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-border pr-3 pl-4"
@@ -575,10 +745,17 @@
               /></Button
             >
           </div>
+          <!-- The newest message at the bottom: mt-auto on the column, not justify-end on the scroller, which makes the
+               start of a long thread unreachable (the same as the room's chat). -->
           <div
-            class="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 pt-12 pb-3"
+            bind:this={scroller}
+            {onscroll}
+            data-triage-scroller
+            class="flex min-h-0 flex-1 flex-col overflow-y-auto px-1"
           >
-            {#if row}{@render thread(row)}{/if}
+            <div class="mt-auto" use:follow>
+              {#if row}{#key item?.key}{@render thread(row)}{/key}{/if}
+            </div>
           </div>
           <div class="shrink-0 px-3 pt-2 pb-3">
             {#if row}{@render reply(row)}{/if}
@@ -631,7 +808,12 @@
         >
           {#if row}{#key item?.key}<div
                 data-triage-item={item?.key}
-                class="flex animate-in flex-col gap-3 px-4 pt-1.5 pb-2 select-none fade-in-0"
+                use:swipeStyle={dx}
+                class={cn(
+                  "flex animate-in flex-col gap-3 px-4 pt-1.5 pb-2 opacity-(--swipe-o) select-none fade-in-0 [transform:translateX(var(--swipe-x))_rotate(var(--swipe-r))]",
+                  x0 === null &&
+                    "transition-[transform,opacity] duration-200 ease-out",
+                )}
               >
                 {@render head(row, item?.did ?? null)}
                 <div class="flex flex-col gap-2">

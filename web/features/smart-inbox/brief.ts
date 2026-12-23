@@ -7,6 +7,10 @@ import type {
   BriefStuck,
   InboxBrief,
 } from "../../../shared/inboxBrief";
+import type {
+  TriagePeekItem,
+  TriageThreadResult,
+} from "../../../shared/schemas";
 
 /** What SmartBrief does outside its room: the room-scope controller gives it, only in a smart Inbox. */
 export type InboxBriefPort = {
@@ -28,6 +32,17 @@ export type InboxBriefPort = {
   /** "Não fechar" on a "parece concluída" row: not offered as done again until a newer line (POST
    *  /api/smart-inbox/keep). */
   keep(row: { book: string; thread: string }): Promise<boolean>;
+  /** The triage's focus mode: what it shows of each row (POST /api/smart-inbox/triage), in one request. Null: it did
+   *  not come; the triage shows the brief's own line. */
+  peek?(
+    rows: readonly { book: string; thread: string }[],
+  ): Promise<TriagePeekItem[] | null>;
+  /** The triage's preview of one row's thread (POST /api/smart-inbox/triage/thread). Null: it did not come; the
+   *  triage shows the brief's own line. */
+  thread?(row: {
+    book: string;
+    thread: string;
+  }): Promise<TriageThreadResult | null>;
 };
 
 export type BriefRow =

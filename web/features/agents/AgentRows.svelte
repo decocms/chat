@@ -294,7 +294,7 @@
   dim: boolean,
   url?: string,
 )}
-  <span class="relative shrink-0"
+  <span class="relative flex shrink-0"
     ><AgentLogo {kind} {url} size="md" {dim} /><span
       class={cn(
         "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",

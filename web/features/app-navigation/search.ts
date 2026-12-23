@@ -147,6 +147,17 @@ export function createSearchSession(
       owner.dispose();
       state.update((s) => ({ ...s, open: false, loading: false }));
     },
+    /** The closed search in place again, with the results it had for these words. False: it does not have them. */
+    reopen(query: string) {
+      const last = get(state);
+      if (!active || last.open || last.only) return false;
+      if (last.query !== query || !last.result) return false;
+      cancel();
+      owner.dispose();
+      owner = createAuthOwner(clock);
+      state.set({ ...last, open: true, inline: true, error: "" });
+      return true;
+    },
     edit(query: string) {
       const current = get(state);
       if (!active || !current.open) return;
@@ -212,7 +223,11 @@ export function createSearchSession(
         !targets().some((current) => targetHref(current) === targetHref(target))
       )
         return;
-      this.close();
+      // A phone's slide takes its picture of the results first; the route change then closes the search (syncPath).
+      const slides =
+        get(state).inline &&
+        get(personal.state).me?.flags?.native_back === true;
+      if (!slides) this.close();
       navigate(target);
     },
     activate(index = get(state).selected) {

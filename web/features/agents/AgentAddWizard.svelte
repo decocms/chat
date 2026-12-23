@@ -33,7 +33,7 @@
   } from "./runner";
   import { KIND_NAME, machineLabel, wizardCards } from "./wizard";
   /**
-   * "Conectar agent" (Pamela, mock v3): a dialog in two steps (a bottom drawer on a phone).
+   * "Adicionar agent" (Pamela, mock v3): a dialog in two steps (a bottom drawer on a phone).
    * 1. Three ways, one short line and one action each. "No seu computador": one row per computer with the agents
    *    installed on it (a click on one picks the agent and the computer; an offline computer, or one with no agent, is
    *    disabled and goes to the end), the setup command with Copiar, and the Windows installer. "Na nuvem": Configurar.

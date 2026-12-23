@@ -87,12 +87,13 @@ export type CommandAnswer =
   | { ok: false; error: string; transport?: string; code?: ErrorCode };
 export type DataflowApi = {
   byIds(roomId: string, ids: readonly number[]): Promise<MessagesByIds | null>;
-  /** room.get: the room's state event, or null (it failed). */
+  /** room.get: the room's state event, or null (it failed). "refused": the server looked at the room and you are not
+   *  in it, or there is no such room (it does not say which). */
   room(
     roomId: string,
     thread: string,
     resume?: Resume,
-  ): Promise<RoomStateEvent | null>;
+  ): Promise<RoomStateEvent | "refused" | null>;
   /** room.command: `error: "offline"` with `transport` (or null) = no answer. */
   command(roomId: string, command: RoomCommand): Promise<CommandAnswer | null>;
   /** room.here (best effort). peek: only a look from the Home (not online, reads nothing); with reads, the look reads
@@ -117,8 +118,28 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
   return {
     byIds: (roomId, ids) => readByIds(client, roomId, ids),
     // As the socket does (isRoomEvent): the event is checked, then passed on as sent (extra keys stay).
-    room: (roomId, thread, resume) =>
-      readRoomState(client, roomId, thread, resume),
+    async room(roomId, thread, resume) {
+      let refused = false;
+      const state = await readRoomState(
+        {
+          ...client,
+          async call(method, params) {
+            const out = await client.call(method, params);
+            // Only the method's own codes. An HTTP 403 or 404 closes the whole API (src/index.ts, src/api.ts), not a
+            // room.
+            refused =
+              !out.ok &&
+              (out.error.code === ContentErrorCode.FORBIDDEN ||
+                out.error.code === ContentErrorCode.NOT_FOUND);
+            return out;
+          },
+        },
+        roomId,
+        thread,
+        resume,
+      );
+      return refused ? "refused" : state;
+    },
     async command(roomId, command) {
       const out = await client.call("room.command", { room: roomId, command });
       if (out.ok)
@@ -346,6 +367,9 @@ export function createHttpRoomConnection(
      *  online and reads nothing; when it is seen again room.here goes at once and the room reads then. */
     seen?: () => boolean;
     listenSeen?: (callback: () => void) => () => void;
+    /** Your account, for a refused read: true = it lists this room (it is read again), false = it does not, null = not
+     *  known yet. Only false ends the room; else the room is asked again. */
+    listed?: (roomId: string) => boolean | null;
   },
 ) {
   const schedule = options.schedule ?? setTimeout;
@@ -390,7 +414,12 @@ export function createHttpRoomConnection(
     enqueue(async () => {
       const state = await options.api.room(roomId, thread, resume);
       if (disposed) return;
-      if (!state) return void connection.resync();
+      if (state === "refused" && options.listed?.(roomId) === false) {
+        connection.dispose();
+        // The room was here (on screen, or its saved copy): you left it. Else you never had it.
+        return live || resume ? options.onRemoved() : options.onUnavailable();
+      }
+      if (!state || state === "refused") return void connection.resync();
       tries = 0;
       live = true;
       options.onEvent(state);

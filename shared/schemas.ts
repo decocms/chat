@@ -165,6 +165,9 @@ export const RailFolderBody = z.object({
 export const TintBody = z.object({ tint: z.optional(z.nullable(z.string())) });
 /** The star on a room (POST /api/books/:id/favorite): yours only. Your favorite rooms are pinned on top of your sidebar. */
 export const FavoriteBody = z.object({ favorite: z.boolean() });
+/** "Marcar como lida" / "Marcar como não lida" on one conversation (POST /api/books/:id/threads/:thread/read): read
+ *  false makes it unread for you again until you open it; "main" is the room's own conversation. */
+export const ThreadReadBody = z.object({ read: z.boolean() });
 /** "Arquivar" (POST /api/books/:id/archive). scope "room": for everyone (a room, not a DM or a group); no scope or
  *  "me": only for you, as the released desktop and iOS apps send it. archived: false restores. */
 export const ArchiveBody = z.object({
@@ -1249,6 +1252,63 @@ export const BriefKeepBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
 });
+/** POST /api/smart-inbox/triage: what the triage's focus mode shows of each row, in one request (shared/triagePeek.ts).
+ *  Only threads of rooms you are in; at most TRIAGE_PEEK_MAX rows. */
+export const TriagePeekBody = z.object({
+  items: z
+    .array(
+      z.object({
+        book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+        thread: z.string().check(z.minLength(1), z.maxLength(128)),
+      }),
+    )
+    .check(z.maxLength(20)),
+});
+export const TriagePeekPr = z.object({
+  url: z.string(),
+  repo: z.string(),
+  n: z.number(),
+});
+export const TriagePeekFile = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+});
+export const TriagePeekItem = z.object({
+  book_id: z.string(),
+  thread: z.string(),
+  /** The thread doc's **Agora:** (**Now:**) paragraph, as markdown text; null: the doc has none. */
+  summary: z.nullable(z.string()),
+  /** When the doc last changed (ms); null: unknown. */
+  summary_ts: z.nullable(z.number()),
+  /** The thread's last line (ms). */
+  last_ts: z.number(),
+  /** The summary is older than the thread's last line by TRIAGE_STALE_MS or more. */
+  stale: z.boolean(),
+  /** The GitHub pull requests the thread or its doc names (newest first). */
+  prs: z.array(TriagePeekPr),
+  /** The files of the thread (newest first). */
+  files: z.array(TriagePeekFile),
+});
+export type TriagePeekItem = z.infer<typeof TriagePeekItem>;
+export const TriagePeekResult = z.object({ items: z.array(TriagePeekItem) });
+export type TriagePeekResult = z.infer<typeof TriagePeekResult>;
+export const TriageThreadBody = z.object({
+  book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+  thread: z.string().check(z.minLength(1), z.maxLength(128)),
+});
+/** The thread of one triage row (POST /api/smart-inbox/triage/thread, Book.triageThread): its newest messages as the
+ *  room sends them, oldest first (shared/triagePeek.ts triageThreadCount). */
+export const TriageThreadResult = z.object({
+  messages: z.array(MessageSchema),
+  /** The display names of the people who wrote them, by email. */
+  names: z.record(z.string(), z.string()),
+  /** You (the reader): your @mentions are tinted as in the room. */
+  me: z.string(),
+  /** The thread has older messages than these. */
+  more: z.boolean(),
+});
+export type TriageThreadResult = z.infer<typeof TriageThreadResult>;
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;
 export const MeWait = z.object({
@@ -2042,6 +2102,12 @@ export const SettingsUsageBody = z.union([
   z.object({
     section: z.enum(["agents", "cloud"]),
     kind: z.enum(["view", "navigate", "action"]),
+  }),
+  /** The rail's names (web railNames.ts): ◧ at its foot or ⌘⇧D showed or hid them. A layout choice, kept per device. */
+  z.object({
+    section: z.literal("rail_names"),
+    kind: z.enum(["show", "hide"]),
+    via: z.enum(["button", "keys"]),
   }),
 ]);
 export type SettingsUsage = z.infer<typeof SettingsUsageBody>;

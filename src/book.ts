@@ -233,7 +233,8 @@ class Refused {
 }
 /** A refusal on the wire: its text in `message`, its stable code (or its status's) in `data.code`. */
 function refusedError(out: Refused) {
-  const code = out.code ?? (out.status ? statusErrorCode(out.status) : undefined);
+  const code =
+    out.code ?? (out.status ? statusErrorCode(out.status) : undefined);
   return {
     code: RpcErrorCode.REFUSED,
     message: out.error,
@@ -273,6 +274,17 @@ import {
 } from "../shared/dm";
 import { reviewDay, reviewDue } from "./smartInbox";
 import { buildBrief, type WhoCache } from "./inboxBrief";
+import {
+  agoraOf,
+  prsOf,
+  TRIAGE_PEEK_FILES,
+  TRIAGE_PEEK_MAX,
+  TRIAGE_PEEK_PRS,
+  TRIAGE_STALE_MS,
+  TRIAGE_THREAD_MAX,
+  TRIAGE_THREAD_RECENT_MS,
+  triageThreadCount,
+} from "../shared/triagePeek";
 import {
   briefCardSpec,
   briefDay,
@@ -333,6 +345,7 @@ import {
 } from "../shared/broadcast";
 import { mentionInvites } from "./mentionInvite";
 import { dismissReviews, reviewWaits } from "./reviewWaits";
+import { reviewAskOf } from "../shared/reviewAsk";
 import { sendInviteEmail } from "./invite-mail";
 import { findSecret, secretName } from "./secrets";
 import { statusErrorCode, type ErrorCode } from "../shared/errorCodes";
@@ -947,14 +960,16 @@ export class Book extends DurableObject<Env> {
   /** The room's own tasks (epic_id "main"): the "## Tarefas" checklist of the room doc, synced like an epic's. */
   roomTasks() {
     return this.sql
-      .exec<{
-        id: string;
-        title: string;
-        done: number;
-        owner: string | null;
-        due: string | null;
-        status: string | null;
-      } & DoingColumns>(
+      .exec<
+        {
+          id: string;
+          title: string;
+          done: number;
+          owner: string | null;
+          due: string | null;
+          status: string | null;
+        } & DoingColumns
+      >(
         `SELECT id, title, done, owner, due, status, ${DOING_COLUMNS} FROM tasks WHERE epic_id = 'main' ORDER BY ts`,
       )
       .toArray()
@@ -1016,15 +1031,17 @@ export class Book extends DurableObject<Env> {
         ]),
     );
     const tasks = this.sql
-      .exec<{
-        id: string;
-        epic_id: string;
-        title: string;
-        done: number;
-        owner: string | null;
-        due: string | null;
-        status: string | null;
-      } & DoingColumns>(
+      .exec<
+        {
+          id: string;
+          epic_id: string;
+          title: string;
+          done: number;
+          owner: string | null;
+          due: string | null;
+          status: string | null;
+        } & DoingColumns
+      >(
         `SELECT id, epic_id, title, done, owner, due, status, ${DOING_COLUMNS} FROM tasks ORDER BY ts`,
       )
       .toArray()
@@ -1313,6 +1330,7 @@ export class Book extends DurableObject<Env> {
       all,
       this.dismissedReviews(),
     );
+    const asks = this.reviewAsks(review);
     this.set("review_dismissed", JSON.stringify(dismissed));
     const gone = epics.filter((e) => e.done).map((e) => e.id);
     // A done thread is read for everyone: its u rows go with its other waits (the D1 delete below).
@@ -1348,7 +1366,7 @@ export class Book extends DurableObject<Env> {
             ).bind(id, JSON.stringify(gone)),
             ...review.map(({ t, e }) =>
               DB.prepare(
-                `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
+                `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts, about) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?)`,
               ).bind(
                 id,
                 `t${t.id}`,
@@ -1357,10 +1375,13 @@ export class Book extends DurableObject<Env> {
                 e.title,
                 t.title,
                 Date.now(),
+                asks.get(t.id) ?? null,
               ),
             ),
             ...threadWaits,
             ...bc.statements,
+            // A row written before the agent's delivery post (or before `about`) gets it now.
+            ...this.reviewAskStatements(id, review, asks),
           ]),
         epics,
       )
@@ -1386,6 +1407,86 @@ export class Book extends DurableObject<Env> {
     );
     // Something changed on the board: @vibe grades it again (debounced, on the alarm).
     this.ctx.waitUntil(this.wakeAt(Date.now() + CLASSIFY_DELAY_MS));
+  }
+  /** What each task in review asks of its owner (shared/reviewAsk.ts): who put it there, one line of what it delivered
+   *  and the link, from the newest posts of that agent in the task's thread (any agent's when a person put it there).
+   *  JSON for the t wait's `about`; none while no agent posted there. */
+  reviewAsks(review: readonly { t: { id: string }; e: { id: string } }[]) {
+    const asks = new Map<string, string>();
+    for (const { t, e } of review) {
+      const by =
+        this.sql
+          .exec<{ review_by: string | null }>(
+            `SELECT review_by FROM tasks WHERE id = ?`,
+            t.id,
+          )
+          .toArray()[0]?.review_by ?? null;
+      const posts = this.sql
+        .exec<{ id: number; text: string; agent_name: string | null }>(
+          `SELECT id, text, agent_name FROM messages
+            WHERE thread = ? AND kind = 'agent' AND COALESCE(deleted, 0) = 0 AND private_to IS NULL
+              AND (?2 IS NULL OR author = ?2)
+            ORDER BY id DESC LIMIT 10`,
+          e.id,
+          by,
+        )
+        .toArray()
+        .map((m) => ({ ...m, text: flatText(m.text) }));
+      if (posts.length) asks.set(t.id, JSON.stringify(reviewAskOf(posts)));
+    }
+    return asks;
+  }
+  /** The `about` of t rows that already exist, when it changed (the agent's delivery came after the review). */
+  reviewAskStatements(
+    bookId: string,
+    review: readonly { t: { id: string; owner: string } }[],
+    asks: ReadonlyMap<string, string>,
+  ) {
+    const DB = this.env.DB;
+    return review.flatMap(({ t }) => {
+      const about = asks.get(t.id);
+      return about
+        ? [
+            DB.prepare(
+              `UPDATE waits SET about = ? WHERE book_id = ? AND ref = ? AND email = ? AND COALESCE(about, '') != ?`,
+            ).bind(about, bookId, `t${t.id}`, t.owner, about),
+          ]
+        : [];
+    });
+  }
+  /** An agent posted in a thread with a task in review that it did not take back: the post may be its delivery (the
+   *  summary and the link), so the t waits read it again. */
+  reviewAskPosted(thread: string) {
+    const bookId = this.get("book_id");
+    if (
+      !bookId ||
+      !this.sql
+        .exec(
+          `SELECT 1 FROM tasks WHERE epic_id = ? AND status = 'review' AND owner IS NOT NULL LIMIT 1`,
+          thread,
+        )
+        .toArray().length
+    )
+      return;
+    const all = this.reviewTasks(this.epics(), this.roomTasks()).filter(
+      ({ e }) => e.id === thread,
+    );
+    if (!all.length) return;
+    const { rows } = reviewWaits(all, this.dismissedReviews());
+    const statements = this.reviewAskStatements(
+      bookId,
+      rows,
+      this.reviewAsks(rows),
+    );
+    if (!statements.length) return;
+    this.ctx.waitUntil(
+      this.env.DB.batch(statements)
+        .then((out) => {
+          if (out.some((r) => r.meta.changes))
+            this.pokeMembers(false, { activity: true });
+        })
+        .catch((err) => console.error("review ask", String(err))),
+    );
   }
   /** Every task in review with an owner: in an open thread, or the room's own tasks (main). */
   reviewTasks(
@@ -1550,7 +1651,10 @@ export class Book extends DurableObject<Env> {
     await this.writeThreadWaits(id, (statements) =>
       this.env.DB.batch(statements),
     );
-    if (owners) this.ctx.waitUntil(poke(this.env, owners, { t: "me" }, { activity: true }));
+    if (owners)
+      this.ctx.waitUntil(
+        poke(this.env, owners, { t: "me" }, { activity: true }),
+      );
     else this.pokeMembers(false, { activity: true });
   }
   messageRows(rows: readonly unknown[]): Msg[] {
@@ -3660,16 +3764,17 @@ export class Book extends DurableObject<Env> {
         const members = await this.members();
         // No wake (a webhook's line, or a loop of agents, src/agentRun.ts): every member's poke is final and names no
         // agent, and the router does not run now. A listen that asks later gets the same answer.
-        const plan = !opts.wake || this.looped(m)
-          ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
-          : book
-            ? await this.wakePlan(book, m, members).catch(
-                (e) => (
-                  console.error("wake plan", String(e)),
-                  new Map<string, WakePlan>()
-                ),
-              )
-            : new Map<string, WakePlan>();
+        const plan =
+          !opts.wake || this.looped(m)
+            ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
+            : book
+              ? await this.wakePlan(book, m, members).catch(
+                  (e) => (
+                    console.error("wake plan", String(e)),
+                    new Map<string, WakePlan>()
+                  ),
+                )
+              : new Map<string, WakePlan>();
         // The thread's news (u) is written before the pokes, so the /api/me they bring already counts it.
         await this.unreadWaits(m, members, opts.push).catch((e) =>
           console.error("unread waits", String(e)),
@@ -4471,6 +4576,79 @@ export class Book extends DurableObject<Env> {
       )
       .toArray()[0];
     return row?.author ?? null;
+  }
+  /** What the smart Inbox's triage shows of `threads` (shared/triagePeek.ts, POST /api/smart-inbox/triage): the doc's
+   *  **Agora:** paragraph and when the doc changed, the pull requests the thread and its doc name, and its files.
+   *  Reads only this room's SQLite. The route checked membership. */
+  triagePeek(bookId: string, threads: readonly string[], me: string) {
+    this.bind(bookId);
+    return threads.slice(0, TRIAGE_PEEK_MAX).map((thread) => {
+      const doc = this.get(`doc:${thread}`) ?? "";
+      const docTs =
+        (this.sql
+          .exec<{ ts: number | null }>(
+            `SELECT max(ts) AS ts FROM (SELECT max(ts) AS ts FROM doc_versions WHERE doc = ? UNION ALL SELECT last AS ts FROM doc_dirty WHERE doc = ?)`,
+            thread,
+            thread,
+          )
+          .one().ts as number | null) ?? null;
+      const rows = this.sql
+        .exec<{
+          ts: number;
+          text: string | null;
+          files: string | null;
+        }>(
+          `SELECT ts, text, files FROM messages WHERE thread = ? AND deleted IS NULL AND ${VISIBLE_SQL()} ORDER BY id DESC LIMIT 200`,
+          thread,
+          me,
+        )
+        .toArray();
+      const prs = prsOf(
+        [doc, ...rows.map((m) => flatText(m.text ?? ""))].join("\n"),
+      ).slice(0, TRIAGE_PEEK_PRS);
+      const files: { id: string; name: string; type: string }[] = [];
+      for (const m of rows)
+        for (const f of storedEpicFiles(m.files))
+          if (
+            files.length < TRIAGE_PEEK_FILES &&
+            !files.some((g) => g.id === f.id)
+          )
+            files.push({ id: f.id, name: f.name, type: f.type });
+      const summary = agoraOf(doc);
+      const lastTs = rows[0]?.ts ?? 0;
+      return {
+        thread,
+        summary,
+        summary_ts: docTs,
+        last_ts: lastTs,
+        stale:
+          !summary || (docTs !== null && lastTs - docTs >= TRIAGE_STALE_MS),
+        prs,
+        files,
+      };
+    });
+  }
+  /** The thread of one triage row (POST /api/smart-inbox/triage/thread): its newest messages that `me` may see, as the
+   *  room sends them (messageRows), oldest first; how many: shared/triagePeek.ts triageThreadCount. The route checked
+   *  membership. */
+  triageThread(bookId: string, thread: string, me: string) {
+    this.bind(bookId);
+    const rows = this.sql
+      .exec(
+        `SELECT * FROM messages WHERE thread = ? AND ${VISIBLE_SQL()} ORDER BY id DESC LIMIT ?`,
+        thread,
+        me,
+        TRIAGE_THREAD_MAX + 1,
+      )
+      .toArray();
+    const n = triageThreadCount(
+      rows.map((r) => Number(r.ts)),
+      Date.now() - TRIAGE_THREAD_RECENT_MS,
+    );
+    return {
+      messages: this.messageRows(rows.slice(0, n)).reverse(),
+      more: rows.length > n,
+    };
   }
   online() {
     // The call's recorder has the room open, and is not a person.
@@ -9850,6 +10028,39 @@ export class Book extends DurableObject<Env> {
     this.readThread(email, thread);
     await this.unreadQ;
   }
+  /** "Marcar como não lida" (a thread's menu; a room's menu: "main"): the conversation is unread for this person
+   *  again, as a task in review makes it (pingUnread `action`): its u row, so its red number and bold in every list,
+   *  until they open it (readThread passes the newest message and clears it). Their read point stays. No push, no
+   *  chime. The row has no text: the newest line can be private to someone else. False: no such conversation. */
+  async markThreadUnread(bookId: string, email: string, thread: string) {
+    this.bind(bookId);
+    if (!this.knownThread(thread)) return false;
+    // The newest message's time, so the row keeps its place in the lists (it is not new activity).
+    const last = this.sql
+      .exec<{ id: number; ts: number }>(
+        `SELECT id, ts FROM messages WHERE thread = ? ORDER BY id DESC LIMIT 1`,
+        thread,
+      )
+      .toArray()[0];
+    const topic =
+      thread === "main"
+        ? ""
+        : (this.sql
+            .exec<{ title: string }>(
+              `SELECT title FROM epics WHERE id = ?`,
+              thread,
+            )
+            .toArray()[0]?.title ?? "");
+    await this.pingUnread(
+      [email],
+      thread,
+      last?.id ?? 0,
+      { topic, author: "", text: "", ts: last?.ts ?? Date.now() },
+      { action: true, poke: true },
+    );
+    await this.unreadQ;
+    return true;
+  }
   /** "Marcar como lida" on a room: every conversation is read for this person, and its u and m rows go. What waits on
    *  them to act (t, a, b, e) stays, in "Pra fazer". The Book is the one writer of the read state. */
   async markRoomRead(bookId: string, email: string) {
@@ -11796,6 +12007,8 @@ export class Book extends DurableObject<Env> {
         name: m.agent_name,
         kind: m.agent_kind,
       });
+    // Its delivery post (the summary and the link) reaches the t wait of a task still in review.
+    if (thread !== "main") this.reviewAskPosted(thread);
     // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
     // done post the requests it closes. latencyOnce keeps only messages of this person, the first time.
     const fromMsg =
