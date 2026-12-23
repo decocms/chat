@@ -229,6 +229,10 @@ export async function auditDesignSystemInbox(
     );
     await expect(rows.nth(1)).toContainText(second.title);
     await expect(list.locator("[data-done]")).toHaveCount(0);
+    // The room's own thread row (ThreadRow) has one end slot: the red number, else the tasks. A phone's list has no keys.
+    await expect(rows.first().locator("[data-inbox-tasks]")).toHaveCount(0);
+    await expect(rows.nth(1).locator("[data-inbox-tasks]")).toHaveText("1/3");
+    await expect(list.locator("[data-inbox-digit]")).toHaveCount(0);
     // The red number is the thread's u wait; no row has an action of its own, and there are no tabs.
     await expect(rows.first().locator("[data-state-badge]")).toHaveCount(1);
     await expect(rows.nth(1).locator("[data-state-badge]")).toHaveCount(0);
@@ -269,6 +273,47 @@ export async function auditDesignSystemInbox(
         hasText: "Cross-room target message",
       }),
     ).not.toHaveCount(0);
+    result.phases.push(result.phase);
+
+    result.phase =
+      "a computer's Inbox and room show the same progress and keys";
+    const phoneSize = page.viewportSize();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [url, row] of [
+      [
+        inboxUrl,
+        `[data-inbox-nav] [data-thread-inbox-row="${first.id}/${review}"]`,
+      ],
+      [
+        `${base}/b/${first.id}?threads=1`,
+        `[data-room-sidebar] [data-inbox-row="${review}"]`,
+      ],
+    ] as const) {
+      await page.goto(url);
+      const one = page.locator(row);
+      await expect(one).toBeVisible();
+      // The room's thread has no tasks of its own here: only the Inbox's fixture has them. This row has the red number
+      // in its end slot, so its tasks do not show; the other row has no number and shows them.
+      if (url === inboxUrl) {
+        await expect(one.locator("[data-state-badge]")).toHaveText("1");
+        await expect(one.locator("[data-inbox-tasks]")).toHaveCount(0);
+        await expect(
+          page.locator(
+            `[data-inbox-nav] [data-thread-inbox-row="${second.id}/${target}"] [data-inbox-tasks]`,
+          ),
+        ).toHaveText("1/3");
+      }
+      const keys = one.locator("[data-inbox-digit]");
+      await page.mouse.move(900, 500);
+      await expect(keys).toHaveCSS("opacity", "0");
+      await one.hover();
+      await expect(keys).toHaveCSS("opacity", "1");
+      const digit = /[1-8]$/.exec((await keys.textContent()) ?? "")?.[0];
+      assert(digit, "The row's hint names its digit");
+      await page.keyboard.press(`ControlOrMeta+Digit${digit}`);
+      await expect(page).toHaveURL((at) => at.searchParams.get("t") === review);
+    }
+    if (phoneSize) await page.setViewportSize(phoneSize);
     result.phases.push(result.phase);
 
     // Search still closes with Escape.

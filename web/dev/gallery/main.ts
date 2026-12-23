@@ -5,6 +5,9 @@ import CallFixture from "./CallFixture.svelte";
 import AgentFootFixture from "./AgentFootFixture.svelte";
 import SystemLinesFixture from "./SystemLinesFixture.svelte";
 import SnackbarFixture from "./SnackbarFixture.svelte";
+import TaskDoingFixture from "./TaskDoingFixture.svelte";
+import ResumeFixture from "./ResumeFixture.svelte";
+import RowEndFixture from "./RowEndFixture.svelte";
 import TriageFixture from "./TriageFixture.svelte";
 
 export function mountGallery(target: Element) {
@@ -20,9 +23,15 @@ export function mountGallery(target: Element) {
             ? SystemLinesFixture
             : probe === "snackbar"
               ? SnackbarFixture
-              : probe === "triage"
-                ? TriageFixture
-                : Gallery,
+              : probe === "task-doing"
+                ? TaskDoingFixture
+                : probe === "resume"
+                  ? ResumeFixture
+                  : probe === "row-end"
+                    ? RowEndFixture
+                    : probe === "triage"
+                      ? TriageFixture
+                      : Gallery,
     { target },
   );
   return () => unmount(instance);

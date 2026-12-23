@@ -19,9 +19,11 @@
   import { agentVia } from "../../lib/components/agent";
   import { cn } from "../../lib/studio/utils";
   import type { SidebarBridge } from "../../app/sidebar";
-  import { epicStatusLook } from "./model";
   import { isBot } from "../chat/model";
-  import InboxRow from "./InboxRow.svelte";
+  import ThreadRow from "./ThreadRow.svelte";
+  import { rowShortcut, threadWhy, type ThreadRowAbout } from "./threadRow";
+  import { digitTarget } from "./rowKeys";
+  import { macKeys } from "../app-navigation/shortcut";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
   import { tick, untrack, type Snippet } from "svelte";
@@ -40,9 +42,7 @@
   import {
     DIGIT_ROWS,
     INBOX_ROW_HEIGHT,
-    digitRow,
     inboxCache,
-    inboxCreatorAvatar,
     inboxReveal,
     inboxWindow,
     inboxDiff,
@@ -59,7 +59,6 @@
     type HeldRow,
     type InboxRow as InboxRowData,
     inboxRows,
-    inboxTaskCount,
     inboxView,
     scopedForYou as inScope,
     scopedForYouPreview,
@@ -265,49 +264,15 @@
   // the list's place.
   let searchValue = $state(NO_SEARCH);
   const searching = $derived(searchActive(searchValue));
-  // ⌘1 to ⌘8 (digitRow) open the first rows of the list as it is drawn now: the open chip's rows, in their order.
-  // Not in the search results (another list), not on a phone, and not under a dialog.
-  const mac =
-    typeof navigator !== "undefined" &&
-    /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+  // ⌘1 to ⌘8 (rowKeys.ts) open the first rows of the list as it is drawn now: the open chip's rows, in their order.
+  // Not in the search results (another list).
   const digits = $derived(
-    new Map(
-      view.rows
-        .slice(0, DIGIT_ROWS)
-        .map((row, index) => [row.epic.id, index + 1] as const),
-    ),
+    view.rows.slice(0, DIGIT_ROWS).map((row) => row.epic.id),
   );
-  function digitKeys(digit: number) {
-    return {
-      hint: mac ? `⌘${digit}` : `Ctrl+${digit}`,
-      aria: mac ? `Meta+${digit} Control+${digit}` : `Control+${digit}`,
-      tip: vb.t("Atalho: {keys}", {
-        keys: mac ? `⌘${digit}, ⌃${digit}` : `Ctrl+${digit}`,
-      }),
-    };
-  }
-  function openDigit(event: KeyboardEvent) {
-    const index = digitRow(event, mac);
-    if (index === null) return false;
-    if (
-      event.defaultPrevented ||
-      event.repeat ||
-      searching ||
-      loading ||
-      matchMedia(MOBILE_QUERY).matches ||
-      document.querySelector(
-        "dialog[open], [data-dialog-content], [data-alert-dialog-content]",
-      )
-    )
-      return true;
-    const id = [...digits.keys()][index];
-    if (!id) return true;
-    event.preventDefault();
-    onopen(id);
-    return true;
-  }
   function onwindowkey(event: KeyboardEvent) {
-    openDigit(event);
+    if (searching || loading) return;
+    const id = digitTarget(event, digits);
+    if (id) onopen(id);
   }
   const loading = $derived(inboxLoading(room));
   function nextPage() {
@@ -342,12 +307,6 @@
       },
     };
   }
-  const REASON = {
-    need: "precisa de você",
-    mentioned: "você foi mencionado",
-    wrote: "você escreveu",
-    agent: "seu agent escreveu",
-  } as const;
   const WAIT = {
     question: "uma pergunta pra você",
     review: "uma tarefa sua em revisão",
@@ -356,50 +315,23 @@
     answer: "uma resposta pra você",
     broadcast: "um comunicado pra você",
   } as const;
-  /** The row's tooltip, 3 to 5 short lines from what the room already has: status and progress, the next task, who
-   *  owns it and which agent works on it, why it is for you (or what waits on you), its age and last activity. */
-  function tipLines(row: InboxRowData) {
-    const look = epicStatusLook(row.status);
-    const lines = [
-      row.progress.total
-        ? `${look.label} · ${vb.t("{d}/{n} tarefas", { d: row.progress.done, n: row.progress.total })}`
-        : look.label,
-    ];
-    if (row.progress.total) {
-      const next = nextTask(row.epic);
-      lines.push(
-        next ? `${vb.t("Próxima:")} ${next.title}` : vb.t("Todas feitas"),
-      );
-    }
-    const busy = vb.epicBusy(row.epic);
-    const owner = row.epic.owner ? vb.name(row.epic.owner) : null;
-    if (owner || busy)
-      lines.push(
-        [owner && `${vb.t("Dono:")} ${owner}`, busy]
-          .filter(Boolean)
-          .join(" · "),
-      );
+  /** What the row's tooltip says from what the room already has: the next task, who owns the thread and which agent
+   *  works on it, why it is for you (or what waits on you), and its age. */
+  function about(row: InboxRowData): ThreadRowAbout {
     const waits = row.need ? waitKinds(vb.waitsIn(row.epic.id)) : [];
-    if (waits.length)
-      lines.push(
-        `${vb.t("Espera você:")} ${waits.map((k) => vb.t(WAIT[k])).join(", ")}`,
-      );
-    else if (row.forYou && row.why.length)
-      lines.push(
-        `${vb.t("Pra você:")} ${row.why.map((k) => vb.t(REASON[k])).join(", ")}`,
-      );
-    const opened = row.epic.created ? vb.ago(row.epic.created) : null;
-    const last = row.at ? vb.ago(row.at) : null;
-    if (opened || last)
-      lines.push(
-        [
-          opened && vb.t("aberta há {ago}", { ago: opened }),
-          last && vb.t("última há {ago}", { ago: last }),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      );
-    return lines.slice(0, 5);
+    const why = waits.length
+      ? `${vb.t("Espera você:")} ${waits.map((k) => vb.t(WAIT[k])).join(", ")}`
+      : row.forYou
+        ? threadWhy(row.why, vb.t)
+        : null;
+    return {
+      status: row.status,
+      next: nextTask(row.epic)?.title,
+      owner: row.epic.owner ? vb.name(row.epic.owner) : null,
+      busy: vb.epicBusy(row.epic),
+      why: why ? [why] : [],
+      opened: row.epic.created ? vb.ago(row.epic.created) : null,
+    };
   }
   // Rows coming in and going out of the filter move as the agents list's rows (AgentRows.svelte): in with
   // animate-row-arrive, out with the grid rows to 0 and a fade (200 ms). A row that moves (a new message took it to
@@ -723,11 +655,8 @@
             }}
           >
             {#each drawnRows as row (row.epic.id)}
-              {@const tip = tipLines(row)}
-              {@const agent = row.last?.kind === "agent"}
-              {@const youLast =
-                !!row.last && row.last.author === room.me && !agent}
               {@const out = leaving.has(row.epic.id)}
+              {@const digit = digits.indexOf(row.epic.id) + 1}
               {@const draft =
                 thread === row.epic.id ? undefined : drafts?.get(row.epic.id)}
               <div
@@ -743,42 +672,25 @@
                 )}
               >
                 <div class="min-h-0 overflow-hidden">
-                  <InboxRow
+                  <ThreadRow
                     data-inbox-row={row.epic.id}
                     selected={thread === row.epic.id}
                     title={row.epic.title}
-                    time={row.at ? vb.ago(row.at) : null}
+                    at={row.at}
                     strong={vb.boldIn(row.epic.id)}
-                    muted={row.done}
                     done={row.done}
-                    draft={draft
-                      ? { label: vb.t("Rascunho"), text: draft }
-                      : null}
-                    preview={row.last
-                      ? {
-                          text: row.last.text,
-                          who: youLast
-                            ? { kind: "you" }
-                            : agent
-                              ? {
-                                  kind: "agent",
-                                  name: row.last.agent_name || "agent",
-                                  via: agentVia(row.last),
-                                }
-                              : {
-                                  kind: "person",
-                                  name: vb.name(row.last.author),
-                                },
-                        }
-                      : row.unloaded
-                        ? {
-                            text:
-                              row.unloaded === 1
-                                ? vb.t("1 resposta")
-                                : vb.t("{n} respostas", { n: row.unloaded }),
-                            who: null,
-                          }
-                        : null}
+                    progress={row.progress}
+                    creator={row.creator}
+                    last={row.last && {
+                      author: row.last.author,
+                      text: row.last.text,
+                      kind: row.last.kind,
+                      agentName: row.last.agent_name,
+                      via: agentVia(row.last),
+                    }}
+                    replies={row.unloaded}
+                    about={about(row)}
+                    {draft}
                     badge={row.done
                       ? null
                       : {
@@ -789,10 +701,11 @@
                           // room's number stays the sum of its threads.
                           news: row.unread > 0,
                         }}
+                    me={room.me}
+                    name={vb.name}
+                    avatarVersion={vb.avatarVersion}
+                    ago={vb.ago}
                     t={vb.t}
-                    tasks={inboxTaskCount(row.progress, row.done)}
-                    {tip}
-                    labels={{ you: vb.t("Você") }}
                     onopen={() => onopen(row.epic.id)}
                     menu={out
                       ? undefined
@@ -802,38 +715,8 @@
                           row.at,
                         )}
                     menuOpen={menuThread === row.epic.id}
-                    shortcut={digits.has(row.epic.id)
-                      ? digitKeys(digits.get(row.epic.id)!)
-                      : null}
-                  >
-                    {#snippet avatar()}
-                      {@const { person, agent } = inboxCreatorAvatar(
-                        row.creator.author,
-                        row.creator.agent,
-                        vb.avatarVersion,
-                      )}
-                      {#if agent}
-                        <span class="relative block size-8 max-md:size-10"
-                          ><Avatar
-                            subject={agent}
-                            size="base"
-                            tint
-                            class="size-8 text-base max-md:size-10 max-md:text-lg"
-                          /><Avatar
-                            subject={person}
-                            size="xs"
-                            class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
-                          /></span
-                        >
-                      {:else}
-                        <Avatar
-                          subject={person}
-                          size="xs"
-                          class="size-8 max-md:size-10"
-                        />
-                      {/if}
-                    {/snippet}
-                  </InboxRow>
+                    shortcut={digit ? rowShortcut(digit, macKeys, vb.t) : null}
+                  />
                 </div>
               </div>
             {/each}

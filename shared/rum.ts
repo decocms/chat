@@ -93,11 +93,15 @@ export const RUM_NAV_KINDS = ["room", "thread", "dm"] as const;
  *  - idb_full: from the local replica, before the server's answer (a thread: it had messages when it opened).
  *  - idb_partial_plus_network: the room was local, but the view waited for the server (a thread: empty when it
  *    opened, its messages came from the server).
- *  - network_only: no local replica of the room. */
+ *  - network_only: no local replica of the room.
+ *  - prefetch_hit, prefetch_miss: only with the flag `thread_prefetch` (web/features/thread-prefetch), and only for a
+ *    thread that the room did not have full: its messages were read before the click, or they were not. */
 export const RUM_NAV_SOURCES = [
   "idb_full",
   "idb_partial_plus_network",
   "network_only",
+  "prefetch_hit",
+  "prefetch_miss",
 ] as const;
 export type RumNavKind = (typeof RUM_NAV_KINDS)[number];
 export type RumNavSource = (typeof RUM_NAV_SOURCES)[number];
@@ -111,6 +115,11 @@ export const RUM_REPORT_NAVS = 30;
 /** The rollup metric of a navigation: "nav:room:cache". */
 export const navMetric = (kind: RumNavKind, src: RumNavSource) =>
   `nav:${kind}:${src}`;
+/** A thread's screen is full with this many messages: a room keeps the newest five of each thread, so the first paint
+ *  of a thread is often only those, and the rest comes from the server. */
+export const NAV_FILL_ROWS = 15;
+/** The rollup metric of a thread's fill: the input → a full screen of messages, ms. A shorter thread has none. */
+export const fillMetric = (src: RumNavSource) => `nav_fill:${src}`;
 /** Typing: a keystroke's latency (input event → the next frame on screen), ms. */
 export const TYPE_LAT_BOUNDS = [
   8, 16, 24, 33, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 2000, 5000,
@@ -128,7 +137,12 @@ export const ROWS_BOUNDS = [
 export function boundsOf(metric: string): readonly number[] | null {
   if (metric in RUM_VALUES) return RUM_VALUES[metric as RumValue];
   const family = metric.split(":")[0];
-  if (family === "nav" || family === "render" || metric === "idb_read")
+  if (
+    family === "nav" ||
+    family === "nav_fill" ||
+    family === "render" ||
+    metric === "idb_read"
+  )
     return NAV_BOUNDS;
   if (metric === "type_lat") return TYPE_LAT_BOUNDS;
   if (metric === "type_jank") return FRAME_BOUNDS;
@@ -220,6 +234,12 @@ export const RumReportBody = z.object({
           rows: z.optional(z.int().check(z.minimum(0), z.maximum(100_000))),
         }),
       )
+      .check(z.maxLength(RUM_REPORT_NAVS)),
+  ),
+  /** Threads that filled the screen since the last report (NAV_FILL_ROWS messages): source and ms. */
+  fills: z.optional(
+    z
+      .array(z.object({ src: z.enum(RUM_NAV_SOURCES), ms: value(NAV_MAX_MS) }))
       .check(z.maxLength(RUM_REPORT_NAVS)),
   ),
   /** Rooms opened from the local replica, when the server's first answer came: `fresh` = it brought no new

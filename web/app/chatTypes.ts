@@ -1,6 +1,6 @@
 import type { RefAgents } from "../../shared/refs";
 import type { RequestRoomCommand } from "./roomConnection";
-import type { Message, Attachment, Room } from "../../shared/room";
+import type { Ack, Message, Attachment, Room } from "../../shared/room";
 import type {
   RichFileReference,
   RichNavigation,
@@ -59,6 +59,9 @@ export type ChatBridge = {
   waiting: (id: number) => boolean;
   typingLabel?: (mode: string) => string;
   typingNote?: (id: number) => string | undefined;
+  /** How many messages of a thread of this room the "N mensagens não lidas" line shows if it opens now (the chat
+   *  viewport's `unreadIn`): a thread card's "N novas". None: the card shows no count. */
+  unreadIn?: (thread: string) => number;
 };
 export type ChatEmbedControls = {
   revoked?(): void;
@@ -95,6 +98,13 @@ export type ChatActions = {
   /** Your DM with a person (the "Send a message" button of their card: profile/CardPopover). */
   openPerson?: (email: string) => void;
   reply: (id: number) => void;
+  /** "Ligar <agent>" in place of "Pedir de novo" under your request that an agent stopped on (chat/MessageFooter):
+   *  `off` says when that agent is one of yours and switched off here, `turnOn` is its switch in "Seus agents". None:
+   *  only "Pedir de novo". */
+  agentSwitch?: {
+    off: (ack: Ack) => boolean;
+    turnOn: (ack: Ack) => void;
+  };
   /** Opens a thread of this room (a new one made from a message, Gimenes #4123). */
   openThread?: (id: string) => void;
   /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Matar thread" for the people

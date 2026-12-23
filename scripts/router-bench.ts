@@ -51,7 +51,8 @@ globalThis.fetch = Object.assign(
   realFetch,
 );
 
-// agent, run: the author is the person's own agent (its @name), and the agent posts right before it in the thread.
+// agent, looped: the author is the person's own agent (its @name), and its message is in a loop of agents
+// (src/agentRun.ts agentLoop).
 // agents: the @names of the author's own agents in the room (src/agentNames.ts, roles, sandboxes), as src/router.ts
 // reads them for to_own_agent. A D1 case has none: its row does not keep them.
 // seats, reply_agent, thread_owner, to: an address case (the "to" part): the author's agents in the room, the agent
@@ -89,7 +90,7 @@ type Case = {
   /** The author is an agent with this @name: the person's own (`own`), or another person's. */
   agent?: string;
   /** The agent posts right before it in the thread, back to the last message of a person (the loop limit). */
-  run?: number;
+  looped?: boolean;
 };
 const args = process.argv.slice(2),
   min = Number(args[args.indexOf("--min") + 1]) || 0;
@@ -235,7 +236,7 @@ for (const c of cases) {
     {
       author,
       agent: !!c.agent,
-      agents_before: c.run ?? 0,
+      looped: !!c.looped,
       tag: null,
       for_who: null,
       mentions_you:

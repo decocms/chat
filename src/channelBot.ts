@@ -630,8 +630,8 @@ export function botOps(env: Env, email: string) {
 
 /** `POST /bot/:id/rooms/:room/post` with `Authorization: Bearer <token>` (never in the URL: it would reach the logs).
  *  Public: the token is the key. The bot answers as itself, in a room where it has a live seat, through the same
- *  Book.agentPost as any agent's. Not quiet: its line is unread and push like any line, and counts in the agent
- *  streak. It may @mention people like any line. It wakes no agent (Book.wakePlan: a final empty wake for every
+ *  Book.agentPost as any agent's. Not quiet: its line is unread and push like any line, and counts as an
+ *  agent's in a loop of agents (src/agentRun.ts). It may @mention people like any line. It wakes no agent (Book.wakePlan: a final empty wake for every
  *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot is only
  *  text: a loop between a bot and an agent has no first step. */
 /** The bot behind the Bearer token and its live seat in `room`, or nulls. Unknown bot, wrong token, no live seat in this
