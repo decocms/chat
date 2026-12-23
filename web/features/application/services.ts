@@ -681,7 +681,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (motion) {
         browser.slide(
           motion,
-          to.kind === "room" ? () => root.warm(to.target.roomId) : null,
+          to.kind === "room"
+            ? () => root.warm(to.target.roomId, answeredAccount())
+            : null,
           () => {
             // A newer navigation came first: only the latest one runs.
             if (active && intent === transitions) run();
@@ -721,6 +723,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   const nativeBack = () =>
     browser.phone?.() !== false &&
     get(personal.state).me?.flags?.native_back === true;
+  /** Whose account it is, once /api/me answered (the saved copy of it does not say so: `whenAccount`). */
+  const answeredAccount = () => {
+    const { me, fromCopy } = get(personal.state);
+    return me && !fromCopy ? me.email : null;
+  };
   /** The history place of the page on screen, to tell Back from Forward. */
   let place = entryPlace(browser.history.state);
   /** The top bar's back is going to the parent route: no page of the app is before this one. */

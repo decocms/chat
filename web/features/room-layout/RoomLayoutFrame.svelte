@@ -192,8 +192,9 @@
            it) with ← to close. The foot bar's Threads opens it. Closing it goes through the room's history, so Back
            closes it too. -->
       {#if threadsShown || (props.keepThreads && threadsOpened && $view.active)}<section
-          data-room-sidebar
+          data-room-sidebar={threadsShown ? "" : undefined}
           data-room-threads-panel={threadsShown ? "" : undefined}
+          data-room-threads-kept={threadsShown ? undefined : ""}
           inert={!threadsShown}
           aria-label={props.labels.threads}
           class={[

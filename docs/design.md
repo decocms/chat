@@ -364,6 +364,7 @@ A list of items to act on follows these rules. The Inbox is not one of them: it 
 2. While an action runs, show a `Spinner` in its button and disable the button.
 3. When an item leaves a list, animate it out (`slide`, about 200 ms). Do not let it disappear in one frame.
 4. If the person set `prefers-reduced-motion`, set the duration of each animation to 0.
+5. On a phone with the flag `native_back`, a page that you open comes in from the right over the old one, and Back takes it out the same way (260 ms, the drawer's curve). The page under it moves a little and fades. A tab of the foot bar changes at once. See "The phone's pages" in [architecture.md](architecture.md).
 5. For an action on many items, or an action that removes items, give "Desfazer" (Undo) for 5 seconds. Do not ask for a confirmation first.
 6. To make Undo possible, send the action to the server after the 5 seconds. If the view closes before that, send the action at once.
 7. If the action fails, put the items back and show the error in the view.

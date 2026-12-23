@@ -440,15 +440,15 @@ export function createRootRoomSession(options: {
       clear: () => cache.clear(),
     },
     /** Brings the room that is about to open from IndexedDB into memory, so its first draw is the room and not the
-     *  loading state for one frame. It never waits for the network; `open` resumes from it as from any kept room. */
-    async warm(roomId: string) {
-      const persist = options.persist,
-        who = account;
-      if (!active || !persist || !who || read().roomId === roomId) return;
+     *  loading state for one frame. `who`: the account that /api/me answered, null while it is not known (then nothing
+     *  is read). It never waits for the network; `open` resumes from it as from any kept room. */
+    async warm(roomId: string, who: string | null) {
+      const persist = options.persist;
+      const mine = () => active && (account === null || account === who);
+      if (!mine() || !persist || !who || read().roomId === roomId) return;
       if (cache.has(roomId)) return;
       const saved = await persist.load(who, roomId).catch(() => null);
-      if (!saved || !active || account !== who || read().roomId === roomId)
-        return;
+      if (!saved || !mine() || read().roomId === roomId) return;
       if (cache.has(roomId) || saved.me !== who || !isRoomMember(saved)) return;
       cache.set(roomId, options.present ? options.present(saved) : saved);
     },
