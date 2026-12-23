@@ -9587,6 +9587,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request. The connect prompt then needs its "ligar este agent" fallback again.
 - Status: open
 
+### 2026-12-23 · feat/triage-reopen-and-stamp-after-server · Triage: reopen a concluded item, stamp after the server
+
+- Agent: claude-opus-5-5
+- Context: The spec (decocms/chat-ux `inbox.triage-focus`, as decocms/chat-desktop#482 ships it) asks that another action on a concluded item opens the thread again, and that the stamp shows only once the server accepts the action. The 2026-12-23 entry "Triage actions go to the server at once" did neither.
+- Decision:
+  - Reopen with the room command `epic.status` `doing` over `room.command` (`sendRoomCommandOnceHttp`), the same command as the sidebar's "Reabrir thread" and the desktop's. No new server route. The waits that the done cleared do not come back (no route for that, the same limit as the desktop).
+  - The requests of a change are `settleSteps` (take back, then the action) and `sendSettle` sends them in order; the first refusal stops. If the take-back went and the action did not, the item is open again.
+  - While an item's request runs, its actions are off (no second request on the same item, so no ordering problem). The item has no "saving" text: the desktop has none either.
+- Other options: a new `POST /api/books/:id/threads/:epic/reopen` route (a core API change for a command that already exists); keep the optimistic stamp (the spec says no).
+- Risk: low. A refused request is shown on its item.
+
 ### 2026-12-23 · fix/delete-root-of-killed-thread · A killed thread does not block its origin's delete
 
 - Agent: claude-opus-5-5

@@ -21,6 +21,9 @@ export type InboxBriefPort = {
   done(
     rows: readonly { book: string; thread: string; refs?: readonly string[] }[],
   ): Promise<boolean>;
+  /** The triage's other action on an item it concluded: the thread opens again first (room command `epic.status`
+   *  `doing`, as the sidebar's "Reabrir thread"). Its waits cleared by the done do not come back: no route for that. */
+  reopen(row: { book: string; thread: string }): Promise<boolean>;
   /** "Adiar": hidden from the summary until then (POST /api/smart-inbox/snooze). */
   snooze(
     row: { book: string; thread: string },
@@ -173,17 +176,83 @@ export function nextOpen(
 }
 
 /** What the triage lets you do with an item, by what you did with it there (null: still open). Each action goes to the
- *  server at once, so a change is one more request: a snoozed or kept item can be concluded or snoozed again, and a
- *  snoozed one that looks done can be kept open (its snooze is cleared). A concluded item stays concluded: the Inbox
- *  has no route that opens a thread again and gives back its cleared waits. A reply is sent and stays. */
+ *  server at once, so a change is one more request (settleSteps): any other action than the one it has; S again picks
+ *  another time (chat-desktop#482, Pamela m7349). */
 export function canSettle(
   did: Receipt["did"] | null,
   kind: "done" | "kept" | "snoozed",
 ): boolean {
-  if (did === null) return true;
-  if (did === "snoozed") return true;
-  if (did === "kept") return kind !== "kept";
-  return false;
+  return did === null || kind === "snoozed" || did !== kind;
+}
+
+/** One request of a triage action, in order. */
+export type SettleStep =
+  | { t: "reopen" }
+  | { t: "unsnooze" }
+  | { t: "done" }
+  | { t: "kept" }
+  | { t: "snoozed"; until: number };
+/** The requests of E, S or M on an item, after `was` (what it had): first what the routes let you take back (a
+ *  concluded thread opens again; a snooze ends at `now`), then the action. A kept item or a reply has nothing to take
+ *  back. The room's main thread is never done, so it does not reopen. */
+export function settleSteps(
+  was: Receipt["did"] | null,
+  kind: "done" | "kept" | "snoozed",
+  thread: string,
+  until: number,
+): SettleStep[] {
+  const back: SettleStep[] =
+    was === "done" && thread !== "main"
+      ? [{ t: "reopen" }]
+      : was === "snoozed" && kind !== "snoozed"
+        ? [{ t: "unsnooze" }]
+        : [];
+  return [...back, kind === "snoozed" ? { t: kind, until } : { t: kind }];
+}
+
+/** Sends `steps` (settleSteps) for `row`, one request after another; the first that fails stops. ok: all went. back:
+ *  what the item had was taken back (it is open on the server now, if the action did not go). `now`: when a snooze
+ *  taken back ends. */
+export async function sendSettle(
+  port: Pick<InboxBriefPort, "reopen" | "snooze" | "done" | "keep">,
+  row: BriefRow,
+  steps: readonly SettleStep[],
+  now = Date.now(),
+): Promise<{ ok: boolean; back: boolean }> {
+  let back = false;
+  for (const step of steps) {
+    const ok = await (
+      step.t === "reopen"
+        ? port.reopen(row)
+        : step.t === "unsnooze"
+          ? port.snooze(row, now)
+          : step.t === "done"
+            ? port.done([
+                {
+                  book: row.book,
+                  thread: row.thread,
+                  refs: row.group === "needs" ? row.refs : [],
+                },
+              ])
+            : step.t === "kept"
+              ? port.keep(row)
+              : port.snooze(row, step.until)
+    ).catch(() => false);
+    if (!ok) return { ok: false, back };
+    if (step.t === "reopen" || step.t === "unsnooze") back = true;
+  }
+  return { ok: true, back };
+}
+
+/** An answer (E, S, M or a reply) moves the triage on only when its item is still the one on screen, in the same
+ *  triage: you may have moved to another item, or left, while it was on its way. */
+export function focusHere(
+  now: { keys: readonly string[] } | null,
+  sent: { keys: readonly string[] } | null,
+  onScreen: string | undefined,
+  key: string,
+): boolean {
+  return !!now && !!sent && now.keys === sent.keys && onScreen === key;
 }
 
 /** The summary's state once you settle an item in the triage, or change what you did with it: it is out of the queue,

@@ -219,12 +219,20 @@
     text: "",
   } as unknown as Message;
   const ok = () => Promise.resolve(true);
+  // E, S and M (and the reopen before another action): ?save=wait never answers (the item waits, no stamp),
+  // ?save=fail refuses ("Não deu para salvar."); by default the server says yes at once.
+  const save = params.get("save");
+  const saved = () =>
+    save === "wait"
+      ? new Promise<boolean>(() => {})
+      : Promise.resolve(save !== "fail");
   const port: InboxBriefPort & { icon(book: string): string | null } = {
     icon: () => null,
     open: () => {},
-    done: ok,
-    snooze: ok,
-    keep: ok,
+    done: saved,
+    reopen: saved,
+    snooze: saved,
+    keep: saved,
     remind: ok,
     // What POST /api/smart-inbox/triage answers (Book.triagePeek), test data; ?peek=0 shows the triage without it.
     peek: (rows) =>
