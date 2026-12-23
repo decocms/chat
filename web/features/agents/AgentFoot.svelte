@@ -16,6 +16,7 @@
   import CollapsibleTrigger from "../../lib/studio/CollapsibleTrigger.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
+  import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import { cn } from "../../lib/studio/utils";
@@ -46,8 +47,8 @@
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import type { AgentsResult } from "../../../shared/schemas";
   /**
-   * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. The row opens in place (an
-   * accordion, no popover): your agents in this room, each with its switch, and "Adicionar agent", which opens the
+   * "Seus agents" at the foot of the room's sidebar, in one row: are they answering here. On a computer the row opens
+   * a card above it (a popover, as the desktop app); on a phone it opens in place (an accordion): your agents in this room, each with its switch, and "Adicionar agent", which opens the
    * wizard (AgentAddWizard). With none yet, the row says so and has one button, "Conectar" (no accordion). The pencil of
    * each agent of yours opens the same dialog to edit it (its picture and name, and the room's repo folder when it
    * runs on this computer).
@@ -406,6 +407,59 @@
       /></button
     >
   </div>
+{:else if !phone}
+  <!-- A computer: the row stays one row, and your agents open in a card of their own above it (a popover), as the
+       desktop app has them. Inline under the row they read as a second agent in the room (Pamela, m6941). -->
+  <Popover bind:open>
+    <div
+      data-agent-foot="here"
+      data-agent-status={foot}
+      data-agent-open={open}
+      class="grid min-w-0 animate-in grid-cols-[minmax(0,1fr)] duration-150 fade-in motion-reduce:animate-none"
+    >
+      <PopoverTrigger>
+        {#snippet child({ props })}<button
+            {...props}
+            type="button"
+            data-agent-summary
+            class={cn(
+              FOOT_ROW,
+              "cursor-pointer rounded-lg border-0 bg-transparent text-left hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-accent",
+            )}
+            >{@render face()}<Icon
+              icon="chevron-selector-vertical"
+              class="size-4 shrink-0 text-muted-foreground"
+            /></button
+          >{/snippet}
+      </PopoverTrigger>
+    </div>
+    <PopoverContent
+      side="top"
+      align="start"
+      sideOffset={8}
+      data-agent-panel
+      aria-label={text("mineTitle")}
+      class="grid w-(--bits-popover-anchor-width) max-w-[calc(100vw-16px)] min-w-64 gap-1 p-1.5 font-sans text-foreground"
+    >
+      <p class="m-0 px-2.5 pt-1 text-xs text-muted-foreground">
+        {text("mineTitle")}
+      </p>
+      <div
+        class="grid max-h-[min(28rem,50dvh)] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto"
+      >
+        <AgentRows
+          {owner}
+          {data}
+          {lang}
+          {fresh}
+          {phone}
+          onretry={(id) => void retry(id)}
+          onedit={startEdit}
+        />
+        {@render addRow(text("agentAdd"))}
+      </div>
+    </PopoverContent>
+  </Popover>
 {:else}
   <Collapsible bind:open>
     <div
