@@ -9463,3 +9463,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The web app is the only client of the triage's requests.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-23 · fix/phone-pilot-hidden-desktop · Keep the document after first use
+
+- Agent: Codex
+- Context: The phone navigation trial opens a chat while building content for the closed document sheet.
+- Decision: Build the sheet content when it first opens. Keep it mounted for the life of the room view after that.
+- Other options: Mount it with the room, as before, or remove it on every close. The first spends time before the person opens it. The second resets the sheet's scroll and view state on reopen.
+- Risk: low. The change applies only to phones in the existing `native_back` trial.
+- Undo: revert the pull request.
+- Status: open
