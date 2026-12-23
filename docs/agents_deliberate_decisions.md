@@ -9353,6 +9353,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-22 · feat/room-opens-on-for-you · A room's threads open on Pra você
+
+- Agent: claude-opus-5-5
+- Context: Pamela (deco.chat b1e9be13fb69, thread c0078524, m6025): a room's thread list opens on "Pra você" by default; she clicks "Todas" to see all. Until now a room with nothing for you opened on "Todas" (`inboxLanding`, her 2026-12-16 spec).
+- Decision: A room opens on "Pra você", also when it is empty: its empty state ("Nada esperando você" and the "N threads abertas" pill) is the way to Todas. The pill you click still follows you from room to room while the app is open, as before; nothing is stored, so a reload opens on "Pra você". `inboxLanding` is deleted.
+- Other options: Reset to "Pra você" on every room switch (her message is about the default, not the memory of a click). Keep the pick in `localStorage` (a reload would then not open on the default).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-22 · fix/inbox-unread-skeleton · A pill reads the next pages until it has rows, and then stops
 
 - Agent: claude-opus-5-6

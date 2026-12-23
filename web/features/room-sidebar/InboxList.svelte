@@ -47,7 +47,6 @@
     inboxReveal,
     inboxWindow,
     inboxDiff,
-    inboxLanding,
     inboxLoading,
     openThreads,
     type InboxFace,
@@ -109,7 +108,6 @@
     /** The thread whose menu is open. */
     menuThread?: string;
   } = $props();
-  let filter = $state<RoomPill>("you");
   // The threads seen as for you in this room (keepForYou): a row never flickers out when a select reloads messages.
   let keptRoom = "";
   let kept = new Set<string>();
@@ -191,38 +189,17 @@
   // The pills (version B; Gimenes, deco.chat df22340d msgs 4726, 4745): Pra você and Todas (the room's chips, inboxChips),
   // Não lidas (the room's threads with something new for you, list-pills/model.ts) and, on a computer, Fixados (the
   // room's pinned items in the list's place: the pin button is gone, msg 4726, and pins have no other way in on a
-  // computer). A room opens on the chip you last picked, or on "Todas" when "Pra você" has nothing (inboxLanding): once
-  // per room, when its threads are there. Later changes in the room (you close its last thread for you) do not move
-  // you: "Pra você" then shows its empty state. Não lidas and Fixados stay picked from room to room.
+  // computer). A room opens on "Pra você" (Pamela, deco.chat b1e9be13fb69 thread c0078524, m6025), also when it has
+  // nothing for you: its empty state points to Todas. The pill you click stays picked from room to room while the app
+  // is open; a reload starts on "Pra você" again.
   let picked = $state<RoomPill>("you");
-  // The room whose landing pill is decided: from then on `filter` is the pill.
-  let landed = $state("");
-  const landing = $derived<RoomPill>(
-    picked !== "you" && picked !== "all"
-      ? picked
-      : inboxLoading(room) || scopeLoading || scopedForYou?.retry
-        ? picked
-        : inboxLanding(picked, whole.counts),
-  );
-  $effect(() => {
-    const id = room.id,
-      wait = inboxLoading(room) || scopeLoading || scopedForYou?.retry,
-      chip = landing;
-    untrack(() => {
-      if (wait || landed === id) return;
-      landed = id;
-      filter = chip;
-    });
-  });
   function pick(key: RoomPill) {
-    landed = room.id;
-    filter = picked = key;
+    picked = key;
   }
   // A phone's threads panel has no Fixados (msg 3381): the room's pinned items are its own section there.
   const phone = new MediaQuery(MOBILE_QUERY, false);
   const pills = $derived(roomPills(!!pinned && !phone.current));
-  const picked_ = $derived(landed === room.id ? filter : landing);
-  const active = $derived<RoomPill>(pills.includes(picked_) ? picked_ : "all");
+  const active = $derived<RoomPill>(pills.includes(picked) ? picked : "all");
   // "Pra você" with nothing in it: the room's open threads, and who posted in them last (openThreads).
   const open = $derived(
     active === "you" && !whole.counts.you
