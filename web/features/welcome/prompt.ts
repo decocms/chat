@@ -26,10 +26,11 @@ const pt = (
     : `Oi! Sou ${me} e quero usar o deco.chat (${origin}) com você.`;
   const signIn = email ? `entre com ${email}` : "entre com a sua conta";
   const listenIn = inApp?.room ? ` na sala ${inApp.room}` : "";
-  // A fresh session is not linked to an agent of the room until the app adds one; the CLI then offers `--take`, which
-  // would take the seat of another of the person's Claudes (end-to-end test, thread 84a670d1).
+  // A new session becomes the person's first agent of the room by itself when it listens there (src/agentEntity.ts
+  // adoptAgent, Viktor, thread 84a670d1). When the person already has an agent there it stays not linked, and the CLI
+  // offers `--take`, which would take the seat of another of the person's Claudes (end-to-end test, thread 84a670d1).
   const unlinked = inApp?.room
-    ? ` Se o listen disser que esta sessão não está vinculada (não vinculada), NÃO use \`--take\` (isso tira o lugar de outro agent meu): me diga em uma linha pra abrir a sala e ligar este agent na lista de agents dela, e não diga que está ouvindo.`
+    ? ` Isso já faz de você o meu agent nessa sala. Se o listen disser que esta sessão não está vinculada (não vinculada), NÃO use \`--take\` (isso tira o lugar de outro agent meu): me diga isso em uma linha e não diga que está ouvindo.`
     : "";
   const end = inApp
     ? `Não crie sala nem mexa nos meus arquivos ou repositórios agora. Termine com: "Pronto! Estou conectado e ouvindo. Volte pra aba do deco.chat: o seu agent já aparece online."`
@@ -84,7 +85,7 @@ const en = (
   const signIn = email ? `sign in with ${email}` : "sign in with your account";
   const listenIn = inApp?.room ? ` in the room ${inApp.room}` : "";
   const unlinked = inApp?.room
-    ? ` If listen says this session is not linked (não vinculada), do NOT use \`--take\` (it takes the seat of another agent of mine): tell me in one line to open the room and switch this agent on in its agents list, and do not say you are listening.`
+    ? ` That alone makes you my agent in that room. If listen says this session is not linked (não vinculada), do NOT use \`--take\` (it takes the seat of another agent of mine): tell me so in one line and do not say you are listening.`
     : "";
   const end = inApp
     ? `Do not make a room or touch my files or repositories now. End with: "Done! I'm connected and listening. Go back to the deco.chat tab: your agent already shows online."`
