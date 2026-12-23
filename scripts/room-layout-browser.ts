@@ -594,6 +594,20 @@ try {
   await retry.click();
   await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
   await settled();
+  // The next page fails each time. The list reads again when something waits on you: the button stays, and the page is
+  // not asked for again without a click.
+  await openPages("unread=2,25&fail=pages");
+  await expect(retry).toBeVisible();
+  await settled();
+  for (let event = 1; event <= 2; event++) {
+    const failed = await reads();
+    await pages.locator("[data-inbox-pages-wait]").evaluate((button) => {
+      (button as HTMLButtonElement).click();
+    });
+    await tab.waitForTimeout(2500);
+    assert.equal(await reads(), failed + 1, "Only the refresh reads");
+    await expect(retry).toBeVisible();
+  }
   // No row in a long list: the reads stop, and a button goes on.
   await openPages("unread=990&total=1000&delay=5");
   const next = pages.getByRole("button", { name: "Mostrar mais" });

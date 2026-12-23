@@ -20,7 +20,7 @@
   import type { Epic, Message, Room } from "../../../shared/room";
   // The Inbox's pages under a pill: the real owner (createApplicationInbox) and the real lists over a slow, fake
   // server. `dev/gallery.html?probe=inbox-pages&unread=25`: 35 threads, unread at those places (`unread=all`: each one).
-  // `total=`, `delay=` ms, `fail=2`: the second read fails once, `filter=all|unread`, `list=room`: a room's Pra você.
+  // `total=`, `delay=` ms, `fail=2`: the second read fails once, `fail=pages`: each next page fails, `filter=all|unread`, `list=room`: a room's Pra você.
   // The button "Novidade" (`data-inbox-pages-wait`): something waits on you in thread 5, so the list reads again.
   // The room layout browser suite uses it.
   const params = new URL(location.href).searchParams;
@@ -28,6 +28,7 @@
   const total = number("total", 35);
   const delay = number("delay", 60);
   const fail = number("fail", 0);
+  const failPages = params.get("fail") === "pages";
   const inRoom = params.get("list") === "room";
   const filter = (params.get("filter") ?? "unread") as ListFilter;
   const unread = params.get("unread") ?? "";
@@ -70,7 +71,8 @@
     flying++;
     await new Promise((done) => setTimeout(done, delay));
     flying--;
-    if (mine === fail) throw Error("Controlled page failure");
+    if (mine === fail || (failPages && page?.cursor))
+      throw Error("Controlled page failure");
     const place = (row: InboxThread) => ({
       ts: row.ts,
       book: row.book_id,

@@ -1,3 +1,4 @@
+import { createPageSearch } from "../web/features/application/pageSearch";
 import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
 import { cursorAfter, decodeCursor, encodeCursor } from "../shared/inboxCursor";
@@ -18,7 +19,10 @@ function setup(total: number, room?: string, opaque = false) {
   const reads: { limit: number; cursor?: string }[] = [];
   const me = { email: ME, waits: [] as unknown[] };
   const server = writable(me);
-  const timers = new Set<{ run: () => void; ms: number }>();
+  const timers = new Set<{ run: () => void; ms: number; at: number }>();
+  let now = 0,
+    flying = 0,
+    late = false;
   // A read can be late, or fail.
   let hold: (read: number) => Promise<void> = async () => {};
   let wait = 0;
@@ -39,7 +43,13 @@ function setup(total: number, room?: string, opaque = false) {
             page: { limit: number; cursor?: string },
           ) => {
             reads.push(page);
-            await hold(reads.length);
+            flying++;
+            try {
+              if (late) await new Promise((done) => setTimeout(done, 0));
+              await hold(reads.length);
+            } finally {
+              flying--;
+            }
             const place = (row: InboxThread) => ({
               ts: row.ts,
               book: row.book_id,
@@ -79,7 +89,7 @@ function setup(total: number, room?: string, opaque = false) {
     } as unknown as Parameters<typeof createApplicationInbox>[0],
     {
       schedule: (run: () => void, ms: number) => {
-        const timer = { run, ms };
+        const timer = { run, ms, at: now + ms };
         timers.add(timer);
         return timer;
       },
@@ -129,6 +139,42 @@ function setup(total: number, room?: string, opaque = false) {
     hold(late: typeof hold) {
       hold = late;
     },
+    /** Each read takes a moment, so others can come during it. */
+    slow() {
+      late = true;
+    },
+    /** Something waits on you, with no wait for what the list does. */
+    poke(id: string) {
+      wait++;
+      threads = threads.map((row) =>
+        row.thread === id ? { ...row, ts: 200_000 + wait } : row,
+      );
+      server.set({
+        ...me,
+        waits: [{ book_id: "room", thread: id, ref: "u", ts: wait }],
+      });
+    },
+    async settle() {
+      for (let calm = 0; calm < 3; calm++) {
+        await new Promise((done) => setTimeout(done, 0));
+        if (flying) calm = -1;
+      }
+    },
+    /** This much time passes, with every timer that ends in it (not the reads' own time limit: they end first). */
+    async pass(ms: number) {
+      const until = now + ms;
+      for (;;) {
+        await this.settle();
+        const due = [...timers]
+          .filter((timer) => timer.at <= until)
+          .sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        now = Math.max(now, due.at);
+        timers.delete(due);
+        due.run();
+      }
+      now = until;
+    },
     /** The quiet time passes: a refresh that waits for it runs. Says how many did. */
     async quiet() {
       const due = [...timers].filter((timer) => timer.ms === THREADS_AGAIN_MS);
@@ -147,6 +193,38 @@ function setup(total: number, room?: string, opaque = false) {
     },
     remove(id: string) {
       threads = threads.filter((row) => row.thread !== id);
+    },
+  };
+}
+
+/** The list's foot as ThreadInbox has it: in view while the pill shows few rows, it asks for the next page each time the
+ *  list is at rest, and stops as pageSearch.ts says. */
+function footOf(
+  list: ReturnType<typeof setup>,
+  shows: (id: string) => boolean,
+) {
+  const search = createPageSearch();
+  let stopped = false;
+  const look = () => {
+    const view = list.view();
+    if (!view.binding || view.phase !== "ready" || view.more || !view.next)
+      return;
+    if (view.moreFailed || stopped) return;
+    const rows = view.threads.filter((row) => shows(row.thread)).length;
+    if (rows > 15) return;
+    const ask = search.next(rows, "unread");
+    if (ask === "stop") stopped = true;
+    else void list.owner.loadMore(view.binding, ask === "long");
+  };
+  const stop = list.owner.state.subscribe(() => queueMicrotask(look));
+  return {
+    stop,
+    /** "Mostrar mais". */
+    goOn() {
+      if (!stopped) return;
+      stopped = false;
+      search.goOn();
+      look();
     },
   };
 }
@@ -366,57 +444,191 @@ for (const room of [undefined, "room"])
           list.view().threads.find((row) => row.thread === "t20")!.ts,
         ).toBe(fails ? 99_980 : 100_000 - 120.5);
       });
-    for (const next of ["loads", "fails", "is a new refresh"] as const)
-      test(`a cancelled refresh takes no row out and runs again: the next page ${next}`, async () => {
-        const list = setup(300, room);
-        list.owner.open();
-        await list.rest();
-        for (let page = 0; page < 2; page++) await list.more();
-        list.sink("t20", 100_000 - 105.5);
-        list.remove("t30");
-        list.reads.length = 0;
-        let absent = false;
-        list.watch((ids) => (absent ||= !ids.includes("t20")));
-        // The third page, which has t20, never comes.
-        list.hold((read) =>
-          read === 3
-            ? new Promise(() => {})
-            : read === 4 && next === "fails"
-              ? Promise.reject(Error("no network"))
-              : Promise.resolve(),
-        );
-        await list.wait("t1");
-        expect(list.reads).toHaveLength(3);
-        if (next === "is a new refresh") await list.wait("t2");
-        else {
-          await list.more();
-          expect(list.ids()).toContain("t20");
-          expect(list.ids()).toContain("t30");
-          expect(await list.quiet()).toBe(1);
-        }
-        expect(absent).toBe(false);
-        expect(list.ids()).not.toContain("t30");
-        expect(
-          list.view().threads.find((row) => row.thread === "t20")!.ts,
-        ).toBe(100_000 - 105.5);
-        // It ran once.
-        expect(await list.quiet()).toBe(0);
-      });
-    test("a refresh that waits does not cancel the next page on its way", async () => {
+    test("a next page asked for during a refresh waits for its end, and takes no row out", async () => {
       const list = setup(300, room);
       list.owner.open();
       await list.rest();
-      list.owner.refreshSoon(list.view().binding!);
+      for (let page = 0; page < 2; page++) await list.more();
+      list.sink("t20", 100_000 - 105.5);
+      list.remove("t30");
+      list.reads.length = 0;
+      let absent = false;
+      list.watch((ids) => (absent ||= !ids.includes("t20")));
       let go = () => {};
-      list.hold(() => new Promise((done) => (go = done)));
+      list.hold((read) =>
+        read === 3 ? new Promise((done) => (go = done)) : Promise.resolve(),
+      );
+      await list.wait("t1");
+      expect(list.reads).toHaveLength(3);
       await list.more();
-      expect(await list.quiet()).toBe(1);
-      expect(list.view().more).toBe(true);
-      list.hold(async () => {});
+      expect(list.reads).toHaveLength(3);
+      expect(list.view().phase).toBe("loading");
       go();
       await list.rest();
-      expect(list.ids()).toHaveLength(60);
-      expect(await list.quiet()).toBe(1);
-      expect(list.reads).toHaveLength(4);
+      expect(list.view().phase).toBe("ready");
+      expect(absent).toBe(false);
+      expect(list.ids()).not.toContain("t30");
+      expect(list.view().threads.find((row) => row.thread === "t20")!.ts).toBe(
+        100_000 - 105.5,
+      );
+      const before = list.ids().length;
+      await list.more(false);
+      expect(list.ids()).toHaveLength(before + 10);
+      expect(await list.quiet()).toBe(0);
     });
+    test("a refresh asked for during a read runs once, after it", async () => {
+      const list = setup(300, room);
+      list.owner.open();
+      await list.rest();
+      let go = () => {};
+      const stall = () =>
+        list.hold(() => {
+          list.hold(async () => {});
+          return new Promise((done) => (go = done));
+        });
+      // During a next page: right after it. The page is not cancelled.
+      stall();
+      await list.more(false);
+      await list.wait("t1");
+      await list.wait("t2");
+      expect(list.reads).toHaveLength(2);
+      go();
+      await list.rest();
+      expect(list.ids()).toHaveLength(20);
+      expect(list.ids().slice(0, 2)).toEqual(["t2", "t1"]);
+      expect(list.reads).toHaveLength(3);
+      // During a refresh: after the quiet time.
+      stall();
+      await list.wait("t3");
+      await list.wait("t4");
+      await list.wait("t5");
+      go();
+      await list.rest();
+      expect(list.reads).toHaveLength(4);
+      expect(await list.quiet()).toBe(1);
+      expect(list.reads).toHaveLength(5);
+      expect(list.ids()[0]).toBe("t5");
+    });
+    test("a page that failed stays failed through refreshes, until you ask again", async () => {
+      const list = setup(300, room);
+      const foot = footOf(list, () => true);
+      let broken = true;
+      list.hold(async () => {
+        if (broken && list.reads.at(-1)!.cursor) throw Error("no network");
+      });
+      list.owner.open();
+      await list.settle();
+      expect(list.view().moreFailed).toBe(true);
+      list.reads.length = 0;
+      for (let second = 0; second < 18; second += 3) {
+        list.poke(`t${second + 1}`);
+        await list.pass(3000);
+        expect(list.view().moreFailed).toBe(true);
+      }
+      // One read for each refresh, none of the page that failed.
+      expect(list.reads).toHaveLength(6);
+      expect(list.reads.every((read) => !read.cursor)).toBe(true);
+      broken = false;
+      // A click during a refresh: the foot asks for the page when it ends.
+      list.slow();
+      list.poke("t2");
+      list.owner.retry(list.view().binding!);
+      await list.settle();
+      expect(list.view().moreFailed).toBe(false);
+      expect(list.reads.some((read) => read.cursor)).toBe(true);
+      foot.stop();
+    });
+    test("with the foot in view, failures, clicks and time: no row goes, the reads end, the button stays", async () => {
+      let seed = 31;
+      const random = (below: number) =>
+        (seed = (seed * 48_271) % 2_147_483_647) % below;
+      for (let run = 0; run < (room ? 2 : 5); run++) {
+        const list = setup(150 + random(900), room);
+        list.slow();
+        const every = [1, 7, 60, 5000][random(4)]!;
+        const foot = footOf(list, (id) => Number(id.slice(1)) % every === 0);
+        let broken: "no" | "pages" | "all" = "no",
+          clicked = false,
+          had: string[] = [],
+          failedAt: string | null = null;
+        list.hold(async () => {
+          if (
+            broken === "all" ||
+            (broken === "pages" && list.reads.at(-1)!.cursor)
+          )
+            throw Error("no network");
+        });
+        const problems: string[] = [];
+        const stop = list.owner.state.subscribe((value) => {
+          if (!value.binding) return;
+          const ids = value.threads.map((row) => row.thread),
+            now = new Set(ids),
+            mine = new Set(list.server().map((row) => row.thread));
+          if (now.size !== ids.length) problems.push("a row is there twice");
+          for (const id of had)
+            if (mine.has(id) && !now.has(id)) problems.push(`${id} went away`);
+          if (
+            failedAt &&
+            failedAt === value.next &&
+            !value.moreFailed &&
+            !clicked
+          )
+            problems.push("the button went away");
+          failedAt = value.moreFailed ? value.next : null;
+          clicked = false;
+          had = ids;
+        });
+        list.owner.open();
+        await list.pass(60_000);
+        for (let step = 0; step < 20; step++) {
+          list.reads.length = 0;
+          const some = () =>
+            list.server()[random(list.server().length)]!.thread;
+          const events = 1 + random(4);
+          for (let event = 0; event < events; event++) {
+            const kind = random(8);
+            if (kind < 3) list.poke(some());
+            else if (kind === 3) list.remove(some());
+            else if (kind === 4)
+              broken = (["no", "pages", "all"] as const)[random(3)]!;
+            else if (kind === 5) list.owner.refreshSoon(list.view().binding!);
+            else if (kind === 6) {
+              const rows = list.view().threads;
+              const from = rows[random(rows.length)]!,
+                to = rows[random(rows.length)]!;
+              if (from && to && from.ts > to.ts && to !== rows.at(-1))
+                list.sink(from.thread, to.ts - 0.5);
+            } else {
+              clicked = true;
+              if (list.view().moreFailed || list.view().phase === "error")
+                list.owner.retry(list.view().binding!);
+              else foot.goOn();
+              clicked = false;
+            }
+            if (random(2)) await new Promise((done) => setTimeout(done, 0));
+          }
+          await list.pass(60_000);
+          // Four reads for a refresh, and the pages up to the pause for each time the foot starts to look.
+          expect(list.reads.length).toBeLessThanOrEqual(events * (2 * 4 + 12));
+          // Then time alone reads nothing.
+          list.reads.length = 0;
+          await list.pass(60_000);
+          expect(list.reads).toEqual([]);
+          expect(problems).toEqual([]);
+          expect(list.view().phase).not.toBe("loading");
+          expect(list.view().more).toBe(false);
+        }
+        broken = "no";
+        for (let turn = 0; turn < 40; turn++) {
+          list.poke("t1");
+          await list.pass(3000);
+        }
+        expect(problems).toEqual([]);
+        const truth = new Map(list.server().map((row) => [row.thread, row]));
+        for (const row of list.view().threads)
+          expect(row).toEqual(truth.get(row.thread)!);
+        stop();
+        foot.stop();
+      }
+    }, 60_000);
   });
