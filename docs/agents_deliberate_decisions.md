@@ -9597,6 +9597,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - While an item's request runs, its actions are off (no second request on the same item, so no ordering problem). The item has no "saving" text: the desktop has none either.
 - Other options: a new `POST /api/books/:id/threads/:epic/reopen` route (a core API change for a command that already exists); keep the optimistic stamp (the spec says no).
 - Risk: low. A refused request is shown on its item.
+- Undo: Revert the pull request.
+- Status: open
 
 ### 2026-12-23 · fix/delete-root-of-killed-thread · A killed thread does not block its origin's delete
 
