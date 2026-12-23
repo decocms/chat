@@ -10420,6 +10420,10 @@ async function reviewAskScreens(
   browser: import("playwright").Browser,
   shots: string[],
 ) {
+  // "Pedido de ok" (Pamela, deco.chat thread 3bf05c29): two tasks of yours in review in one thread, each with the agent's
+  // own ask (a delivery with choices). The chip over the composer ("2 esperando você"), a click that goes to the oldest
+  // ask and lights it, a second click that goes to the next one, and the thread's row in the Inbox. `--before` (main):
+  // the chip, then the card it opened.
   const tag = flag("before") ? "before" : "after";
   const email = (
     (await (await fetch(`${base}/api/me`)).json()) as { email: string }
@@ -10430,17 +10434,16 @@ async function reviewAskScreens(
   });
   const room = await threadRoom(
     "Produto · Web",
-    [
-      { id: "c0000001", title: "Link mágico expirado" },
-      { id: "c0000002", title: "Busca sem resultado" },
-    ],
+    [{ id: "c0000001", title: "Link mágico expirado" }],
     setup,
     colleague,
   );
   await setup.close();
   const agent = await connectTestAgent(email, "Claude Code (test)");
   await agent.switchOn(room);
-  const finish = async (thread: string, title: string, text: string) => {
+  const thread = "c0000001";
+  const say = (text: string) => agent("post", { room_id: room, thread, text });
+  const ask = async (title: string, text: string) => {
     const made = (await agent("add_task", {
       room_id: room,
       epic_id: thread,
@@ -10449,63 +10452,84 @@ async function reviewAskScreens(
     })) as { id?: string; task_id?: string };
     const task = made.id ?? made.task_id;
     assert(task, `--review-ask: add_task gave no id (${JSON.stringify(made)})`);
-    await agent("post", { room_id: room, thread, text });
+    await agent("post", {
+      room_id: room,
+      thread,
+      text,
+      done: true,
+      choices: ["Pode mergear", "Quero ajustar"],
+      task_id: task,
+    });
     await agent("set_task_status", {
       room_id: room,
       task_id: task,
       status: "review",
     });
   };
-  await finish(
-    "c0000001",
+  await say("Começando pela tela de link expirado.");
+  await say("Achei a causa: o link vence em 15 min e a tela só dizia erro.");
+  await ask(
     "Tela de link expirado",
     'A tela explica que o link venceu e oferece "Mandar um novo link".\n\nPR: https://github.com/decocms/chat/pull/1612',
   );
-  await finish(
-    "c0000002",
+  for (const line of [
+    "Agora a mensagem de busca vazia.",
+    "A busca vazia vai repetir o termo que a pessoa procurou.",
+    "Testei com termos longos e com acento.",
+  ])
+    await say(line);
+  await ask(
     "Mensagem de busca vazia",
-    "Pronto: a busca vazia repete o termo que a pessoa procurou.",
+    "Pronto: a busca vazia repete o termo procurado.\n\nPR: https://github.com/decocms/chat/pull/1613",
   );
-  for (const scheme of ["light", "dark"] as const)
+  for (const line of [
+    "Enquanto isso, olhei os logs do envio de e-mail.",
+    "Nada de erro nas últimas 24 h.",
+    "O tempo médio de entrega ficou em 4 s.",
+    "Sigo no ajuste do rodapé quando você responder.",
+  ])
+    await say(line);
+  for (const scheme of ["dark", "light"] as const)
     for (const width of [1440, 390]) {
       const page = await browser.newPage({
         viewport: { width, height: width > 500 ? 900 : 844 },
         colorScheme: scheme,
       });
-      const shot = async (what: string) => {
+      const shot = async (what: string, settle = 500) => {
         await page.mouse.move(0, 0);
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(settle);
         const file = `review-ask-${what}-${scheme}-${width}-${tag}.png`;
         await page.screenshot({ path: join(out, file) });
         shots.push(file);
       };
-      for (const [thread, what] of [
-        ["c0000001", "card"],
-        ["c0000002", "nolink"],
-      ] as const) {
-        await page.goto(`${base}/b/${room}?t=${thread}`, {
-          waitUntil: "networkidle",
-        });
-        const card = page.locator("[data-ask-wait]:visible");
-        const pill = page.locator("[data-ask-pill]:visible");
-        await card.or(pill).first().waitFor({ timeout: 15000 });
-        if (!(await card.count())) await pill.click();
-        await card.waitFor();
-        await shot(what);
-        if (what !== "card") continue;
-        const later = page.locator("[data-review-later]:visible");
-        if (await later.count()) await later.click();
-        else await page.keyboard.press("Escape");
-        await pill.waitFor();
-        await shot("pill");
-        const adjust = page.locator("[data-review-adjust]:visible");
-        await pill.click();
-        if (!(await adjust.count())) continue;
-        await adjust.click();
-        await page
-          .locator("[data-review-reason]:visible")
-          .fill("o botão tá muito escondido");
-        await shot("adjust");
+      await page.goto(`${base}/b/${room}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      const chip = page.locator(
+        "[data-review-chip]:visible, [data-ask-pill]:visible",
+      );
+      await chip.first().waitFor({ timeout: 15000 });
+      await shot("chip");
+      await chip.first().click();
+      if (tag === "before") {
+        await page.locator("[data-ask-wait]:visible").first().waitFor();
+        await shot("card");
+      } else {
+        await shot("jump", 700);
+        await chip.first().click();
+        await shot("jump2", 700);
+      }
+      await page.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
+      await page.waitForTimeout(800);
+      await shot("inbox");
+      // The thread's row in the Inbox opens it at the ask (the newest row of this room: the first one).
+      const row = page
+        .locator("[data-inbox-waiting=review]:visible")
+        .filter({ hasText: "Link mágico expirado" })
+        .first();
+      if (await row.count()) {
+        await row.click();
+        await shot("inbox-open", 600);
       }
       await page.close();
     }

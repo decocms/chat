@@ -1,7 +1,8 @@
-// What a task in review asks of its owner (a t<task> wait, src/book.ts epicsChanged), read from the post of the agent
-// that put it there: who asks, one line of what it delivered, and the link to check it (Pamela, deco.chat thread
-// 3bf05c29, "Pedido de ok"). Browser-safe. The wait's `about` carries it as JSON; a row written before it has none, and
-// every client then shows the task title alone. Old clients ignore `about` on a t wait.
+// What a task in review asks of its owner (a t<task> wait, src/book.ts epicsChanged), read from the agent's message
+// that asks for the ok (tasks.review_msg, src/reviewAskRules.ts): who asks, one line of it, its link, and its id, where
+// the chip over the composer, the Inbox, the brief and the digest go (Pamela, deco.chat thread 3bf05c29, "Pedido de
+// ok"). Browser-safe. The wait's `about` carries it as JSON; a row written before it has none, and every client then
+// opens the thread as any other wait. Old clients ignore `about` on a t wait.
 
 /** The `about` of a t wait. Every field can be missing: the agent may not have posted in the thread yet. */
 export type ReviewAsk = {
@@ -11,7 +12,7 @@ export type ReviewAsk = {
   summary?: string;
   /** The link to the delivery: a GitHub pull request, else the first web link of its newest posts. */
   url?: string;
-  /** The id of that post: "Pedir ajuste" and "Pedir o link" reply to it, so the agent gets the message. */
+  /** The id of the message that asks for the ok: every surface goes to it (waitMessage). */
   msg?: number;
 };
 
@@ -85,3 +86,14 @@ export function reviewAsk(about: string | null | undefined): ReviewAsk {
 /** The agent's name as the card shows it: "claude" → "Claude". */
 export const reviewAgentName = (agent: string) =>
   agent.charAt(0).toUpperCase() + agent.slice(1);
+
+/** The message a wait goes to: the message of an m, a, b or r wait (its ref), the ask of a task in review (t, its
+ *  about.msg); undefined for the others (the thread opens as usual). */
+export function waitMessage(wait: {
+  ref: string;
+  about?: string | null;
+}): number | undefined {
+  const id = /^[mabr](\d+)$/.exec(wait.ref)?.[1];
+  if (id) return Number(id);
+  return wait.ref.startsWith("t") ? reviewAsk(wait.about).msg : undefined;
+}

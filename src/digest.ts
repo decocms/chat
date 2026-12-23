@@ -2,6 +2,7 @@
 // mention e-mail of its own. Sent at 8h and 18h São Paulo (cron), one e-mail per person across rooms: what is waiting
 // on them (D1 waits) and the mentions held back (D1 digest_items). Nothing new since the last one: no e-mail.
 // ponytail: one time zone for everyone (São Paulo, no DST); per-person zones when someone outside Brazil asks.
+import { reviewAsk } from "../shared/reviewAsk";
 import { emailHtml, escapeHtml } from "./auth";
 import { mailFrom, publicOrigin } from "./host";
 import type { Env } from "./index";
@@ -81,7 +82,8 @@ async function digestMail(env: Env, to: string, lang: "pt" | "en", morning: bool
   const t = T[lang];
   const origin = publicOrigin(env);
   // "Abrir" opens the thread as every open does (at what you last read, else the end), not at the message (msg 3748).
-  const link = (book: string, thread: string) => `${origin}/b/${book}${thread && thread !== "main" ? `?t=${thread}` : ""}`;
+  // A task in review is the exception: it opens at the agent's message that asks for the ok (shared/reviewAsk.ts).
+  const link = (book: string, thread: string, msg?: number) => `${origin}/b/${book}${thread && thread !== "main" ? `?t=${thread}` : ""}${msg ? `#m${msg}` : ""}`;
   const row = (where: string, text: string, url: string) =>
     `<li style="margin:0 0 10px"><span style="color:#676664;font-size:13px">${escapeHtml(where)}</span><br>${escapeHtml(text.slice(0, 240))} <a href="${url}" style="color:#216bf2">${t.open}</a></li>`;
   // A wait in the main thread is stored with the topic "sala principal" (src/book.ts): named in the reader's language.
@@ -89,7 +91,7 @@ async function digestMail(env: Env, to: string, lang: "pt" | "en", morning: bool
   // An open thread of yours (e<epic>) reads as its state ("Pronta pra fechar · 3/3 tarefas"), not its stored line.
   // A broadcast (c<task>) reads as what to do and who sent it, not its stored mode|due.
   const said = (w: Wait) => { const tw = threadWait(w); const bw = broadcastWait(w); return tw ? threadWaitLine(tw, lang === "en") : bw ? broadcastWaitLine(bw, w.author_name || w.author, lang === "en") : w.text; }; // raw-text: waits.text, flattened when written (src/book.ts saveWaits, routedReply, ownAgentWait)
-  const wl = waits.slice(0, 15).map((w) => row(`${w.room}${topic(w) ? ` › ${topic(w)}` : ""}`, said(w), link(w.book_id, w.thread)));
+  const wl = waits.slice(0, 15).map((w) => row(`${w.room}${topic(w) ? ` › ${topic(w)}` : ""}`, said(w), link(w.book_id, w.thread, w.ref.startsWith("t") ? reviewAsk(w.about).msg : undefined)));
   const il = items.map((i) => row(`${i.room} · ${i.author}`, i.text, link(i.book_id, i.thread))); // raw-text: digest_items.text, flattened when written (src/book.ts queueDigest)
   const unsub = await unsubscribeUrl(env.SESSION_SECRET, origin, to);
   const html = emailHtml(

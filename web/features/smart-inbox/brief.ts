@@ -14,8 +14,8 @@ import type {
 
 /** What SmartBrief does outside its room: the room-scope controller gives it, only in a smart Inbox. */
 export type InboxBriefPort = {
-  /** Opens the row's thread (at its message), with its composer. */
-  open(row: { book: string; thread: string }): void;
+  /** Opens the row's thread, with its composer; at `msg` when given (a task in review: the agent's ask, lit). */
+  open(row: { book: string; thread: string; msg?: number }): void;
   /** "Concluir": each thread is marked done (POST /api/books/:id/threads/:epic/done, the Inbox's "Marcar como feita")
    *  and its waits are cleared (POST /api/waits/resolve-many). False: a part failed. */
   done(
