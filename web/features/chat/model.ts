@@ -572,6 +572,28 @@ export function resumeStatuses(
   }
   return out;
 }
+/** The receipts under this thread's messages: every agent's, and each person's "seen" in this thread (room.seen), so a
+ *  person reads as "leu" only what they looked at here. An older server sends no `seen`: its person rows, as before. */
+export function footerReceipts(
+  room: Pick<Room, "receipts" | "seen">,
+  thread: string,
+): Receipt[] {
+  const all = room.receipts || [];
+  if (!room.seen) return all;
+  return [
+    ...all.filter((r) => !r.person),
+    ...room.seen
+      .filter((s) => s.thread === thread)
+      .map((s) => ({
+        email: s.email,
+        who: "",
+        read: s.read,
+        delivered: s.read,
+        ts: s.ts,
+        person: true,
+      })),
+  ];
+}
 export function messageFooters(
   room: Room,
   thread: string,
@@ -606,7 +628,7 @@ export function messageFooters(
     (m) => m.thread === thread && m.tag !== "fire",
   );
   const readers = new Map<string, Receipt>();
-  for (const receipt of room.receipts || []) {
+  for (const receipt of footerReceipts(room, thread)) {
     const key = `${agentOf(receipt)}|${receipt.email}`;
     const previous = readers.get(key);
     readers.set(

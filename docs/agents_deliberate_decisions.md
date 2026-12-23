@@ -9275,5 +9275,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - A bot is an author whose login ends with `[bot]` or whose type is `Bot`. No repository has pull requests from a release bot: version bumps are commits or pull requests by people.
 - Other options: a required check (a branch protection setting, for a human); a check that the chat-ux pull request exists (chat-ux is private, so it needs a token with access to it).
 - Risk: low. A new workflow that is not required. It reads only the event.
+### 2026-12-22 · 91d2d2bb/read-receipts · "Lido" is what a person looked at
+
+- Agent: claude-opus-5-5
+- Context: A person's face and "leu" under a message came from the room's unread point (Book `markRead`). That point moves for every message posted while the person has the room open on any thread (`readOnPost`), and an open of the room moves it to the newest message of every thread. In production, a person on one thread showed "leu" on a message posted the same second in another thread. On the web, ✓✓ also turned on when only agents read (their Claude's `read_room`, seconds after the post). The brief asked that "Lido" mean that a person saw it.
+- Decision:
+  - The unread point (`human_reads`, the red number and the dot) does not change. It no longer writes the person's receipt.
+  - A person's "seen" is per thread (`seen`, `SeenSchema`): it moves only in `readThread` from a tab that shows the thread with focus (room.here `visible`), a message that arrives in the thread on screen, or the person's own post there. A dismiss, a restore of following and the Inbox's ✓ read the thread without a "seen".
+  - The seen rows are in the `receipts` table (key `s:<thread>:<email>`, column `thread`), the newest 200 of 14 days, in the room state and in the `receipts` event. `p:<email>` stays for apps that do not read `seen`: it is now the newest message the person saw in any thread.
+  - `lookRead` keeps its own copy of the unread point (`r:<email>`, never sent), because `p:` is no longer that point.
+  - On the web, ✓✓ is a person who read it, as the phone apps draw it. Agents stay in the popover's group with "recebeu" or "leu".
+- Other options: send per-thread rows inside `receipts` (older phone apps would list a person once per thread); only stop `readOnPost` (one read point for the whole room still marks older messages of other threads as read).
+- Risk: medium. Apps that read only `p:` still see one point for the whole room (now moved only by real looks). The receipts push is larger by at most 200 small rows.
 - Undo: Revert the pull request.
 - Status: open

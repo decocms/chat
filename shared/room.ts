@@ -280,6 +280,16 @@ export const ReceiptSchema = z.object({
   agent_id: maybe(str),
 });
 
+/** A person saw `thread` up to `read` (a message id): the newest message of that thread they looked at, with the app
+ *  shown and focused, or their own post there. The "Lido" under the messages; an agent's read is never one. */
+export const SeenSchema = z.object({
+  email: str,
+  thread: str,
+  read: num,
+  ts: opt(num),
+});
+export type Seen = z.infer<typeof SeenSchema>;
+
 /** "O que precisa de mim aqui" asked by a person, answered by their own Claude (Gui #3011): only that person's
  *  sockets ever get it. text/answered_at empty while it waits. */
 export const BriefSchema = z.object({
@@ -334,6 +344,8 @@ export const RoomSnapshotSchema = z.object({
   reminders: opt(z.array(ReminderSchema)),
   acks: opt(z.array(AckSchema)),
   receipts: opt(z.array(ReceiptSchema)),
+  /** Per person and thread, what they saw (SeenSchema). Absent from an older server: the person rows of receipts. */
+  seen: opt(z.array(SeenSchema)),
   counts: opt(z.record(str, num)),
   countsAt: opt(num),
   full: opt(strings),
