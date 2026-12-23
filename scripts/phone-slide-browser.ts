@@ -278,9 +278,13 @@ try {
                     one.effect as KeyframeEffect | null
                   )?.pseudoElement?.startsWith("::view-transition"),
                 );
-              void slide.at(-1)?.ready.then((one) => {
-                mine.moves = Number(one.startTime) - mine.tap;
-              });
+              void slide.at(-1)?.ready.then(
+                (one) => {
+                  mine.moves = Number(one.startTime) - mine.tap;
+                  // A touch ended the slide before its first frame.
+                },
+                () => {},
+              );
             });
           },
           () => {},
