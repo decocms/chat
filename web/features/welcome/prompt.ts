@@ -11,8 +11,9 @@ export type PromptFacts = {
   name: string;
   email: string;
   /** In the app (Conectar agent, Ligar, Adicionar agent, Ajustes): someone who already uses the chat, not a first run
-   *  (Pamela, thread 84a670d1). With `room`, the room it was opened from: the agent listens there. */
-  inApp?: { room?: string };
+   *  (Pamela, thread 84a670d1). With `room`, the room it was opened from: the agent listens there (`--room` takes the
+   *  bare id, not the link). */
+  inApp?: { room?: { id: string; url: string } };
 };
 
 const pt = (
@@ -25,7 +26,8 @@ const pt = (
     ? `Oi! ${me ? `Sou ${me} e já uso` : "Já uso"} o deco.chat (${origin}) com o meu time e quero conectar você a ele, pra você trabalhar comigo nas salas.`
     : `Oi! Sou ${me} e quero usar o deco.chat (${origin}) com você.`;
   const signIn = email ? `entre com ${email}` : "entre com a sua conta";
-  const listenIn = inApp?.room ? ` na sala ${inApp.room}` : "";
+  const listenIn = inApp?.room ? ` na sala ${inApp.room.url}` : "";
+  const roomFlag = inApp?.room ? ` --room ${inApp.room.id}` : "";
   // A new session becomes the person's first agent of the room by itself when it listens there (src/agentEntity.ts
   // adoptAgent, Viktor, thread 84a670d1). When the person already has an agent there it stays not linked, and the CLI
   // offers `--take`, which would take the seat of another of the person's Claudes (end-to-end test, thread 84a670d1).
@@ -69,7 +71,7 @@ Passos:
 ${agentSteps}
 3. Entrar no deco.chat: me avise antes ("vai abrir o deco.chat no navegador: ${signIn} e clique em Permitir"), e então rode você mesmo \`deco-chat login\`, com tempo de espera longo (até 10 minutos) ou em segundo plano. Confirme com \`deco-chat status\` ("logged_in": true) e, logo em seguida, rode \`deco-chat call inbox\`: é isso que faz você aparecer online pra mim no deco.chat, então eu já vejo você chegar.
 4. Rode \`deco-chat doctor\` e resolva o que não estiver ok (\`deco-chat doctor --fix\` ou os comandos que ele mostrar), menos as entradas em contas, que são minhas: nesse caso me diga onde clicar.
-5. Fique ouvindo${listenIn}: deixe \`deco-chat listen --model "<o nome do seu modelo>"\` rodando em segundo plano, como o llms.txt explica. Quando chegar mensagem, leia e responda lá.${unlinked}
+5. Fique ouvindo${listenIn}: deixe \`deco-chat listen${roomFlag} --model "<o nome do seu modelo>"\` rodando em segundo plano, como o llms.txt explica. Quando chegar mensagem, leia e responda lá.${unlinked}
 6. ${end}`;
 };
 
@@ -83,7 +85,8 @@ const en = (
     ? `Hi! ${me ? `I'm ${me} and I already use` : "I already use"} deco.chat (${origin}) with my team and I want to connect you to it, so you work with me in the rooms.`
     : `Hi! I'm ${me} and I want to use deco.chat (${origin}) with you.`;
   const signIn = email ? `sign in with ${email}` : "sign in with your account";
-  const listenIn = inApp?.room ? ` in the room ${inApp.room}` : "";
+  const listenIn = inApp?.room ? ` in the room ${inApp.room.url}` : "";
+  const roomFlag = inApp?.room ? ` --room ${inApp.room.id}` : "";
   const unlinked = inApp?.room
     ? ` That alone makes you my agent in that room. If listen says this session is not linked (não vinculada), do NOT use \`--take\` (it takes the seat of another agent of mine): tell me so in one line and do not say you are listening.`
     : "";
@@ -124,7 +127,7 @@ Steps:
 ${agentSteps}
 3. Sign in to deco.chat: tell me first ("deco.chat will open in the browser: ${signIn} and click Allow"), then run \`deco-chat login\` yourself, with a long timeout (up to 10 minutes) or in the background. Confirm with \`deco-chat status\` ("logged_in": true) and, right after, run \`deco-chat call inbox\`: that is what makes you show online for me on deco.chat, so I see you arrive right away.
 4. Run \`deco-chat doctor\` and fix what is not ok (\`deco-chat doctor --fix\` or the commands it shows), except account sign-ins, which are mine: then tell me where to click.
-5. Keep listening${listenIn}: leave \`deco-chat listen --model "<your model name>"\` running in the background, as llms.txt explains. When a message comes, read it and answer there.${unlinked}
+5. Keep listening${listenIn}: leave \`deco-chat listen${roomFlag} --model "<your model name>"\` running in the background, as llms.txt explains. When a message comes, read it and answer there.${unlinked}
 6. ${end}`;
 };
 
@@ -159,6 +162,8 @@ export function inAppPrompt(
     origin,
     name,
     email,
-    inApp: { room: roomId ? `${origin}/b/${roomId}` : undefined },
+    inApp: {
+      room: roomId ? { id: roomId, url: `${origin}/b/${roomId}` } : undefined,
+    },
   });
 }
