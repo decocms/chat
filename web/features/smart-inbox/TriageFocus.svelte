@@ -22,7 +22,8 @@
   import { getLocalTimeZone, type DateValue } from "@internationalized/date";
   import { Portal } from "bits-ui";
   import { onDestroy, onMount, tick } from "svelte";
-  import AvatarTile from "../../lib/studio/AvatarTile.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Calendar from "../../lib/studio/Calendar.svelte";
@@ -40,7 +41,7 @@
    * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ dots › "k de n", "esc Sair". Center: the
    * room and what to do, the title and "Resumo da thread". Right: the thread (its last line for now) and a reply field.
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
-   * "parece concluída", J/K and ← → move, Esc leaves. Under 768 px: a full-screen sheet, swipe to move, buttons for
+   * "parece concluída", J/K and ← → move, Esc leaves. On a phone (max-md): a full-screen sheet, swipe to move, buttons for
    * the keys. It draws and listens; SmartBrief keeps the state.
    */
   let {
@@ -71,11 +72,11 @@
 
   const item = $derived(items[at] ?? null);
   const row = $derived(item?.row ?? null);
-  // Computer or phone: the same breakpoint as the app's (md, 48rem).
+  // Computer or phone: the app's one breakpoint (MOBILE_QUERY, Tailwind's md).
   const query =
-    typeof matchMedia === "function" ? matchMedia("(min-width: 48rem)") : null;
-  let wide = $state(query?.matches ?? true);
-  const onMedia = (event: MediaQueryListEvent) => (wide = event.matches);
+    typeof matchMedia === "function" ? matchMedia(MOBILE_QUERY) : null;
+  let wide = $state(!(query?.matches ?? false));
+  const onMedia = (event: MediaQueryListEvent) => (wide = !event.matches);
   onMount(() => query?.addEventListener("change", onMedia));
   onDestroy(() => query?.removeEventListener("change", onMedia));
 
@@ -370,7 +371,11 @@
 
 {#snippet thread(r: BriefRow)}{@const line = last(r)}
   {#if line}<div data-triage-thread class="flex items-start gap-2.5">
-      <AvatarTile shape="circle" size="sm" fallback={line.who} class="size-7" />
+      <Avatar
+        subject={{ kind: "person", name: line.who }}
+        size="sm"
+        class="size-7"
+      />
       <div class="min-w-0 flex-1">
         <div class="flex gap-2 text-xs leading-5 text-muted-foreground">
           <b class="font-medium text-foreground">{line.who}</b>{age(r.since)}
@@ -627,8 +632,6 @@
           {#if row}{#key item?.key}<div
                 data-triage-item={item?.key}
                 class="flex animate-in flex-col gap-3 px-4 pt-1.5 pb-2 select-none fade-in-0"
-                style:translate={dx ? `${dx}px 0` : undefined}
-                style:rotate={dx ? `${dx / 60}deg` : undefined}
               >
                 {@render head(row, item?.did ?? null)}
                 <div class="flex flex-col gap-2">
