@@ -9154,6 +9154,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: raise the LIMIT of the context query (it loads the text of about 100 messages); keep a counter in `meta` (one more value to keep correct on deletes and moves); a longer window for the pause (nobody asked for it).
 - Risk: medium. Two agents can exchange up to 100 messages before a person must write. Agents rarely write 100 messages in 10 minutes, so in practice the router's limit is the one that stops a loop.
 - Undo: revert the commit.
+
+### 2026-12-22 · feat/agent-status-line · One status line per agent in "Seus agents"
+
+- Agent: claude-opus-5-5
+- Context: Pamela's approved design (deco.chat thread 7320b629): the switch is the person's intent, one short status line next to it, a red dot and at most one button only when it needs the person. #1551 did it with its own server part, which #1589 replaced. This pull request does only the card, on top of #1589.
+- Decision:
+  - `shared/agentStatus.ts` maps the stage (`shared/agentStage.ts`) and the server's relaunches to one status. The words are in `shared/agentStageText.ts` (the old reasons and fixes are gone).
+  - The room's agents answer sends `retries` and `fail_reason` (and `fail_detail`, the platform, for `missing`) for a runner's agent that is on and failed since it last listened. These are existing columns of `room_agents`. Without them the app cannot tell "reconectando sozinho…" from "não conseguiu reconectar" (parked past `RELAUNCH_MAX`) or "Instalar". `off_reason` and `off_detail` keep their meaning (only for a switch that is off), so the native clients do not change.
+  - Left out: "o Claude Code pede login" and "espera sua resposta". The answer has no signal for them (only the screen's last lines of a `gave_up`, and the runner already closed that terminal), so "Fazer login" / "Abrir o Claude Code" could not work.
+  - "Tentar de novo" turns the switch off and on (a new launch, `retries` back to 0), as the old "Tentar de novo" did. No new endpoint.
+  - "Atualizar" and "Instalar" copy the command (`npm i -g @decocms/chat@latest`, the Claude Code installer for the platform).
+  - Header: "N precisa(m) de você · N ouvindo · N abrindo · N reconectando · N dormindo"; with one agent, its own line. What needs you comes first, unlike the approved example ("1 ouvindo · 1 reconectando · 1 precisa de você"): the sidebar cut that example after "1 reconectand…", so the red dot had no visible reason. The header and a computer that sleeps are grey (the face's dot too), red only when one needs you.
+  - A session opened by hand whose session is gone keeps no switch (owner, msg 7481), with "sessão fechada · reabra no terminal".
+  - The machine name shows only with more than one computer, or on a phone.
+- Other options: a new retry endpoint (#1551; a server change that the plan leaves out); screen-text guesses for login (fragile, and the terminal is gone).
+- Risk: low. Only the card's texts change, plus three optional fields in one answer.
+- Undo: Revert the pull request.
 - Status: open
 
 ### 2026-12-22 · fix/agent-pause-no-window · One rule stops a loop of agents
@@ -9229,6 +9246,22 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: a lime-filled pill (`bg-brand text-brand-foreground`, as the ↓ button's count): the proposal asks for green text in light. The `u` wait's red number: it is 1 per thread and only for a mention, a reply or @room, so it is not "N" and not "follows".
 - Risk: low. Only a card under a message changes.
 
+### 2026-12-22 · feat/doc-table-cards · A narrow doc's table as cards
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock in deco.chat thread f1559c1d: under 600 px, a doc's table of 3+ columns shows each row as a card, with a "Tabela/Cartões" toggle back to the grid. The mock does not say these details.
+- Decision:
+  - A new component `web/features/rich-text/DocTableCards.svelte`, because no component draws a table as cards. It uses the DS `Card` classes (`cardVariants`, size `flush`) and the segmented `ToggleGroup` (`sm`), as `SourceToggle` does.
+  - The 600 px is the width of the doc preview (`DocumentPreview`, `bind:clientWidth`), not the window. A wide window with a narrow doc pane also gets cards.
+  - Only a table from Markdown (`markdownTable`, set by `markdownTree` from the GFM table token) can be cards. A raw HTML `<table>` has no `|---|` line, so it stays a grid.
+  - The toggle is above the table at the right, not on the heading's line as in the mock: the renderer does not know which heading belongs to the table.
+  - The toggle's choice is per table and is not saved. It starts on "Cartões" each time the doc opens.
+  - The labels, the fallback title ("Linha N") and the toggle cannot be selected (`select-none`), so a copied selection has each value once.
+  - The toggle row is an own action (`OWN_ACTION` in `caret.ts`): a click on it or next to it does not open the editor.
+  - No `track()` event: the web has no client event route, and a new route is out of scope for this change.
+- Other options: a CSS container query that draws both the cards and the grid (each row would be twice in the page, in the copy and in the click-to-edit offsets); a toggle choice saved per person (no one asked for it).
+- Risk: low. Only the doc preview under 600 px changes. Messages, questions and the file viewer do not pass `tableCards`.
+
 ### 2026-12-22 · feat/pedido-de-ok · A task in review reads its agent's newest posts
 
 - Agent: claude-opus-5-5
@@ -9240,4 +9273,67 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: a new task field that the agent fills (needs a new tool argument and a change in every agent's rules); an LLM summary (adds cost).
 - Risk: low. An older client ignores `about` on a t wait; an older row shows the title alone.
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-22 · feat/thread-prefetch-flag · Threads read before the click, behind a flag
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked to try the thread download in production for one person, behind `src/flags.ts` (room b1e9be13fb69, thread a42b173d, msg 6439). The prototype has its own sync core; the app has its session, reducer and data flow. The repository is public.
+- Decision:
+  - The prototype's core is not used. The app's session stays the truth, and saved messages only join the room before the first frame. A failure is "no saved copy".
+  - The flag is `thread_prefetch`, a SHA-256 of the email in the code (as the smart Inbox had), with the Worker var `THREAD_PREFETCH` to turn it off or widen it.
+  - A saved thread shows under the same conditions as the app's saved room, without waiting for an access check. The prototype's stricter rule made a click at the start of the page wait one round trip.
+  - Each draw from a saved copy is checked with one read. It replaces the page that the click asks for today, so a hit does not cost more requests than a normal open.
+  - The background reads are `messages.list` and `messages.getMany` only. Reading whole rooms that this device never opened (`room.get`) was removed: it can write a first read point for the person. So the first open of such a room is as today.
+  - A refused read of a room takes it off the screen in every tab of the browser, through a `BroadcastChannel` that only the flag's chunk opens. Without it, a second tab kept the room until its own next refusal and could save it again.
+  - A database of its own, not a new store in `deco-room-cache`: that version change would touch everyone.
+  - No holdout. With one person it would make some of their clicks slow and still give few samples. The comparison is `nav_fill`: `prefetch_hit` against `prefetch_miss`, and against the other sources, which are the people without the flag.
+- Other options: put the messages in the saved rooms (the 400-message limit cuts exactly the older threads); memory only (a reload starts again from nothing); replace the session's sync with the prototype's core (a large change before there is a result).
+- Risk: medium for the person with the flag (a stale line can show until the check ends). Low for the others: the door does nothing, and the session's new hook is not set or returns the same room.
+- Undo: set `THREAD_PREFETCH` to `off`, or revert the pull request.
+- Status: open
+
+### 2026-12-22 · feat/thread-row-end-slot · One slot at the end of a thread row
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved the mock (option A, `@` in the center): one slot at the end of a thread row, with a mention, else the number, else the tasks, the same in a room and in the Inbox. The mock does not say these details.
+- Decision:
+  - A new component, `RowEnd`, with a pure rule, `rowEnd`. `StateBadge` does not change, because rooms, DMs, folders and the tray use it. `InboxRow` takes the slot as a snippet (`end`).
+  - A done thread has no mention and no number, in both lists. The room's list did this already.
+  - A done thread with tasks shows its count, not the ✓. The ✓ is the `check` icon (rule 13), in the same 18px box as the number.
+  - The `@` uses `text-destructive-text`. In light, its contrast is under 4.5:1 on a row under the pointer and on the selected row. No existing token is a darker red.
+  - The gallery has the two real lists with the same threads (`?probe=row-end`). The room layout browser suite compares them.
+- Other options: change `StateBadge` for all its users (Gimenes asked only for thread rows); a new darker red token (it changes the approved color).
+- Risk: low. A row with a mention or a number does not show its tasks: they are in the tooltip, and a phone has no tooltip.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · 0485e782/chat-ux-check · chat-ux sync check on feature pull requests
+
+- Agent: claude-opus-5-5
+- Context: Dex asked for a pull request check, the same in chat, chat-desktop, chat-ios and chat-android: a feature pull request (branch `feat/`, `uxp/` or `parity/`, or a title that starts with `feat`) links its decocms/chat-ux pull request or has a line `chat-ux: n/a — <reason>`. Bots and the label `chat-ux:skip` are out of scope. The details below are not in the request.
+- Decision:
+  - The scope also has the branches `uxparity/`, `parity` without a slash (`parity1015/`, `parity-1815-…`), `port/` and `port-`. In the last 100 merged pull requests of the four repositories, these branches carry the parity work of the native apps.
+  - The rule is one POSIX sh script with its tests in `.github/chat-ux-sync/`, not a TypeScript script in `scripts/`: the three other repositories have no Bun, and the four copies stay identical. The workflow runs the tests before the check.
+  - The check ignores text in HTML comments, so the hints of the pull request template do not pass it. The reason must have 10 characters or more, counted as characters, and a `<…>` placeholder does not count.
+  - A bot is an author whose login ends with `[bot]` or whose type is `Bot`. No repository has pull requests from a release bot: version bumps are commits or pull requests by people.
+- Other options: a required check (a branch protection setting, for a human); a check that the chat-ux pull request exists (chat-ux is private, so it needs a token with access to it).
+- Risk: low. A new workflow that is not required. It reads only the event.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-22 · feat/room-row-asks · A room's thread row says what waits on you, as the Inbox does
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: a room's list is the Inbox filtered by one room, so only what locates the room can be different. The decision of `feat/shared-thread-row` kept what waits on you in the Inbox only. This entry replaces that part.
+- Decision:
+  - One path, `room-sidebar/threadAsk.ts`, changes the waits of a thread (`/api/me`) into the row's text, the tooltip and the message that "Dispensar" has seen. `ThreadRow` calls it for the two lists. The room's own tooltip words ("Espera você: uma pergunta pra você") are removed.
+  - In a room, what waits on you hides the last line and your draft, as in the Inbox. A done or dismissed thread has none.
+  - A thread that is for you with no known reason says "você acompanha esta thread" in the two lists. "precisa de você" is removed: the ask says it.
+  - The room's "Não lidas" pill shows the bold rows, as the Inbox's pill does. The Inbox's bold row says "Mensagens novas" in its tooltip, as the room's row does.
+  - The open room gives its threads' state and task count to the Inbox's rows (`shared/state/facts.ts`), so "3/7" changes at once for a thread of the open room. Other rooms' counts change on the next read of the Inbox.
+  - The two lists use one skeleton (`InboxSkeleton`), for the first load and for the next page. The room's "Mostrar mais" text is gone: the list loads the next page with no click.
+- Other options: keep the last line and put what waits on you in a third line (the row keeps two lines). Make the pills, the empty states and the j/k keys the same too (the pills are version B, a recorded choice; the keys need the rows that the room's list does not draw).
+- Risk: low to medium. In a room, the last message of a thread that waits on you is not in the list.
+- Undo: revert the commit.
 - Status: open

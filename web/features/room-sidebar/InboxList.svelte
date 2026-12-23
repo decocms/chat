@@ -21,7 +21,8 @@
   import type { SidebarBridge } from "../../app/sidebar";
   import { isBot } from "../chat/model";
   import ThreadRow from "./ThreadRow.svelte";
-  import { rowShortcut, threadWhy, type ThreadRowAbout } from "./threadRow";
+  import { rowShortcut, type ThreadRowAbout } from "./threadRow";
+  import { dismissSeenId, inboxAsk } from "./threadAsk";
   import { digitTarget } from "./rowKeys";
   import { macKeys } from "../app-navigation/shortcut";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
@@ -38,7 +39,6 @@
   } from "../chat/roomSearch";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { MediaQuery } from "svelte/reactivity";
-  import Spinner from "../../lib/studio/Spinner.svelte";
   import {
     DIGIT_ROWS,
     INBOX_ROW_HEIGHT,
@@ -52,7 +52,6 @@
     type InboxFace,
     keepForYou,
     nextTask,
-    waitKinds,
     withLeaving,
     heldPlace,
     heldRow,
@@ -69,6 +68,7 @@
     scopedForYou,
     thread,
     vb,
+    lang,
     drafts,
     sending,
     onopen,
@@ -86,6 +86,7 @@
     scopedForYou?: ScopedForYou;
     thread: string;
     vb: SidebarBridge;
+    lang: "pt" | "en";
     /** The threads with an unsent draft on this device, each with its line (composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
     /** When you last sent in each thread, before the room's copy (composer/drafts.ts `sending`): its row goes up at once. */
@@ -231,8 +232,8 @@
   // rows, whatever the room's size (Gimenes: the chips felt slow; a room with 600 threads crashed the tab).
   const facts = (row: InboxRowData): ListRowFacts => ({
     at: row.at,
-    unread: row.unread > 0,
-    waitsOnYou: row.need && !row.done && !row.dismissed,
+    unread: vb.boldIn(row.epic.id),
+    waitsOnYou: !!askOf(row),
     open: !row.done,
   });
   const counts = $derived(listCounts(whole.rows, facts));
@@ -307,29 +308,20 @@
       },
     };
   }
-  const WAIT = {
-    question: "uma pergunta pra você",
-    review: "uma tarefa sua em revisão",
-    agent: "seu agent espera você",
-    thread: "sua thread aberta",
-    answer: "uma resposta pra você",
-    broadcast: "um comunicado pra você",
-  } as const;
+  /** What waits on you in the thread, as the Inbox says it. A done or dismissed thread asks nothing. */
+  const askOf = (row: InboxRowData) =>
+    row.need && !row.done && !row.dismissed
+      ? inboxAsk(vb.waitsIn(row.epic.id))
+      : null;
   /** What the row's tooltip says from what the room already has: the next task, who owns the thread and which agent
-   *  works on it, why it is for you (or what waits on you), and its age. */
+   *  works on it, why it is for you, and its age. */
   function about(row: InboxRowData): ThreadRowAbout {
-    const waits = row.need ? waitKinds(vb.waitsIn(row.epic.id)) : [];
-    const why = waits.length
-      ? `${vb.t("Espera você:")} ${waits.map((k) => vb.t(WAIT[k])).join(", ")}`
-      : row.forYou
-        ? threadWhy(row.why, vb.t)
-        : null;
     return {
       status: row.status,
       next: nextTask(row.epic)?.title,
       owner: row.epic.owner ? vb.name(row.epic.owner) : null,
       busy: vb.epicBusy(row.epic),
-      why: why ? [why] : [],
+      why: row.forYou ? row.why : null,
       opened: row.epic.created ? vb.ago(row.epic.created) : null,
     };
   }
@@ -657,6 +649,7 @@
             {#each drawnRows as row (row.epic.id)}
               {@const out = leaving.has(row.epic.id)}
               {@const digit = digits.indexOf(row.epic.id) + 1}
+              {@const ask = askOf(row)}
               {@const draft =
                 thread === row.epic.id ? undefined : drafts?.get(row.epic.id)}
               <div
@@ -691,6 +684,9 @@
                     replies={row.unloaded}
                     about={about(row)}
                     {draft}
+                    {ask}
+                    {lang}
+                    data-inbox-waiting={ask?.kind}
                     badge={row.done
                       ? null
                       : {
@@ -711,7 +707,7 @@
                       ? undefined
                       : onmenu?.(
                           row.epic.id,
-                          draft ? 0 : (row.lastId ?? 0),
+                          dismissSeenId({ ask, lastId: row.lastId }, draft),
                           row.at,
                         )}
                     menuOpen={menuThread === row.epic.id}
@@ -738,9 +734,9 @@
           ask: nextPage,
           key: `${room.id}/${scopedForYou?.paging}/${view.rows.length}`,
         }}
-        class="my-2 flex h-8 items-center justify-center gap-2 text-xs text-muted-foreground"
+        aria-label={vb.t("Carregando…")}
       >
-        {#if scopedForYou?.paging}<Spinner />{/if}{vb.t("Mostrar mais")}
+        <InboxSkeleton rows={1} />
       </div>
     {/if}
   </div>

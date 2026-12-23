@@ -15,7 +15,7 @@ export type SidebarBridge = {
   epicBusy: (epic: Epic) => string | null;
   waitsIn: (
     thread: string,
-  ) => readonly import("../features/waits/badge").BadgeWait[];
+  ) => readonly import("../../shared/state/types").MeWait[];
   /** Your read point in this room (the state module's `readPoint`): a row's unread messages and read mentions. */
   readPoint?: () => number;
   /** The red number of a thread of this room (the state module's `badge`, shared/state/select.ts). */

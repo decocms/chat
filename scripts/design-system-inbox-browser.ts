@@ -95,33 +95,37 @@ export async function auditDesignSystemInbox(
     );
     return id;
   }
+  // Set when the audit tears its routes down: an Inbox or profile read still in
+  // flight then finds its route already handled, which is not a failure.
+  let tearingDown = false;
   const inboxRoute = async (route: Route) => {
-    const response = await route.fetch();
-    assert(
-      response.ok(),
-      "Real Inbox endpoint must succeed before fixture projection",
-    );
-    InboxThreadsResult.parse(await response.json());
-    result.inboxReads++;
-    if (readFailures > 0) {
-      readFailures--;
-      await route.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({ error: "Controlled Inbox read failure" }),
-      });
-      return;
+    try {
+      const response = await route.fetch();
+      assert(
+        response.ok(),
+        "Real Inbox endpoint must succeed before fixture projection",
+      );
+      InboxThreadsResult.parse(await response.json());
+      result.inboxReads++;
+      if (readFailures > 0) {
+        readFailures--;
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Controlled Inbox read failure" }),
+        });
+        return;
+      }
+      await route.fulfill({ response, json: InboxThreadsResult.parse(data) });
+    } catch (error) {
+      if (!tearingDown) throw error;
     }
-    await route.fulfill({ response, json: InboxThreadsResult.parse(data) });
   };
   let data: InboxThreadsResult = { threads: [] };
   let waits: MeResult["waits"] = [];
   const meUrl = (url: URL) => url.pathname === "/api/me";
   // The web reads pages (?limit=10&cursor=…): match the path, whatever the query.
   const threadsUrl = (url: URL) => url.pathname === "/api/inbox/threads";
-  // Set when the audit tears its routes down: a profile read still in flight
-  // then finds its route already handled, which is not a failure.
-  let tearingDown = false;
   const meRoute = async (route: Route) => {
     try {
       const response = await route.fetch();
@@ -229,8 +233,9 @@ export async function auditDesignSystemInbox(
     );
     await expect(rows.nth(1)).toContainText(second.title);
     await expect(list.locator("[data-done]")).toHaveCount(0);
-    // The room's own thread row (ThreadRow): the tasks at the end of the line. A phone's list has no keys.
-    await expect(rows.first().locator("[data-inbox-tasks]")).toHaveText("1/3");
+    // The room's own thread row (ThreadRow) has one end slot: the red number, else the tasks. A phone's list has no keys.
+    await expect(rows.first().locator("[data-inbox-tasks]")).toHaveCount(0);
+    await expect(rows.nth(1).locator("[data-inbox-tasks]")).toHaveText("1/3");
     await expect(list.locator("[data-inbox-digit]")).toHaveCount(0);
     // The red number is the thread's u wait; no row has an action of its own, and there are no tabs.
     await expect(rows.first().locator("[data-state-badge]")).toHaveCount(1);
@@ -291,9 +296,17 @@ export async function auditDesignSystemInbox(
       await page.goto(url);
       const one = page.locator(row);
       await expect(one).toBeVisible();
-      // The room's thread has no tasks of its own here: only the Inbox's fixture has them.
-      if (url === inboxUrl)
-        await expect(one.locator("[data-inbox-tasks]")).toHaveText("1/3");
+      // The room's thread has no tasks of its own here: only the Inbox's fixture has them. This row has the red number
+      // in its end slot, so its tasks do not show; the other row has no number and shows them.
+      if (url === inboxUrl) {
+        await expect(one.locator("[data-state-badge]")).toHaveText("1");
+        await expect(one.locator("[data-inbox-tasks]")).toHaveCount(0);
+        await expect(
+          page.locator(
+            `[data-inbox-nav] [data-thread-inbox-row="${second.id}/${target}"] [data-inbox-tasks]`,
+          ),
+        ).toHaveText("1/3");
+      }
       const keys = one.locator("[data-inbox-digit]");
       await page.mouse.move(900, 500);
       await expect(keys).toHaveCSS("opacity", "0");
@@ -303,6 +316,38 @@ export async function auditDesignSystemInbox(
       assert(digit, "The row's hint names its digit");
       await page.keyboard.press(`ControlOrMeta+Digit${digit}`);
       await expect(page).toHaveURL((at) => at.searchParams.get("t") === review);
+    }
+    result.phases.push(result.phase);
+
+    result.phase = "the Inbox and the room say what waits on you";
+    // Someone asks you in the thread (an m wait, past every message, so no read clears it).
+    waits = [
+      {
+        ...waits[0]!,
+        ref: "m999999",
+        text: "Can you approve the typed UI?",
+      },
+    ];
+    for (const [url, row] of [
+      [
+        inboxUrl,
+        `[data-inbox-nav] [data-thread-inbox-row="${first.id}/${review}"]`,
+      ],
+      [
+        `${base}/b/${first.id}?threads=1`,
+        `[data-room-sidebar] [data-inbox-row="${review}"]`,
+      ],
+    ] as const) {
+      await page.goto(url);
+      const one = page.locator(row);
+      await expect(one.locator("[data-inbox-reason]")).toHaveText(
+        "Peer asks you for something",
+      );
+      await expect(one).toHaveAttribute("data-inbox-waiting", "ask");
+      // Only what locates the room differs.
+      await expect(one.locator("[data-inbox-place]")).toHaveCount(
+        url === inboxUrl ? 1 : 0,
+      );
     }
     if (phoneSize) await page.setViewportSize(phoneSize);
     result.phases.push(result.phase);

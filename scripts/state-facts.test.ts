@@ -1057,6 +1057,31 @@ describe("one thread map: every list of threads draws its rows from it", () => {
       facts(server({ room: older })).conversations.get(`${A}/tA2`)!.head?.last,
     ).toBe(inbox[1]!.last);
   });
+  test("the open room is newer for its threads' state and task count: 3/7 changes at once in the Inbox", () => {
+    const task = (id: number, status: string) => ({ id, status, done: 0 });
+    const room = {
+      id: A,
+      epics: [
+        {
+          id: "tA2",
+          title: "tA2",
+          status: "review",
+          last: 2000,
+          tasks: [task(1, "done"), task(2, "done"), task(3, "todo")],
+        },
+      ],
+      messages: [],
+      unread: [],
+      dismissedThreads: [],
+    } as unknown as Room;
+    expect(
+      facts(server({ room })).conversations.get(`${A}/tA2`)!.head,
+    ).toMatchObject({
+      status: "review",
+      done: false,
+      tasks: { done: 2, total: 3 },
+    });
+  });
   test("pages of every reader merge by key: the newest page's head is every list's", () => {
     const state = createState();
     state.setMe(fixture);
