@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
   import { isChatChannelId } from "../../../shared/dm";
@@ -31,6 +31,7 @@
   import { MESSAGE_AVATAR, MESSAGE_ROW } from "../room-shell/shape";
   import { welcomeText, type WelcomeCopyKey } from "./copy";
   import ConnectCard from "./ConnectCard.svelte";
+  import PromptLine from "./PromptLine.svelte";
   import { welcomeLanding } from "./landing";
   import { welcomePrompt } from "./prompt";
   import {
@@ -337,27 +338,6 @@
     "help",
     "helpDesktop",
   ];
-  let promptBox = $state<HTMLElement | null>(null);
-  /** Select the whole prompt (a click on it, or when the copy failed), for ⌘C / Ctrl+C. */
-  function selectPrompt() {
-    if (!promptBox) return;
-    const range = document.createRange();
-    range.selectNodeContents(promptBox);
-    const selection = getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  }
-  async function copy() {
-    try {
-      if (!navigator.clipboard) throw Error("unavailable");
-      await navigator.clipboard.writeText(prompt);
-      copied = "done";
-    } catch {
-      copied = "failed";
-      await tick();
-      selectPrompt();
-    }
-  }
   const openShown = $derived(filterRooms(open ?? [], query));
   let orgList = $state<HTMLElement | null>(null),
     orgMore = $state(false);
@@ -727,36 +707,7 @@
   {:else if item.kind === "prompt"}
     {#snippet body()}
       <!-- Once your agent is online the prompt is done with: the card keeps only who is online. -->
-      {#if !live.online}<div
-          class={[
-            "flex gap-2",
-            copied === "failed" ? "flex-col items-stretch" : "items-center",
-          ]}
-        >
-          <!-- A click selects the whole prompt (select-all); when copying fails it shows whole, selected, to copy by
-               hand. -->
-          <code
-            bind:this={promptBox}
-            data-welcome-prompt
-            class={[
-              "min-w-0 flex-1 rounded-control bg-muted px-3 py-2 font-mono text-xs select-all",
-              copied === "failed"
-                ? "max-h-40 overflow-y-auto break-all whitespace-pre-wrap"
-                : "truncate",
-            ]}>{prompt}</code
-          >{#if copied !== "failed"}<Button size="sm" onclick={copy}
-              ><Icon
-                icon={copied === "done" ? "check" : "copy-01"}
-                size={14}
-              />{say(copied === "done" ? "copied" : "copyPrompt")}</Button
-            >{/if}
-        </div>
-        {#if copied === "failed"}<p
-            class="m-0 text-xs text-muted-foreground"
-            data-welcome-copy-failed
-          >
-            {say("copyFailed")}
-          </p>{/if}{/if}
+      {#if !live.online}<PromptLine {lang} {prompt} bind:copied />{/if}
       {@render waitingView()}
     {/snippet}
     {@render card(body)}

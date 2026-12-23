@@ -18,7 +18,9 @@
   import { get } from "svelte/store";
   import { settingsHref } from "../account/settings";
   import type { RoomAgentSession } from "./room";
-  import { callableOf, connectPrompt } from "./model";
+  import { callableOf } from "./model";
+  import { inAppPrompt } from "../welcome/prompt";
+  import PromptLine from "../welcome/PromptLine.svelte";
   import {
     PROFILE_ERROR_TEXT,
     roomAgentText,
@@ -39,10 +41,11 @@
   import { KIND_NAME, machineLabel, wizardCards } from "./wizard";
   /**
    * "Adicionar agent" (Pamela, mock v3): a dialog in two steps (a bottom drawer on a phone).
-   * 1. Three ways, one short line and one action each. "No seu computador": one row per computer with the agents
+   * 1. Two ways, one short line and one action each. "No seu computador": one row per computer with the agents
    *    installed on it (a click on one picks the agent and the computer; an offline computer, or one with no agent, is
-   *    disabled and goes to the end), the setup command with Copiar, and the Windows installer. "Na nuvem": Configurar.
-   *    "Numa sessão aberta": Copiar prompt. Under them, "Fila e status" when the room has one (`queuePanel`).
+   *    disabled and goes to the end), the onboarding's prompt line (PromptLine: the AI installs and connects it, no
+   *    terminal; Pamela, thread 84a670d1, in place of the setup command and of "Numa sessão aberta"), and the Windows
+   *    installer. "Na nuvem": Configurar. Under them, "Fila e status" when the room has one (`queuePanel`).
    * 2. The name, filled with the next free one. Adicionar adds the agent (owner.addAgent), on in this room. On the
    *    computer whose runner answers here (GET /where), also its repo folder: the current one, or the first suggestion
    *    when the current one has no repo. A changed folder is saved on the runner first (POST /folder).
@@ -341,8 +344,14 @@
       : copied === `fail:${key}`
         ? text("copyFailed")
         : fallback;
-  const install = $derived(`curl -fsSL ${origin}/setup.sh | sh`);
-  const prompt = $derived(connectPrompt(origin, owner.roomId));
+  // The onboarding's full prompt, for someone who already uses the chat (Pamela, thread 84a670d1).
+  const prompt = $derived(
+    inAppPrompt(lang, {
+      origin,
+      email: owner.account,
+      roomId: owner.roomId,
+    }),
+  );
   const cloud = $derived(settingsHref("cloud", owner.roomId));
   onDestroy(() => {
     active = false;
@@ -483,12 +492,12 @@
           <DialogTitle>{text("connectAgent")}</DialogTitle>
           <DialogDescription>{text("wizPickDesc")}</DialogDescription>
         </div>
-        <div class="grid gap-2.5">
+        <div class="grid grid-cols-1 gap-2.5">
           <!-- 1. Your computer: its rows (a click on an agent picks it and the computer), the setup command for another
                computer, and Windows' installer. -->
           <section
             data-agent-setup="computer"
-            class={cn(CARD, "grid gap-2.5 p-3")}
+            class={cn(CARD, "grid min-w-0 grid-cols-1 gap-2.5 p-3")}
           >
             {@render head(
               "app-laptop",
@@ -569,7 +578,8 @@
                 </div>
               {/each}
             </div>
-            {@render cmd("setup", install, text("copyCmd"))}
+            <!-- The onboarding's prompt line (Pamela, thread 84a670d1): the AI installs and connects everything, no terminal. -->
+            <PromptLine {lang} {prompt} />
             <p
               class="m-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-0.5 text-xs text-muted-foreground"
             >
@@ -595,21 +605,6 @@
               href={cloud}
               data-agent-cloud
               class="shrink-0">{text("footSetUp")}</Button
-            >
-          </section>
-          <!-- 3. A session already open: the prompt to paste in it. -->
-          <section
-            data-agent-setup="once"
-            class={cn(CARD, "flex items-center gap-3 p-3")}
-          >
-            {@render head("copy-01", text("optSession"), text("optSessionSub"))}
-            <Button
-              size="sm"
-              variant="secondary"
-              data-agent-copy="prompt"
-              class="shrink-0"
-              onclick={() => void copy("prompt", prompt)}
-              >{copyLabel("prompt", text("footCopyPrompt"))}</Button
             >
           </section>
         </div>

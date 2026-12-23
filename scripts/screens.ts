@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -839,6 +839,76 @@ try {
     shots.push("agents-mention-1440.png");
     await solo.close();
   }
+  if (flag("agent-connect-sheet")) {
+    // "Conectar" from inside the app (the sidebar's "Seu agent · Não conectado"): the same "Adicionar agent" sheet, whose
+    // "Copiar prompt" copies the onboarding's full prompt for someone who already uses the chat (Pamela, deco.chat thread
+    // 84a670d1). You have no agent here (faked: the room's agents with none of yours). Dark, then light; the copied
+    // prompt is saved next to the screens. Works on main too (the short prompt), for the before.
+    for (const scheme of ["dark", "light"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+        origin: base,
+      });
+      await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+      await context.route(
+        /\/api\/books\/[^/]+\/agents(\?|$)/,
+        async (route) => {
+          if (route.request().method() !== "GET") return route.continue();
+          const response = await route.fetch();
+          const data = (await response.json()) as Record<string, unknown>;
+          await route.fulfill({
+            response,
+            json: { ...data, agents: [], mine: [], callable: undefined },
+          });
+        },
+      );
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      const connect = page.locator("[data-agent-connect]").first();
+      await connect.waitFor({ timeout: 20_000 });
+      await connect.click();
+      const copyPrompt = page
+        .locator('[data-prompt-copy], [data-agent-copy="prompt"]')
+        .first();
+      await copyPrompt.waitFor({ timeout: 10_000 });
+      await page.waitForTimeout(600);
+      const sheet = `agent-connect-sheet-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, sheet) });
+      shots.push(sheet);
+      await copyPrompt.click();
+      await page.waitForTimeout(300);
+      const copiedPrompt = await page.evaluate(() =>
+        navigator.clipboard.readText(),
+      );
+      assert(
+        copiedPrompt.length > 0,
+        "agent-connect-sheet: a prompt is copied",
+      );
+      await Bun.write(
+        join(out, `agent-connect-prompt-${scheme}.txt`),
+        copiedPrompt,
+      );
+      // Ajustes, with no agent connected yet (faked): the same prompt line.
+      await context.route(/\/api\/agents$/, (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({ json: { agents: [], last_used: null } })
+          : route.continue(),
+      );
+      await page.goto(`${base}/settings#agents`, { waitUntil: "networkidle" });
+      const setup = page.locator("[data-setup-instructions]").first();
+      await setup.waitFor({ timeout: 20_000 });
+      await setup.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(600);
+      const settings = `agent-connect-settings-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, settings) });
+      shots.push(settings);
+      await context.close();
+    }
+  }
   if (flag("agents-wizard")) {
     // "Seus agents" opens in place (an accordion), and "Adicionar agent" is a dialog in two steps (a bottom drawer on
     // a phone): the computers with their agents (an offline one and one with no agent are disabled, at the end), the
@@ -1029,7 +1099,7 @@ try {
       );
       await shot("name");
       await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator('[data-agent-setup="once"]').waitFor();
+      await wizard.locator('[data-agent-setup="computer"]').waitFor();
       await wizard
         .locator(
           `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`,
@@ -3291,7 +3361,7 @@ try {
         await page.waitForTimeout(300);
         await mine.locator("[data-agent-new]").click();
         const wizard = page.locator("[data-agent-wizard]");
-        await wizard.locator('[data-agent-setup="once"]').waitFor();
+        await wizard.locator('[data-agent-setup="computer"]').waitFor();
         for (const way of ["computer", "sandbox", "once"])
           if (!(await wizard.locator(`[data-agent-setup="${way}"]`).count()))
             throw new Error(`team: Adicionar agent has no "${way}" way`);
