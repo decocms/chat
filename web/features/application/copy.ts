@@ -1912,6 +1912,7 @@ const EN: Readonly<Record<string, string>> = {
   "Pode fechar.": "You can close it.",
   "Falta algo?": "Is anything missing?",
   "Ainda precisa disso?": "Do you still need this?",
+  "Pull request": "Pull request",
   // "Parecem concluídas", one by one, and the triage on them (mock chat-inbox-v3, items 2 and 3).
   "Clique numa para abrir a thread": "Click one to open its thread",
   "Concluir todas ({n})": "Complete all ({n})",

@@ -233,7 +233,8 @@ class Refused {
 }
 /** A refusal on the wire: its text in `message`, its stable code (or its status's) in `data.code`. */
 function refusedError(out: Refused) {
-  const code = out.code ?? (out.status ? statusErrorCode(out.status) : undefined);
+  const code =
+    out.code ?? (out.status ? statusErrorCode(out.status) : undefined);
   return {
     code: RpcErrorCode.REFUSED,
     message: out.error,
@@ -273,6 +274,16 @@ import {
 } from "../shared/dm";
 import { reviewDay, reviewDue } from "./smartInbox";
 import { buildBrief, type WhoCache } from "./inboxBrief";
+import {
+  agoraOf,
+  peekText,
+  prsOf,
+  TRIAGE_PEEK_FILES,
+  TRIAGE_PEEK_MAX,
+  TRIAGE_PEEK_MESSAGES,
+  TRIAGE_PEEK_PRS,
+  TRIAGE_STALE_MS,
+} from "../shared/triagePeek";
 import {
   briefCardSpec,
   briefDay,
@@ -947,14 +958,16 @@ export class Book extends DurableObject<Env> {
   /** The room's own tasks (epic_id "main"): the "## Tarefas" checklist of the room doc, synced like an epic's. */
   roomTasks() {
     return this.sql
-      .exec<{
-        id: string;
-        title: string;
-        done: number;
-        owner: string | null;
-        due: string | null;
-        status: string | null;
-      } & DoingColumns>(
+      .exec<
+        {
+          id: string;
+          title: string;
+          done: number;
+          owner: string | null;
+          due: string | null;
+          status: string | null;
+        } & DoingColumns
+      >(
         `SELECT id, title, done, owner, due, status, ${DOING_COLUMNS} FROM tasks WHERE epic_id = 'main' ORDER BY ts`,
       )
       .toArray()
@@ -1016,15 +1029,17 @@ export class Book extends DurableObject<Env> {
         ]),
     );
     const tasks = this.sql
-      .exec<{
-        id: string;
-        epic_id: string;
-        title: string;
-        done: number;
-        owner: string | null;
-        due: string | null;
-        status: string | null;
-      } & DoingColumns>(
+      .exec<
+        {
+          id: string;
+          epic_id: string;
+          title: string;
+          done: number;
+          owner: string | null;
+          due: string | null;
+          status: string | null;
+        } & DoingColumns
+      >(
         `SELECT id, epic_id, title, done, owner, due, status, ${DOING_COLUMNS} FROM tasks ORDER BY ts`,
       )
       .toArray()
@@ -1550,7 +1565,10 @@ export class Book extends DurableObject<Env> {
     await this.writeThreadWaits(id, (statements) =>
       this.env.DB.batch(statements),
     );
-    if (owners) this.ctx.waitUntil(poke(this.env, owners, { t: "me" }, { activity: true }));
+    if (owners)
+      this.ctx.waitUntil(
+        poke(this.env, owners, { t: "me" }, { activity: true }),
+      );
     else this.pokeMembers(false, { activity: true });
   }
   messageRows(rows: readonly unknown[]): Msg[] {
@@ -3660,16 +3678,17 @@ export class Book extends DurableObject<Env> {
         const members = await this.members();
         // No wake (a webhook's line, or a loop of agents, src/agentRun.ts): every member's poke is final and names no
         // agent, and the router does not run now. A listen that asks later gets the same answer.
-        const plan = !opts.wake || this.looped(m)
-          ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
-          : book
-            ? await this.wakePlan(book, m, members).catch(
-                (e) => (
-                  console.error("wake plan", String(e)),
-                  new Map<string, WakePlan>()
-                ),
-              )
-            : new Map<string, WakePlan>();
+        const plan =
+          !opts.wake || this.looped(m)
+            ? new Map<string, WakePlan>(members.map((e) => [e, { to: [] }]))
+            : book
+              ? await this.wakePlan(book, m, members).catch(
+                  (e) => (
+                    console.error("wake plan", String(e)),
+                    new Map<string, WakePlan>()
+                  ),
+                )
+              : new Map<string, WakePlan>();
         // The thread's news (u) is written before the pokes, so the /api/me they bring already counts it.
         await this.unreadWaits(m, members, opts.push).catch((e) =>
           console.error("unread waits", String(e)),
@@ -4471,6 +4490,73 @@ export class Book extends DurableObject<Env> {
       )
       .toArray()[0];
     return row?.author ?? null;
+  }
+  /** What the smart Inbox's triage shows of `threads` (shared/triagePeek.ts, POST /api/smart-inbox/triage): the doc's
+   *  **Agora:** paragraph and when the doc changed, the last lines `me` may see, the pull requests the thread and its
+   *  doc name, and its files. Reads only this room's SQLite. The route checked membership. */
+  triagePeek(bookId: string, threads: readonly string[], me: string) {
+    this.bind(bookId);
+    return threads.slice(0, TRIAGE_PEEK_MAX).map((thread) => {
+      const doc = this.get(`doc:${thread}`) ?? "";
+      const docTs =
+        (this.sql
+          .exec<{ ts: number | null }>(
+            `SELECT max(ts) AS ts FROM (SELECT max(ts) AS ts FROM doc_versions WHERE doc = ? UNION ALL SELECT last AS ts FROM doc_dirty WHERE doc = ?)`,
+            thread,
+            thread,
+          )
+          .one().ts as number | null) ?? null;
+      const rows = this.sql
+        .exec<{
+          id: number;
+          author: string;
+          agent_name: string | null;
+          ts: number;
+          text: string | null;
+          files: string | null;
+        }>(
+          `SELECT id, author, agent_name, ts, text, files FROM messages WHERE thread = ? AND deleted IS NULL AND ${VISIBLE_SQL()} ORDER BY id DESC LIMIT 200`,
+          thread,
+          me,
+        )
+        .toArray();
+      const last = rows
+        // raw-text: only asks whether the line has any text; it is flattened below.
+        .filter((m) => (m.text ?? "").trim())
+        .slice(0, TRIAGE_PEEK_MESSAGES)
+        .reverse()
+        .map((m) => ({
+          id: m.id,
+          author: m.author,
+          agent_name: m.agent_name,
+          ts: m.ts,
+          text: peekText(flatText(m.text ?? "")),
+        }));
+      const prs = prsOf(
+        [doc, ...rows.map((m) => flatText(m.text ?? ""))].join("\n"),
+      ).slice(0, TRIAGE_PEEK_PRS);
+      const files: { id: string; name: string; type: string }[] = [];
+      for (const m of rows)
+        for (const f of storedEpicFiles(m.files))
+          if (
+            files.length < TRIAGE_PEEK_FILES &&
+            !files.some((g) => g.id === f.id)
+          )
+            files.push({ id: f.id, name: f.name, type: f.type });
+      const summary = agoraOf(doc);
+      const lastTs = rows[0]?.ts ?? 0;
+      return {
+        thread,
+        summary,
+        summary_ts: docTs,
+        last_ts: lastTs,
+        stale:
+          !summary || (docTs !== null && lastTs - docTs >= TRIAGE_STALE_MS),
+        messages: last,
+        prs,
+        files,
+      };
+    });
   }
   online() {
     // The call's recorder has the room open, and is not a person.

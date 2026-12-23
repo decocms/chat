@@ -6,6 +6,7 @@
   import AppSnackbar from "../../features/snackbar/AppSnackbar.svelte";
   import SmartBrief from "../../features/smart-inbox/SmartBrief.svelte";
   import type { InboxBriefPort } from "../../features/smart-inbox/brief";
+  import type { TriagePeekItem } from "../../../shared/schemas";
   import AvatarTile from "../../lib/studio/AvatarTile.svelte";
   // chat's summary of the day in the Inbox, with test data and a port that answers at once, for the triage's
   // screenshots and design review (`dev/gallery.html?probe=triage&theme=dark&lang=en`): the frame as the app draws
@@ -72,6 +73,88 @@
     stuck: [],
     total: { needs: 2, done: 2, stuck: 0 },
   };
+  const EMPTY = {
+    summary: null,
+    summary_ts: null,
+    last_ts: now,
+    stale: true,
+    messages: [],
+    prs: [],
+    files: [],
+  };
+  const msg = (
+    id: number,
+    name: string,
+    minutes: number,
+    text: string,
+    agent = false,
+  ) => ({
+    id,
+    name,
+    agent,
+    ...(agent
+      ? {}
+      : { email: `${name.split(" ")[0]!.toLowerCase()}@example.test` }),
+    ts: now - minutes * min,
+    text,
+  });
+  const PEEKS: Record<string, Omit<TriagePeekItem, "book_id" | "thread">> = {
+    "r1/t1": {
+      summary:
+        "O Pix fica pronto em 2 dias; o boleto depende do banco e entra só em fevereiro. Falta você decidir qual canal entra primeiro no Q1.",
+      summary_ts: now - 20 * min,
+      last_ts: now - 18 * min,
+      stale: false,
+      messages: [
+        msg(
+          11,
+          "Bia Souza",
+          90,
+          "Pelo que vi, o banco só libera o boleto em fevereiro.",
+        ),
+        msg(
+          12,
+          "Claude de Ana",
+          40,
+          "Comparei os dois: o Pix sai em 2 dias, o boleto precisa do contrato com o banco.",
+          true,
+        ),
+        msg(
+          13,
+          "Claude de Ana",
+          18,
+          "Pix ou boleto primeiro? Sigo com o que você escolher.",
+          true,
+        ),
+      ],
+      prs: [
+        {
+          url: "https://github.com/example/loja/pull/412",
+          repo: "loja",
+          n: 412,
+        },
+        {
+          url: "https://github.com/example/loja/pull/415",
+          repo: "loja",
+          n: 415,
+        },
+      ],
+      files: [{ id: "f1", name: "fluxo-pix.png", type: "image/png" }],
+    },
+    "r1/t2": {
+      summary:
+        "O plano anual sai por 12 × R$ 49 com 2 meses grátis. A Bia precisa da sua confirmação para publicar a página.",
+      summary_ts: now - 60 * min,
+      last_ts: now - 40 * min,
+      stale: false,
+      messages: [
+        msg(21, "Bia Souza", 60, "Montei a página do plano anual."),
+        msg(22, "Bia Souza", 40, "Ana, confirma o preço do plano anual?"),
+      ],
+      prs: [],
+      files: [{ id: "f2", name: "precos.pdf", type: "application/pdf" }],
+    },
+  };
   const message = {
     id: 1,
     ts: new Date().setHours(8, 0, 0, 0),
@@ -86,6 +169,17 @@
     snooze: ok,
     keep: ok,
     remind: ok,
+    // What POST /api/smart-inbox/triage answers (Book.triagePeek), test data; ?peek=0 shows the triage without it.
+    peek: (rows) =>
+      Promise.resolve(
+        params.get("peek") === "0"
+          ? null
+          : rows.map((r) => ({
+              book_id: r.book,
+              thread: r.thread,
+              ...(PEEKS[`${r.book}/${r.thread}`] ?? EMPTY),
+            })),
+      ),
   };
   const vb = {
     t,
