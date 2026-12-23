@@ -9782,3 +9782,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Only one person had the prefetch. For that person, a thread again opens with the five messages that the room keeps.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-23 · fix/inbox-reply-optimistic · The triage's reply is the room's composer
+
+- Agent: claude-opus-5-5
+- Context: Pamela (thread 2ab5c1c0, m7815): a reply from the Inbox's triage did not show where she typed it, so it felt not sent. The triage sent it over HTTP, waited, and went to the next item; its thread preview never drew it. Then (m7825): she could not @mention anyone there.
+- Decision: The triage's reply field is the room's `ComposerForm`, bound to the item's room as "Nova thread" binds it from the Inbox (`loadLauncherRoom`, the content API's `room.command`, the room's upload), with its own memory drafts (`triageDrafts`). The thread preview draws the composer's outbox (`withOutbox`) with the room's sending and failed rows. After the server's yes, the thread is read again and its copy (same client_id) settles the outbox (`observeEcho`). The triage stays on the item for 900 ms (`REPLY_BEAT_MS`) after the copy shows, then goes on.
+- Other options: Keep the plain textarea and add the @ list and an optimistic row by hand (a second composer, against "reuse"). Stay on the item after a reply until J (changes "Enter sends and goes on"). Go on at once (you do not see your reply land, the bug). Put the reply in the app's room drafts (`composerDrafts`), so it waits for the room's socket echo, which the triage does not have.
+- Risk: low
+- Undo: Revert the commit: TriageFocus gets its textarea and `port.remind` back.
+- Status: open
