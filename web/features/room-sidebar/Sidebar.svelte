@@ -18,12 +18,16 @@
   import MutationStatus from "./MutationStatus.svelte";
   import { createRoomMutations } from "./session";
   import ThreadMenu from "./ThreadMenu.svelte";
+  import ThreadRenameDialog from "./ThreadRenameDialog.svelte";
+  import { localTimes } from "../chat/time";
   import HooksDialog from "../hooks/HooksDialog.svelte";
   import { epicStatus } from "./model";
   import {
+    canRenameThread,
     copyThreadLink,
     dismissThreadNotification,
     killThread,
+    renameThread,
     toggleThreadDone,
     type NoticeAction,
   } from "./threadActions";
@@ -114,6 +118,9 @@
   } | null>(null);
   // The thread whose Webhooks dialog is open (ThreadMenu's "Webhooks"), "main" for the room's own conversation.
   let hooksFor = $state<string | null>(null);
+  // The thread whose rename dialog is open (ThreadMenu's "Renomear thread"), with its title as drawn then.
+  let renameOpen = $state(false),
+    renaming = $state({ id: "", title: "" });
   let announcement = $state("");
   // The threads as drawn: a state the menu just set shows in the inbox at once (optimistic), before the room's copy.
   const edits = untrack(() => owner.edits);
@@ -314,6 +321,23 @@
         t={vb.t}
         onclose={closeMenu}
         oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
+        onrename={canRenameThread(room, epic.id)
+          ? () => {
+              renaming = {
+                id: epic.id,
+                title: localTimes(owner.drawn(epic).title),
+              };
+              renameOpen = true;
+            }
+          : undefined}
+        unread={vb.boldIn(epic.id)}
+        onread={vb.markRead
+          ? (read) => {
+              vb.markRead?.(epic.id, read);
+              // The open thread reads what it shows: unread, it leaves for the room's main, as an email does.
+              if (!read && thread === epic.id) open("main");
+            }
+          : undefined}
         ondismiss={!epic.done &&
         room.members.includes(room.me) &&
         !room.dismissedThreads?.includes(epic.id)
@@ -341,6 +365,12 @@
             }
           : undefined}
       />{/if}{/key}
+  {#if renaming.id}{@const id = renaming.id}<ThreadRenameDialog
+      bind:open={renameOpen}
+      title={renaming.title}
+      t={vb.t}
+      onsave={(title) => void renameThread(owner, { id }, title, say, vb.t)}
+    />{/if}
   {#if hooksFor}<HooksDialog
       open
       onOpenChange={(open) => {

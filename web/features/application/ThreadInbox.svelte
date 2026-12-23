@@ -448,6 +448,8 @@
         if (menuOwner?.owns(binding))
           void copyThreadLink(row.item.book_id, row.item.thread, say, t);
       }}
+      unread={row.strong}
+      onread={(read) => menuOwner?.markRead(binding, row.item, read)}
       ondismiss={() =>
         void menuOwner?.dismiss(binding, row.item, seenId, say, t)}
       onstatus={onstatus && (() => onstatus?.(binding, row, say))}

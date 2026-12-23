@@ -71,6 +71,7 @@ import {
   THREAD_KILL_UNDO_MS,
   copyThreadLink,
   killThread,
+  renameThread,
   type NoticeAction,
 } from "../room-sidebar/threadActions";
 import { suggestionIdentity, suggestionAt } from "../room-sidebar/model";
@@ -1396,6 +1397,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             if (owned()) pickThread(id);
           },
           threadMenu: {
+            unread: (id) => {
+              const one = get(services.personal.facts).conversations.get(
+                `${value.id}/${id}`,
+              );
+              return !!one && threadBold(one);
+            },
+            markRead: (id, read) => {
+              if (owned()) void services.rooms.threadRead(value.id, id, !read);
+            },
             copy: (id) => {
               if (owned())
                 void copyThreadLink(
@@ -1443,6 +1453,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 () => {
                   if (selected() === id) pickThread("main");
                 },
+              );
+            },
+            rename: (id, title) => {
+              if (!owned()) return;
+              void renameThread(
+                mutations,
+                { id },
+                title,
+                (text, action) => {
+                  if (current())
+                    showNotice(text, action ? 8000 : 2500, action ?? null);
+                },
+                t,
               );
             },
           },
@@ -1606,6 +1629,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               `${value.id}/${target}`,
             );
             return !!one && threadBold(one);
+          },
+          markRead: (target: string, read: boolean) => {
+            if (current())
+              void services.rooms.threadRead(value.id, target, !read);
           },
           notificationLevel: () => me()?.notification_level ?? "mentions",
           notice: (text: string, action?: NoticeAction) => {

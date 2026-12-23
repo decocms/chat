@@ -22,6 +22,9 @@ export type SidebarBridge = {
   needsYouIn: (thread: string) => number;
   /** A thread of this room is bold: new since you read it (the state module's `threadBold`, as every list). */
   boldIn: (thread: string) => boolean;
+  /** "Marcar como lida" (true) / "Marcar como não lida" (false) on a conversation of this room, for you only (the
+   *  rooms session's `threadRead`). None: no read item in the thread menu. */
+  markRead?: (thread: string, read: boolean) => void;
   /** Your notification level (/api/me, absent = "mentions"): a thread's slot shows an @ for a mention, else the
    *  number (waits/badge.ts stateBadge). */
   notificationLevel?: () => import("../../shared/schemas").NotificationLevel;
