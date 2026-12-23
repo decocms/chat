@@ -9264,6 +9264,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-22 · feat/thread-row-end-slot · One slot at the end of a thread row
+
+- Agent: claude-opus-5-6
+- Context: Gimenes approved the mock (option A, `@` in the center): one slot at the end of a thread row, with a mention, else the number, else the tasks, the same in a room and in the Inbox. The mock does not say these details.
+- Decision:
+  - A new component, `RowEnd`, with a pure rule, `rowEnd`. `StateBadge` does not change, because rooms, DMs, folders and the tray use it. `InboxRow` takes the slot as a snippet (`end`).
+  - A done thread has no mention and no number, in both lists. The room's list did this already.
+  - A done thread with tasks shows its count, not the ✓. The ✓ is the `check` icon (rule 13), in the same 18px box as the number.
+  - The `@` uses `text-destructive-text`. In light, its contrast is under 4.5:1 on a row under the pointer and on the selected row. No existing token is a darker red.
+  - The gallery has the two real lists with the same threads (`?probe=row-end`). The room layout browser suite compares them.
+- Other options: change `StateBadge` for all its users (Gimenes asked only for thread rows); a new darker red token (it changes the approved color).
+- Risk: low. A row with a mention or a number does not show its tasks: they are in the tooltip, and a phone has no tooltip.
+- Undo: revert the commit.
+- Status: open
+
 ### 2026-12-22 · 0485e782/chat-ux-check · chat-ux sync check on feature pull requests
 
 - Agent: claude-opus-5-5
