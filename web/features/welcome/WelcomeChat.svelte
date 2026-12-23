@@ -702,6 +702,16 @@
   {/if}
 {/snippet}
 
+{#snippet later()}
+  <!-- "Conectar depois" from the first second of the wait (Pamela, thread 84a670d1): the onboarding goes on and the AI
+       you picked stays picked. -->
+  {#if !live.online && !progress.skipped}<Button
+      variant="secondary"
+      class="mt-3"
+      data-welcome-later
+      onclick={() => session.skip()}>{say("skip")}</Button
+    >{/if}
+{/snippet}
 {#snippet line(item: WelcomeLine)}
   {#if item.kind === "connect"}
     <div class="max-w-xl">
@@ -750,6 +760,7 @@
       {@render waitingView()}
     {/snippet}
     {@render card(body)}
+    {@render later()}
   {:else if item.kind === "machine" && live.machine && progress.pick}
     {#snippet body()}
       <div class="flex items-center gap-3">
@@ -775,6 +786,7 @@
         </p>{/if}
     {/snippet}
     {@render card(body)}
+    {@render later()}
   {:else if item.kind === "rooms"}
     <!-- Your rooms, each with its last line: a look inside before you open it. -->
     <ul

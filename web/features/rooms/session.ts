@@ -224,6 +224,29 @@ export function createRoomsSession(
         () => [stateModule.hold(intents.readRoom(id))],
       );
     },
+    /** "Marcar como lida" / "Marcar como não lida" on one conversation of a room ("main": the room's own), for you
+     *  only: drawn at once in every list and number (the state module's `read` or `unread`), the server keeps it for
+     *  your other devices; a refused change puts it back. Unread stays until you open the conversation. */
+    threadRead(id: string, thread: string, unread: boolean) {
+      const isUnread = (me: MeResult) =>
+        me.waits.some(
+          (wait) =>
+            wait.book_id === id &&
+            wait.thread === thread &&
+            /^u/.test(wait.ref),
+        );
+      return run(
+        `thread-read:${id}/${thread}`,
+        (signal) => personal.api.threadRead(id, thread, unread, signal),
+        (me) => isUnread(me) === unread,
+        id,
+        () => [
+          stateModule.hold(
+            unread ? intents.unread(id, thread) : intents.read(id, thread, 0),
+          ),
+        ],
+      );
+    },
     /** The star on a room: it joins or leaves your Favoritos. The star and every list change at once (the state
      *  module's `star`); a refused change puts them back. */
     favorite(id: string, on: boolean) {

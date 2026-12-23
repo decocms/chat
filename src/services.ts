@@ -27,6 +27,7 @@ import {
 } from "./person";
 import { EMAIL_RE } from "./auth";
 import { asLang, cookieLang, reqLang } from "./lang";
+import { triagePeek, triageThread } from "./triagePeek";
 import {
   MeBook,
   MeData,
@@ -700,9 +701,7 @@ export function services(
             )
               .bind(Date.now(), roomId, email)
               .run()
-              .then(() =>
-                poke(env, [email], { t: "me" }, { activity: true }),
-              ),
+              .then(() => poke(env, [email], { t: "me" }, { activity: true })),
           );
         return { online: out.online };
       },
@@ -712,8 +711,7 @@ export function services(
       ...(opts.agentRpc
         ? {}
         : {
-            openRoom: (roomId: string) =>
-              openRoom(env, roomId, email, myOrgs),
+            openRoom: (roomId: string) => openRoom(env, roomId, email, myOrgs),
           }),
     },
     roomState: (roomId, query) =>
@@ -804,6 +802,8 @@ export function services(
       bookStub(env, bookId)
         .readThreadFor(bookId, email, thread)
         .catch((e) => console.error("thread read", String(e))),
+    threadUnread: (bookId, thread) =>
+      bookStub(env, bookId).markThreadUnread(bookId, email, thread),
     waitCleared: (bookId, ref) =>
       ctx.waitUntil(
         bookStub(env, bookId)
@@ -1205,6 +1205,9 @@ export function services(
       const id = await openSmartInbox(env, email, en);
       return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
     },
+    triagePeek: (items) => triagePeek(env, email, items),
+    triageThread: (book_id, thread) =>
+      triageThread(env, email, book_id, thread),
     broadcasts: {
       preview: async (audience) => {
         const r = await resolveAudience(env.DB, email, audience);

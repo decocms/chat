@@ -44,6 +44,8 @@ export type PrefetchEnvironment = {
   /** The server says you are not in this room (this tab or another one heard it): it leaves the screen, and its saved
    *  copy goes. */
   denied(roomId: string): void;
+  /** The windows came from the disk, one was read, or one went: a loading screen that draws one looks again. */
+  changed?(): void;
   /** Browser RUM: the thread that opens had its messages here, or not. */
   opened?(roomId: string, thread: string, hit: boolean): void;
   /** The other tabs of this browser. */
@@ -159,6 +161,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       windows.set(key, window);
     else windows.delete(key);
     save(key);
+    env.changed?.();
   }
   function forget(room: string) {
     unseen.delete(room);
@@ -517,6 +520,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       }
     watches.delete(early);
     ready = true;
+    env.changed?.();
     next(0);
   });
 
@@ -542,6 +546,16 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
           env.opened?.(room.id, thread, false);
       }
       return next;
+    },
+    /** The saved messages of a thread whose room is not on this device (room-shell/savedThread.ts), to look at only.
+     *  None of a room that refused you, and none while one of them changed and was not read again. */
+    window(room: string, thread: string): ThreadWindow | null {
+      if (dead || refused.has(room)) return null;
+      const window = windows.get(windowKey(room, thread)),
+        changed = unseen.get(room);
+      return window && !window.messages.some((m) => changed?.has(m.id))
+        ? window
+        : null;
     },
     shown(snapshot: RootRoomSnapshot) {
       if (

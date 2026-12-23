@@ -62,14 +62,12 @@
     canRenameThread,
     copyThreadLink,
     killThread,
-    renamedTitle,
     renameThread,
     toggleThreadDone,
   } from "../room-sidebar/threadActions";
   import { canKillThread } from "../../../shared/threadKill";
-  import TitledDialog from "../../lib/components/TitledDialog.svelte";
+  import ThreadRenameDialog from "../room-sidebar/ThreadRenameDialog.svelte";
   import { localTimes } from "../chat/time";
-  import Input from "../../lib/studio/Input.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
@@ -81,6 +79,7 @@
   import { studioType } from "../../lib/components/type";
   import { NO_SEARCH, roomSearch, searchPlaceholder } from "../chat/roomSearch";
   import Count from "../../lib/components/Count.svelte";
+  import { threadsBarShortcut } from "../app-navigation/shortcut";
   import { userCenterCount } from "../user-center/count";
   import { badge } from "../../../shared/state/select";
   let {
@@ -183,6 +182,35 @@
   // column never opens on its own), its members' names under its title, and no presence or "Ligar para" (a DM's).
   const group = $derived(!header.room.book.dm && isGroupBook(header.room.book));
   const conversation = $derived(!!header.room.book.dm || group);
+  // Desktop, a room with its threads bar (not a DM, a group, the smart Inbox or a thread beside the Inbox's list): ◧
+  // closes the bar (B) or pins it open again (A); with the bar closed, a pointer resting on ◧ or the room's name shows
+  // it over the chat (Pamela's mock "J evoluída", deco.chat b1e9be13fb69 thread 1cc52090).
+  const threadsBar = $derived(
+    !$geometry.mobile && !conversation && !list && !solo,
+  );
+  const barClosed = $derived(threadsBar && $geometry.sidebarCollapsed);
+  // A tap on ◧ shows the bar over the chat; a click pins it (A). The pointer's kind comes with pointerdown.
+  let toggleTouch = false;
+  const peekTrigger = {
+    enter(event: PointerEvent) {
+      if (barClosed && event.pointerType !== "touch") layout.peekSidebar();
+    },
+    leave(event: PointerEvent) {
+      if (barClosed && event.pointerType !== "touch") layout.unpeekSidebar();
+    },
+  };
+  function toggleThreads() {
+    if (barClosed && toggleTouch) {
+      if ($geometry.sidebarPeek) layout.unpeekSidebar("now");
+      else layout.peekSidebar("now");
+      return;
+    }
+    layout.toggleSidebar();
+  }
+  const peekField = () =>
+    document.querySelector<HTMLElement>(
+      "[data-threads-peek] [data-list-top-bar] input",
+    );
   const others = $derived(
     header.room.members
       .filter((email) => email !== header.room.me)
@@ -274,22 +302,16 @@
     );
   }
   let renameOpen = $state(false),
-    renameDraft = $state(""),
     renameShown = $state(""),
-    renameThreadId = $state(""),
-    renameField = $state<HTMLInputElement | null>(null);
+    renameThreadId = $state("");
   function openRename() {
     if (!current() || !phoneEpic || !phoneRenamable) return;
     renameShown = localTimes(header.owner.drawn(phoneEpic).title);
     renameThreadId = phoneEpic.id;
-    renameDraft = renameShown;
     renameOpen = true;
   }
-  function saveRename() {
-    renameOpen = false;
-    if (!current() || renameThreadId !== header.thread) return;
-    const title = renamedTitle(renameDraft, renameShown);
-    if (title)
+  function saveRename(title: string) {
+    if (current() && renameThreadId === header.thread)
       void renameThread(
         header.owner,
         { id: renameThreadId },
@@ -685,6 +707,52 @@
   </div>
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
   <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
+    {#if threadsBar}<IconButton
+        label={`${t(barClosed ? "Mostrar threads" : "Recolher threads")} (${threadsBarShortcut})`}
+        tooltipSide="bottom"
+        size={HEADER_ICON_BUTTON}
+        data-threads-toggle
+        data-closed={barClosed ? "" : undefined}
+        aria-expanded={!barClosed || $geometry.sidebarPeek}
+        class="relative -ml-2 hidden shrink-0 text-muted-foreground md:inline-flex"
+        onpointerdown={(event: PointerEvent) =>
+          (toggleTouch = event.pointerType === "touch")}
+        onpointerenter={peekTrigger.enter}
+        onpointerleave={peekTrigger.leave}
+        onfocus={(event: FocusEvent) => {
+          // The keyboard's focus shows the bar (not a click's).
+          if (
+            barClosed &&
+            (event.currentTarget as HTMLElement).matches(":focus-visible")
+          )
+            layout.peekSidebar("now");
+        }}
+        onkeydown={(event: KeyboardEvent) => {
+          if (!$geometry.sidebarPeek) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            layout.unpeekSidebar("now");
+          } else if (event.key === "Tab" && !event.shiftKey) {
+            // Into the bar, on its search: it is drawn before the top bar.
+            const field = peekField();
+            if (!field) return;
+            event.preventDefault();
+            field.focus();
+          }
+        }}
+        onblur={(event: FocusEvent) => {
+          const next = event.relatedTarget;
+          if (
+            $geometry.sidebarPeek &&
+            !(next instanceof Element && next.closest("[data-threads-peek]")) &&
+            !(event.currentTarget as HTMLElement).matches(":hover")
+          )
+            layout.unpeekSidebar("now");
+        }}
+        onclick={(event: MouseEvent) => {
+          if (live(event)) toggleThreads();
+        }}><Icon icon="layout-left" size={18} /></IconButton
+      >{/if}
     <div
       data-header-title
       class={["hidden flex-1 basis-0 md:flex", HEADER_TITLE_MIN]}
@@ -711,6 +779,7 @@
           {list}
           roomIcon={header.roomIcon}
           lang={en ? "en" : "pt"}
+          threads={barClosed ? peekTrigger : undefined}
         />{/if}
     </div>
   </div>
@@ -1045,40 +1114,9 @@
         }}
       />{/each}</PhoneBar
   >{/if}
-{#if phoneRenamable}<TitledDialog
+{#if phoneRenamable}<ThreadRenameDialog
     bind:open={renameOpen}
-    title={t("Renomear thread")}
-    closeLabel={t("Fechar")}
-    initialFocus={() => renameField}
-  >
-    <form
-      data-thread-rename-form
-      class="space-y-3"
-      onsubmit={(event) => {
-        event.preventDefault();
-        if (event.currentTarget.isConnected) saveRename();
-      }}
-    >
-      <Input
-        bind:ref={renameField}
-        bind:value={renameDraft}
-        data-thread-rename-input
-        aria-label={t("Nome da thread")}
-        required
-        maxlength={200}
-        autocomplete="off"
-      />
-      <div class="flex flex-wrap justify-end gap-2">
-        <Button
-          variant="outline"
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) renameOpen = false;
-          }}>{t("Cancelar")}</Button
-        ><Button
-          type="submit"
-          disabled={!renamedTitle(renameDraft, renameShown)}
-          >{t("Salvar")}</Button
-        >
-      </div>
-    </form>
-  </TitledDialog>{/if}
+    title={renameShown}
+    {t}
+    onsave={saveRename}
+  />{/if}

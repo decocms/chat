@@ -398,18 +398,23 @@ try {
     "Initial mobile Chat must have positive usable height with real setup content and default closed sheets",
   );
 
-  // Your agents (Gimenes): every face one box in one column, vertically centred in its row, and the loading
-  // skeleton's face on the loaded face's exact pixels (no shift when the agents land).
+  // Your agents (Gimenes): every face one box, the open list's faces in one column, vertically centred in its row,
+  // and the loading skeleton's face on the loaded face's exact pixels (no shift when the agents land).
   await page.goto(`${base}${galleryPath}?probe=agent-foot`, {
     waitUntil: "domcontentloaded",
   });
   const foot = page.locator("[data-agent-foot-probe]");
   // The closed accordion keeps its rows in the DOM, hidden: measure only the open part.
-  const faces = () =>
-    foot.evaluate((root) =>
+  // On a computer your agents open in a card above the row (a popover, portaled out of the foot): its faces are
+  // their own column.
+  const panel = page.locator("[data-agent-panel]");
+  const faces = (where: typeof foot = foot) =>
+    where.evaluate((root) =>
       [
         ...root.querySelectorAll(
-          '[data-agent-foot]:not([data-agent-open="false"]) [data-avatar="agent"], [data-agent-summary] [data-avatar="agent"]',
+          root.matches("[data-agent-panel]")
+            ? '[data-avatar="agent"]'
+            : '[data-agent-foot]:not([data-agent-open="false"]) [data-avatar="agent"], [data-agent-summary] [data-avatar="agent"]',
         ),
       ].map((face) => {
         const box = face.getBoundingClientRect();
@@ -454,12 +459,16 @@ try {
       `skeleton face ${key} ${skeletonFace[key]} vs loaded ${summaryFace[key]}`,
     );
   await foot.locator("[data-agent-summary]").click();
-  await expect(foot.locator("[data-agent-sandbox]")).toBeVisible();
+  await expect(panel.locator("[data-agent-sandbox]")).toBeVisible();
   await expect
-    .poll(async () => (await faces()).filter((face) => face.width > 0).length)
-    .toBe(5);
-  const loadedFaces = await faces();
-  assert.equal(loadedFaces.length, 5, JSON.stringify(loadedFaces));
+    .poll(
+      async () =>
+        // The card scales in from 95%: wait for its faces' full size.
+        (await faces(panel)).filter((face) => face.width === 32).length,
+    )
+    .toBe(4);
+  const loadedFaces = await faces(panel);
+  assert.equal(loadedFaces.length, 4, JSON.stringify(loadedFaces));
   sameFaces(loadedFaces);
   report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
 
