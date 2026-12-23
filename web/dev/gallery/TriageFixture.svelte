@@ -85,7 +85,7 @@
     files: [],
   };
   // The threads (POST /api/smart-inbox/triage/thread), as the room sends its messages: people, agents, markdown, a
-  // file, and more than fits, so the preview scrolls and t1 shows "Mensagens anteriores na thread" at its top.
+  // file, and more than fits, so the preview scrolls and t1 shows "Mensagens anteriores estão na thread" at its top.
   const ME = "ana@example.test",
     BIA = "bia@example.test";
   const line = (

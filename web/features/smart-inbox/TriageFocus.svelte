@@ -53,8 +53,8 @@
    * "Triar agora" as a focus mode (mock v8, deco.chat thread 2ab5c1c0; spec chat-ux inbox.triage-focus): one item at a
    * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ dots › "k de n", "esc Sair". Center: the
    * room and what to do, the title and "Resumo da thread". Right: the thread, its newest messages drawn as the room draws
-   * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with "Mensagens anteriores na thread" at the
-   * top when it has older ones, and a reply field.
+   * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with a quiet "Mensagens anteriores estão
+   * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and a reply field.
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
    * "parece concluída", J/K and ← → move, Esc leaves. On a phone (max-md): a full-screen sheet, swipe to move, buttons for
    * the keys. It draws and listens; SmartBrief keeps the state.
@@ -508,26 +508,14 @@
       got,
     )}{@const bridge = bridgeOf(got)}
     <div data-triage-thread class="flex flex-col pb-2">
-      {#if got.more}<div
+      {#if got.more}<p
           data-triage-older
-          role="separator"
-          class="flex flex-col items-center gap-2 px-3 pt-2 pb-1 text-xs text-muted-foreground"
+          class="m-0 flex items-center justify-center gap-1.5 px-3 pt-2 pb-1 text-xs text-muted-foreground"
         >
-          <span
-            class="flex w-full items-center gap-3 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"
-            >{t("Mensagens anteriores na thread")}</span
-          ><Button
-            variant="outline"
-            size="xs"
-            class="font-normal"
-            data-triage-older-open
-            onclick={() => actions.open()}
-            >{t("Ver mensagens anteriores")}<Icon
-              icon="link-external-01"
-              size={12}
-            /></Button
-          >
-        </div>{/if}
+          <Icon icon="info-circle" size={12} />{t(
+            "Mensagens anteriores estão na thread",
+          )}
+        </p>{/if}
       {#each rows as m, i (m.id)}{@const before = rows[i - 1]}
         {#if newDay(before, m)}<div
             data-day-divider
