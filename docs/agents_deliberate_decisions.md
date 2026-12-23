@@ -9538,3 +9538,22 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A refused request is shown on its item; nothing waits in the tab.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/room-claude-profile · A Claude Code profile for each room
+
+- Agent: claude-opus-5-6
+- Context: Viktor approved an optional setting that opens a room's Claude with another claude.ai account. He did not choose where to keep it, what a bad profile does, or what Windows does.
+- Decision:
+  - The profile is a path in its own file, `~/.deco-chat/room-claude-profiles.json`. It stays on the computer. It goes through `POST /folder`, so one save and one restart apply the folder and the profile.
+  - The path is saved as typed, not as its real path. On macOS, Claude Code finds the login by the text of `CLAUDE_CONFIG_DIR`.
+  - `~/.claude` counts as no profile. With the variable set to that folder, Claude Code reads another `.claude.json` and has no login.
+  - A profile folder that another user owns or can write in is refused, when it is saved and each time an agent opens. Its settings can have hooks, and the runner opens Claude with bypass permissions.
+  - A profile folder that does not exist or breaks a rule stops the agent, with the reason. A change to `~/.claude` would use another account without a click.
+  - Each Claude terminal has a label with its profile (`deco-chat.profile`). The runner compares it with the new profile to offer the restart.
+  - The machine's plan usage takes readings only from a Claude with no `CLAUDE_CONFIG_DIR`, or with `~/.claude`. The report has one Claude account for each computer. A Claude can still run with a profile that its room no longer has, so the saved profiles do not decide this. A person who exports another folder for all their Claudes has no plan usage in the report.
+  - Windows has no field and refuses a profile. In a test, `CLAUDE_CONFIG_DIR` in `--settings` moved the conversations but not `.claude.json`.
+  - No `track()` event, as for the folder: the save goes only to the local runner.
+- Other options: A list of named profiles (more surface for one path). Plan usage for each profile (the server keeps one entry for each kind and computer). A second endpoint (two saves and two restarts for one dialog).
+- Risk: low. A room with no profile starts with the same command as before.
+- Undo: Revert the pull request. The profiles file stays and is not read.
+- Status: open
