@@ -1,5 +1,5 @@
 // The message a thread starts from (deco.chat thread f4c3f59f): while the thread is alive, nobody deletes it (409,
-// Gimenes #4621). When its thread is killed ("Matar thread", shared/threadKill.ts) or deleted, its author deletes it
+// Gimenes #4621). When its thread is killed ("Deletar thread", shared/threadKill.ts) or deleted, its author deletes it
 // like any other message. It runs the room's own code (src/book.ts, changeMessage) over a real SQLite.
 //   bun test scripts/delete-thread-origin.test.ts
 import { Database } from "bun:sqlite";
