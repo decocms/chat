@@ -229,8 +229,9 @@ export async function auditDesignSystemInbox(
     );
     await expect(rows.nth(1)).toContainText(second.title);
     await expect(list.locator("[data-done]")).toHaveCount(0);
-    // The room's own thread row (ThreadRow): the tasks at the end of the line. A phone's list has no keys.
-    await expect(rows.first().locator("[data-inbox-tasks]")).toHaveText("1/3");
+    // The room's own thread row (ThreadRow) has one end slot: the red number, else the tasks. A phone's list has no keys.
+    await expect(rows.first().locator("[data-inbox-tasks]")).toHaveCount(0);
+    await expect(rows.nth(1).locator("[data-inbox-tasks]")).toHaveText("1/3");
     await expect(list.locator("[data-inbox-digit]")).toHaveCount(0);
     // The red number is the thread's u wait; no row has an action of its own, and there are no tabs.
     await expect(rows.first().locator("[data-state-badge]")).toHaveCount(1);
@@ -291,9 +292,17 @@ export async function auditDesignSystemInbox(
       await page.goto(url);
       const one = page.locator(row);
       await expect(one).toBeVisible();
-      // The room's thread has no tasks of its own here: only the Inbox's fixture has them.
-      if (url === inboxUrl)
-        await expect(one.locator("[data-inbox-tasks]")).toHaveText("1/3");
+      // The room's thread has no tasks of its own here: only the Inbox's fixture has them. This row has the red number
+      // in its end slot, so its tasks do not show; the other row has no number and shows them.
+      if (url === inboxUrl) {
+        await expect(one.locator("[data-state-badge]")).toHaveText("1");
+        await expect(one.locator("[data-inbox-tasks]")).toHaveCount(0);
+        await expect(
+          page.locator(
+            `[data-inbox-nav] [data-thread-inbox-row="${second.id}/${target}"] [data-inbox-tasks]`,
+          ),
+        ).toHaveText("1/3");
+      }
       const keys = one.locator("[data-inbox-digit]");
       await page.mouse.move(900, 500);
       await expect(keys).toHaveCSS("opacity", "0");

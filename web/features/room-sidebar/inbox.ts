@@ -106,7 +106,7 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
 }
 
 /**
- * A thread row's task count at the end of its preview line ("3/7"), in place of the progress bar (Pamela, 2026-12-17:
+ * A thread row's task count, for its end slot (rowEnd.ts) ("3/7"), in place of the progress bar (Pamela, 2026-12-17:
  * as the desktop app, chat-desktop `row_count`). None without tasks. `complete`: every task is done on a thread that
  * is still open, drawn in the success green. A done thread keeps its count muted: it has nothing left to mark.
  */
@@ -301,6 +301,34 @@ export function inboxRows(
       unloaded: last ? 0 : (room.counts?.[epic.id] ?? 0),
     };
   }
+}
+/** You follow a thread (its card's "N novas", ThreadCards): it is open, you did not dismiss it, and you made it, you
+ *  wrote there, your agent wrote there or you were mentioned there (its first line too). The For-you rule of
+ *  `inboxRows` without the waits, from the lines the app has and the room's `forYou`. */
+export function followsThread(room: RoomPart, epic: Epic) {
+  if (
+    epicStatus(epic) === "done" ||
+    epic.done ||
+    room.dismissedThreads?.includes(epic.id)
+  )
+    return false;
+  const me = room.me;
+  if (epic.owner === me || room.forYou?.[epic.id]?.length) return true;
+  const handle = room.handles?.[me],
+    uid = room.uids?.[me];
+  const origin =
+    epic.from_msg == null
+      ? undefined
+      : (room.messages.find((m) => m.id === epic.from_msg) ??
+        room.origins?.find((m) => m.id === epic.from_msg));
+  const lines = room.messages.filter((m) => m.thread === epic.id && !m.deleted);
+  if (origin && origin.thread !== epic.id && !origin.deleted)
+    lines.unshift(origin);
+  const reasons = threadReasons(
+    lines.map((line) => withMentions(line, me, handle, uid)),
+    me,
+  );
+  return reasons.wrote || reasons.agentWrote || reasons.mentioned;
 }
 /** Reconcile a paged membership list with the fast room replica. */
 export type ScopedForYou = {

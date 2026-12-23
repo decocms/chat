@@ -31,8 +31,17 @@
   } from "./model";
   import AgentRows from "./AgentRows.svelte";
   import { agentStage } from "../../../shared/agentStage";
+  import {
+    agentStatus as statusOf,
+    agentStatusCounts,
+    needsYou,
+  } from "../../../shared/agentStatus";
+  import {
+    agentStatusSummary,
+    agentStatusText,
+  } from "../../../shared/agentStageText";
   import AgentAddWizard from "./AgentAddWizard.svelte";
-  import { openingClient } from "./wizard";
+  import { KIND_NAME, openingClient } from "./wizard";
   import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import type { AgentsResult } from "../../../shared/schemas";
@@ -148,7 +157,8 @@
     working: "bg-brand",
     listening: "bg-brand",
     opening: "bg-warning",
-    down: "bg-warning",
+    // Its computer sleeps: it comes back on its own, grey as its rows (Pamela, thread 7320b629).
+    down: "bg-muted-foreground",
     paused: "bg-muted-foreground",
   };
   const percent = (a: Agent) =>
@@ -186,61 +196,20 @@
       }
     }
   });
-  /** The agent just added in the wizard: it grows into the list, then says why if it does not listen in a minute. */
-  const OPEN_WAIT = 60_000;
+  /** The agent just added in the wizard: it grows into the list. Its status line says how it opens. */
   let open = $state(false),
     adding = $state(false),
     /** The agent whose pencil opened the dialog (edit), or null (add). */
     editing = $state<string | null>(null),
     fresh = $state<string | null>(null),
-    late = $state(false),
-    copied = $state(""),
-    timer: ReturnType<typeof setTimeout> | undefined,
-    wait: ReturnType<typeof setTimeout> | undefined,
     active = true;
-  function watch(name: string) {
-    fresh = name;
-    late = false;
-    clearTimeout(wait);
-    wait = setTimeout(() => {
-      if (active) late = true;
-    }, OPEN_WAIT);
-  }
-  // Listening: no error to show, and the highlight is done.
-  const freshListening = $derived(
-    fresh !== null && rows.some((row) => row.name === fresh && row.listening),
-  );
-  $effect(() => {
-    if (!freshListening) return;
-    clearTimeout(wait);
-    late = false;
-  });
-  /** "Tentar de novo": off and on again, a new launch (src/seatSwitch.ts): its runner opens it fresh. */
+  /** "Tentar de novo": off and on again, a new launch (src/seatSwitch.ts): its runner opens it fresh and its
+   *  relaunches start over. */
   async function retry(agent: string) {
     if (!owner.current()) return;
-    watch(fresh ?? "");
     await owner.delivery({ agent }, false);
     if (active && owner.current()) await owner.delivery({ agent }, true);
   }
-  /** An agent whose computer is offline: copy the command that starts its runner. */
-  async function copyFix() {
-    if (!active || !owner.current()) return;
-    try {
-      await navigator.clipboard.writeText("deco-chat watch");
-      if (active) copied = "fix";
-    } catch {
-      if (active) copied = "fail:fix";
-    }
-    clearTimeout(timer);
-    timer = setTimeout(() => (copied = ""), 1500);
-  }
-  const fixLabel = $derived(
-    copied === "fix"
-      ? roomAgentText(lang, "copied")
-      : copied === "fail:fix"
-        ? text("copyFailed")
-        : text("copyCmd"),
-  );
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
   /** The agent that answers here (the first row listening, else the first on), for its mark and color: its kind, as
    *  the @ list and its messages show it. */
@@ -254,28 +223,28 @@
       ? L("Seus agents", "Your agents")
       : L("Seu agent", "Your agent"),
   );
-  /** Your agents in their opening stages (shared/agentStage.ts): "abrindo". One that failed is not counted. */
-  const openingCount = $derived(
-    (data?.mine ?? []).filter((p) =>
-      ["sending", "opening", "starting", "waiting"].includes(
-        agentStage(p, $view.now).stage,
-      ),
-    ).length,
+  /** Each of your agents' status (shared/agentStatus.ts), for the line under "Seus agents". */
+  const statuses = $derived(
+    (data?.mine ?? []).map((p) => statusOf(p, $view.now)),
   );
+  /** One of your agents needs you: the face's dot is red and the line is strong. */
+  const needs = $derived(statuses.some(needsYou));
+  /** "1 ouvindo · 1 reconectando · 1 precisa de você" (Pamela, thread 7320b629); "desligados nesta sala" only when you
+   *  turned them all off. One agent: its own line ("reconectando sozinho…"). Listening alone: "ouvindo · 42%". */
   const rowSub = $derived.by(() => {
-    if (foot === "listening" && (live.length > 1 || openingCount)) {
-      const parts = [text("footListeningCount", { n: live.length })];
-      if (openingCount)
-        parts.push(text("footOpeningCount", { n: openingCount }));
-      return parts.join(" · ");
-    }
-    if (foot === "listening") {
+    const only = statuses.length === 1 ? statuses[0]! : null;
+    if (foot === "listening" && only && only.tone === "on") {
       const p = live[0] ? percent(live[0]) : null;
       return p === null
         ? text("footListening")
         : `${text("footListening")} · ${p}%`;
     }
-    return summary;
+    if (foot === "working" || !statuses.length) return summary;
+    if (only && only.kind !== "off")
+      return agentStatusText(lang, only.kind, {
+        agent: KIND_NAME[data?.mine?.[0]?.kind ?? "claude"],
+      });
+    return agentStatusSummary(lang, agentStatusCounts(statuses)) ?? summary;
   });
   function startAdd() {
     editing = null;
@@ -289,8 +258,6 @@
   }
   onDestroy(() => {
     active = false;
-    clearTimeout(wait);
-    clearTimeout(timer);
   });
 </script>
 
@@ -311,16 +278,17 @@
         aria-hidden="true"
         class={cn(
           "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-          DOT[foot],
+          needs ? "bg-destructive" : DOT[foot],
         )}
       ></span></span
     >{/if}<span class={FOOT_TEXT}
     ><span data-foot-title class={FOOT_TITLE}>{rowTitle}</span><span
       data-foot-sub
+      title={rowSub}
       class={cn(
         FOOT_SUB,
-        // Down: its dot is the warning colour; the words stay readable (the warning colour fails AA as small text).
-        foot === "down" ? "text-foreground" : "text-muted-foreground",
+        // It needs you: strong words next to the red dot. Else muted: the app handles it alone.
+        needs ? "font-medium text-foreground" : "text-muted-foreground",
       )}>{rowSub}</span
     ></span
   >{/snippet}
@@ -352,10 +320,8 @@
           data={data!}
           {lang}
           {fresh}
-          {late}
+          {phone}
           onretry={(id) => void retry(id)}
-          oncopyfix={() => void copyFix()}
-          {fixLabel}
           onedit={startEdit}
         />{/if}{@render addRow(text("connectAgent"))}
     </div>
@@ -400,10 +366,8 @@
         {data}
         {lang}
         {fresh}
-        {late}
+        {phone}
         onretry={(id) => void retry(id)}
-        oncopyfix={() => void copyFix()}
-        {fixLabel}
         onedit={startEdit}
       />{/if}{@render addRow(text("connectAgent"))}
   </div>
@@ -479,10 +443,8 @@
             {data}
             {lang}
             {fresh}
-            {late}
+            {phone}
             onretry={(id) => void retry(id)}
-            oncopyfix={() => void copyFix()}
-            {fixLabel}
             onedit={startEdit}
           />
           {@render addRow(text("agentAdd"))}
@@ -504,7 +466,7 @@
     {queuePanel}
     onadded={(name) => {
       open = true;
-      watch(name);
+      fresh = name;
     }}
   />
 {/if}

@@ -59,6 +59,9 @@ export type ChatBridge = {
   waiting: (id: number) => boolean;
   typingLabel?: (mode: string) => string;
   typingNote?: (id: number) => string | undefined;
+  /** How many messages of a thread of this room the "N mensagens não lidas" line shows if it opens now (the chat
+   *  viewport's `unreadIn`): a thread card's "N novas". None: the card shows no count. */
+  unreadIn?: (thread: string) => number;
 };
 export type ChatEmbedControls = {
   revoked?(): void;
