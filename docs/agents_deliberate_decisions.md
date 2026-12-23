@@ -9263,3 +9263,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. Only the doc preview under 600 px changes. Messages, questions and the file viewer do not pass `tableCards`.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-22 · 0485e782/chat-ux-check · chat-ux sync check on feature pull requests
+
+- Agent: claude-opus-5-5
+- Context: Dex asked for a pull request check, the same in chat, chat-desktop, chat-ios and chat-android: a feature pull request (branch `feat/`, `uxp/` or `parity/`, or a title that starts with `feat`) links its decocms/chat-ux pull request or has a line `chat-ux: n/a — <reason>`. Bots and the label `chat-ux:skip` are out of scope. The details below are not in the request.
+- Decision:
+  - The scope also has the branches `uxparity/`, `parity` without a slash (`parity1015/`, `parity-1815-…`), `port/` and `port-`. In the last 100 merged pull requests of the four repositories, these branches carry the parity work of the native apps.
+  - The rule is one POSIX sh script with its tests in `.github/chat-ux-sync/`, not a TypeScript script in `scripts/`: the three other repositories have no Bun, and the four copies stay identical. The workflow runs the tests before the check.
+  - The check ignores text in HTML comments, so the hints of the pull request template do not pass it. The reason must have 10 characters or more, counted as characters, and a `<…>` placeholder does not count.
+  - A bot is an author whose login ends with `[bot]` or whose type is `Bot`. No repository has pull requests from a release bot: version bumps are commits or pull requests by people.
+- Other options: a required check (a branch protection setting, for a human); a check that the chat-ux pull request exists (chat-ux is private, so it needs a token with access to it).
+- Risk: low. A new workflow that is not required. It reads only the event.
+- Undo: Revert the pull request.
+- Status: open
