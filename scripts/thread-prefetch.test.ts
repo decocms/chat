@@ -21,6 +21,7 @@ import { prefetchCandidates } from "../web/features/thread-prefetch/candidates";
 import type { ThreadWindow } from "../web/features/thread-prefetch/store";
 import { fillRoom, takeRead } from "../web/features/thread-prefetch/window";
 import { createRootRoomSession } from "../web/features/root-room/session";
+import { lazyChunkFiles } from "../web/build/lazyChunks";
 import { createNavTracker } from "../web/features/rum/nav";
 
 const ME = "ana@example.com",
@@ -264,9 +265,9 @@ describe("the gate", () => {
       books: [],
       flags: on ? { thread_prefetch: true } : {},
     }) as unknown as MeResult;
-  function gate() {
+  function gate(saved: Record<string, string> = {}) {
     const timers: [() => void, number][] = [];
-    const kept = new Map<string, string>();
+    const kept = new Map(Object.entries(saved));
     const log: string[] = [];
     let loads = 0;
     const deleted: string[] = [];
@@ -322,6 +323,12 @@ describe("the gate", () => {
     const r = room([]);
     expect(g.value.fill(r, "t1")).toBe(r);
   });
+  test("the flag went off while the app was closed: the first answer deletes the copies, once", () => {
+    const g = gate({ "deco-thread-prefetch": "1" });
+    g.value.follow(me(false));
+    g.value.follow(me(false));
+    expect(g.deleted).toEqual(["deco-thread-windows"]);
+  });
   test("a sign-out, another account or the flag going off stop it and delete the copies", async () => {
     const g = gate();
     g.value.follow(me(true));
@@ -335,6 +342,39 @@ describe("the gate", () => {
     // It was still loading: it never starts.
     expect(g.loads()).toBe(1);
   });
+});
+
+test("the build's warm list, which every tab downloads, leaves its chunk out", () => {
+  const chunk = (fileName: string, facadeModuleId: string | null, more = {}) =>
+    ({
+      type: "chunk",
+      fileName,
+      facadeModuleId,
+      imports: [],
+      dynamicImports: [],
+      ...more,
+    }) as const;
+  expect(
+    lazyChunkFiles(
+      {
+        "assets/main.js": chunk("assets/main.js", "/x/web/main.ts", {
+          dynamicImports: ["assets/app.js"],
+        }),
+        "assets/app.js": chunk("assets/app.js", "/x/web/app.ts", {
+          dynamicImports: ["assets/p.js", "assets/v.js"],
+        }),
+        "assets/p.js": chunk(
+          "assets/p.js",
+          "/x/web/features/thread-prefetch/prefetch.ts",
+        ),
+        "assets/v.js": chunk(
+          "assets/v.js",
+          "/x/web/features/files/FileViewer.svelte",
+        ),
+      },
+      "assets/main.js",
+    ),
+  ).toEqual(["assets/v.js"]);
 });
 
 describe("a window in the room", () => {

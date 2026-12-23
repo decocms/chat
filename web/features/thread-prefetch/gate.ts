@@ -28,7 +28,8 @@ export function createPrefetchGate(options: {
     epoch = 0;
   // What /realtime said while the chunk was on its way (its catch-up after a reload comes then).
   let early: RoomNotice[] = [],
-    lost = false;
+    lost = false,
+    answered = false;
   function stop() {
     epoch++;
     account = null;
@@ -62,6 +63,9 @@ export function createPrefetchGate(options: {
     /** An /api/me answer (never the account's saved copy): the flag starts or stops it. */
     follow(me: MeResult) {
       const want = me.flags?.thread_prefetch ? me.email : null;
+      // The flag went off while the app was closed: the copies of the last page go (nothing to do without its mark).
+      if (!answered && !want) wipe();
+      answered = true;
       if (want === account) return;
       const had = account;
       stop();
