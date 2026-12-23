@@ -549,6 +549,63 @@ try {
     lists.locator('[data-inbox-row="mention"] [data-inbox-digit]'),
   ).toHaveCSS("opacity", "1");
   assert.deepEqual(await slots("room"), roomSlots, "Hover moves no end slot");
+
+  // The Inbox's next pages under a pill (InboxPagesFixture): 35 threads on a server, 10 at a time. A page with no row
+  // for the pill does not stop the list, and the loading row is in view only while a read is on its way.
+  checkpoint("desktop/inbox-pages");
+  const pages = page.locator("[data-inbox-pages-probe]");
+  const loadingRow = pages.locator("[data-inbox-skeleton]:visible");
+  const openPages = (query: string) =>
+    page.goto(`${base}${galleryPath}?probe=inbox-pages&${query}`, {
+      waitUntil: "domcontentloaded",
+    });
+  const reads = async () => Number(await pages.getAttribute("data-reads"));
+  const settled = async () => {
+    await expect(loadingRow).toHaveCount(0);
+    const before = await reads();
+    await page.waitForTimeout(400);
+    await expect(loadingRow).toHaveCount(0);
+    assert.equal(await reads(), before, "The list at rest reads nothing");
+  };
+  await openPages("unread=2,25");
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
+  await settled();
+  await openPages("unread=25");
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(1);
+  await settled();
+  await openPages("unread=");
+  await expect(pages.locator("[data-thread-inbox-empty]")).toBeVisible();
+  await settled();
+  await openPages("unread=all");
+  await expect(pages.locator("[data-thread-inbox-row]")).not.toHaveCount(0);
+  await settled();
+  // A failed page: a button, not a loading row, and no read until it is pressed.
+  await openPages("unread=2,25&fail=2");
+  const retry = pages.getByRole("button", { name: "Tentar de novo" });
+  await expect(retry).toBeVisible();
+  await settled();
+  assert.equal(await reads(), 2);
+  await retry.click();
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
+  await settled();
+  // No row in a long list: the reads stop, and a button goes on.
+  await openPages("unread=990&total=1000&delay=5");
+  const next = pages.getByRole("button", { name: "Mostrar mais" });
+  await expect(next).toBeVisible();
+  await settled();
+  assert((await reads()) <= 12, "The reads for one pill have a limit");
+  await next.click();
+  await expect
+    .poll(async () => {
+      if (await next.isVisible()) await next.click();
+      return pages.locator("[data-thread-inbox-row]").count();
+    })
+    .toBe(1);
+  // A room's Pra você has the same rules.
+  await openPages("list=room&fail=2");
+  await expect(retry).toBeVisible();
+  await settled();
+  assert.equal(await reads(), 2);
   assert.deepEqual(errors, []);
 
   report.status = "passed";
