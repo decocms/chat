@@ -13,12 +13,10 @@ import { cursorAfter, decodeCursor } from "../../../shared/inboxCursor";
 export type InboxBinding = {
   account: string;
   revision: number;
-  generation: number;
   roomId: string | null;
   navigationRevision: number;
   roomScope?: ApplicationRoomScope;
-  trigger?: HTMLElement;
-  /** The Home's list (`open({ page })`): it stays open while you move between its pages (the Home and the rooms it
+  /** The Home's list: it stays open while you move between its pages (the Home and the rooms it
    *  opened, `page(route)`), so opening an item does not read the list again. */
   page?: (route: ApplicationRoute) => boolean;
 };
@@ -455,20 +453,18 @@ export function createApplicationInbox(
     refreshSoon,
     loadMore,
     retry,
-    open(trigger?: HTMLElement, page?: (route: ApplicationRoute) => boolean) {
+    open(_trigger?: HTMLElement, page?: (route: ApplicationRoute) => boolean) {
       if (!active || !services.active()) return;
       const data = get(services.personal.state);
       const person = data.me;
       if (!person) return;
       const before = get(services.state);
-      const context: InboxBinding = {
+      const binding: InboxBinding = {
         account: person.email,
         revision: data.identityRevision,
-        generation: 0,
         roomId:
           before.route.kind === "room" ? before.route.target.roomId : null,
         navigationRevision: before.navigationGeneration,
-        trigger,
         // A page binding follows its pages, never one room's scope.
         roomScope:
           before.route.kind === "room" && !page
@@ -478,12 +474,9 @@ export function createApplicationInbox(
       };
       const departure = generation + 1;
       close();
-      if (generation !== departure || get(state).binding || !sameScope(context))
+      if (generation !== departure || get(state).binding || !sameScope(binding))
         return;
-      const binding: InboxBinding = {
-        ...context,
-        generation: ++generation,
-      };
+      generation++;
       // After a reload, the global Inbox draws its saved first page at once (state/accountCache.ts), and keeps its
       // order while its first page is on its way (`phase` "loading": ThreadInbox `holding`).
       const saved = room
@@ -503,17 +496,6 @@ export function createApplicationInbox(
       if (owns(binding)) void refresh(binding);
     },
     close,
-    restoreFocus(binding: InboxBinding) {
-      const trigger = binding.trigger;
-      if (
-        generation === binding.generation + 1 &&
-        !get(state).binding &&
-        sameScope(binding) &&
-        trigger?.isConnected &&
-        trigger.getClientRects().length
-      )
-        trigger.focus();
-    },
     /** The open thread was marked done (`${book_id}/${thread}`, `threadDone` sent it): its row leaves every list now
      *  (the state module's `done`), then the list reads again. */
     markDone(binding: InboxBinding, key: string) {

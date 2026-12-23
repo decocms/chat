@@ -61,9 +61,9 @@ export function createPillMemory(
     const key = account();
     const known = pages.get(key);
     if (known) return known;
-    let saved = key ? stored(key) : null;
-    if (key && !saved) {
-      saved = { rooms: [] };
+    const onDisk = key ? stored(key) : null;
+    const saved: Saved = onDisk ?? { rooms: [] };
+    if (key && !onDisk) {
       try {
         const old = storage().getItem(OLD_INBOX_KEY);
         if (old !== null) {
@@ -72,15 +72,18 @@ export function createPillMemory(
         }
       } catch {}
     }
-    saved ??= { rooms: [] };
     pages.set(key, saved);
     return saved;
   }
   function save(change: (saved: Saved) => Saved) {
     const key = account();
-    pages.set(key, change(read()));
-    // Over what is stored now: another tab may have saved another list since.
-    if (key) store(key, change(stored(key) ?? read()));
+    const updated = change(read());
+    pages.set(key, updated);
+    if (key) {
+      // Another tab may have saved another list since this page loaded.
+      const onDisk = stored(key);
+      store(key, onDisk ? change(onDisk) : updated);
+    }
   }
   return {
     /** Pra você ("all") when you never clicked one, or the saved one is not known. */
