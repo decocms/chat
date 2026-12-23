@@ -7,7 +7,10 @@ import {
 } from "../web/features/composer/outbox";
 import type { ChatMessage } from "../web/app/chatTypes";
 
-test("an outgoing web message shows its source before confirmation", () => {
+test.each([
+  ["a message", undefined],
+  ["a reply", 7],
+])("%s from the web shows its source before confirmation", (_, replyId) => {
   const author = "me@example.test";
   const item: OutboxItem = {
     clientId: "local-send",
@@ -17,6 +20,7 @@ test("an outgoing web message shows its source before confirmation", () => {
     ts: 1000,
     baseline: 0,
     status: "sending",
+    replyId,
   };
 
   const [pending] = withOutbox([], [item], author);
@@ -32,6 +36,7 @@ test("an outgoing web message shows its source before confirmation", () => {
     ts: item.ts,
     kind: null,
     client_id: item.clientId,
+    reply_to: replyId,
     sent_via: "web",
   };
   expect(withOutbox([confirmed], [item], author)).toEqual([confirmed]);

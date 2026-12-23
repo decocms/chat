@@ -11,6 +11,8 @@
 //  e  a PNG dragged over the room shows the drop state, and dropping it attaches the image
 //  f  a PNG dropped outside the room area (the app rail) attaches nothing: ComposerForm listens for drag and drop
 //     on the room layout only
+//  g  a sent message has its "via Decochat Web" before the room answers, and nothing in its row moves when it does
+//     (a room at 1440 px, a DM at 390 px, where the label is a line of its own)
 // Every case runs; the script fails at the end if any failed, and writes results.json and a screenshot per case.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -300,6 +302,72 @@ try {
     await page.waitForTimeout(1000);
     await expect(attachments(page)).toHaveCount(0);
     return { outside, ...result };
+  });
+
+  await run("g-sent-row-keeps-its-source", async () => {
+    // The page's `msg` commands wait here until the test lets them go.
+    let hold = true;
+    const held: (() => void)[] = [];
+    await page.context().routeWebSocket(/\/ws\//, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((frame) => {
+        let method: unknown;
+        try {
+          method = (JSON.parse(String(frame)) as { method?: unknown }).method;
+        } catch {}
+        if (hold && method === "msg") held.push(() => server.send(frame));
+        else server.send(frame);
+      });
+      server.onMessage((frame) => socket.send(frame));
+    });
+    const seen: unknown[] = [];
+    for (const [id, width, height] of [
+      [room, 1440, 900],
+      [dm, 390, 844],
+    ] as const) {
+      hold = true;
+      await page.setViewportSize({ width, height });
+      await open(page, id);
+      const text = `source at ${width}`;
+      await textarea(page).fill(text);
+      await page
+        .locator('[data-composer] button[type="submit"]:visible')
+        .first()
+        .click();
+      const pending = page.locator("[data-outgoing='sending']", {
+        hasText: text,
+      });
+      await expect(pending.locator("[data-sent-via]")).toContainText(
+        "via Decochat Web",
+      );
+      // Past the row's pop-in.
+      await page.waitForTimeout(800);
+      const measure = (row: ReturnType<Page["locator"]>) =>
+        row.evaluate((node) => {
+          const top = node.getBoundingClientRect().top;
+          return ["[data-message-head]", "[data-message-fold]"].map((part) => {
+            const box = node.querySelector(part)!.getBoundingClientRect();
+            return [box.top - top, box.height].map(Math.round);
+          });
+        });
+      await pending.evaluate((node) => node.setAttribute("data-test-row", ""));
+      const before = await measure(pending);
+      await page.screenshot({ path: `${output}/g-${width}-sending.png` });
+      hold = false;
+      for (const go of held.splice(0)) go();
+      // The same element, now the room's copy.
+      const sent = page.locator("[data-test-row][data-chat-message]", {
+        hasText: text,
+      });
+      await expect(sent.locator("[data-sent-via]")).toContainText(
+        "via Decochat Web",
+      );
+      const after = await measure(sent);
+      await page.screenshot({ path: `${output}/g-${width}-sent.png` });
+      assert.deepEqual(after, before, `the row moved at ${width} px`);
+      seen.push({ width, before });
+    }
+    return seen;
   });
 } finally {
   await writeFile(
