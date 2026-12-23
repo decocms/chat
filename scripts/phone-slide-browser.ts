@@ -697,11 +697,18 @@ try {
   });
   await asks("threads list > thread, an agent is stuck", 1);
   await page.unroute(account);
-  // The home stays built under the room. For a person with no agent it asks for them every 15 seconds, only on screen.
-  step = "the home under a room asks for nothing";
+  // The home stays built under another page. For a person with no agent it asks for them every 15 seconds, only on
+  // screen. Not in a room: there the room asks too.
+  step = "the home under another page asks for no agents";
+  await page.evaluate(() => {
+    history.pushState(null, "", "/archived");
+    dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  });
+  await expect(page.locator("[data-home-kept]")).toHaveCount(1);
+  await expect(page.locator("[data-room-root]")).toHaveCount(0);
+  await page.waitForTimeout(2_000);
   requests.length = 0;
   await page.waitForTimeout(17_000);
-  report.quiet = [...requests];
   assert.deepEqual(
     requests.filter((request) => request === "GET /api/agents"),
     [],
