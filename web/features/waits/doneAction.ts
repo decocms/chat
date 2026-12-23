@@ -1,9 +1,9 @@
 // What "done" is for each kind of wait (MeWait.ref): the actions the one bar over the composer offers (ComposerAsk),
 // the same in a room, in the Inbox and in the Home's workspace. Pure: it says what each action does; the caller runs it.
 //   m  a message for you:        Responder (your reply resolves it) · ✓ Feito (resolves it, with Desfazer)
-//   t  your task in review:      Aprovar (task done) · Pedir ajuste (a reason to the agent, task back to doing) · Depois
-//                                (folds to the pill). Its card says who asks, what was delivered and the link
-//                                (shared/reviewAsk.ts, the wait's `about`; Pamela, deco.chat thread 3bf05c29).
+//   t  your task in review:      no card and no actions: a chip over the composer goes to the agent's message that
+//                                asks for the ok (reviewJumps; shared/reviewAsk.ts, the wait's `about`; Pamela, deco.chat
+//                                thread 3bf05c29). You answer the agent there, in the conversation.
 //   a  your Claude's question:   its choices (an answer that replies to it) · Outra coisa… (the composer)
 //   b  your agent stuck:         Responder · ✓ Feito
 //   e  an open thread of yours:  Marcar feito (the thread is done) · Ainda não (this tab stops asking)
@@ -26,9 +26,7 @@ export type DoneEffect =
   | { kind: "resolve"; undo: boolean }
   | { kind: "command"; command: RoomCommand }
   | { kind: "answer"; text: string }
-  | { kind: "dismiss" }
-  /** Pedir ajuste: a one-line reason goes to the agent in the thread, and the task goes back to doing. */
-  | { kind: "adjust" };
+  | { kind: "dismiss" };
 export type DoneAction = {
   /** The button's text, in Portuguese (the app's copy translates it). */
   label: string;
@@ -56,8 +54,6 @@ export function doneTitle(wait: Pick<DoneWait, "ref">): string {
       return "Seu Claude pergunta";
     case "m":
       return "Uma mensagem pra você";
-    case "t":
-      return "Uma tarefa sua em revisão";
     case "e":
       return "Isso foi entregue. Marcar a thread como feita?";
     default:
@@ -78,19 +74,6 @@ export function doneActions(wait: DoneWait): DoneAction[] {
           effect: { kind: "resolve", undo: true },
           check: true,
         },
-      ];
-    case "t":
-      return [
-        {
-          label: "Aprovar",
-          effect: {
-            kind: "command",
-            command: { t: "task.status", id, status: "done" },
-          },
-          primary: true,
-        },
-        { label: "Pedir ajuste", effect: { kind: "adjust" } },
-        { label: "Depois", effect: { kind: "dismiss" } },
       ];
     case "a": {
       const choices = choicesOf(wait.about ?? null);
@@ -144,25 +127,31 @@ export function firstDone<T extends DoneWait & { ts?: number }>(
     )[0];
 }
 
-/** Who asks for the ok on a task in review: its agent's name ("Claude"), else "Um agent" (an older row). In Portuguese
- *  for the copy to translate. */
-export const reviewWho = (wait: Pick<DoneWait, "about">) => {
-  const agent = reviewAsk(wait.about).agent;
-  return agent
-    ? { name: reviewAgentName(agent), known: true }
-    : { name: "Um agent", known: false };
-};
+/** The thread's tasks of yours in review that have a message to go to (the agent's ask, the wait's about.msg), the
+ *  oldest ask first: each click on the chip goes to the next one. A wait with no message (an older row, a review a
+ *  person chose with no agent post) is not in the chip: the Inbox still lists it. */
+export function reviewJumps<T extends DoneWait>(
+  waits: readonly T[],
+): { wait: T; msg: number }[] {
+  return waits
+    .filter((wait) => doneKind(wait) === "t")
+    .flatMap((wait) => {
+      const msg = reviewAsk(wait.about).msg;
+      return msg ? [{ wait, msg }] : [];
+    })
+    .sort((a, b) => a.msg - b.msg);
+}
 
-/** The pill over the composer for the thread's tasks in review: "<agent> pede seu ok · <task>", or "· N tarefas" with
- *  two or more. `t` translates. */
-export function reviewPill(
-  wait: Pick<DoneWait, "about" | "text">,
-  count: number,
+/** The chip over the composer: "<agent> pede seu ok · <task>" for one, "N esperando você" for two or more. `t`
+ *  translates. */
+export function reviewChip(
+  jumps: readonly { wait: Pick<DoneWait, "about" | "text"> }[],
   t: (pt: string, vars?: Record<string, string | number>) => string,
 ) {
-  const who = reviewWho(wait);
-  const name = who.known ? who.name : t(who.name);
-  return `${t("{name} pede seu ok", { name })} · ${
-    count > 1 ? t("{n} tarefas", { n: count }) : wait.text
-  }`;
+  const first = jumps[0];
+  if (!first) return "";
+  if (jumps.length > 1) return t("{n} esperando você", { n: jumps.length });
+  const agent = reviewAsk(first.wait.about).agent;
+  const name = agent ? reviewAgentName(agent) : t("Um agent");
+  return `${t("{name} pede seu ok", { name })} · ${first.wait.text}`;
 }

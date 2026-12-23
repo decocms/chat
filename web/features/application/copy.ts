@@ -446,27 +446,10 @@ const EN: Readonly<Record<string, string>> = {
   "{tool} em {host}": "{tool} on {host}",
   "{tool}, qualquer entrada": "{tool}, any input",
   Devolver: "Send back",
-  // A task of yours in review, over the composer (composer/ComposerAsk.svelte, "Pedido de ok"): who asks, the
-  // delivery, and the pill it folds into (waits/doneAction.ts reviewPill).
-  "terminou uma tarefa sua e pede seu ok":
-    "finished a task of yours and asks for your ok",
+  // A task of yours in review: the chip over the composer that goes to the agent's ask (composer/Composer.svelte,
+  // waits/doneAction.ts reviewChip, "Pedido de ok"). Two or more: "{n} esperando você".
   "Um agent": "An agent",
   "{name} pede seu ok": "{name} asks for your ok",
-  "{n} tarefas": "{n} tasks",
-  "Pedir ajuste": "Request changes",
-  Depois: "Later",
-  Prévia: "Preview",
-  "Sem link da entrega": "No delivery link",
-  "Pedir o link": "Ask for the link",
-  "Pedido enviado": "Request sent",
-  "“{title}”: manda o link da entrega?":
-    "“{title}”: can you send the delivery link?",
-  "O que ajustar?": "What should change?",
-  "Vai pro {name} nesta thread · Esc cancela":
-    "Goes to {name} in this thread · Esc cancels",
-  "Vai pro agent nesta thread · Esc cancela":
-    "Goes to the agent in this thread · Esc cancels",
-  "Não deu para mover a tarefa.": "Couldn't move the task.",
   // The request in the composer (ComposerAsk) and its line in the thread (AskLine).
   "Seu Claude quer seguir com este plano":
     "Your Claude wants to go ahead with this plan",
