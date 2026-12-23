@@ -1318,8 +1318,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       shown: null as { roomId: string; thread: string; rows: number } | null,
       read(roomId: string, thread: string): SavedThread | null {
         const { me, fromCopy } = get(personal.state),
+          { route } = get(state),
           window = prefetch?.window(roomId, thread);
         if (!active || sessionDenied || !nativeBack()) return null;
+        // Only a page that opens as the chat, at its own place: not the threads list, a message, a file or a pane.
+        if (route.kind !== "room") return null;
+        const { threads, messageId, fileId, document, app } = route.target;
+        if ((threads && thread === "main") || messageId || fileId) return null;
+        if (document || app) return null;
         if (!me || fromCopy || !window || roomId === refusedRoom) return null;
         return savedThread({
           me,

@@ -170,8 +170,8 @@ async function app(more: { flag?: boolean; phone?: boolean } = {}) {
     link: () => link!,
     timers,
     account: (next: string) => (email = next),
-    open: async () => {
-      services.actions.navigate({ roomId: ROOM, thread: "main" });
+    open: async (target: object = {}) => {
+      services.actions.navigate({ roomId: ROOM, thread: "main", ...target });
       for (const fn of timers.splice(0)) fn();
       await settle();
     },
@@ -203,6 +203,20 @@ test("without the flag, and on a computer: the loading screen as it was", async 
   for (const more of [{ flag: false }, { phone: false }]) {
     const a = await app(more);
     await a.open();
+    expect(a.seen()).toBeNull();
+    a.services.dispose();
+  }
+});
+
+test("a page that is not the chat, or that opens at a message, does not draw them", async () => {
+  for (const target of [
+    { threads: true },
+    { messageId: 2 },
+    { fileId: "f1" },
+    { document: true },
+  ]) {
+    const a = await app();
+    await a.open(target);
     expect(a.seen()).toBeNull();
     a.services.dispose();
   }
