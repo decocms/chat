@@ -176,7 +176,7 @@
           {lang}
           roomIcon={roomIconById($personal.me)}
           onopen={(row) => services.actions.navigate(inboxTarget(row))}
-          {...inboxFoot(owner, $inbox)}
+          {...inboxFoot(owner, $inbox.error ? undefined : $inbox)}
           empty={left ? "" : t("Nada pra você agora.")}
           menuOwner={owner}
         />{/if}

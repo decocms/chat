@@ -221,6 +221,7 @@ export async function auditDesignSystemInbox(
     await page.route(meUrl, meRoute);
     const list = page.locator("[data-home-inbox] [data-home-phone-inbox]");
     const rows = list.locator("[data-thread-inbox-row]");
+    const retry = list.getByRole("button", { name: "Try again", exact: true });
     const inboxUrl = `${base}/?inbox`;
     /** The global Inbox. This audit is at 390 px, where the rail is hidden: open it by its URL. */
     async function openInbox() {
@@ -269,7 +270,8 @@ export async function auditDesignSystemInbox(
     await expect(list.getByRole("alert")).toContainText(
       "Couldn't load your inbox.",
     );
-    await list.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(retry).toHaveCount(1);
+    await retry.click();
     await expect(rows).toHaveCount(2);
     await expect(list.getByRole("alert")).toHaveCount(0);
     result.phases.push(result.phase);
@@ -413,6 +415,7 @@ export async function auditDesignSystemInbox(
     await expect(list.getByRole("alert")).toContainText(
       "Couldn't load your inbox.",
     );
+    await expect(retry).toHaveCount(1);
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       for (const text of ["Please review the typed UI", "Read long ago"])
@@ -429,10 +432,7 @@ export async function auditDesignSystemInbox(
     }
     await page.emulateMedia({ colorScheme: null });
     readFailures = 0;
-    await list
-      .getByRole("alert")
-      .getByRole("button", { name: "Try again", exact: true })
-      .click();
+    await retry.click();
     await expect(list.getByRole("alert")).toHaveCount(0);
     await expect(rows.first()).toBeVisible();
     result.phases.push(result.phase);
