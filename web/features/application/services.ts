@@ -35,11 +35,7 @@ import {
 import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
-import {
-  ContentErrorCode,
-  type ContentError,
-  type ContentRpcClient,
-} from "../../../shared/contentRpc";
+import { type ContentRpcClient } from "../../../shared/contentRpc";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
@@ -53,14 +49,7 @@ import {
   type DataflowApi,
   type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
-import { createPrefetchGate, type PrefetchGate } from "../thread-prefetch/gate";
-import {
-  keptThread,
-  savedThread,
-  type SavedThread,
-} from "../room-shell/savedThread";
-import { threadPrefetched } from "../rum/browser";
-import { clientClock } from "../../lib/client/clock";
+import { keptThread, type KeptThread } from "../room-shell/keptThread";
 import { ringNotice } from "../call/ring";
 import {
   releaseCallChannel,
@@ -105,18 +94,12 @@ import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
-/** Not a member, no such room, or the HTTP answer that says so. */
-const isRefusal = (error: ContentError) =>
-  error.code === ContentErrorCode.FORBIDDEN ||
-  error.code === ContentErrorCode.NOT_FOUND ||
-  /^http 40[34]$/.test(error.message);
-
 /** The picture of a page that slides in on a phone (`pagePreview`, AppShell): a thread's chat or a threads list. */
 export type PagePreview = {
   roomId: string;
   thread: string;
   /** The thread's chat. */
-  saved?: SavedThread;
+  saved?: KeptThread;
   /** The room's threads list. */
   list?: Room;
 };
@@ -134,9 +117,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   messagesApi?: MessagesApi;
   /** Rooms saved in IndexedDB (cache plan PR 3); without it, rooms live in memory only. */
   roomCache?: RoomCache;
-  /** The thread prefetch (web/features/thread-prefetch): where it saves, and when it may read. Without it, or without
-   *  the flag, nothing is read before you open it. */
-  threadPrefetch?: { idb: IDBFactory | undefined; allowed(): boolean };
+  /** Deletes what the old thread prefetch saved on this device (room-cache/threadWindows.ts). */
+  dropThreadWindows?: () => void;
   /** The account's copy saved in IndexedDB, read as the page started (state/accountCache.ts); without it, the account
    *  lives in memory only. */
   accountCopy?: AccountCopyRead;
@@ -319,88 +301,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
-  /** The saved messages changed, or a room refused you: the loading screen reads them again. */
-  const savedThreadsChanged = writable(0);
-  /** The room that ended as removed or not available: nothing saved of it draws until the server sends it again. */
-  let refusedRoom: string | null = null;
-  const refuseSaved = (roomId: string | null) => {
-    refusedRoom = roomId;
-    savedThreadsChanged.update((n) => n + 1);
-  };
-  // The threads you are likely to open, read before you open them: only for the people with the flag.
-  const prefetch: PrefetchGate | null =
-    options.threadPrefetch && options.contentRpc
-      ? createPrefetchGate({
-          idb: options.threadPrefetch.idb,
-          storage: browser.storage ?? null,
-          schedule: (browser.clock ?? clientClock).schedule,
-          environment: {
-            rpc: options.contentRpc,
-            server: () => get(stateModule.server),
-            allowed: () =>
-              active &&
-              !sessionDenied &&
-              dataflowOn() &&
-              options.threadPrefetch!.allowed(),
-            open: () => root.read(),
-            merge: (roomId, events) => root.merge(roomId, events),
-            // The open room leaves the screen as for any refusal, and its saved copy with it.
-            denied(roomId) {
-              const open = root.read();
-              if (open.roomId === roomId && open.room)
-                root.denyMembership(roomId, open.room.me, open.generation);
-              else options.roomCache?.drop(roomId);
-            },
-            opened: threadPrefetched,
-            changed: () => savedThreadsChanged.update((n) => n + 1),
-          },
-        })
-      : null;
-  /** The content API, which also tells the loading screen that a room refused you: the data flow takes a refused read
-   *  as no answer, and asks again. */
-  const watchedRpc = (client: ContentRpcClient): ContentRpcClient => ({
-    ...client,
-    call: (async (method: "room.get", params: { room: string }) => {
-      const out = await client.call(method, params);
-      if (method === "room.get" && !out.ok && isRefusal(out.error))
-        refuseSaved(params.room);
-      return out;
-    }) as ContentRpcClient["call"],
-  });
-  const plainApi = options.contentRpc
-    ? createDataflowApi(
-        prefetch ? watchedRpc(options.contentRpc) : options.contentRpc,
-      )
+  options.dropThreadWindows?.();
+  const dataflowApi: DataflowApi | null = options.contentRpc
+    ? createDataflowApi(options.contentRpc)
     : null;
-  const dataflowApi: DataflowApi | null =
-    plainApi && prefetch
-      ? {
-          ...plainApi,
-          async byIds(roomId: string, ids: readonly number[]) {
-            const asked = prefetch.mark();
-            const read = await plainApi.byIds(roomId, ids);
-            if (read) prefetch.read(roomId, read, asked);
-            return read;
-          },
-          async room(roomId, thread, resume) {
-            const asked = prefetch.asking();
-            const state = await plainApi.room(roomId, thread, resume);
-            if (state && state !== "refused")
-              prefetch.authorized(roomId, asked);
-            return state;
-          },
-        }
-      : plainApi;
-  const stopPrefetch = prefetch
-    ? [
-        personal.state.subscribe((value) => {
-          if (!value.me || value.fromCopy) return;
-          prefetch.follow(value.me);
-          prefetch.keep(value.me.books.map((book) => book.id));
-        }),
-        stateModule.server.subscribe(() => prefetch.wake()),
-      ]
-    : [];
   const dataflow: DataflowHub | null = dataflowApi
     ? createDataflowHub({
         api: dataflowApi,
@@ -408,8 +312,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         account: () => get(personal.state).me?.email ?? null,
         followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
-        onNotice: prefetch?.notice,
-        onResync: prefetch?.resync,
       })
     : null;
   // The app's call follows its room over the data flow (web/features/call/hub.ts), not over /ws/:id?call=1.
@@ -535,7 +437,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         titleOwnDm(room, browser.language ?? "pt"),
         get(personal.state).me,
       ),
-    ...(prefetch ? { prefetched: prefetch.fill } : {}),
     acceptIdentity: (value) => personal.acceptIdentity(value),
     // This executes before RootRoomSession cache insertion AND state publication.
     cacheAllowed: (room) =>
@@ -567,9 +468,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       flushTarget();
     },
     onTerminal(snapshot) {
-      refuseSaved(snapshot.roomId);
-      if (snapshot.roomId && snapshot.phase === "removed")
-        prefetch?.lose(snapshot.roomId);
       pending = null;
       const prior = detach();
       clearAuthority();
@@ -581,8 +479,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   });
   const stopRoomFacts = root.state.subscribe((snapshot) => {
     stateModule.setRoom(snapshot.room);
-    if (snapshot.room?.id === refusedRoom) refusedRoom = null;
-    prefetch?.shown(snapshot);
   });
   const navigation = createAppNavigationSession(
     personal,
@@ -734,10 +630,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (list !== (thread === "main")) return null;
     if (messageId || fileId || document || app) return null;
     const open = root.read();
-    if (!account || roomId === refusedRoom) return null;
+    if (!account) return null;
     if (open.roomId === roomId && open.thread === thread) return null;
-    const kept = root.kept(roomId, account),
-      room = kept && !list && prefetch ? prefetch.look(kept, thread) : kept;
+    const room = root.kept(roomId, account);
     if (list)
       return room &&
         open.roomId !== roomId &&
@@ -967,7 +862,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       browserOutbox().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
       options.roomCache?.clear();
-      prefetch?.clear();
+      options.dropThreadWindows?.();
       clearCopy();
       browser.navigateDocument("/login?out=1");
     },
@@ -1272,7 +1167,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     resettingIdentity = true;
     // Another account: the saved copy was not this one's, and this page does not save the new one.
     clearCopy();
-    prefetch?.clear();
+    options.dropThreadWindows?.();
     const intent = ++epoch;
     pending = null;
     channel.resetIdentity();
@@ -1341,7 +1236,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (!active || sessionDenied) return;
     sessionDenied = true;
     options.roomCache?.clear();
-    prefetch?.clear();
+    options.dropThreadWindows?.();
     clearCopy();
     // Clear canonical private data and synchronously run the ordinary identity
     // reset before redirecting. These document owners cannot recover from old
@@ -1426,32 +1321,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     /** The picture of the page that slides in on a phone, null when no page slides (AppShell draws it). */
     pagePreview: readonly(pagePreview),
-    /** What the loading screen of a room that is not on this phone draws of the thread you opened:
-     *  its saved messages, to look at only. It never enters the room session, so it is never saved, resumed from, or
-     *  used to send or to allow something. Null: the loading screen as it was. */
-    savedThread: {
-      changed: readonly(savedThreadsChanged),
-      /** The rows that it had on screen, for the first frame of the room that replaces it. */
+    /** The rows that the picture of a thread had on screen, for the first frame of the room that takes its place. */
+    keptThread: {
       shown: null as { roomId: string; thread: string; rows: number } | null,
-      read(roomId: string, thread: string): SavedThread | null {
-        const { me, fromCopy } = get(personal.state),
-          { route } = get(state),
-          window = prefetch?.window(roomId, thread);
-        if (!active || sessionDenied || !onPhone()) return null;
-        // Only a page that opens as the chat, at its own place: not the threads list, a message, a file or a pane.
-        if (route.kind !== "room") return null;
-        const { threads, messageId, fileId, document, app } = route.target;
-        if ((threads && thread === "main") || messageId || fileId) return null;
-        if (document || app) return null;
-        if (!me || fromCopy || !window || roomId === refusedRoom) return null;
-        return savedThread({
-          me,
-          window,
-          title: get(stateModule.server).threads.get(`${roomId}/${thread}`)
-            ?.title,
-          readFrom: stateModule.openedReadPoint(roomId),
-        });
-      },
     },
     attachRoom(scope: ApplicationRoomScope, adapter: ApplicationRoomAdapter) {
       if (!owns(scope)) return () => {};
@@ -1601,8 +1473,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       channel.dispose();
       logout.dispose();
       stopRoomPrune();
-      stopPrefetch.forEach((stop) => stop());
-      prefetch?.stop();
       for (const stop of stopFacts) stop();
       stopRoomFacts();
       stateModule.dispose();

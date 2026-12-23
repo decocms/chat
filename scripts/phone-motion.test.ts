@@ -89,8 +89,8 @@ describe("the history place", () => {
   });
 });
 
-test("/api/me: everyone has the flag that older apps read, and no thread prefetch", async () => {
-  expect(await meFlags({}, "bia@example.com")).toEqual({
+test("/api/me: everyone has the flag that older apps read", () => {
+  expect(meFlags({}, "bia@example.com")).toEqual({
     dataflow: "wsme",
     native_back: true,
     smart_inbox: true,

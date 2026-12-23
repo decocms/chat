@@ -9737,3 +9737,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. There is no switch on the server now, and no one tested a real iPhone.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-23 · refactor/phone-nav-no-flag · The thread prefetch is gone
+
+- Agent: claude-opus-5-6
+- Context: A human asked to remove the thread prefetch, a trial for one person. Some code was near it but not only for it.
+- Decision:
+  - All of `web/features/thread-prefetch/`, the flag `thread_prefetch`, the var `THREAD_PREFETCH` and the saved messages in the loading screen are gone. The older entries about them stay as history.
+  - The picture of a page stays. It uses only the room's own copy (`room-shell/keptThread.ts`, before `savedThread.ts`).
+  - A room that refused you had a mark that stopped its picture. The mark is gone too: the page draws the same copy of the room, and a refusal that ends the room deletes it.
+  - The database `deco-thread-windows` is deleted at the next start, and at a sign-out, the end of a session and another account (`room-cache/threadWindows.ts`, TEMPORARY until 2027-01-15).
+  - The server still takes the RUM sources `prefetch_hit` and `prefetch_miss` until 2027-01-15, because a report with an unknown source is refused whole. The app does not send them.
+  - `nav_fill` stays: it measures the threads of everybody.
+- Other options: Delete the database with no mark on each start (a call for everybody, for one device). Remove the RUM sources now (open tabs lose their reports).
+- Risk: low. Only one person had the prefetch. For that person, a thread again opens with the five messages that the room keeps.
+- Undo: revert the commit.
+- Status: open

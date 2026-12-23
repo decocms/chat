@@ -76,10 +76,8 @@ async function app(
         alert() {},
       }) as never,
     homeApi,
-    // As the browser app is: the door of the thread prefetch is there, for a person without its flag.
     ...(more.reads
       ? {
-          threadPrefetch: { idb: undefined, allowed: () => true },
           contentRpc: {
             call: async (method: string) => {
               more.reads!.push(method);
@@ -194,7 +192,7 @@ test("a computer has no slide and no picture", async () => {
   services.dispose();
 });
 
-test("without the thread prefetch, as almost everyone, the picture is what the room has, and nothing is read for it", async () => {
+test("the picture is what the room has, and nothing is read for it", async () => {
   const reads: string[] = [];
   const { services, slides, picture, thread } = await app({ reads });
   reads.length = 0;
