@@ -9,7 +9,6 @@ export type FlagEnv = {
   DATAFLOW_WSME?: string;
   NATIVE_CALLS?: string;
   THREAD_PREFETCH?: string;
-  NATIVE_BACK?: string;
   DEV_EMAIL?: string;
 };
 
@@ -69,12 +68,6 @@ function peopleOf(value: string | undefined): (email: string) => boolean {
   lists.set(raw, has);
   return has;
 }
-/** Does this person have the phone's page motion and the lists that stay as you left them
- *  (web/features/navigation/motion.ts)? On for everyone since 2026-12-23. The Worker var `NATIVE_BACK`:
- *  - not set or empty: everyone;
- *  - `off`: nobody (the kill switch); `on`: everyone; emails, comma-separated: only these people. */
-export const nativeBackOn = (env: FlagEnv, email: string) =>
-  !env.NATIVE_BACK?.trim() || peopleOf(env.NATIVE_BACK)(email);
 /** The people of the thread prefetch's trial (web/features/thread-prefetch). The SHA-256 (hex) of each lower-case
  *  email: this repository is public, so an email is not written here. */
 const TRIAL_PEOPLE: ReadonlySet<string> = new Set([
@@ -110,14 +103,16 @@ export async function threadPrefetchOn(
   return people.has(await emailHash(who));
 }
 /** The flags the app reads from /api/me. `smart_inbox` is on for everyone since 2026-12-15 (Pamela, "Inbox novo para
- *  todos"): it stays in the answer for the native clients and the app versions still open that read it. */
+ *  todos"): it stays in the answer for the native clients and the app versions still open that read it. `native_back`
+ *  (the phone's pages) is on for everyone since 2026-12-23, and this app does not read it: it stays only for open tabs
+ *  with an older app, which go back to the old phone pages without it. Remove it from 2027-01-15. */
 export async function meFlags(env: FlagEnv, email: string) {
   return {
     ...flagsFor(env, email),
     ...((await threadPrefetchOn(env, email))
       ? { thread_prefetch: true as const }
       : {}),
-    ...(nativeBackOn(env, email) ? { native_back: true as const } : {}),
+    native_back: true as const,
     smart_inbox: true as const,
   };
 }

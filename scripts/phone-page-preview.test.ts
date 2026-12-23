@@ -1,4 +1,4 @@
-// The picture of a page that slides in on a phone (flag `native_back`, services `pagePreview`): when there is one, and
+// The picture of a page that slides in on a phone (services `pagePreview`): when there is one, and
 // that it changes nothing by itself. The route, the room and what you read change only when the page takes its place.
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
@@ -12,7 +12,9 @@ const ME = "ana@example.com",
 const tick = () => new Promise((done) => setTimeout(done, 5));
 type Slide = { update(): void; first(): boolean };
 
-async function app(flag = true, more: { reads?: string[] } = {}) {
+async function app(
+  more: { reads?: string[]; phone?: boolean; answered?: boolean } = {},
+) {
   let href = "http://x/",
     entry: unknown = null,
     event = (_event: RoomEvent) => {};
@@ -21,13 +23,13 @@ async function app(flag = true, more: { reads?: string[] } = {}) {
   const homeApi = new Proxy({} as HomeApi, {
     get: (_api, name) => async () => {
       if (name !== "me") throw new Error("offline");
+      if (more.answered === false) return new Promise(() => {});
       return {
         email: ME,
         name: "Ana",
         books: [],
         waits: [],
         v: "1",
-        flags: { native_back: flag },
       };
     },
   });
@@ -63,7 +65,7 @@ async function app(flag = true, more: { reads?: string[] } = {}) {
       logoutFailure() {},
       shellVersion: null,
       storage: null,
-      phone: () => true,
+      phone: () => more.phone !== false,
       clock: { now: () => Date.now(), schedule: () => 0, cancel() {} },
     } as ApplicationBrowser,
     pwa: () =>
@@ -172,8 +174,19 @@ test("a link to a message has no picture: it opens at that message", async () =>
   services.dispose();
 });
 
-test("an account without the flag has no slide and no picture", async () => {
-  const { services, slides, picture, thread } = await app(false);
+test("before /api/me answers, a page slides, with no picture: whose copy of the room it is, is not known", async () => {
+  const { services, slides, picture, thread } = await app({ answered: false });
+  services.actions.navigate({ roomId: ROOM, thread: "t1" });
+  expect(slides).toHaveLength(1);
+  expect(slides[0]!.first()).toBe(false);
+  expect(picture()).toBeNull();
+  slides[0]!.update();
+  expect(thread()).toBe("t1");
+  services.dispose();
+});
+
+test("a computer has no slide and no picture", async () => {
+  const { services, slides, picture, thread } = await app({ phone: false });
   services.actions.navigate({ roomId: ROOM, thread: "t1" });
   expect(slides).toHaveLength(0);
   expect(picture()).toBeNull();
@@ -183,7 +196,7 @@ test("an account without the flag has no slide and no picture", async () => {
 
 test("without the thread prefetch, as almost everyone, the picture is what the room has, and nothing is read for it", async () => {
   const reads: string[] = [];
-  const { services, slides, picture, thread } = await app(true, { reads });
+  const { services, slides, picture, thread } = await app({ reads });
   reads.length = 0;
   services.actions.navigate({ roomId: ROOM, thread: "t1" });
   expect(slides[0]!.first()).toBe(true);

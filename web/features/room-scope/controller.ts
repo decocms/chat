@@ -318,7 +318,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     count: 0,
     mentions: 0,
   });
-  /** The rows of this thread that the loading screen had drawn from the phone's saved messages (flag `native_back`). */
+  /** The rows of this thread that the loading screen had drawn from the phone's saved messages. */
   const savedRows = () => {
     const shown = services.savedThread.shown,
       { roomId, thread } = services.rootRoom.read();
@@ -557,7 +557,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         : undefined,
     );
   }
-  /** Closes the open sheet before a navigation; true: the navigation takes its history entry. With `native_back`, the
+  /** Closes the open sheet before a navigation; true: the navigation takes its history entry. The
    *  phone's threads list is the page that slides away: it stays until the route changes, which closes it. */
   function leaveSheet() {
     const { route } = get(services.state),
@@ -566,8 +566,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         !!route.target.threads &&
         selected() === "main" &&
         layout.read().mobile &&
-        layout.read().sheet === "side" &&
-        get(services.personal.state).me?.flags?.native_back === true;
+        layout.read().sheet === "side";
     return !list && layout.takeSheetEntry();
   }
   function pickThread(thread: string) {

@@ -1,4 +1,4 @@
-// How long a phone's page waits before it moves, in real Chromium against the real local Worker (flag `native_back`):
+// How long a phone's page waits before it moves, in real Chromium against the real local Worker:
 // from the tap to the first frame of the slide, with the CPU 4x slower, and how many message rows are built by then.
 // CI runs it after the application suite (scripts/application-ci.ts). The numbers are of a CI machine, not of a phone:
 // compare two runs, do not read them as what a person sees. TEST_SLIDE_TRACE=1 also says where the time goes.
@@ -434,8 +434,7 @@ try {
   const me = await page.evaluate(
     async () => (await fetch("/api/me")).json() as Promise<any>,
   );
-  assert(me.flags?.native_back, "The test person has the flag native_back");
-  assert.equal(!!me.flags.thread_prefetch, prefetch);
+  assert.equal(!!me.flags?.thread_prefetch, prefetch);
   const other = await (
     await browser.newContext({ viewport: { width: 1200, height: 800 } })
   ).newPage();

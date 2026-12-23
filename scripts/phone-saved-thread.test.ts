@@ -1,5 +1,5 @@
-// The saved messages in the loading screen of a room that is not on this phone (flag `native_back`,
-// web/features/room-shell/savedThread.ts). They are to look at only: each test holds one of its limits.
+// The saved messages in the loading screen of a room that is not on this phone (web/features/room-shell/savedThread.ts).
+// They are to look at only: each test holds one of its limits.
 import { expect, test } from "bun:test";
 import type { HomeApi } from "../web/features/home/api";
 import type { Message, Room, RoomEvent } from "../shared/room";
@@ -27,7 +27,6 @@ const settle = async () => {
 
 async function app(
   more: {
-    flag?: boolean;
     phone?: boolean;
     live?: boolean;
     prefetch?: boolean;
@@ -68,7 +67,6 @@ async function app(
         waits: [],
         v: "1",
         flags: {
-          native_back: more.flag !== false,
           ...(more.prefetch === false ? {} : { thread_prefetch: true }),
           dataflow,
         },
@@ -213,13 +211,11 @@ test("the messages of a room that is not on this phone are there before its answ
   a.services.dispose();
 });
 
-test("without the flag, and on a computer: the loading screen as it was", async () => {
-  for (const more of [{ flag: false }, { phone: false }]) {
-    const a = await app(more);
-    await a.open();
-    expect(a.seen()).toBeNull();
-    a.services.dispose();
-  }
+test("on a computer: the loading screen as it was", async () => {
+  const a = await app({ phone: false });
+  await a.open();
+  expect(a.seen()).toBeNull();
+  a.services.dispose();
 });
 
 test("with the slide and no thread prefetch, as almost everyone: the loading screen as it was, and nothing is read ahead", async () => {

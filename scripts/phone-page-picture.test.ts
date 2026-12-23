@@ -1,4 +1,4 @@
-// The picture of a page that slides in on a phone while the page is built (flag `native_back`): what it may show
+// The picture of a page that slides in on a phone while the page is built: what it may show
 // (web/features/room-shell/savedThread.ts `keptThread`), when the page takes its place (web/features/navigation/slide.ts),
 // and that the room draws at the same place (chat-viewport `opensAfter`).
 import { expect, test } from "bun:test";

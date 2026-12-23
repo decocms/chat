@@ -782,7 +782,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       }
     };
     pagePreview.set(null);
-    if (nativeBack() && browser.slide) {
+    if (onPhone() && browser.slide) {
       const motion = pageMotion(from, to, kind);
       if (from.kind === "home" && to.kind !== "home")
         browser.listPlace?.leave();
@@ -850,10 +850,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (to.kind === "room") return roomReady(to.target.roomId);
     });
   }
-  /** The phone's page motion and the lists that stay as you left them: everyone, unless the server turns it off (src/flags.ts). */
-  const nativeBack = () =>
-    browser.phone?.() !== false &&
-    get(personal.state).me?.flags?.native_back === true;
+  /** A phone's screen: its pages slide, and its lists stay as you left them. */
+  const onPhone = () => browser.phone?.() !== false;
   /** Whose account it is, once /api/me answered (the saved copy of it does not say so: `whenAccount`). */
   const answeredAccount = () => {
     const { me, fromCopy } = get(personal.state);
@@ -1428,7 +1426,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     /** The picture of the page that slides in on a phone, null when no page slides (AppShell draws it). */
     pagePreview: readonly(pagePreview),
-    /** What the loading screen of a room that is not on this phone draws of the thread you opened (flag `native_back`):
+    /** What the loading screen of a room that is not on this phone draws of the thread you opened:
      *  its saved messages, to look at only. It never enters the room session, so it is never saved, resumed from, or
      *  used to send or to allow something. Null: the loading screen as it was. */
     savedThread: {
@@ -1439,7 +1437,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         const { me, fromCopy } = get(personal.state),
           { route } = get(state),
           window = prefetch?.window(roomId, thread);
-        if (!active || sessionDenied || !nativeBack()) return null;
+        if (!active || sessionDenied || !onPhone()) return null;
         // Only a page that opens as the chat, at its own place: not the threads list, a message, a file or a pane.
         if (route.kind !== "room") return null;
         const { threads, messageId, fileId, document, app } = route.target;
