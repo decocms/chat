@@ -1072,8 +1072,9 @@ const EN: Readonly<Record<string, string>> = {
   "Seu agent já está conectado.": "Your agent is already connected.",
   "Ligue ele nesta sala com ✻ Ligar agent, no topo.":
     "Turn it on in this room with ✻ Turn on agent, at the top.",
-  "Abrir menu": "Open menu",
-  "{n} pedindo pra entrar": "{n} asking to join",
+  "Mostrar threads": "Show threads",
+  "Recolher threads": "Hide threads",
+  "Fixar a barra aberta": "Keep the bar open",
   "O chat sugere uma thread": "chat suggests a thread",
   "Ele viu isso na conversa e acha que vale virar uma thread, com as tarefas abaixo.":
     "It saw this in the conversation and thinks it's worth a thread, with the tasks below.",
