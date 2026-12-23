@@ -107,12 +107,18 @@ export type ChatActions = {
   };
   /** Opens a thread of this room (a new one made from a message, Gimenes #4123). */
   openThread?: (id: string) => void;
-  /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Matar thread" for the people
+  /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Deletar thread" for the people
    *  who can (shared/threadKill.ts). None: the card has no menu. */
   threadMenu?: {
     copy: (id: string) => void;
     dismiss: (id: string, seenId: number) => void;
     kill: (id: string) => void;
+    /** The thread has something new for you (select.ts threadBold): its read item says "Marcar como lida". */
+    unread?: (id: string) => boolean;
+    /** "Marcar como lida" (true) / "Marcar como não lida" (false), for you only. */
+    markRead?: (id: string, read: boolean) => void;
+    /** "Renomear thread" saved in the rename dialog (ThreadRenameDialog): the new title. None: no rename item. */
+    rename?: (id: string, title: string) => void;
   };
   /** A thread marked done from its card under its message (a broadcast's "Marcar como feito"): `done` is the room's
    *  threads done as drawn; `mark` answers false when it was refused. None: no such button. */

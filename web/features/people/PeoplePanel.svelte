@@ -61,7 +61,7 @@
       /** The room's notice at the foot of the screen ("Convite enviado"). */
       notice?: (text: string) => void;
     };
-    /** Under a person's row (the sidebar: their agents; Equipe: "Conectar agent" under yours). */
+    /** Under a person's row (the sidebar: their agents; Equipe: "Adicionar agent" under yours). */
     agents?: Snippet<[string]>;
     /** On the right of a person's row (Equipe): their agents' chip (AgentMarks). */
     marks?: Snippet<[string]>;

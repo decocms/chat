@@ -175,7 +175,7 @@ export type Env = {
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
   DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
   THREAD_PREFETCH?: string; // src/flags.ts: who gets /api/me flags.thread_prefetch: unset the list in the code, off nobody, on, or emails
-  NATIVE_BACK?: string; // src/flags.ts: who gets /api/me flags.native_back: the same values as THREAD_PREFETCH
+  NATIVE_BACK?: string; // src/flags.ts: who gets /api/me flags.native_back: unset everyone, off nobody, on, or emails
   NATIVE_CALLS?: string; // src/flags.ts: who gets /api/me flags.calls (desktop calls): unset/off nobody, on, or emails
   CF_ACCOUNT_ID?: string;
   CF_ANALYTICS_TOKEN?: string;
@@ -422,6 +422,9 @@ const ALTERS = [
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
   `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
+  // Why a dismissed thread came back (src/book.ts restoreForNeed), for the brief's "voltou: …" (shared/inboxBrief.ts).
+  `ALTER TABLE thread_dismissals ADD COLUMN back TEXT`,
+  `ALTER TABLE thread_dismissals ADD COLUMN back_at INTEGER`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,

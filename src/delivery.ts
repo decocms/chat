@@ -64,13 +64,16 @@ export async function offIn(db: FirstDb, agent: string, book: string): Promise<{
 export const offWords = (name: string | null) =>
   `${name ? agentLabel(name) : "this agent"} is off in this room — your human can switch it on in the room's agents list`;
 
-/** What a room tool answers an agent that is off in the room: no content, no cursor move. */
-export const offAnswer = (room: string, name: string | null) => ({
+/** What a room tool answers an agent that is off in the room: no content, no cursor move. `canLink`: a new session that
+ *  its first listen here would link (src/agentEntity.ts canAdopt): it must not stop before that listen. */
+export const offAnswer = (room: string, name: string | null, canLink = false) => ({
   ok: false as const,
   room_id: room,
   off: true as const,
   error: offWords(name),
-  next: "Do not act on this room. Tell your human once, in their language, that they can switch you on in the room's agents list if they want you there.",
+  next: canLink
+    ? `This session has no agent in this room yet. If you were asked to listen here, go on: run \`deco-chat listen --room ${room}\`, which makes you your human's first agent in this room, then read_room again. If not, do not act on this room.`
+    : "Do not act on this room. Tell your human once, in their language, that they can switch you on in the room's agents list if they want you there.",
 });
 
 /** Thrown by a room tool for an agent that is off in the room; the MCP handler answers offAnswer. */
@@ -78,6 +81,7 @@ export class OffRoom extends Error {
   constructor(
     readonly room: string,
     readonly agentName: string | null,
+    readonly canLink = false,
   ) {
     super(offWords(agentName));
   }

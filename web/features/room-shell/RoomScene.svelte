@@ -39,14 +39,13 @@
   import AgentBanners from "../agents/AgentBanners.svelte";
   import WelcomeLanding from "../welcome/WelcomeLanding.svelte";
   import { welcomeLanding } from "../welcome/landing";
-  import AgentTrigger from "../agents/AgentTrigger.svelte";
-  import AccountRow from "../app-navigation/AccountRow.svelte";
   import AgentFoot from "../agents/AgentFoot.svelte";
   import AgentQueue from "../agents/AgentQueue.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import ThreadFiles from "../file-viewer/ThreadFiles.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
+  import DesktopAsk from "../download/DesktopAsk.svelte";
   import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import { roomAvatarVersion } from "../room-scope/model";
@@ -99,6 +98,7 @@
   import { createDeferredModule } from "../deferred-view/module";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import ForwardBar from "../forward/ForwardBar.svelte";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { dmFoot } from "../application/dmFoot";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
@@ -124,7 +124,8 @@
   const services = untrack(() => presentation.services),
     captured = untrack(() => scope);
   const personal = untrack(() => services.personal.state),
-    appInstalled = untrack(() => services.navigation.appInstalled);
+    appInstalled = untrack(() => services.navigation.appInstalled),
+    desktopApp = untrack(() => services.navigation.desktopApp);
   // A DM, or a group conversation (MeBook.group): drawn with a DM's layout, no room sidebar, the pane closed.
   const conversation = $derived(
     isConversationRoom($personal.me, captured.roomId),
@@ -180,6 +181,14 @@
     ),
     view = owner.state,
     geometry = layout.state;
+  // Flag `native_back`: a phone draws no computer layout first. After the room's own start, which read the link that
+  // opened it as before.
+  const phoneFirst = untrack(
+    () =>
+      get(personal).me?.flags?.native_back === true &&
+      window.matchMedia(MOBILE_QUERY).matches,
+  );
+  if (phoneFirst) layout.startAsPhone();
   // A room archived for everyone (shared/roomArchive.ts): read-only, with who and when on top and "Restaurar" (any
   // member) in the banner and in the composer's place. The room's meta carries it (Book.roomSnapshot, the meta event).
   const archived = $derived($view?.header.room.book.archived ?? null);
@@ -253,12 +262,13 @@
       !channelRoom &&
       $application.route.kind === "room" &&
       $application.route.target.roomId === captured.roomId &&
+      // `phoneFirst`: the list is read with the room, as the computer layout did, so the threads panel opens with rows.
       (!$geometry.mobile ||
+        phoneFirst ||
         $geometry.sheet === "side" ||
         !!$roomInboxView.binding) &&
       !!$view &&
       $view.sidebar.room.members.includes($view.sidebar.room.me) &&
-      !$view.sidebar.collapsed &&
       !!$personal.me &&
       current(),
   );
@@ -945,18 +955,16 @@
     onopen={openStage}
     t={services.t}
   />{/snippet}
-{#snippet callPanel(collapsed: boolean)}<CallPanel
+{#snippet callPanel()}<CallPanel
     call={elsewhere?.session ?? call}
     title={elsewhere?.title ?? callTitle}
-    {collapsed}
     onopen={() => openLiveCall()}
     oncamera={() => openLiveCall(true)}
     t={services.t}
   />{/snippet}
-{#snippet callRow(collapsed: boolean)}{#if $view}<CallSidebarRow
+{#snippet callRow()}{#if $view}<CallSidebarRow
       {call}
       peers={$view.header.room.call}
-      {collapsed}
       avatar={(email) =>
         roomAvatarVersion($view?.header.room, $personal.me, email)}
       name={personName}
@@ -994,7 +1002,7 @@
         room={$view.sidebar.room.book.title}
       />
     </div>{/if}{/snippet}
-<!-- "Fila e status" at the foot of "Conectar agent": what you asked here that no agent closed, and your rules. -->
+<!-- "Fila e status" at the foot of "Adicionar agent": what you asked here that no agent closed, and your rules. -->
 {#snippet queuePanel()}{#if $view?.agents}<AgentQueue
       {...$view.agents}
     />{/if}{/snippet}
@@ -1090,6 +1098,7 @@
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
   keepThreads={$personal.me?.flags?.native_back === true}
+  deferPhoneDocument={$personal.me?.flags?.native_back === true}
   tabbar={threadBarSpace ? threadBarRow : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
@@ -1105,53 +1114,45 @@
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >
-        {#snippet footer(collapsed, rows)}{#if !collapsed}<UpdateRow
-              show={!!$personal.updateAvailable}
+        {#snippet footer(rows)}<UpdateRow
+            show={!!$personal.updateAvailable}
+            lang={services.language === "en" ? "en" : "pt"}
+          /><NotifyOffer
+            owner={services.pwa}
+            lang={services.language}
+            row
+          /><AppOffer
+            installed={$appInstalled}
+            lang={services.language === "en" ? "en" : "pt"}
+          />{#if $personal.me}<Requests
+              center
+              invites={$personal.me.invites ?? []}
+              requests={$personal.me.requests}
               lang={services.language === "en" ? "en" : "pt"}
-            />{/if}{#if !collapsed}<NotifyOffer
-              owner={services.pwa}
-              lang={services.language}
-              row
-            /><AppOffer
-              installed={$appInstalled}
+              onjoin={services.navigation.callbacks.answerInvite}
+              onanswer={services.navigation.callbacks.answerRequest}
+            /><InboxShortcut
+              waits={$personal.me.waits}
               lang={services.language === "en" ? "en" : "pt"}
-            />{#if $personal.me}<Requests
-                center
-                invites={$personal.me.invites ?? []}
-                requests={$personal.me.requests}
-                lang={services.language === "en" ? "en" : "pt"}
-                onjoin={services.navigation.callbacks.answerInvite}
-                onanswer={services.navigation.callbacks.answerRequest}
-              /><InboxShortcut
-                waits={$personal.me.waits}
-                lang={services.language === "en" ? "en" : "pt"}
-                onopen={() => {
-                  if (current())
-                    void services.navigation.callbacks
-                      .smartInbox?.()
-                      .catch(() => {});
-                }}
-              />{/if}{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one (collapsed rail: the ✻ alone). -->
-            <div
-              data-document-pane="agents"
-              data-agent-footer
-              class={collapsed ? "flex justify-center" : ""}
-            >
-              {#if collapsed}<AgentTrigger
-                  {...$view.trigger}
-                />{:else}<AgentFoot
-                  owner={$view.trigger.owner}
-                  onopen={$view.trigger.onopen}
-                  origin={$view.trigger.origin ?? ""}
-                  lang={$view.trigger.lang}
-                  queue={$view.trigger.queue}
-                  ago={$view.sidebar.vb.ago}
-                  phone={$geometry.mobile}
-                  {queuePanel}
-                />{/if}
-            </div>{:else}{@render rows?.()}{/if}{#if $personal.me && !collapsed}<AccountRow
-              me={$personal.me}
-            />{/if}{/snippet}
+              onopen={() => {
+                if (current())
+                  void services.navigation.callbacks
+                    .smartInbox?.()
+                    .catch(() => {});
+              }}
+            />{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one. You are on the rail (AppNavigation). -->
+            <div data-document-pane="agents" data-agent-footer>
+              <AgentFoot
+                owner={$view.trigger.owner}
+                onopen={$view.trigger.onopen}
+                origin={$view.trigger.origin ?? ""}
+                lang={$view.trigger.lang}
+                queue={$view.trigger.queue}
+                ago={$view.sidebar.vb.ago}
+                phone={$geometry.mobile}
+                {queuePanel}
+              />
+            </div>{:else}{@render rows?.()}{/if}{/snippet}
       </Sidebar>{/if}{/snippet}
   {#snippet header()}{#if $view}<RoomHeader
         {presentation}
@@ -1200,7 +1201,7 @@
       <div>
         <!-- Phones in the call with the stage closed: the call's panel, to open it again (the drawer has no foot). -->
         {#if $geometry.mobile && inCall && !stageOpen}<div class="px-4 pt-2">
-            {@render callPanel(false)}
+            {@render callPanel()}
           </div>{/if}
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
@@ -1236,6 +1237,11 @@
                 />{/if}{services.t("Restaurar")}</Button
             >
           </div>{/if}
+        <!-- "Abrir links de sala no app?" (approved mock, thread 93ce4320): a computer only, once. -->
+        {#if !$geometry.mobile}<DesktopAsk
+            desktop={$desktopApp}
+            lang={services.language === "en" ? "en" : "pt"}
+          />{/if}
         <!-- The welcome turned into this room (web/features/welcome/landing.ts): one dialog, "Sua sala está pronta", with
              your agent's call (or @chat's welcome) and who to bring in. Only for the visit that landed. -->
         {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && $view.chat}{@const actions =
@@ -1428,8 +1434,8 @@
           />{/if}
       </div>
       <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
-           their agents as marks on the right of the row, and only "Conectar agent" under yours. A click on your row opens
-           your agents with their switches (mock v4); the queue is in "Conectar agent" (Pamela, mock v3). -->
+           their agents as marks on the right of the row, and only "Adicionar agent" under yours. A click on your row opens
+           your agents with their switches (mock v4); the queue is in "Adicionar agent" (Pamela, mock v3). -->
       {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
           <PhoneRoomSection
             part="people"

@@ -182,7 +182,7 @@
               services.actions.navigate({ ...inboxTarget(row), inbox: true });
           }}
           {...inboxFoot(owner, $inbox)}
-          failed={!!$inbox.moreFailed}
+          failed={!$inbox.error && !!$inbox.moreFailed}
           empty={filter === "unread"
             ? t("Nada novo agora.")
             : filter === "waiting"

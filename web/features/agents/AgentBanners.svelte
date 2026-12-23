@@ -160,6 +160,7 @@
     {#if step === 3 && $view.hasAgent !== true}<SetupInstructions
         {origin}
         roomId={owner.roomId}
+        email={owner.account}
         {lang}
         current={owner.current}
       />{/if}

@@ -54,7 +54,11 @@ import {
   type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
 import { createPrefetchGate, type PrefetchGate } from "../thread-prefetch/gate";
-import { savedThread, type SavedThread } from "../room-shell/savedThread";
+import {
+  keptThread,
+  savedThread,
+  type SavedThread,
+} from "../room-shell/savedThread";
 import { threadPrefetched } from "../rum/browser";
 import { clientClock } from "../../lib/client/clock";
 import { ringNotice } from "../call/ring";
@@ -107,6 +111,15 @@ const isRefusal = (error: ContentError) =>
   error.code === ContentErrorCode.NOT_FOUND ||
   /^http 40[34]$/.test(error.message);
 
+/** The picture of a page that slides in on a phone (`pagePreview`, AppShell): a thread's chat or a threads list. */
+export type PagePreview = {
+  roomId: string;
+  thread: string;
+  /** The thread's chat. */
+  saved?: SavedThread;
+  /** The room's threads list. */
+  list?: Room;
+};
 export type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
@@ -372,7 +385,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           async room(roomId, thread, resume) {
             const asked = prefetch.asking();
             const state = await plainApi.room(roomId, thread, resume);
-            if (state) prefetch.authorized(roomId, asked);
+            if (state && state !== "refused")
+              prefetch.authorized(roomId, asked);
             return state;
           },
         }
@@ -461,6 +475,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 api: dataflowApi,
                 seen: browser.seen,
                 listenSeen: browser.listenSeen,
+                listed(roomId) {
+                  const { me, fromCopy } = get(personal.state);
+                  if (!me || fromCopy) return null;
+                  const listed = me.books.some((book) => book.id === roomId);
+                  // You left it a moment ago, or you just came in: the next answer decides.
+                  if (listed) void personal.refresh();
+                  return listed;
+                },
                 ...(rootLook ? { peek: true, reads: true } : {}),
               })
             : legacyRoom(linkOptions),
@@ -698,6 +720,48 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     activate: activateRoute,
   });
+  /** The picture of the page that slides in, over the page on screen, until the page itself is built under it. It is
+   *  only drawn: it opens no room and marks nothing as read. */
+  const pagePreview = writable<PagePreview | null>(null);
+  /** The picture of a thread's chat, or of a room's threads list, when the room is on this phone. Null: the page slides once it is built. */
+  function previewOf(to: ApplicationRoute): PagePreview | null {
+    if (to.kind !== "room") return null;
+    const { roomId, threads, messageId, fileId, document, app } = to.target,
+      thread = to.target.thread || "main",
+      account = answeredAccount();
+    // Only a page that opens as the chat, at its own place, or as the list.
+    const list = !!threads && thread === "main";
+    if (list !== (thread === "main")) return null;
+    if (messageId || fileId || document || app) return null;
+    const open = root.read();
+    if (!account || roomId === refusedRoom) return null;
+    if (open.roomId === roomId && open.thread === thread) return null;
+    const kept = root.kept(roomId, account),
+      room = kept && !list && prefetch ? prefetch.look(kept, thread) : kept;
+    if (list)
+      return room &&
+        open.roomId !== roomId &&
+        !isConversationRoom(get(personal.state).me ?? null, roomId) &&
+        !isSmartInboxId(roomId) &&
+        !room.call?.length
+        ? { roomId, thread, list: room }
+        : null;
+    // A draft can be taller than the empty composer, and the thread ends with your unsent messages. The smart Inbox has
+    // its own composer.
+    const key = JSON.stringify([account, roomId, thread]);
+    if (!room || isSmartInboxId(roomId)) return null;
+    if (browserDrafts().read(key) || browserOutbox().read(key).length)
+      return null;
+    const saved = keptThread({
+      room,
+      thread,
+      readFrom:
+        open.roomId === roomId
+          ? currentLease()?.adapter.opensAfter?.(thread)
+          : stateModule.pointNow(roomId),
+    });
+    return saved && { roomId, thread, saved };
+  }
   let transitions = 0;
   /** Runs a navigation; a room switch runs inside a view transition, started
    * before anything changes so the browser captures the screen as it was. */
@@ -711,14 +775,26 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const { route: from, href: shown } = get(state);
     const run = () => {
       leaving = null;
-      change();
+      try {
+        change();
+      } finally {
+        pagePreview.set(null);
+      }
     };
+    pagePreview.set(null);
     if (nativeBack() && browser.slide) {
       const motion = pageMotion(from, to, kind);
       if (from.kind === "home" && to.kind !== "home")
         browser.listPlace?.leave();
       if (motion) {
         leaving = shown;
+        const home = to.kind === "home",
+          // Back at a list as you left it. The page's own top on `up`: no list was left there.
+          atList =
+            motion === "out" &&
+            (home
+              ? kind === "back"
+              : to.kind === "room" && !!to.target.threads);
         browser.slide(
           motion,
           to.kind === "room"
@@ -730,19 +806,34 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           },
           {
             still,
+            first() {
+              if (!active || intent !== transitions) return false;
+              if (
+                motion === "out" &&
+                to.kind === "room" &&
+                to.target.threads &&
+                root.read().roomId === to.target.roomId
+              ) {
+                const reveal = currentLease()?.adapter.revealThreads;
+                reveal?.();
+                return !!reveal;
+              }
+              const preview = previewOf(to);
+              pagePreview.set(preview);
+              return !!preview;
+            },
             drawn() {
-              if (!active || intent !== transitions || motion !== "out") return;
-              // The page's own top on `up`: no list was left there.
-              const home = to.kind === "home";
-              if (home && kind !== "back") return;
-              if (home || (to.kind === "room" && to.target.threads))
-                browser.listPlace?.restore(
-                  from.kind === "room"
-                    ? {
-                        roomId: from.target.roomId,
-                        thread: from.target.thread || "main",
-                      }
-                    : null,
+              if (active && intent === transitions && atList && home)
+                browser.listPlace?.restore();
+            },
+            moved() {
+              if (!active || intent !== transitions || !atList) return;
+              if (from.kind === "room")
+                browser.listPlace?.focus(
+                  {
+                    roomId: from.target.roomId,
+                    thread: from.target.thread || "main",
+                  },
                   home,
                 );
             },
@@ -759,7 +850,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (to.kind === "room") return roomReady(to.target.roomId);
     });
   }
-  /** The phone's page motion and the lists that stay as you left them: a trial per person (src/flags.ts). */
+  /** The phone's page motion and the lists that stay as you left them: everyone, unless the server turns it off (src/flags.ts). */
   const nativeBack = () =>
     browser.phone?.() !== false &&
     get(personal.state).me?.flags?.native_back === true;
@@ -1335,6 +1426,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       }
       return authority.owner;
     },
+    /** The picture of the page that slides in on a phone, null when no page slides (AppShell draws it). */
+    pagePreview: readonly(pagePreview),
     /** What the loading screen of a room that is not on this phone draws of the thread you opened (flag `native_back`):
      *  its saved messages, to look at only. It never enters the room session, so it is never saved, resumed from, or
      *  used to send or to allow something. Null: the loading screen as it was. */

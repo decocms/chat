@@ -41,6 +41,8 @@ export async function auditDesignSystemInbox(
     cleanup: [],
   };
   let readFailures = 0;
+  /** Each next page fails (the first page does not). */
+  let pagesFail = false;
   const roomSchema = z.object({ id: z.string() });
   async function create(title: string) {
     const response = await context.request.post(`${base}/api/books`, {
@@ -107,8 +109,9 @@ export async function auditDesignSystemInbox(
       );
       InboxThreadsResult.parse(await response.json());
       result.inboxReads++;
-      if (readFailures > 0) {
-        readFailures--;
+      const cursor = new URL(route.request().url()).searchParams.get("cursor");
+      if (readFailures > 0 || (pagesFail && cursor)) {
+        if (readFailures > 0) readFailures--;
         await route.fulfill({
           status: 500,
           contentType: "application/json",
@@ -116,7 +119,6 @@ export async function auditDesignSystemInbox(
         });
         return;
       }
-      const cursor = new URL(route.request().url()).searchParams.get("cursor");
       await route.fulfill({
         response,
         json: InboxThreadsResult.parse((cursor && later[cursor]) || data),
@@ -221,6 +223,7 @@ export async function auditDesignSystemInbox(
     await page.route(meUrl, meRoute);
     const list = page.locator("[data-home-inbox] [data-home-phone-inbox]");
     const rows = list.locator("[data-thread-inbox-row]");
+    const retry = list.getByRole("button", { name: "Try again", exact: true });
     const inboxUrl = `${base}/?inbox`;
     /** The global Inbox. This audit is at 390 px, where the rail is hidden: open it by its URL. */
     async function openInbox() {
@@ -269,7 +272,8 @@ export async function auditDesignSystemInbox(
     await expect(list.getByRole("alert")).toContainText(
       "Couldn't load your inbox.",
     );
-    await list.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(retry).toHaveCount(1);
+    await retry.click();
     await expect(rows).toHaveCount(2);
     await expect(list.getByRole("alert")).toHaveCount(0);
     result.phases.push(result.phase);
@@ -473,6 +477,7 @@ export async function auditDesignSystemInbox(
     await expect(list.getByRole("alert")).toContainText(
       "Couldn't load your inbox.",
     );
+    await expect(retry).toHaveCount(1);
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       for (const text of ["Please review the typed UI", "Read long ago"])
@@ -489,12 +494,45 @@ export async function auditDesignSystemInbox(
     }
     await page.emulateMedia({ colorScheme: null });
     readFailures = 0;
-    await list
-      .getByRole("alert")
-      .getByRole("button", { name: "Try again", exact: true })
-      .click();
+    await retry.click();
     await expect(list.getByRole("alert")).toHaveCount(0);
     await expect(rows.first()).toBeVisible();
+    result.phases.push(result.phase);
+
+    result.phase =
+      "a computer's list shows one retry when a page and then a refresh fail";
+    await page.setViewportSize({ width: 1440, height: 900 });
+    data = { ...data, next: "page-2" };
+    later = { "page-2": { threads: [old], next: null } };
+    pagesFail = true;
+    await page.goto(inboxUrl);
+    const nav = page.locator("[data-inbox-nav]");
+    const again = nav.getByRole("button", { name: "Try again", exact: true });
+    const pageFailed = nav.locator("[data-thread-inbox-failed]");
+    await expect(pageFailed).toBeVisible();
+    await expect(again).toHaveCount(1);
+    readFailures = Number.POSITIVE_INFINITY;
+    await nav
+      .locator("[data-thread-inbox-row]")
+      .filter({ hasText: "Cross-room target message" })
+      .click({ button: "right" });
+    await page.locator("[data-thread-menu-dismiss]").click();
+    await expect(nav.getByRole("alert")).toContainText(
+      "Couldn't load your inbox.",
+    );
+    await expect(again).toHaveCount(1);
+    // The first click is for the refresh, and the page that failed waits for its own.
+    readFailures = 0;
+    await again.click();
+    await expect(nav.getByRole("alert")).toHaveCount(0);
+    await expect(pageFailed).toBeVisible();
+    await expect(again).toHaveCount(1);
+    pagesFail = false;
+    await again.click();
+    await expect(again).toHaveCount(0);
+    data = { ...data, next: null };
+    later = {};
+    if (phoneSize) await page.setViewportSize(phoneSize);
     result.phases.push(result.phase);
 
     // Search still closes with Escape.

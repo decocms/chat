@@ -368,7 +368,9 @@
     void personal.refresh();
     const poll = () => {
       if (!mounted) return;
-      if (!$account.agents?.agents.length) void personal.refreshAgents();
+      // Not while a phone keeps this list under another page: a person with no agent would ask in every room.
+      if (!away && !$account.agents?.agents.length)
+        void personal.refreshAgents();
       agentTimer = setTimeout(poll, 15_000);
     };
     poll();

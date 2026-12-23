@@ -40,8 +40,9 @@
    * the request without an answer (Valls, Dec 2026: Esc is leave): the room marks its questions closed "dismissed"
    * (ask.dismiss), so they do not come back on reload or on another device. Several questions are a slider: ←/→ move, an answer goes to the next one, and
    * "Revisar" shows every answer before "Enviar tudo". One question alone is sent at once (no confirmation, #718).
-   * With no question of your Claude, the thread's other waits on you (`waits`: b, m, t, r) come first, the highest
-   * one, with its actions from waits/doneAction.ts: Responder / ✓ Feito (m, b), Aprovar / Devolver (t).
+   * With no question of your Claude, the thread's other waits on you (`waits`: b, m) come first, the highest one, with
+   * its actions from waits/doneAction.ts: Responder / ✓ Feito. A task of yours in review (t) has no card here: its chip
+   * over the composer goes to the agent's message that asks for the ok (Composer, Pamela, deco.chat thread 3bf05c29).
    */
   let {
     asks,
@@ -71,10 +72,10 @@
     onsent: (ids: number[]) => void;
     /** The composer's own send hook (the room asks for notifications on the first send). */
     onsend?: () => void;
-    /** The thread's waits on you that the bar handles (b, m, t: waits/doneAction.ts), yours alone. */
+    /** The thread's waits on you that the bar handles (b, m: waits/doneAction.ts), yours alone. */
     waits?: readonly DoneWait[];
     /** A wait is done: "undo" (✓ Feito, with Desfazer), "now" (✓ Ciente), "done" (the room already took the command
-     *  that clears it: Aprovar, Devolver). */
+     *  that clears it). */
     onresolve?: (wait: DoneWait, how: "undo" | "now" | "done") => void;
     /** The x or Esc on a wait (not a question): it folds back to its pill over the composer. */
     onclose?: () => void;
@@ -102,9 +103,9 @@
     active = false;
   });
   const open = $derived(asks);
-  /** The thread's highest wait on you, with no question of your Claude waiting (b › m › t › r). */
+  /** The thread's highest wait on you, with no question of your Claude waiting (b › m). */
   const waitNow = $derived(
-    open.length ? undefined : firstDone(waits, ["b", "m", "t"]),
+    open.length ? undefined : firstDone(waits, ["b", "m"]),
   );
   /** Its actions; "Outra coisa…" last when none of them hands over to the composer. */
   const waitActions = $derived.by((): DoneAction[] => {
@@ -324,6 +325,10 @@
     }
     if (effect.kind === "resolve") {
       onresolve?.(wait, effect.undo ? "undo" : "now");
+      return;
+    }
+    if (effect.kind === "dismiss") {
+      onclose?.();
       return;
     }
     if (effect.kind !== "command") return;

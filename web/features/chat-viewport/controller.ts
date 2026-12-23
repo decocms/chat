@@ -1005,6 +1005,11 @@ export function createChatViewport(options: {
       report();
     },
     pinned: () => pinned,
+    /** The read point that `target` would open after now: its unread line goes over the first message after it. */
+    opensAfter: (target: string) =>
+      readFrom === undefined
+        ? undefined
+        : Math.max(readFrom, seen.get(target) ?? 0),
     /** The number that the "N mensagens não lidas" line of `thread` shows if it opens now: its messages after your read
      *  point (the room's as it opened, or what you saw of the thread since), not yours. 0 when the room does not say
      *  that the thread has news for you (`Room.unread`) or the read point is not known. A thread card's "N novas". */

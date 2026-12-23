@@ -5,17 +5,33 @@ import type {
   BriefDone,
   BriefNeed,
   BriefStuck,
+  BriefSweep,
   InboxBrief,
 } from "../../../shared/inboxBrief";
+import type {
+  TriagePeekItem,
+  TriageThreadResult,
+} from "../../../shared/schemas";
 
 /** What SmartBrief does outside its room: the room-scope controller gives it, only in a smart Inbox. */
 export type InboxBriefPort = {
-  /** Opens the row's thread (at its message), with its composer. */
-  open(row: { book: string; thread: string }): void;
+  /** Opens the row's thread, with its composer; at `msg` when given (a task in review: the agent's ask, lit). */
+  open(row: { book: string; thread: string; msg?: number }): void;
   /** "Concluir": each thread is marked done (POST /api/books/:id/threads/:epic/done, the Inbox's "Marcar como feita")
    *  and its waits are cleared (POST /api/waits/resolve-many). False: a part failed. */
   done(
     rows: readonly { book: string; thread: string; refs?: readonly string[] }[],
+  ): Promise<boolean>;
+  /** The triage's other action on an item it concluded: the thread opens again first (room command `epic.status`
+   *  `doing`, as the sidebar's "Reabrir thread"). Its waits cleared by the done do not come back: no route for that. */
+  reopen(row: { book: string; thread: string }): Promise<boolean>;
+  /** "Dispensar até precisar de você" (deco.chat thread 732daf8a, A + C): a thread is dismissed for you only, with no
+   *  line in the room (room command `thread.dismiss` `private: true`); it comes back when something needs you there. A
+   *  room's main cannot be dismissed: its waits are cleared (POST /api/waits/resolve-many), and the next ask brings it
+   *  back. False: a part failed. */
+  dismiss(
+    rows: readonly { book: string; thread: string; refs?: readonly string[] }[],
+    via?: "row" | "triage" | "sweep",
   ): Promise<boolean>;
   /** "Adiar": hidden from the summary until then (POST /api/smart-inbox/snooze). */
   snooze(
@@ -28,6 +44,17 @@ export type InboxBriefPort = {
   /** "Não fechar" on a "parece concluída" row: not offered as done again until a newer line (POST
    *  /api/smart-inbox/keep). */
   keep(row: { book: string; thread: string }): Promise<boolean>;
+  /** The triage's focus mode: what it shows of each row (POST /api/smart-inbox/triage), in one request. Null: it did
+   *  not come; the triage shows the brief's own line. */
+  peek?(
+    rows: readonly { book: string; thread: string }[],
+  ): Promise<TriagePeekItem[] | null>;
+  /** The triage's preview of one row's thread (POST /api/smart-inbox/triage/thread). Null: it did not come; the
+   *  triage shows the brief's own line. */
+  thread?(row: {
+    book: string;
+    thread: string;
+  }): Promise<TriageThreadResult | null>;
 };
 
 export type BriefRow =
@@ -39,7 +66,7 @@ export type BriefRow =
 export type Receipt = {
   key: string;
   title: string;
-  did: "done" | "snoozed" | "replied" | "reminded" | "kept";
+  did: "done" | "snoozed" | "replied" | "reminded" | "kept" | "dismissed";
   /** A batch ("Concluir N"): how many. */
   n?: number;
   /** Who "Lembrar" called. */
@@ -56,8 +83,13 @@ export type BriefLocal = {
   receipts: Receipt[];
   /** The triage (focus mode, TriageFocus): the keys in order when it started, and where it is. null: not triaging. */
   triage: { keys: string[]; at: number } | null;
-  /** After a triage: the summary shows its receipts and its end line in place, until "voltar ao resumo". */
+  /** After a triage: the summary shows its end in place ("Tudo em dia", or "X de Y · faltam N"), until "voltar ao
+   *  resumo". */
   end: boolean;
+  /** The last triage: its keys (for "X de Y"), when it started and how long it took (minutes, at its exit). */
+  last?: { keys: string[]; started: number; took?: number };
+  /** "Tudo em dia" was on screen once: from then on it is one line (mock v5, note 6). */
+  endSeen?: boolean;
 };
 export const emptyLocal = (): BriefLocal => ({
   gone: [],
@@ -65,6 +97,18 @@ export const emptyLocal = (): BriefLocal => ({
   triage: null,
   end: false,
 });
+
+/** How many rows each box shows before its "+N mais" (mock v5: every box at once, each one short). */
+export const BOX_ROWS = { needs: 3, done: 2, stuck: 2 } as const;
+
+/** "Dispensar N paradas…": the rows the brief offers (InboxBrief.sweep) that are still here. */
+export function sweepRows(
+  brief: InboxBrief,
+  gone: readonly string[],
+): BriefSweep[] {
+  const out = new Set(gone);
+  return (brief.sweep ?? []).filter((s) => !out.has(s.key));
+}
 
 /** The groups minus what left here. */
 export function briefGroups(brief: InboxBrief, gone: readonly string[]) {
@@ -76,12 +120,20 @@ export function briefGroups(brief: InboxBrief, gone: readonly string[]) {
     stuck = keep(brief.stuck);
   const left = (total: number, shown: number, all: number) =>
     Math.max(0, total - (all - shown));
+  // "Dispensar N paradas…" also reaches rows past the card's 12: they leave the count too.
+  const inCard = new Set(brief.needs.map((n) => n.key));
+  const beyond = (brief.sweep ?? []).filter(
+    (s) => out.has(s.key) && !inCard.has(s.key),
+  ).length;
   return {
     needs,
     done,
     stuck,
     total: {
-      needs: left(brief.total.needs, needs.length, brief.needs.length),
+      needs: Math.max(
+        0,
+        left(brief.total.needs, needs.length, brief.needs.length) - beyond,
+      ),
       done: left(brief.total.done, done.length, brief.done.length),
       stuck: left(brief.total.stuck, stuck.length, brief.stuck.length),
     },
@@ -114,7 +166,7 @@ export function briefRow(brief: InboxBrief, key: string): BriefRow | null {
   return done ? { group: "done", ...done } : null;
 }
 
-/** The end's counts ("Tudo em dia"): done, snoozed, replied (a reminder is a reply). */
+/** The end's counts ("Tudo em dia"): done, snoozed, replied (a reminder is a reply), dismissed, kept open. */
 export function receiptCounts(receipts: readonly Receipt[]) {
   const sum = (dids: readonly Receipt["did"][]) =>
     receipts
@@ -124,9 +176,11 @@ export function receiptCounts(receipts: readonly Receipt[]) {
     done: sum(["done"]),
     snoozed: sum(["snoozed"]),
     replied: sum(["replied", "reminded"]),
+    dismissed: sum(["dismissed"]),
     kept: sum(["kept"]),
   };
 }
+export type ReceiptCounts = ReturnType<typeof receiptCounts>;
 
 /** "Adiar" goes to tomorrow, 9h on this computer. */
 export function tomorrowAt9(now = new Date()) {
@@ -157,15 +211,137 @@ export function nextOpen(
   return -1;
 }
 
+/** What the triage lets you do with an item, by what you did with it there (null: still open). Each action goes to the
+ *  server at once, so a change is one more request (settleSteps): any other action than the one it has; S again picks
+ *  another time (chat-desktop#482, Pamela m7349). */
+export function canSettle(
+  did: Receipt["did"] | null,
+  kind: SettleKind,
+): boolean {
+  // A dismissed thread has no way back but its own return: only "Concluir" can still follow.
+  if (did === "dismissed") return kind === "done";
+  return did === null || kind === "snoozed" || did !== kind;
+}
+/** What E, S, M and D do in the triage. */
+export type SettleKind = "done" | "kept" | "snoozed" | "dismissed";
+
+/** One request of a triage action, in order. */
+export type SettleStep =
+  | { t: "reopen" }
+  | { t: "unsnooze" }
+  | { t: "done" }
+  | { t: "kept" }
+  | { t: "dismissed" }
+  | { t: "snoozed"; until: number };
+/** The requests of E, S or M on an item, after `was` (what it had): first what the routes let you take back (a
+ *  concluded thread opens again; a snooze ends at `now`), then the action. A kept item or a reply has nothing to take
+ *  back. The room's main thread is never done, so it does not reopen. */
+export function settleSteps(
+  was: Receipt["did"] | null,
+  kind: SettleKind,
+  thread: string,
+  until: number,
+): SettleStep[] {
+  const back: SettleStep[] =
+    was === "done" && thread !== "main"
+      ? [{ t: "reopen" }]
+      : was === "snoozed" && kind !== "snoozed"
+        ? [{ t: "unsnooze" }]
+        : [];
+  return [...back, kind === "snoozed" ? { t: kind, until } : { t: kind }];
+}
+
+/** Sends `steps` (settleSteps) for `row`, one request after another; the first that fails stops. ok: all went. back:
+ *  what the item had was taken back (it is open on the server now, if the action did not go). `now`: when a snooze
+ *  taken back ends. */
+export async function sendSettle(
+  port: Pick<InboxBriefPort, "reopen" | "snooze" | "done" | "keep" | "dismiss">,
+  row: BriefRow,
+  steps: readonly SettleStep[],
+  now = Date.now(),
+): Promise<{ ok: boolean; back: boolean }> {
+  let back = false;
+  for (const step of steps) {
+    const ok = await (
+      step.t === "reopen"
+        ? port.reopen(row)
+        : step.t === "unsnooze"
+          ? port.snooze(row, now)
+          : step.t === "done"
+            ? port.done([
+                {
+                  book: row.book,
+                  thread: row.thread,
+                  refs: row.group === "needs" ? row.refs : [],
+                },
+              ])
+            : step.t === "kept"
+              ? port.keep(row)
+              : step.t === "dismissed"
+                ? port.dismiss(
+                    [
+                      {
+                        book: row.book,
+                        thread: row.thread,
+                        refs: row.group === "needs" ? row.refs : [],
+                      },
+                    ],
+                    "triage",
+                  )
+                : port.snooze(row, step.until)
+    ).catch(() => false);
+    if (!ok) return { ok: false, back };
+    if (step.t === "reopen" || step.t === "unsnooze") back = true;
+  }
+  return { ok: true, back };
+}
+
+/** An answer (E, S, M or a reply) moves the triage on only when its item is still the one on screen, in the same
+ *  triage: you may have moved to another item, or left, while it was on its way. */
+export function focusHere(
+  now: { keys: readonly string[] } | null,
+  sent: { keys: readonly string[] } | null,
+  onScreen: string | undefined,
+  key: string,
+): boolean {
+  return !!now && !!sent && now.keys === sent.keys && onScreen === key;
+}
+
+/** The summary's state once you settle an item in the triage, or change what you did with it: it is out of the queue,
+ *  and its one receipt is the new one. */
+export function settleLocal(
+  local: Pick<BriefLocal, "gone" | "receipts">,
+  receipt: Receipt,
+): Pick<BriefLocal, "gone" | "receipts"> {
+  return {
+    gone: local.gone.includes(receipt.key)
+      ? local.gone
+      : [...local.gone, receipt.key],
+    receipts: [...local.receipts.filter((r) => r.key !== receipt.key), receipt],
+  };
+}
+
+/** Back to what was there before a settle that the server refused: its earlier receipt, or open again. */
+export function unsettleLocal(
+  local: Pick<BriefLocal, "gone" | "receipts">,
+  key: string,
+  before: Receipt | null,
+): Pick<BriefLocal, "gone" | "receipts"> {
+  const others = local.receipts.filter((r) => r.key !== key);
+  return before
+    ? { gone: local.gone, receipts: [...others, before] }
+    : { gone: local.gone.filter((k) => k !== key), receipts: others };
+}
+
 /** The mention that "Lembrar" writes: the person's @handle (or the first part of their e-mail). */
 export const remindTag = (who: { email: string; handle?: string }) =>
   `@${who.handle || who.email.split("@")[0]}`;
 
-/** A key handled by the summary: T starts the triage; in it E, S, R, M, J, Enter and Esc (on a "parece concluída" row:
- *  E concluir, M manter aberta, Enter abrir). In the "Parecem concluídas" list, J and K move between the rows. Never
- *  while typing, nor with a modifier. */
+/** A key handled by the summary: T starts the triage; in it E, S, R, D, M, J, Enter and Esc (on a "parece concluída"
+ *  row: E concluir, M manter aberta, Enter abrir). On a focused row of the summary: E, S and D ("Precisa de você"), E and
+ *  M ("Parecem concluídas"), J and K move. Never while typing, nor with a modifier. */
 export type BriefKey =
-  "t" | "e" | "s" | "r" | "m" | "j" | "k" | "enter" | "esc";
+  "t" | "e" | "s" | "r" | "d" | "m" | "j" | "k" | "enter" | "esc";
 export function briefKey(event: {
   key: string;
   altKey?: boolean;
@@ -192,6 +368,7 @@ export function briefKey(event: {
     k === "e" ||
     k === "s" ||
     k === "r" ||
+    k === "d" ||
     k === "m" ||
     k === "j" ||
     k === "k"

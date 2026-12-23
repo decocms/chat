@@ -17,7 +17,9 @@
 // - A session opened by hand (no agent token from the runner) binds the agent of its (room, machine, folder). /clear
 //   or a new Claude in the same folder comes back to the same agent and name.
 // - A session is never given a new agent (Gimenes, Dec 2026: the backend is authoritative). With no agent of its token,
-//   its folder or an explicit --take, it is not linked: no @name, no "ouvindo", no delivery.
+//   its folder or an explicit --take, it is not linked: no @name, no "ouvindo", no delivery. One exception (Viktor,
+//   thread 84a670d1): a new session that listens in a room where its person has no agent yet gets that
+//   person's first agent there (adoptAgent).
 
 import { freeName } from "../shared/agentNames";
 import { agentClashes, agentFullName, agentLabel, ownerHandle } from "../shared/refs";
@@ -272,8 +274,9 @@ async function bindTo(db: AgentDb, a: AgentRow, c: Conn, now: number, explicit =
 
 /** The agent of this connection in room `book` (see the top of this file), null when it has none (not linked: no agent
  *  is made for it). `take`: the person's agent with that name in
- *  the room, from whoever runs it. Throws AgentRefused for an agent of another machine. */
-export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.now(), opts: { take?: string } = {}): Promise<Bound | null> {
+ *  the room, from whoever runs it. `adopt` (listen only): a new session with no agent gets the person's first
+ *  agent of the room (adoptAgent). Throws AgentRefused for an agent of another machine. */
+export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.now(), opts: { take?: string; adopt?: boolean } = {}): Promise<Bound | null> {
   if (opts.take) {
     const a = await rowWhere(db, `ra.email = ? AND ra.book_id = ? AND ra.name = ?`, c.email, book, opts.take);
     if (a) {
@@ -327,10 +330,71 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
     }
   }
   // 5. No agent: the session is not linked (Gimenes, Dec 2026: "the backend is authoritative"). It gets no agent, no
-  //    @name and does not listen here: only an agent made in the app (agentAdmin, a switch) or an explicit --take links
-  //    it. Before, a session opened by hand (the SessionStart hook of a repo with .deco-chat, or any room tool called
-  //    from another folder) got a new agent with the first free name (`claude`, `claude-2`) here.
+  //    @name and does not listen here: only an agent made in the app (agentAdmin, a switch), an explicit --take, or the
+  //    first agent of a new session (adoptAgent, Viktor, thread 84a670d1) links it. Before, a session opened by hand
+  //    (the SessionStart hook of a repo with .deco-chat, or any room tool called from another folder) got a new agent
+  //    with the first free name (`claude`, `claude-2`) here, in any room and at any age.
+  if (opts.adopt && !opts.take) {
+    const made = await adoptAgent(db, c, book, now);
+    if (made) return { row: made };
+  }
   return null;
+}
+
+/** How new a session must be for adoptAgent: its connection row was made this recently. */
+export const ADOPT_WINDOW = 30 * 60_000;
+
+/** Whether adoptAgent would make the person's first agent of the room for this session. All of these hold:
+ *  - it is a Claude Code or Codex session of the CLI (`session`: its id hashes to the connection's, src/roomAgents.ts
+ *    sessionOf), never another MCP client (Claude.ai) or a plain terminal, which nothing would run as an agent;
+ *  - it is new: its connection row was made in the last ADOPT_WINDOW, has no launch token, and never ran an agent in any
+ *    room (no agent row points at it, and it never read a room with an @name);
+ *  - the person is a member of the room (their own members row);
+ *  - the person has no agent in the room and never removed one there (no seat of any kind, removed ones included): it
+ *    never takes an agent's seat, adds a second, or brings back one that its person removed. */
+export async function canAdopt(db: AgentDb, c: Pick<Conn, "email" | "conn" | "session" | "token">, book: string, now = Date.now()): Promise<boolean> {
+  if (!c.session || c.token) return false;
+  return !!(await db
+    .prepare(
+      `SELECT 1 AS ok WHERE EXISTS (SELECT 1 FROM members WHERE book_id = ?1 AND email = ?2)
+         AND EXISTS (SELECT 1 FROM agents WHERE id = ?3 AND created_at >= ?4)
+         AND NOT EXISTS (SELECT 1 FROM room_agents WHERE email = ?2 AND book_id = ?1)
+         AND NOT EXISTS (SELECT 1 FROM agents WHERE conn_id = ?3)
+         AND NOT EXISTS (SELECT 1 FROM agent_reads WHERE agent = ?3 AND name_seen IS NOT NULL)`,
+    )
+    .bind(book, c.email, c.conn, now - ADOPT_WINDOW)
+    .first<{ ok: number }>());
+}
+
+/** The first agent of a person in a room, for a new session that listens there (Viktor, option B, thread 84a670d1):
+ *  the AI that the app's connect prompt set up comes online and runs `listen --room`, and nothing else makes it an
+ *  agent. Made with createRoomAgent (as the "Adicionar agent" wizard, src/agentAdmin.ts addAgent): its kind's first
+ *  free name, on, on the session's machine, with its folder. Not managed: the session runs it itself, so its machine's
+ *  runner does not open a second Claude for it. Null (not linked) unless canAdopt. */
+export async function adoptAgent(db: AgentDb, c: Conn, book: string, now = Date.now()): Promise<AgentRow | null> {
+  if (!(await canAdopt(db, c, book, now))) return null;
+  // Before each try: an agent of the person that a race made here meanwhile. Its own one is the answer; another
+  // session's stops the adoption (the room is no longer without an agent).
+  const existing = () => rowWhere(db, `ra.email = ? AND ra.book_id = ? ORDER BY e.conn_id IS NOT ? LIMIT 1`, c.email, book, c.conn);
+  const made = await createRoomAgent(
+    db,
+    {
+      email: c.email,
+      book,
+      name: c.role || c.kind,
+      kind: c.kind,
+      machine: c.machine,
+      folder: c.folder,
+      role: c.role,
+      on: true,
+      conn: c.conn,
+      session: c.session,
+      cli: c.cli,
+      existing,
+    },
+    now,
+  );
+  return made && made.conn_id === c.conn ? made : null;
 }
 
 /** One of a person's agents in a room: its @name there and its full form (`<handle>-<name>`, how people mention it). */
@@ -363,13 +427,25 @@ export const noAgentWords = (want: string, agents: readonly PersonAgent[], cli =
     : `no agent @${want} in this room: add it in the room's agents list in the app first`;
 
 /** The words for a session that no agent of the room runs (bindAgent returned null). `agents`: the person's agents in
- *  the room (personAgents), so the words name the one to take. */
-export const unlinkedWords = (agents: readonly PersonAgent[] = [], cli = "deco-chat") =>
+ *  the room (personAgents), so the words name the one to take. `removed`: they have none now and removed one here, so a
+ *  new session does not become their agent (canAdopt). */
+export const unlinkedWords = (agents: readonly PersonAgent[] = [], cli = "deco-chat", removed = false) =>
   `this session is not linked to an agent in this room (não vinculada): it has no @name and does not listen here. ${
     agents.length
       ? `To link it, run ${agents.map((a) => `\`${cli} listen --take ${agentLabel(a.name)}\``).join(" or ")} here (your agents in this room: ${agentList(agents)}), or add another agent in the room's agents list in the app (the deco.chat app opens it).`
-      : `To link it, add an agent in the room's agents list in the app (the deco.chat app opens it), then run \`${cli} listen --take @name\` here, or let the app open it.`
+      : removed
+        ? `Your human removed their agent here, so a new session does not become one by itself. To link it, they add an agent in the room's agents list in the app (the deco.chat app opens it), then run \`${cli} listen --take @name\` here, or let the app open it.`
+        : `To link it, start a new session here and run \`${cli} listen\` in this room within ${ADOPT_WINDOW / 60_000} minutes (a new session becomes your first agent of a room), or add an agent in the room's agents list in the app (the deco.chat app opens it).`
   }`;
+
+/** unlinkedWords for this person in the room, as the room is now. */
+export async function unlinkedNote(db: AgentDb, email: string, book: string): Promise<string> {
+  const agents = await personAgents(db, email, book);
+  const removed =
+    !agents.length &&
+    !!(await db.prepare(`SELECT 1 AS x FROM room_agents WHERE email = ? AND book_id = ? AND removed_at IS NOT NULL LIMIT 1`).bind(email, book).first());
+  return unlinkedWords(agents, undefined, removed);
+}
 
 /** The words for a Claude opened with the token of an older launch of its agent. */
 export const staleTokenWords = (name: string) =>

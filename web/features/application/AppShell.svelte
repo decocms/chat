@@ -1,5 +1,6 @@
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
+  import { railNames } from "../app-navigation/railNames";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -16,6 +17,8 @@
   import { createApplicationShellEffects } from "./shellBrowser";
   import { BACK_AT_LIST_MS, createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
+  import RoomSkeleton from "../room-shell/RoomSkeleton.svelte";
+  import ThreadsPreview from "../room-shell/ThreadsPreview.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
@@ -59,7 +62,6 @@
   } from "../smart-inbox/inboxId";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
-  import AccountRow from "../app-navigation/AccountRow.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
@@ -127,6 +129,7 @@
     drafts?: ComposerDrafts;
   } = $props();
   const application = untrack(() => services.state),
+    pagePreview = untrack(() => services.pagePreview),
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
     room = untrack(() => services.rootRoom.state),
@@ -811,7 +814,7 @@
     },
     inbox,
     smartTab: phoneTabs || homeKept ? smartTab : undefined,
-    away: !phoneHome,
+    away: homeKept && !phoneHome,
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },
@@ -939,12 +942,14 @@
 <div
   data-app-shell
   class={[
+    // The rail's column: 68 px, 232 px with the rooms' names (railNames.ts, ◧ at its foot or ⌘⇧D).
+    $railNames ? "[--rail-w:232px]" : "[--rail-w:68px]",
     roomPage
       ? [
           "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:bg-sidebar",
           dmRoute
-            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-            : "md:grid-cols-[68px_minmax(0,1fr)]",
+            ? "md:grid-cols-[var(--rail-w)_273px_minmax(0,1fr)]"
+            : "md:grid-cols-[var(--rail-w)_minmax(0,1fr)]",
         ]
       : // Desktop: the same frame as a room, the rail outside it and the page scrolling inside; the home has your DM list beside it.
         [
@@ -952,10 +957,10 @@
           reveal === 0
             ? "md:grid-cols-[0px_0px_minmax(0,1fr)]"
             : reveal === 1 || reveal === 2
-              ? "md:grid-cols-[68px_0px_minmax(0,1fr)]"
+              ? "md:grid-cols-[var(--rail-w)_0px_minmax(0,1fr)]"
               : paged
-                ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-                : "md:grid-cols-[68px_minmax(0,1fr)]",
+                ? "md:grid-cols-[var(--rail-w)_273px_minmax(0,1fr)]"
+                : "md:grid-cols-[var(--rail-w)_minmax(0,1fr)]",
         ],
     // The welcome's first run (web/features/welcome): the rail and the sidebar come in around the conversation,
     // sliding and fading in 300 ms (none with reduced motion).
@@ -998,8 +1003,9 @@
   {#if !$application.sessionDenied}
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
+        showDesktopRail={!phone.current || !$personal.me.flags?.native_back}
         inRoom={roomPage}
-        accountInSidebar={framed}
+        accountCurrent={settings}
         away={reveal === 0 || phoneWelcome}
         onback={settings ? settingsBack : undefined}
         lang={services.language}
@@ -1157,10 +1163,7 @@
                       : "Seus agents"}
                   />
                 </div>{/if}
-            </div>{/if}<AccountRow
-            me={$personal.me}
-            current={settings}
-          /></UserCenter
+            </div>{/if}</UserCenter
         >
       </aside>{/if}
     {#if deskListLoading}<!-- A computer before your account answers: the list's skeleton where the list will be, the one
@@ -1321,6 +1324,28 @@
         </div>{/if}
     </div>
   {/if}
+  {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
+        room={$pagePreview.list}
+        {services}
+        {drafts}
+      />{/if}{/snippet}
+  <!-- A phone, flag `native_back`: the picture of the thread that slides in, over the page that it leaves. The thread
+    itself is built under it and takes its place (services `pagePreview`). -->
+  {#if $pagePreview}<div
+      inert
+      aria-hidden="true"
+      data-page-preview
+      class="fixed inset-0 z-50 bg-background"
+    >
+      {#key $pagePreview}<RoomSkeleton
+          roomId={$pagePreview.roomId}
+          thread={$pagePreview.thread}
+          kept={$pagePreview.saved}
+          panel={$pagePreview.list ? threadsPicture : undefined}
+          {services}
+          onhome={() => {}}
+        />{/key}
+    </div>{/if}
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs

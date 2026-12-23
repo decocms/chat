@@ -32,7 +32,7 @@ function setup(total: number, room?: string, opaque = false) {
     {
       active: () => true,
       state: writable({ route: { kind: "home" }, navigationGeneration: 1 }),
-      stateModule: { setThreads() {} },
+      stateModule: { setThreads() {}, act: async () => ({ outcome: "ok" }) },
       personal: {
         state: writable({ me, identityRevision: 1 }),
         server,
@@ -667,6 +667,20 @@ for (const room of [undefined, "room"])
       expect(list.ids()).toContain("t240");
       await list.wait("t1");
       expect(list.ids()).not.toContain("t240");
+      expect(list.ids()).toContain("t310");
+    });
+    test("a thread you mark done here, far down, goes with the next refresh", async () => {
+      const list = setup(400, room);
+      list.owner.open();
+      await list.rest();
+      for (let page = 0; page < 6; page++) await list.more();
+      expect(list.ids()).toContain("t240");
+      list.remove("t240");
+      list.owner.markDone(list.view().binding!, "room/t240");
+      expect(await list.quiet()).toBe(1);
+      // No page says that it is done, so the list must not keep it until its place is read again.
+      expect(list.ids()).not.toContain("t240");
+      expect(list.ids()).toContain("t239");
       expect(list.ids()).toContain("t310");
     });
     test("a slow refresh ends at 20 s for all its pages, and the rows stay", async () => {

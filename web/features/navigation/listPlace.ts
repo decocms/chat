@@ -6,10 +6,12 @@ export function createListPlace(win: Window, doc: Document) {
     leave() {
       top = win.scrollY;
     },
-    /** After the list is drawn: its scroll, then the focus on the row you opened (it does not scroll). */
-    restore(opened: { roomId: string; thread: string } | null, home: boolean) {
-      if (home) win.scrollTo(0, top);
-      if (!opened) return;
+    /** After the list is drawn: its scroll. */
+    restore() {
+      win.scrollTo(0, top);
+    },
+    /** Then the focus on the row you opened. It does not scroll, and it waits for the slide to start: it costs a draw. */
+    focus(opened: { roomId: string; thread: string }, home: boolean) {
       const row = (
         home
           ? [
