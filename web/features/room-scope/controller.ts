@@ -712,6 +712,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 (r) => r.items,
                 () => null,
               ),
+          thread: (row) =>
+            services.personal.api
+              .smartTriageThread(row.book, row.thread)
+              .catch(() => null),
           remind: (row, text) =>
             sendRoomCommandOnceHttp(row.book, row.thread, {
               t: "msg",

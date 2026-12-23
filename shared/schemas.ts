@@ -1261,17 +1261,6 @@ export const TriagePeekBody = z.object({
     )
     .check(z.maxLength(20)),
 });
-export const TriagePeekMessage = z.object({
-  id: z.number(),
-  /** The author's display name (a person's name, an agent's name, "chat"). */
-  name: z.string(),
-  /** A person's email, for the avatar; absent for an agent or chat. */
-  email: z.optional(z.string()),
-  agent: z.boolean(),
-  ts: z.number(),
-  /** Plain text, flattened and cut (TRIAGE_PEEK_TEXT). */
-  text: z.string(),
-});
 export const TriagePeekPr = z.object({
   url: z.string(),
   repo: z.string(),
@@ -1293,8 +1282,6 @@ export const TriagePeekItem = z.object({
   last_ts: z.number(),
   /** The summary is older than the thread's last line by TRIAGE_STALE_MS or more. */
   stale: z.boolean(),
-  /** The last lines of the thread, oldest first (TRIAGE_PEEK_MESSAGES). */
-  messages: z.array(TriagePeekMessage),
   /** The GitHub pull requests the thread or its doc names (newest first). */
   prs: z.array(TriagePeekPr),
   /** The files of the thread (newest first). */
@@ -1303,6 +1290,22 @@ export const TriagePeekItem = z.object({
 export type TriagePeekItem = z.infer<typeof TriagePeekItem>;
 export const TriagePeekResult = z.object({ items: z.array(TriagePeekItem) });
 export type TriagePeekResult = z.infer<typeof TriagePeekResult>;
+export const TriageThreadBody = z.object({
+  book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+  thread: z.string().check(z.minLength(1), z.maxLength(128)),
+});
+/** The thread of one triage row (POST /api/smart-inbox/triage/thread, Book.triageThread): its newest messages as the
+ *  room sends them, oldest first (shared/triagePeek.ts triageThreadCount). */
+export const TriageThreadResult = z.object({
+  messages: z.array(MessageSchema),
+  /** The display names of the people who wrote them, by email. */
+  names: z.record(z.string(), z.string()),
+  /** You (the reader): your @mentions are tinted as in the room. */
+  me: z.string(),
+  /** The thread has older messages than these. */
+  more: z.boolean(),
+});
+export type TriageThreadResult = z.infer<typeof TriageThreadResult>;
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;
 export const MeWait = z.object({

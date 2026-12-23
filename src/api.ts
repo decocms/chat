@@ -191,6 +191,8 @@ import {
   BriefSnoozeBody,
   TriagePeekBody,
   type TriagePeekResult,
+  TriageThreadBody,
+  type TriageThreadResult,
   BroadcastPreviewBody,
   type BroadcastPreviewResult,
   BroadcastCreateBody,
@@ -514,6 +516,11 @@ export interface ApiServices {
   triagePeek(
     items: readonly { book_id: string; thread: string }[],
   ): Promise<TriagePeekResult>;
+  /** The triage's preview of one row's thread (Book.triageThread); null = you are not in the room. */
+  triageThread(
+    book_id: string,
+    thread: string,
+  ): Promise<TriageThreadResult | null>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** The broadcasts you send ("Comunicados", src/broadcasts.ts). Each one is only yours: another person's id is
@@ -1392,6 +1399,17 @@ export const api = roomPosts
     const out = await svc.triagePeek(items);
     svc.track("inbox_triage_peek", { n: out.items.length });
     return c.json(out satisfies TriagePeekResult, 200);
+  })
+  // The triage's preview of the row on screen: its thread's newest messages, drawn as the room draws them.
+  .post("/api/smart-inbox/triage/thread", body(TriageThreadBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const { book_id, thread } = c.req.valid("json");
+    const out = await svc.triageThread(book_id, thread);
+    if (!out) return c.json(forbidden, 403);
+    svc.track("inbox_triage_thread", { n: out.messages.length });
+    return c.json(out satisfies TriageThreadResult, 200);
   })
   // "Arquivar": scope "room" archives a room for everyone (any member, src/rooms.ts archiveRoom); no scope or "me" is
   // the personal archive (members.archived_at), as the released desktop and iOS apps send it. archived: false restores.

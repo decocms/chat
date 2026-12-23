@@ -1,13 +1,15 @@
 // What the triage's focus mode shows of a row (web/features/smart-inbox/TriageFocus.svelte), read by the server in one
-// request (POST /api/smart-inbox/triage, Book.triagePeek): the thread doc's **Agora:** paragraph, its last lines, the
-// pull requests it names and its files. Pure, so the Book and the tests read the same rules.
+// request (POST /api/smart-inbox/triage, Book.triagePeek): the thread doc's **Agora:** paragraph, the pull requests it
+// names and its files. The thread itself comes apart, one thread at a time (POST /api/smart-inbox/triage/thread,
+// Book.triageThread). Pure, so the Book and the tests read the same rules.
 
 /** Rows in one request. */
 export const TRIAGE_PEEK_MAX = 20;
-/** Lines of the thread. */
-export const TRIAGE_PEEK_MESSAGES = 5;
-/** Characters of one line. */
-export const TRIAGE_PEEK_TEXT = 280;
+/** The thread's preview: at least its last TRIAGE_THREAD_MIN messages, and all of the last TRIAGE_THREAD_RECENT_MS
+ *  when there are more, up to TRIAGE_THREAD_MAX (docs/agents_deliberate_decisions.md, "Triage preview: how much"). */
+export const TRIAGE_THREAD_MIN = 30;
+export const TRIAGE_THREAD_RECENT_MS = 2 * 24 * 3600e3;
+export const TRIAGE_THREAD_MAX = 80;
 /** Pull requests and files of one thread. */
 export const TRIAGE_PEEK_PRS = 6;
 export const TRIAGE_PEEK_FILES = 6;
@@ -51,16 +53,11 @@ export function prsOf(
   return out;
 }
 
-/** One line of the thread as plain text: markdown marks and links flattened, cut at TRIAGE_PEEK_TEXT. */
-export function peekText(text: string) {
-  const flat = text
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`>#]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return flat.length > TRIAGE_PEEK_TEXT
-    ? `${flat.slice(0, TRIAGE_PEEK_TEXT - 1).trimEnd()}…`
-    : flat;
+/** How many of a thread's newest messages (newest first, their `ts`) the preview shows: TRIAGE_THREAD_MIN, then more
+ *  while they are newer than `since`, up to TRIAGE_THREAD_MAX. */
+export function triageThreadCount(ts: readonly number[], since: number) {
+  const top = Math.min(ts.length, TRIAGE_THREAD_MAX);
+  let n = Math.min(top, TRIAGE_THREAD_MIN);
+  while (n < top && ts[n]! >= since) n++;
+  return n;
 }
