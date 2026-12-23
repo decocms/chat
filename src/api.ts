@@ -3478,8 +3478,12 @@ export const meApi = botsApi
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.allowSettingsUsage()))
       return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
-    const { section, kind } = c.req.valid("json");
-    svc.track("settings_usage", { section, kind });
+    const usage = c.req.valid("json");
+    svc.track("settings_usage", {
+      section: usage.section,
+      kind: usage.kind,
+      via: "via" in usage ? usage.via : undefined,
+    });
     return c.body(null, 204, noStore);
   })
   .post(

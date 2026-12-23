@@ -2103,6 +2103,12 @@ export const SettingsUsageBody = z.union([
     section: z.enum(["agents", "cloud"]),
     kind: z.enum(["view", "navigate", "action"]),
   }),
+  /** The rail's names (web railNames.ts): ◧ at its foot or ⌘⇧D showed or hid them. A layout choice, kept per device. */
+  z.object({
+    section: z.literal("rail_names"),
+    kind: z.enum(["show", "hide"]),
+    via: z.enum(["button", "keys"]),
+  }),
 ]);
 export type SettingsUsage = z.infer<typeof SettingsUsageBody>;
 export const ReadReceiptsResult = z.object({ on: z.boolean() });

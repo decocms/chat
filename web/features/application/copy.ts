@@ -825,6 +825,8 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu para carregar suas threads.": "Couldn't load your threads.",
   "Abrir sala": "Open room",
   "Salas fixadas": "Pinned rooms",
+  "Mostrar nomes": "Show names",
+  "Esconder nomes": "Hide names",
   "Pronta pra fechar": "Ready to close",
   "Parada há 3 dias": "Stalled for 3 days",
   "Em andamento": "In progress",
