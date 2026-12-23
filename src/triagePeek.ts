@@ -1,7 +1,8 @@
 // The smart Inbox triage's look at its rows (POST /api/smart-inbox/triage, shared/triagePeek.ts): one call to each
-// room's Book (Book.triagePeek) for all its rows, only rooms the person is in, then one D1 read for the names of the
-// people who wrote. No model: the **Agora:** paragraph is read as the room's agents wrote it.
-import type { TriagePeekResult } from "../shared/schemas";
+// room's Book (Book.triagePeek) for all its rows, only rooms the person is in. The thread of the row on screen comes
+// apart (POST /api/smart-inbox/triage/thread, Book.triageThread), with one D1 read for the names of the people who
+// wrote. No model: the **Agora:** paragraph is read as the room's agents wrote it.
+import type { TriagePeekResult, TriageThreadResult } from "../shared/schemas";
 import { TRIAGE_PEEK_MAX } from "../shared/triagePeek";
 import type { Env } from "./index";
 import { bookStub, isMember } from "./rooms";
@@ -26,13 +27,35 @@ export async function triagePeek(
       return peeks.map((p) => ({ book, ...p }));
     }),
   );
-  const all = rooms.flat();
+  return {
+    items: rooms.flat().map((p) => ({
+      book_id: p.book,
+      thread: p.thread,
+      summary: p.summary,
+      summary_ts: p.summary_ts,
+      last_ts: p.last_ts,
+      stale: p.stale,
+      prs: p.prs,
+      files: p.files,
+    })),
+  };
+}
+
+/** One row's thread for the triage's preview; null: you are not in the room. */
+export async function triageThread(
+  env: Env,
+  email: string,
+  book: string,
+  thread: string,
+): Promise<TriageThreadResult | null> {
+  if (!(await isMember(env.DB, book, email))) return null;
+  const { messages, more } = await bookStub(env, book).triageThread(
+    book,
+    thread,
+    email,
+  );
   const emails = [
-    ...new Set(
-      all.flatMap((p) =>
-        p.messages.map((m) => m.author).filter((a) => a.includes("@")),
-      ),
-    ),
+    ...new Set(messages.map((m) => m.author).filter((a) => a.includes("@"))),
   ];
   const people = emails.length
     ? (
@@ -43,30 +66,9 @@ export async function triagePeek(
           .all<{ email: string; name: string | null }>()
       ).results
     : [];
-  const names = new Map(people.map((p) => [p.email, p.name?.trim() || ""]));
-  return {
-    items: all.map((p) => ({
-      book_id: p.book,
-      thread: p.thread,
-      summary: p.summary,
-      summary_ts: p.summary_ts,
-      last_ts: p.last_ts,
-      stale: p.stale,
-      prs: p.prs,
-      files: p.files,
-      messages: p.messages.map((m) => {
-        const person = m.author.includes("@");
-        return {
-          id: m.id,
-          name: person
-            ? names.get(m.author) || m.author.split("@")[0]!
-            : m.agent_name || (m.author === "ai" ? "chat" : m.author),
-          ...(person ? { email: m.author } : {}),
-          agent: !person && m.author !== "ai",
-          ts: m.ts,
-          text: m.text, // raw-text: already flattened and cut by Book.triagePeek (peekText)
-        };
-      }),
-    })),
-  };
+  const names: Record<string, string> = {};
+  for (const e of emails)
+    names[e] =
+      people.find((p) => p.email === e)?.name?.trim() || e.split("@")[0]!;
+  return { messages, names, me: email, more };
 }

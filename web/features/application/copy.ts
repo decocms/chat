@@ -1920,6 +1920,8 @@ const EN: Readonly<Record<string, string>> = {
   "Resumo da thread": "Thread summary",
   "Abra a thread para ver as mensagens.":
     "Open the thread to see its messages.",
+  "Mensagens anteriores estão na thread": "Earlier messages are in the thread",
+  "Abra a thread para agir.": "Open the thread to act.",
   "Amanhã 9h": "Tomorrow 9am",
   "Segunda 9h": "Monday 9am",
   "Escolher…": "Pick a day…",
