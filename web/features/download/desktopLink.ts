@@ -84,3 +84,60 @@ export function openInDesktop(
   const href = desktopHref(win.location.href);
   if (href) win.location.href = href;
 }
+
+// "Abrir links de sala no app?" (DesktopAsk.svelte, Pamela, deco.chat thread 93ce4320): nobody found the switch, so
+// the web asks once, in a room, when the account uses the desktop app. Per browser, like the switch: "n:<at>".
+const ASK = "vb.openInDesktop.ask";
+/** "Agora não" asks again after this long; the second "Agora não" ends the asks on this browser. */
+export const ASK_AGAIN = 30 * 864e5;
+
+function askRecord(storage: Prefs): { n: number; at: number } {
+  try {
+    const [n, at] = (storage?.getItem(ASK) ?? "").split(":").map(Number);
+    return { n: n || 0, at: at || 0 };
+  } catch {
+    return { n: 0, at: 0 };
+  }
+}
+
+/** Whether this browser asks now: a computer that runs the app (macOS, Windows), an account that uses it
+ *  (`desktop`, GET /api/me/app), the switch still off, and no "Agora não" in the last 30 days (none at all after two). */
+export function asksForDesktop(
+  storage: Prefs,
+  {
+    desktop,
+    userAgent,
+    touchPoints = 0,
+    now = Date.now(),
+  }: {
+    desktop: boolean | null;
+    userAgent: string;
+    touchPoints?: number;
+    now?: number;
+  },
+): boolean {
+  if (!desktop || !storage || opensInDesktop(storage)) return false;
+  if (!hasDesktopApp(userAgent, touchPoints)) return false;
+  const { n, at } = askRecord(storage);
+  return n === 0 || (n === 1 && now - at >= ASK_AGAIN);
+}
+
+/** "Agora não": the first asks again in 30 days, the second never. */
+export function declineDesktop(storage: Prefs, now = Date.now()) {
+  const n = askRecord(storage).n + 1;
+  try {
+    storage?.setItem(ASK, `${Math.min(n, 2)}:${now}`);
+  } catch {
+    /* Blocked storage: it asks again on the next load. */
+  }
+}
+
+/** "Sim": the switch goes on and the ask ends here, so turning the switch off later in Settings is final. */
+export function acceptDesktop(storage: Prefs, now = Date.now()) {
+  setOpensInDesktop(storage, true);
+  try {
+    storage?.setItem(ASK, `2:${now}`);
+  } catch {
+    /* Blocked storage: the switch did not stay either. */
+  }
+}

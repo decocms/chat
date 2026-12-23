@@ -714,6 +714,8 @@ export interface ApiServices {
   grants: {
     list(): Promise<AgentGrantsResult>;
     revoke(ids: string[]): Promise<number>;
+    /** Whether the desktop app is signed in and used in the last 30 days (src/grantMetadata.ts usesDesktopApp). */
+    desktop(): Promise<boolean>;
   };
   /** The consent page's context for this request's /authorize query (src/connect.ts consentContext); headers carry the
    *  consent transaction's binding cookie. */
@@ -1688,12 +1690,18 @@ export const accountApi = api
       200,
     );
   })
-  // The user center's "Instale o app" row shows while this is false (Gimenes #5843).
+  // The user center's "Instale o app" row shows while `app` is false (Gimenes #5843). `desktop`: the room's "Abrir
+  // links de sala no app?" (web/features/download/DesktopAsk.svelte).
   .get("/api/me/app", async (c) => {
-    const rows = await c
-      .get("svc")
-      .sqlAll(APP_SQL, c.get("email"), Date.now() - APP_FRESH);
-    return c.json({ app: rows.length > 0 } satisfies MeAppResult, 200);
+    const email = c.get("email");
+    const [rows, desktop] = await Promise.all([
+      c.get("svc").sqlAll(APP_SQL, email, Date.now() - APP_FRESH),
+      c
+        .get("svc")
+        .grants.desktop()
+        .catch(() => false),
+    ]);
+    return c.json({ app: rows.length > 0, desktop } satisfies MeAppResult, 200);
   })
   .post("/api/friends", body(ConnectBody, "invalid email"), async (c) => {
     const svc = c.get("svc"),

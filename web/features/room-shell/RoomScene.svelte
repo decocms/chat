@@ -45,6 +45,7 @@
   import ThreadFiles from "../file-viewer/ThreadFiles.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
+  import DesktopAsk from "../download/DesktopAsk.svelte";
   import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import { roomAvatarVersion } from "../room-scope/model";
@@ -123,7 +124,8 @@
   const services = untrack(() => presentation.services),
     captured = untrack(() => scope);
   const personal = untrack(() => services.personal.state),
-    appInstalled = untrack(() => services.navigation.appInstalled);
+    appInstalled = untrack(() => services.navigation.appInstalled),
+    desktopApp = untrack(() => services.navigation.desktopApp);
   // A DM, or a group conversation (MeBook.group): drawn with a DM's layout, no room sidebar, the pane closed.
   const conversation = $derived(
     isConversationRoom($personal.me, captured.roomId),
@@ -1235,6 +1237,11 @@
                 />{/if}{services.t("Restaurar")}</Button
             >
           </div>{/if}
+        <!-- "Abrir links de sala no app?" (approved mock, thread 93ce4320): a computer only, once. -->
+        {#if !$geometry.mobile}<DesktopAsk
+            desktop={$desktopApp}
+            lang={services.language === "en" ? "en" : "pt"}
+          />{/if}
         <!-- The welcome turned into this room (web/features/welcome/landing.ts): one dialog, "Sua sala está pronta", with
              your agent's call (or @chat's welcome) and who to bring in. Only for the visit that landed. -->
         {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && $view.chat}{@const actions =

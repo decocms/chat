@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4381,6 +4381,7 @@ try {
   if (flag("cold-cache")) await coldCacheScreens(browser, shots);
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
+  if (flag("desktop-ask")) await desktopAskScreens(browser, shots, room);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -24954,4 +24955,116 @@ async function coldCacheScreens(
       }
     }
   if (problems.length) throw new Error(`cold-cache:\n${problems.join("\n")}`);
+}
+
+/** --desktop-ask: "Abrir links de sala no app?" (web/features/download/DesktopAsk.svelte, Pamela, deco.chat thread
+ *  93ce4320) on a Mac's Chrome at 1440 px, dark then light. GET /api/me/app is faked (test data): `desktop` false is
+ *  the room as before (no row), true shows the ask. Then "Agora não" (gone, also after a reload), and on a clean
+ *  browser "Sim" ("Abrindo no app…" with "Baixar o app", the switch on) and Settings › This device with the switch and
+ *  its new line. The run fails if the row shows without `desktop`, on Linux, after "Agora não" or with the switch on. */
+async function desktopAskScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const MAC =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const LINUX =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  for (const scheme of ["dark", "light"] as const) {
+    const open = async (desktop: boolean, userAgent = MAC) => {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        userAgent,
+      });
+      await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+      await context.route("**/api/me/app", (route) =>
+        route.fulfill({ json: { app: true, desktop } }),
+      );
+      const page = await context.newPage();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await page.locator("[data-chat-message]").first().waitFor();
+      await page.waitForTimeout(600);
+      return { context, page };
+    };
+    const shot = async (page: Page, file: string) => {
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    const row = (page: Page, step = "ask") =>
+      page.locator(`[data-desktop-ask="${step}"]`);
+
+    const before = await open(false);
+    assert.equal(
+      await row(before.page).count(),
+      0,
+      "desktop-ask: a row without desktop",
+    );
+    await shot(before.page, `desktop-ask-before-${scheme}.png`);
+    await before.context.close();
+
+    const linux = await open(true, LINUX);
+    assert.equal(
+      await row(linux.page).count(),
+      0,
+      "desktop-ask: a row on Linux",
+    );
+    await linux.context.close();
+
+    const later = await open(true);
+    await row(later.page).waitFor();
+    await shot(later.page, `desktop-ask-${scheme}.png`);
+    await row(later.page).getByRole("button", { name: "Agora não" }).click();
+    assert.equal(
+      await row(later.page).count(),
+      0,
+      "desktop-ask: Agora não left the row",
+    );
+    await later.page.reload({ waitUntil: "networkidle" });
+    await later.page.waitForTimeout(800);
+    assert.equal(
+      await row(later.page).count(),
+      0,
+      "desktop-ask: back after Agora não",
+    );
+    await later.context.close();
+
+    const yes = await open(true);
+    await row(yes.page)
+      .getByRole("button", { name: "Sim", exact: true })
+      .click();
+    await row(yes.page, "opening").waitFor();
+    assert.equal(
+      await yes.page.evaluate(() => localStorage.getItem("vb.openInDesktop")),
+      "1",
+      "desktop-ask: Sim did not turn the switch on",
+    );
+    assert.equal(
+      await row(yes.page, "opening")
+        .getByRole("link", { name: "Baixar o app" })
+        .getAttribute("href"),
+      "/download",
+    );
+    await shot(yes.page, `desktop-ask-yes-${scheme}.png`);
+    // Settings is not a room page, so it stays on the web with the switch on.
+    await yes.page.goto(`${base}/settings?room=${room}#device`, {
+      waitUntil: "networkidle",
+    });
+    const setting = yes.page.locator("label", {
+      hasText: "Abrir links de salas no app desktop",
+    });
+    await setting.waitFor();
+    await setting.scrollIntoViewIfNeeded();
+    assert.equal(
+      await setting.getByRole("switch").getAttribute("aria-checked"),
+      "true",
+    );
+    await shot(yes.page, `desktop-ask-settings-${scheme}.png`);
+    await yes.context.close();
+  }
 }

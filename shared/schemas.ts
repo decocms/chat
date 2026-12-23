@@ -361,8 +361,10 @@ export const LoginsResult = z.object({
   ),
 });
 export type LoginsResult = z.infer<typeof LoginsResult>;
-/** GET /api/me/app: whether you run the deco.chat menu bar app on a computer (its runner checked in, Gimenes #5843). */
-export const MeAppResult = z.object({ app: z.boolean() });
+/** GET /api/me/app: whether you run the deco.chat menu bar app on a computer (its runner checked in, Gimenes #5843).
+ *  desktop: the deco.chat desktop app (decocms/chat-desktop) is signed in to your account and used it within 30 days
+ *  (src/grantMetadata.ts `usesDesktopApp`): the web asks once to open room links there (web/features/download). */
+export const MeAppResult = z.object({ app: z.boolean(), desktop: z.boolean() });
 export type MeAppResult = z.infer<typeof MeAppResult>;
 
 // The room's "Ligar Claude" toggle and access requests.
