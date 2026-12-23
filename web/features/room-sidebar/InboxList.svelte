@@ -11,6 +11,7 @@
     type ListRowFacts,
     type RoomPill,
   } from "../list-pills/model";
+  import { pillMemory } from "../list-pills/memory";
   import Avatar from "../../lib/components/Avatar.svelte";
   import AvatarStack from "../../lib/components/AvatarStack.svelte";
   import InboxSearchResults from "./InboxSearchResults.svelte";
@@ -190,16 +191,20 @@
   // Não lidas (the room's threads with something new for you, list-pills/model.ts) and, on a computer, Fixados (the
   // room's pinned items in the list's place: the pin button is gone, msg 4726, and pins have no other way in on a
   // computer). A room opens on "Pra você" (Pamela, deco.chat b1e9be13fb69 thread c0078524, m6025), also when it has
-  // nothing for you: its empty state points to Todas. The pill you click stays picked from room to room while the app
-  // is open; a reload starts on "Pra você" again.
-  let picked = $state<RoomPill>("you");
+  // nothing for you: its empty state points to Todas. Once you click a pill in a room, that room opens on it, after a
+  // reload too (Gimenes, 2026-12-22; list-pills/memory.ts).
+  let picks = $state(0);
   function pick(key: RoomPill) {
-    picked = key;
+    pillMemory.saveRoom(room.id, key);
+    picks++;
   }
   // A phone's threads panel has no Fixados (msg 3381): the room's pinned items are its own section there.
   const phone = new MediaQuery(MOBILE_QUERY, false);
   const pills = $derived(roomPills(!!pinned && !phone.current));
-  const active = $derived<RoomPill>(pills.includes(picked) ? picked : "all");
+  const active = $derived.by<RoomPill>(() => {
+    void picks;
+    return pillMemory.room(room.id, pills);
+  });
   // "Pra você" with nothing in it: the room's open threads, and who posted in them last (openThreads).
   const open = $derived(
     active === "you" && !whole.counts.you
