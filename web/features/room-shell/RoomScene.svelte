@@ -97,6 +97,7 @@
   import { createDeferredModule } from "../deferred-view/module";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import ForwardBar from "../forward/ForwardBar.svelte";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { dmFoot } from "../application/dmFoot";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
@@ -178,6 +179,14 @@
     ),
     view = owner.state,
     geometry = layout.state;
+  // Flag `native_back`: a phone draws no computer layout first. After the room's own start, which read the link that
+  // opened it as before.
+  const phoneFirst = untrack(
+    () =>
+      get(personal).me?.flags?.native_back === true &&
+      window.matchMedia(MOBILE_QUERY).matches,
+  );
+  if (phoneFirst) layout.startAsPhone();
   // A room archived for everyone (shared/roomArchive.ts): read-only, with who and when on top and "Restaurar" (any
   // member) in the banner and in the composer's place. The room's meta carries it (Book.roomSnapshot, the meta event).
   const archived = $derived($view?.header.room.book.archived ?? null);
@@ -251,7 +260,9 @@
       !channelRoom &&
       $application.route.kind === "room" &&
       $application.route.target.roomId === captured.roomId &&
+      // `phoneFirst`: the list is read with the room, as the computer layout did, so the threads panel opens with rows.
       (!$geometry.mobile ||
+        phoneFirst ||
         $geometry.sheet === "side" ||
         !!$roomInboxView.binding) &&
       !!$view &&
