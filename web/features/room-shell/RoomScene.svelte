@@ -1101,43 +1101,43 @@
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >
         {#snippet footer(rows)}<UpdateRow
-              show={!!$personal.updateAvailable}
+            show={!!$personal.updateAvailable}
+            lang={services.language === "en" ? "en" : "pt"}
+          /><NotifyOffer
+            owner={services.pwa}
+            lang={services.language}
+            row
+          /><AppOffer
+            installed={$appInstalled}
+            lang={services.language === "en" ? "en" : "pt"}
+          />{#if $personal.me}<Requests
+              center
+              invites={$personal.me.invites ?? []}
+              requests={$personal.me.requests}
               lang={services.language === "en" ? "en" : "pt"}
-            /><NotifyOffer
-              owner={services.pwa}
-              lang={services.language}
-              row
-            /><AppOffer
-              installed={$appInstalled}
+              onjoin={services.navigation.callbacks.answerInvite}
+              onanswer={services.navigation.callbacks.answerRequest}
+            /><InboxShortcut
+              waits={$personal.me.waits}
               lang={services.language === "en" ? "en" : "pt"}
-            />{#if $personal.me}<Requests
-                center
-                invites={$personal.me.invites ?? []}
-                requests={$personal.me.requests}
-                lang={services.language === "en" ? "en" : "pt"}
-                onjoin={services.navigation.callbacks.answerInvite}
-                onanswer={services.navigation.callbacks.answerRequest}
-              /><InboxShortcut
-                waits={$personal.me.waits}
-                lang={services.language === "en" ? "en" : "pt"}
-                onopen={() => {
-                  if (current())
-                    void services.navigation.callbacks
-                      .smartInbox?.()
-                      .catch(() => {});
-                }}
-              />{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one. You are on the rail (AppNavigation). -->
+              onopen={() => {
+                if (current())
+                  void services.navigation.callbacks
+                    .smartInbox?.()
+                    .catch(() => {});
+              }}
+            />{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one. You are on the rail (AppNavigation). -->
             <div data-document-pane="agents" data-agent-footer>
               <AgentFoot
-                  owner={$view.trigger.owner}
-                  onopen={$view.trigger.onopen}
-                  origin={$view.trigger.origin ?? ""}
-                  lang={$view.trigger.lang}
-                  queue={$view.trigger.queue}
-                  ago={$view.sidebar.vb.ago}
-                  phone={$geometry.mobile}
-                  {queuePanel}
-                />
+                owner={$view.trigger.owner}
+                onopen={$view.trigger.onopen}
+                origin={$view.trigger.origin ?? ""}
+                lang={$view.trigger.lang}
+                queue={$view.trigger.queue}
+                ago={$view.sidebar.vb.ago}
+                phone={$geometry.mobile}
+                {queuePanel}
+              />
             </div>{:else}{@render rows?.()}{/if}{/snippet}
       </Sidebar>{/if}{/snippet}
   {#snippet header()}{#if $view}<RoomHeader

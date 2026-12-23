@@ -774,12 +774,7 @@
       data-rail-account
       class={cn("flex shrink-0", onback && "max-md:hidden")}
     >
-      <AccountRow
-        me={$personal.me}
-        row={false}
-        rail
-        current={accountCurrent}
-      />
+      <AccountRow me={$personal.me} row={false} rail current={accountCurrent} />
     </div>
     <RoomSwitcher
       bind:open={switcher}

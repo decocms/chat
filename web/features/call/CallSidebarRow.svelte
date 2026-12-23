@@ -28,32 +28,32 @@
 </script>
 
 {#if people.length && !inCall}<div
-      data-call-row
-      class="flex h-9 shrink-0 items-center gap-2 rounded-lg bg-sidebar-accent px-2 text-sidebar-foreground"
-      title={who}
+    data-call-row
+    class="flex h-9 shrink-0 items-center gap-2 rounded-lg bg-sidebar-accent px-2 text-sidebar-foreground"
+    title={who}
+  >
+    <span
+      class="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground"
+      ><Icon icon="phone" size={11} /></span
     >
-      <span
-        class="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground"
-        ><Icon icon="phone" size={11} /></span
-      >
-      <span class="shrink-0 font-medium"
-        >{t("Na call · {n}", { n: people.length })}</span
-      >
-      <span class="flex min-w-0 flex-1 -space-x-1.5 overflow-hidden"
-        >{#each people.slice(0, 4) as peer (peer.email)}<Avatar
-            subject={{
-              kind: "person",
-              email: peer.email,
-              version: avatar(peer.email),
-            }}
-            size="xs"
-            class="size-5 ring-2 ring-sidebar-accent"
-          />{/each}</span
-      >
-      <Button
-        size="xs"
-        variant="success"
-        class="rounded-full"
-        onclick={() => call.join()}>{t("Entrar na call")}</Button
-      >
-    </div>{/if}
+    <span class="shrink-0 font-medium"
+      >{t("Na call · {n}", { n: people.length })}</span
+    >
+    <span class="flex min-w-0 flex-1 -space-x-1.5 overflow-hidden"
+      >{#each people.slice(0, 4) as peer (peer.email)}<Avatar
+          subject={{
+            kind: "person",
+            email: peer.email,
+            version: avatar(peer.email),
+          }}
+          size="xs"
+          class="size-5 ring-2 ring-sidebar-accent"
+        />{/each}</span
+    >
+    <Button
+      size="xs"
+      variant="success"
+      class="rounded-full"
+      onclick={() => call.join()}>{t("Entrar na call")}</Button
+    >
+  </div>{/if}

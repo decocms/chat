@@ -765,9 +765,7 @@
           const next = event.relatedTarget;
           if (
             $geometry.sidebarPeek &&
-            !(
-              next instanceof Element && next.closest("[data-threads-peek]")
-            ) &&
+            !(next instanceof Element && next.closest("[data-threads-peek]")) &&
             !(event.currentTarget as HTMLElement).matches(":hover")
           )
             layout.unpeekSidebar("now");
@@ -807,9 +805,7 @@
           {list}
           roomIcon={header.roomIcon}
           lang={en ? "en" : "pt"}
-          threads={barClosed
-            ? { news: newThreads, ...peekTrigger }
-            : undefined}
+          threads={barClosed ? { news: newThreads, ...peekTrigger } : undefined}
         />{/if}
     </div>
   </div>

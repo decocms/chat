@@ -287,8 +287,7 @@
           if (closedBar) owner.peekSidebar();
         }}
         onpointerleave={(event) => {
-          if (closedBar && event.pointerType !== "touch")
-            owner.unpeekSidebar();
+          if (closedBar && event.pointerType !== "touch") owner.unpeekSidebar();
         }}
         onkeydown={(event) => {
           if (peeking && event.key === "Escape" && !event.defaultPrevented) {
@@ -316,7 +315,8 @@
       </aside>
     {/if}
     {#if closedBar && !peeking}<!-- B: the chat's left edge, 8 px, peeks too (the same wait, so the pointer on its way to the
-         rail does not open it). --><div
+         rail does not open it). -->
+      <div
         aria-hidden="true"
         data-threads-edge
         class="z-20 col-start-2 row-start-2 row-end-6 mb-2 w-2 justify-self-start"

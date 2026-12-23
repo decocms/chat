@@ -181,191 +181,193 @@
     !dm && "md:overflow-y-hidden",
   )}
 >
-    <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
-    {@render thisRoom()}
-    {#snippet thisRoom()}{#if dm && appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
-        <DmNav
-          controller={appNavigation.controller}
-          lang={appNavigation.lang}
-        />{:else}<!-- Its full height, like Pinned and People below: the sidebar scrolls whole (one scroll, never two). -->
-        <div
-          class="flex shrink-0 flex-col gap-3 max-md:min-h-0 max-md:shrink md:min-h-0 md:flex-1 md:shrink"
-        >
-          {@render roomThreads()}
-        </div>{/if}{/snippet}
-    <!-- The room's threads: the main one, the views, the epics. A DM nests them under its row in the DM list. -->
-    {#snippet roomThreads()}<div
-        class={dm
-          ? "mt-1 ml-4 flex min-h-0 flex-col gap-3 border-l border-sidebar-border pl-2"
-          : "contents"}
+  <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
+  {@render thisRoom()}
+  {#snippet thisRoom()}{#if dm && appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
+      <DmNav
+        controller={appNavigation.controller}
+        lang={appNavigation.lang}
+      />{:else}<!-- Its full height, like Pinned and People below: the sidebar scrolls whole (one scroll, never two). -->
+      <div
+        class="flex shrink-0 flex-col gap-3 max-md:min-h-0 max-md:shrink md:min-h-0 md:flex-1 md:shrink"
       >
-        {#if dm}{@render roomRow()}{/if}
-        <InboxList
-          {scopedForYou}
-          room={drawnRoom}
-          {thread}
-          {vb}
-          lang={locale?.startsWith("en") ? "en" : "pt"}
-          drafts={unsent}
-          {sending}
-          onopen={open}
-          {search}
-          {onjump}
-          {pinned}
-          onmenu={openMenu}
-          menuThread={menu?.id}
-          action={room.members.includes(room.me) || onpin
-            ? barActions
-            : undefined}
-          beforeRows={call ? callBanner : undefined}
-        />
-      </div>{/snippet}
-    <!-- The top bar's +: Nova thread in this room (msg 4765). While the bar peeks over the chat (B), the pin after it
-         keeps it open (A), as ◧ and ⌘\ do. -->
-    {#snippet barActions(fab = false)}{#if room.members.includes(room.me)}{@render newThread(
-          fab,
-        )}{/if}{#if onpin && !fab}<IconButton
-          label={`${vb.t("Fixar a barra aberta")} (${threadsBarShortcut})`}
-          tooltipSide="bottom"
-          size="icon"
-          data-threads-pin
-          onclick={onpin}><Icon icon="pin-02" /></IconButton
-        >{/if}{/snippet}
-    {#snippet newThread(fab = false)}<RoomNewThread
-        {fab}
-        room={room.id}
-        title={room.book.title}
-        known={room}
-        {request}
+        {@render roomThreads()}
+      </div>{/if}{/snippet}
+  <!-- The room's threads: the main one, the views, the epics. A DM nests them under its row in the DM list. -->
+  {#snippet roomThreads()}<div
+      class={dm
+        ? "mt-1 ml-4 flex min-h-0 flex-col gap-3 border-l border-sidebar-border pl-2"
+        : "contents"}
+    >
+      {#if dm}{@render roomRow()}{/if}
+      <InboxList
+        {scopedForYou}
+        room={drawnRoom}
+        {thread}
+        {vb}
+        lang={locale?.startsWith("en") ? "en" : "pt"}
+        drafts={unsent}
+        {sending}
         onopen={open}
-        t={vb.t}
-      />{/snippet}
-    {#snippet callBanner()}{#if call}<div class="px-2 py-2 max-md:hidden">
-          {@render call()}
-        </div>{/if}{/snippet}
-    <!-- Phones and DMs: the room's (or the conversation's) own row. -->
-    <!-- The room's row: its name, ✎ right after it, and on phones your avatar at the end (Gimenes #4108). -->
-    {#snippet roomRow()}<div
-        class={cn(
-          "group/room flex shrink-0 items-center gap-1",
-          !dm && "md:hidden",
-        )}
-      >
-        <button
-          type="button"
-          data-room-title
-          aria-current={thread === "main" ? "page" : undefined}
-          class={navRow({ class: "w-auto" })}
-          onclick={(event) => {
-            if (event.currentTarget.isConnected) openMain();
-          }}
-        >
-          {#if dm}<Icon
-              icon="message-circle-01"
-              size={16}
-              class="shrink-0 text-muted-foreground"
-            /><span class="min-w-0 truncate">{vb.t("Conversa")}</span
-            >{:else}<Avatar
-              subject={{
-                kind: "room",
-                title: room.book.title,
-                picture: roomIcon,
-              }}
-              size="xs"
-            />
-            <span
-              data-main-unread={mainUnread ? "" : undefined}
-              class={cn("min-w-0 truncate", mainUnread && "font-bold")}
-              >{room.book.title}</span
-            >{/if}
-          <StateBadge
-            input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
-            t={vb.t}
-          />
-        </button>
-        <IconButton
-          label={vb.t("Editar sala")}
-          size="icon-xs"
-          tooltipSide="bottom"
-          class="shrink-0 text-muted-foreground hover:text-sidebar-foreground md:hidden"
-          onclick={onrenameroom}><Icon icon="pencil-01" /></IconButton
-        >
-      </div>{/snippet}
-    <!-- Pinned under the threads, on a phone too (Gimenes #6117). People & agents is a pane beside the chat. A DM has neither. -->
-    {#snippet pinned()}<PinnedItems
-        {room}
-        session={pins}
-        {send}
-        {request}
-        onopenfile={onopenpinfile}
-        onopenapp={onopenpinapp}
-        activeApp={activePinApp}
-        t={vb.t}
-      />{/snippet}
-    <MutationStatus {owner} t={vb.t} />
-    {#key menu}{#if menu && menuEpic}{@const epic = menuEpic}{@const {
-          seenId,
-          at,
-        } = menu}<ThreadMenu
-          {epic}
-          point={menu.point}
-          t={vb.t}
-          onclose={closeMenu}
-          oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
-          ondismiss={!epic.done &&
-          room.members.includes(room.me) &&
-          !room.dismissedThreads?.includes(epic.id)
-            ? () => {
-                if (!scopedForYou?.dismiss?.(epic.id, seenId, at, say))
-                  void dismissThreadNotification(
-                    request,
-                    epic.id,
-                    seenId,
-                    say,
-                    vb.t,
-                  );
-              }
-            : undefined}
-          onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
-          onhooks={isSmartInboxId(room.id)
-            ? undefined
-            : () => (hooksFor = epic.id)}
-          onkill={canKillThread(epic, room.me)
-            ? () => {
-                const id = epic.id;
-                void killThread(owner, { id }, "menu", say, vb.t, () => {
-                  if (thread === id) open("main");
-                });
-              }
-            : undefined}
-        />{/if}{/key}
-    {#if hooksFor}<HooksDialog
-        open
-        onOpenChange={(open) => {
-          if (!open) hooksFor = null;
+        {search}
+        {onjump}
+        {pinned}
+        onmenu={openMenu}
+        menuThread={menu?.id}
+        action={room.members.includes(room.me) || onpin
+          ? barActions
+          : undefined}
+        beforeRows={call ? callBanner : undefined}
+      />
+    </div>{/snippet}
+  <!-- The top bar's +: Nova thread in this room (msg 4765). While the bar peeks over the chat (B), the pin after it
+         keeps it open (A), as ◧ and ⌘\ do. -->
+  {#snippet barActions(
+    fab = false,
+  )}{#if room.members.includes(room.me)}{@render newThread(
+        fab,
+      )}{/if}{#if onpin && !fab}<IconButton
+        label={`${vb.t("Fixar a barra aberta")} (${threadsBarShortcut})`}
+        tooltipSide="bottom"
+        size="icon"
+        data-threads-pin
+        onclick={onpin}><Icon icon="pin-02" /></IconButton
+      >{/if}{/snippet}
+  {#snippet newThread(fab = false)}<RoomNewThread
+      {fab}
+      room={room.id}
+      title={room.book.title}
+      known={room}
+      {request}
+      onopen={open}
+      t={vb.t}
+    />{/snippet}
+  {#snippet callBanner()}{#if call}<div class="px-2 py-2 max-md:hidden">
+        {@render call()}
+      </div>{/if}{/snippet}
+  <!-- Phones and DMs: the room's (or the conversation's) own row. -->
+  <!-- The room's row: its name, ✎ right after it, and on phones your avatar at the end (Gimenes #4108). -->
+  {#snippet roomRow()}<div
+      class={cn(
+        "group/room flex shrink-0 items-center gap-1",
+        !dm && "md:hidden",
+      )}
+    >
+      <button
+        type="button"
+        data-room-title
+        aria-current={thread === "main" ? "page" : undefined}
+        class={navRow({ class: "w-auto" })}
+        onclick={(event) => {
+          if (event.currentTarget.isConnected) openMain();
         }}
-        roomId={room.id}
-        thread={hooksFor}
-        t={vb.t}
-        ago={vb.ago}
-        people={room.members.map((email) => ({ email, name: vb.name(email) }))}
-      />{/if}
-    <p role="status" aria-live="polite" class="sr-only">{announcement}</p>
-    <!-- Desktop: your Claude, then you (the account menu), at the foot of the sidebar; you're not in People. -->
-    {#snippet selfRows()}<!-- Your own agents (context, ✻), right under your agent. -->
-      <div class="px-1.5 empty:hidden">
-        <AgentPresenceRows
-          {presence}
-          email={room.me}
-          me={room.me}
+      >
+        {#if dm}<Icon
+            icon="message-circle-01"
+            size={16}
+            class="shrink-0 text-muted-foreground"
+          /><span class="min-w-0 truncate">{vb.t("Conversa")}</span
+          >{:else}<Avatar
+            subject={{
+              kind: "room",
+              title: room.book.title,
+              picture: roomIcon,
+            }}
+            size="xs"
+          />
+          <span
+            data-main-unread={mainUnread ? "" : undefined}
+            class={cn("min-w-0 truncate", mainUnread && "font-bold")}
+            >{room.book.title}</span
+          >{/if}
+        <StateBadge
+          input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
           t={vb.t}
-          name={vb.name}
-          ago={vb.ago}
-          {locale}
         />
-      </div>{/snippet}
-    {#snippet panelAbove()}{@render callPanel?.()}{/snippet}
-    <UserCenter above={callPanel ? panelAbove : undefined}>
-      {#if footer}{@render footer(selfRows)}{:else}{@render selfRows()}{/if}
-    </UserCenter>
+      </button>
+      <IconButton
+        label={vb.t("Editar sala")}
+        size="icon-xs"
+        tooltipSide="bottom"
+        class="shrink-0 text-muted-foreground hover:text-sidebar-foreground md:hidden"
+        onclick={onrenameroom}><Icon icon="pencil-01" /></IconButton
+      >
+    </div>{/snippet}
+  <!-- Pinned under the threads, on a phone too (Gimenes #6117). People & agents is a pane beside the chat. A DM has neither. -->
+  {#snippet pinned()}<PinnedItems
+      {room}
+      session={pins}
+      {send}
+      {request}
+      onopenfile={onopenpinfile}
+      onopenapp={onopenpinapp}
+      activeApp={activePinApp}
+      t={vb.t}
+    />{/snippet}
+  <MutationStatus {owner} t={vb.t} />
+  {#key menu}{#if menu && menuEpic}{@const epic = menuEpic}{@const {
+        seenId,
+        at,
+      } = menu}<ThreadMenu
+        {epic}
+        point={menu.point}
+        t={vb.t}
+        onclose={closeMenu}
+        oncopy={() => void copyThreadLink(room.id, epic.id, say, vb.t)}
+        ondismiss={!epic.done &&
+        room.members.includes(room.me) &&
+        !room.dismissedThreads?.includes(epic.id)
+          ? () => {
+              if (!scopedForYou?.dismiss?.(epic.id, seenId, at, say))
+                void dismissThreadNotification(
+                  request,
+                  epic.id,
+                  seenId,
+                  say,
+                  vb.t,
+                );
+            }
+          : undefined}
+        onstatus={() => void toggleThreadDone(owner, epic, "menu", say, vb.t)}
+        onhooks={isSmartInboxId(room.id)
+          ? undefined
+          : () => (hooksFor = epic.id)}
+        onkill={canKillThread(epic, room.me)
+          ? () => {
+              const id = epic.id;
+              void killThread(owner, { id }, "menu", say, vb.t, () => {
+                if (thread === id) open("main");
+              });
+            }
+          : undefined}
+      />{/if}{/key}
+  {#if hooksFor}<HooksDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) hooksFor = null;
+      }}
+      roomId={room.id}
+      thread={hooksFor}
+      t={vb.t}
+      ago={vb.ago}
+      people={room.members.map((email) => ({ email, name: vb.name(email) }))}
+    />{/if}
+  <p role="status" aria-live="polite" class="sr-only">{announcement}</p>
+  <!-- Desktop: your Claude, then you (the account menu), at the foot of the sidebar; you're not in People. -->
+  {#snippet selfRows()}<!-- Your own agents (context, ✻), right under your agent. -->
+    <div class="px-1.5 empty:hidden">
+      <AgentPresenceRows
+        {presence}
+        email={room.me}
+        me={room.me}
+        t={vb.t}
+        name={vb.name}
+        ago={vb.ago}
+        {locale}
+      />
+    </div>{/snippet}
+  {#snippet panelAbove()}{@render callPanel?.()}{/snippet}
+  <UserCenter above={callPanel ? panelAbove : undefined}>
+    {#if footer}{@render footer(selfRows)}{:else}{@render selfRows()}{/if}
+  </UserCenter>
 </section>

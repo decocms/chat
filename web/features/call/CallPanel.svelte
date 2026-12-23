@@ -39,84 +39,84 @@
 </script>
 
 {#if $view.phase !== "idle"}<div
-      data-call-panel
-      class="flex flex-col gap-2 rounded-xl bg-sidebar-accent/50 p-2 font-sans text-sidebar-foreground"
-    >
-      <div class="flex items-center gap-1">
-        <button
-          type="button"
-          data-call-panel-open
-          aria-label={t("Voltar para a call")}
-          class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-1 text-left outline-none hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={onopen}
+    data-call-panel
+    class="flex flex-col gap-2 rounded-xl bg-sidebar-accent/50 p-2 font-sans text-sidebar-foreground"
+  >
+    <div class="flex items-center gap-1">
+      <button
+        type="button"
+        data-call-panel-open
+        aria-label={t("Voltar para a call")}
+        class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-1 text-left outline-none hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring"
+        onclick={onopen}
+      >
+        <span
+          class="flex size-7 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground"
+          ><Icon icon="phone" size={14} /></span
         >
-          <span
-            class="flex size-7 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground"
-            ><Icon icon="phone" size={14} /></span
+        <span class="flex min-w-0 flex-col leading-tight">
+          <span class="text-sm font-semibold text-success"
+            >{live ? t("Na call") : t("Conectando…")}</span
           >
-          <span class="flex min-w-0 flex-col leading-tight">
-            <span class="text-sm font-semibold text-success"
-              >{live ? t("Na call") : t("Conectando…")}</span
-            >
-            <span class="truncate text-xs text-muted-foreground">{title}</span>
-            {#if $music.playing && $music.song}<span
-                data-hold-music-panel
-                class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
-                ><span
-                  aria-hidden="true"
-                  class="size-3 shrink-0 animate-[spin_4s_linear_infinite] rounded-full bg-(image:--vb-vinyl) motion-reduce:animate-none"
-                ></span><span class="truncate">{$music.song.title}</span></span
-              >{/if}
-          </span>
-        </button>
-        <IconButton
-          data-call-panel-leave
-          label={t("Sair da call")}
-          variant="destructive"
-          class="size-8 shrink-0 rounded-full hover:bg-destructive [&_svg]:size-4"
-          onclick={() => call.leave()}><Icon icon="phone-hang-up" /></IconButton
-        >
-      </div>
-      <div class="flex items-center gap-1.5 px-1">
-        <IconButton
-          data-call-panel-mic
-          label={$view.muted
-            ? t("Ativar o microfone")
-            : t("Silenciar o microfone")}
-          aria-pressed={!$view.muted}
-          disabled={!live}
-          class={cn(
-            control,
-            $view.muted
-              ? "bg-destructive text-destructive-foreground hover:bg-destructive hover:text-destructive-foreground"
-              : idle,
-          )}
-          onclick={() => call.toggleMute()}
-          ><Icon
-            icon={$view.muted ? "microphone-off-01" : "microphone-01"}
-          /></IconButton
-        >
-        <IconButton
-          data-call-panel-camera
-          label={$view.camera ? t("Desligar a câmera") : t("Ligar a câmera")}
-          aria-pressed={$view.camera}
-          disabled={!live}
-          class={cn(control, $view.camera ? on : idle)}
-          onclick={() => ($view.camera ? call.stopCamera() : oncamera())}
-          ><Icon
-            icon={$view.camera ? "video-recorder" : "video-recorder-off"}
-          /></IconButton
-        >
-        <IconButton
-          data-call-panel-share
-          label={$view.sharing
-            ? t("Parar de compartilhar a tela")
-            : t("Compartilhar a tela")}
-          aria-pressed={$view.sharing}
-          disabled={!live}
-          class={cn(control, $view.sharing ? on : idle)}
-          onclick={() => ($view.sharing ? call.stopShare() : call.share())}
-          ><Icon icon="monitor-01" /></IconButton
-        >
-      </div>
-    </div>{/if}
+          <span class="truncate text-xs text-muted-foreground">{title}</span>
+          {#if $music.playing && $music.song}<span
+              data-hold-music-panel
+              class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
+              ><span
+                aria-hidden="true"
+                class="size-3 shrink-0 animate-[spin_4s_linear_infinite] rounded-full bg-(image:--vb-vinyl) motion-reduce:animate-none"
+              ></span><span class="truncate">{$music.song.title}</span></span
+            >{/if}
+        </span>
+      </button>
+      <IconButton
+        data-call-panel-leave
+        label={t("Sair da call")}
+        variant="destructive"
+        class="size-8 shrink-0 rounded-full hover:bg-destructive [&_svg]:size-4"
+        onclick={() => call.leave()}><Icon icon="phone-hang-up" /></IconButton
+      >
+    </div>
+    <div class="flex items-center gap-1.5 px-1">
+      <IconButton
+        data-call-panel-mic
+        label={$view.muted
+          ? t("Ativar o microfone")
+          : t("Silenciar o microfone")}
+        aria-pressed={!$view.muted}
+        disabled={!live}
+        class={cn(
+          control,
+          $view.muted
+            ? "bg-destructive text-destructive-foreground hover:bg-destructive hover:text-destructive-foreground"
+            : idle,
+        )}
+        onclick={() => call.toggleMute()}
+        ><Icon
+          icon={$view.muted ? "microphone-off-01" : "microphone-01"}
+        /></IconButton
+      >
+      <IconButton
+        data-call-panel-camera
+        label={$view.camera ? t("Desligar a câmera") : t("Ligar a câmera")}
+        aria-pressed={$view.camera}
+        disabled={!live}
+        class={cn(control, $view.camera ? on : idle)}
+        onclick={() => ($view.camera ? call.stopCamera() : oncamera())}
+        ><Icon
+          icon={$view.camera ? "video-recorder" : "video-recorder-off"}
+        /></IconButton
+      >
+      <IconButton
+        data-call-panel-share
+        label={$view.sharing
+          ? t("Parar de compartilhar a tela")
+          : t("Compartilhar a tela")}
+        aria-pressed={$view.sharing}
+        disabled={!live}
+        class={cn(control, $view.sharing ? on : idle)}
+        onclick={() => ($view.sharing ? call.stopShare() : call.share())}
+        ><Icon icon="monitor-01" /></IconButton
+      >
+    </div>
+  </div>{/if}
