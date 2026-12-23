@@ -2911,9 +2911,9 @@ try {
   }
   if (flag("team")) {
     // Equipe (Pamela, mock v3): one row per person, their agents as marks on the right (green listening, amber working,
-    // gray off), the email on hover, you first with "você" and only "Conectar agent" under you. No switch in the tab.
+    // gray off), the email on hover, you first with "você" and only "Adicionar agent" under you. No switch in the tab.
     // A click on your row opens your agents with their switches (popover; bottom sheet on a phone, mock v4).
-    // Then the hover card of a colleague's agent, and "Conectar agent" (a bottom sheet on a phone) with its three ways
+    // Then the hover card of a colleague's agent, and "Adicionar agent" (a bottom sheet on a phone) with its three ways
     // and "Fila e status" (this room's own messages are the queue). Light and dark, 1440 and 390 px. The room's agents
     // answer is faked (test data only).
     // Design "B" (mock equipe-marcas-v3): one chip per person (the lead agent, its dot, "+N"), a hover card "Agents de
@@ -3101,7 +3101,7 @@ try {
         )
           throw new Error("team: a person has more than one chip");
         if (!(await mine.locator("[data-agent-new]").isVisible()))
-          throw new Error("team: no Conectar agent under your row");
+          throw new Error("team: no Adicionar agent under your row");
         if (
           await pane
             .locator(
@@ -3239,9 +3239,9 @@ try {
         await wizard.locator('[data-agent-setup="once"]').waitFor();
         for (const way of ["computer", "sandbox", "once"])
           if (!(await wizard.locator(`[data-agent-setup="${way}"]`).count()))
-            throw new Error(`team: Conectar agent has no "${way}" way`);
+            throw new Error(`team: Adicionar agent has no "${way}" way`);
         if (await wizard.locator("[data-agent-more]").count())
-          throw new Error('team: Conectar agent still has "Outras formas"');
+          throw new Error('team: Adicionar agent still has "Outras formas"');
         await wizard.locator("[data-agent-queue-toggle]").waitFor();
         await page.waitForTimeout(400);
         await page.screenshot({ path: join(out, `team-connect-${tag}.png`) });
@@ -17774,7 +17774,7 @@ async function autoApproveScreens(
     if (await page.locator("[data-composer-ask] [data-ask]").count())
       throw new Error("auto-approve: a request is still in the composer");
     await page.locator('[data-room-pane-button="people"]:visible').click();
-    // The rules are in "Fila e status" at the foot of "Conectar agent" (mock v3).
+    // The rules are in "Fila e status" at the foot of "Adicionar agent" (mock v3).
     await page.locator("[data-team-mine] [data-agent-new]").click();
     await page.locator("[data-agent-wizard] [data-agent-queue-toggle]").click();
     const rule = page.locator(
