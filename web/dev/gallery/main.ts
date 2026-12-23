@@ -8,6 +8,7 @@ import SnackbarFixture from "./SnackbarFixture.svelte";
 import TaskDoingFixture from "./TaskDoingFixture.svelte";
 import ResumeFixture from "./ResumeFixture.svelte";
 import RowEndFixture from "./RowEndFixture.svelte";
+import TriageFixture from "./TriageFixture.svelte";
 
 export function mountGallery(target: Element) {
   const probe = new URLSearchParams(location.search).get("probe");
@@ -28,7 +29,9 @@ export function mountGallery(target: Element) {
                   ? ResumeFixture
                   : probe === "row-end"
                     ? RowEndFixture
-                    : Gallery,
+                    : probe === "triage"
+                      ? TriageFixture
+                      : Gallery,
     { target },
   );
   return () => unmount(instance);

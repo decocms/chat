@@ -10076,12 +10076,13 @@ async function doneAvatarScreens(
 }
 
 /**
- * The room inbox's chips and its empty "Pra você" (--for-you-empty, Pamela 2026-12-16): three rooms where only test
- * colleagues opened threads (3 open threads by 3 people, 1 open thread, and 1 thread that is done). At 1440 px, light
- * and dark, it saves each room as it opens (on Todas), its "Pra você" (the line and the pill with its faces), the pill
- * under the pointer and with the keyboard's focus, and Todas after a click on the pill; in light also in English. The
- * run fails if a room does not show the three chips, does not open on Todas, if the pill has the wrong text or faces,
- * if the done room shows a pill, or if the pill does not open Todas. `--before` takes the screens without the checks.
+ * The room inbox's pills and its empty "Pra você" (--for-you-empty, Pamela 2026-12-16; opens on Pra você, deco.chat
+ * c0078524 m6025): three rooms where only test colleagues opened threads (3 open threads by 3 people, 1 open thread, and
+ * 1 thread that is done). At 1440 px, light and dark, it saves each room as it opens (on Pra você, empty: the line and
+ * the pill with its faces), the pill under the pointer and with the keyboard's focus, and Todas after a click on the
+ * pill; in light also in English. The run fails if a room does not show the pills, does not open on Pra você, if the
+ * pill has the wrong text or faces, if the done room shows a pill, or if the pill does not open Todas. `--before` takes
+ * the screens without the checks.
  */
 /** --review-ask: a task of yours in review, the card over the composer and its pill (Pamela, deco.chat thread
  *  3bf05c29, "Pedido de ok"). A test agent of the dev email finishes a task in a thread with a pull request link, and
@@ -10250,12 +10251,12 @@ async function forYouEmptyScreens(
     page
       .locator("[data-room-sidebar] [data-list-pill]")
       .evaluateAll((els) =>
-        els.map((el) => el.getAttribute("data-inbox-chip")),
+        els.map((el) => el.getAttribute("data-list-pill")),
       );
   const selected = (page: Page) =>
     page
       .locator("[data-room-sidebar] [data-list-pill][aria-selected=true]")
-      .getAttribute("data-inbox-chip");
+      .getAttribute("data-list-pill");
   const runs = [
     { scheme: "light", locale: "pt-BR" },
     { scheme: "dark", locale: "pt-BR" },
@@ -10282,20 +10283,23 @@ async function forYouEmptyScreens(
       await desk.mouse.move(0, 0);
       await desk.waitForTimeout(400);
       check(
-        JSON.stringify(await chips(desk)) === '["you","all","done"]',
+        JSON.stringify((await chips(desk)).slice(0, 3)) ===
+          '["you","all","unread"]',
         `${name}: the chips are ${JSON.stringify(await chips(desk))}`,
       );
       check(
-        (await selected(desk)) === "all",
+        (await selected(desk)) === "you",
         `${name}: it opened on ${await selected(desk)}`,
       );
       await desk.screenshot({ path: join(out, `${name}-landing-1440.png`) });
       shots.push(`${name}-landing-1440.png`);
       const you = desk.locator('[data-room-sidebar] [data-list-pill="you"]');
       if (!(await you.count())) continue;
-      await you.click();
-      await desk.mouse.move(0, 0);
-      await desk.waitForTimeout(300);
+      if ((await selected(desk)) !== "you") {
+        await you.click();
+        await desk.mouse.move(0, 0);
+        await desk.waitForTimeout(300);
+      }
       await desk.screenshot({ path: join(out, `${name}-empty-1440.png`) });
       shots.push(`${name}-empty-1440.png`);
       const sidebar = desk.locator("[data-room-sidebar] [data-sidebar-inbox]");

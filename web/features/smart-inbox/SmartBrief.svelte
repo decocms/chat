@@ -3,14 +3,17 @@
   import type { Message } from "../../../shared/room";
   import type { BriefDone, InboxBrief } from "../../../shared/inboxBrief";
   import type { ChatBridge } from "../../app/chatTypes";
-  import Badge from "../../lib/studio/Badge.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import Progress from "../../lib/studio/Progress.svelte";
   import { cn } from "../../lib/studio/utils";
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
+  import { snackbar } from "../snackbar/store";
+  import TriageFocus, {
+    type FocusActions,
+    type FocusItem,
+  } from "./TriageFocus.svelte";
   import {
     briefGroups,
     briefKey,
@@ -21,6 +24,7 @@
     receiptCounts,
     remindTag,
     saveBriefLocal,
+    nextOpen,
     stepRow,
     tomorrowAt9,
     triageMinutes,
@@ -203,11 +207,6 @@
     clearTimeout(p.timer);
     pending = null;
     putBack(p);
-    // In the triage, the row comes back as the current one.
-    if (local.triage && p.keys.length === 1) {
-      const at = local.triage.keys.indexOf(p.keys[0]!);
-      if (at >= 0) local.triage = { ...local.triage, at };
-    }
   }
   /** A newer action, or leaving the view, sends the waiting one now. */
   function flush() {
@@ -298,14 +297,6 @@
     else keep({ group: "done", ...row }, true);
     void focusDone(at);
   }
-  function snooze(row: BriefRow) {
-    later(
-      t("Adiada até amanhã"),
-      [row.key],
-      [{ key: row.key, title: row.title, did: "snoozed" }],
-      () => port.snooze(row, tomorrowAt9()),
-    );
-  }
   // As every open: at what you last read, else the end (chat-viewport), never at the message (msg 3748).
   function open(row: BriefRow) {
     port.open({ book: row.book, thread: row.thread });
@@ -330,73 +321,206 @@
       ...local.receipts,
       { key: row.key, title: row.title, did: "reminded", who: row.who.name },
     ];
-    if (local.triage) {
-      const at = local.triage.keys.indexOf(row.key);
-      if (at >= 0) next(at);
-    }
   }
 
-  // ---- the triage ----
-  let cardEl = $state<HTMLElement | null>(null);
-  const current = $derived.by(() => {
+  // ---- the triage: a focus mode over the frame (TriageFocus); what you settle there goes to the server after the
+  // exit's "Desfazer" ----
+  type Held = {
+    keys: string[];
+    receipts: Receipt[];
+    run: () => Promise<boolean>;
+  };
+  let held: Held[] = [];
+  let focusError = $state<string | null>(null);
+  const HOLD_MS = 8000;
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Sends what the triage settled (after the snackbar, or a new triage, or leaving the view). */
+  function commitHeld() {
+    clearTimeout(holdTimer);
+    const all = held;
+    held = [];
+    for (const h of all)
+      void h
+        .run()
+        .catch(() => false)
+        .then((ok) => {
+          if (ok) return;
+          local.gone = local.gone.filter((k) => !h.keys.includes(k));
+          local.receipts = local.receipts.filter(
+            (r) => !h.receipts.includes(r),
+          );
+          error = t("Não deu para salvar a triagem.");
+        });
+  }
+  onDestroy(commitHeld);
+  const focusItems = $derived.by((): FocusItem[] => {
     const tr = local.triage;
-    if (!tr) return null;
-    for (let i = tr.at; i < tr.keys.length; i++) {
-      const key = tr.keys[i]!;
-      if (local.gone.includes(key)) continue;
+    if (!tr) return [];
+    return tr.keys.flatMap((key) => {
       const row = rowOf(key);
-      if (row) return { row, index: i };
-    }
-    return null;
+      if (!row) return [];
+      const r = local.gone.includes(key)
+        ? [...local.receipts].reverse().find((x) => x.key === key)
+        : undefined;
+      return [{ key, row, did: r?.did ?? null }];
+    });
   });
-  const progress = $derived.by(() => {
-    const tr = local.triage;
-    if (!tr || !current) return { at: 0, of: 0 };
-    return { at: current.index + 1, of: tr.keys.length };
-  });
-  async function startTriage() {
+  const focusAt = $derived(
+    Math.max(0, Math.min(local.triage?.at ?? 0, focusItems.length - 1)),
+  );
+  function startTriage() {
     if (!queue.length) return;
     flush();
+    commitHeld();
+    snackbar.dismiss({ id: snackId });
+    error = null;
+    focusError = null;
+    local.end = false;
     local.triage = { keys: queue.map((r) => r.key), at: 0 };
-    await tick();
-    cardEl?.focus();
   }
-  /** On to the row after `index` (the current one before the action moved it). */
-  function next(index = current?.index) {
+  /** On from the current item to the next one still open; none left: the triage ends by itself. */
+  function advance() {
     const tr = local.triage;
-    if (!tr || index === undefined) return;
-    local.triage = { ...tr, at: index + 1 };
-    void tick().then(() => cardEl?.focus());
-  }
-  function stopTriage() {
-    local.triage = null;
-  }
-  function act(key: "e" | "s" | "r" | "m" | "j" | "enter") {
-    if (!current) return;
-    const { row, index } = current;
-    // A "parece concluída": E concluir, M manter aberta, Enter abrir (no S or R). The others: no M.
-    if (row.group === "done" ? key === "s" || key === "r" : key === "m") return;
-    if (key === "enter") {
-      open(row);
+    if (!tr) return;
+    const keys = focusItems.map((i) => i.key);
+    const j = nextOpen(keys, focusAt, (k) => !local.gone.includes(k));
+    if (j < 0) {
+      setTimeout(() => {
+        if (local.triage === tr || local.triage?.keys === tr.keys) exitTriage();
+      }, 450);
       return;
     }
-    if (key === "e") conclude(row);
-    else if (key === "m") keep(row);
-    else if (key === "s") snooze(row);
-    else if (key === "r") {
+    local.triage = { ...tr, at: j };
+  }
+  const untilText = (until: number) => {
+    const day = new Date(until),
+      tomorrow = new Date(tomorrowAt9());
+    return day.toDateString() === tomorrow.toDateString()
+      ? t("amanhã")
+      : day.toLocaleDateString(lang === "en" ? "en-US" : "pt-BR", {
+          weekday: "short",
+          day: "numeric",
+        });
+  };
+  const focusActions: FocusActions = {
+    settle(kind, until) {
+      const item = focusItems[focusAt];
+      if (!item || item.did) return;
+      const row = item.row;
+      const receipt: Receipt = {
+        key: row.key,
+        title: row.title,
+        did: kind,
+        ...(until ? { until } : {}),
+      };
+      local.gone = [...local.gone, row.key];
+      local.receipts = [...local.receipts, receipt];
+      held.push({
+        keys: [row.key],
+        receipts: [receipt],
+        run:
+          kind === "done"
+            ? () =>
+                port.done([
+                  {
+                    book: row.book,
+                    thread: row.thread,
+                    refs: row.group === "needs" ? row.refs : [],
+                  },
+                ])
+            : kind === "kept"
+              ? () => port.keep(row)
+              : () => port.snooze(row, until ?? tomorrowAt9()),
+      });
+      focusError = null;
+      advance();
+    },
+    async reply(text) {
+      const item = focusItems[focusAt];
+      if (!item || item.did) return false;
+      const row = item.row;
+      focusError = null;
+      const ok = await port.remind(row, text).catch(() => false);
+      if (!ok) {
+        focusError = t("Não deu para enviar.");
+        return false;
+      }
       local.gone = [...local.gone, row.key];
       local.receipts = [
         ...local.receipts,
         { key: row.key, title: row.title, did: "replied" },
       ];
-      next(index);
-      open(row);
-      return;
-    }
-    next(index);
+      advance();
+      return true;
+    },
+    go(index) {
+      const tr = local.triage;
+      if (tr) local.triage = { ...tr, at: index };
+    },
+    exit: () => exitTriage(),
+    open() {
+      const item = focusItems[focusAt];
+      exitTriage();
+      if (item) open(item.row);
+    },
+  };
+  let snackId: number | undefined;
+  /** Back to the chat: the summary, in place, shows the receipts and the end line; the snackbar says what was done,
+   *  with "Desfazer" for what is not sent yet (a reply is sent at once). */
+  function exitTriage() {
+    const tr = local.triage;
+    if (!tr) return;
+    local.triage = null;
+    focusError = null;
+    const mine = local.receipts.filter((r) => tr.keys.includes(r.key));
+    if (!mine.length) return;
+    local.end = true;
+    const c = receiptCounts(mine);
+    const parts = [
+      c.done === 1
+        ? t("1 concluída")
+        : c.done
+          ? t("{n} concluídas", { n: c.done })
+          : "",
+      c.snoozed === 1
+        ? t("1 adiada")
+        : c.snoozed
+          ? t("{n} adiadas", { n: c.snoozed })
+          : "",
+      c.replied === 1
+        ? t("1 respondida")
+        : c.replied
+          ? t("{n} respondidas", { n: c.replied })
+          : "",
+      c.kept === 1
+        ? t("1 mantida aberta")
+        : c.kept
+          ? t("{n} mantidas abertas", { n: c.kept })
+          : "",
+    ].filter(Boolean);
+    const text = t("Triagem: {did}", { did: parts.join(", ") });
+    clearTimeout(holdTimer);
+    if (held.length) {
+      holdTimer = setTimeout(commitHeld, HOLD_MS);
+      snackId = snackbar.notice(text, HOLD_MS, {
+        label: "Desfazer",
+        run: undoTriage,
+      });
+    } else snackId = snackbar.notice(text, HOLD_MS);
+  }
+  /** "Desfazer" on the snackbar: what the triage settled comes back (a reply already went). */
+  function undoTriage() {
+    clearTimeout(holdTimer);
+    const all = held;
+    held = [];
+    const keys = all.flatMap((h) => h.keys),
+      receipts = all.flatMap((h) => h.receipts);
+    local.gone = local.gone.filter((k) => !keys.includes(k));
+    local.receipts = local.receipts.filter((r) => !receipts.includes(r));
+    if (!local.receipts.length) local.end = false;
+    snackbar.dismiss({ id: snackId });
   }
   const counts = $derived(receiptCounts(local.receipts));
-  const ended = $derived(!!local.triage && !current);
   /** The end's receipt: what was done, what is left, and when the next summary comes. */
   const endLine = $derived(
     [
@@ -431,22 +555,12 @@
   );
 
   onMount(() => claimKeys(message.id));
+  /** T (or "Triar agora") opens the triage; inside it, TriageFocus has the keys. */
   function onkey(event: KeyboardEvent) {
-    if (!ownsKeys(message.id) || event.defaultPrevented) return;
-    const key = briefKey(event);
-    if (!key) return;
-    if (!local.triage) {
-      if (key !== "t" || !queue.length) return;
-      event.preventDefault();
-      void startTriage();
-      return;
-    }
-    if (key === "t" || key === "k") return;
-    // Enter opens the row only from the card itself: on one of its buttons, Enter is that button's.
-    if (key === "enter" && event.target !== cardEl) return;
+    if (!ownsKeys(message.id) || event.defaultPrevented || local.triage) return;
+    if (briefKey(event) !== "t" || !queue.length) return;
     event.preventDefault();
-    if (key === "esc") stopTriage();
-    else if (!ended) act(key);
+    startTriage();
   }
   const did = (r: Receipt) =>
     r.did === "done"
@@ -454,7 +568,9 @@
         ? t("em lote")
         : t("concluída")
       : r.did === "snoozed"
-        ? t("adiada até amanhã")
+        ? r.until
+          ? t("adiada até {d}", { d: untilText(r.until) })
+          : t("adiada até amanhã")
         : r.did === "replied"
           ? t("respondendo")
           : r.did === "reminded"
@@ -468,38 +584,38 @@
     "overflow-hidden rounded-surface border border-border bg-card text-sm";
 </script>
 
-<!-- Capture: during the triage, J is "Próxima" here, before the sidebar list's j (AppShell smartKeys) sees it. -->
+<!-- T opens the triage; while it is open, TriageFocus takes the keys (capture, before the sidebar's lists see them). -->
 <svelte:window onkeydowncapture={onkey} />
 
 <div
   data-smart-brief={brief.day}
-  data-triage={local.triage ? (ended ? "end" : "on") : undefined}
+  data-triage={local.triage ? "on" : local.end ? "end" : undefined}
   class="flex max-w-[40rem] flex-col gap-2.5 font-sans text-sm"
 >
   <p
     data-brief-headline
     class={cn(
       "m-0 leading-6",
-      local.triage ? "text-muted-foreground" : "text-foreground",
+      local.end ? "text-muted-foreground" : "text-foreground",
     )}
   >
     {hello}{brief.name ? `, ${brief.name}` : ""}.
     {#if parts.length}{#each parts as part, i (part.text)}{#if i > 0}{i ===
           parts.length - 1
             ? ` ${t("e")} `
-            : ", "}{/if}{#if part.strong && !local.triage}<b
-            class="font-semibold">{part.text}</b
+            : ", "}{/if}{#if part.strong && !local.end}<b class="font-semibold"
+            >{part.text}</b
           >{:else}{part.text}{/if}{/each}.{:else}{t(
         "Nada esperando você agora.",
       )}{/if}
   </p>
 
-  {#if local.triage}
+  {#if local.end}
     {#if local.receipts.length}<ul
         data-brief-receipts
         class="m-0 flex list-none flex-col gap-1 p-0 text-sm"
       >
-        {#each local.receipts as r (r.key)}<li
+        {#each local.receipts.filter((x) => x.did !== "replied") as r (r.key)}<li
             class="flex min-w-0 items-center gap-2"
           >
             <Icon
@@ -519,101 +635,20 @@
             >
           </li>{/each}
       </ul>{/if}
-    {#if current}{@const row = current.row}
-      <section
-        bind:this={cardEl}
-        tabindex="-1"
-        data-brief-card={row.key}
-        aria-label={row.title}
-        class="overflow-hidden rounded-surface border border-border bg-card shadow-edge outline-none focus-visible:outline-2 focus-visible:outline-ring"
+    <!-- The end: one quiet line in the chat's flow, as a receipt (Pamela: no big card). -->
+    <p
+      data-brief-end
+      class="m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground"
+    >
+      <Icon icon="check" size={14} class="shrink-0 text-success" /><span
+        class="font-medium text-foreground"
+        >{queue.length ? t("Fim da triagem") : t("Tudo em dia")}</span
+      ><span>· {endLine}</span><button
+        type="button"
+        class="cursor-pointer underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        onclick={() => (local.end = false)}>{t("voltar ao resumo")}</button
       >
-        <header
-          class="flex items-center gap-2 px-4 pt-3 text-xs text-muted-foreground"
-        >
-          <RoomAvatar
-            title={row.room}
-            icon={port.icon?.(row.book) ?? null}
-            {lang}
-            size="2xs"
-            surface="background"
-          /><span class="min-w-0 flex-1 truncate"
-            >{row.room} · {row.group === "needs"
-              ? verb(row.verb)
-              : row.group === "done"
-                ? t("parece concluída")
-                : t("parada há {t}", { t: age(row.since) })}</span
-          ><Progress
-            class="w-24 shrink-0"
-            tone="dark"
-            aria-hidden="true"
-            value={(progress.at / Math.max(1, progress.of)) * 100}
-          /><span data-brief-progress class="shrink-0 tabular-nums"
-            >{t("{i} de {n}", { i: progress.at, n: progress.of })}</span
-          >
-        </header>
-        <div class="flex flex-col gap-1 px-4 pt-2 pb-3">
-          <h3 class="m-0 text-base leading-6 font-semibold">{row.title}</h3>
-          {#if row.group === "needs" && row.line}<p
-              class="m-0 leading-5 text-muted-foreground"
-            >
-              {row.who ? `${row.who}: ` : ""}{row.line}
-            </p>{:else if row.group === "stuck"}<p
-              class="m-0 leading-5 text-muted-foreground"
-            >
-              {row.who
-                ? t("espera {name}", { name: row.who.name })
-                : ""}{row.line ? ` · ${t("você")}: ${row.line}` : ""}
-            </p>{:else if row.group === "done"}<p class="m-0">
-              <Badge variant="success" size="sm" data-brief-proof
-                ><Icon icon="check" size={12} />{proofText(row)}</Badge
-              >
-            </p>{/if}
-        </div>
-        <footer
-          class="flex flex-wrap items-center gap-1 border-t border-border bg-muted/40 px-2 py-1.5"
-        >
-          {#snippet key(
-            k: string,
-            label: string,
-            fn: () => void,
-            strong = false,
-          )}<Button
-              variant="ghost"
-              size="xs"
-              data-brief-key={k}
-              class={strong
-                ? "font-semibold text-foreground"
-                : "font-normal text-muted-foreground"}
-              onclick={fn}><kbd class={KBD_CLASS}>{k}</kbd>{label}</Button
-            >{/snippet}
-          {@render key("E", t("Concluir"), () => act("e"), true)}
-          {#if row.group === "done"}{@render key("M", t("Manter aberta"), () =>
-              act("m"),
-            )}{@render key("enter", t("Abrir"), () =>
-              act("enter"),
-            )}{:else}{@render key("S", t("Adiar"), () => act("s"))}{@render key(
-              "R",
-              t("Responder"),
-              () => act("r"),
-            )}{/if}
-          {@render key("J", t("Próxima"), () => act("j"))}
-          <span class="flex-1"></span>
-          {@render key("esc", t("Parar"), stopTriage)}
-        </footer>
-      </section>{:else}<!-- The end: one quiet line in the chat's flow, as a receipt (Pamela: no big card). -->
-      <p
-        data-brief-end
-        class="m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground"
-      >
-        <Icon icon="check" size={14} class="shrink-0 text-success" /><span
-          class="font-medium text-foreground"
-          >{queue.length ? t("Fim da triagem") : t("Tudo em dia")}</span
-        ><span>· {endLine}</span><button
-          type="button"
-          class="cursor-pointer underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={stopTriage}>{t("voltar ao resumo")}</button
-        >
-      </p>{/if}
+    </p>
   {:else}
     {#if groups.needs.length}<section
         data-brief-needs
@@ -843,7 +878,7 @@
           data-brief-triage
           size="sm"
           class="rounded-full"
-          onclick={() => void startTriage()}
+          onclick={startTriage}
           ><Icon icon="list" size={14} />{t("Triar agora")}<kbd
             class="rounded border border-primary-foreground/30 px-1 text-[11px] leading-4"
             >T</kbd
@@ -876,3 +911,16 @@
       {error}
     </p>{/if}
 </div>
+{#if local.triage && focusItems.length}<TriageFocus
+    items={focusItems}
+    at={focusAt}
+    actions={focusActions}
+    {t}
+    {lang}
+    icon={(book) => port.icon?.(book) ?? null}
+    {age}
+    {verb}
+    proof={proofText}
+    {remindText}
+    error={focusError}
+  />{/if}
