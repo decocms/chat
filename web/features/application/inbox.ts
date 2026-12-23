@@ -9,11 +9,7 @@ import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
 import { dismissThread, threadDone } from "../state/threads";
 import { threadKey } from "./threadInbox";
-import {
-  cursorAfter,
-  decodeCursor,
-  encodeCursor,
-} from "../../../shared/inboxCursor";
+import { cursorAfter, decodeCursor } from "../../../shared/inboxCursor";
 export type InboxBinding = {
   account: string;
   revision: number;
@@ -37,7 +33,7 @@ export type InboxSnapshot = {
   /** A next page is on its way. */
   more: boolean;
   /** The page at `next` failed: the list's foot says so, and asks again only on "Tentar de novo" (`retry`), or when a
-   *  refresh gives another `next`. */
+   *  refresh finds the end of the list. */
   moreFailed?: boolean;
   /** "loading": a refresh is on its way. The list keeps the order it drew, and asks for no next page, until it ends
    *  (ThreadInbox `holding`). */
@@ -88,10 +84,11 @@ function furtherEnd(a: string | null, b: string | null) {
     y = decodeCursor(b);
   return x && y ? (cursorAfter(x, y) ? a : b) : null;
 }
-/** Another `next`: what failed at the last one is not known here. */
+/** A refresh's `next`. A next page that failed stays failed, also when a row moved the cursor: nothing asks for it again
+ *  without a click. */
 const nextFrom = (value: InboxSnapshot, next: string | null) => ({
   next,
-  moreFailed: !!value.moreFailed && next === value.next,
+  moreFailed: !!value.moreFailed && !!next,
 });
 /** The global Inbox (Gimenes, mock inbox-ux): the threads that are for you, read for one account and opening. It
  *  owns no waits (the red numbers are /api/me's) and has no action of its own: opening a thread reads it in its room
@@ -129,8 +126,8 @@ export function createApplicationInbox(
   // One read of the server at a time: a refresh (all its pages) or a next page. Only `close` cancels it.
   //   A refresh asked for during a next page runs right after it; during a refresh, THREADS_AGAIN_MS after it (`due`).
   //   A next page is not asked for during a read (`loadMore` does nothing): the list's foot looks again when it ends.
-  //   A page that failed stays failed until "Tentar de novo" or another `next`, also through a refresh.
-  // The pause of a pill with no rows is the list's (pageSearch.ts); a refresh does not change `next`, so it stays.
+  //   A page that failed stays failed until "Tentar de novo", also through a refresh.
+  // The pause of a pill with no rows is the list's (pageSearch.ts): a refresh does not end it.
   let job: object | null = null,
     due = false;
   // The server answered this opening: `next` is where its pages end. A saved copy's `next` is not known.
@@ -317,11 +314,17 @@ export function createApplicationInbox(
       // One D1 read (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out). The first page, as
       // long as what the list already shows, up to the server's longest page. The rows after it, down to where the list
       // was read, stay: a row you can see never goes because the page is short.
-      const shown = get(state).threads.length;
+      const before = get(state),
+        reach = answered ? before.next : null,
+        shown = before.threads.length;
       const read = await reader.run(
         (signal) =>
           services.personal.api.inboxThreads(signal, {
-            limit: Math.min(LONG_PAGE, Math.max(INBOX_PAGE, shown)),
+            // One more for a list read to its end, so the answer says that it still ends there.
+            limit: Math.min(
+              LONG_PAGE,
+              Math.max(INBOX_PAGE, shown + (reach ? 0 : 1)),
+            ),
             ...(room ? { room } : {}),
           }),
         AUTH_REQUEST_TIMEOUT,
@@ -344,17 +347,25 @@ export function createApplicationInbox(
         threads: whole
           ? reuseThreads(value.threads, page)
           : land(value, page, null, pageEnd),
-        ...nextFrom(value, whole ? pageEnd : furtherEnd(pageEnd, value.next)),
+        ...(whole ? nextFrom(value, pageEnd) : {}),
         error: null,
         loaded: true,
         scopeComplete: !!room && matchesScope && read.scope_complete === true,
       }));
       if (!room)
         services.accountCopy?.inbox(binding.account, get(state).threads);
-      if (pageEnd && !whole)
-        await readReached(binding, mineStill, pageEnd, shown);
+      const next =
+        pageEnd && !whole
+          ? await readReached(mineStill, before, page, pageEnd)
+          : pageEnd;
       if (!mineStill()) return;
-      state.update((value) => ({ ...value, phase: "ready" }));
+      state.update((value) => ({
+        ...value,
+        ...nextFrom(value, next),
+        phase: "ready",
+      }));
+      if (!room)
+        services.accountCopy?.inbox(binding.account, get(state).threads);
     } catch (error) {
       if (!mineStill()) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -372,93 +383,104 @@ export function createApplicationInbox(
       end(mine, binding, "refresh");
     }
   }
-  /** After a refresh's first page, the other pages that the list reached, one after the other. When all of them were
-   *  read, the threads that are no longer for you go (done, deleted, dismissed on another device). A list longer than
-   *  REFRESH_PAGES keeps its far rows: the last read takes one page of them in turn, and a thread goes after a full round
-   *  without it. No read for a list of one page (the next refresh reads all of it). After a failure no row goes. */
+  /** After a refresh's first page (`page`, down to `end`), the other pages that the list reached, one after the other.
+   *  Returns the next page's cursor: where the pages read from the top end, so no new thread is between them and the next
+   *  page. When all that the list had was read, the threads that are no longer for you go (done, deleted, dismissed on
+   *  another device). The last read of a list that is longer takes one page of the rest in turn, and a thread goes after a
+   *  full round without it. A page that fails fails the refresh: its rows stay, none goes. */
   async function readReached(
-    binding: InboxBinding,
     mineStill: () => boolean,
+    before: InboxSnapshot,
+    page: readonly InboxThread[],
     end: string,
-    shown: number,
-  ) {
-    const long = shown > REFRESH_PAGES * LONG_PAGE;
-    const save = () => {
-      if (!room)
-        services.accountCopy?.inbox(binding.account, get(state).threads);
-    };
-    let place: string | null = end;
-    for (let page = 1; ; page++) {
-      const { threads, next }: InboxSnapshot = get(state);
-      const from: string | null = place;
-      const rest: InboxThread[] = threads.filter((row) => rowAfter(row, from));
-      const passed = !from || (!!next && furtherEnd(from, next) === from);
-      if (!rest.length && (passed || !missed.size)) break;
-      if (page >= REFRESH_PAGES) {
-        if (passed) break;
-        return;
-      }
-      if (
-        page === 1 &&
-        !missed.size &&
-        shown <= LONG_PAGE &&
-        !rest.some((row) => rowAfter(row, next))
-      )
-        return;
-      const turn = long && page === REFRESH_PAGES - 1;
-      let cursor: string = from!;
-      if (turn && turnFrom && rest.some((row) => rowAfter(row, turnFrom)))
-        cursor = furtherEnd(turnFrom, cursor) ?? cursor;
-      const left = rest.find((row) => rowAfter(row, cursor));
-      // After the pages read there are only a few rows (a wait put them on the first page): straight to the next one.
-      const far = !!next && furtherEnd(cursor, next) === cursor;
-      if (far && left)
-        cursor = encodeCursor({ ...placeOf(left), thread: `${left.thread}~` });
-      const read = await reader
-        .run(
-          (signal) =>
-            services.personal.api.inboxThreads(signal, {
-              // As many as there are left, so the list does not grow; one more to pass its end when a row is missed. A
-              // list read to its end asks for a long page, to see that end.
-              limit:
-                turn || !next
-                  ? LONG_PAGE
-                  : Math.min(
-                      LONG_PAGE,
-                      (rest.length || INBOX_PAGE) + (missed.size ? 1 : 0),
-                    ),
-              cursor,
-              ...(room ? { room } : {}),
-            }),
-          AUTH_REQUEST_TIMEOUT,
-        )
-        .catch(() => null);
-      if (!read || !mineStill()) return;
-      if (room && read.threads.some((row) => row.book_id !== room)) return;
-      services.stateModule.setThreads(read.threads);
-      const to: string | null = read.next ?? null;
+  ): Promise<string | null> {
+    const reach = before.next;
+    const passed = (place: string | null) =>
+      !place || (!!reach && furtherEnd(place, reach) === place);
+    const read = async (cursor: string, limit: number) => {
+      const answer = await reader.run(
+        (signal) =>
+          services.personal.api.inboxThreads(signal, {
+            limit,
+            cursor,
+            ...(room ? { room } : {}),
+          }),
+        AUTH_REQUEST_TIMEOUT,
+      );
+      if (!mineStill()) return null;
+      if (room && answer.threads.some((row) => row.book_id !== room))
+        throw Error("Another room's threads");
+      services.stateModule.setThreads(answer.threads);
+      const to = answer.next ?? null;
       state.update((value) => ({
         ...value,
-        threads: land(value, read.threads, cursor, to),
-        ...nextFrom(
-          value,
-          far && left ? value.next : furtherEnd(value.next, to),
-        ),
+        threads: land(value, answer.threads, cursor, to),
       }));
-      if (turn) {
-        turnFrom = to;
-        // The end of a round: what a whole round did not find is gone.
-        if (!get(state).threads.some((row) => rowAfter(row, to))) {
+      return { rows: answer.threads, to };
+    };
+    const after = (cursor: string | null) =>
+      get(state).threads.filter((row) => rowAfter(row, cursor));
+    let place: string | null = end,
+      last = page;
+    for (let left = REFRESH_PAGES - 2; left > 0 && place; left--) {
+      const rest: InboxThread[] = after(place);
+      if (passed(place) || (!rest.length && !missed.size)) break;
+      // As many as there are left, so the list does not grow; one more to pass its end when a row is missed. A list read
+      // to its end asks for a long page, to see that end.
+      const answer = await read(
+        place,
+        reach
+          ? Math.min(
+              LONG_PAGE,
+              (rest.length || INBOX_PAGE) + (missed.size ? 1 : 0),
+            )
+          : LONG_PAGE,
+      );
+      if (!answer) return null;
+      last = answer.rows;
+      place = answer.to;
+    }
+    /** All that the list had was read, from the top. */
+    const done = (place: string | null) =>
+      !after(place).length && (passed(place) || !missed.size);
+    if (!done(place)) {
+      // The last read: the rest, or one page of it in turn. It skips nothing, so a round is a proof.
+      const from = place!;
+      const turn =
+        turnFrom &&
+        after(turnFrom).length &&
+        furtherEnd(turnFrom, from) !== from
+          ? turnFrom
+          : from;
+      const answer = await read(turn, LONG_PAGE);
+      if (!answer) return null;
+      turnFrom = answer.to;
+      if (turn === from) {
+        last = answer.rows;
+        place = answer.to;
+      }
+      if (!done(place)) {
+        const roundEnds = !after(answer.to).length;
+        if (roundEnds) {
+          // What a whole round did not find is gone.
           turnFrom = null;
           dropMissed(round++);
         }
-        save();
-        return;
+        // A row that did not move since the last refresh: what was read after it then is still there, with nothing new
+        // between (new activity goes on top). So the next page is the one after the end reached before.
+        const old = new Map(
+          before.threads.map((row) => [threadKey(row), row.ts]),
+        );
+        const joined = last.some(
+          (row) => old.get(threadKey(row)) === row.ts && !rowAfter(row, reach),
+        );
+        if (!joined || passed(place)) return place;
+        return !reach && roundEnds ? answer.to : reach;
       }
-      place = to;
     }
+    turnFrom = null;
     dropMissed();
-    save();
+    return place;
   }
   /** The next page (the list's foot came into view): its rows join the list, once each. */
   async function loadMore(binding: InboxBinding, long = false) {
@@ -516,9 +538,9 @@ export function createApplicationInbox(
   /** "Tentar de novo": the page that failed. During a refresh, the list's foot asks for it when the refresh ends. */
   function retry(binding: InboxBinding) {
     if (!owns(binding)) return;
-    if (get(state).phase === "error") return void refresh(binding);
     state.update((value) => ({ ...value, moreFailed: false }));
-    void loadMore(binding);
+    if (get(state).phase === "error") void refresh(binding);
+    else void loadMore(binding);
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
   function changed(binding: InboxBinding) {
