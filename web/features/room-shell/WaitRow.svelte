@@ -9,7 +9,7 @@
     reviewJumps,
   } from "../waits/doneAction";
   /** The row over the composer as a thread opens with something that waits for you: the picture (RoomSkeleton) of what
-   *  Composer draws. Keep its classes and its order equal to Composer's. */
+   *  Composer draws. A mention has no row: the thread is read as it opens (shared state's `read`). Keep its classes and its order equal to Composer's. */
   let {
     waits,
     t,
@@ -17,7 +17,7 @@
     waits: MeResult["waits"];
     t: (text: string, vars?: Record<string, string | number>) => string;
   } = $props();
-  const wait = $derived(firstDone(waits, ["b", "m"])),
+  const wait = $derived(firstDone(waits, ["b"])),
     jumps = $derived(reviewJumps(waits));
   const PILL =
     "flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 font-sans text-xs font-medium text-foreground";

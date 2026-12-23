@@ -631,24 +631,49 @@ try {
     });
     assert.equal(samples[name]![0]!.preview, !draft);
   }
-  // A message for you waits over the composer: the picture has its row too.
-  step = "a thread with a message for you";
-  await page.goto(`${base}/b/${room}?threads=1`);
-  await panel();
+  // What waits for you in the thread: a mention goes as the thread opens, an agent that is stuck keeps its row over the
+  // composer. The picture is as the page in both.
+  const asks = async (name: string, pill: number) => {
+    step = name;
+    await page.goto(`${base}/b/${room}?threads=1`);
+    await panel();
+    await all();
+    await settle();
+    await measure(name, () => inPanel(asked).tap());
+    await expect(page.locator("[data-room-root] [data-ask-pill]")).toHaveCount(
+      pill,
+    );
+    assert(samples[name]![0]!.preview, `${name}: it slides as its picture`);
+  };
   await json(other, `/api/books/${room}/post`, {
     thread: asked,
     text: `@${me.email.split("@")[0]} pode ver?`,
   });
-  await all();
-  await settle();
-  await measure("threads list > thread, a message for you", () =>
-    inPanel(asked).tap(),
-  );
-  await expect(page.locator("[data-room-root] [data-ask-pill]")).toBeVisible();
-  assert(
-    samples["threads list > thread, a message for you"]![0]!.preview,
-    "The thread with a message for you slides as its picture",
-  );
+  await asks("threads list > thread, a mention", 0);
+  const account = /\/api\/me(\?|$)/;
+  await page.route(account, async (route) => {
+    // The whole answer, not "not modified".
+    const { "if-none-match": _, ...headers } = route.request().headers(),
+      response = await route.fetch({ headers }),
+      value = await response.json();
+    value.waits = [
+      ...value.waits,
+      {
+        ref: "b1",
+        book_id: room,
+        room: "Sala do slide",
+        thread: asked,
+        topic: null,
+        author_name: null,
+        text: "O agent parou",
+        author: me.email,
+        ts: Date.now(),
+      },
+    ];
+    await route.fulfill({ response, json: value });
+  });
+  await asks("threads list > thread, an agent is stuck", 1);
+  await page.unroute(account);
   step = "tap in a slide";
   // A tap on the composer while the page slides goes to the composer of the thread, not to its picture.
   await page.goto(`${base}/b/${room}?threads=1`);
