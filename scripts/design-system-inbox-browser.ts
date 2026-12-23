@@ -95,33 +95,37 @@ export async function auditDesignSystemInbox(
     );
     return id;
   }
+  // Set when the audit tears its routes down: an Inbox or profile read still in
+  // flight then finds its route already handled, which is not a failure.
+  let tearingDown = false;
   const inboxRoute = async (route: Route) => {
-    const response = await route.fetch();
-    assert(
-      response.ok(),
-      "Real Inbox endpoint must succeed before fixture projection",
-    );
-    InboxThreadsResult.parse(await response.json());
-    result.inboxReads++;
-    if (readFailures > 0) {
-      readFailures--;
-      await route.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({ error: "Controlled Inbox read failure" }),
-      });
-      return;
+    try {
+      const response = await route.fetch();
+      assert(
+        response.ok(),
+        "Real Inbox endpoint must succeed before fixture projection",
+      );
+      InboxThreadsResult.parse(await response.json());
+      result.inboxReads++;
+      if (readFailures > 0) {
+        readFailures--;
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Controlled Inbox read failure" }),
+        });
+        return;
+      }
+      await route.fulfill({ response, json: InboxThreadsResult.parse(data) });
+    } catch (error) {
+      if (!tearingDown) throw error;
     }
-    await route.fulfill({ response, json: InboxThreadsResult.parse(data) });
   };
   let data: InboxThreadsResult = { threads: [] };
   let waits: MeResult["waits"] = [];
   const meUrl = (url: URL) => url.pathname === "/api/me";
   // The web reads pages (?limit=10&cursor=…): match the path, whatever the query.
   const threadsUrl = (url: URL) => url.pathname === "/api/inbox/threads";
-  // Set when the audit tears its routes down: a profile read still in flight
-  // then finds its route already handled, which is not a failure.
-  let tearingDown = false;
   const meRoute = async (route: Route) => {
     try {
       const response = await route.fetch();
