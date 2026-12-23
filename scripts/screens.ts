@@ -792,13 +792,15 @@ try {
     const me = (
       (await (await fetch(`${base}/api/me`)).json()) as { email: string }
     ).email;
-    for (const [width, height, tag] of [
-      [1440, 900, "1440"],
+    for (const [width, height, tag, scheme] of [
+      [1440, 900, "1440", "light"],
+      [1440, 900, "1440-dark", "dark"],
       // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
         viewport: { width, height },
+        colorScheme: scheme,
         ...(phone ? { isMobile: true, hasTouch: true } : {}),
       });
       const page = await context.newPage();
@@ -891,6 +893,11 @@ try {
                 process: "s_" + "1".repeat(32),
               },
               own("a_codex", "codex", "codex", "a", "MacBook de Ana", false),
+              // Off here: the wizard offers to turn it on in one click, before any new agent (Gui #5221).
+              {
+                ...own("a_off", "codex-2", "codex", "b", "Mac mini", false),
+                on: false,
+              },
               {
                 ...own(
                   "a_hand",
@@ -981,6 +988,8 @@ try {
         )
         .click();
       await wizard.locator("[data-agent-add-save]").click();
+      // A computer's agent ends on "added" (where it opened, how to take it): Pronto closes it.
+      await wizard.locator("[data-agent-added-done]").click();
       await wizard.waitFor({ state: "detached" });
       await foot.locator('[data-agent="a_new"]').waitFor();
       await shot("added");
@@ -988,6 +997,22 @@ try {
       await page.clock.fastForward(61_000);
       await foot.locator('[data-agent="a_new"] [data-agent-status]').waitFor();
       await shot("error");
+      // Your agent already here but off: one click turns it on (the row's own switch), the wizard closes.
+      let delivered: unknown = null;
+      await page.route(/\/api\/books\/[^/]+\/delivery$/, async (route) => {
+        delivered = route.request().postDataJSON();
+        await route.fulfill({ json: { ok: true } });
+      });
+      await foot.locator("[data-agent-new]").click();
+      await wizard.locator('[data-agent-wizard-off="a_off"]').waitFor();
+      await shot("turn-on-existing");
+      await wizard.locator('[data-agent-wizard-turn-on="a_off"]').click();
+      await wizard.waitFor({ state: "detached" });
+      assert.deepEqual(
+        delivered,
+        { on: true, agent: "a_off" },
+        "agents-wizard: Turn on switches the existing agent on",
+      );
       await context.close();
     }
   }
