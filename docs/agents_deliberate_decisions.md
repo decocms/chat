@@ -8794,6 +8794,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. An unknown name now fails instead of a "não deu para pegar" line. Each unlinked answer reads the person's seats in the room once more.
 - Undo: Revert the pull request.
 
+### 2026-12-23 · feat/rail-opened-24h · A room you opened in the last 24 h stays on the rail
+
+- Agent: claude-opus-5-5
+- Context: The agreed rail rule ("C+Gui", thread ee29f46e) keeps the rooms where you were active in the last 24 h. #1592 left that window out, so a room that you open by a link and leave goes to "Outras salas (N)" (Rafael, Grain call). Pamela approved the fix (msg m7666): a room that you opened in the last 24 h stays.
+- Decision:
+  - Use `members.opened_at`, which `/api/me` already sends and the server already writes on each open of a room (`/ws/:id`, `room.here` when it opens; not an Inbox look, not a call). It is the same on the web, desktop and Android, and on all your devices. No new column, no new write, no local storage.
+  - "You wrote" is not a separate signal: to write in a room you open it, so `opened_at` covers it.
+  - The window is read against the clock when the rail draws again (each `/api/me` or room row change). There is no timer.
+- Other options: A local last-opened time per device (does not follow you to your other devices, and each client keeps its own store). Bring back `members.posted_at` (one D1 write per human message, and it misses Rafael's case: he opened and did not write).
+- Risk: low. More rooms stay on the rail than in #1592, at most the rooms that you opened in one day.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-21 · feat/sidebar-agent-on · The rail shows the rooms where your agent is on; the rest behind "+N" and "Outras salas (N)"
 
 - Agent: claude-opus-5-5
