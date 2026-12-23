@@ -172,6 +172,46 @@ export function nextOpen(
   return -1;
 }
 
+/** What the triage lets you do with an item, by what you did with it there (null: still open). Each action goes to the
+ *  server at once, so a change is one more request: a snoozed or kept item can be concluded or snoozed again, and a
+ *  snoozed one that looks done can be kept open (its snooze is cleared). A concluded item stays concluded: the Inbox
+ *  has no route that opens a thread again and gives back its cleared waits. A reply is sent and stays. */
+export function canSettle(
+  did: Receipt["did"] | null,
+  kind: "done" | "kept" | "snoozed",
+): boolean {
+  if (did === null) return true;
+  if (did === "snoozed") return true;
+  if (did === "kept") return kind !== "kept";
+  return false;
+}
+
+/** The summary's state once you settle an item in the triage, or change what you did with it: it is out of the queue,
+ *  and its one receipt is the new one. */
+export function settleLocal(
+  local: Pick<BriefLocal, "gone" | "receipts">,
+  receipt: Receipt,
+): Pick<BriefLocal, "gone" | "receipts"> {
+  return {
+    gone: local.gone.includes(receipt.key)
+      ? local.gone
+      : [...local.gone, receipt.key],
+    receipts: [...local.receipts.filter((r) => r.key !== receipt.key), receipt],
+  };
+}
+
+/** Back to what was there before a settle that the server refused: its earlier receipt, or open again. */
+export function unsettleLocal(
+  local: Pick<BriefLocal, "gone" | "receipts">,
+  key: string,
+  before: Receipt | null,
+): Pick<BriefLocal, "gone" | "receipts"> {
+  const others = local.receipts.filter((r) => r.key !== key);
+  return before
+    ? { gone: local.gone, receipts: [...others, before] }
+    : { gone: local.gone.filter((k) => k !== key), receipts: others };
+}
+
 /** The mention that "Lembrar" writes: the person's @handle (or the first part of their e-mail). */
 export const remindTag = (who: { email: string; handle?: string }) =>
   `@${who.handle || who.email.split("@")[0]}`;
