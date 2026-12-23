@@ -3,37 +3,31 @@
   import Chat from "../chat/Chat.svelte";
   import { UNREAD_TOP } from "../chat-viewport/controller";
   import { chatDateTime, chatTime } from "../chat/time";
-  import { personName, personVersion } from "../home/model";
   import { roomAvatarVersion, roomName } from "../room-scope/model";
   import { rowAgo } from "../room-sidebar/inbox";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import type { BrowserApplicationServices } from "../application/browser";
-  import type { SavedThread } from "./savedThread";
-  /** A thread's saved messages in the loading screen of its room (savedThread.ts), drawn by the room's own chat at the
-   *  place where the room will open, so nothing moves when it lands. To look at only: it is inert, and it does not
-   *  scroll, because the room would then open at another place. */
+  import type { KeptThread } from "./keptThread";
+  /** A thread of a room that is on this phone (keptThread.ts), in the picture that slides in. The room's own chat draws
+   *  it at the place where the room will open, so nothing moves when the page takes its place. To look at only: it is
+   *  inert, and it does not scroll, because the room would then open at another place. */
   let {
-    saved: given,
+    kept: given,
     services,
-  }: { saved: SavedThread; services: BrowserApplicationServices } = $props();
-  /** A refused room takes them away while this chat is still drawn: until it is gone, it reads the last ones. */
+  }: { kept: KeptThread; services: BrowserApplicationServices } = $props();
+  /** The picture goes while this chat is still drawn: until it is gone, it reads the last thread. */
   let last = untrack(() => given);
-  const saved = $derived((last = given ?? last));
+  const kept = $derived((last = given ?? last));
   const personal = untrack(() => services.personal.state);
   const t = (text: string, vars?: Record<string, string | number>) =>
     services.t(text, vars);
   const locale = $derived(services.locale);
   const vb: ChatBridge = $derived({
     t,
-    name: (email) =>
-      saved.kept
-        ? roomName(saved.room, $personal.me ?? null, email)
-        : personName($personal.me, email),
+    name: (email) => roomName(kept.room, $personal.me ?? null, email),
     locale,
     avatarVersion: (email) =>
-      saved.kept
-        ? roomAvatarVersion(saved.room, $personal.me ?? null, email)
-        : personVersion($personal.me, email),
+      roomAvatarVersion(kept.room, $personal.me ?? null, email),
     ago: (ts) => rowAgo(ts, Date.now(), t("agora")),
     hhmm: (ts) => chatTime(locale, ts),
     dateTime: (ts) => chatDateTime(locale, ts),
@@ -50,11 +44,11 @@
     openFile: none,
   };
   /** The rows drawn: a phone shows about ten. More come only while they do not fill it. The page slides only after they
-   *  are drawn, so a room that is on this phone starts with fewer. */
-  const STEP = untrack(() => (given.kept ? 4 : 12));
-  let count = $state(untrack(() => (given.kept ? firstRows(given) : STEP)));
+   *  are drawn, so it starts with few. */
+  const STEP = 4;
+  let count = $state(untrack(() => firstRows(given)));
   /** About how many rows fill the chat: a guess from their text, so the first draw is most often the only one. */
-  function firstRows({ list, unread }: SavedThread) {
+  function firstRows({ list, unread }: KeptThread) {
     const LINE = 24,
       LETTERS = 38,
       // Some rows are above the unread line, out of view.
@@ -73,9 +67,9 @@
     return Math.max(1, over) + n;
   }
   const start = $derived(
-      saved.unread ? 0 : Math.max(0, saved.list.length - count),
+      kept.unread ? 0 : Math.max(0, kept.list.length - count),
     ),
-    list = $derived(saved.list.slice(start, saved.unread ? count : undefined));
+    list = $derived(kept.list.slice(start, kept.unread ? count : undefined));
   /** The end, or the unread line, as the room's viewport puts it; again when an image changes a height. */
   function land(node: HTMLElement) {
     let mark: { id: string; top: number } | null = null;
@@ -91,10 +85,10 @@
         ),
         shown = first < 0 ? undefined : (rows[first + 1] ?? rows[first]);
       const box = node.getBoundingClientRect(),
-        full = saved.unread
+        full = kept.unread
           ? (rows.at(-1)?.getBoundingClientRect().bottom ?? 0) > box.bottom
           : (rows[0]?.getBoundingClientRect().top ?? 0) < box.top;
-      if (!full && count < saved.list.length) {
+      if (!full && count < kept.list.length) {
         count += STEP;
         void tick().then(() => node.isConnected && place());
       }
@@ -102,10 +96,10 @@
         ? { id: shown.dataset.chatRow!, top: shown.getBoundingClientRect().top }
         : null;
       // The room's first frame draws at least these rows: none of them goes and comes back.
-      services.savedThread.shown = {
-        roomId: saved.room.id,
-        thread: saved.thread,
-        rows: first < 0 ? 0 : saved.list.length - start - first,
+      services.keptThread.shown = {
+        roomId: kept.room.id,
+        thread: kept.thread,
+        rows: first < 0 ? 0 : kept.list.length - start - first,
       };
     };
     place();
@@ -120,8 +114,8 @@
       },
     };
   }
-  /** The room is here. It knows who has read the thread, and the saved messages do not: their faces can take a line, so
-   *  the messages glide by it and do not jump. */
+  /** The page is here. A line that only it has (the faces of who has just read the thread) would move the messages: they
+   *  glide by it and do not jump. */
   function settle(from: { id: string; top: number }) {
     const chat = document.querySelector<HTMLElement>("[data-room-chat]");
     if (!chat || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -142,23 +136,22 @@
   }
 </script>
 
-{#if !saved.kept}<p role="status" class="sr-only">{t("Carregando…")}</p>{/if}
 <!-- The chat's cell (RoomLayoutFrame, data-room-chat): the same column and gutters. -->
 <div
   use:land
   inert
-  data-saved-thread
+  data-kept-thread
   class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-4"
 >
   <Chat
-    room={saved.room}
-    thread={saved.thread}
+    room={kept.room}
+    thread={kept.thread}
     {list}
-    previous={saved.list[start - 1] ?? saved.previous}
-    unread={saved.unread}
-    more={saved.more || start > 0}
-    origin={saved.kept?.origin}
-    replyCount={saved.kept?.replyCount}
+    previous={kept.list[start - 1] ?? kept.previous}
+    unread={kept.unread}
+    more={kept.more || start > 0}
+    origin={kept.origin}
+    replyCount={kept.replyCount}
     {vb}
     {actions}
     onloadolder={none}

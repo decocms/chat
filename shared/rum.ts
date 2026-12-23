@@ -94,8 +94,8 @@ export const RUM_NAV_KINDS = ["room", "thread", "dm"] as const;
  *  - idb_partial_plus_network: the room was local, but the view waited for the server (a thread: empty when it
  *    opened, its messages came from the server).
  *  - network_only: no local replica of the room.
- *  - prefetch_hit, prefetch_miss: only with the flag `thread_prefetch` (web/features/thread-prefetch), and only for a
- *    thread that the room did not have full: its messages were read before the click, or they were not. */
+ *  - prefetch_hit, prefetch_miss: this app does not send them. An open tab with an older app can (the thread prefetch,
+ *    a trial that is gone), and a source that is not here would refuse its whole report. Remove from 2027-01-15. */
 export const RUM_NAV_SOURCES = [
   "idb_full",
   "idb_partial_plus_network",

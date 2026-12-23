@@ -9722,3 +9722,34 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. It is the client only; the routes are the ones the triage already uses, plus `thread.dismiss` `private`.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-23 · refactor/phone-nav-no-flag · The phone's pages have no flag
+
+- Agent: claude-opus-5-6
+- Context: A human asked to simplify the phone's code, because the old pages are not needed. The client read `native_back`, which was false until the account was here. Without it, the new pages start at the first draw.
+- Decision:
+  - The client does not read `native_back`, and the Worker var `NATIVE_BACK` is gone. This replaces the part of "2026-12-23 · feat/native-back-everyone" that kept both. `/api/me` still says `native_back: true` for open tabs with an older app, until 2027-01-15.
+  - Before `/api/me` answers, a phone draws its layout, its kept home and its slides. A slide then has no picture, because the picture needs the account's answer.
+  - A home that is not on screen still waits for the account before it is built, so a link to a room loads nothing more at the start.
+  - `AppNavigation` finds the phone itself. It has no `showDesktopRail` option. `RoomLayoutFrame` has no `keepThreads` and no `deferPhoneDocument` option.
+  - The threads list of a room is read with the room on each screen, not only on a computer or on a phone that started as one.
+- Other options: Keep each part off until the account is here (the home is then built two times, and the condition stays in the code). Remove `native_back` from `/api/me` now (open tabs then go back to the old pages).
+- Risk: medium. There is no switch on the server now, and no one tested a real iPhone.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-23 · refactor/phone-nav-no-flag · The thread prefetch is gone
+
+- Agent: claude-opus-5-6
+- Context: A human asked to remove the thread prefetch, a trial for one person. Some code was near it but not only for it.
+- Decision:
+  - All of `web/features/thread-prefetch/`, the flag `thread_prefetch`, the var `THREAD_PREFETCH` and the saved messages in the loading screen are gone. The older entries about them stay as history.
+  - The picture of a page stays. It uses only the room's own copy (`room-shell/keptThread.ts`, before `savedThread.ts`).
+  - A room that refused you had a mark that stopped its picture. The mark is gone too: the page draws the same copy of the room, and a refusal that ends the room deletes it.
+  - The database `deco-thread-windows` is deleted at the next start, and at a sign-out, the end of a session and another account (`room-cache/threadWindows.ts`, TEMPORARY until 2027-01-15).
+  - The server still takes the RUM sources `prefetch_hit` and `prefetch_miss` until 2027-01-15, because a report with an unknown source is refused whole. The app does not send them.
+  - `nav_fill` stays: it measures the threads of everybody.
+- Other options: Delete the database with no mark on each start (a call for everybody, for one device). Remove the RUM sources now (open tabs lose their reports).
+- Risk: low. Only one person had the prefetch. For that person, a thread again opens with the five messages that the room keeps.
+- Undo: revert the commit.
+- Status: open

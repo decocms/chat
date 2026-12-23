@@ -60,8 +60,6 @@ export function createNavTracker(env: NavEnvironment) {
   /** The last view that got its messages, and when (data() runs before rendered() for the same update). */
   let lastData: { key: string; at: number; rows: boolean } | undefined;
   const opens = new Map<string, Open>();
-  /** The thread prefetch's word on the thread about to open. */
-  let prefetch: { key: string; hit: boolean } | undefined;
   /** The thread on screen that did not fill it yet. */
   let filling: { key: string; start: number; src: RumNavSource } | undefined;
   function fill(rows: number) {
@@ -74,8 +72,6 @@ export function createNavTracker(env: NavEnvironment) {
   }
   /** At the render that has the messages: where they came from. */
   function sourceOf(p: Pending): RumNavSource {
-    if (prefetch?.key === p.key)
-      return prefetch.hit ? "prefetch_hit" : "prefetch_miss";
     // A thread of the open room is local; a room is local when it was in memory or drawn from IndexedDB.
     const o = p.kind === "thread" ? undefined : opens.get(p.roomId);
     const local = p.kind === "thread" || (o?.local ?? p.cached);
@@ -157,7 +153,6 @@ export function createNavTracker(env: NavEnvironment) {
       const src = sourceOf(p),
         idb = p.kind === "thread" ? undefined : opens.get(p.roomId)?.idbMs,
         dataAt = p.dataAt ?? env.now();
-      prefetch = undefined;
       env.afterPaint(() => {
         if (pending !== p) return;
         pending = undefined;
@@ -181,10 +176,6 @@ export function createNavTracker(env: NavEnvironment) {
       if (shown !== key) return;
       shown = "";
       gone = { key, reopened: false };
-    },
-    /** The thread about to open had its messages read before (`hit`), or not: it is that switch's source. */
-    prefetched(roomId: string, thread: string, hit: boolean) {
-      prefetch = { key: keyOf(roomId, thread), hit };
     },
     /** The room session opened `roomId`; `local`: it is in memory already. */
     opened(roomId: string, local: boolean) {
