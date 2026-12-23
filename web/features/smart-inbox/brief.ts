@@ -38,8 +38,7 @@ export type InboxBriefPort = {
     row: { book: string; thread: string },
     until: number,
   ): Promise<boolean>;
-  /** "Lembrar": your short line in the thread, after your confirm (room.command msg). The triage's "Responder" sends
-   *  its reply the same way. */
+  /** "Lembrar": your short line in the thread, after your confirm (room.command msg). */
   remind(row: { book: string; thread: string }, text: string): Promise<boolean>;
   /** "Não fechar" on a "parece concluída" row: not offered as done again until a newer line (POST
    *  /api/smart-inbox/keep). */

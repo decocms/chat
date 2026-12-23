@@ -8,6 +8,8 @@ import { isSmartInboxId } from "../../../shared/dm";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { HomeFailure } from "../home/api";
 import type { InboxBriefPort } from "../smart-inbox/brief";
+import type { TriageRoomPort } from "../smart-inbox/triageReply";
+import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type {
@@ -661,127 +663,145 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** chat's summary of the day, only in your smart Inbox (web/features/smart-inbox/SmartBrief): it opens, concludes,
    *  snoozes and reminds in your other rooms, through the Inbox's own routes. */
   const briefPort:
-    (InboxBriefPort & { icon(book: string): string | null }) | null =
-    isSmartInboxId(scope.roomId)
-      ? {
-          icon: (book) =>
-            roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
-            null,
-          open: ({ book, thread, msg }) => {
-            const t = thread !== "main" ? thread : undefined;
-            openAppLink({
-              room: book,
-              ...(t ? { thread: t } : {}),
-              ...(msg ? { message: msg } : {}),
-              path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}${msg ? `#m${msg}` : ""}`,
-            });
-          },
-          done: async (rows) => {
-            const api = services.personal.api;
-            const threads = await Promise.all(
-              rows
-                .filter((r) => r.thread !== "main")
-                .map((r) =>
-                  api.threadDone(r.book, r.thread).then(
-                    () => true,
-                    // Done already (elsewhere, or by someone else): nothing left to do there.
-                    (e: unknown) =>
-                      e instanceof HomeFailure && e.status === 404,
-                  ),
-                ),
-            );
-            const refs = rows.flatMap((r) =>
-              (r.refs ?? []).map((ref) => ({
-                book_id: r.book,
-                ref,
-                ...(r.thread !== "main" ? { thread: r.thread } : {}),
-              })),
-            );
-            const cleared = refs.length
-              ? await api.resolveMany(refs).then(
+    | (InboxBriefPort & TriageRoomPort & { icon(book: string): string | null })
+    | null = isSmartInboxId(scope.roomId)
+    ? {
+        icon: (book) =>
+          roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
+          null,
+        open: ({ book, thread, msg }) => {
+          const t = thread !== "main" ? thread : undefined;
+          openAppLink({
+            room: book,
+            ...(t ? { thread: t } : {}),
+            ...(msg ? { message: msg } : {}),
+            path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}${msg ? `#m${msg}` : ""}`,
+          });
+        },
+        done: async (rows) => {
+          const api = services.personal.api;
+          const threads = await Promise.all(
+            rows
+              .filter((r) => r.thread !== "main")
+              .map((r) =>
+                api.threadDone(r.book, r.thread).then(
                   () => true,
-                  () => false,
-                )
-              : true;
-            if (threads.length || refs.length) void services.personal.refresh();
-            return cleared && threads.every(Boolean);
-          },
-          // The triage's other action on a concluded item: the thread opens again, as the sidebar's "Reabrir thread".
-          reopen: (row) =>
-            sendRoomCommandOnceHttp(row.book, row.thread, {
-              t: "epic.status",
-              id: row.thread,
-              status: "doing",
-            }).then(
-              (ok) => {
-                if (ok) void services.personal.refresh();
-                return ok;
-              },
-              () => false,
-            ),
-          // "Dispensar até precisar de você": a thread is dismissed for you only, with no line in the room (private); a
-          // room's main has no dismissal, so its waits are cleared and its next ask brings it back.
-          dismiss: async (rows, via) => {
-            const api = services.personal.api;
-            const threads = await Promise.all(
-              rows
-                .filter((r) => r.thread !== "main")
-                .map((r) =>
-                  sendRoomCommandOnceHttp(r.book, r.thread, {
-                    t: "thread.dismiss",
-                    id: r.thread,
-                    private: true,
-                    ...(via ? { via } : {}),
-                    client_id: crypto.randomUUID(),
-                  }).catch(() => false),
+                  // Done already (elsewhere, or by someone else): nothing left to do there.
+                  (e: unknown) => e instanceof HomeFailure && e.status === 404,
                 ),
-            );
-            const refs = rows
-              .filter((r) => r.thread === "main")
-              .flatMap((r) =>
-                (r.refs ?? []).map((ref) => ({ book_id: r.book, ref })),
-              );
-            const cleared = refs.length
-              ? await api.resolveMany(refs).then(
-                  () => true,
-                  () => false,
-                )
-              : true;
-            if (rows.length) void services.personal.refresh();
-            return cleared && threads.every(Boolean);
-          },
-          snooze: (row, until) =>
-            services.personal.api.smartSnooze(row.book, row.thread, until).then(
-              () => true,
-              () => false,
-            ),
-          keep: (row) =>
-            services.personal.api.smartKeep(row.book, row.thread).then(
-              () => true,
-              () => false,
-            ),
-          peek: (rows) =>
-            services.personal.api
-              .smartTriage(
-                rows.map((r) => ({ book_id: r.book, thread: r.thread })),
-              )
-              .then(
-                (r) => r.items,
-                () => null,
               ),
-          thread: (row) =>
-            services.personal.api
-              .smartTriageThread(row.book, row.thread)
-              .catch(() => null),
-          remind: (row, text) =>
-            sendRoomCommandOnceHttp(row.book, row.thread, {
-              t: "msg",
-              thread: row.thread,
-              text,
-              client_id: crypto.randomUUID(),
-            }),
-        }
-      : null;
+          );
+          const refs = rows.flatMap((r) =>
+            (r.refs ?? []).map((ref) => ({
+              book_id: r.book,
+              ref,
+              ...(r.thread !== "main" ? { thread: r.thread } : {}),
+            })),
+          );
+          const cleared = refs.length
+            ? await api.resolveMany(refs).then(
+                () => true,
+                () => false,
+              )
+            : true;
+          if (threads.length || refs.length) void services.personal.refresh();
+          return cleared && threads.every(Boolean);
+        },
+        // The triage's other action on a concluded item: the thread opens again, as the sidebar's "Reabrir thread".
+        reopen: (row) =>
+          sendRoomCommandOnceHttp(row.book, row.thread, {
+            t: "epic.status",
+            id: row.thread,
+            status: "doing",
+          }).then(
+            (ok) => {
+              if (ok) void services.personal.refresh();
+              return ok;
+            },
+            () => false,
+          ),
+        // "Dispensar até precisar de você": a thread is dismissed for you only, with no line in the room (private); a
+        // room's main has no dismissal, so its waits are cleared and its next ask brings it back.
+        dismiss: async (rows, via) => {
+          const api = services.personal.api;
+          const threads = await Promise.all(
+            rows
+              .filter((r) => r.thread !== "main")
+              .map((r) =>
+                sendRoomCommandOnceHttp(r.book, r.thread, {
+                  t: "thread.dismiss",
+                  id: r.thread,
+                  private: true,
+                  ...(via ? { via } : {}),
+                  client_id: crypto.randomUUID(),
+                }).catch(() => false),
+              ),
+          );
+          const refs = rows
+            .filter((r) => r.thread === "main")
+            .flatMap((r) =>
+              (r.refs ?? []).map((ref) => ({ book_id: r.book, ref })),
+            );
+          const cleared = refs.length
+            ? await api.resolveMany(refs).then(
+                () => true,
+                () => false,
+              )
+            : true;
+          if (rows.length) void services.personal.refresh();
+          return cleared && threads.every(Boolean);
+        },
+        snooze: (row, until) =>
+          services.personal.api.smartSnooze(row.book, row.thread, until).then(
+            () => true,
+            () => false,
+          ),
+        keep: (row) =>
+          services.personal.api.smartKeep(row.book, row.thread).then(
+            () => true,
+            () => false,
+          ),
+        peek: (rows) =>
+          services.personal.api
+            .smartTriage(
+              rows.map((r) => ({ book_id: r.book, thread: r.thread })),
+            )
+            .then(
+              (r) => r.items,
+              () => null,
+            ),
+        thread: (row) =>
+          services.personal.api
+            .smartTriageThread(row.book, row.thread)
+            .catch(() => null),
+        remind: (row, text) =>
+          sendRoomCommandOnceHttp(row.book, row.thread, {
+            t: "msg",
+            thread: row.thread,
+            text,
+            client_id: crypto.randomUUID(),
+          }),
+        // The triage's "Responder": the room's own composer, bound to the item's room as "Nova thread" binds it.
+        room: async (row) => {
+          const reads = services.actions.newThreadRoom,
+            who = me();
+          if (!who) return null;
+          const got = await loadLauncherRoom(row.book, who.email, {
+            room: reads.read,
+            agents: reads.agents,
+          }).catch(() => null);
+          return got
+            ? {
+                ...got,
+                run: reads.run(row.book),
+                upload: reads.upload(row.book),
+                rooms: mentionRooms(who.books),
+                colleagues: mentionColleagues(who),
+              }
+            : null;
+        },
+      }
+    : null;
   const rich: RichActions = {
     navigate: navigateMessage,
     openAppLink,
