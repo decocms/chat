@@ -3530,19 +3530,23 @@ try {
       const foot = page.locator("[data-agent-footer]:visible");
       const wizard = page.locator("[data-agent-wizard]");
       const edit = wizard.locator("[data-agent-edit-form]");
-      // Idempotent: load the room, then open "Seus agents" only when it is closed (a click on an open one closes it).
-      const open = async () => {
-        reads = 0;
-        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-        const summary = foot.locator("[data-agent-summary]");
-        await summary.waitFor({ timeout: 15_000 });
+      // On a computer the agents open in a popover, outside the foot.
+      const panel = page.locator("[data-agent-panel]:visible");
+      // Idempotent: opens "Seus agents" only when it is closed (a click on an open one closes it).
+      const expand = async () => {
         if (
           (await foot
             .locator('[data-agent-foot="here"]')
             .getAttribute("data-agent-open")) !== "true"
         )
-          await summary.click();
-        await foot.locator(`[data-agent="${agent}"]`).waitFor();
+          await foot.locator("[data-agent-summary]").click();
+        await panel.locator(`[data-agent="${agent}"]`).waitFor();
+      };
+      const open = async () => {
+        reads = 0;
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+        await expand();
       };
       const shot = async (step: string) => {
         await page.waitForTimeout(450);
@@ -3570,12 +3574,12 @@ try {
         );
       // (1) Nothing under the row: the folder is only in the dialog of the row's pencil (Viktor). Equipe has none.
       await none(
-        page.locator("[data-agent-footer], [data-agents]"),
+        page.locator("[data-agent-footer], [data-agent-panel], [data-agents]"),
         "[data-agent-folder], [data-folder-field]",
         "a folder shows outside the dialog",
       );
-      const pencil = foot.locator(`[data-agent-edit="${agent}"]`);
-      await foot.locator(`[data-agent="${agent}"]`).hover();
+      const pencil = panel.locator(`[data-agent-edit="${agent}"]`);
+      await panel.locator(`[data-agent="${agent}"]`).hover();
       await pencil.waitFor();
       await shot("row");
       // (2) The pencil opens the dialog: the name and the current folder (empty, no repo), the warning and two chips.
@@ -3641,7 +3645,7 @@ try {
       // with another, offers the restart. Only the profile is sent.
       calls.length = 0;
       await open();
-      await foot.locator(`[data-agent="${agent}"]`).hover();
+      await panel.locator(`[data-agent="${agent}"]`).hover();
       await pencil.click();
       await shows(edit, "[data-agent-profile] input", "the profile field");
       const profileField = edit.locator("[data-agent-profile] input");
@@ -3674,8 +3678,9 @@ try {
       saved = false;
       await open();
       const editOf = async (id: string) => {
-        await foot.locator(`[data-agent="${id}"]`).hover();
-        await foot.locator(`[data-agent-edit="${id}"]`).click();
+        await expand();
+        await panel.locator(`[data-agent="${id}"]`).hover();
+        await panel.locator(`[data-agent-edit="${id}"]`).click();
         await shows(
           wizard,
           `[data-agent-edit-form="${id}"]`,
@@ -3726,7 +3731,7 @@ try {
       saved = false;
       calls.length = 0;
       await open();
-      await foot.locator("[data-agent-new]").click();
+      await panel.locator("[data-agent-new]").click();
       await wizard
         .locator(
           `[data-agent-wizard-machine="${mac}"] [data-agent-wizard-kind="codex"]`,
