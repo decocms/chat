@@ -537,7 +537,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return true;
     return layout.deferNavigation(run);
   }
-  /** A line of the room in the snackbar ("Copiado"; "Thread morta" with "Desfazer"). `text` is already in the
+  /** A line of the room in the snackbar ("Copiado"; "Thread deletada" with "Desfazer"). `text` is already in the
    *  person's language. */
   function showNotice(
     text: string,

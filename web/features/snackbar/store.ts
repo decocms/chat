@@ -60,7 +60,7 @@ export function createSnackbar(clock: ClientClock = clientClock) {
       const f = failureSnack(reason, action);
       return this.show(f.kind, f.retries ? retry : undefined, f.text);
     },
-    /** A line of the room that is not a failure ("Copiado"; "Thread morta" with "Desfazer"; "O arquivo não fechou." with
+    /** A line of the room that is not a failure ("Copiado"; "Thread deletada" with "Desfazer"; "O arquivo não fechou." with
      *  "Recarregar", `ms` null: until it is solved). `text` is a `t()` key or text already in the person's language. */
     notice(
       text: string,

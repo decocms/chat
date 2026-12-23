@@ -107,7 +107,7 @@ export type ChatActions = {
   };
   /** Opens a thread of this room (a new one made from a message, Gimenes #4123). */
   openThread?: (id: string) => void;
-  /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Matar thread" for the people
+  /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Deletar thread" for the people
    *  who can (shared/threadKill.ts). None: the card has no menu. */
   threadMenu?: {
     copy: (id: string) => void;

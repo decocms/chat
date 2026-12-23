@@ -47,7 +47,7 @@
     onstatus?: () => void;
     /** Open the thread's webhooks (HooksDialog). None: no Webhooks item. */
     onhooks?: () => void;
-    /** "Matar thread" (shared/threadKill.ts). None: you can't kill this thread, and the item is not there. */
+    /** "Deletar thread" (shared/threadKill.ts). None: you can't kill this thread, and the item is not there. */
     onkill?: () => void;
   } = $props();
   // The menu opens at the pointer: a zero-size box there is its anchor.
@@ -134,7 +134,7 @@
         variant="destructive"
         data-thread-menu-kill
         onSelect={onkill}
-        ><Icon icon="trash-01" />{t("Matar thread")}</DropdownMenuItem
+        ><Icon icon="trash-01" />{t("Deletar thread")}</DropdownMenuItem
       >{/if}
   </DropdownMenuContent>
 </DropdownMenu>

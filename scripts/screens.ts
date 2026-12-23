@@ -5403,7 +5403,7 @@ try {
           `${where}: the composer is ${box.y - composer.y - composer.height}px over the bar`,
         );
         // The foot bar's Apps and Arquivos open their panes (Gimenes, df22340d msgs 3268, 5130, 5160). ⋮ has sections
-        // (msg 5130): the thread's (Link, Status, Renomear, Matar), the call's (the call and "Call sem gravar", where the
+        // (msg 5130): the thread's (Link, Status, Renomear, Deletar), the call's (the call and "Call sem gravar", where the
         // room can start one), then the panes not in the bar (Equipe in a room, msg 5160; Lembretes).
         const barPanes = ["apps", "files"];
         const others =
@@ -9648,9 +9648,9 @@ async function threadReadDmScreens(
 }
 
 /**
- * "Matar thread" (--kill-thread, shared/threadKill.ts): the test person's agent starts a thread from its own line by
- * mistake. At 1440 px, a right-click on the thread's card in main shows "Matar thread" (danger), then a right-click on
- * its row in the sidebar; "Matar thread" there removes the row at once and the notice says "Thread morta" with
+ * "Deletar thread" (--kill-thread, shared/threadKill.ts): the test person's agent starts a thread from its own line by
+ * mistake. At 1440 px, a right-click on the thread's card in main shows "Deletar thread" (danger), then a right-click on
+ * its row in the sidebar; "Deletar thread" there removes the row at once and the notice says "Thread deletada" with
  * "Desfazer". "Desfazer" brings the row back; a second kill stays. The agent's post into the killed thread is refused
  * with thread_killed and a message for the agent.
  * The run fails if the row stays after the kill, does not come back after "Desfazer", or the agent's post is not
@@ -9717,7 +9717,7 @@ async function killThreadScreens(
   await shot(desk, "kill-thread-menu-1440.png");
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
   const notice = desk.locator('[data-room-snackbar="notice"]', {
-    hasText: "Thread morta",
+    hasText: "Thread deletada",
   });
   await notice.locator("[data-snackbar-action]").waitFor();
   await row(desk, wrong).waitFor({ state: "detached" });
@@ -9732,7 +9732,7 @@ async function killThreadScreens(
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
   await row(desk, wrong).waitFor({ state: "detached" });
   await desk
-    .locator('[data-room-snackbar="notice"]', { hasText: "Thread morta" })
+    .locator('[data-room-snackbar="notice"]', { hasText: "Thread deletada" })
     .waitFor({ state: "detached" });
   if (await desk.locator(`[data-thread-card="${wrong}"]`).count())
     throw new Error("kill-thread: the thread's card is still in main");
