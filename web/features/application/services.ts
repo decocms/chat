@@ -111,7 +111,7 @@ const isRefusal = (error: ContentError) =>
   error.code === ContentErrorCode.NOT_FOUND ||
   /^http 40[34]$/.test(error.message);
 
-/** The picture of a thread's chat that slides in on a phone (`pagePreview`, AppShell). */
+/** The picture of a page that slides in on a phone (`pagePreview`, AppShell): a thread's chat or a threads list. */
 export type PagePreview = {
   roomId: string;
   thread: string;
@@ -720,7 +720,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     activate: activateRoute,
   });
-  /** The picture of the page that slides in, over the page on screen, until the page itself is built under it. */
+  /** The picture of the page that slides in, over the page on screen, until the page itself is built under it. It is
+   *  only drawn: it opens no room and marks nothing as read. */
   const pagePreview = writable<PagePreview | null>(null);
   /** The picture of a thread's chat, or of a room's threads list, when the room is on this phone. Null: the page slides once it is built. */
   function previewOf(to: ApplicationRoute): PagePreview | null {
@@ -774,8 +775,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const { route: from, href: shown } = get(state);
     const run = () => {
       leaving = null;
-      change();
-      pagePreview.set(null);
+      try {
+        change();
+      } finally {
+        pagePreview.set(null);
+      }
     };
     pagePreview.set(null);
     if (nativeBack() && browser.slide) {
@@ -1422,10 +1426,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       }
       return authority.owner;
     },
+    /** The picture of the page that slides in on a phone, null when no page slides (AppShell draws it). */
+    pagePreview: readonly(pagePreview),
     /** What the loading screen of a room that is not on this phone draws of the thread you opened (flag `native_back`):
      *  its saved messages, to look at only. It never enters the room session, so it is never saved, resumed from, or
      *  used to send or to allow something. Null: the loading screen as it was. */
-    pagePreview: readonly(pagePreview),
     savedThread: {
       changed: readonly(savedThreadsChanged),
       /** The rows that it had on screen, for the first frame of the room that replaces it. */

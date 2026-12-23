@@ -148,8 +148,7 @@ export function createBrowserApplicationServices(options: {
             if (moving) moved?.();
             return;
           }
-          await tick();
-          drawn();
+          // Before the picture is drawn: if that fails, or a touch comes, the page itself still opens.
           rest = () => {
             update();
             // The page that takes the picture's place is already in view: what comes in with a fade is there at once.
@@ -158,8 +157,8 @@ export function createBrowserApplicationServices(options: {
               moved?.();
             });
           };
-          // A touch came in the meantime: the page itself is under the finger.
-          if (moving) change();
+          await tick();
+          drawn();
         },
         change,
       );
