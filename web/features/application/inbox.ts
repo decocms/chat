@@ -130,7 +130,8 @@ export function createApplicationInbox(
     wanted = false;
   // The server answered this opening: `next` is where its pages end. A saved copy's `next` is not known.
   let answered = false;
-  // Rows that a next page did not have at their place: gone, or moved up a moment ago. The next refresh says.
+  // Rows that a next page did not have at their place (gone, or moved up a moment ago), and rows you marked done here.
+  // The next refresh takes them out, unless it reads them.
   const missed = new Set<string>();
   const reader = createAgentLease(
     clock ? { ...clock, now: () => Date.now() } : undefined,
@@ -520,6 +521,9 @@ export function createApplicationInbox(
       if (!owns(binding)) return;
       const cut = key.indexOf("/");
       threadDone(services.stateModule, key.slice(0, cut), key.slice(cut + 1));
+      // The pages never say that it is done, and the intent ends (CONFIRM_MS): past the refresh's pages, it would show
+      // again.
+      missed.add(key);
       changed(binding);
     },
     /** "Marcar como lida" / "Marcar como não lida" on a row: every list and number at once (rooms `threadRead`). */
