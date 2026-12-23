@@ -1187,7 +1187,7 @@
       <div>
         <!-- Phones in the call with the stage closed: the call's panel, to open it again (the drawer has no foot). -->
         {#if $geometry.mobile && inCall && !stageOpen}<div class="px-4 pt-2">
-            {@render callPanel(false)}
+            {@render callPanel()}
           </div>{/if}
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
