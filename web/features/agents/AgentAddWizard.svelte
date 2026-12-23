@@ -233,6 +233,7 @@
       else folderError = result.error;
       return false;
     }
+    if (result.folder) change.path = result.folder;
     saved = { ...saved, ...change };
     profile = null;
     // The runner restarts only an agent it opened: one opened by hand stays in its terminal.

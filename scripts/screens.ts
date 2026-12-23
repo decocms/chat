@@ -3436,6 +3436,8 @@ try {
         });
       });
       let saved = false,
+        /** The room's Claude Code profile on the runner. */
+        profile = "",
         /** GET /where calls since the last page load. */
         reads = 0;
       const cors = {
@@ -3465,7 +3467,7 @@ try {
                   how: "used",
                   suggestions: [],
                   machine: mac,
-                  profile: "",
+                  profile,
                 }
               : {
                   folder: `${home}/Projects/minha-sala`,
@@ -3476,15 +3478,32 @@ try {
                     `${home}/conductor/workspaces/meu-repo/lisboa`,
                   ],
                   machine: mac,
-                  profile: "",
+                  profile,
                 },
           });
         if (path === "/folder" && request.method() === "POST") {
           const body = request.postDataJSON() as {
-            path: string;
+            path?: string;
+            profile?: string;
             restart?: boolean;
           };
-          calls.push(`folder:${body.path}${body.restart ? ":restart" : ""}`);
+          const restart = body.restart ? ":restart" : "";
+          if (body.profile !== undefined) {
+            calls.push(`profile:${body.profile}${restart}`);
+            if (body.profile === "~/.claude-outro")
+              return route.fulfill({
+                status: 400,
+                headers: cors,
+                json: { error: "missing", field: "profile" },
+              });
+            profile = body.profile.replace("~", home);
+          }
+          if (body.path === undefined)
+            return route.fulfill({
+              headers: cors,
+              json: { profile, running: true, restarting: !!body.restart },
+            });
+          calls.push(`folder:${body.path}${restart}`);
           if (!body.path.startsWith("~/") && !body.path.startsWith(home))
             return route.fulfill({
               status: 400,
@@ -3618,6 +3637,38 @@ try {
         ["folder:/Users/voce/Projects/meu-repo:restart"],
         `agents-folder (${tag}): the restart asks the runner to reopen the agent`,
       );
+      // (4b) The Claude Code profile, under the folder: a refusal shows in its field; a saved one, while the agent runs
+      // with another, offers the restart. Only the profile is sent.
+      calls.length = 0;
+      await open();
+      await foot.locator(`[data-agent="${agent}"]`).hover();
+      await pencil.click();
+      await shows(edit, "[data-agent-profile] input", "the profile field");
+      const profileField = edit.locator("[data-agent-profile] input");
+      await profileField.fill("~/.claude-outro");
+      await edit.locator("[data-agent-edit-save]").click();
+      await shows(
+        edit,
+        '[data-agent-profile] [role="alert"]',
+        "the refusal of a profile",
+      );
+      await shot("profile-error");
+      await profileField.fill("~/.claude-pessoal");
+      await edit.locator("[data-agent-edit-save]").click();
+      await shows(edit, "[data-folder-restart]", "the restart with a profile");
+      await shot("profile");
+      await edit.locator("[data-folder-restart]").click();
+      await wizard.waitFor({ state: "detached" });
+      assert.deepEqual(
+        calls,
+        [
+          "profile:~/.claude-outro",
+          "profile:~/.claude-pessoal",
+          "profile:~/.claude-pessoal:restart",
+        ],
+        `agents-folder (${tag}): only the profile is saved`,
+      );
+      profile = "";
       // (5) A session opened by hand on this computer: its pencil opens the same dialog, with the folder and a hint in
       // place of "Restart in this folder" (the runner did not open it).
       saved = false;
@@ -3694,6 +3745,8 @@ try {
       );
       await shot("add");
       await wizard.locator("[data-agent-add-save]").click();
+      // The dialog says where the agent opened, until "Pronto".
+      await wizard.locator("[data-agent-added-done]").click();
       await wizard.waitFor({ state: "detached" });
       assert.deepEqual(
         calls,
