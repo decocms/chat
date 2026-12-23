@@ -6,6 +6,8 @@
 // terminal (a Claude the person opened by hand, a terminal of another machine) is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
 // closed with /exit as an agent switched off.
 
+import type { RunnerSnapshot } from "./runnerDesired";
+
 /** One agent that must run on this machine, as the server sends it. */
 export type DesiredAgent = {
   agent_id: string;
@@ -59,6 +61,139 @@ export const terminalName = (agent: string, epoch: number) => `dc-${agent.replac
 
 /** A removed agent that the runner must kill (src/desiredState.ts killFor). */
 export type KillAgent = { agent_id: string; epoch: number };
+
+/** Process identity from the terminal backend, independent of its address, name and labels. */
+type TerminalObservation = {
+  terminal: LiveTerminal;
+  incarnation: object | null;
+};
+
+/** A claim comes from the supervisor that opened the process. An inventory read cannot create one. */
+type TerminalClaim = {
+  supervisor: object;
+  incarnation: object;
+  scopeKey: string;
+  machine: string;
+  agentId: string;
+  room: string;
+  epoch: number;
+  desiredGeneration: number;
+  desiredRevision: number;
+};
+
+/** The runtime handoff must prove exclusion of the old runner and supply a complete inventory. */
+export type RunnerHandoff = Readonly<{
+  supervisor: object;
+  scopeKey: string;
+  machine: string;
+  legacy: "excluded" | "present" | "unknown";
+  terminals: readonly TerminalObservation[] | null;
+  claims: ReadonlyMap<string, TerminalClaim>;
+}>;
+
+type RunnerPass =
+  | {
+      mode: "legacy";
+      machine: string;
+      agents: DesiredAgent[];
+      terminals: LiveTerminal[];
+      kill: KillAgent[];
+      relocate: ReadonlySet<string>;
+    }
+  | {
+      mode: "supervised";
+      snapshot: RunnerSnapshot | null;
+      current: () => RunnerSnapshot | null;
+      inventory: RunnerHandoff | null;
+      currentHandoff: () => RunnerHandoff | null;
+    };
+
+/** The runner's decision, before any terminal operation. Supervised plans have no executor in the pilot. */
+export function runnerActions(pass: RunnerPass): Action[] {
+  if (pass.mode === "legacy")
+    return reconcile(
+      pass.machine,
+      pass.agents,
+      pass.terminals,
+      pass.kill,
+      pass.relocate,
+    );
+
+  const { snapshot, inventory } = pass;
+  if (
+    !snapshot ||
+    snapshot !== pass.current() ||
+    !inventory ||
+    inventory !== pass.currentHandoff() ||
+    snapshot.scopeKey !== inventory.scopeKey ||
+    snapshot.machine !== inventory.machine ||
+    inventory.legacy !== "excluded" ||
+    !inventory.terminals
+  )
+    return [];
+
+  const desired = new Map(
+    snapshot.agents.map((agent) => [agent.agent_id, agent]),
+  );
+  const removals = new Map(
+    snapshot.kill.map((agent) => [agent.agent_id, agent]),
+  );
+  const owned: LiveTerminal[] = [];
+  const addresses = new Set<string>();
+  const unknownRooms = new Set<string>();
+  for (const { terminal, incarnation } of inventory.terminals) {
+    const { address, agent_id: id, epoch } = terminal;
+    if (!address || addresses.has(address)) return [];
+    addresses.add(address);
+    const claim = inventory.claims.get(address);
+    if (!claim) {
+      // A terminal from an older runner or one that claims a managed id may
+      // still be running that agent. Do not adopt it or start a duplicate.
+      if (
+        ownTerminal(terminal) ||
+        (id && (desired.has(id) || removals.has(id)))
+      )
+        return [];
+      if (!id && terminal.room) unknownRooms.add(terminal.room);
+      continue;
+    }
+    if (
+      !incarnation ||
+      incarnation !== claim.incarnation ||
+      claim.supervisor !== inventory.supervisor ||
+      claim.scopeKey !== snapshot.scopeKey ||
+      claim.machine !== snapshot.machine ||
+      !Number.isSafeInteger(claim.desiredGeneration) ||
+      claim.desiredGeneration < 1 ||
+      !Number.isSafeInteger(claim.desiredRevision) ||
+      claim.desiredRevision < 1 ||
+      claim.desiredGeneration > snapshot.generation ||
+      claim.desiredRevision > snapshot.revision ||
+      !ownTerminal(terminal) ||
+      claim.agentId !== id ||
+      claim.epoch !== epoch ||
+      !Number.isSafeInteger(claim.epoch) ||
+      claim.epoch < 0 ||
+      claim.room !== terminal.room
+    )
+      return [];
+    const agent = desired.get(claim.agentId);
+    const removal = removals.get(claim.agentId);
+    if (agent && (agent.epoch < claim.epoch || agent.room_id !== claim.room))
+      return [];
+    if (removal && removal.epoch !== claim.epoch) return [];
+    owned.push(terminal);
+  }
+  // An unidentified session in the room can still be the desired one. Terminal absence also cannot prove that a
+  // process outside the inventory is gone.
+  return reconcile(snapshot.machine, [...snapshot.agents], owned, [
+    ...snapshot.kill,
+  ]).filter(
+    (action) =>
+      action.do !== "gone" &&
+      (action.do !== "open" || !unknownRooms.has(action.agent.room_id)),
+  );
+}
 
 /** What to do so that this machine runs exactly `desired`. `machine`: this machine's id (an entry of another machine is
  *  ignored). `kill`: the agents its person removed: their terminals are killed, not closed (an agent in both lists is

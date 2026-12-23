@@ -9433,3 +9433,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. It helps only for threads that the prefetch read, from about 2 seconds after the app starts.
 - Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
 - Status: open
+
+### 2026-12-23 · codex/hub-runner-gate-6718 · Check supervision authority in the runner planner
+
+- Agent: Codex
+- Context: The probe already observes the desired list of the current login. The runner still has no safe handoff or record of the processes it owns under supervision.
+- Decision: The runner's planner accepts a supervised plan only for the current authenticated snapshot and a current handoff with the legacy runner excluded. It uses the process instance recorded at launch and checks the launch epoch. Missing or inconsistent evidence yields no actions. Keep the legacy decision path and leave supervised execution disabled.
+- Other options: Treat terminal names as proof of ownership. A manual terminal can have the same name and an address can be reused.
+- Risk: low. The supervised policy has no runtime caller that can apply its actions.
+- Undo: Revert the planner and snapshot validation changes.
+- Status: open

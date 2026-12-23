@@ -107,7 +107,7 @@ import {
 } from "./roomFolder";
 import {
   ownTerminal,
-  reconcile,
+  runnerActions,
   terminalName,
   type DesiredAgent,
   type KillAgent,
@@ -3340,7 +3340,14 @@ async function runnerPass(agent: string, tools: Tool[]) {
   const { mine } = liveTerminals();
   for (const address of relocating)
     if (!mine.some((t) => t.address === address)) relocating.delete(address);
-  const actions = reconcile(machine, list, mine, kill, relocating);
+  const actions = runnerActions({
+    mode: "legacy",
+    machine,
+    agents: list,
+    terminals: mine,
+    kill,
+    relocate: relocating,
+  });
   // The Herdr app's spaces, only when there is a terminal to show (null: no app open, nothing changes).
   const spaces = actions.some(
     (a) =>
@@ -4724,8 +4731,8 @@ async function hub() {
       },
     ) as WebSocket;
     sock = ws;
-    desired.reset();
     const ticket = desired.begin(scope, "ws");
+    if (!ticket) desired.reset();
     let closed = false,
       heard = Date.now();
     let openedAt = 0;
