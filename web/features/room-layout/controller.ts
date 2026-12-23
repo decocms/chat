@@ -2,14 +2,7 @@ import { rememberPane, restingPane } from "./restingPane";
 import { writable } from "svelte/store";
 import { docDecisionsOpen } from "../documents/decisionsInDoc";
 import { createRoomLayoutBrowser } from "./browser";
-import {
-  DOCUMENT_CLOSED_KEY,
-  PEEK_GRACE_MS,
-  PEEK_OPEN_MS,
-  THREADS_CLOSED_KEY,
-  documentClosedBefore,
-  threadsClosedBefore,
-} from "./model";
+import { DOCUMENT_CLOSED_KEY, documentClosedBefore } from "./model";
 import { createRoomSheetHistory } from "./history";
 import { createRoomGeometry, type RoomGeometry } from "./geometry";
 import type {
@@ -86,15 +79,6 @@ function rememberDocument(browser: RoomLayoutBrowser, visible: boolean) {
   }
 }
 
-/** Remembers the threads bar closed or open (model.ts: threadsClosedBefore reads it back). */
-function rememberThreads(browser: RoomLayoutBrowser, closed: boolean) {
-  try {
-    browser.storage?.setItem(THREADS_CLOSED_KEY, closed ? "1" : "0");
-  } catch {
-    /* Private window or blocked storage: the bar just opens as before. */
-  }
-}
-
 export function createRoomLayout(
   options: RoomLayoutOptions,
 ): RoomLayoutController {
@@ -112,9 +96,7 @@ export function createRoomLayout(
     // Desktop: the pane opens as you last left it (closed stays closed when you come back). A DM starts closed.
     documentVisible:
       !options.documentHidden && !documentClosedBefore(browser.storage),
-    sidebarCollapsed:
-      options.sidebarCollapsed ?? threadsClosedBefore(browser.storage),
-    sidebarPeek: false,
+    sidebarCollapsed: options.sidebarCollapsed ?? false,
     mobile: false,
     closingUnconfirmed: false,
     presentedSheet: null,
@@ -162,14 +144,6 @@ export function createRoomLayout(
     geometry?.sync(value);
     if (changed && current()) options.onPane?.(next);
   };
-  // The peek's one timer: the wait before it opens, or the grace before it closes.
-  let peekTimer: unknown = null;
-  const stopPeekTimer = () => {
-    if (peekTimer !== null) browser.cancel(peekTimer);
-    peekTimer = null;
-  };
-  const peekable = () =>
-    current() && value.sidebarCollapsed && !value.mobile && value.active;
   const stopMount = () => {
     for (const entry of widths.values()) {
       entry.stop?.();
@@ -256,37 +230,9 @@ export function createRoomLayout(
     },
     toggleSidebar() {
       intent(() => {
-        stopPeekTimer();
-        const collapsed = !value.sidebarCollapsed;
-        rememberThreads(browser, collapsed);
-        publish({ sidebarCollapsed: collapsed, sidebarPeek: false });
+        publish({ sidebarCollapsed: !value.sidebarCollapsed });
         geometry?.sync(value);
       });
-    },
-    peekSidebar(when = "hover") {
-      if (!peekable()) return;
-      stopPeekTimer();
-      if (value.sidebarPeek) return;
-      if (when === "now") {
-        publish({ sidebarPeek: true });
-        return;
-      }
-      peekTimer = browser.schedule(() => {
-        peekTimer = null;
-        if (peekable()) publish({ sidebarPeek: true });
-      }, PEEK_OPEN_MS);
-    },
-    unpeekSidebar(when = "leave") {
-      stopPeekTimer();
-      if (!value.sidebarPeek) return;
-      if (when === "now") {
-        publish({ sidebarPeek: false });
-        return;
-      }
-      peekTimer = browser.schedule(() => {
-        peekTimer = null;
-        if (active) publish({ sidebarPeek: false });
-      }, PEEK_GRACE_MS);
     },
     openSheet(which) {
       intent(() => {
@@ -367,8 +313,7 @@ export function createRoomLayout(
         mobile(mobile) {
           if (!current() || value.mobile === mobile) return;
           const wasMobile = value.mobile;
-          stopPeekTimer();
-          publish({ mobile, sidebarPeek: false });
+          publish({ mobile });
           if (!mobile && wasMobile) history.beforeNavigation();
         },
       });
@@ -384,7 +329,6 @@ export function createRoomLayout(
     dispose() {
       if (!active) return;
       active = false;
-      stopPeekTimer();
       intents.dispose();
       history.dispose();
       stopMount();
@@ -396,7 +340,6 @@ export function createRoomLayout(
         presentedSheet: null,
         closingUnconfirmed: false,
         resizing: false,
-        sidebarPeek: false,
       });
     },
   };

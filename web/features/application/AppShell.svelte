@@ -59,6 +59,7 @@
   } from "../smart-inbox/inboxId";
   import SettingsNav from "../app-navigation/SettingsNav.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
+  import AccountRow from "../app-navigation/AccountRow.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
@@ -1016,7 +1017,7 @@
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
         inRoom={roomPage}
-        accountCurrent={settings}
+        accountInSidebar={framed}
         away={reveal === 0 || phoneWelcome}
         onback={settings ? settingsBack : undefined}
         lang={services.language}
@@ -1174,7 +1175,10 @@
                       : "Seus agents"}
                   />
                 </div>{/if}
-            </div>{/if}</UserCenter
+            </div>{/if}<AccountRow
+            me={$personal.me}
+            current={settings}
+          /></UserCenter
         >
       </aside>{/if}
     {#if deskListLoading}<!-- A computer before your account answers: the list's skeleton where the list will be, the one

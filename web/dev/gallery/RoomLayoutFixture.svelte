@@ -107,7 +107,7 @@
         >Inbox view</Button
       >
       <Button size="sm" onclick={() => owner.toggleSidebar()}
-        >Threads bar</Button
+        >Sidebar rail</Button
       ><Button
         size="sm"
         onclick={() => {
@@ -166,7 +166,7 @@
             class={[
               "min-h-0 overflow-auto bg-card p-4",
               $view.sidebarCollapsed
-                ? "md:animate-room-document-width-closed"
+                ? "md:animate-room-document-width-rail"
                 : "md:animate-room-document-width",
             ]}
           >

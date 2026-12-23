@@ -41,7 +41,6 @@
     list,
     roomIcon = null,
     lang = "pt",
-    threads,
   }: {
     room: Room;
     thread: string;
@@ -54,12 +53,6 @@
     list?: ApplicationRoomList;
     roomIcon?: string | null;
     lang?: "pt" | "en";
-    /** The threads bar closed (B, RoomHeader): the room's name shows it over the chat when the pointer rests on it. A
-     *  click still opens the room. */
-    threads?: {
-      enter(event: PointerEvent): void;
-      leave(event: PointerEvent): void;
-    };
   } = $props();
   const t = $derived(vb.t);
   const peer = $derived(dmPeer(room));
@@ -142,8 +135,6 @@
       data-inbox-crumb-link={list ? "" : undefined}
       title={room.book.title}
       class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
-      onpointerenter={threads?.enter}
-      onpointerleave={threads?.leave}
       ><RoomAvatar
         title={room.book.title}
         icon={roomIcon}
@@ -171,8 +162,6 @@
   <h2
     data-thread-title
     {title}
-    onpointerenter={roomHeading && !crumb ? threads?.enter : undefined}
-    onpointerleave={roomHeading && !crumb ? threads?.leave : undefined}
     class="m-0 flex min-w-0 items-center gap-2 text-sm font-medium"
   >
     {#if roomHeading && !crumb}<RoomAvatar

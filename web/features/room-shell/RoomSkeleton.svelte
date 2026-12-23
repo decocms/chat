@@ -31,11 +31,7 @@
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
   import { createRoomLayoutBrowser } from "../room-layout/browser";
-  import {
-    roomDocumentOpen,
-    roomDocumentWidth,
-    roomThreadsOpen,
-  } from "../room-layout/preview";
+  import { roomDocumentOpen, roomDocumentWidth } from "../room-layout/preview";
   import { restingPane } from "../room-layout/restingPane";
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
   import {
@@ -114,8 +110,6 @@
   const browser = typeof window === "undefined" ? undefined : window;
   // The pane as the room will open it (Gimenes #3938). The smart Inbox only has its doc.
   const documentOpen = $derived(!dm && !beside && roomDocumentOpen(browser));
-  // The threads bar as the room will open it: closed (B) draws no bar, the chat takes its place.
-  const threadsOpen = roomThreadsOpen(browser);
   const savedPane = restingPane(
     browser ? createRoomLayoutBrowser(browser).storage : null,
   );
@@ -204,7 +198,7 @@
          and the pills, drawn by the same components with the same classes and pills (room-sidebar/listHead.ts), inert,
          then the rows' skeleton. The room's name is in the central bar. -->
     <!-- A DM's list is AppShell's, drawn beside this already (the same instance as on the Inbox). -->
-    {#if !half && threadsOpen}<aside
+    {#if !half}<aside
         aria-hidden="true"
         class="hidden w-room-sidebar min-h-0 flex-col gap-6 overflow-hidden border-r border-border bg-sidebar p-2 text-sidebar-foreground md:row-span-2 md:flex"
       >
@@ -239,6 +233,30 @@
             <Skeleton class="size-7 shrink-0 rounded-full" />
             {@render line("w-28", "h-2.5")}
           </div>
+          <div class="flex h-11 items-center gap-2.5 px-2.5">
+            <!-- You are online while the room loads: AccountRow as it will land. -->
+            {#if me}<span class="relative flex shrink-0"
+                ><Avatar
+                  subject={{
+                    kind: "person",
+                    email: me.email,
+                    version: me.avatar,
+                  }}
+                  size="xs"
+                  class="size-7"
+                /><span
+                  data-status-dot="online"
+                  class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-brand ring-2 ring-sidebar"
+                ></span></span
+              ><span class="flex min-w-0 flex-col"
+                ><span class="truncate font-medium">{me.name || me.email}</span
+                ><span class="truncate text-xs text-muted-foreground"
+                  >Online</span
+                ></span
+              >{:else}<Skeleton
+                class="size-7 shrink-0 rounded-full"
+              />{@render line("w-20", "h-2.5")}{/if}
+          </div>
         </div>
       </aside>{/if}
 
@@ -252,12 +270,7 @@
     >
       <!-- The title in a box that may shrink under its minimum, as RoomHeader's: in a narrow bar the slots keep the bar's
            end and overlap the title, rather than running past the end (msg 3382). -->
-      <div class="flex min-w-0 flex-1 basis-0 items-center gap-1">
-        <!-- ◧, as RoomHeader draws it in a room with its threads bar, so the title does not move when the room lands. -->
-        {#if !half}<span
-            class="-ml-2 grid size-8 shrink-0 place-items-center text-muted-foreground"
-            ><Icon icon="layout-left" size={18} /></span
-          >{/if}
+      <div class="flex min-w-0 flex-1 basis-0 items-center">
         <div
           data-header-title
           class={["flex flex-1 basis-0 items-center", HEADER_TITLE_MIN]}
@@ -499,13 +512,7 @@
         data-room-skeleton-document
         aria-hidden="true"
         use:roomDocumentWidth={documentPane}
-        class={[
-          "pointer-events-none hidden min-h-0 flex-col",
-          threadsOpen
-            ? "animate-room-document-width"
-            : "animate-room-document-width-closed",
-          "border-l border-border md:col-start-3 md:row-span-2 md:row-start-1 md:flex",
-        ]}
+        class="pointer-events-none hidden min-h-0 animate-room-document-width flex-col border-l border-border md:col-start-3 md:row-span-2 md:row-start-1 md:flex"
       >
         <div
           class="flex h-room-header shrink-0 items-center gap-1 border-b border-border pr-3 pl-2"

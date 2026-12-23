@@ -55,7 +55,7 @@ export function createRoomGeometry(options: {
   };
   const widthName = () =>
     options.read().sidebarCollapsed
-      ? ("vb-room-document-width-closed" as const)
+      ? ("vb-room-document-width-rail" as const)
       : ("vb-room-document-width" as const);
   const viewport = createRoomPlayback(
       cells.viewport,
