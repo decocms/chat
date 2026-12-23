@@ -62,7 +62,7 @@ export type ApplicationBrowser = {
    * otherwise runs it at once. */
   viewTransition?(update: () => Promise<void> | void): void;
   /** A phone's step between two pages (navigation/motion.ts): `ready` (what the device saved of the page, at most
-   *  120 ms), `update`, then `drawn` after the draw. `still`: no motion. Where the browser has no view transitions, or
+   *  180 ms), `update`, then `drawn` after the draw. `still`: no motion. Where the browser has no view transitions, or
    *  motion is reduced, the page changes with no motion. */
   slide?(
     motion: "in" | "out",
