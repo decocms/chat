@@ -14,7 +14,7 @@
     ApplicationTheme,
   } from "./shellTypes";
   import { createApplicationShellEffects } from "./shellBrowser";
-  import { createApplicationInbox } from "./inbox";
+  import { BACK_AT_LIST_MS, createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
   import DmNav from "../app-navigation/DmNav.svelte";
@@ -304,6 +304,20 @@
       homeBuilt = true;
     }, HOME_READY_MS);
     return () => clearTimeout(timer);
+  });
+  // Back at the kept list: a change that no event told it (a thread deleted or done in a room) comes with a new read,
+  // as before the list was kept. The rows stay drawn, and the read waits for the slide.
+  let homeLeft = false;
+  $effect(() => {
+    if (!homeKept) return;
+    if (!phoneHome) homeLeft = true;
+    else if (homeLeft) {
+      homeLeft = false;
+      untrack(() => {
+        const binding = $inboxView.binding;
+        if (binding) inbox.refreshSoon(binding, BACK_AT_LIST_MS);
+      });
+    }
   });
   const pageInbox = $derived(
     homeInbox ||
