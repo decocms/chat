@@ -95,9 +95,14 @@ function memoryDb() {
             const tx = {
               oncomplete: undefined as (() => void) | undefined,
               objectStore: () => ({
-                getAll: () => ({
-                  result: [...rows.values()].map((r) => structuredClone(r)),
-                }),
+                getAll: () => {
+                  const req = {
+                    result: [...rows.values()].map((r) => structuredClone(r)),
+                    onsuccess: undefined as (() => void) | undefined,
+                  };
+                  queueMicrotask(() => req.onsuccess?.());
+                  return req;
+                },
                 put: (row: { key: string }) =>
                   void rows.set(row.key, structuredClone(row)),
                 delete: (key: string) => void rows.delete(key),
@@ -148,6 +153,8 @@ function rig(more: Partial<PrefetchEnvironment> = {}) {
     messages: range(1, 90),
     refuse: null as number | null,
     hold: null as Promise<void> | null,
+    /** Holds only this method. */
+    holdOn: null as string | null,
     room: room([...range(86, 90), msg(100, "t2")]),
     generation: 1,
     thread: "main",
@@ -179,7 +186,7 @@ function rig(more: Partial<PrefetchEnvironment> = {}) {
     async call(method: string, params: Record<string, unknown>) {
       calls.push({ method, params });
       const out = answer(method, params);
-      await state.hold;
+      if (!state.holdOn || state.holdOn === method) await state.hold;
       return out;
     },
     async batch(list: { method: string; params: Record<string, unknown> }[]) {
@@ -207,6 +214,7 @@ function rig(more: Partial<PrefetchEnvironment> = {}) {
         state.room = reduceRoom(state.room, event, id)!;
     },
     denied: (id) => void denied.push(id),
+    tabs: () => null,
     opened: (_room, _thread, hit) => void opened.push(hit),
     ...more,
   };
@@ -529,6 +537,17 @@ describe("the prefetch", () => {
     await r.run();
     expect(r.denied).toContain(ROOM);
   });
+  test("a room that is not in your list any more is not taken from the disk", async () => {
+    const r = rig();
+    const p = r.start();
+    for (let i = 0; i < 3; i++) await r.run();
+    p.stop();
+    const again = createThreadPrefetch(r.env);
+    again.keep([]);
+    await tick();
+    expect(again.fill(r.state.room, "t1")).toBe(r.state.room);
+    expect(r.db.dbs.get("deco-thread-windows")!.size).toBe(0);
+  });
   test("a refusal at the check deletes it", async () => {
     const r = rig();
     const p = r.start();
@@ -665,6 +684,291 @@ test("the likely threads: the open room's, the Inbox's, the newest rooms' main; 
     "b/x",
     "c/main",
   ]);
+});
+
+describe("what arrives during a read of it is newer than the read", () => {
+  /** The thread drawn from its window, with a check whose `method` waits. */
+  async function checking(
+    method: string,
+    change: (r: ReturnType<typeof rig>) => void,
+  ) {
+    const r = rig();
+    const p = r.start();
+    await r.run();
+    change(r);
+    let release = () => {};
+    r.state.hold = new Promise((done) => (release = done));
+    r.state.holdOn = method;
+    r.state.room = p.fill(r.state.room, "t1");
+    r.state.thread = "t1";
+    p.shown(r.env.open());
+    await tick();
+    /** A live event, as the session applies it. */
+    const live = (event: RoomEvent) =>
+      (r.state.room = reduceRoom(r.state.room, event, ROOM)!);
+    const end = async () => {
+      release();
+      await tick();
+      return (id: number) => r.state.room.messages.find((m) => m.id === id);
+    };
+    return { r, p, live, end };
+  }
+  test("an edit, a reaction, a delete and a move while the check reads a moved message", async () => {
+    const { r, live, end } = await checking("messages.getMany", (r) => {
+      r.state.messages = r.state.messages.map((m) =>
+        m.id === 70
+          ? { ...m, thread: "t2" }
+          : m.id >= 50 && m.id <= 54
+            ? { ...m, text: "servidor", edited: 1 }
+            : m,
+      );
+    });
+    expect(r.calls.at(-1)!.method).toBe("messages.getMany");
+    live({ t: "msgEdit", id: 50, text: "viva", edited: 2 });
+    live({ t: "reactions", id: 51, reactions: { "👍": [ME] } });
+    live({ t: "msgEdit", id: 52, text: "", deleted: 3 });
+    live({ t: "moved", id: 53, thread: "t3" });
+    live({ t: "msgEdit", id: 70, text: "viva também", edited: 2 });
+    const at = await end();
+    expect(at(50)!.text).toBe("viva");
+    expect(at(51)!.reactions).toEqual({ "👍": [ME] });
+    expect(at(52)!.deleted).toBe(3);
+    expect(at(53)!.thread).toBe("t3");
+    expect(at(70)!.text).toBe("viva também");
+    // One that nothing touched takes the server's.
+    expect(at(54)!.text).toBe("servidor");
+  });
+  test("a line that the room lacks, edited while the check reads the page", async () => {
+    const { r, p, end } = await checking("messages.list", (r) => {
+      // Written after the window was read, and before the room's newest.
+      r.state.messages = [...r.state.messages, msg(95)];
+    });
+    expect(r.state.room.messages.some((m) => m.id === 95)).toBe(false);
+    p.notice({ book: ROOM, ids: [95], change: "edit" });
+    p.read(
+      ROOM,
+      {
+        messages: [msg(95, "t1", { text: "viva", edited: 2 })],
+        acks: [],
+        missing: [],
+      },
+      p.mark(),
+    );
+    expect((await end())(95)!.text).toBe("viva");
+  });
+  test("a second edit of a message while the prefetch reads the first", async () => {
+    const r = rig();
+    const p = r.start();
+    await r.run();
+    r.state.messages = r.state.messages.map((m) =>
+      m.id === 60 ? { ...m, text: "um" } : m,
+    );
+    let release = () => {};
+    r.state.hold = new Promise((done) => (release = done));
+    p.notice({ book: ROOM, ids: [60], change: "edit" });
+    await r.run();
+    r.state.messages = r.state.messages.map((m) =>
+      m.id === 60 ? { ...m, text: "dois" } : m,
+    );
+    p.notice({ book: ROOM, ids: [60], change: "edit" });
+    release();
+    await tick();
+    // Not drawn while it can be old, then right.
+    expect(p.fill(r.state.room, "t1")).toBe(r.state.room);
+    await r.run();
+    expect(
+      p.fill(r.state.room, "t1").messages.find((m) => m.id === 60)!.text,
+    ).toBe("dois");
+  });
+  test("a live read before the saved windows came from the disk", async () => {
+    const r = rig();
+    const p = r.start();
+    for (let i = 0; i < 3; i++) await r.run();
+    p.stop();
+    const again = createThreadPrefetch(r.env);
+    again.notice({ book: ROOM, ids: [60], change: "edit" });
+    again.read(
+      ROOM,
+      { messages: [msg(60, "t1", { text: "viva" })], acks: [], missing: [] },
+      again.mark(),
+    );
+    await tick();
+    expect(
+      again.fill(r.state.room, "t1").messages.find((m) => m.id === 60)!.text,
+    ).toBe("viva");
+  });
+});
+
+describe("two tabs with the same room open, and you lose it", () => {
+  /** Two tabs over one browser: the same database and channel, each with the app's own room session. */
+  async function tabs() {
+    const db = memoryDb();
+    const channels: { onmessage: ((e: MessageEvent) => void) | null }[] = [];
+    const server$ = { refuse: false, hold: null as Promise<void> | null };
+    const tab = () => {
+      const timers: (() => void)[] = [];
+      const dropped: string[] = [];
+      let event: (e: RoomEvent) => void = () => {};
+      let prefetch: ReturnType<typeof createThreadPrefetch> | null = null;
+      const s = createRootRoomSession({
+        url: () => "",
+        acceptIdentity: () => false,
+        onOpen() {},
+        onTransition() {},
+        onTerminal: (snapshot) => void prefetch?.lose(snapshot.roomId!),
+        persist: {
+          load: async () => null,
+          save() {},
+          drop: (id: string) => void dropped.push(id),
+        } as never,
+        prefetched: (r, thread) => prefetch?.fill(r, thread) ?? r,
+        connection: ((o: { onEvent(e: RoomEvent): void }) => {
+          event = o.onEvent;
+          return {
+            start() {},
+            dispose() {},
+            send: () => true,
+            request: async () => ({ ok: true }),
+            resync() {},
+          };
+        }) as never,
+      });
+      const me: (typeof channels)[number] & {
+        postMessage(m: unknown): void;
+        close(): void;
+      } = {
+        onmessage: null,
+        postMessage(data) {
+          for (const other of channels)
+            if (other !== me)
+              setImmediate(() => other.onmessage?.({ data } as MessageEvent));
+        },
+        close() {},
+      };
+      channels.push(me);
+      const rpc = {
+        async call(_method: string, params: { limit: number; thread: string }) {
+          const refuse = server$.refuse;
+          await server$.hold;
+          if (refuse)
+            return {
+              ok: false,
+              error: { code: ContentErrorCode.FORBIDDEN, message: "x" },
+            };
+          const items =
+            params.thread === "t1" ? range(1, 90).slice(-params.limit) : [];
+          return {
+            ok: true,
+            result: { items, acks: [], nextCursor: null, hasMore: true },
+          };
+        },
+      };
+      prefetch = createThreadPrefetch({
+        account: ME,
+        idb: db.factory,
+        rpc: rpc as never,
+        schedule: (fn) => void timers.push(fn),
+        server: () => server({ room: s.read().room }),
+        allowed: () => true,
+        open: () => s.read(),
+        merge: (id, events) => s.merge(id, events),
+        denied(id) {
+          const open = s.read();
+          if (open.roomId === id && open.room)
+            s.denyMembership(id, open.room.me, open.generation);
+          else dropped.push(id);
+        },
+        tabs: () => me as never,
+      });
+      s.state.subscribe((v) => prefetch?.shown(v));
+      s.open(ROOM);
+      const {
+        id: _id,
+        typing: _typing,
+        ...state
+      } = room([...range(86, 90), msg(100, "t2")]);
+      event({ t: "state", ...state } as unknown as RoomEvent);
+      const run = async () => {
+        await tick();
+        for (const fn of timers.splice(0)) fn();
+        await tick();
+      };
+      return { s, prefetch, run, dropped };
+    };
+    const a = tab(),
+      b = tab();
+    for (let i = 0; i < 3; i++) {
+      await a.run();
+      await b.run();
+    }
+    const saved = () => [...(db.dbs.get("deco-thread-windows")?.keys() ?? [])];
+    return { a, b, saved, server$ };
+  }
+  test("the check is refused in one: both hide the room, the windows go, neither writes one back", async () => {
+    const { a, b, saved, server$ } = await tabs();
+    expect(saved()).toContain(`${ROOM}/t1`);
+    server$.refuse = true;
+    // Tab A opens the thread from its window; the check of it is refused. Tab B asks for nothing.
+    a.s.selectThread("t1");
+    expect(ids(a.s.read().room!)).toHaveLength(60);
+    // Tab B has a write on its way.
+    b.prefetch.read(ROOM, {
+      messages: [msg(90, "t1", { text: "editada" })],
+      acks: [],
+      missing: [],
+    });
+    await a.run();
+    for (const tab of [a, b]) {
+      expect(tab.s.read().phase).toBe("removed");
+      expect(tab.s.read().room).toBeNull();
+      expect(tab.dropped).toEqual([ROOM]);
+    }
+    // Late reads, notices and timers in both.
+    for (let i = 0; i < 3; i++) {
+      for (const tab of [a, b]) {
+        tab.prefetch.read(ROOM, { messages: [msg(91)], acks: [], missing: [] });
+        tab.prefetch.notice({ book: ROOM, ids: [92], change: "new" });
+        await tab.run();
+      }
+      expect(saved()).toEqual([]);
+    }
+    const before = room([msg(90)]);
+    expect(b.prefetch.fill(before, "t1")).toBe(before);
+  });
+  test("the tab closes right after the refusal: also a window that only another tab knew is gone", async () => {
+    const r = rig();
+    const p = r.start();
+    for (let i = 0; i < 3; i++) await r.run();
+    const rows = r.db.dbs.get("deco-thread-windows")!;
+    rows.set(
+      `${ROOM}/t9`,
+      window([msg(3, "t9")], { key: `${ROOM}/t9`, thread: "t9" }),
+    );
+    rows.set(
+      "bbbbbbbbbbbb/t1",
+      window([msg(4)], { key: "bbbbbbbbbbbb/t1", room: "bbbbbbbbbbbb" }),
+    );
+    p.lose(ROOM);
+    // No timer runs: only what the refusal itself started.
+    await tick();
+    p.stop();
+    expect([...rows.keys()]).toEqual(["bbbbbbbbbbbb/t1"]);
+  });
+  test("a page that the other tab asked for before the refusal does not come back as a window", async () => {
+    const { a, b, saved, server$ } = await tabs();
+    let release = () => {};
+    server$.hold = new Promise((done) => (release = done));
+    b.prefetch.resync();
+    await b.run();
+    server$.refuse = true;
+    server$.hold = null;
+    a.s.selectThread("t1");
+    await a.run();
+    release();
+    for (let i = 0; i < 3; i++) await b.run();
+    expect(b.s.read().phase).toBe("removed");
+    expect(saved()).toEqual([]);
+  });
 });
 
 describe("the room session", () => {

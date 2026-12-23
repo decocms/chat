@@ -9274,6 +9274,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - A saved thread shows under the same conditions as the app's saved room, without waiting for an access check. The prototype's stricter rule made a click at the start of the page wait one round trip.
   - Each draw from a saved copy is checked with one read. It replaces the page that the click asks for today, so a hit does not cost more requests than a normal open.
   - The background reads are `messages.list` and `messages.getMany` only. Reading whole rooms that this device never opened (`room.get`) was removed: it can write a first read point for the person. So the first open of such a room is as today.
+  - A refused read of a room takes it off the screen in every tab of the browser, through a `BroadcastChannel` that only the flag's chunk opens. Without it, a second tab kept the room until its own next refusal and could save it again.
   - A database of its own, not a new store in `deco-room-cache`: that version change would touch everyone.
   - No holdout. With one person it would make some of their clicks slow and still give few samples. The comparison is `nav_fill`: `prefetch_hit` against `prefetch_miss`, and against the other sources, which are the people without the flag.
 - Other options: put the messages in the saved rooms (the 400-message limit cuts exactly the older threads); memory only (a reload starts again from nothing); replace the session's sync with the prototype's core (a large change before there is a result).

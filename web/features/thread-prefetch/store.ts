@@ -24,6 +24,8 @@ export const windowKey = (room: string, thread: string) => `${room}/${thread}`;
 export type WindowStore = {
   load(account: string): Promise<ThreadWindow[]>;
   put(rows: readonly ThreadWindow[], drop: readonly string[]): Promise<void>;
+  /** Every row of a room, also the ones that another tab saved. */
+  dropRoom(room: string): Promise<void>;
   close(): void;
 };
 export function createWindowStore(
@@ -88,6 +90,15 @@ export function createWindowStore(
       await run("readwrite", (store) => {
         for (const key of drop) store.delete(key);
         for (const row of rows) store.put(row);
+      });
+    },
+    async dropRoom(room) {
+      await run("readwrite", (store) => {
+        const all = store.getAll();
+        all.onsuccess = () => {
+          for (const row of all.result as ThreadWindow[])
+            if (row.room === room) store.delete(row.key);
+        };
       });
     },
     close() {

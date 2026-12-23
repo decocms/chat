@@ -5,7 +5,7 @@ import {
   ContentErrorCode,
   type ContentRpcClient,
 } from "../../../shared/contentRpc";
-import type { Room, RoomEvent } from "../../../shared/room";
+import type { Message, Room, RoomEvent } from "../../../shared/room";
 import {
   messageEvents,
   readByIds,
@@ -15,6 +15,7 @@ import type { RoomNotice } from "../home/connection";
 import type { RootRoomSnapshot } from "../root-room/session";
 import type { Server } from "../../../shared/state/types";
 import { prefetchCandidates } from "./candidates";
+import { WINDOWS_DB } from "./gate";
 import { createWindowStore, windowKey, type ThreadWindow } from "./store";
 import { checkEvents, fillRoom, takeRead } from "./window";
 
@@ -40,11 +41,22 @@ export type PrefetchEnvironment = {
   open(): RootRoomSnapshot;
   /** Events for the open room, as if the server had sent them. */
   merge(roomId: string, events: RoomEvent[]): void;
-  /** The server says you are not in this room. */
+  /** The server says you are not in this room (this tab or another one heard it): it leaves the screen, and its saved
+   *  copy goes. */
   denied(roomId: string): void;
   /** Browser RUM: the thread that opens had its messages here, or not. */
   opened?(roomId: string, thread: string, hit: boolean): void;
+  /** The other tabs of this browser. */
+  tabs?(): Tabs | null;
 };
+type Watch = { room: string | null; reads: [string, MessagesByIds][] };
+type Tabs = Pick<BroadcastChannel, "postMessage" | "close" | "onmessage">;
+/** A room that you lost, from one tab to the others. */
+type Lost = { account: string; lost: string };
+const browserTabs = (): Tabs | null =>
+  typeof BroadcastChannel === "undefined"
+    ? null
+    : new BroadcastChannel(WINDOWS_DB);
 
 export const LIMITS = {
   /** Windows kept, and threads wanted at a time. */
@@ -62,18 +74,38 @@ export const LIMITS = {
   screen: 60,
 } as const;
 
+/** These messages with the reads that landed after they were asked. */
+function laterReads(messages: Message[], watch: Watch, room: string) {
+  const rows = new Map(messages.map((m) => [m.id, m]));
+  for (const [of, got] of watch.reads) {
+    if (of !== room) continue;
+    for (const id of got.missing) rows.delete(id);
+    for (const m of got.messages) if (rows.has(m.id)) rows.set(m.id, m);
+  }
+  return [...rows.values()];
+}
+
 export function createThreadPrefetch(env: PrefetchEnvironment) {
   const now = env.now ?? Date.now;
   const store = createWindowStore(env.idb, now);
   const windows = new Map<string, ThreadWindow>();
-  /** Messages that changed and were not read yet, by room: a window with one of them is not drawn. */
-  const unseen = new Map<string, Set<number>>();
+  /** Messages that changed and were not read yet, by room, with the place of the change in what this tab heard: a
+   *  window with one of them is not drawn. A read answers only for the changes heard before it was asked. */
+  const unseen = new Map<string, Map<number, number>>();
+  let heard = 0;
   /** Reads that landed while a window was on its way: it can be older than them. */
   const flights = new Map<string, MessagesByIds[]>();
+  /** The same for the checks of a drawn window, and for the windows of the disk until they are here. */
+  const watches = new Set<Watch>();
+  const early: Watch = { room: null, reads: [] };
+  watches.add(early);
   /** Threads with no message for you, at that activity; and rooms that refused you: not asked again for it. */
   const empty = new Map<string, number>();
   const refused = new Set<string>();
   const dirty = new Set<string>();
+  /** Your rooms as /api/me last said. */
+  let rooms: ReadonlySet<string> | null = null;
+  const tabs = (env.tabs ?? browserTabs)();
   let dead = false,
     ready = false,
     timer = false,
@@ -100,7 +132,8 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     }, 1000);
   }
   function set(key: string, window: ThreadWindow | null) {
-    if (window?.messages.length) windows.set(key, window);
+    if (window?.messages.length && !refused.has(window.room))
+      windows.set(key, window);
     else windows.delete(key);
     save(key);
   }
@@ -112,6 +145,20 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     for (const key of flights.keys())
       if (key.startsWith(`${room}/`)) flights.delete(key);
   }
+  /** You are not in this room any more. Nothing of it is drawn or saved again, in this tab and in the others. */
+  function lose(room: string, tell = true) {
+    if (dead || refused.has(room)) return;
+    refused.add(room);
+    forget(room);
+    void store.dropRoom(room);
+    if (tell)
+      tabs?.postMessage({ account: env.account, lost: room } satisfies Lost);
+    env.denied(room);
+  }
+  if (tabs)
+    tabs.onmessage = (event: MessageEvent<Lost>) => {
+      if (event.data?.account === env.account) lose(event.data.lost, false);
+    };
   const spend = (chars: number) => {
     hour.requests++;
     hour.chars += chars;
@@ -138,9 +185,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     if (!out.ok) {
       spend(0);
       if (out.error.code !== ContentErrorCode.FORBIDDEN) return false;
-      forget(c.room);
-      refused.add(c.room);
-      env.denied(c.room);
+      lose(c.room);
       return true;
     }
     spend(JSON.stringify(out.result.items).length);
@@ -168,10 +213,11 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
         continue;
       }
       if (broke()) return true;
-      const got = await readByIds(env.rpc, room, [...ids]);
+      const asked = heard;
+      const got = await readByIds(env.rpc, room, [...ids.keys()]);
       if (dead || !got) return false;
       spend(JSON.stringify(got.messages).length);
-      read(room, got);
+      read(room, got, asked);
     }
     return true;
   }
@@ -251,10 +297,12 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
   }
 
   /** The room session read these messages (a live message, an edit): the windows have them too. */
-  function read(room: string, got: MessagesByIds) {
+  function read(room: string, got: MessagesByIds, asked = heard) {
     const waiting = unseen.get(room);
-    for (const m of got.messages) waiting?.delete(m.id);
-    for (const id of got.missing) waiting?.delete(id);
+    for (const id of [...got.messages.map((m) => m.id), ...got.missing])
+      if ((waiting?.get(id) ?? Infinity) <= asked) waiting!.delete(id);
+    for (const watch of watches)
+      if (!watch.room || watch.room === room) watch.reads.push([room, got]);
     if (waiting && !waiting.size) unseen.delete(room);
     for (const [key, reads] of flights)
       if (key.startsWith(`${room}/`)) reads.push(got);
@@ -267,8 +315,22 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
 
   /** The window drawn a moment ago against the server: an edit, a reaction or a line that it missed. */
   async function check(snapshot: RootRoomSnapshot) {
-    const { roomId, thread, generation, room: before } = snapshot;
-    if (!roomId || !before) return;
+    const { roomId } = snapshot;
+    if (!roomId) return;
+    const watch: Watch = { room: roomId, reads: [] };
+    watches.add(watch);
+    try {
+      await compare(snapshot, roomId, watch);
+    } finally {
+      watches.delete(watch);
+    }
+  }
+  async function compare(
+    { thread, generation, room: before }: RootRoomSnapshot,
+    roomId: string,
+    watch: Watch,
+  ) {
+    if (!before) return;
     let cursor: string | undefined;
     const newest = windows.get(windowKey(roomId, thread))?.messages.at(-1)?.id;
     // A page that does not reach the window leaves a gap: it goes on, a few pages at most.
@@ -281,24 +343,12 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       });
       if (dead) return;
       if (!out.ok) {
-        if (out.error.code === ContentErrorCode.FORBIDDEN) {
-          forget(roomId);
-          env.denied(roomId);
-        }
+        if (out.error.code === ContentErrorCode.FORBIDDEN) lose(roomId);
         return;
       }
       const now = env.open();
       if (now.generation !== generation || !now.room) return;
       const { items, acks, nextCursor, hasMore } = out.result;
-      const {
-        missing,
-        changed,
-        acks: fresh,
-      } = checkEvents(before, now.room, {
-        thread,
-        messages: items,
-        acks,
-      });
       // The page has every line from its first on: one drawn here that it lacks moved to another thread, or went.
       const first = items[0]?.id ?? Infinity,
         there = new Set(items.map((m) => m.id)),
@@ -318,10 +368,24 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
             gone.map((m) => m.id),
           )
         : null;
-      if (dead || env.open().generation !== generation) return;
-      const edits = [...changed, ...(moved?.messages ?? [])].flatMap((m) =>
-        messageEvents(m).filter((event) => event.t !== "msg"),
+      // No wait from here to the merge: what changed in the room during the reads is newer than them, and stays.
+      const last = env.open();
+      if (dead || last.generation !== generation || !last.room) return;
+      const {
+        missing: lacking,
+        changed,
+        acks: fresh,
+      } = checkEvents(before, last.room, { thread, messages: items, acks });
+      const missing = laterReads(lacking, watch, roomId).filter(
+        (m) => m.thread === thread,
       );
+      const still = new Set(
+        last.room.messages.filter((m) => was.has(m)).map((m) => m.id),
+      );
+      const edits = [
+        ...changed,
+        ...(moved?.messages ?? []).filter((m) => still.has(m.id)),
+      ].flatMap((m) => messageEvents(m).filter((event) => event.t !== "msg"));
       env.merge(roomId, [
         ...(missing.length
           ? [{ t: "older" as const, thread, messages: missing, more: hasMore }]
@@ -329,12 +393,14 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
         ...(fresh.length ? [{ t: "ackRows" as const, acks: fresh }] : []),
         ...edits,
         // Not there for you any more: it draws as a deleted one until the room is read again.
-        ...(moved?.missing ?? []).map((id) => ({
-          t: "msgEdit" as const,
-          id,
-          text: "",
-          deleted: Date.now(),
-        })),
+        ...(moved?.missing ?? [])
+          .filter((id) => still.has(id))
+          .map((id) => ({
+            t: "msgEdit" as const,
+            id,
+            text: "",
+            deleted: Date.now(),
+          })),
       ]);
       if (!newest || first <= newest || !hasMore || !nextCursor) return;
       cursor = nextCursor;
@@ -345,7 +411,16 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     if (dead) return;
     // What a live read already brought is newer than the disk's.
     for (const row of rows)
-      if (!windows.has(row.key)) windows.set(row.key, row);
+      if (refused.has(row.room) || (rooms && !rooms.has(row.room)))
+        void store.put([], [row.key]);
+      else if (!windows.has(row.key)) {
+        let window = row;
+        for (const [room, got] of early.reads)
+          if (room === row.room) window = takeRead(window, got);
+        if (window === row) windows.set(row.key, row);
+        else set(row.key, window);
+      }
+    watches.delete(early);
     ready = true;
     next(0);
   });
@@ -385,14 +460,17 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     },
     notice(notice: RoomNotice) {
       if (notice.change === "state") return;
-      const ids = unseen.get(notice.book) ?? new Set<number>();
-      for (const id of notice.ids) ids.add(id);
+      const ids = unseen.get(notice.book) ?? new Map<number, number>();
+      heard++;
+      for (const id of notice.ids) ids.set(id, heard);
       unseen.set(notice.book, ids);
       // Too many to read one by one: its windows are read again when a list wants them.
       if (ids.size > 200) forget(notice.book);
       this.wake();
     },
     read,
+    /** The place in what this tab heard: taken before a read is asked, given back with its answer. */
+    mark: () => heard,
     /** The server's log lost our place: every window may lack something. It still draws (it is checked then). */
     resync() {
       unseen.clear();
@@ -400,18 +478,21 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
         windows.set(key, { ...window, at: -1 });
       this.wake();
     },
-    keep(rooms: readonly string[]) {
-      const mine = new Set(rooms);
+    keep(list: readonly string[]) {
+      const mine = (rooms = new Set(list));
+      // Out of the list: back in it later, it is a room of yours again.
+      for (const room of refused) if (!mine.has(room)) refused.delete(room);
       for (const room of new Set([...windows.values()].map((w) => w.room)))
         if (!mine.has(room)) forget(room);
     },
-    forget,
+    lose: (room: string) => lose(room),
     wake: () => next(LIMITS.passMs),
     stop() {
       dead = true;
       windows.clear();
       unseen.clear();
       flights.clear();
+      tabs?.close();
       store.close();
     },
   };

@@ -311,10 +311,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
               options.threadPrefetch!.allowed(),
             open: () => root.read(),
             merge: (roomId, events) => root.merge(roomId, events),
-            // The open room has its own refusal (denyMembership).
-            denied: (roomId) => {
-              if (root.read().roomId !== roomId)
-                options.roomCache?.drop(roomId);
+            // The open room leaves the screen as for any refusal, and its saved copy with it.
+            denied(roomId) {
+              const open = root.read();
+              if (open.roomId === roomId && open.room)
+                root.denyMembership(roomId, open.room.me, open.generation);
+              else options.roomCache?.drop(roomId);
             },
             opened: threadPrefetched,
           },
@@ -328,8 +330,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? {
           ...plainApi,
           async byIds(roomId: string, ids: readonly number[]) {
+            const asked = prefetch.mark();
             const read = await plainApi.byIds(roomId, ids);
-            if (read) prefetch.read(roomId, read);
+            if (read) prefetch.read(roomId, read, asked);
             return read;
           },
         }
@@ -503,7 +506,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     onTerminal(snapshot) {
       if (snapshot.roomId && snapshot.phase === "removed")
-        prefetch?.forget(snapshot.roomId);
+        prefetch?.lose(snapshot.roomId);
       pending = null;
       const prior = detach();
       clearAuthority();

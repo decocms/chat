@@ -29,7 +29,8 @@ export function createPrefetchGate(options: {
   // What /realtime said while the chunk was on its way (its catch-up after a reload comes then).
   let early: RoomNotice[] = [],
     lost = false,
-    answered = false;
+    answered = false,
+    rooms: readonly string[] | null = null;
   function stop() {
     epoch++;
     account = null;
@@ -89,6 +90,7 @@ export function createPrefetchGate(options: {
               idb: options.idb,
               schedule: options.schedule,
             });
+            if (rooms) inner.keep(rooms);
             if (lost) inner.resync();
             for (const notice of early) inner.notice(notice);
             early = [];
@@ -112,17 +114,23 @@ export function createPrefetchGate(options: {
       }
       guarded(undefined, (value) => value.notice(notice));
     },
-    read: (room: string, read: MessagesByIds) =>
-      guarded(undefined, (value) => value.read(room, read)),
+    /** Before a read by id is asked; its answer brings it back (`read`). */
+    mark: () => guarded(0, (value) => value.mark()),
+    read: (room: string, read: MessagesByIds, asked: number) =>
+      guarded(undefined, (value) => value.read(room, read, asked)),
     resync() {
       if (account && !inner) lost = true;
       guarded(undefined, (value) => value.resync());
     },
     shown: (snapshot: RootRoomSnapshot) =>
       guarded(undefined, (value) => value.shown(snapshot)),
-    keep: (rooms: readonly string[]) =>
-      guarded(undefined, (value) => value.keep(rooms)),
-    forget: (room: string) => guarded(undefined, (value) => value.forget(room)),
+    /** Your rooms: the windows of the others go. */
+    keep(list: readonly string[]) {
+      rooms = list;
+      guarded(undefined, (value) => value.keep(list));
+    },
+    /** The room left the screen because you are not in it. */
+    lose: (room: string) => guarded(undefined, (value) => value.lose(room)),
     wake: () => guarded(undefined, (value) => value.wake()),
   };
 }
