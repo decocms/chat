@@ -12,6 +12,7 @@ import type {
   TriagePeekItem,
   TriageThreadResult,
 } from "../../../shared/schemas";
+import type { TriageRoom } from "./triageReply";
 
 /** What SmartBrief does outside its room: the room-scope controller gives it, only in a smart Inbox. */
 export type InboxBriefPort = {
@@ -38,8 +39,7 @@ export type InboxBriefPort = {
     row: { book: string; thread: string },
     until: number,
   ): Promise<boolean>;
-  /** "Lembrar": your short line in the thread, after your confirm (room.command msg). The triage's "Responder" sends
-   *  its reply the same way. */
+  /** "Lembrar": your short line in the thread, after your confirm (room.command msg). */
   remind(row: { book: string; thread: string }, text: string): Promise<boolean>;
   /** "Não fechar" on a "parece concluída" row: not offered as done again until a newer line (POST
    *  /api/smart-inbox/keep). */
@@ -55,6 +55,9 @@ export type InboxBriefPort = {
     book: string;
     thread: string;
   }): Promise<TriageThreadResult | null>;
+  /** The triage's "Responder": the item's room for the room's own composer (triageReply.ts), over HTTP. Null: it
+   *  cannot be read (the reply field says so). */
+  room?(row: { book: string; thread: string }): Promise<TriageRoom | null>;
 };
 
 export type BriefRow =

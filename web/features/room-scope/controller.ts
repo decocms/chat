@@ -8,6 +8,7 @@ import { isSmartInboxId } from "../../../shared/dm";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { HomeFailure } from "../home/api";
 import type { InboxBriefPort } from "../smart-inbox/brief";
+import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type {
@@ -780,6 +781,25 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               text,
               client_id: crypto.randomUUID(),
             }),
+          // The triage's "Responder": the room's own composer, bound to the item's room as "Nova thread" binds it.
+          room: async (row) => {
+            const reads = services.actions.newThreadRoom,
+              who = me();
+            if (!who) return null;
+            const got = await loadLauncherRoom(row.book, who.email, {
+              room: reads.read,
+              agents: reads.agents,
+            }).catch(() => null);
+            return got
+              ? {
+                  ...got,
+                  run: reads.run(row.book),
+                  upload: reads.upload(row.book),
+                  rooms: mentionRooms(who.books),
+                  colleagues: mentionColleagues(who),
+                }
+              : null;
+          },
         }
       : null;
   const rich: RichActions = {

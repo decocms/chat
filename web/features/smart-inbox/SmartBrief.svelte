@@ -54,6 +54,7 @@
     type Receipt,
     type ReceiptCounts,
   } from "./brief";
+  import { REPLY_BEAT_MS, type TriageRoom } from "./triageReply";
   /**
    * chat's summary of the day in the smart Inbox (shared/inboxBrief.ts; approved mock v5, Pamela m7690, deco.chat
    * thread 2ab5c1c0): the greeting with the counts, "Triar agora" on top (optional), then every box at once, each one
@@ -493,10 +494,22 @@
     const got = await port.thread(row).catch(() => null);
     threads = { ...threads, [row.key]: got };
   }
+  // The room of each item, for the reply's composer (triageReply.ts): one read per room, kept for the triage. null:
+  // it could not be read.
+  let rooms = $state<Record<string, TriageRoom | null>>({});
+  const roomsAsked = new Set<string>();
+  async function loadRoom(row: BriefRow | undefined) {
+    if (!row || !port.room || roomsAsked.has(row.book)) return;
+    roomsAsked.add(row.book);
+    const got = await port.room(row).catch(() => null);
+    rooms = { ...rooms, [row.book]: got };
+  }
   $effect(() => {
     if (!local.triage) return;
     void loadThread(focusItems[focusAt]?.row);
     void loadThread(focusItems[focusAt + 1]?.row);
+    void loadRoom(focusItems[focusAt]?.row);
+    void loadRoom(focusItems[focusAt + 1]?.row);
   });
   /** On from the current item to the next one still open; none left: the triage ends by itself. */
   function advance() {
@@ -561,28 +574,35 @@
           else error = t("Não deu para salvar.");
         });
     },
-    async reply(text) {
-      const item = focusItems[focusAt];
-      // One request an item at a time, as E, S and M: a reply on its way holds the item's other actions too.
-      if (!item || item.did || saving.includes(item.key)) return false;
-      const row = item.row,
+    // R: the room's composer sends (triageReply.ts); your reply is in the thread's preview at once, as in the room.
+    replying(key) {
+      setFocusError(key, null);
+      if (!saving.includes(key)) saving = [...saving, key];
+    },
+    replied(key, ok) {
+      saving = saving.filter((k) => k !== key);
+      const row = rowOf(key),
         tr = local.triage;
-      setFocusError(row.key, null);
-      saving = [...saving, row.key];
-      const ok = await port.remind(row, text).catch(() => false);
-      saving = saving.filter((k) => k !== row.key);
-      if (!ok) {
-        setFocusError(row.key, t("Não deu para enviar."));
-        return false;
-      }
+      // Not sent: the row in the preview says "Não enviada", with "Tentar de novo", as in the room.
+      if (!ok || !row) return;
       Object.assign(
         local,
-        settleLocal(local, { key: row.key, title: row.title, did: "replied" }),
+        settleLocal(local, { key, title: row.title, did: "replied" }),
       );
-      if (!local.triage) local.end = true;
-      else if (focusHere(local.triage, tr, focusItems[focusAt]?.key, row.key))
-        advance();
-      return true;
+      if (!local.triage) {
+        local.end = true;
+        return;
+      }
+      // The thread again: its copy of your reply takes the sending row's place. Then, once you saw it land, on.
+      void (port.thread?.(row).catch(() => null) ?? Promise.resolve(null))
+        .then((got) => {
+          if (got) threads = { ...threads, [key]: got };
+          return new Promise((done) => setTimeout(done, REPLY_BEAT_MS));
+        })
+        .then(() => {
+          if (focusHere(local.triage, tr, focusItems[focusAt]?.key, key))
+            advance();
+        });
     },
     go,
     exit: () => exitTriage(),
@@ -1276,6 +1296,7 @@
     {remindText}
     {peeks}
     {threads}
+    {rooms}
     {vb}
     error={focusErrors[focusItems[focusAt]?.key ?? ""] ?? null}
     saving={saving.includes(focusItems[focusAt]?.key ?? "")}
