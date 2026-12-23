@@ -9423,6 +9423,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: a temporary room in the session (each reader of the session would have to know that it is not real); save each room that has a prefetched thread (many more reads for rooms that you may not open); add the read receipts to `messages.list`, so the "seen" faces are there too (a change of the server for a line of 28 px).
 - Risk: low. It helps only for threads that the prefetch read, from about 2 seconds after the app starts.
 - Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
+
+### 2026-12-22 · feat/threads-bar-hover-rail-avatar · Threads bar A/B: where the choice is kept and the edge
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock "J evoluída" (deco.chat b1e9be13fb69, thread 1cc52090): ◧ switches the threads bar open (A) and closed (B), with a peek over the chat on hover, and you at the foot of the rail.
+- Decision:
+  - The choice is kept per browser in localStorage (`vb.threadsClosed`), as the pane's `vb.docClosed`. The app has no preference that the desktop app also reads, so nothing is on the server.
+  - The 8 px left edge of the chat also peeks (a note of the mock's B tab, not in the thread's spec), with the same 150 ms wait.
+  - The peek's state is in the room layout's controller (`sidebarPeek`), next to `sidebarCollapsed`, so the top bar and the frame read one state.
+  - The old narrow column (the collapsed `Sidebar`, and the narrow variants of `CallPanel` and `CallSidebarRow`) is deleted: nothing else used it.
+  - The person leaves the user center on the home too (AppShell), not only in a room, and the user center box is not drawn when it has no row.
+  - No `track()` event: the peek is the same sidebar, and the web app has no client event to send.
+- Other options: keep the choice on the server; no edge.
+- Risk: low. A layout choice on one browser.
+- Undo: revert the pull request.
 - Status: open
 
 ### 2026-12-23 · fix/refused-room-screen · A room that refuses you says so, and does not load forever
