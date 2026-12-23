@@ -151,7 +151,7 @@
 </script>
 
 {#snippet composerIcon(icon: IconName)}<span
-    class="flex size-8 shrink-0 items-center justify-center"
+    class="flex size-8 shrink-0 items-center justify-center self-end"
     ><Icon {icon} size={16} /></span
   >{/snippet}
 {#snippet mark(size: string, square = "")}

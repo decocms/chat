@@ -1345,6 +1345,7 @@
   {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
         room={$pagePreview.list}
         {services}
+        {drafts}
       />{/if}{/snippet}
   <!-- A phone, flag `native_back`: the picture of the thread that slides in, over the page that it leaves. The thread
     itself is built under it and takes its place (services `pagePreview`). -->

@@ -4,6 +4,7 @@
   import { badge, readPoint, threadBold } from "../../../shared/state/select";
   import type { SidebarBridge } from "../../app/sidebar";
   import type { BrowserApplicationServices } from "../application/browser";
+  import type { ComposerDrafts } from "../composer/drafts";
   import { INBOX_PAGE } from "../application/inbox";
   import { roomAvatarVersion, roomName } from "../room-scope/model";
   import InboxList from "../room-sidebar/InboxList.svelte";
@@ -11,8 +12,15 @@
   import { rowAgo } from "../room-sidebar/inbox";
   /** A room's threads list as the phone's panel draws it first (RoomLayoutFrame, Sidebar), of a room that is on this
    *  phone: the picture that slides in while the room is still being built (services `pagePreview`). */
-  let { room, services }: { room: Room; services: BrowserApplicationServices } =
-    $props();
+  let {
+    room,
+    services,
+    drafts,
+  }: {
+    room: Room;
+    services: BrowserApplicationServices;
+    drafts?: ComposerDrafts;
+  } = $props();
   /** The rows of the tallest phone. */
   const ROWS = 12;
   const personal = untrack(() => services.personal.state),
@@ -55,14 +63,17 @@
   });
 </script>
 
+<!-- The panel's own classes (RoomLayoutFrame: its box, and the 16px of a phone's fields). -->
 <div
-  class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 max-md:bg-background"
+  class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 max-md:bg-background [&_input]:text-[16px]"
 >
   <div class="flex h-full flex-col overflow-hidden p-2 text-sm leading-5">
     <div class="flex min-h-0 shrink flex-col gap-3">
       <InboxList
         {room}
         {scopedForYou}
+        drafts={drafts?.unsent(room.me, room.id)}
+        sending={drafts?.sending(room.me, room.id)}
         thread="main"
         {vb}
         lang={services.language === "en" ? "en" : "pt"}

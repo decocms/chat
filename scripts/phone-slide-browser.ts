@@ -37,6 +37,7 @@ type Sample = {
   shift: number | null;
   /** What only one of the two had. */
   missing: string[];
+  arrived: number;
   longest: number;
   trace?: unknown;
 };
@@ -53,6 +54,7 @@ declare global {
       preview: boolean;
       shift: number | null;
       missing: string[];
+      arrived: number;
       longest: number;
     };
   }
@@ -217,6 +219,7 @@ try {
       preview: false,
       shift: null,
       missing: [],
+      arrived: 0,
       longest: 0,
     };
     const rows = () => document.querySelectorAll("[data-chat-row]").length;
@@ -235,6 +238,7 @@ try {
           preview: false,
           shift: null,
           missing: [],
+          arrived: 0,
           longest: 0,
         };
       },
@@ -255,6 +259,7 @@ try {
           preview: false,
           shift: null,
           missing: [],
+          arrived: 0,
           longest: 0,
         };
       },
@@ -342,13 +347,30 @@ try {
         picture = places("[data-page-preview]");
         pictureLine = line("[data-page-preview]");
       } else if (picture) {
-        const page = places("[data-room-root]");
+        const page = places("[data-room-root]"),
+          under = Math.max(
+            0,
+            ...[...document.querySelectorAll("[data-room-chat]")].map(
+              (chat) => chat.getBoundingClientRect().top,
+            ),
+          ),
+          first = Math.min(...[...picture.keys()].map(Number).filter(Boolean)),
+          had = picture;
+        // Messages that came from the server in the meantime move the rows, with a picture or without it.
+        mine.arrived = [...page.keys()].filter(
+          (id) => Number(id) > first && !had.has(id),
+        ).length;
         let most = 0,
           same = 0;
         for (const [id, was] of picture) {
           const now = page.get(id);
-          if (was.bottom < 0 || was.top > innerHeight) continue;
-          if (!now) mine.missing.push(id);
+          // A row under the top bar is not in view.
+          if (/^\d+$/.test(id) && was.bottom <= under) continue;
+          if (was.top > innerHeight) continue;
+          if (!now)
+            mine.missing.push(
+              `${id} at ${Math.round(was.top)}-${Math.round(was.bottom)}`,
+            );
           else {
             same++;
             most = Math.max(most, Math.abs(now.top - was.top));
@@ -386,7 +408,7 @@ try {
   });
   const page = await context.newPage();
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => errors.push(error.stack ?? error.message));
   await page.goto(base);
   const me = await page.evaluate(
     async () => (await fetch("/api/me")).json() as Promise<any>,
@@ -489,6 +511,7 @@ try {
       desktop: got.desktop,
       preview: got.preview,
       missing: got.missing,
+      arrived: got.arrived,
       shift: got.shift === null ? null : Math.round(got.shift * 10) / 10,
       longest: Math.round(got.longest),
       ...(trace ? { trace: explain(trace, "slide-tap", "slide-ready") } : {}),
@@ -678,7 +701,9 @@ try {
   for (const [name, list] of Object.entries(samples))
     for (const one of list)
       assert(
-        !one.preview || ((one.shift ?? 0) <= 1 && !one.missing.length),
+        !one.preview ||
+          one.arrived > 0 ||
+          ((one.shift ?? 0) <= 1 && !one.missing.length),
         `The page is not as its picture: ${name}, ${one.shift} px, ${one.missing}`,
       );
   assert.deepEqual(
