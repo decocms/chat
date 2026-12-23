@@ -409,7 +409,7 @@
       ><Icon {icon} class="size-4" /></span
     ><span class="grid min-w-0"
       ><h3 class="m-0 truncate text-sm font-semibold">{title}</h3>
-      <span class="truncate text-xs text-muted-foreground">{line}</span></span
+      <span class="text-xs text-muted-foreground">{line}</span></span
     >
   </div>
 {/snippet}
