@@ -9,10 +9,8 @@
   import RoomNewThread from "./RoomNewThread.svelte";
   import PinnedItems from "../pins/PinnedItems.svelte";
   import { studioType } from "../../lib/components/type";
-  import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
-  import Progress from "../../lib/studio/Progress.svelte";
   import { cn } from "../../lib/studio/utils";
   import StateBadge from "../waits/StateBadge.svelte";
   import Count from "../../lib/components/Count.svelte";
@@ -35,8 +33,8 @@
     roomMenuTrigger,
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
-  import { dmPeer } from "../room-scope/model";
   import type { SidebarProps } from "../../app/sidebar";
+  import { threadsBarShortcut } from "../app-navigation/shortcut";
   let {
     appNavigation,
     scopedForYou,
@@ -54,12 +52,11 @@
     onopenpinfile,
     onopenpinapp,
     activePinApp,
-    collapsed = false,
     roomIcon,
     locale,
     mutations,
     presence = { agents: [], sandboxes: [] },
-    ontogglerail = () => {},
+    onpin,
     onrenameroom = () => {},
     footer,
     call,
@@ -69,7 +66,6 @@
   // A DM (src/dm.ts), or a group conversation (book.group, from /api/me): its sidebar is your DM list; it is only a
   // conversation (no threads, views or epics in the list).
   const dm = $derived(!!room.book.dm || isGroupBook(room.book));
-  const peer = $derived(dmPeer(room));
   const owner = untrack(
     () => mutations ?? createRoomMutations(room.me, room.id),
   );
@@ -180,106 +176,11 @@
     // Expanded, the sections take their full height and the sidebar scrolls whole.
     // A phone's title menu keeps its shortcuts and the room's row in place:
     // only the epics scroll (Gimenes #3775).
-    collapsed
-      ? "items-center gap-2 overflow-y-auto overscroll-contain"
-      : "gap-6 overflow-y-auto overscroll-contain max-md:min-h-0 max-md:overflow-y-hidden",
+    "gap-6 overflow-y-auto overscroll-contain max-md:min-h-0 max-md:overflow-y-hidden",
     // A room on a computer: only its thread list scrolls (InboxList); the chip bar and Fixados stay put.
-    !collapsed && !dm && "md:overflow-y-hidden",
+    !dm && "md:overflow-y-hidden",
   )}
 >
-  {#if collapsed}
-    <IconButton
-      label={vb.t("Abrir menu")}
-      tooltipSide="right"
-      size="icon"
-      aria-expanded="false"
-      onclick={ontogglerail}><Icon icon="layout-left" /></IconButton
-    >
-    <IconButton
-      href="/"
-      data-nav
-      label={vb.t("Suas salas")}
-      tooltipSide="right"
-      size="icon"><Icon icon="arrow-left" /></IconButton
-    >
-    {#if call}{@render call(true)}{/if}
-    {#each [{ id: "main", title: room.book.title, tasks: [], owner: undefined }, ...room.epics.filter((epic) => !epic.done || epic.id === thread)] as epic (epic.id)}
-      {@const done = epic.tasks.filter((task) => task.done).length}
-      <Button
-        variant={thread === epic.id ? "secondary" : "ghost"}
-        class="relative h-auto flex-col gap-1 rounded-lg p-1"
-        aria-current={thread === epic.id ? "page" : undefined}
-        title={epic.title}
-        onclick={(event) => {
-          if (event.currentTarget.isConnected) open(epic.id);
-        }}
-        >{#if epic.id === "main" && peer}<Avatar
-            subject={{
-              kind: "person",
-              email: peer,
-              version: vb.avatarVersion(peer),
-            }}
-            size="xs"
-            class="size-7"
-          />{:else if epic.id === "main"}<Avatar
-            subject={{
-              kind: "room",
-              title: room.book.title,
-              picture: roomIcon,
-            }}
-            size="xs"
-            class="size-7"
-          />{:else}<Avatar
-            subject={{
-              kind: "person",
-              email: epic.owner,
-              version: epic.owner ? vb.avatarVersion(epic.owner) : undefined,
-            }}
-            size="xs"
-            class="size-7"
-          />{/if}{#if epic.tasks.length}<Progress
-            value={(done / epic.tasks.length) * 100}
-            aria-label={vb.t("Tarefas")}
-            class="h-1 w-7"
-          />{/if}<StateBadge
-          input={{
-            waits: vb.waitsIn(epic.id),
-            count: vb.needsYouIn(epic.id),
-            level: vb.notificationLevel?.(),
-          }}
-          t={vb.t}
-          size="tray"
-          class="absolute -top-1 -right-1"
-        /></Button
-      >
-    {/each}
-    <!-- No + for a new thread (Gimenes #4286): a thread starts from a message. -->
-    {#if room.requests?.length}<Button
-        variant="outline"
-        size="sm"
-        title={vb.t("{n} pedindo pra entrar", { n: room.requests.length })}
-        onclick={ontogglerail}>+{room.requests.length}</Button
-      >{/if}
-    {#each room.members.slice(0, 8) as email}<span
-        role="img"
-        aria-label={`${vb.name(email)}${room.online.includes(email) ? ` · ${vb.t("online")}` : ""}`}
-        class={room.online.includes(email)
-          ? "relative flex rounded-full ring-2 ring-brand"
-          : "relative flex rounded-full"}
-        ><Avatar
-          subject={{ kind: "person", email, version: vb.avatarVersion(email) }}
-          size="xs"
-          class="size-7"
-        /></span
-      >{/each}
-    <MutationStatus {owner} t={vb.t} />
-    {#if footer || callPanel}<div class="mt-auto shrink-0 pt-2 max-md:hidden">
-        {#if callPanel}<div class="flex justify-center pb-2 empty:hidden">
-            {@render callPanel(true)}
-          </div>{/if}
-        {@render footer?.(true)}
-      </div>{/if}
-  {:else}
     <!-- No This room | All rooms tabs: the phone's Home lists every room (Gimenes #4071). -->
     {@render thisRoom()}
     {#snippet thisRoom()}{#if dm && appNavigation}<!-- A DM is only a conversation: its row, no threads, views or epics under it. -->
@@ -313,11 +214,23 @@
           {pinned}
           onmenu={openMenu}
           menuThread={menu?.id}
-          action={room.members.includes(room.me) ? newThread : undefined}
+          action={room.members.includes(room.me) || onpin
+            ? barActions
+            : undefined}
           beforeRows={call ? callBanner : undefined}
         />
       </div>{/snippet}
-    <!-- The top bar's +: Nova thread in this room (msg 4765). -->
+    <!-- The top bar's +: Nova thread in this room (msg 4765). While the bar peeks over the chat (B), the pin after it
+         keeps it open (A), as ◧ and ⌘\ do. -->
+    {#snippet barActions(fab = false)}{#if room.members.includes(room.me)}{@render newThread(
+          fab,
+        )}{/if}{#if onpin && !fab}<IconButton
+          label={`${vb.t("Fixar a barra aberta")} (${threadsBarShortcut})`}
+          tooltipSide="bottom"
+          size="icon"
+          data-threads-pin
+          onclick={onpin}><Icon icon="pin-02" /></IconButton
+        >{/if}{/snippet}
     {#snippet newThread(fab = false)}<RoomNewThread
         {fab}
         room={room.id}
@@ -328,7 +241,7 @@
         t={vb.t}
       />{/snippet}
     {#snippet callBanner()}{#if call}<div class="px-2 py-2 max-md:hidden">
-          {@render call(false)}
+          {@render call()}
         </div>{/if}{/snippet}
     <!-- Phones and DMs: the room's (or the conversation's) own row. -->
     <!-- The room's row: its name, ✎ right after it, and on phones your avatar at the end (Gimenes #4108). -->
@@ -451,12 +364,8 @@
           {locale}
         />
       </div>{/snippet}
-    {#snippet panelAbove()}{@render callPanel?.(false)}{/snippet}
+    {#snippet panelAbove()}{@render callPanel?.()}{/snippet}
     <UserCenter above={callPanel ? panelAbove : undefined}>
-      {#if footer}{@render footer(
-          false,
-          selfRows,
-        )}{:else}{@render selfRows()}{/if}
+      {#if footer}{@render footer(selfRows)}{:else}{@render selfRows()}{/if}
     </UserCenter>
-  {/if}
 </section>

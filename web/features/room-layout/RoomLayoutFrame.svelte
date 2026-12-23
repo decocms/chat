@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
@@ -41,9 +41,62 @@
   // The column's width (geometry.ts seeks it). ◫ does not animate it: the column fades and slides in and out instead.
   const widthClass = $derived(
     $view.sidebarCollapsed
-      ? "animate-room-document-width-rail"
+      ? "animate-room-document-width-closed"
       : "animate-room-document-width",
   );
+  // Desktop, the threads bar closed (B): 0 px wide, and over the chat while it peeks (hover on ◧ or the room's name,
+  // a tap, the keyboard). The rest of the room does not move (Pamela's mock "J evoluída").
+  const threadsBar = $derived(!$view.mobile && !props.noSidebar);
+  const closedBar = $derived(threadsBar && $view.sidebarCollapsed);
+  const peeking = $derived(closedBar && $view.sidebarPeek);
+  let sidebarCell = $state<HTMLElement>();
+  const toggleButton = () =>
+    root?.querySelector<HTMLElement>("[data-threads-toggle]") ?? null;
+  function closePeek(focusToggle: boolean) {
+    owner.unpeekSidebar("now");
+    if (focusToggle) toggleButton()?.focus({ preventScroll: true });
+  }
+  // ⌘\ (Ctrl+\) closes the bar or pins it open again; with the bar closed, "/" opens it on its search (the search's
+  // own "/", ListTopBar, skips a field that is not drawn).
+  function keys(event: KeyboardEvent) {
+    if (event.defaultPrevented || !threadsBar || !$view.active) return;
+    if (
+      event.key === "\\" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      event.preventDefault();
+      owner.toggleSidebar();
+      return;
+    }
+    if (
+      !closedBar ||
+      event.key !== "/" ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      (event.target instanceof Element &&
+        event.target.closest(
+          "input, textarea, select, [contenteditable=true], [contenteditable=''], [role=dialog]",
+        ))
+    )
+      return;
+    event.preventDefault();
+    owner.peekSidebar("now");
+    void tick().then(() =>
+      sidebarCell
+        ?.querySelector<HTMLInputElement>("[data-list-top-bar] input")
+        ?.focus(),
+    );
+  }
+  // A tap or a click away from the peek (and from ◧, which has its own) closes it.
+  function away(event: PointerEvent) {
+    if (!peeking || !(event.target instanceof Node)) return;
+    if (sidebarCell?.contains(event.target)) return;
+    if (toggleButton()?.contains(event.target)) return;
+    owner.unpeekSidebar("now");
+  }
   // The phone room's bottom bar: a sixth grid row, absent on desktop.
   const tabs = $derived($view.mobile && !!props.tabbar);
   // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
@@ -165,6 +218,8 @@
   });
 </script>
 
+<svelte:window onkeydown={keys} onpointerdown={away} />
+
 <div
   bind:this={root}
   data-room-layout
@@ -213,13 +268,45 @@
           </div>
         </section>{/if}
     {:else if !props.noSidebar}
+      <!-- Closed (B), the bar stays mounted but not drawn, so its list, search and scroll are as you left them when it
+           peeks: then it is over the chat, under the top bar, and leaving it closes it after a grace. -->
       <aside
+        bind:this={sidebarCell}
         data-room-sidebar
+        data-threads-peek={peeking ? "" : undefined}
+        aria-label={peeking ? props.labels.threads : undefined}
         class={[
-          "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px flex min-h-0 min-w-0 flex-col overflow-hidden overflow-x-clip rounded-l-surface border-r border-border bg-sidebar text-sidebar-foreground",
-          $view.sidebarCollapsed ? "w-room-sidebar-rail" : "w-room-sidebar",
+          "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip bg-sidebar text-sidebar-foreground",
+          peeking
+            ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mb-2 ml-px justify-self-start rounded-tr-xl rounded-bl-surface shadow-lg outline-1 outline-hairline animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
+            : "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px rounded-l-surface border-r border-border",
+          closedBar && !peeking ? "hidden" : "flex",
           (focus || (staged && props.stageFull)) && "hidden!",
         ]}
+        onpointerenter={() => {
+          if (closedBar) owner.peekSidebar();
+        }}
+        onpointerleave={(event) => {
+          if (closedBar && event.pointerType !== "touch")
+            owner.unpeekSidebar();
+        }}
+        onkeydown={(event) => {
+          if (peeking && event.key === "Escape" && !event.defaultPrevented) {
+            event.preventDefault();
+            closePeek(true);
+          }
+        }}
+        onfocusout={(event) => {
+          // The keyboard left the peek (Tab past its end, a click elsewhere): it closes. Back to ◧ keeps it.
+          const next = event.relatedTarget;
+          if (
+            peeking &&
+            next instanceof Node &&
+            !sidebarCell?.contains(next) &&
+            !toggleButton()?.contains(next)
+          )
+            owner.unpeekSidebar("now");
+        }}
       >
         <div
           class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
@@ -228,6 +315,16 @@
         </div>
       </aside>
     {/if}
+    {#if closedBar && !peeking}<!-- B: the chat's left edge, 8 px, peeks too (the same wait, so the pointer on its way to the
+         rail does not open it). --><div
+        aria-hidden="true"
+        data-threads-edge
+        class="z-20 col-start-2 row-start-2 row-end-6 mb-2 w-2 justify-self-start"
+        onpointerenter={(event) => {
+          if (event.pointerType !== "touch") owner.peekSidebar();
+        }}
+        onpointerleave={() => owner.unpeekSidebar()}
+      ></div>{/if}
     {#if !$view.mobile}<div
         aria-hidden="true"
         data-room-surface="chat"

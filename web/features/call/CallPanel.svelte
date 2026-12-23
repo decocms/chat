@@ -6,11 +6,10 @@
   import { holdMusic, type HoldMusic } from "./holdMusic";
   /** The call I am in, at the foot of the sidebar (like Discord's "Voice Connected"): it stays while I read the
    * room, the threads and the docs with the stage closed. A click on it opens the stage again; under it the
-   * microphone, the camera, the screen; at its right the hang-up. The narrow rail: one green phone. */
+   * microphone, the camera, the screen; at its right the hang-up. */
   let {
     call,
     title,
-    collapsed = false,
     onopen,
     oncamera,
     music: musicProp,
@@ -19,7 +18,6 @@
     call: CallSession;
     /** Where the call is: the call's thread, or the room. */
     title: string;
-    collapsed?: boolean;
     /** Opens the stage. */
     onopen(): void;
     /** Opens the camera's dialog (the camera starts from it). */
@@ -40,14 +38,7 @@
     "bg-sidebar-foreground text-sidebar hover:bg-sidebar-foreground hover:text-sidebar";
 </script>
 
-{#if $view.phase !== "idle"}{#if collapsed}<IconButton
-      data-call-panel
-      label={t("Voltar para a call")}
-      tooltipSide="right"
-      variant="success"
-      class="size-8 rounded-full"
-      onclick={onopen}><Icon icon="phone" size={16} /></IconButton
-    >{:else}<div
+{#if $view.phase !== "idle"}<div
       data-call-panel
       class="flex flex-col gap-2 rounded-xl bg-sidebar-accent/50 p-2 font-sans text-sidebar-foreground"
     >
@@ -128,4 +119,4 @@
           ><Icon icon="monitor-01" /></IconButton
         >
       </div>
-    </div>{/if}{/if}
+    </div>{/if}

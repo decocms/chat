@@ -14,6 +14,7 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import RoomCrumbLink from "./RoomCrumbLink.svelte";
   import StateBadge from "../waits/StateBadge.svelte";
+  import Count from "../../lib/components/Count.svelte";
   import type { ApplicationRoomList } from "../application/shellTypes";
   import { targetHref } from "../home/model";
   import {
@@ -41,6 +42,7 @@
     list,
     roomIcon = null,
     lang = "pt",
+    threads,
   }: {
     room: Room;
     thread: string;
@@ -53,6 +55,13 @@
     list?: ApplicationRoomList;
     roomIcon?: string | null;
     lang?: "pt" | "en";
+    /** The threads bar closed (B, RoomHeader): the room's name shows it over the chat when the pointer rests on it, and
+     *  "N novas" after it says how many of its threads have something new. A click still opens the room. */
+    threads?: {
+      news: number;
+      enter(event: PointerEvent): void;
+      leave(event: PointerEvent): void;
+    };
   } = $props();
   const t = $derived(vb.t);
   const peer = $derived(dmPeer(room));
@@ -128,6 +137,14 @@
   data-room-bar-title
   class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
+  {#snippet news()}{#if threads?.news}<span
+        data-threads-news
+        class="flex shrink-0 items-center gap-1 px-1 text-xs font-medium text-destructive"
+        ><Count
+          value={threads.news}
+          label={t("{n} threads com novidade", { n: threads.news })}
+        />{t("novas")}</span
+      >{/if}{/snippet}
   {#if crumb}<!-- The room's icon and name open the room, on its threads list, as a tap on a room does (Gimenes, msg
        4096). The phone's top bar uses the same link on the room's icon (RoomCrumbLink). --><RoomCrumbLink
       roomId={room.id}
@@ -135,6 +152,8 @@
       data-inbox-crumb-link={list ? "" : undefined}
       title={room.book.title}
       class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
+      onpointerenter={threads?.enter}
+      onpointerleave={threads?.leave}
       ><RoomAvatar
         title={room.book.title}
         icon={roomIcon}
@@ -154,7 +173,7 @@
           ><Icon icon="pencil-01" size={14} /></span
         >{/if}<!-- No red badge on the room's crumb, in the room or the Inbox (Gimenes, 2026-12-18): the thread rows
         and the rail carry it. --></RoomCrumbLink
-    ><Icon
+    >{@render news()}<Icon
       icon="chevron-right"
       size={14}
       class="shrink-0 text-subtle-foreground"
@@ -162,6 +181,8 @@
   <h2
     data-thread-title
     {title}
+    onpointerenter={roomHeading && !crumb ? threads?.enter : undefined}
+    onpointerleave={roomHeading && !crumb ? threads?.leave : undefined}
     class="m-0 flex min-w-0 items-center gap-2 text-sm font-medium"
   >
     {#if roomHeading && !crumb}<RoomAvatar
@@ -262,7 +283,7 @@
   {#if roomHeading && !crumb}<StateBadge
       input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
       {t}
-    />{/if}
+    />{@render news()}{/if}
   {#if suggestion}<span
       class="min-w-0 shrink-[2] truncate text-xs text-muted-foreground"
       >✦ {t("sugestão do chat")}</span

@@ -39,8 +39,6 @@
   import AgentBanners from "../agents/AgentBanners.svelte";
   import WelcomeLanding from "../welcome/WelcomeLanding.svelte";
   import { welcomeLanding } from "../welcome/landing";
-  import AgentTrigger from "../agents/AgentTrigger.svelte";
-  import AccountRow from "../app-navigation/AccountRow.svelte";
   import AgentFoot from "../agents/AgentFoot.svelte";
   import AgentQueue from "../agents/AgentQueue.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
@@ -258,7 +256,6 @@
         !!$roomInboxView.binding) &&
       !!$view &&
       $view.sidebar.room.members.includes($view.sidebar.room.me) &&
-      !$view.sidebar.collapsed &&
       !!$personal.me &&
       current(),
   );
@@ -945,18 +942,16 @@
     onopen={openStage}
     t={services.t}
   />{/snippet}
-{#snippet callPanel(collapsed: boolean)}<CallPanel
+{#snippet callPanel()}<CallPanel
     call={elsewhere?.session ?? call}
     title={elsewhere?.title ?? callTitle}
-    {collapsed}
     onopen={() => openLiveCall()}
     oncamera={() => openLiveCall(true)}
     t={services.t}
   />{/snippet}
-{#snippet callRow(collapsed: boolean)}{#if $view}<CallSidebarRow
+{#snippet callRow()}{#if $view}<CallSidebarRow
       {call}
       peers={$view.header.room.call}
-      {collapsed}
       avatar={(email) =>
         roomAvatarVersion($view?.header.room, $personal.me, email)}
       name={personName}
@@ -1105,10 +1100,10 @@
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >
-        {#snippet footer(collapsed, rows)}{#if !collapsed}<UpdateRow
+        {#snippet footer(rows)}<UpdateRow
               show={!!$personal.updateAvailable}
               lang={services.language === "en" ? "en" : "pt"}
-            />{/if}{#if !collapsed}<NotifyOffer
+            /><NotifyOffer
               owner={services.pwa}
               lang={services.language}
               row
@@ -1131,15 +1126,9 @@
                       .smartInbox?.()
                       .catch(() => {});
                 }}
-              />{/if}{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one (collapsed rail: the ✻ alone). -->
-            <div
-              data-document-pane="agents"
-              data-agent-footer
-              class={collapsed ? "flex justify-center" : ""}
-            >
-              {#if collapsed}<AgentTrigger
-                  {...$view.trigger}
-                />{:else}<AgentFoot
+              />{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one. You are on the rail (AppNavigation). -->
+            <div data-document-pane="agents" data-agent-footer>
+              <AgentFoot
                   owner={$view.trigger.owner}
                   onopen={$view.trigger.onopen}
                   origin={$view.trigger.origin ?? ""}
@@ -1148,10 +1137,8 @@
                   ago={$view.sidebar.vb.ago}
                   phone={$geometry.mobile}
                   {queuePanel}
-                />{/if}
-            </div>{:else}{@render rows?.()}{/if}{#if $personal.me && !collapsed}<AccountRow
-              me={$personal.me}
-            />{/if}{/snippet}
+                />
+            </div>{:else}{@render rows?.()}{/if}{/snippet}
       </Sidebar>{/if}{/snippet}
   {#snippet header()}{#if $view}<RoomHeader
         {presentation}
