@@ -14,8 +14,11 @@ assert(
 );
 const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-phone-slide";
 const traced = process.env.TEST_SLIDE_TRACE === "1";
+// TEST_SLIDE_PREFETCH=0: a person as almost everyone is, with the slide and without the thread prefetch, which the
+// Worker's own person (DEV_EMAIL) has.
+const prefetch = process.env.TEST_SLIDE_PREFETCH !== "0";
 const CPU = 4,
-  PEER = "bruno-slide@example.test";
+  PEER = prefetch ? "bruno-slide@example.test" : "caio-slide@example.test";
 await mkdir(output, { recursive: true });
 
 type Sample = {
@@ -38,6 +41,8 @@ type Sample = {
   /** What only one of the two had. */
   missing: string[];
   longest: number;
+  /** The API calls from the tap on: the room, the list that is read again, the reads of what you see. */
+  requests: string[];
   trace?: unknown;
 };
 declare global {
@@ -410,11 +415,27 @@ try {
   page.on("pageerror", (error) =>
     errors.push(`${step}: ${error.stack || error.message}`),
   );
-  await page.goto(base);
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (!pathname.startsWith("/api/") || pathname.startsWith("/api/metrics/"))
+      return;
+    const methods =
+      pathname === "/api/rpc"
+        ? [...(request.postData() ?? "").matchAll(/"method":"([\w.]+)"/g)].map(
+            (match) => match[1],
+          )
+        : [];
+    requests.push([request.method(), pathname, ...methods].join(" "));
+  });
+  await page.goto(
+    prefetch ? base : `${base}/api/dev/as?email=ana-slide@example.test`,
+  );
   const me = await page.evaluate(
     async () => (await fetch("/api/me")).json() as Promise<any>,
   );
   assert(me.flags?.native_back, "The test person has the flag native_back");
+  assert.equal(!!me.flags.thread_prefetch, prefetch);
   const other = await (
     await browser.newContext({ viewport: { width: 1200, height: 800 } })
   ).newPage();
@@ -494,6 +515,7 @@ try {
     await page.evaluate(() => {
       performance.clearMarks();
     });
+    requests.length = 0;
     await act();
     await page.waitForTimeout(3_000);
     const trace = tracing ? await browser.stopTracing() : null;
@@ -516,6 +538,7 @@ try {
       missing: got.missing,
       shift: got.shift === null ? null : Math.round(got.shift * 10) / 10,
       longest: Math.round(got.longest),
+      requests: [...requests],
       ...(trace ? { trace: explain(trace, "slide-tap", "slide-ready") } : {}),
     };
     (samples[name] ??= []).push(sample);
@@ -674,6 +697,15 @@ try {
   });
   await asks("threads list > thread, an agent is stuck", 1);
   await page.unroute(account);
+  // The home stays built under the room. For a person with no agent it asks for them every 15 seconds, only on screen.
+  step = "the home under a room asks for nothing";
+  requests.length = 0;
+  await page.waitForTimeout(17_000);
+  report.quiet = [...requests];
+  assert.deepEqual(
+    requests.filter((request) => request === "GET /api/agents"),
+    [],
+  );
   step = "tap in a slide";
   // A tap on the composer while the page slides goes to the composer of the thread, not to its picture.
   await page.goto(`${base}/b/${room}?threads=1`);

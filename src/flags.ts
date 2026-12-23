@@ -69,9 +69,14 @@ function peopleOf(value: string | undefined): (email: string) => boolean {
   lists.set(raw, has);
   return has;
 }
-/** The people of the web app's trials: the thread prefetch (web/features/thread-prefetch) and the phone's page motion
- *  (web/features/navigation/motion.ts). The SHA-256 (hex) of each lower-case email: this repository is public, so an
- *  email is not written here. */
+/** Does this person have the phone's page motion and the lists that stay as you left them
+ *  (web/features/navigation/motion.ts)? On for everyone since 2026-12-23. The Worker var `NATIVE_BACK`:
+ *  - not set or empty: everyone;
+ *  - `off`: nobody (the kill switch); `on`: everyone; emails, comma-separated: only these people. */
+export const nativeBackOn = (env: FlagEnv, email: string) =>
+  !env.NATIVE_BACK?.trim() || peopleOf(env.NATIVE_BACK)(email);
+/** The people of the thread prefetch's trial (web/features/thread-prefetch). The SHA-256 (hex) of each lower-case
+ *  email: this repository is public, so an email is not written here. */
 const TRIAL_PEOPLE: ReadonlySet<string> = new Set([
   "17e544ae26ffb24aa501f938832b3bd127c7580998cf4eaa5d775c59e32ae26a",
 ]);
@@ -93,25 +98,12 @@ function emailHash(email: string): Promise<string> {
 /** Does this person have the thread prefetch? The Worker var `THREAD_PREFETCH`:
  *  - not set or empty: the people of the list above, and `DEV_EMAIL` in local development;
  *  - `off`: nobody (the kill switch); `on`: everyone; emails, comma-separated: only these people. */
-export const threadPrefetchOn = (
-  env: FlagEnv,
-  email: string,
-  people?: ReadonlySet<string>,
-) => trialOn(env.THREAD_PREFETCH, env, email, people);
-/** Does this person have the phone's page motion and the lists that stay as you left them? The Worker var
- *  `NATIVE_BACK`, with the same values. */
-export const nativeBackOn = (
-  env: FlagEnv,
-  email: string,
-  people?: ReadonlySet<string>,
-) => trialOn(env.NATIVE_BACK, env, email, people);
-async function trialOn(
-  value: string | undefined,
+export async function threadPrefetchOn(
   env: FlagEnv,
   email: string,
   people: ReadonlySet<string> = TRIAL_PEOPLE,
 ): Promise<boolean> {
-  if (value?.trim()) return peopleOf(value)(email);
+  if (env.THREAD_PREFETCH?.trim()) return peopleOf(env.THREAD_PREFETCH)(email);
   const who = email.trim().toLowerCase();
   if (!who) return false;
   if (who === env.DEV_EMAIL?.trim().toLowerCase()) return true;
@@ -125,7 +117,7 @@ export async function meFlags(env: FlagEnv, email: string) {
     ...((await threadPrefetchOn(env, email))
       ? { thread_prefetch: true as const }
       : {}),
-    ...((await nativeBackOn(env, email)) ? { native_back: true as const } : {}),
+    ...(nativeBackOn(env, email) ? { native_back: true as const } : {}),
     smart_inbox: true as const,
   };
 }

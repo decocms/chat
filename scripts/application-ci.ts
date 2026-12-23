@@ -303,6 +303,14 @@ try {
               args: [],
               output: resolve(reportDirectory, "phone-slide"),
             },
+            // The same without the thread prefetch: what everyone outside its trial has.
+            {
+              name: "phone page slide timing, no thread prefetch",
+              script: "scripts/phone-slide-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "phone-slide-everyone"),
+              env: { TEST_SLIDE_PREFETCH: "0" },
+            },
           ]
         : [
             {
@@ -329,6 +337,7 @@ try {
           resolve(check.output, "browser.log"),
           {
             ...process.env,
+            ...("env" in check ? check.env : {}),
             TEST_BASE_URL: base,
             TEST_OUTPUT_DIR: check.output,
             // The Worker's local state: a check may seed its D1 (scripts/refs-chips-browser.ts).
