@@ -850,7 +850,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (to.kind === "room") return roomReady(to.target.roomId);
     });
   }
-  /** The phone's page motion and the lists that stay as you left them: a trial per person (src/flags.ts). */
+  /** The phone's page motion and the lists that stay as you left them: everyone, unless the server turns it off (src/flags.ts). */
   const nativeBack = () =>
     browser.phone?.() !== false &&
     get(personal.state).me?.flags?.native_back === true;

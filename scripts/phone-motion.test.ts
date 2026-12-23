@@ -2,7 +2,7 @@
 // flag, and the saved room that a page brings into memory before its first draw.
 import { describe, expect, test } from "bun:test";
 import type { Room } from "../shared/room";
-import { nativeBackOn, threadPrefetchOn } from "../src/flags";
+import { meFlags, nativeBackOn } from "../src/flags";
 import {
   applicationRoute,
   createApplicationRouter,
@@ -90,19 +90,33 @@ describe("the history place", () => {
 });
 
 describe("the flag", () => {
-  const me = "ana@example.com";
-  const people = new Set([
-    new Bun.CryptoHasher("sha256").update(me).digest("hex"),
-  ]);
-  test("turns off apart from the thread prefetch", async () => {
-    expect(await nativeBackOn({}, me, people)).toBe(true);
-    expect(await nativeBackOn({}, "bia@example.com", people)).toBe(false);
-    const off = { NATIVE_BACK: "off" };
-    expect(await nativeBackOn(off, me, people)).toBe(false);
-    expect(await threadPrefetchOn(off, me, people)).toBe(true);
-    expect(await nativeBackOn({ NATIVE_BACK: "on" }, "x@y.z", people)).toBe(
-      true,
-    );
+  const me = "ana@example.com",
+    other = "bia@example.com";
+  test("not set or empty: everyone", () => {
+    expect(nativeBackOn({}, me)).toBe(true);
+    expect(nativeBackOn({ NATIVE_BACK: "" }, me)).toBe(true);
+    expect(nativeBackOn({ NATIVE_BACK: " " }, me)).toBe(true);
+    expect(nativeBackOn({ NATIVE_BACK: "on" }, me)).toBe(true);
+  });
+  test("the Worker var turns it off, or keeps it for some people", () => {
+    expect(nativeBackOn({ NATIVE_BACK: "off" }, me)).toBe(false);
+    expect(nativeBackOn({ NATIVE_BACK: " OFF " }, me)).toBe(false);
+    const some = { NATIVE_BACK: `x@y.z, ${me}` };
+    expect(nativeBackOn(some, " Ana@Example.com ")).toBe(true);
+    expect(nativeBackOn(some, other)).toBe(false);
+    // A value that names nobody is nobody.
+    expect(nativeBackOn({ NATIVE_BACK: "of" }, me)).toBe(false);
+  });
+  test("/api/me: everyone has it, and it brings no thread prefetch", async () => {
+    expect(await meFlags({}, other)).toEqual({
+      dataflow: "wsme",
+      native_back: true,
+      smart_inbox: true,
+    });
+    expect(await meFlags({ NATIVE_BACK: "off" }, other)).toEqual({
+      dataflow: "wsme",
+      smart_inbox: true,
+    });
   });
 });
 

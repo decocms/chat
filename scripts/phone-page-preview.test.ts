@@ -12,7 +12,7 @@ const ME = "ana@example.com",
 const tick = () => new Promise((done) => setTimeout(done, 5));
 type Slide = { update(): void; first(): boolean };
 
-async function app(flag = true) {
+async function app(flag = true, more: { reads?: string[] } = {}) {
   let href = "http://x/",
     entry: unknown = null,
     event = (_event: RoomEvent) => {};
@@ -74,6 +74,19 @@ async function app(flag = true) {
         alert() {},
       }) as never,
     homeApi,
+    // As the browser app is: the door of the thread prefetch is there, for a person without its flag.
+    ...(more.reads
+      ? {
+          threadPrefetch: { idb: undefined, allowed: () => true },
+          contentRpc: {
+            call: async (method: string) => {
+              more.reads!.push(method);
+              return { ok: false, error: { code: 0 } };
+            },
+            batch: async () => [],
+          } as never,
+        }
+      : {}),
     roomConnection: (options) => {
       event = options.onEvent as typeof event;
       return {
@@ -163,6 +176,20 @@ test("an account without the flag has no slide and no picture", async () => {
   const { services, slides, picture, thread } = await app(false);
   services.actions.navigate({ roomId: ROOM, thread: "t1" });
   expect(slides).toHaveLength(0);
+  expect(picture()).toBeNull();
+  expect(thread()).toBe("t1");
+  services.dispose();
+});
+
+test("without the thread prefetch, as almost everyone, the picture is what the room has, and nothing is read for it", async () => {
+  const reads: string[] = [];
+  const { services, slides, picture, thread } = await app(true, { reads });
+  reads.length = 0;
+  services.actions.navigate({ roomId: ROOM, thread: "t1" });
+  expect(slides[0]!.first()).toBe(true);
+  expect(picture()!.saved!.list.map((message) => message.id)).toEqual([1, 2]);
+  expect(reads).toEqual([]);
+  slides[0]!.update();
   expect(picture()).toBeNull();
   expect(thread()).toBe("t1");
   services.dispose();

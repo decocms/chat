@@ -26,7 +26,12 @@ const settle = async () => {
 };
 
 async function app(
-  more: { flag?: boolean; phone?: boolean; live?: boolean } = {},
+  more: {
+    flag?: boolean;
+    phone?: boolean;
+    live?: boolean;
+    prefetch?: boolean;
+  } = {},
 ) {
   let href = "http://x/",
     entry: unknown = null,
@@ -41,7 +46,8 @@ async function app(
   const timers: (() => void)[] = [],
     saved: string[] = [],
     urls: string[] = [],
-    sent: unknown[] = [];
+    sent: unknown[] = [],
+    reads: string[] = [];
   const homeApi = new Proxy({} as HomeApi, {
     get: (_api, name) => async () => {
       if (name !== "me") throw new Error("offline");
@@ -63,7 +69,7 @@ async function app(
         v: "1",
         flags: {
           native_back: more.flag !== false,
-          thread_prefetch: true,
+          ...(more.prefetch === false ? {} : { thread_prefetch: true }),
           dataflow,
         },
       };
@@ -71,6 +77,7 @@ async function app(
   });
   const rpc = {
     async call(method: string, params: { thread?: string }) {
+      reads.push(method);
       if (method === "room.get" && refusal)
         return { ok: false, error: refusal };
       if (method !== "messages.list") return { ok: false, error: { code: 0 } };
@@ -172,6 +179,7 @@ async function app(
     saved,
     urls,
     sent,
+    reads,
     link: () => link!,
     timers,
     refuse: (error: typeof refusal) => (refusal = error),
@@ -212,6 +220,17 @@ test("without the flag, and on a computer: the loading screen as it was", async 
     expect(a.seen()).toBeNull();
     a.services.dispose();
   }
+});
+
+test("with the slide and no thread prefetch, as almost everyone: the loading screen as it was, and nothing is read ahead", async () => {
+  const a = await app({ prefetch: false });
+  expect(a.reads).toEqual([]);
+  await a.open();
+  expect(a.seen()).toBeNull();
+  expect(a.reads).toEqual([]);
+  a.link().onEvent(state());
+  expect(a.services.rootRoom.read().phase).toBe("live");
+  a.services.dispose();
 });
 
 test("a page that is not the chat, or that opens at a message, does not draw them", async () => {

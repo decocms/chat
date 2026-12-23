@@ -832,7 +832,7 @@
     },
     inbox,
     smartTab: phoneTabs || homeKept ? smartTab : undefined,
-    away: !phoneHome,
+    away: homeKept && !phoneHome,
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },

@@ -9609,3 +9609,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The thread is in no list while it is killed; only its restore shows a deleted origin.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/native-back-everyone · The kept home asks for no agents
+
+- Agent: claude-opus-5-6
+- Context: A human approved the phone's page motion (`native_back`) for everyone. The trial's person has an agent and the thread prefetch. Almost nobody else has the prefetch, and many people have no agent. The home asks for your agents every 15 seconds until you have one. A phone now keeps the home under each room, so a person with no agent would send that request from every room.
+- Decision:
+  - The home does not send that request while it is under another page (`HomePanel` `away`). It sends it again at most 15 seconds after you come back.
+  - `away` is true only when the phone keeps the home and shows another page. Before, it was also true for a home on a computer, which then had no page title.
+  - The Worker var `NATIVE_BACK` stays, and the client still reads the flag. `NATIVE_BACK=off` turns the motion off without a deploy of code.
+  - The CI script `scripts/phone-slide-browser.ts` runs two times: with the thread prefetch and without it. It also writes the API calls of each navigation.
+- Other options: Remove the flag from the client now (then there is no kill switch). Turn on `thread_prefetch` too (it adds requests, and it is a decision of its own). Run the CI script only without the prefetch (the trial then has no browser check).
+- Risk: medium. All phones change at once, and no one tested a real iPhone.
+- Undo: set `NATIVE_BACK` to `off`, or revert the pull request.
+- Status: open
