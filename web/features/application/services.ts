@@ -372,7 +372,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           async room(roomId, thread, resume) {
             const asked = prefetch.asking();
             const state = await plainApi.room(roomId, thread, resume);
-            if (state) prefetch.authorized(roomId, asked);
+            if (state && state !== "refused")
+              prefetch.authorized(roomId, asked);
             return state;
           },
         }
@@ -461,6 +462,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 api: dataflowApi,
                 seen: browser.seen,
                 listenSeen: browser.listenSeen,
+                listed(roomId) {
+                  const { me, fromCopy } = get(personal.state);
+                  if (!me || fromCopy) return null;
+                  const listed = me.books.some((book) => book.id === roomId);
+                  // You left it a moment ago, or you just came in: the next answer decides.
+                  if (listed) void personal.refresh();
+                  return listed;
+                },
                 ...(rootLook ? { peek: true, reads: true } : {}),
               })
             : legacyRoom(linkOptions),
