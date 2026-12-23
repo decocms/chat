@@ -7,6 +7,7 @@
 // closed with /exit as an agent switched off.
 
 import type { RunnerSnapshot } from "./runnerDesired";
+import type { ReconcilePermission } from "./runnerOwnership";
 
 /** One agent that must run on this machine, as the server sends it. */
 export type DesiredAgent = {
@@ -86,7 +87,7 @@ export type RunnerHandoff = Readonly<{
   supervisor: object;
   scopeKey: string;
   machine: string;
-  legacy: "excluded" | "present" | "unknown";
+  permission: ReconcilePermission | null;
   terminals: readonly TerminalObservation[] | null;
   claims: ReadonlyMap<string, TerminalClaim>;
 }>;
@@ -127,7 +128,7 @@ export function runnerActions(pass: RunnerPass): Action[] {
     inventory !== pass.currentHandoff() ||
     snapshot.scopeKey !== inventory.scopeKey ||
     snapshot.machine !== inventory.machine ||
-    inventory.legacy !== "excluded" ||
+    !inventory.permission?.("hub", snapshot.scopeKey) ||
     !inventory.terminals
   )
     return [];

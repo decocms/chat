@@ -65,8 +65,18 @@ The request applies to that local profile, login, account, origin and machine. T
 - Logout revokes the login's request. A change of account, origin, machine, login or hub generation ends the probe. A fresh invocation requests it again.
 - The authenticated pilot status reports `desired` as `unknown`, `empty` or `present`. It watches the current socket's desired list and can observe a successful legacy `claude_rooms` check-in for the same account, origin, machine and grant. The HTTP fallback requires a Worker that replies with the authorized machine id. It adds no upstream calls, expires after four minutes and carries no identifiers or tokens in the status.
 - The pilot discards cached state and pending answers when the login or socket generation changes. A new login uses its own successful check-in or a fresh socket snapshot.
-- The runner's planner has a supervised decision path. It requires the current immutable snapshot and its connection generation and revision. It also requires a current handoff with the legacy runner excluded and a verified terminal inventory. A terminal claim must come from the supervisor that opened the backend's process instance. The planner does not infer a claim from a name, label, address or PID. It refuses stale epochs, address reuse and uncertain ownership.
+- The runner's planner has a supervised decision path. It requires the current immutable snapshot and its connection generation and revision. It also requires permission from the current owner of a reconciliation pass and a verified terminal inventory. A terminal claim must come from the supervisor that opened the backend's process instance. The planner does not infer a claim from a name, label, address or PID. It refuses stale epochs, address reuse and uncertain ownership.
 - The probe reports `managed_execution: false`. The legacy runner still uses its own decision policy. The supervised planner does not run from the probe or apply its actions. Runtime handoff, ownership verification before each effect and approval are still required.
+
+### Local handoff prototype
+
+Cooperating processes use a shared claim next to the profile's `herdr.pid`. They publish the complete claim with a hard link, which gives one process the claim. If the filesystem cannot do this, the process stays idle.
+
+- The owner stops accepting work before it starts to drain. It releases the claim after its current pass finishes. Old pass permissions expire when the pass ends. A change of profile authorization or generation invalidates the claim's permission.
+- Before either participant takes the claim, it needs independent proof that all runners that can reach the same terminals participate in the handoff. An existing `herdr.pid` blocks both participants. An older runner can read a missing PID file, then write it after a new process starts. IPC availability and an absent PID file do not give the hub exclusive control.
+- If the owner exits without releasing the claim, its successor stays idle. The prototype does not reclaim a claim by PID or elapsed time. A later migration must define recovery and coordinate each launcher that can use the same backend, including rollback.
+- The supervised planner checks the claim's permission as well as the current desired state and terminal ownership. A future executor must check those conditions again before acting and use a backend that can protect against address reuse. The prototype is exercised with synthetic subprocesses only.
+
 
 ## Changes (first estimate)
 

@@ -168,7 +168,7 @@ test("scope, generation and revision fence reconciliation through logout and fal
     supervisor: {},
     scopeKey: key!,
     machine: scope.machine,
-    legacy: "excluded",
+    permission: () => true,
     terminals: [],
     claims: new Map(),
   };
@@ -248,7 +248,7 @@ test("only a current handoff can reconcile the exact terminal and its launch", (
     supervisor,
     scopeKey,
     machine: scope.machine,
-    legacy: "excluded",
+    permission: () => true,
     terminals: [
       { terminal, incarnation },
       { terminal: manual, incarnation: null },
@@ -273,8 +273,8 @@ test("only a current handoff can reconcile the exact terminal and its launch", (
   const plan = (handoff: RunnerHandoff = inventory) =>
     desired.plan(desired.current(), handoff, () => handoff);
   expect(plan()).toMatchObject([{ do: "keep", terminal }]);
-  expect(plan({ ...inventory, legacy: "present" })).toEqual([]);
-  expect(plan({ ...inventory, legacy: "unknown" })).toEqual([]);
+  expect(plan({ ...inventory, permission: null })).toEqual([]);
+  expect(plan({ ...inventory, permission: () => false })).toEqual([]);
   expect(plan({ ...inventory, terminals: null })).toEqual([]);
   expect(plan({ ...inventory, scopeKey: "other" })).toEqual([]);
   expect(plan({ ...inventory, machine: "other" })).toEqual([]);

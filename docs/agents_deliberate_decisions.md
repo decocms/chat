@@ -9443,3 +9443,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The supervised policy has no runtime caller that can apply its actions.
 - Undo: Revert the planner and snapshot validation changes.
 - Status: open
+
+### 2026-12-23 · codex/hub-reconcile-handoff-6740 · Claim one reconciliation owner
+
+- Agent: Codex
+- Context: Task 48601be1 needs a local handoff test. An old runner can read `herdr.pid` before a claim and write the file afterward.
+- Decision: Cooperating processes publish a separate claim with a hard link. The current pass needs a valid claim and the hub needs independent evidence of cooperation. Permission ends on authority loss, pass completion or drain. An interrupted owner leaves its successor idle.
+- Other options: Treat an absent PID file, an available hub socket or a timeout as proof of exclusion. These signals cannot rule out a stalled or older runner.
+- Risk: Low. Only synthetic processes acquire a claim. Runtime migration still needs to coordinate each launcher and use a backend that can check process ownership when it acts.
+- Undo: Revert the prototype and the planner permission check.
+- Status: open

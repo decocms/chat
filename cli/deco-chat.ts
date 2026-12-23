@@ -57,6 +57,7 @@ import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { codexListenPrompt, launchPrompt, listenPrompt } from "./listenPrompt";
 import { hubWake } from "./hubWake";
 import { checkInDesiredFrame, runnerDesired } from "./runnerDesired";
+import { RUNNER_PID_NAME } from "./runnerOwnership";
 import { runnerPilot, runnerPilotPort, runnerScopeKey, type RunnerPilotState, type RunnerScope } from "./runnerPilot";
 import { claudeTranscript, type Listener, listenerAlive, ownAgentPid } from "./clientPid";
 import {
@@ -3850,7 +3851,7 @@ function hubNotice(
 // that names the agents a message is for (`to`) wakes only their listeners (&self=<agent id>, cli/hubWake.ts). Node
 // without WebSocket (<22), or no hub: the old long-poll.
 const HUB = join(HOME, "hub.json");
-const RUNNER_PID_FILE = join(HOME, "herdr.pid");
+const RUNNER_PID_FILE = join(HOME, RUNNER_PID_NAME);
 type HubOwner = { pid: number; port: number; v?: string; pilotGeneration?: string };
 function runnerScope(s = readJson<Session | null>(SESSION, null)): RunnerScope | null {
   if (typeof s?.access_token !== "string" || typeof s.client_id !== "string" || !s.client_id) return null;
