@@ -71,6 +71,8 @@ import {
   avatarEmail,
   profileFor,
   uidHandle,
+  USAGE_TOKENS_FILL,
+  USAGE_TOKENS_SCHEMA,
   USER_UID,
 } from "./profile";
 import { UID_RE } from "../shared/inline/urls";
@@ -221,6 +223,8 @@ const SCHEMA = [
   // Tokens spent before the live counter (CLI 1.7.7 scans the machine's old Claude Code transcripts once): per machine and
   // day, kept at the largest value sent, so a rerun never counts twice.
   `CREATE TABLE IF NOT EXISTS usage_backfill (email TEXT, machine TEXT, day TEXT, tokens INTEGER, PRIMARY KEY (email, machine, day))`,
+  // What replaces it (src/profile.ts): per machine, day and provider. Nothing writes usage_backfill now.
+  USAGE_TOKENS_SCHEMA,
   `CREATE TABLE IF NOT EXISTS limit_hits (email TEXT, kind TEXT, reset INTEGER, at INTEGER, PRIMARY KEY (email, kind, reset))`,
   `CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, owner TEXT, created_at INTEGER, updated_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
@@ -478,9 +482,6 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN org_open INTEGER`,
   `ALTER TABLE books ADD COLUMN org_open_by TEXT`,
   `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
-  // usage_backfill's tool (src/profile.ts recordBackfill): claude or codex. The continuous scanner's rows have the
-  // machine `<id>:<provider>`, so they never meet the one-time backfill's rows (`<id>`, all claude).
-  `ALTER TABLE usage_backfill ADD COLUMN provider TEXT DEFAULT 'claude'`,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
@@ -506,6 +507,8 @@ const POST_ALTERS = [
   USERS_DOMAIN_INDEX,
   // Each runner check-in reads its machine's kill list (src/desiredState.ts KILL_SQL).
   AGENTS_KILLING_INDEX,
+  // usage_backfill's rows into usage_tokens.base, once per row (idempotent).
+  USAGE_TOKENS_FILL,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;

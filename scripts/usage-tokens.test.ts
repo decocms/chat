@@ -15,7 +15,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scanPass, type ScanState } from "../cli/backfill";
-import { recordBackfill, tokensByDay } from "../src/profile";
+import {
+  profileFor,
+  recordBackfill,
+  tokensByDay,
+  USAGE_TOKENS_FILL,
+  USAGE_TOKENS_SCHEMA,
+} from "../src/profile";
 
 const day = (n: number) =>
   new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
@@ -161,53 +167,97 @@ function d1(db: Database) {
 }
 
 describe("server rows", () => {
+  const M = `m_${"a".repeat(32)}`,
+    M2 = `m_${"b".repeat(32)}`,
+    ANA = "ana@acme.com";
+  /** The tables profileFor reads, and usage_backfill as production has it (rows of old one-time backfills). */
   const seeded = () => {
     const db = new Database(":memory:");
-    db.run(
-      `CREATE TABLE user_stats (email TEXT, day TEXT, tokens INTEGER DEFAULT 0, PRIMARY KEY (email, day))`,
-    );
-    db.run(
+    for (const q of [
+      `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, avatar INTEGER, handle TEXT, profile_public INTEGER, created_at INTEGER, uid TEXT)`,
+      `CREATE TABLE user_stats (email TEXT, day TEXT, tokens INTEGER DEFAULT 0, messages INTEGER DEFAULT 0, deploys INTEGER DEFAULT 0, limits_hit INTEGER DEFAULT 0, PRIMARY KEY (email, day))`,
       `CREATE TABLE usage_backfill (email TEXT, machine TEXT, day TEXT, tokens INTEGER, PRIMARY KEY (email, machine, day))`,
-    );
-    db.run(
-      `ALTER TABLE usage_backfill ADD COLUMN provider TEXT DEFAULT 'claude'`,
-    );
-    return { db, d: d1(db) };
-  };
-  const M = `m_${"a".repeat(32)}`,
-    ANA = "ana@acme.com";
-
-  test("each day keeps its largest total: a resend or an older total never adds", async () => {
-    const { db, d } = seeded();
-    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 100 }], "codex");
-    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 100 }], "codex");
-    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 80 }], "codex");
-    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 150 }], "codex");
-    expect(
-      db.query(`SELECT machine, provider, tokens FROM usage_backfill`).all(),
-    ).toEqual([{ machine: `${M}:codex`, provider: "codex", tokens: 150 }]);
-  });
-
-  test("live counter + one-time backfill + scanner rows add up, each byte once, per provider", async () => {
-    const { db, d } = seeded();
+      `CREATE TABLE agents (email TEXT, ctx_limits TEXT, ctx_at INTEGER)`,
+      `CREATE TABLE limit_hits (email TEXT, kind TEXT, reset INTEGER, at INTEGER)`,
+    ])
+      db.run(q);
+    db.run(`INSERT INTO users (email, name, handle) VALUES (?, 'Ana', 'ana')`, [
+      ANA,
+    ]);
     db.run(`INSERT INTO user_stats (email, day, tokens) VALUES (?, ?, 100)`, [
       ANA,
       D0,
-    ]); // live counter (m1 above)
-    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 1000 }]); // an older CLI's one-time backfill: no provider
-    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 30 }], "claude"); // the scanner, after both
+    ]); // live counter
+    db.run(
+      `INSERT INTO usage_backfill VALUES (?, ?, ?, 1000), (?, ?, ?, 40), (?, ?, ?, 5)`,
+      [ANA, M, D0, ANA, M, D1, ANA, M2, D1],
+    );
+    return { db, d: d1(db) };
+  };
+  /** The profile's token queries before this change (they read usage_backfill). */
+  const before = (db: Database) => ({
+    total: (
+      db
+        .query(
+          `SELECT coalesce(sum(tokens), 0) + coalesce((SELECT sum(tokens) FROM usage_backfill WHERE email = ?1), 0) AS t FROM user_stats WHERE email = ?1`,
+        )
+        .get(ANA) as { t: number }
+    ).t,
+    days: db
+      .query(
+        `SELECT day, sum(tokens) AS tokens FROM (SELECT day, tokens FROM user_stats WHERE email = ?1 UNION ALL SELECT day, tokens FROM usage_backfill WHERE email = ?1) GROUP BY day ORDER BY day`,
+      )
+      .all(ANA) as { day: string; tokens: number }[],
+  });
+  const migrated = () => {
+    const s = seeded();
+    s.db.run(USAGE_TOKENS_SCHEMA);
+    s.db.run(USAGE_TOKENS_FILL);
+    return s;
+  };
+  const profile = async (d: D1Database) => {
+    const p = (await profileFor(d, ANA, ANA))!;
+    return {
+      total: p.totals.tokens,
+      days: p.days
+        .filter((x) => x.tokens)
+        .map(({ day, tokens }) => ({ day, tokens })),
+    };
+  };
+
+  test("the migration keeps every profile number; running it again changes nothing", async () => {
+    const { db, d } = migrated();
+    const old = before(db);
+    expect(old.total).toBe(1145);
+    expect(await profile(d)).toEqual(old);
+    db.run(USAGE_TOKENS_FILL);
+    expect(await profile(d)).toEqual(old);
+  });
+
+  test("old CLIs (no provider) write claude's base, the scanner its own column: each keeps its largest, they add up", async () => {
+    const { db, d } = migrated();
+    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 900 }]); // an old CLI again: smaller than the migrated 1000
+    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 30 }], "claude");
+    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 30 }], "claude"); // a resend
+    await recordBackfill(d, ANA, M, [{ day: D0, tokens: 20 }], "claude"); // an older total
     await recordBackfill(d, ANA, M, [{ day: D0, tokens: 7 }], "codex");
-    expect(await tokensByDay(d, [ANA, "bob@acme.com"], D1)).toEqual([
-      { email: ANA, day: D0, provider: "claude", tokens: 1130 },
-      { email: ANA, day: D0, provider: "codex", tokens: 7 },
-    ]);
-    // The profile's total (src/profile.ts profileFor) sums the same rows.
+    await recordBackfill(d, ANA, M2, [{ day: D0, tokens: 3 }]); // a machine whose backfill had not run
     expect(
       db
         .query(
-          `SELECT coalesce(sum(tokens), 0) + (SELECT sum(tokens) FROM usage_backfill WHERE email = ?1) AS t FROM user_stats WHERE email = ?1`,
+          `SELECT machine, day, provider, base, scanned FROM usage_tokens WHERE day = ? ORDER BY machine, provider`,
         )
-        .get(ANA),
-    ).toEqual({ t: 1137 });
+        .all(D0),
+    ).toEqual([
+      { machine: M, day: D0, provider: "claude", base: 1000, scanned: 30 },
+      { machine: M, day: D0, provider: "codex", base: 0, scanned: 7 },
+      { machine: M2, day: D0, provider: "claude", base: 3, scanned: 0 },
+    ]);
+    expect(await tokensByDay(d, [ANA, "bob@acme.com"], D1)).toEqual([
+      { email: ANA, day: D1, provider: "claude", tokens: 45 },
+      { email: ANA, day: D0, provider: "claude", tokens: 1133 },
+      { email: ANA, day: D0, provider: "codex", tokens: 7 },
+    ]);
+    expect((await profile(d)).total).toBe(1185); // 1145 + 30 + 7 + 3
   });
 });

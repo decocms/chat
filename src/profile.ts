@@ -63,12 +63,18 @@ export function recordUsage(
     .catch(() => {});
 }
 
+/** Tokens of each machine's transcripts per UTC day and provider (claude | codex). base = the one-time backfill
+ *  (cli/backfill.ts scanTranscripts), scanned = the continuous scanner (scanPass). The two count different bytes (the
+ *  scanner starts where the backfill stopped), so each keeps its own largest value and the day's tokens are the sum. */
+export const USAGE_TOKENS_SCHEMA = `CREATE TABLE IF NOT EXISTS usage_tokens (email TEXT, machine TEXT, day TEXT, provider TEXT, base INTEGER DEFAULT 0, scanned INTEGER DEFAULT 0, PRIMARY KEY (email, machine, day, provider))`;
+/** The old table's rows (all one-time backfill, all claude). Idempotent: a row already there is left as it is. */
+export const USAGE_TOKENS_FILL = `INSERT OR IGNORE INTO usage_tokens (email, machine, day, provider, base) SELECT email, machine, day, 'claude', tokens FROM usage_backfill`;
+
 /** usage_backfill from the CLI: tokens per UTC day from this machine's Claude Code transcripts older than the live
  *  counter. Set per (person, machine, day) to the largest value seen: rerunning never adds twice. Only the last 2 years,
  *  no future days, at most 1e11 a day (a model can't spend more). Returns how many days were kept.
- *  With a provider: the continuous scanner's totals (cli/backfill.ts scanPass), kept under the machine
- *  `<id>:<provider>`. They count only what the live counter and the one-time backfill did not, so they never share a
- *  row (or a largest value) with those. */
+ *  Without a provider (the one-time backfill, also from old CLIs): claude's base. With one: that provider's scanned,
+ *  each day's whole total from the continuous scanner. */
 export async function recordBackfill(
   db: Db,
   email: string,
@@ -92,6 +98,7 @@ export async function recordBackfill(
       ? [{ day, tokens }]
       : [];
   });
+  const col = provider ? "scanned" : "base";
   for (let i = 0; i < ok.length; i += 50)
     await db.batch(
       ok
@@ -99,15 +106,9 @@ export async function recordBackfill(
         .map((d) =>
           db
             .prepare(
-              `INSERT INTO usage_backfill (email, machine, day, tokens, provider) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email, machine, day) DO UPDATE SET tokens = max(tokens, excluded.tokens)`,
+              `INSERT INTO usage_tokens (email, machine, day, provider, ${col}) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email, machine, day, provider) DO UPDATE SET ${col} = max(${col}, excluded.${col})`,
             )
-            .bind(
-              email,
-              provider ? `${machine}:${provider}` : machine,
-              d.day,
-              d.tokens,
-              provider ?? "claude",
-            ),
+            .bind(email, machine, d.day, provider ?? "claude", d.tokens),
         ),
     );
   return ok.length;
@@ -120,7 +121,7 @@ export async function tokensByDay(db: Db, emails: string[], since: string) {
     .prepare(
       `SELECT email, day, provider, sum(tokens) AS tokens FROM (
          SELECT email, day, 'claude' AS provider, tokens FROM user_stats WHERE email IN (SELECT value FROM json_each(?1)) AND day >= ?2
-         UNION ALL SELECT email, day, coalesce(provider, 'claude'), tokens FROM usage_backfill WHERE email IN (SELECT value FROM json_each(?1)) AND day >= ?2
+         UNION ALL SELECT email, day, provider, base + scanned FROM usage_tokens WHERE email IN (SELECT value FROM json_each(?1)) AND day >= ?2
        ) WHERE tokens > 0 GROUP BY email, day, provider ORDER BY email, day, provider`,
     )
     .bind(JSON.stringify(emails), since)
@@ -261,16 +262,16 @@ export async function profileFor(
   const handle = await ensureHandle(db, u.email, u.name, u.handle);
   const since = new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10);
   const [tot, days, agent, hits] = await Promise.all([
-    // Tokens = the live counter plus each machine's transcripts (usage_backfill: the one-time backfill and the scanner).
+    // Tokens = the live counter plus each machine's transcripts (usage_tokens: the one-time backfill and the scanner).
     db
       .prepare(
-        `SELECT coalesce(sum(tokens), 0) + coalesce((SELECT sum(tokens) FROM usage_backfill WHERE email = ?1), 0) AS tokens, sum(messages) AS messages, sum(deploys) AS deploys, sum(limits_hit) AS limits FROM user_stats WHERE email = ?1`,
+        `SELECT coalesce(sum(tokens), 0) + coalesce((SELECT sum(base + scanned) FROM usage_tokens WHERE email = ?1), 0) AS tokens, sum(messages) AS messages, sum(deploys) AS deploys, sum(limits_hit) AS limits FROM user_stats WHERE email = ?1`,
       )
       .bind(u.email)
       .first<Record<string, number | null>>(),
     db
       .prepare(
-        `SELECT day, sum(tokens) AS tokens FROM (SELECT day, tokens FROM user_stats WHERE email = ?1 AND day >= ?2 UNION ALL SELECT day, tokens FROM usage_backfill WHERE email = ?1 AND day >= ?2) GROUP BY day`,
+        `SELECT day, sum(tokens) AS tokens FROM (SELECT day, tokens FROM user_stats WHERE email = ?1 AND day >= ?2 UNION ALL SELECT day, base + scanned FROM usage_tokens WHERE email = ?1 AND day >= ?2) GROUP BY day`,
       )
       .bind(u.email, since)
       .all<{ day: string; tokens: number }>(),
