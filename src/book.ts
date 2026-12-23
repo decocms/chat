@@ -839,6 +839,8 @@ export class Book extends DurableObject<Env> {
       ["acks", "agent_id TEXT"],
       ["claims", "agent_id TEXT"],
       ["receipts", "agent_id TEXT"],
+      // A person's "seen" in one thread (Book.seenIn, key s:<thread>:<email>): the thread it is for.
+      ["receipts", "thread TEXT"],
       // "Unread for you" (pingUnread): the id of the message (or the thread's newest, for a task or a question that
       // arrived) that made the conversation unread for this person; NULL = read. -1 = moved from unread_waits.
       ["thread_reads", "ping_id INTEGER"],
@@ -3490,7 +3492,7 @@ export class Book extends DurableObject<Env> {
         )
         .one().revision;
       this.set(receiptKey, String(revision));
-      this.readThread(email, thread, seen, line.id);
+      this.readThread(email, thread, seen, line.id, false);
       this.threadFollowChanged(email);
       this.ctx.waitUntil(
         track(this.env, "thread_dismiss", {
@@ -3527,7 +3529,7 @@ export class Book extends DurableObject<Env> {
     const seen = new Set(this.threadViewers(line.thread));
     for (const { email } of restored) {
       // The post that brought the person back is the first new message they can be notified about.
-      this.readThread(email, line.thread, line.id - 1);
+      this.readThread(email, line.thread, line.id - 1, undefined, false);
       const unread =
         !seen.has(email) && this.unreadThreads(email, "", line.thread).length;
       this.threadFollowChanged(email, unread ? line.thread : undefined);
@@ -8823,7 +8825,7 @@ export class Book extends DurableObject<Env> {
   /** A look that reads a DM's main thread (room.here peek + reads) read the DM: the person's read point (human_reads,
    *  /api/me read_id, the rail's DM badge) moves to its newest line, as the app's own `seen` already has it. No waits
    *  are cleared: the asks of the DM's other threads stay (PO #5569), as for an author in readOnPost. Only when the
-   *  point moves: the look's heartbeat reads the room's own receipt (p:<email>, written by markRead), not D1. Then the
+   *  point moves: the look's heartbeat reads the room's own copy of it (r:<email>, written by markRead), not D1. Then the
    *  person's /api/me is stale (an activity poke: their people list is kept), after the write, never before it. */
   private lookRead(email: string) {
     const top =
@@ -8834,7 +8836,7 @@ export class Book extends DurableObject<Env> {
       this.sql
         .exec<{
           read: number;
-        }>(`SELECT read FROM receipts WHERE agent = ?`, `p:${email}`)
+        }>(`SELECT read FROM receipts WHERE agent = ?`, `r:${email}`)
         .toArray()[0]?.read ?? 0;
     if (top <= read) return;
     this.ctx.waitUntil(
@@ -9471,16 +9473,20 @@ export class Book extends DurableObject<Env> {
         ).bind(e, id, upto),
       ),
     );
-    // The same read point is the person's "seen" under the messages (MessageFooter), for the room's members.
+    // Not the person's "seen" under the messages: this read point is the room's unread dot, and it moves for what the
+    // person did not look at (a post while the room is open on another thread, an open that reads every thread, a
+    // hidden native socket). The "seen" moves only where the person looks at the thread (readThread, seenIn). The room
+    // keeps its own copy (r:<email>, never sent) so lookRead asks no D1.
     for (const e of emails)
-      if (e !== "ai" && !isRecorder(e))
-        this.receipt({
-          agent: `p:${e}`,
-          email: e,
-          who: "",
-          read: upto,
-          delivered: upto,
-        });
+      this.sql.exec(
+        `INSERT INTO receipts (agent, email, who, read, delivered, ts) VALUES (?, ?, '', ?, ?, ?)
+         ON CONFLICT(agent) DO UPDATE SET read = max(read, excluded.read), delivered = max(delivered, excluded.delivered), ts = excluded.ts`,
+        `r:${e}`,
+        e,
+        upto,
+        upto,
+        Date.now(),
+      );
     this.broadcastRead(emails, null, upto);
     if (waits) await this.readWaits(emails, upto);
   }
@@ -9493,6 +9499,8 @@ export class Book extends DurableObject<Env> {
     thread: string,
     upto?: number,
     clearThrough?: number,
+    /** false: a read the person did not look at (a dismiss, the Inbox's ✓): it moves no "seen" (seenIn). */
+    seen = true,
   ) {
     const id =
       upto ??
@@ -9515,6 +9523,7 @@ export class Book extends DurableObject<Env> {
         )
         .toArray().length > 0;
     if (moved) this.forYouReads(thread);
+    if (seen && id) this.seenIn(email, thread, id);
     // A mention or an ask of you (m<id>) is read as the unread is (Gimenes, df22340d msg 4051): the read point passed it.
     const asks =
       moved &&
@@ -9847,7 +9856,7 @@ export class Book extends DurableObject<Env> {
   async readThreadFor(bookId: string, email: string, thread: string) {
     this.bind(bookId);
     if (!this.knownThread(thread)) return;
-    this.readThread(email, thread);
+    this.readThread(email, thread, undefined, undefined, false);
     await this.unreadQ;
   }
   /** "Marcar como lida" on a room: every conversation is read for this person, and its u and m rows go. What waits on
@@ -12604,8 +12613,8 @@ export class Book extends DurableObject<Env> {
   }
 
   // "Delivered to / read by": each connected agent's cursor in this room (written by src/agent.ts from D1), and each
-  // person's read point (markRead: the room open, or a post while it is open), keyed p:<email>. People have no
-  // "delivered": what reached their open room is what they saw. Only the room's members get this list (its sockets).
+  // person's newest message seen in any thread, keyed p:<email> (seenIn; apps that do not read `seen` use it). People
+  // have no "delivered". Only the room's members get this list (its sockets).
   receiptsFor(): NonNullable<Room["receipts"]> {
     type Row = {
       agent: string;
@@ -12621,7 +12630,7 @@ export class Book extends DurableObject<Env> {
     const since = Date.now() - 14 * 864e5;
     const agents = this.sql
       .exec<Row>(
-        `SELECT agent, email, who, read, delivered, ts, name, kind, agent_id FROM receipts WHERE ts > ? AND substr(agent, 1, 2) NOT IN ('n_', 'p:') ORDER BY ts DESC LIMIT 20`,
+        `SELECT agent, email, who, read, delivered, ts, name, kind, agent_id FROM receipts WHERE ts > ? AND substr(agent, 1, 2) NOT IN ('n_', 'p:', 's:', 'r:') ORDER BY ts DESC LIMIT 20`,
         since,
       )
       .toArray();
@@ -12633,8 +12642,51 @@ export class Book extends DurableObject<Env> {
       .toArray();
     return [...agents, ...people.map((r) => ({ ...r, person: true }))];
   }
+  /** What each person saw, per thread (the "Lido" under the messages): the newest message of that thread they looked
+   *  at, with the tab shown and focused (seenIn). An agent's read is never here: it is the agent's own receipt. */
+  seenFor(): NonNullable<Room["seen"]> {
+    return this.sql
+      .exec<{ email: string; thread: string; read: number; ts: number }>(
+        `SELECT email, thread, read, ts FROM receipts WHERE ts > ? AND substr(agent, 1, 2) = 's:' AND thread IS NOT NULL ORDER BY ts DESC LIMIT 200`,
+        Date.now() - 14 * 864e5,
+      )
+      .toArray();
+  }
   async pushReceipts() {
-    this.broadcast({ t: "receipts", receipts: this.receiptsFor() });
+    this.broadcast({
+      t: "receipts",
+      receipts: this.receiptsFor(),
+      seen: this.seenFor(),
+    });
+  }
+  /** The person looked at `thread` up to `upto` (readThread from a shown, focused tab, a post of theirs, a message that
+   *  came while they looked). Their "seen" there moves, and so does p:<email>, the one point of older apps. Only
+   *  forward; a push only when it moved. */
+  seenIn(email: string, thread: string, upto: number) {
+    if (email === "ai" || isRecorder(email) || !email.includes("@")) return;
+    const moved =
+      this.sql
+        .exec(
+          `INSERT INTO receipts (agent, email, who, read, delivered, ts, thread) VALUES (?, ?, '', ?, ?, ?, ?)
+           ON CONFLICT(agent) DO UPDATE SET read = excluded.read, delivered = excluded.delivered, ts = excluded.ts
+           WHERE receipts.read < excluded.read RETURNING agent`,
+          `s:${thread}:${email}`,
+          email,
+          upto,
+          upto,
+          Date.now(),
+          thread,
+        )
+        .toArray().length > 0;
+    if (!moved) return;
+    this.receipt({
+      agent: `p:${email}`,
+      email,
+      who: "",
+      read: upto,
+      delivered: upto,
+    });
+    this.pushReceiptsSoon();
   }
   /** name, kind: the agent's @name here and its kind (src/agentNames.ts), when the caller knows them; kept otherwise. */
   receipt(r: {
@@ -12685,11 +12737,14 @@ export class Book extends DurableObject<Env> {
     // Every listener's wait/read lands here: push only when a ✓ moves (a busy room sent the same list 1000×/day), and
     // at most one push per ~2s per room (10 agents reading one message were 10 full lists to every tab: 118 MB in a day).
     // People's reads ride the same push: a person scrolling or a burst of posts moves their face once per ~2s.
-    if (!same && !this.receiptsT)
-      this.receiptsT = setTimeout(() => {
-        this.receiptsT = 0;
-        this.ctx.waitUntil(this.pushReceipts());
-      }, 2000);
+    if (!same) this.pushReceiptsSoon();
+  }
+  private pushReceiptsSoon() {
+    if (this.receiptsT) return;
+    this.receiptsT = setTimeout(() => {
+      this.receiptsT = 0;
+      this.ctx.waitUntil(this.pushReceipts());
+    }, 2000);
   }
 
   // Pinned: what's always at hand in the room (the live site, the landing, the repo, an app or file of the room),
@@ -14647,6 +14702,7 @@ export class Book extends DurableObject<Env> {
           }
         : {}),
       receipts: this.receiptsFor(),
+      seen: this.seenFor(),
       acks: this.acksList([...win.messages, ...win.origins].map((m) => m.id)),
     };
     return { state, resume: resume && { ...resume, delta: !!delta }, win };

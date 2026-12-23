@@ -15,6 +15,7 @@ import {
   PinSchema,
   PollSchema,
   ReceiptSchema,
+  SeenSchema,
   ReminderSchema,
   RoomSnapshotSchema,
   SuggestionSchema,
@@ -154,7 +155,10 @@ export const RoomEventSchemas = {
   reminders: event("reminders", { reminders: z.array(ReminderSchema) }),
   decisions: event("decisions", { decisions: z.array(DecisionSchema) }),
   pins: event("pins", { pins: z.array(PinSchema) }),
-  receipts: event("receipts", { receipts: z.array(ReceiptSchema) }),
+  receipts: event("receipts", {
+    receipts: z.array(ReceiptSchema),
+    seen: z.optional(z.array(SeenSchema)),
+  }),
   older: event("older", {
     messages: z.array(MessageSchema),
     thread: str,

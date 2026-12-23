@@ -119,6 +119,8 @@
     return { before, agent: row.name || prettyModel(row.who), after };
   };
   const read = $derived(footer.readers.filter((r) => r.read).length);
+  // ✓✓ is a person who saw it (as the phone apps draw it): an agent's read (its Claude's read_room) is its own row.
+  const personRead = $derived(people.some((r) => r.read));
   // Readers and the agents that looked and passed, one face each.
   const faces = $derived(footerFaces(footer));
   const STACK = 3;
@@ -244,7 +246,7 @@
     aria-hidden="true"
     data-readers-check
     class="inline-flex h-3 min-w-3 shrink-0 items-center justify-center rounded-full bg-muted pr-[3px] pl-[4px] text-[7px] font-bold leading-none tracking-[-0.25em] text-muted-foreground ring-2 ring-background"
-    >{read ? "✓✓" : "✓"}</span
+    >{personRead ? "✓✓" : "✓"}</span
   >{/snippet}
 
 <div

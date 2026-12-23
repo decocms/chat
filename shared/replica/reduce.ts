@@ -301,7 +301,11 @@ export function reduceRoom(
     case "pins":
       return { ...s, pins: event.pins };
     case "receipts":
-      return { ...s, receipts: event.receipts };
+      return {
+        ...s,
+        receipts: event.receipts,
+        ...(event.seen ? { seen: event.seen } : {}),
+      };
     case "older": {
       const all = new Map(s.messages.map((m) => [m.id, m]));
       event.messages.forEach((m) => {
