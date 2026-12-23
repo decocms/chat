@@ -30,6 +30,8 @@
     saveBriefLocal,
     nextOpen,
     settleLocal,
+    settleSteps,
+    sendSettle,
     unsettleLocal,
     stepRow,
     tomorrowAt9,
@@ -48,7 +50,8 @@
    * this chat (E concluir, S adiar, R responder, J próxima, Esc sair; on a "parece concluída": E concluir, M manter
    * aberta, Enter abrir), each one done folding into a one-line receipt, then "Tudo em dia". What removes rows from the
    * summary's own lists waits 5 s with "Desfazer" before it goes to the server (docs/design.md, Feedback); what the
-   * triage settles goes at once, and you change it by going back to the item. No agent needed.
+   * triage settles goes at once (its stamp once the server took it), and you change it by going back to the item. No
+   * agent needed.
    */
   let {
     brief,
@@ -334,17 +337,16 @@
   }
 
   // ---- the triage: a focus mode over the frame (TriageFocus); each action goes to the server at once, as a reply does.
-  // To change one, go back to it and pick another (canSettle). A refused one comes back open, with its error ----
+  // The item gets its stamp and the triage goes on once the server took it; a refused one stays as it was, with its
+  // error. To change one, go back to it and pick another (canSettle, settleSteps: a concluded thread opens again) ----
   /** What the server refused, by item: shown on that item in the focus mode until you act on it again. */
   let focusErrors = $state<Record<string, string>>({});
   const setFocusError = (key: string, text: string | null) => {
     const { [key]: _, ...rest } = focusErrors;
     focusErrors = text ? { ...rest, [key]: text } : rest;
   };
-  /** Each item's newest settle: a slower, older answer does not undo a newer action. */
-  const settleSeq = new Map<string, number>();
-  /** Each item's requests, one after another: the server ends with the last action. */
-  const settleChain = new Map<string, Promise<unknown>>();
+  /** The items whose E, S or M is on its way: no stamp yet, and their actions wait for the answer. */
+  let saving = $state<string[]>([]);
   const focusItems = $derived.by((): FocusItem[] => {
     const tr = local.triage;
     if (!tr) return [];
@@ -365,6 +367,7 @@
     flush();
     error = null;
     focusErrors = {};
+    saving = [];
     local.end = false;
     local.triage = { keys: queue.map((r) => r.key), at: 0 };
     void loadPeeks(queue);
@@ -427,62 +430,45 @@
   const focusActions: FocusActions = {
     settle(kind, until) {
       const item = focusItems[focusAt];
-      if (!item || !canSettle(item.did, kind)) return;
+      if (!item || saving.includes(item.key) || !canSettle(item.did, kind))
+        return;
+      if (kind === "kept" && item.row.group !== "done") return;
       const row = item.row,
-        was = item.did;
-      const before = was
-        ? ($state.snapshot(
-            [...local.receipts].reverse().find((r) => r.key === row.key),
-          ) ?? null)
-        : null;
+        tr = local.triage;
       const receipt: Receipt = {
         key: row.key,
         title: row.title,
         did: kind,
-        ...(until ? { until } : {}),
+        ...(kind === "snoozed" && until ? { until } : {}),
       };
-      Object.assign(local, settleLocal(local, receipt));
+      const steps = settleSteps(
+        item.did,
+        kind,
+        row.thread,
+        until ?? tomorrowAt9(),
+      );
       setFocusError(row.key, null);
-      const seq = (settleSeq.get(row.key) ?? 0) + 1;
-      settleSeq.set(row.key, seq);
-      const run =
-        kind === "done"
-          ? () =>
-              port.done([
-                {
-                  book: row.book,
-                  thread: row.thread,
-                  refs: row.group === "needs" ? row.refs : [],
-                },
-              ])
-          : kind === "kept"
-            ? // A snoozed one kept open: its snooze ends now, so it is not hidden.
-              () =>
-                port
-                  .keep(row)
-                  .then(
-                    (ok) =>
-                      ok && (was !== "snoozed" || port.snooze(row, Date.now())),
-                  )
-            : () => port.snooze(row, until ?? tomorrowAt9());
-      const sent = (settleChain.get(row.key) ?? Promise.resolve())
-        .then(run)
-        .catch(() => false);
-      settleChain.set(row.key, sent);
-      void sent.then((ok) => {
-        if (ok || settleSeq.get(row.key) !== seq) return;
-        Object.assign(local, unsettleLocal(local, row.key, before));
-        const i = local.triage
-          ? focusItems.findIndex((x) => x.key === row.key)
-          : -1;
-        if (i < 0) {
-          error = t("Não deu para salvar.");
-          return;
-        }
-        setFocusError(row.key, t("Não deu para salvar."));
-        go(i);
-      });
-      advance();
+      saving = [...saving, row.key];
+      void sendSettle(port, row, steps)
+        .catch(() => ({ ok: false, back: false }))
+        .then(({ ok, back }) => {
+          saving = saving.filter((k) => k !== row.key);
+          const here =
+            !!local.triage &&
+            local.triage.keys === tr?.keys &&
+            focusItems[focusAt]?.key === row.key;
+          if (ok) {
+            Object.assign(local, settleLocal(local, receipt));
+            // An answer after you left: the summary shows its receipt and the end.
+            if (!local.triage) local.end = true;
+            if (here) advance();
+            return;
+          }
+          // What it had was taken back, the rest did not go: it is open again.
+          if (back) Object.assign(local, unsettleLocal(local, row.key, null));
+          if (local.triage) setFocusError(row.key, t("Não deu para salvar."));
+          else error = t("Não deu para salvar.");
+        });
     },
     async reply(text) {
       const item = focusItems[focusAt];
@@ -516,7 +502,11 @@
     const tr = local.triage;
     if (!tr) return;
     local.triage = null;
-    if (local.receipts.some((r) => tr.keys.includes(r.key))) local.end = true;
+    if (
+      local.receipts.some((r) => tr.keys.includes(r.key)) ||
+      saving.some((k) => tr.keys.includes(k))
+    )
+      local.end = true;
   }
   const counts = $derived(receiptCounts(local.receipts));
   /** The end's receipt: what was done, what is left, and when the next summary comes. */
@@ -924,4 +914,5 @@
     {threads}
     {vb}
     error={focusErrors[focusItems[focusAt]?.key ?? ""] ?? null}
+    saving={saving.includes(focusItems[focusAt]?.key ?? "")}
   />{/if}

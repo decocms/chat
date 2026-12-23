@@ -707,6 +707,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             if (threads.length || refs.length) void services.personal.refresh();
             return cleared && threads.every(Boolean);
           },
+          // The triage's other action on a concluded item: the thread opens again, as the sidebar's "Reabrir thread".
+          reopen: (row) =>
+            sendRoomCommandOnceHttp(row.book, row.thread, {
+              t: "epic.status",
+              id: row.thread,
+              status: "doing",
+            }).then(
+              (ok) => {
+                if (ok) void services.personal.refresh();
+                return ok;
+              },
+              () => false,
+            ),
           snooze: (row, until) =>
             services.personal.api.smartSnooze(row.book, row.thread, until).then(
               () => true,
