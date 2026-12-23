@@ -9353,6 +9353,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-22 · feat/phone-back-transition · The phone's pages slide, and its lists stay, behind a flag
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for Back and Forward on the phone as in a native app: a matching pair of motions, and never a skeleton for a list that the phone has. Before, leaving the phone's home closed the Inbox's list and destroyed the page. Back built it again: a skeleton until `/api/inbox/threads` answered, then the first page only, at the top. A room's threads panel lost its scroll.
+- Decision:
+  - The home and the threads panel stay built under the page that they opened. Keeping only the data was tried first: the 40 rows took about 400 ms to build again with a CPU 4 times slower.
+  - The Inbox's list stays open while you are in a room, as on a computer. It costs one `/api/inbox/threads` read each time that what waits on you changes.
+  - The direction comes from the history (`vbAt`), not from how deep a page is: a thread can open its room's list, and Back must still look like Back. The field is in the history entries of everyone and does nothing without the flag.
+  - The whole screen slides as two pictures. The bars move with their page.
+  - The slide ends when a finger touches the screen, because the pictures take no touch.
+  - After Back, the focus goes to the box around the row, not to the row: the row's tooltip opens on focus and would stay over the list.
+  - All of it is behind the flag, also the parts that are only a fix (the kept lists, the saved room before its first draw).
+- Other options: only the saved rows (above); a slide of the content under fixed bars (the bars of the home and of a room are different, so they would jump); a router library.
+- Risk: medium for the person with the flag (a page not drawn stays in memory and follows the live data). Low for the others.
+- Undo: set `NATIVE_BACK` to `off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-22 · feat/room-opens-on-for-you · A room's threads open on Pra você
 
 - Agent: claude-opus-5-5
