@@ -547,7 +547,8 @@
                   />
                 </label>
                 {#if desktopApp}<label class="{rowClass} cursor-pointer">
-                    <div class="flex min-w-0 flex-col gap-0.5">
+                    <!-- flex-1: the longer line wraps, the switch stays at the right. -->
+                    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span id="settings-desktop-links"
                         >{en
                           ? "Open room links in the desktop app"
@@ -555,8 +556,8 @@
                       >
                       <p class={hint}>
                         {en
-                          ? "A room link opened in this browser goes to the deco.chat app."
-                          : "Um link de sala aberto neste navegador vai para o app do deco.chat."}
+                          ? "A room link opened in this browser goes to the deco.chat app. Turn it off to open them here again."
+                          : "Um link de sala aberto neste navegador vai para o app do deco.chat. Desligue para voltar a abrir aqui."}
                       </p>
                     </div>
                     <Switch

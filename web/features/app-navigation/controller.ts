@@ -373,6 +373,8 @@ export function createAppNavigationSession(
     document.addEventListener("visibilitychange", companyBack, true);
   // "Instale o app" (Gimenes #5843): null until known, read once per signed-in person; a failed read stays null.
   const appInstalled = writable<boolean | null>(null);
+  // "Abrir links de sala no app?" (download/DesktopAsk.svelte): the same read's `desktop`.
+  const desktopApp = writable<boolean | null>(null);
   let appEmail = "",
     appLoad: AbortController | null = null;
   const stopApp = personal.state.subscribe((value) => {
@@ -381,12 +383,15 @@ export function createAppNavigationSession(
     appEmail = value.me.email;
     appLoad?.abort();
     appInstalled.set(null);
+    desktopApp.set(null);
     const abort = (appLoad = new AbortController());
     Promise.resolve(abort.signal)
       .then(load)
       .then(
         (result) => {
-          if (appLoad === abort) appInstalled.set(result.app);
+          if (appLoad !== abort) return;
+          appInstalled.set(result.app);
+          desktopApp.set(result.desktop);
         },
         () => {},
       );
@@ -407,6 +412,7 @@ export function createAppNavigationSession(
       callbacks.navigate({ roomId: main });
     },
     appInstalled: { subscribe: appInstalled.subscribe },
+    desktopApp: { subscribe: desktopApp.subscribe },
     joinCompany,
     refreshCompany,
     openCompany,

@@ -9645,3 +9645,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The pill has no height and no pointer events. It does not move the rows.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/ask-open-in-app · The web asks once to open room links in the app
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock and the plan (room b1e9be13fb69, thread 93ce4320, m7695–m7697): people start in the desktop app and end up on the web, and nobody finds the switch "Abrir links de salas no app desktop" (decocms/chat#941). The plan did not say how the server knows that a person uses the desktop app, or some small details.
+- Decision:
+  - `GET /api/me/app` gets `desktop`: true when the person has a live OAuth grant with scope `person` of the client "deco.chat desktop" (the name that chat-desktop `src/person.rs` registers). The app refreshes its token while it runs, and each refresh moves the grant's end 30 days ahead (`refreshTokenIdleTTL`), so a live grant means a use in the last 30 days. No new table and no new write. It reads at most 5 pages of the person's grants, once per page load (the same read as "Instale o app").
+  - The signal is about the account, not this computer. So after "Sim" the row says "Não abriu? Baixar o app" (`/download`).
+  - "Sim" also ends the asks in this browser. A person who turns the switch off later in Settings does not get the ask again.
+  - A room shows the ask while it is not answered: a person who ignores it in one room sees it in the next room.
+  - The row is a new component (`web/features/download/DesktopAsk.svelte`): no existing component asks a yes/no question at the top of a room. It uses the studio `Button`, `IconButton` and `Icon`.
+  - No `track()` event: the browser app has no event path (see the entries above). The server cannot see the answer, because the switch is per browser (`localStorage`).
+- Other options: The machines of the menu bar app (`machines` kind `app`): they also count `deco-chat herdr` runs, and the Windows app does not check in there. A new "last seen" stamp for person grants: a write on each request of the app. Ask on every computer of the account with no signal (an ask for an app that is not there).
+- Risk: low. A wrong `desktop` shows one ask that the person can decline. A failed grant read is false (no ask).
+- Undo: Revert the pull request.
+- Status: open
