@@ -9264,6 +9264,24 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-22 · feat/thread-prefetch-flag · Threads read before the click, behind a flag
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked to try the thread download in production for one person, behind `src/flags.ts` (room b1e9be13fb69, thread a42b173d, msg 6439). The prototype has its own sync core; the app has its session, reducer and data flow. The repository is public.
+- Decision:
+  - The prototype's core is not used. The app's session stays the truth, and saved messages only join the room before the first frame. A failure is "no saved copy".
+  - The flag is `thread_prefetch`, a SHA-256 of the email in the code (as the smart Inbox had), with the Worker var `THREAD_PREFETCH` to turn it off or widen it.
+  - A saved thread shows under the same conditions as the app's saved room, without waiting for an access check. The prototype's stricter rule made a click at the start of the page wait one round trip.
+  - Each draw from a saved copy is checked with one read. It replaces the page that the click asks for today, so a hit does not cost more requests than a normal open.
+  - The background reads are `messages.list` and `messages.getMany` only. Reading whole rooms that this device never opened (`room.get`) was removed: it can write a first read point for the person. So the first open of such a room is as today.
+  - A refused read of a room takes it off the screen in every tab of the browser, through a `BroadcastChannel` that only the flag's chunk opens. Without it, a second tab kept the room until its own next refusal and could save it again.
+  - A database of its own, not a new store in `deco-room-cache`: that version change would touch everyone.
+  - No holdout. With one person it would make some of their clicks slow and still give few samples. The comparison is `nav_fill`: `prefetch_hit` against `prefetch_miss`, and against the other sources, which are the people without the flag.
+- Other options: put the messages in the saved rooms (the 400-message limit cuts exactly the older threads); memory only (a reload starts again from nothing); replace the session's sync with the prototype's core (a large change before there is a result).
+- Risk: medium for the person with the flag (a stale line can show until the check ends). Low for the others: the door does nothing, and the session's new hook is not set or returns the same room.
+- Undo: set `THREAD_PREFETCH` to `off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-22 · feat/thread-row-end-slot · One slot at the end of a thread row
 
 - Agent: claude-opus-5-6
