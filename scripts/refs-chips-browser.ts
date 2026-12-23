@@ -735,6 +735,15 @@ try {
     // A click outside closes it.
     await bia.mouse.click(5, 5);
     await expect(agentCard).toHaveCount(0);
+
+    await bia.setViewportSize({ width: 390, height: 844 });
+    await avatar.click();
+    await expect(card).toHaveAttribute("data-slot", "drawer-content");
+    await expect(card).toHaveAttribute("data-side", "bottom");
+    await expect(card.locator(`[data-card-dm="${email}"]`)).toBeVisible();
+    await bia.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await expect(avatar).toBeFocused();
   });
 
   await run("i-link-chip-current-name", async () => {
