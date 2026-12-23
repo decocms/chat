@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { readable } from "svelte/store";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -20,10 +20,13 @@
   let {
     search,
     lang = "pt",
+    away = false,
     room,
   }: {
     search?: SearchSession;
     lang?: HomeLanguage;
+    /** The home stays built under the page it opened (HomePanel `away`): the search waits until it is back. */
+    away?: boolean;
     /** The room's search (InboxList): its words, what an edit does, and its labels. */
     room?: {
       value: string;
@@ -59,8 +62,8 @@
   const words = $derived(room ? room.value : searching ? $view.query : "");
   /** The entry's words on screen: the search in place with them, or the list. */
   let shown = false;
-  async function sync() {
-    if (!search) return;
+  async function sync(returned = false) {
+    if (!search || away) return;
     const words = kept();
     if (words === null) {
       if (searching) search?.close();
@@ -72,9 +75,19 @@
       return;
     }
     shown = true;
+    if (returned && !searching && search.reopen(words)) return;
     if (!searching) search?.open(true);
     if ($view.query !== words) search?.edit(words);
   }
+  // The kept home is on screen again: the route change closed its search, so the entry's results come back here.
+  let left = false;
+  $effect(() => {
+    if (away) left = true;
+    else if (left) {
+      left = false;
+      untrack(() => void sync(true));
+    }
+  });
   onMount(() => {
     if (!search) return;
     // Back from a result's room lands on the search's entry: its results come back.

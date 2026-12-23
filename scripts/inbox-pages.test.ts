@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
-import { encodeCursor } from "../shared/inboxCursor";
+import { cursorAfter, decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
 import { createApplicationInbox } from "../web/features/application/inbox";
 
@@ -15,6 +15,8 @@ function setup(total: number, room?: string, opaque = false) {
   const reads: { limit: number; cursor?: string }[] = [];
   const me = { email: ME, waits: [] as unknown[] };
   const server = writable(me);
+  // A read can be late, or fail.
+  let hold: (read: number) => Promise<void> = async () => {};
   let wait = 0;
   const owner = createApplicationInbox(
     {
@@ -33,13 +35,20 @@ function setup(total: number, room?: string, opaque = false) {
             page: { limit: number; cursor?: string },
           ) => {
             reads.push(page);
-            const sorted = [...threads].sort((a, b) => b.ts - a.ts);
+            await hold(reads.length);
+            const place = (row: InboxThread) => ({
+              ts: row.ts,
+              book: row.book_id,
+              thread: row.thread,
+            });
+            const after = decodeCursor(page.cursor);
+            const sorted = [...threads].sort((a, b) =>
+              cursorAfter(place(a), place(b)) ? 1 : -1,
+            );
             const from = page.cursor?.startsWith("at-")
               ? Number(page.cursor.slice(3))
               : page.cursor
-                ? sorted.findIndex(
-                    (row) => row.ts < JSON.parse(atob(page.cursor!))[0],
-                  )
+                ? sorted.findIndex((row) => cursorAfter(place(row), after!))
                 : 0;
             const rows = from < 0 ? [] : sorted.slice(from, from + page.limit);
             const last = rows.at(-1);
@@ -106,6 +115,15 @@ function setup(total: number, room?: string, opaque = false) {
       );
     },
     server: () => threads,
+    hold(late: typeof hold) {
+      hold = late;
+    },
+    /** Each state that the list publishes from now on. */
+    watch(look: (ids: string[]) => void) {
+      return owner.state.subscribe((value) => {
+        if (value.binding) look(value.threads.map((row) => row.thread));
+      });
+    },
     remove(id: string) {
       threads = threads.filter((row) => row.thread !== id);
     },
@@ -224,25 +242,51 @@ for (const room of [undefined, "room"])
         list.owner.open();
         await list.rest();
         const mine = () => new Set(list.server().map((row) => row.thread));
+        // In every state that the list publishes, not only at rest.
+        let had: string[] = [];
+        const problems: string[] = [];
+        const stop = list.watch((ids) => {
+          const now = new Set(ids),
+            still = mine();
+          if (now.size !== ids.length) problems.push("a row is there twice");
+          for (const id of had)
+            if (still.has(id) && !now.has(id)) problems.push(`${id} went away`);
+          had = ids;
+        });
         for (let step = 0; step < 25; step++) {
           const before = list.ids().filter((id) => mine().has(id));
           const some = () =>
             list.server()[random(list.server().length)]!.thread;
-          const kind = random(5);
+          const kind = random(6);
           if (kind === 0) await list.more(random(2) === 0);
           else if (kind === 1) list.remove(some());
           else if (kind === 2)
             list.bump(Array.from({ length: random(60) }, some));
-          else await list.wait(some());
+          else if (kind === 3) {
+            // Down the list, to a place that it reached.
+            const rows = list.view().threads;
+            const to = rows[random(rows.length)]!,
+              from = rows[random(rows.length)]!;
+            if (
+              from.ts > to.ts &&
+              to !== rows.at(-1) &&
+              mine().has(from.thread)
+            )
+              list.sink(from.thread, to.ts - 0.5);
+            await list.wait(some());
+          } else await list.wait(some());
           const now = new Set(list.ids());
           expect(before.filter((id) => mine().has(id) && !now.has(id))).toEqual(
             [],
           );
           expect(now.size).toBe(list.ids().length);
+          expect(problems).toEqual([]);
           const times = list.view().threads.map((row) => row.ts);
           expect(times).toEqual([...times].sort((a, b) => b - a));
         }
-        for (let turn = 0; turn < 20; turn++) await list.wait("t1");
+        for (let turn = 0; turn < 30; turn++) await list.wait("t1");
+        expect(problems).toEqual([]);
+        stop();
         const truth = new Map(list.server().map((row) => [row.thread, row]));
         for (const row of list.view().threads)
           expect(row).toEqual(truth.get(row.thread)!);
@@ -261,4 +305,44 @@ for (const room of [undefined, "room"])
       expect(list.ids()).toHaveLength(30);
       expect(list.view().next).toBeNull();
     });
+    for (const fails of [false, true])
+      test(`a row that moved to a later page stays while that page is ${fails ? "late, and fails" : "late"}`, async () => {
+        const list = setup(300, room);
+        list.owner.open();
+        await list.rest();
+        for (let page = 0; page < 3; page++) await list.more();
+        expect(list.ids()).toHaveLength(160);
+        list.sink("t20", 100_000 - 120.5);
+        list.remove("t30");
+        list.reads.length = 0;
+        const states: { count: number; gone: boolean }[] = [];
+        list.watch((ids) =>
+          states.push({
+            count: ids.filter((id) => id === "t20").length,
+            gone: !ids.includes("t30"),
+          }),
+        );
+        let go = () => {};
+        list.hold((read) =>
+          read === 3
+            ? new Promise((done, fail) => {
+                go = () => (fails ? fail(Error("late")) : done());
+              })
+            : Promise.resolve(),
+        );
+        await list.wait("t1");
+        expect(list.reads).toHaveLength(3);
+        // The first pages' new data shows; nothing went yet.
+        expect(list.ids()[0]).toBe("t1");
+        expect(states.every((state) => state.count === 1 && !state.gone)).toBe(
+          true,
+        );
+        go();
+        await list.rest();
+        expect(states.every((state) => state.count === 1)).toBe(true);
+        expect(list.ids().includes("t30")).toBe(fails);
+        expect(
+          list.view().threads.find((row) => row.thread === "t20")!.ts,
+        ).toBe(fails ? 99_980 : 100_000 - 120.5);
+      });
   });

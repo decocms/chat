@@ -9409,8 +9409,9 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Agent: claude-opus-5-6
 - Context: A refresh read the first page again (50 threads at most) and put it in the place of the whole list. A thread that "Não lidas" had found further down went away, and the search stayed stopped until "Mostrar mais". In a short list, a new thread on top pushed the last row out.
 - Decision:
-  - One rule for each list, with and without the flag `native_back`; `keepsPages` of `feat/phone-motion-2` is removed. A refresh reads again the pages that the list reached, from the top, one after the other, four at most (200 threads). Each read gives its rows their new data, and a thread that is no longer there goes.
-  - A longer list keeps its far rows. The fourth read takes one page of them in turn, and a far row goes only when a second turn does not find it. A thread done or dismissed on another device can thus stay in the far part for some refreshes.
+  - One rule for each list, with and without the flag `native_back`; `keepsPages` of `feat/phone-motion-2` is removed. A refresh reads again the pages that the list reached, from the top, one after the other, four at most (200 threads).
+  - Each page only gives rows their new data and adds rows. Rows go only at the end, when all the pages reached were read. After a failed page no row goes. A row that a page did not find stays in its old place until a later page has it, so no state of the list is without it, or has it twice.
+  - A longer list keeps its far rows. The fourth read takes one page of them in turn, and a row goes only after a full round without it. In such a list, a thread done or dismissed on another device can thus stay for some refreshes, at any place.
   - The first page shows as soon as it comes, before the other pages. The web reads the page's cursor to know which rows a page covers (`shared/inboxCursor.ts`).
   - The saved copy that a reload draws first is still replaced by the first page.
 - Other options: read all the pages on each refresh (a list of 500 rows makes 10 reads each time something waits on you); two reads at most, with all the rows after the first page in turn (a deleted thread stays longer after Back on the phone); start the search again after a refresh (the row goes and comes back).
