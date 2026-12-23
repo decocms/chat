@@ -51,7 +51,7 @@
   };
   /** The rows drawn: a phone shows about ten. More come only while they do not fill it. The page slides only after they
    *  are drawn, so a room that is on this phone starts with fewer. */
-  const STEP = untrack(() => (given.kept ? 6 : 12));
+  const STEP = untrack(() => (given.kept ? 8 : 12));
   let count = $state(STEP);
   const start = $derived(
       saved.unread ? 0 : Math.max(0, saved.list.length - count),

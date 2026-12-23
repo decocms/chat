@@ -115,7 +115,10 @@ const isRefusal = (error: ContentError) =>
 export type PagePreview = {
   roomId: string;
   thread: string;
-  saved: SavedThread;
+  /** The thread's chat. */
+  saved?: SavedThread;
+  /** The room's threads list. */
+  list?: Room;
 };
 export type ApplicationPwa = Pick<
   PwaService,
@@ -719,19 +722,28 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   });
   /** The picture of the page that slides in, over the page on screen, until the page itself is built under it. */
   const pagePreview = writable<PagePreview | null>(null);
-  /** The picture of a thread's chat, when its room is on this phone. Null: the page slides once it is built. */
+  /** The picture of a thread's chat, or of a room's threads list, when the room is on this phone. Null: the page slides once it is built. */
   function previewOf(to: ApplicationRoute): PagePreview | null {
     if (to.kind !== "room") return null;
     const { roomId, threads, messageId, fileId, document, app } = to.target,
       thread = to.target.thread || "main",
       account = answeredAccount();
-    // Only a page that opens as the chat, at its own place.
-    if (thread === "main" || threads || messageId || fileId || document || app)
-      return null;
+    // Only a page that opens as the chat, at its own place, or as the list.
+    const list = !!threads && thread === "main";
+    if (list !== (thread === "main")) return null;
+    if (messageId || fileId || document || app) return null;
     const open = root.read();
     if (!account || roomId === refusedRoom) return null;
     if (open.roomId === roomId && open.thread === thread) return null;
     const room = root.kept(roomId, thread, account);
+    if (list)
+      return room &&
+        open.roomId !== roomId &&
+        !isConversationRoom(get(personal.state).me ?? null, roomId) &&
+        !isSmartInboxId(roomId) &&
+        !room.call?.length
+        ? { roomId, thread, list: room }
+        : null;
     // A draft can be taller than the empty composer.
     if (
       !room ||

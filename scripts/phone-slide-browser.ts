@@ -407,6 +407,9 @@ try {
       await say(other, id, count);
     }
 
+  const late = await thread("Chegou agora");
+  await say(page, late, 8);
+
   const cdp = await context.newCDPSession(page);
   const settle = async () => {
     await page.waitForTimeout(1_200);
@@ -536,8 +539,6 @@ try {
     }
   // A thread that got its messages after this phone last had the room: it opens at its first unread one.
   await page.goto(base);
-  const late = await thread("Chegou agora");
-  await say(page, late, 8);
   await say(other, late, 60);
   await page.waitForTimeout(4_000);
   const lateRow = page.locator(

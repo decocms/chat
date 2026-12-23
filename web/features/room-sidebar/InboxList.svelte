@@ -79,7 +79,10 @@
     onmenu,
     menuThread,
     action,
+    most,
   }: {
+    /** Draw at most this many rows: a picture of the list's first screen (room-shell/ThreadsPreview). */
+    most?: number;
     /** The bar's + (Sidebar: Nova thread in this room), after the search; on a phone (`true`), the home's floating +. */
     action?: Snippet<[boolean?]>;
     room: Room;
@@ -412,7 +415,9 @@
         .map((id) => shown.findIndex((row) => row.epic.id === id)),
     }),
   );
-  const drawnRows = $derived(shown.slice(range.first, range.last));
+  const drawnRows = $derived(
+    shown.slice(range.first, Math.min(range.last, most ?? range.last)),
+  );
   // The rows' order, per room and chip: a reorder in the same list slides, a new list does not.
   const order = $derived(drawnRows.map((row) => row.epic.id).join());
   $effect.pre(() => {

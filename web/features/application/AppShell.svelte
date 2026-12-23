@@ -17,6 +17,7 @@
   import { BACK_AT_LIST_MS, createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
   import RoomSkeleton from "../room-shell/RoomSkeleton.svelte";
+  import ThreadsPreview from "../room-shell/ThreadsPreview.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
@@ -1338,6 +1339,10 @@
         </div>{/if}
     </div>
   {/if}
+  {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
+        room={$pagePreview.list}
+        {services}
+      />{/if}{/snippet}
   <!-- A phone, flag `native_back`: the picture of the thread that slides in, over the page that it leaves. The thread
     itself is built under it and takes its place (services `pagePreview`). -->
   {#if $pagePreview}<div
@@ -1350,6 +1355,7 @@
           roomId={$pagePreview.roomId}
           thread={$pagePreview.thread}
           kept={$pagePreview.saved}
+          panel={$pagePreview.list ? threadsPicture : undefined}
           {services}
           onhome={() => {}}
         />{/key}

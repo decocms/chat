@@ -10,7 +10,7 @@
     ROOM_TOP_BAR,
     roomPillRow,
   } from "../room-sidebar/listHead";
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import {
     COMPOSER_BOX,
@@ -70,7 +70,10 @@
     onhome,
     beside = false,
     kept,
+    panel,
   }: {
+    /** The room's threads list (ThreadsPreview), in the place of the chat and the composer: the phone's panel. */
+    panel?: Snippet;
     roomId: string | null;
     /** Drawn beside the Home's list (`?inbox=1`): no room sidebar and no doc, as a DM's. */
     beside?: boolean;
@@ -82,6 +85,8 @@
     onhome(event: MouseEvent): void;
   } = $props();
   const personal = untrack(() => services.personal.state);
+  /** The picture that slides in on a phone: nothing of the computer's frame is built for it. */
+  const picture = $derived(!!kept || !!panel);
   // A DM's (or a group conversation's) sidebar is your DM list, already known: draw it for real, so it stays put.
   const dm = $derived(!!roomId && isConversationRoom($personal.me, roomId));
   // The chat channel is receive-only: no call and no composer, as the room will open.
@@ -209,7 +214,7 @@
          and the pills, drawn by the same components with the same classes and pills (room-sidebar/listHead.ts), inert,
          then the rows' skeleton. The room's name is in the central bar. -->
     <!-- A DM's list is AppShell's, drawn beside this already (the same instance as on the Inbox). -->
-    {#if !half && threadsOpen}<aside
+    {#if !half && threadsOpen && !picture}<aside
         aria-hidden="true"
         class="hidden w-room-sidebar min-h-0 flex-col gap-6 overflow-hidden border-r border-border bg-sidebar p-2 text-sidebar-foreground md:row-span-2 md:flex"
       >
@@ -247,82 +252,88 @@
         </div>
       </aside>{/if}
 
-    <header
-      data-room-skeleton-header
-      aria-hidden="true"
-      class={[
-        HEADER_CONTAINER,
-        "pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex",
-      ]}
-    >
-      <!-- The title in a box that may shrink under its minimum, as RoomHeader's: in a narrow bar the slots keep the bar's
+    {#if !picture}<header
+        data-room-skeleton-header
+        aria-hidden="true"
+        class={[
+          HEADER_CONTAINER,
+          "pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-2 md:row-start-1 md:flex",
+        ]}
+      >
+        <!-- The title in a box that may shrink under its minimum, as RoomHeader's: in a narrow bar the slots keep the bar's
            end and overlap the title, rather than running past the end (msg 3382). -->
-      <div class="flex min-w-0 flex-1 basis-0 items-center gap-1">
-        <!-- ◧, as RoomHeader draws it in a room with its threads bar, so the title does not move when the room lands. -->
-        {#if !half}<span
-            class="-ml-2 grid size-8 shrink-0 place-items-center text-muted-foreground"
-            ><Icon icon="layout-left" size={18} /></span
-          >{/if}
-        <div
-          data-header-title
-          class={["flex flex-1 basis-0 items-center", HEADER_TITLE_MIN]}
-        >
-          {#if solo && thread === "main"}<span
-              class="flex min-w-0 flex-col leading-5"
-              ><b class="truncate text-sm font-semibold">chat</b><span
-                class="truncate text-xs text-muted-foreground"
-                >{t("Seu Inbox · avisos, novidades e resumo")}</span
-              ></span
-            >{:else}
-            {@render mark("size-6")}
-            <span class="flex min-w-0 items-center gap-1 pl-1">
-              {#if title}<span class="max-w-56 min-w-0 truncate font-medium"
-                  >{title}</span
-                >
-              {:else}{@render line("w-24")}{/if}
-              {#if !dm && thread !== "main"}
-                <Icon
-                  icon="chevron-right"
-                  size={14}
-                  class="shrink-0 text-subtle-foreground"
-                />
-                {@render line("w-40")}
-              {/if}
-            </span>
-          {/if}
+        <div class="flex min-w-0 flex-1 basis-0 items-center gap-1">
+          <!-- ◧, as RoomHeader draws it in a room with its threads bar, so the title does not move when the room lands. -->
+          {#if !half}<span
+              class="-ml-2 grid size-8 shrink-0 place-items-center text-muted-foreground"
+              ><Icon icon="layout-left" size={18} /></span
+            >{/if}
+          <div
+            data-header-title
+            class={["flex flex-1 basis-0 items-center", HEADER_TITLE_MIN]}
+          >
+            {#if solo && thread === "main"}<span
+                class="flex min-w-0 flex-col leading-5"
+                ><b class="truncate text-sm font-semibold">chat</b><span
+                  class="truncate text-xs text-muted-foreground"
+                  >{t("Seu Inbox · avisos, novidades e resumo")}</span
+                ></span
+              >{:else}
+              {@render mark("size-6")}
+              <span class="flex min-w-0 items-center gap-1 pl-1">
+                {#if title}<span class="max-w-56 min-w-0 truncate font-medium"
+                    >{title}</span
+                  >
+                {:else}{@render line("w-24")}{/if}
+                {#if !dm && thread !== "main"}
+                  <Icon
+                    icon="chevron-right"
+                    size={14}
+                    class="shrink-0 text-subtle-foreground"
+                  />
+                  {@render line("w-40")}
+                {/if}
+              </span>
+            {/if}
+          </div>
         </div>
-      </div>
-      <!-- The loaded bar's slots, in its order and sizes (RoomHeader), from what the route already says (Gimenes msg
+        <!-- The loaded bar's slots, in its order and sizes (RoomHeader), from what the route already says (Gimenes msg
            3287): a thread's status, the room's actions (the star only in the room, not beside the Inbox's list), the
            invite, the call, ⋮ without hover, ◫. Nothing here is added or removed when the room lands. -->
-      {#if statusSlot}<Skeleton data-bar-slot class={HEADER_STATUS_SLOT} />{/if}
-      {#if roomBar && !beside}{@render desktopIcon("star-01")}{/if}
-      {#if roomBar}{#each ["link-01", "zap"] as const as icon (icon)}
-          {@render desktopIcon(icon)}
-        {/each}{/if}
-      {#if roomBar && member}{@render desktopIcon("user-plus-01")}{/if}
-      {#if !channel && !room?.in_call}<span
-          data-bar-slot
-          class={[
-            buttonVariants({ variant: "ghost", size: HEADER_BUTTON }),
-            HEADER_COMPACT_BUTTON,
-            "text-muted-foreground",
-          ]}
-          ><Icon icon="phone" /><span class={HEADER_COMPACT_LABEL}
-            >{t("Call")}</span
-          ></span
-        >{/if}
-      {#if thread !== "main" && member}{@render desktopIcon(
-          "dots-vertical",
-          "[@media(hover:hover)]:hidden",
-        )}{/if}
-      <!-- ◫ with the panel shut, hidden where the card beside the chat shows: RoomHeader's rule on the same container. -->
-      {#if !documentOpen}{@render desktopIcon(
-          "layout-right",
-          HEADER_PANEL_TOGGLE_CARD,
-        )}{/if}
-      {#if solo}{@render desktopIcon("cpu-chip-01", "size-9 rounded-full")}{/if}
-    </header>
+        {#if statusSlot}<Skeleton
+            data-bar-slot
+            class={HEADER_STATUS_SLOT}
+          />{/if}
+        {#if roomBar && !beside}{@render desktopIcon("star-01")}{/if}
+        {#if roomBar}{#each ["link-01", "zap"] as const as icon (icon)}
+            {@render desktopIcon(icon)}
+          {/each}{/if}
+        {#if roomBar && member}{@render desktopIcon("user-plus-01")}{/if}
+        {#if !channel && !room?.in_call}<span
+            data-bar-slot
+            class={[
+              buttonVariants({ variant: "ghost", size: HEADER_BUTTON }),
+              HEADER_COMPACT_BUTTON,
+              "text-muted-foreground",
+            ]}
+            ><Icon icon="phone" /><span class={HEADER_COMPACT_LABEL}
+              >{t("Call")}</span
+            ></span
+          >{/if}
+        {#if thread !== "main" && member}{@render desktopIcon(
+            "dots-vertical",
+            "[@media(hover:hover)]:hidden",
+          )}{/if}
+        <!-- ◫ with the panel shut, hidden where the card beside the chat shows: RoomHeader's rule on the same container. -->
+        {#if !documentOpen}{@render desktopIcon(
+            "layout-right",
+            HEADER_PANEL_TOGGLE_CARD,
+          )}{/if}
+        {#if solo}{@render desktopIcon(
+            "cpu-chip-01",
+            "size-9 rounded-full",
+          )}{/if}
+      </header>{/if}
 
     <main
       class="flex min-h-0 min-w-0 flex-col bg-background md:col-start-2 md:row-start-2"
@@ -385,6 +396,8 @@
                 class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
                 >{#if solo && thread === "main"}<span class="truncate"
                     >chat</span
+                  >{:else if panel}<span class="min-w-0 truncate"
+                    >{t("Threads")}</span
                   >{:else if title}<span class="truncate">{title}</span
                   >{:else}<span class="flex h-5 min-w-0 items-center"
                     >{@render line("w-32 max-w-full")}</span
@@ -393,6 +406,9 @@
               {#if solo && thread === "main"}<span
                   class="max-w-full truncate text-xs leading-4 text-muted-foreground"
                   >{t("Seu Inbox · resumo só seu")}</span
+                >{:else if panel}<span
+                  class="max-w-full truncate text-xs leading-4 text-muted-foreground"
+                  >{title}</span
                 >{:else if roomMain}<span class="flex h-4 items-center"
                   >{@render line("w-24", "h-2.5")}</span
                 >{/if}
@@ -410,7 +426,10 @@
         </span>
       </header>
 
-      {#if saved}<SavedThread {saved} {services} />{:else}<div
+      {#if panel}{@render panel()}{:else if saved}<SavedThread
+          {saved}
+          {services}
+        />{:else}<div
           class="flex min-h-0 flex-1 flex-col overflow-hidden px-4 md:px-6"
         >
           <div
@@ -463,7 +482,7 @@
         ]}
       >
         <!-- The composer's own shape (composer/shape.ts), so nothing moves when it loads. -->
-        {#if !channel}<div class={["max-md:contents", COMPOSER_SLOT]}>
+        {#if !channel && !panel}<div class={["max-md:contents", COMPOSER_SLOT]}>
             <div class={COMPOSER_FRAME}>
               <div
                 data-chat-box-skeleton
@@ -484,7 +503,9 @@
             </div>
           </div>{/if}
         <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items: Doc · Threads · Chat · Apps · Arquivos. -->
-        {#if phoneFoot}<div class={["md:hidden", PHONE_THREAD_BAR_SPACE]}></div>
+        {#if phoneFoot}{#if !panel}<div
+              class={["md:hidden", PHONE_THREAD_BAR_SPACE]}
+            ></div>{/if}
           <PhoneBar aria-hidden="true" inert
             ><PhoneBarItem
               label={paneLabel("doc", en)}
@@ -493,11 +514,12 @@
             /><PhoneBarItem
               label={t("Threads")}
               icon="layers-two-01"
+              active={!!panel}
               {t}
             /><PhoneBarItem
               label={t("Chat")}
               icon="message-dots-square"
-              active
+              active={!panel}
               {t}
             />{#each FOOT_SKELETON as pane (pane)}<PhoneBarItem
                 label={paneLabel(pane, en)}
@@ -509,7 +531,7 @@
     </main>
 
     <!-- The open panel has its own header, in the same column as the pane. -->
-    {#if documentOpen}<section
+    {#if documentOpen && !picture}<section
         data-room-skeleton-document
         aria-hidden="true"
         use:roomDocumentWidth={documentPane}
