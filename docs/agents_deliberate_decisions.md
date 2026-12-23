@@ -9268,8 +9268,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
 
 - Agent: Codex
 - Context: The current runner accepts unscoped snapshots and can identify terminals by name alone. The first pilot must preserve running processes.
-- Decision: Use the hub's exclusive loopback bind and a child pipe to verify supervision. Require authenticated local consent for each login. Keep the probe out of reconciliation until it can verify fresh state and terminal ownership.
+- Decision: Use the hub's exclusive loopback bind and a child pipe to verify supervision. Treat a manual `listen` or a `watch` as the local request. Verify the request against its login and keep it in the hub. Keep the probe out of reconciliation until it can verify fresh state and terminal ownership.
 - Other options: The current PID files permit inspection. They cannot prove ownership for handoff or terminal actions.
 - Risk: low
-- Undo: Run `deco-chat runner-pilot disable` and open `watch` again to use its existing runner.
+- Undo: Revert the pull request. Logout revokes the current probe.
 - Status: open

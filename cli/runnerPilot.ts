@@ -9,20 +9,16 @@ export type RunnerScope = {
   login: string;
 };
 
-export type RunnerGrant = RunnerScope & { consent: string };
-
-export function sameRunnerScope(a: RunnerScope | null, b: RunnerScope | null) {
-  return (
-    !!a &&
-    !!b &&
-    a.account === b.account &&
-    a.origin === b.origin &&
-    a.machine === b.machine &&
-    a.login === b.login
-  );
+export function runnerScopeKey(scope: RunnerScope | null) {
+  if (!scope) return null;
+  return createHash("sha256")
+    .update(
+      JSON.stringify([scope.account, scope.origin, scope.machine, scope.login]),
+    )
+    .digest("hex");
 }
 
-/** The pilot uses the hub's one HTTP socket. An exclusive bind gives each profile one supervisor, even after a crash. */
+/** The pilot uses the hub's one HTTP socket. An exclusive bind gives each profile one supervisor. */
 export function runnerPilotPort(profile: string) {
   const hash = createHash("sha256").update(profile).digest();
   return 49152 + (hash.readUInt16BE(0) % 16384);
@@ -30,10 +26,6 @@ export function runnerPilotPort(profile: string) {
 
 export type RunnerProbe = ChildProcessByStdio<Writable, Readable, null>;
 export type RunnerPilotState =
-  | "disabled"
-  | "hub-restart"
-  | "signed-out"
-  | "legacy-runner"
   | "idle"
   | "authenticating"
   | "starting"
@@ -41,68 +33,61 @@ export type RunnerPilotState =
   | "stopping"
   | "unavailable";
 
-/** Phase one verifies supervision. The probe never reads desired state, starts agents or controls a terminal. */
+/** The probe never reads desired state, starts agents or controls a terminal. */
 export function runnerPilot(deps: {
-  grant: () => RunnerGrant | null;
   scope: () => RunnerScope | null;
   exclusive: () => boolean;
-  legacy: () => boolean;
   authenticate: (scope: RunnerScope) => Promise<boolean>;
-  spawnProbe: (grant: RunnerGrant) => RunnerProbe;
+  spawnProbe: (scopeKey: string) => RunnerProbe;
   retryMs?: number;
 }) {
   let child: RunnerProbe | undefined;
-  let verifying = false;
   let ready = false;
   let closing = false;
-  let requested: RunnerGrant | null = null;
+  let requested: { scope: RunnerScope; key: string } | undefined;
+  let verifying = false;
   let retryAt = 0;
-
-  const blocked = (): RunnerPilotState | null => {
-    const grant = deps.grant();
-    if (!grant) return "disabled";
-    if (!sameRunnerScope(grant, deps.scope())) return "signed-out";
-    if (!deps.exclusive()) return "hub-restart";
-    if (deps.legacy()) return "legacy-runner";
-    return null;
-  };
+  const revoked = new Set<string>();
   const stop = () => {
+    requested = undefined;
     if (!child || closing) return;
     closing = true;
-    // Close only the pipe we own. Never send a signal based on a recorded PID.
+    // Close only the pipe we own. A legacy runner is independent of this probe.
     child.stdin.destroy();
   };
   const state = (): RunnerPilotState => {
-    const reason = blocked();
-    if (reason) return reason;
+    if (!deps.exclusive()) return "unavailable";
     if (closing) return "stopping";
+    if (!requested) return "idle";
     if (child) return ready ? "observing" : "starting";
     if (verifying) return "authenticating";
     return Date.now() < retryAt ? "unavailable" : "idle";
   };
   const tick = async () => {
-    if (blocked() || !requested || requested.consent !== deps.grant()?.consent)
+    if (!requested) return;
+    if (!deps.exclusive() || requested.key !== runnerScopeKey(deps.scope()))
       return stop();
     if (verifying || child || Date.now() < retryAt) return;
     const attempt = requested;
     verifying = true;
     try {
-      const authorized = await deps.authenticate(attempt);
-      if (
-        attempt !== requested ||
-        attempt.consent !== deps.grant()?.consent ||
-        blocked()
-      )
-        return;
+      const authorized = await deps.authenticate(attempt.scope);
+      if (attempt !== requested) return;
+      if (!deps.exclusive() || attempt.key !== runnerScopeKey(deps.scope()))
+        return stop();
       if (!authorized) throw new Error("authentication failed");
-      const own = deps.spawnProbe(attempt);
+      const own = deps.spawnProbe(attempt.key);
       child = own;
-      // The probe writes one byte once it has verified its inherited hub generation and local scope.
       own.stdout.once("data", (data: Buffer) => {
         if (child === own && !closing && data.toString() === "1") ready = true;
       });
-      own.stdin.on("error", stop);
-      own.on("error", stop);
+      const closePipe = () => {
+        if (child !== own) return;
+        closing = true;
+        own.stdin.destroy();
+      };
+      own.stdin.on("error", closePipe);
+      own.on("error", closePipe);
       own.once("close", () => {
         if (child !== own) return;
         child = undefined;
@@ -116,25 +101,31 @@ export function runnerPilot(deps: {
     }
   };
   return {
-    ensure() {
-      const grant = deps.grant();
+    authorize(key: string) {
       const scope = deps.scope();
       if (
-        sameRunnerScope(grant, scope) &&
-        requested?.consent !== grant?.consent
-      ) {
+        !scope ||
+        revoked.has(key) ||
+        key !== runnerScopeKey(scope) ||
+        !deps.exclusive()
+      )
+        return false;
+      if (requested?.key !== key) {
         stop();
-        requested = grant;
+        requested = { scope, key };
+        retryAt = 0;
       }
       void tick();
-      return state();
+      return true;
+    },
+    revoke(key: string) {
+      if (!/^[a-f0-9]{64}$/.test(key)) return;
+      revoked.add(key);
+      if (requested?.key === key) stop();
     },
     tick,
     state,
     active: () => !!child || verifying,
-    stop() {
-      requested = null;
-      stop();
-    },
+    stop,
   };
 }

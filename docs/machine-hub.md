@@ -55,20 +55,15 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
 
 ## Runner supervision pilot
 
-Use a separate CLI profile for the pilot. Run `deco-chat runner-pilot enable` after login.
-The hub verifies the OAuth grant against its origin. The local consent applies to that login, account, machine and profile.
+A manual `listen` or a `watch` gives the hub permission to start a supervision probe. The hub verifies the OAuth grant with its origin.
+The request applies to that local profile, login, account, origin and machine. The hub keeps this permission in memory.
 
-`watch` and `listen` can ask the authenticated loopback hub to supervise a probe. `runner-pilot status` reports its state.
-`call` and `status` keep their communication roles. The probe checks supervision only. It has no access to terminal operations or reconciliation.
-The pilot reports `managed_execution: false` until reconciliation can verify fresh state and terminal ownership for that scope.
-
-- The hub uses its existing loopback HTTP server and binds one port for the profile. The OS resolves simultaneous starts.
-- A busy port leaves the pilot unavailable. A legacy runner PID file blocks the probe, including when its owner is unknown.
-- A hub that supports rotation can retire itself after an authenticated request. An older hub waits for its normal exit.
-- `watch --app` keeps its stdin and stdout contract. When the watch ends, the hub can continue to serve listeners.
-- Run `deco-chat runner-pilot disable` to revoke consent. CLI logout and a new CLI login also revoke consent.
-- The hub stops the probe through its parent pipe. The probe also stops if the profile or hub generation changes.
-- With the pilot disabled, a new `watch` uses the existing runner. This includes the existing choice of terminal host.
+- A call, status read, `listen --once`, managed agent listener or Codex wake receives communication only. They do not request the probe.
+- The hub uses its existing HTTP server on loopback. One exclusive port per profile can supervise a probe. A port conflict still permits communication on another port.
+- A hub that supports rotation retires itself on an authenticated request from a newer CLI. An older hub exits on its normal schedule.
+- `watch --app` keeps its stdin, stdout and runner lifetime. The probe uses its own pipe and can run next to the legacy runner.
+- Logout revokes the login's request. A change of account, origin, machine, login or hub generation ends the probe. A fresh invocation requests it again.
+- The probe reports `managed_execution: false`. Terminal control requires a future phase that can verify fresh state and terminal ownership.
 
 ## Changes (first estimate)
 
