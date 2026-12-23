@@ -28,6 +28,7 @@
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import SavedThread from "./SavedThread.svelte";
+  import WaitRow from "./WaitRow.svelte";
   import type { SavedThread as SavedThreadData } from "./savedThread";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
@@ -487,6 +488,12 @@
       >
         <!-- The composer's own shape (composer/shape.ts), so nothing moves when it loads. -->
         {#if !channel && !panel}<div class={["max-md:contents", COMPOSER_SLOT]}>
+            {#if kept}<WaitRow
+                waits={(me?.waits ?? []).filter(
+                  (wait) => wait.book_id === roomId && wait.thread === thread,
+                )}
+                {t}
+              />{/if}
             <div class={COMPOSER_FRAME}>
               <div
                 data-chat-box-skeleton

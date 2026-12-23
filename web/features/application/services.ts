@@ -746,11 +746,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         !room.call?.length
         ? { roomId, thread, list: room }
         : null;
-    // A draft can be taller than the empty composer.
-    if (
-      !room ||
-      browserDrafts().read(JSON.stringify([account, roomId, thread]))
-    )
+    // A draft can be taller than the empty composer, and the thread ends with your unsent messages. The smart Inbox has
+    // its own composer.
+    const key = JSON.stringify([account, roomId, thread]);
+    if (!room || isSmartInboxId(roomId)) return null;
+    if (browserDrafts().read(key) || browserOutbox().read(key).length)
       return null;
     const saved = keptThread({
       room,

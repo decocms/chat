@@ -317,6 +317,7 @@ try {
               "[data-inbox-row]",
               "[data-list-pill]",
               "[data-phone-title]",
+              "[data-ask-pill]",
               "[data-chat-box-skeleton], [data-room-composer] [data-composer-field]",
             ]
               .flatMap((one) => one.split(", "))
@@ -329,7 +330,11 @@ try {
             part.dataset.chatRow ??
               part.dataset.inboxRow ??
               part.dataset.listPill ??
-              (part.dataset.phoneTitle === undefined ? "composer" : "title"),
+              (part.dataset.phoneTitle !== undefined
+                ? "title"
+                : part.dataset.askPill !== undefined
+                  ? "wait"
+                  : "composer"),
             part.getBoundingClientRect(),
           ]),
       );
@@ -461,6 +466,8 @@ try {
       await say(other, id, count);
     }
 
+  const asked = await thread("Com pedido");
+  await say(page, asked, 30);
   const late = [await thread("Chegou agora 1"), await thread("Chegou agora 2")];
   for (const id of late) await say(page, id, 8);
 
@@ -624,6 +631,24 @@ try {
     });
     assert.equal(samples[name]![0]!.preview, !draft);
   }
+  // A message for you waits over the composer: the picture has its row too.
+  step = "a thread with a message for you";
+  await page.goto(`${base}/b/${room}?threads=1`);
+  await panel();
+  await json(other, `/api/books/${room}/post`, {
+    thread: asked,
+    text: `@${me.email.split("@")[0]} pode ver?`,
+  });
+  await all();
+  await settle();
+  await measure("threads list > thread, a message for you", () =>
+    inPanel(asked).tap(),
+  );
+  await expect(page.locator("[data-room-root] [data-ask-pill]")).toBeVisible();
+  assert(
+    samples["threads list > thread, a message for you"]![0]!.preview,
+    "The thread with a message for you slides as its picture",
+  );
   step = "tap in a slide";
   // A tap on the composer while the page slides goes to the composer of the thread, not to its picture.
   await page.goto(`${base}/b/${room}?threads=1`);
