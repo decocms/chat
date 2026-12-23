@@ -8,7 +8,12 @@
   import { typingLine } from "./typing";
   import Icon from "../../lib/studio/Icon.svelte";
   import { askView, composerAsks } from "./asks";
-  import { doneTitle, firstDone, type DoneWait } from "../waits/doneAction";
+  import {
+    doneTitle,
+    firstDone,
+    reviewPill,
+    type DoneWait,
+  } from "../waits/doneAction";
   import { BADGE_ICON, type BadgeKind } from "../waits/badge";
   let props: ComposerProps = $props();
   const scope = $derived(`${props.room.me}:${props.room.id}:${props.thread}`);
@@ -184,15 +189,21 @@
                 : "check-circle"}
             size={12}
           /><span class="truncate"
-            >{!first && waitHere
-              ? props.vb.t(doneTitle(waitHere))
-              : !first
-                ? props.vb.t("Isso foi entregue")
-                : first.kind === "plan"
-                  ? props.vb.t("Seu Claude quer seguir com este plano")
-                  : first.kind === "permission"
-                    ? props.vb.t("Seu Claude pede permissão")
-                    : props.vb.t("Seu Claude pergunta")}{first?.header
+            >{!first && waitHere?.ref.startsWith("t")
+              ? reviewPill(
+                  waitHere,
+                  waits.filter((wait) => wait.ref.startsWith("t")).length,
+                  props.vb.t,
+                )
+              : !first && waitHere
+                ? props.vb.t(doneTitle(waitHere))
+                : !first
+                  ? props.vb.t("Isso foi entregue")
+                  : first.kind === "plan"
+                    ? props.vb.t("Seu Claude quer seguir com este plano")
+                    : first.kind === "permission"
+                      ? props.vb.t("Seu Claude pede permissão")
+                      : props.vb.t("Seu Claude pergunta")}{first?.header
               ? ` · ${first.header}`
               : ""}</span
           >{#if asks.length > 1}<span
@@ -201,7 +212,9 @@
             >{/if}<span class="shrink-0 text-muted-foreground"
             >{answering !== null
               ? props.vb.t("voltar pro pedido")
-              : props.vb.t("Responder")}</span
+              : !first && waitHere?.ref.startsWith("t")
+                ? props.vb.t("Revisar")
+                : props.vb.t("Responder")}</span
           ></button
         >{#if answering !== null && first && first.kind !== "question"}<small
             data-ask-deny-hint
