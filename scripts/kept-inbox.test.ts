@@ -2,11 +2,15 @@
 // scrolled to, and takes out a thread that is gone (web/features/application/inbox.ts).
 import { describe, expect, test } from "bun:test";
 import { get, writable } from "svelte/store";
+import { decodeCursor, encodeCursor } from "../shared/inboxCursor";
 import type { InboxThread } from "../shared/schemas";
 import { createApplicationInbox } from "../web/features/application/inbox";
 
 const ME = "ana@example.com";
-function inbox(total: number, kept: boolean) {
+/** The cursor after the row at this place, as the server writes it. */
+const after = (total: number, at: number) =>
+  encodeCursor({ ts: total - at + 1, book: "r", thread: `t${at - 1}` });
+function inbox(total: number) {
   let rows = Array.from(
     { length: total },
     (_, at) => ({ book_id: "r", thread: `t${at}`, ts: total - at }) as never,
@@ -31,11 +35,20 @@ function inbox(total: number, kept: boolean) {
             page: { limit: number; cursor?: string | null },
           ) => {
             reads.push(page);
-            const from = Number(page.cursor ?? 0),
-              to = from + page.limit;
+            const place = decodeCursor(page.cursor);
+            const rest = rows.filter((row) => !place || row.ts < place.ts);
+            const threads = rest.slice(0, page.limit),
+              last = threads.at(-1)!;
             return {
-              threads: rows.slice(from, to),
-              next: to < rows.length ? String(to) : null,
+              threads,
+              next:
+                rest.length > page.limit
+                  ? encodeCursor({
+                      ts: last.ts,
+                      book: last.book_id,
+                      thread: last.thread,
+                    })
+                  : null,
             };
           },
         },
@@ -49,8 +62,6 @@ function inbox(total: number, kept: boolean) {
       schedule: (run: () => void, ms: number) => timers.push({ run, ms }),
       cancel() {},
     } as never,
-    undefined,
-    () => kept,
   );
   const settle = () => new Promise((done) => setTimeout(done, 0));
   return {
@@ -75,37 +86,38 @@ function inbox(total: number, kept: boolean) {
 
 describe("the kept Inbox list", () => {
   test("a read again keeps the 90 rows you scrolled to, without the one that is gone", async () => {
-    const list = inbox(120, true);
+    const list = inbox(120);
     await list.scroll(8);
     expect(list.shown()).toHaveLength(90);
     list.remove("t70");
     list.reads.length = 0;
     await list.owner.refresh(list.binding());
-    expect(list.reads.map((read) => read.cursor)).toEqual([undefined, "50"]);
+    expect(list.reads.map((read) => read.cursor)).toEqual([
+      undefined,
+      after(120, 50),
+    ]);
     expect(list.shown()).not.toContain("t70");
     expect(list.shown()).toContain("t89");
     expect(new Set(list.shown()).size).toBe(list.shown().length);
     // The next page follows the last row.
-    expect(get(list.owner.state).next).toBe("100");
+    expect(get(list.owner.state).next).toBe(after(120, 91));
   });
   test("a very long list reads at most four pages", async () => {
-    const list = inbox(400, true);
+    const list = inbox(400);
     await list.scroll(24);
     expect(list.shown()).toHaveLength(250);
     list.reads.length = 0;
     await list.owner.refresh(list.binding());
     expect(list.reads).toHaveLength(4);
   });
-  test("a list that is not kept reads one page, as before", async () => {
-    const list = inbox(120, false);
-    await list.scroll(8);
-    list.reads.length = 0;
+  test("a very long list keeps the rows after the pages it reads", async () => {
+    const list = inbox(400);
+    await list.scroll(24);
     await list.owner.refresh(list.binding());
-    expect(list.reads).toHaveLength(1);
-    expect(list.shown()).toHaveLength(50);
+    expect(list.shown()).toHaveLength(250);
   });
   test("back at the list, the read waits for the time it is given", async () => {
-    const list = inbox(20, true);
+    const list = inbox(20);
     await list.scroll(0);
     list.reads.length = 0;
     list.owner.refreshSoon(list.binding(), 500);

@@ -160,9 +160,7 @@
     calls.openStage(live.room, camera);
     services.actions.navigate(`/b/${live.room}`);
   }
-  const inbox = untrack(() =>
-      createApplicationInbox(services, undefined, undefined, () => homeKept),
-    ),
+  const inbox = untrack(() => createApplicationInbox(services)),
     inboxView = inbox.state;
   let active = true,
     theme = $state<ApplicationTheme>(untrack(() => effects.theme()));
