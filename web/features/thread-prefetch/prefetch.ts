@@ -40,8 +40,6 @@ export type PrefetchEnvironment = {
   open(): RootRoomSnapshot;
   /** Events for the open room, as if the server had sent them. */
   merge(roomId: string, events: RoomEvent[]): void;
-  /** Saves a room that this device never opened. True: it is saved now, or it was. */
-  warm(roomId: string, thread: string, alive: () => boolean): Promise<boolean>;
   /** The server says you are not in this room. */
   denied(roomId: string): void;
   /** Browser RUM: the thread that opens had its messages here, or not. */
@@ -52,8 +50,6 @@ export const LIMITS = {
   /** Windows kept, and threads wanted at a time. */
   windows: 24,
   threads: 16,
-  /** Rooms never opened on this device that are read whole, for each page. */
-  rooms: 4,
   page: 60,
   parallel: 2,
   /** Per hour: requests, and characters of messages (about 2 MB). */
@@ -74,7 +70,6 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
   const unseen = new Map<string, Set<number>>();
   /** Reads that landed while a window was on its way: it can be older than them. */
   const flights = new Map<string, MessagesByIds[]>();
-  const warmed = new Set<string>();
   /** Threads with no message for you, at that activity; and rooms that refused you: not asked again for it. */
   const empty = new Map<string, number>();
   const refused = new Set<string>();
@@ -210,15 +205,6 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
         }
       }),
     );
-    for (const c of list) {
-      if (dead || !ok || broke() || !env.allowed()) break;
-      if (refused.has(c.room)) continue;
-      if (warmed.has(c.room) || warmed.size >= LIMITS.rooms) continue;
-      if (env.open().roomId === c.room) continue;
-      warmed.add(c.room);
-      spend(0);
-      if (!(await env.warm(c.room, c.thread, () => !dead))) ok = false;
-    }
     if (dead) return null;
     trim(list);
     failures = ok ? 0 : failures + 1;

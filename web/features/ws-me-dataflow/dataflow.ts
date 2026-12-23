@@ -319,35 +319,6 @@ export function createDataflowHub(options: {
         if (!set.size) watchers.delete(roomId);
       };
     },
-    /** Reads and saves a room that this device never opened (web/features/thread-prefetch), in line with its notices.
-     *  A room that is open, or saved already, is left alone. False: no answer. */
-    warm(roomId: string, thread: string, alive: () => boolean) {
-      const account = options.account(),
-        cache = options.cache;
-      if (!account || !cache) return Promise.resolve(true);
-      const mine = () =>
-        alive() &&
-        options.account() === account &&
-        !listeners.get(roomId)?.size;
-      const prior = chains.get(roomId) ?? Promise.resolve();
-      const work = prior.then(async () => {
-        if (!mine() || (await cache.load(account, roomId))) return true;
-        const state = await options.api.room(roomId, thread);
-        if (!state) return false;
-        const room = mine() ? reduceRoom(null, state, roomId) : null;
-        if (room && isRoomMember(room)) cache.save(account, room);
-        return true;
-      });
-      const next = work.then(
-        () => {},
-        () => {},
-      );
-      chains.set(roomId, next);
-      void next.then(() => {
-        if (chains.get(roomId) === next) chains.delete(roomId);
-      });
-      return work.catch(() => false);
-    },
     /** Waits for the room prefetches still running (tests). */
     settled: () => Promise.all([...chains.values()]).then(() => {}),
   };

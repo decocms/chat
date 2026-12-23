@@ -311,8 +311,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
               options.threadPrefetch!.allowed(),
             open: () => root.read(),
             merge: (roomId, events) => root.merge(roomId, events),
-            warm: (roomId, thread, alive) =>
-              dataflow?.warm(roomId, thread, alive) ?? Promise.resolve(true),
             // The open room has its own refusal (denyMembership).
             denied: (roomId) => {
               if (root.read().roomId !== roomId)

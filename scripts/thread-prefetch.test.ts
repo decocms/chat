@@ -205,7 +205,6 @@ function rig(more: Partial<PrefetchEnvironment> = {}) {
       for (const event of events)
         state.room = reduceRoom(state.room, event, id)!;
     },
-    warm: async () => true,
     denied: (id) => void denied.push(id),
     opened: (_room, _thread, hit) => void opened.push(hit),
     ...more,
@@ -550,6 +549,25 @@ describe("the prefetch", () => {
     // Both workers asked once, then the pass stopped.
     expect(r.calls.length).toBeLessThanOrEqual(LIMITS.parallel);
   });
+  test("a whole life of it asks for messages only, and saves no read point", async () => {
+    const r = rig();
+    const p = r.start();
+    await r.run();
+    p.notice({ book: ROOM, ids: [60], change: "edit" });
+    await r.run();
+    const unread = r.state.room.unread;
+    r.state.room = p.fill(r.state.room, "t1");
+    r.state.thread = "t1";
+    p.shown(r.env.open());
+    await tick();
+    p.resync();
+    await r.run();
+    expect([...new Set(r.calls.map((c) => c.method))].sort()).toEqual([
+      "messages.getMany",
+      "messages.list",
+    ]);
+    expect(r.state.room.unread).toEqual(unread);
+  });
   test("its hourly budget", async () => {
     const r = rig();
     const p = r.start();
@@ -614,6 +632,7 @@ describe("the room session", () => {
     const seen: number[][] = [];
     let event: (e: RoomEvent) => void = () => {};
     const transitions: string[] = [];
+    const sent: string[] = [];
     const s = createRootRoomSession({
       url: () => "",
       acceptIdentity: () => false,
@@ -626,7 +645,7 @@ describe("the room session", () => {
         return {
           start() {},
           dispose() {},
-          send: () => true,
+          send: (c: { t: string }) => !!sent.push(c.t),
           request: async () => ({ ok: true }),
           resync() {},
         };
@@ -642,7 +661,7 @@ describe("the room session", () => {
       ...state
     } = room([...range(86, 90), msg(100, "t2")]);
     event({ t: "state", ...state } as unknown as RoomEvent);
-    return { s, seen, transitions };
+    return { s, seen, transitions, sent };
   }
   test("the thread's first state has the saved lines", () => {
     const { s, seen } = session((r) => fillRoom(r, window(range(40, 90))));
@@ -655,14 +674,17 @@ describe("the room session", () => {
     expect(seen[0]).toEqual([86, 87, 88, 89, 90]);
   });
   test("merge: older lines join with no transition, an edit is one", () => {
-    const { s, transitions } = session();
+    const { s, transitions, sent } = session();
     transitions.length = 0;
+    sent.length = 0;
     s.merge(ROOM, [
       { t: "older", thread: "t1", messages: [msg(85)], more: true },
       { t: "msgEdit", id: 86, text: "x" },
     ]);
     expect(ids(s.read().room!)).toEqual([85, 86, 87, 88, 89, 90]);
     expect(transitions).toEqual(["msgEdit"]);
+    // Nothing goes to the server for it: no thread.open, so nothing is read.
+    expect(sent).toEqual([]);
     s.merge("bbbbbbbbbbbb", [{ t: "msgEdit", id: 86, text: "y" }]);
     expect(s.read().room!.messages.find((m) => m.id === 86)!.text).toBe("x");
   });
