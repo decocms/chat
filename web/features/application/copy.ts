@@ -195,7 +195,6 @@ const EN: Readonly<Record<string, string>> = {
   "Trabalho em uma subthread": "Work in a sub-thread",
   "Ações da thread": "Thread actions",
   "Mover para cima": "Move up",
-  "Marcar como lido": "Mark as read",
   Favoritos: "Favorites",
   "Favoritar sala": "Add room to favorites",
   "Tirar dos favoritos": "Remove from favorites",

@@ -3944,6 +3944,7 @@ try {
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("thread-read")) await threadReadScreens(browser, shots);
+  if (flag("thread-read-dm")) await threadReadDmScreens(browser, shots);
   if (flag("swipe-images")) await swipeImageScreens(browser, shots);
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
@@ -8290,7 +8291,7 @@ async function favoriteMenuScreens(
         .first()
         .click({ button: "right" });
       await page.locator(`[data-room-menu="${id}"]`).waitFor();
-      // After "Marcar como lido", "Editar sala…" and "Mover" (with its chevron).
+      // After "Marcar como lida", "Editar sala…" and "Mover" (with its chevron).
       const rail = await icons(`[data-room-menu="${id}"]`, 4);
       if (rail.join() !== expected.join())
         throw new Error(`favorite-menus: the rail's menu has ${rail.join()}`);
@@ -9357,6 +9358,111 @@ async function threadReadScreens(
 }
 
 /**
+ * The thread menu and the DM's menu in a DM (--thread-read-dm; Pamela, deco.chat thread 04b8d09e msg 6983). A DM's
+ * threads have only their cards under the message: at 1440 px, dark, a right-click on a thread's card in a DM with
+ * Bia shows "Renomear thread" and "Marcar como não lida"; "Renomear thread" opens the rename dialog; the DM's row in
+ * the DM list shows "Marcar como não lida". The run fails if an item is missing.
+ */
+async function threadReadDmScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const json = (email?: string) => ({
+    "content-type": "application/json",
+    origin: base,
+    ...(email ? { cookie: `dev_as=${encodeURIComponent(email)}` } : {}),
+  });
+  const post = async (path: string, body: unknown, email?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: json(email),
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  };
+  const { email: ana } = (await (await fetch(`${base}/api/me`)).json()) as {
+    email: string;
+  };
+  const secret = (await Bun.file(".dev.vars").text()).match(
+    /^SESSION_SECRET=["']?([^"'\n]+)/m,
+  )?.[1];
+  if (!secret)
+    throw new Error("thread-read-dm: SESSION_SECRET is not in .dev.vars");
+  // A DM's threads are broadcasts' (a DM has no epics of its own): one to Bia makes the thread in the DM with her.
+  const domain = ana.split("@")[1] ?? "example.test";
+  const bia = `bia.dm@${domain}`;
+  await post("/api/me", { name: "Bia Teste" }, bia);
+  const made = await post("/api/books", { title: "Sala da DM" });
+  await post(`/api/books/${made.id}/members`, { email: bia });
+  await post(`/api/books/${made.id}/invite`, { yes: true }, bia);
+  const dm = await dmId({ SESSION_SECRET: secret } as never, ana, bia);
+  const sent = await post("/api/broadcasts", {
+    client_id: crypto.randomUUID(),
+    title: "Revisar a proposta",
+    body: "Pode revisar a proposta até sexta?",
+    mode: "done",
+    due: new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10),
+    audience: { people: [bia] },
+  });
+  let thread = "";
+  for (let i = 0; i < 40 && !thread; i++) {
+    const detail = (await (
+      await fetch(`${base}/api/broadcasts/${sent.id}`, { headers: json() })
+    ).json()) as {
+      recipients: { book_id: string | null; thread: string | null }[];
+    };
+    const r = detail.recipients.find((x) => x.book_id === dm && x.thread);
+    if (r?.thread) thread = r.thread;
+    else await Bun.sleep(500);
+  }
+  if (!thread)
+    throw new Error("thread-read-dm: the broadcast's thread is not in the DM");
+  // A broadcast's DM stays out of its sender's DM list until somebody writes (dm_quiet): Bia answers in main.
+  await post(
+    `/api/books/${dm}/post`,
+    { text: "Combinado!", thread: "main" },
+    bia,
+  );
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "pt-BR",
+    colorScheme: "dark",
+  });
+  const page = await context.newPage();
+  await page.goto(`${base}/b/${dm}`, { waitUntil: "networkidle" });
+  const shot = async (file: string) => {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const card = page.locator(`[data-thread-card="${thread}"]`).first();
+  const menu = page.locator(`[data-thread-menu="${thread}"]`);
+  await card.waitFor();
+  await card.click({ button: "right" });
+  await menu.waitFor();
+  await menu.locator("[data-thread-menu-rename]").waitFor();
+  await menu.locator("[data-thread-menu-read]").waitFor();
+  await shot("thread-read-dm-thread-menu-1440-dark.png");
+  await menu.locator("[data-thread-menu-rename]").click();
+  await page.locator("[data-thread-rename-input]").waitFor();
+  await shot("thread-read-dm-rename-1440-dark.png");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  await page.locator("[data-list-pill=dms]").first().click();
+  await page.locator("[data-dm-nav]:visible").waitFor();
+  const row = page.locator(`[data-dm-nav]:visible li[data-dm="${dm}"]`).first();
+  await row.waitFor({ timeout: 90_000 });
+  await row.click({ button: "right" });
+  const roomMenu = page.locator(`[data-room-menu="${dm}"]`);
+  await roomMenu.waitFor();
+  await roomMenu.locator("[data-room-menu-read]").waitFor();
+  await shot("thread-read-dm-row-menu-1440-dark.png");
+  await page.keyboard.press("Escape");
+  await context.close();
+}
+
+/**
  * "Matar thread" (--kill-thread, shared/threadKill.ts): the test person's agent starts a thread from its own line by
  * mistake. At 1440 px, a right-click on the thread's card in main shows "Matar thread" (danger), then a right-click on
  * its row in the sidebar; "Matar thread" there removes the row at once and the notice says "Thread morta" with
@@ -10357,9 +10463,7 @@ async function forYouEmptyScreens(
   const chips = (page: Page) =>
     page
       .locator("[data-room-sidebar] [data-list-pill]")
-      .evaluateAll((els) =>
-        els.map((el) => el.getAttribute("data-list-pill")),
-      );
+      .evaluateAll((els) => els.map((el) => el.getAttribute("data-list-pill")));
   const selected = (page: Page) =>
     page
       .locator("[data-room-sidebar] [data-list-pill][aria-selected=true]")
@@ -21805,7 +21909,7 @@ async function hiddenReadScreens(
  * list and in no number); DMs = the numbers of the DMs' rows (1); Salas = the rooms' mains (1: Bruno @mentioned Ana in
  * "Vendas"), and Salas' rows (each room's number, its main and its threads) sum to Salas + Threads; the Inbox tab, the
  * window's title and the app's icon = the three tabs summed (4: not the smart Inbox's main); the rail's cube = Threads;
- * the favicon has its dot; "Marcar como lido" is off on the room with only a task.
+ * the favicon has its dot; the room with only a task has "Marcar como não lida".
  * At 390 and 1440 px, light and dark. The account is made once and kept: with SCREENS_PERSIST (the dev server's
  * --persist-to), the run on main and the run on the branch draw the same rows on one fresh database, so only the
  * numbers differ. Every variant runs to its end, so a failing run still saves each screen (the "before").
@@ -22100,17 +22204,18 @@ async function oneCountScreens(
         );
         await page.screenshot({ path: join(out, `one-count-${tag}.png`) });
         shots.push(`one-count-${tag}.png`);
-        // "Marcar como lido" on the room with only a task waiting: nothing to read, so it is off.
+        // The room with only a task waiting has nothing to read: its one read item is "Marcar como não lida".
         await page
           .locator(`[data-rail-item="${quiet}"]`)
           .first()
           .click({ button: "right" });
         await page.locator(`[data-room-menu="${quiet}"]`).waitFor();
-        const item = page.getByRole("menuitem", { name: "Marcar como lido" });
+        const item = page.locator(
+          `[data-room-menu="${quiet}"] [data-room-menu-read]`,
+        );
         check(
-          (await item.getAttribute("aria-disabled")) === "true" ||
-            (await item.getAttribute("data-disabled")) !== null,
-          `${tag}: "Marcar como lido" is on for a room with nothing to read`,
+          (await item.getAttribute("data-room-menu-read")) === "unread",
+          `${tag}: the read item is not "Marcar como não lida" for a room with nothing to read`,
         );
         await page.waitForTimeout(300);
         await page.screenshot({ path: join(out, `one-count-menu-${tag}.png`) });

@@ -8,6 +8,9 @@
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import ThreadMenu from "./ThreadMenu.svelte";
+  import ThreadRenameDialog from "./ThreadRenameDialog.svelte";
+  import { canRenameThread } from "./threadActions";
+  import { localTimes } from "../chat/time";
   import { canKillThread } from "../../../shared/threadKill";
   import { broadcastCardState, doneLabel, dueLabel } from "../broadcasts/model";
   import { cn } from "../../lib/studio/utils";
@@ -22,6 +25,9 @@
     vb,
   }: { room: Room; messageId: number; actions: ChatActions; vb: ChatBridge } =
     $props();
+  // The card whose rename dialog is open (ThreadMenu's "Renomear thread": a DM's threads have only their cards).
+  let renameOpen = $state(false),
+    renaming = $state({ id: "", title: "" });
   /** A broadcast's thread as its card shows it: done once the room says so, or at once after its recipient's click
    *  here (drawn until the room's copy confirms it). */
   const broadcastCard = (epic: Room["epics"][number]) => {
@@ -230,6 +236,12 @@
         const id = epic.id;
         port.copy(id);
       }}
+      onrename={port.rename && canRenameThread(room, epic.id)
+        ? () => {
+            renaming = { id: epic.id, title: localTimes(epic.title) };
+            renameOpen = true;
+          }
+        : undefined}
       unread={port.unread?.(epic.id) ?? false}
       onread={port.markRead
         ? (read) => port.markRead?.(epic.id, read)
@@ -246,3 +258,10 @@
           }
         : undefined}
     />{/if}{/key}
+{#if renaming.id && actions.threadMenu?.rename}{@const id =
+    renaming.id}{@const save = actions.threadMenu.rename}<ThreadRenameDialog
+    bind:open={renameOpen}
+    title={renaming.title}
+    t={vb.t}
+    onsave={(title) => save(id, title)}
+  />{/if}

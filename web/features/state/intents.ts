@@ -124,7 +124,7 @@ export function unread(room: string, thread: string): Intent {
   };
 }
 
-/** "Marcar como lido": every conversation of the room is read, its `u` and `m` asks go. */
+/** "Marcar como lida" on a room: every conversation of the room is read, its `u` and `m` asks go. */
 export function readRoom(room: string): Intent {
   return {
     key: `readRoom:${room}`,

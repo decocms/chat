@@ -9480,10 +9480,10 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: Pamela (room b1e9be13fb69, thread 04b8d09e msgs 6263, 6266), from Bruna's ask: the thread menu needs "Renomear thread", and the read item must be one item, never disabled: "Marcar como lida" or "Marcar como não lida". The server had no "unread" action.
 - Decision:
   - Unread is the person's `u<thread>` wait, written by `Book.pingUnread` with `action` (as a task in review does): `Book.markThreadUnread`, `POST /api/books/:id/threads/:thread/read` with `{ read: false }`. The read point does not move back. The next read of the thread (`readThread`) clears it, as any unread. No push, no chime. The wait has no text: the newest line can be private to someone else.
-  - The same route with `{ read: true }` reads one conversation (`Book.readThreadFor`). The room's menu keeps `POST /api/books/:id/read` for "Marcar como lido", and marks the room's own conversation (`main`) unread for "Marcar como não lida".
+  - The same route with `{ read: true }` reads one conversation (`Book.readThreadFor`). The room's menu keeps `POST /api/books/:id/read` for "Marcar como lida", and marks the room's own conversation (`main`) unread for "Marcar como não lida".
   - "Marcar como não lida" on the open thread goes to the room's main conversation, because the open thread reads itself again at the next `room.here`.
-  - "Renomear thread" in the menu opens the rename dialog of the phone's ⋮ (`ThreadRenameDialog`, moved out of RoomHeader), in the room's thread list. The Home's Inbox and a thread's card have the read item but no "Renomear thread": they have no room mutations for that room.
-  - The words are "Marcar como não lida" in both menus (Pamela's words), though the room's menu says "Marcar como lido".
+  - "Renomear thread" in the menu opens the rename dialog of the phone's ⋮ (`ThreadRenameDialog`, moved out of RoomHeader), in the room's thread list and on a thread's card in the chat (a DM's threads have only their cards). The Home's Inbox has the read item but no "Renomear thread": it has no room mutations for that room.
+  - The words are "Marcar como lida" / "Marcar como não lida" in every menu, the room's too (Pamela, msg 6983).
 - Other options: Move the person's thread read point back before the newest message: the room's read point (its main's `read_id`) covers every thread (`readPoint`), so the thread stays read. A new explicit unread flag: a new column and a second rule for bold, where the u wait already is the rule.
 - Risk: low. A new route and a new item; the read and the numbers keep their rules.
 - Undo: Revert the pull request.

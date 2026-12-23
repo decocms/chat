@@ -186,7 +186,7 @@
               controller.markRead(id);
             }}
             ><Icon icon="check-circle" />{t(
-              "Marcar como lido",
+              "Marcar como lida",
             )}</DropdownMenuItem
           >{:else}<DropdownMenuItem
             class={itemClass}

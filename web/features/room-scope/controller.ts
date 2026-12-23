@@ -71,6 +71,7 @@ import {
   THREAD_KILL_UNDO_MS,
   copyThreadLink,
   killThread,
+  renameThread,
   type NoticeAction,
 } from "../room-sidebar/threadActions";
 import { suggestionIdentity, suggestionAt } from "../room-sidebar/model";
@@ -1452,6 +1453,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 () => {
                   if (selected() === id) pickThread("main");
                 },
+              );
+            },
+            rename: (id, title) => {
+              if (!owned()) return;
+              void renameThread(
+                mutations,
+                { id },
+                title,
+                (text, action) => {
+                  if (current())
+                    showNotice(text, action ? 8000 : 2500, action ?? null);
+                },
+                t,
               );
             },
           },

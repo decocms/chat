@@ -342,7 +342,7 @@ describe("roomRows: one row list for rooms and DMs", () => {
       news: null,
       newCount: null,
     });
-    // roomRow is the same row; roomUnread ("Marcar como lido") is its bold.
+    // roomRow is the same row; roomUnread ("Marcar como lida") is its bold.
     for (const [id, row] of rows) {
       expect(roomRow(facts(server()), id)).toEqual(row);
       expect(roomUnread(facts(server()), id)).toBe(row.unread);

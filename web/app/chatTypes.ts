@@ -117,6 +117,8 @@ export type ChatActions = {
     unread?: (id: string) => boolean;
     /** "Marcar como lida" (true) / "Marcar como não lida" (false), for you only. */
     markRead?: (id: string, read: boolean) => void;
+    /** "Renomear thread" saved in the rename dialog (ThreadRenameDialog): the new title. None: no rename item. */
+    rename?: (id: string, title: string) => void;
   };
   /** A thread marked done from its card under its message (a broadcast's "Marcar como feito"): `done` is the room's
    *  threads done as drawn; `mark` answers false when it was refused. None: no such button. */
