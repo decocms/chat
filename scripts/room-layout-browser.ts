@@ -561,12 +561,17 @@ try {
       waitUntil: "domcontentloaded",
     });
   const reads = async () => Number(await pages.getAttribute("data-reads"));
+  // At rest: no loading row and no read for 400 ms. Between two pages there is a moment with neither, before the foot
+  // asks for the next page, so one look is not enough.
   const settled = async () => {
-    await expect(loadingRow).toHaveCount(0);
-    const before = await reads();
-    await tab.waitForTimeout(400);
-    await expect(loadingRow).toHaveCount(0);
-    assert.equal(await reads(), before, "The list at rest reads nothing");
+    for (let look = 0; look < 25; look++) {
+      const before = await reads();
+      await tab.waitForTimeout(400);
+      if ((await reads()) === before && !(await loadingRow.count())) return;
+    }
+    assert.fail(
+      `The list never rests: ${await reads()} reads, ${await loadingRow.count()} loading rows in view`,
+    );
   };
   await openPages("unread=2,25");
   await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
@@ -647,6 +652,7 @@ try {
 } catch (error) {
   report.status = interrupted ? "interrupted" : "failed";
   report.failure = error instanceof Error ? error.message : String(error);
+  console.error(`[room-layout] ${report.phase}: ${report.status}`, error);
   process.exitCode = interrupted ? 130 : 1;
 } finally {
   await closeBrowser();

@@ -9400,7 +9400,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: A refresh read the first page again (50 threads at most) and put it in the place of the whole list. A thread that "Não lidas" had found further down went away, and the search stayed stopped until "Mostrar mais". In a short list, a new thread on top pushed the last row out.
 - Decision:
   - A refresh replaces only the part of the list that its page covers. The rows after it stay, down to where the list was read, and the next page goes on from there. The web reads the page's cursor to know this (`shared/inboxCursor.ts`).
-  - A list with more than 50 rows also reads one page of the kept rows after each refresh, in turn. A thread done or dismissed on another device can thus stay in the far part of the list for some refreshes.
+  - Each read gives its rows their new data, also when the list had them at another place.
+  - A list with more than 50 rows also reads one page of the kept rows after each refresh, in turn. A row that a read does not have at its place can be gone, or can have moved to a page not read yet. It goes only when a second pass, from the start of the kept rows, does not find it. A thread done or dismissed on another device can thus stay in the far part of the list for some refreshes.
   - The saved copy that a reload draws first is still replaced by the first page.
 - Other options: read all the pages again on each refresh (a list of 500 rows makes 10 reads each time something waits on you); start the search again after a refresh (the row goes and comes back, with the same reads).
 - Risk: low

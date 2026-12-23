@@ -9,7 +9,11 @@ import { createAgentLease } from "../agents/lease";
 import { clientClock } from "../../lib/client/clock";
 import { dismissThread, threadDone } from "../state/threads";
 import { threadKey } from "./threadInbox";
-import { cursorAfter, decodeCursor } from "../../../shared/inboxCursor";
+import {
+  cursorAfter,
+  decodeCursor,
+  encodeCursor,
+} from "../../../shared/inboxCursor";
 export type InboxBinding = {
   account: string;
   revision: number;
@@ -61,13 +65,16 @@ function reuseThreads(previous: readonly InboxThread[], next: InboxThread[]) {
     return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
   });
 }
-/** A row is after a page's end (`cursor`; null: the list's end, so no row is). */
+const placeOf = (row: InboxThread) => ({
+  ts: row.ts,
+  book: row.book_id,
+  thread: row.thread,
+});
+/** A row is after a page's end (`cursor`; null: the list's end, so no row is). With a cursor that says no place, each
+ *  row can be. */
 function rowAfter(row: InboxThread, cursor: string | null) {
   const end = decodeCursor(cursor);
-  return (
-    !!end &&
-    cursorAfter({ ts: row.ts, book: row.book_id, thread: row.thread }, end)
-  );
+  return end ? cursorAfter(placeOf(row), end) : !!cursor;
 }
 /** The end that is further down the list (null: the list's end). */
 function furtherEnd(a: string | null, b: string | null) {
@@ -111,8 +118,11 @@ export function createApplicationInbox(
     readRevision = 0;
   // The server answered this opening: `next` is where its pages end. A saved copy's `next` is not known.
   let answered = false;
-  // Where the next check of the rest begins (`checkRest`); null: after the first page.
+  // The check of the rows after the first page (`checkRest`): where its next page begins (null: after the first page),
+  // and the rows that a read did not have at their place. Such a row is gone, or it moved to a page not read yet: it
+  // goes only when the check, from its start, passes that place without it.
   let checkFrom: string | null = null;
+  const missed = new Set<string>();
   const reader = createAgentLease(
     clock ? { ...clock, now: () => Date.now() } : undefined,
   );
@@ -143,6 +153,7 @@ export function createApplicationInbox(
     again = undefined;
     answered = false;
     checkFrom = null;
+    missed.clear();
     state.update((value) => ({
       ...value,
       binding: null,
@@ -223,6 +234,35 @@ export function createApplicationInbox(
     if (binding?.roomScope && !services.ownsRoom(binding.roomScope))
       close(binding);
   });
+  /** A read of the server joins the list. Each row of it is the newest one, wherever the list had it. The other rows
+   *  stay, down to the end of the list (`missed` says when one goes). `from`: the page's cursor. */
+  function land(
+    value: InboxSnapshot,
+    page: InboxThread[],
+    from: string | null,
+    to: string | null,
+    kind: "first" | "check" | "next",
+  ) {
+    const fresh = new Map(page.map((row) => [threadKey(row), row]));
+    for (const key of fresh.keys()) missed.delete(key);
+    const rest = value.threads.filter((row) => {
+      const key = threadKey(row);
+      if (fresh.has(key)) return false;
+      if (rowAfter(row, to)) return true;
+      if (kind === "check" && missed.has(key)) {
+        missed.delete(key);
+        return false;
+      }
+      if ((!from || rowAfter(row, from)) && !missed.has(key)) {
+        missed.add(key);
+        checkFrom = null;
+      }
+      return true;
+    });
+    return [...reuseThreads(value.threads, [...fresh.values()]), ...rest].sort(
+      (a, b) => (cursorAfter(placeOf(a), placeOf(b)) ? 1 : -1),
+    );
+  }
   async function refresh(binding: InboxBinding) {
     if (!owns(binding)) return;
     timers.cancel(again);
@@ -253,31 +293,21 @@ export function createApplicationInbox(
       services.stateModule.setThreads(read.threads);
       const matchesScope =
         !room || read.threads.every((row) => row.book_id === room);
-      const first = get(state),
-        end = matchesScope ? (read.next ?? null) : null,
-        reached = answered ? first.next : end;
-      const listed = new Set(read.threads.map(threadKey));
-      const rest = answered
-        ? first.threads.filter(
-            (row) =>
-              rowAfter(row, end) &&
-              !rowAfter(row, reached) &&
-              !listed.has(threadKey(row)),
-          )
-        : [];
+      const end = matchesScope ? (read.next ?? null) : null,
+        page = room
+          ? read.threads.filter((row) => row.book_id === room)
+          : read.threads;
+      // The first answer of this opening, or a page that is the whole list (or has no
+      // place to compare), takes the place of all the rows.
+      const whole = !answered || !decodeCursor(end);
       answered = true;
+      if (whole) missed.clear();
       state.update((value) => ({
         ...value,
-        threads: [
-          ...reuseThreads(
-            value.threads,
-            room
-              ? read.threads.filter((row) => row.book_id === room)
-              : read.threads,
-          ),
-          ...rest,
-        ],
-        next: end && furtherEnd(end, reached),
+        threads: whole
+          ? reuseThreads(value.threads, page)
+          : land(value, page, null, end, "first"),
+        next: whole ? end : furtherEnd(end, value.next),
         phase: "ready",
         error: null,
         loaded: true,
@@ -285,9 +315,7 @@ export function createApplicationInbox(
       }));
       if (!room)
         services.accountCopy?.inbox(binding.account, get(state).threads);
-      // Up to one long page, the next refresh reads all the rows again.
-      if (end && rest.length && shown > LONG_PAGE)
-        void checkRest(binding, ticket, end);
+      if (end && !whole) void checkRest(binding, ticket, end, shown);
     } catch (error) {
       if (!owns(binding) || ticket !== readRevision) return;
       if (error instanceof HomeFailure && error.status === 401)
@@ -303,21 +331,33 @@ export function createApplicationInbox(
         }));
     }
   }
-  /** After a refresh, one page of the rows that it kept, from where the last check ended: a thread that is no longer
-   *  for you (done, dismissed on another device) goes, in turn. One read for each refresh, whatever the list's length.
-   *  A new refresh or a next page takes its place, and a failure leaves the rows as they are. */
-  async function checkRest(binding: InboxBinding, ticket: number, end: string) {
-    const reached = get(state).next;
-    const saved = decodeCursor(checkFrom),
-      from = decodeCursor(end),
-      stop = decodeCursor(reached);
-    const cursor =
-      saved &&
-      from &&
-      cursorAfter(saved, from) &&
-      !(stop && !cursorAfter(stop, saved))
-        ? checkFrom!
-        : end;
+  /** After a refresh, one page of the rows after its page, from where the last check ended: a thread that is no longer
+   *  for you (done, dismissed on another device) goes, in turn, and a row that moved gets its new data. One read for
+   *  each refresh, whatever the list's length, and none for a short list (the next refresh reads all of it). A new
+   *  refresh or a next page takes its place, and a failure leaves the rows as they are. */
+  async function checkRest(
+    binding: InboxBinding,
+    ticket: number,
+    end: string,
+    shown: number,
+  ) {
+    const { threads, next } = get(state);
+    const rest = threads.filter((row) => rowAfter(row, end));
+    const far = (cursor: string | null) =>
+      !!next && furtherEnd(cursor, next) === cursor;
+    if (
+      !missed.size &&
+      !(rest.length && shown > LONG_PAGE) &&
+      !rest.some((row) => rowAfter(row, next))
+    )
+      return;
+    let cursor =
+      checkFrom && furtherEnd(checkFrom, end) === checkFrom ? checkFrom : end;
+    const left = rest.find((row) => rowAfter(row, cursor));
+    if (!left) cursor = end;
+    // After the pages read there are only a few rows (a wait put them on the first page): straight to the next one.
+    else if (far(cursor))
+      cursor = encodeCursor({ ...placeOf(left), thread: `${left.thread}~` });
     const read = await reader
       .run(
         (signal) =>
@@ -334,23 +374,14 @@ export function createApplicationInbox(
     services.stateModule.setThreads(read.threads);
     const to = read.next ?? null;
     checkFrom = to;
-    state.update((value) => {
-      const listed = new Set(value.threads.map(threadKey)),
-        found = new Set(read.threads.map(threadKey));
-      return {
-        ...value,
-        threads: [
-          ...value.threads.filter(
-            (row) =>
-              found.has(threadKey(row)) ||
-              !rowAfter(row, cursor) ||
-              rowAfter(row, to),
-          ),
-          ...read.threads.filter((row) => !listed.has(threadKey(row))),
-        ],
-        next: furtherEnd(value.next, to),
-      };
-    });
+    state.update((value) => ({
+      ...value,
+      threads: land(value, read.threads, cursor, to, "check"),
+      next:
+        cursor !== next && far(cursor)
+          ? value.next
+          : furtherEnd(value.next, to),
+    }));
     if (!room) services.accountCopy?.inbox(binding.account, get(state).threads);
   }
   /** The next page (the list's foot came into view): its rows join the list, once each. */
@@ -374,19 +405,15 @@ export function createApplicationInbox(
       if (!owns(binding) || ticket !== readRevision) return;
       services.stateModule.setThreads(read.threads);
       state.update((value) => {
-        const rows = new Map(value.threads.map((row) => [threadKey(row), row]));
         const matchesScope =
           !room || read.threads.every((row) => row.book_id === room);
-        for (const row of read.threads) {
-          const key = threadKey(row);
-          // Waits injected into page one may also appear in their chronological page.
-          if (!rows.has(key) && (!room || row.book_id === room))
-            rows.set(key, row);
-        }
+        const next = matchesScope ? (read.next ?? null) : null;
         return {
           ...value,
-          threads: [...rows.values()],
-          next: matchesScope ? (read.next ?? null) : null,
+          threads: matchesScope
+            ? land(value, read.threads, cursor, next, "next")
+            : value.threads,
+          next,
           more: false,
           scopeComplete: !!room && matchesScope && read.scope_complete === true,
         };

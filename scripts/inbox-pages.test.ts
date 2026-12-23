@@ -10,7 +10,7 @@ const ME = "ana@example.test";
 const thread = (at: number, book = "room"): InboxThread =>
   ({ book_id: book, thread: `t${at}`, ts: 100_000 - at }) as InboxThread;
 
-function setup(total: number, room?: string) {
+function setup(total: number, room?: string, opaque = false) {
   let threads = Array.from({ length: total }, (_, at) => thread(at + 1));
   const reads: { limit: number; cursor?: string }[] = [];
   const me = { email: ME, waits: [] as unknown[] };
@@ -34,22 +34,26 @@ function setup(total: number, room?: string) {
           ) => {
             reads.push(page);
             const sorted = [...threads].sort((a, b) => b.ts - a.ts);
-            const from = page.cursor
-              ? sorted.findIndex(
-                  (row) => row.ts < JSON.parse(atob(page.cursor!))[0],
-                )
-              : 0;
+            const from = page.cursor?.startsWith("at-")
+              ? Number(page.cursor.slice(3))
+              : page.cursor
+                ? sorted.findIndex(
+                    (row) => row.ts < JSON.parse(atob(page.cursor!))[0],
+                  )
+                : 0;
             const rows = from < 0 ? [] : sorted.slice(from, from + page.limit);
             const last = rows.at(-1);
             return {
               threads: rows,
               next:
                 last && rows.length === page.limit
-                  ? encodeCursor({
-                      ts: last.ts,
-                      book: last.book_id,
-                      thread: last.thread,
-                    })
+                  ? opaque
+                    ? `at-${from + rows.length}`
+                    : encodeCursor({
+                        ts: last.ts,
+                        book: last.book_id,
+                        thread: last.thread,
+                      })
                   : null,
             };
           },
@@ -86,6 +90,22 @@ function setup(total: number, room?: string) {
       });
       await rest();
     },
+    /** Threads that got a new message while no refresh ran (a tab asleep), oldest first. */
+    bump(ids: string[]) {
+      for (const id of ids) {
+        wait++;
+        threads = threads.map((row) =>
+          row.thread === id ? { ...row, ts: 200_000 + wait } : row,
+        );
+      }
+    },
+    /** Its last message was deleted: it goes down the list. */
+    sink(id: string, ts: number) {
+      threads = threads.map((row) =>
+        row.thread === id ? { ...row, ts } : row,
+      );
+    },
+    server: () => threads,
     remove(id: string) {
       threads = threads.filter((row) => row.thread !== id);
     },
@@ -150,8 +170,7 @@ for (const room of [undefined, "room"])
       await list.wait("t1");
       expect(list.ids()).not.toContain("t20");
       expect(list.ids()).toContain("t85");
-      await list.wait("t1");
-      await list.wait("t1");
+      for (let turn = 0; turn < 3; turn++) await list.wait("t1");
       expect(list.ids()).not.toContain("t140");
       expect(list.ids()).toContain("t85");
       expect(list.ids()).toContain("t159");
@@ -166,5 +185,80 @@ for (const room of [undefined, "room"])
       await Promise.all([list.wait("t1"), list.wait("t2"), list.wait("t3")]);
       expect(list.ids()).toHaveLength(110);
       expect(list.reads.length).toBeLessThanOrEqual(4);
+    });
+    test("a thread found again at another place has its new data, and stays", async () => {
+      const list = setup(300, room);
+      list.owner.open();
+      await list.rest();
+      for (let page = 0; page < 3; page++) await list.more();
+      // t140, then 60 others: it is now after the first long page, far from its old place.
+      list.bump([
+        "t140",
+        ...Array.from({ length: 60 }, (_, at) => `t${at + 1}`),
+      ]);
+      for (let turn = 0; turn < 8; turn++) {
+        await list.wait("t1");
+        expect(list.ids()).toContain("t140");
+      }
+      expect(list.view().threads.find((row) => row.thread === "t140")).toEqual(
+        list.server().find((row) => row.thread === "t140")!,
+      );
+    });
+    test("a next page gives a row that the list has its new data", async () => {
+      const list = setup(300, room);
+      list.owner.open();
+      await list.rest();
+      list.sink("t5", 99_985.5);
+      await list.more();
+      expect(list.view().threads.find((row) => row.thread === "t5")?.ts).toBe(
+        99_985.5,
+      );
+      expect(new Set(list.ids()).size).toBe(list.ids().length);
+    });
+    test("any order of changes: no row that is still yours goes, and the list becomes the server's", async () => {
+      let seed = 7;
+      const random = (below: number) =>
+        (seed = (seed * 48_271) % 2_147_483_647) % below;
+      for (let run = 0; run < 12; run++) {
+        const list = setup(120 + random(200), room);
+        list.owner.open();
+        await list.rest();
+        const mine = () => new Set(list.server().map((row) => row.thread));
+        for (let step = 0; step < 25; step++) {
+          const before = list.ids().filter((id) => mine().has(id));
+          const some = () =>
+            list.server()[random(list.server().length)]!.thread;
+          const kind = random(5);
+          if (kind === 0) await list.more(random(2) === 0);
+          else if (kind === 1) list.remove(some());
+          else if (kind === 2)
+            list.bump(Array.from({ length: random(60) }, some));
+          else await list.wait(some());
+          const now = new Set(list.ids());
+          expect(before.filter((id) => mine().has(id) && !now.has(id))).toEqual(
+            [],
+          );
+          expect(now.size).toBe(list.ids().length);
+          const times = list.view().threads.map((row) => row.ts);
+          expect(times).toEqual([...times].sort((a, b) => b - a));
+        }
+        for (let turn = 0; turn < 20; turn++) await list.wait("t1");
+        const truth = new Map(list.server().map((row) => [row.thread, row]));
+        for (const row of list.view().threads)
+          expect(row).toEqual(truth.get(row.thread)!);
+      }
+    }, 30_000);
+    test("a cursor that the web cannot read is still the next page", async () => {
+      const list = setup(30, room, true);
+      list.owner.open();
+      await list.rest();
+      await list.more(false);
+      expect(list.ids()).toHaveLength(20);
+      await list.wait("t1");
+      expect(list.view().next).toBe("at-20");
+      await list.more(false);
+      await list.more(false);
+      expect(list.ids()).toHaveLength(30);
+      expect(list.view().next).toBeNull();
     });
   });
