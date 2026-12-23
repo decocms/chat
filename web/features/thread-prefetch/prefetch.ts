@@ -52,7 +52,14 @@ export type PrefetchEnvironment = {
 type Watch = { room: string | null; reads: [string, MessagesByIds][] };
 type Tabs = Pick<BroadcastChannel, "postMessage" | "close" | "onmessage">;
 /** A room that you lost, from one tab to the others. */
-type Lost = { account: string; lost: string };
+type Lost = {
+  account: string;
+  lost: string;
+  /** When the refused read was asked (Date.now). A tab of the first version does not say it. */
+  asked?: number;
+};
+/** A place in this tab's order, and its time for the other tabs. */
+type Moment = { step: number; at: number };
 const browserTabs = (): Tabs | null =>
   typeof BroadcastChannel === "undefined"
     ? null
@@ -69,6 +76,8 @@ export const LIMITS = {
   chars: 2_000_000,
   /** Between two passes. */
   passMs: 15_000,
+  /** Before a pass for a list or a room that just came: on a phone, the tap comes soon after it. */
+  soonMs: 1_000,
   maxBackoffMs: 10 * 60_000,
   /** A thread with this many messages in the room opens full already. */
   screen: 60,
@@ -101,16 +110,30 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
   watches.add(early);
   /** Threads with no message for you, at that activity; and rooms that refused you: not asked again for it. */
   const empty = new Map<string, number>();
-  const refused = new Set<string>();
+  const refused = new Map<string, Moment>();
+  let step = 0;
+  const moment = (): Moment => ({ step: ++step, at: now() });
+  /** What is newer than a refusal asked before it: the last read of a room that the server allowed, and when the room
+   *  on screen opened. `born`: this tab knows nothing from before. */
+  const born = moment();
+  const proofs = new Map<string, Moment>();
+  let opening = {
+    room: env.open().roomId,
+    generation: env.open().generation,
+    ...born,
+  };
+  /** Rooms with a doubt on its way to the server. True: another doubt came meanwhile. */
+  const asking = new Map<string, boolean>();
   const dirty = new Set<string>();
   /** Your rooms as /api/me last said. */
   let rooms: ReadonlySet<string> | null = null;
   const tabs = (env.tabs ?? browserTabs)();
   let dead = false,
     ready = false,
-    timer = false,
+    timer: { ms: number } | null = null,
+    seen = "",
     running = false,
-    again = false,
+    again: number | null = null,
     saving = false,
     failures = 0,
     hour = { start: now(), requests: 0, chars: 0 },
@@ -145,19 +168,72 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     for (const key of flights.keys())
       if (key.startsWith(`${room}/`)) flights.delete(key);
   }
-  /** You are not in this room any more. Nothing of it is drawn or saved again, in this tab and in the others. */
-  function lose(room: string, tell = true) {
+  /** The server let you read this room, in a read asked at `asked`. */
+  function authorized(room: string, asked?: Moment | null) {
+    const lost = refused.get(room);
+    if (lost && asked && asked.step > lost.step) {
+      refused.delete(room);
+      next(LIMITS.passMs);
+    }
+    proofs.set(room, moment());
+  }
+  /** A read of this room was refused. It can be an old answer: you came back to the room after it was asked. Then a
+   *  read asked now decides. `asked.step` is this tab's order; another tab's word has only the time. */
+  function refusal(room: string, asked: { step?: number; at: number }) {
     if (dead || refused.has(room)) return;
-    refused.add(room);
+    const newer = [
+      born,
+      proofs.get(room),
+      opening.room === room && opening,
+    ].some(
+      (m) =>
+        m &&
+        (asked.step === undefined ? m.at >= asked.at : m.step > asked.step),
+    );
+    if (newer) void ask(room);
+    else lose(room, asked.at);
+  }
+  async function ask(room: string) {
+    // One at a time; what is told meanwhile can be newer than its answer.
+    if (asking.has(room)) return void asking.set(room, true);
+    asking.set(room, false);
+    const asked = moment();
+    spend(0);
+    const out = await env.rpc
+      .call("messages.list", {
+        room,
+        thread: "main",
+        limit: 1,
+      })
+      .catch(() => null);
+    const again = asking.get(room);
+    asking.delete(room);
+    if (dead) return;
+    if (out?.ok) authorized(room, asked);
+    else if (out?.error.code === ContentErrorCode.FORBIDDEN)
+      return refusal(room, asked);
+    // No answer: the doubt stays.
+    else return void env.schedule(() => !dead && void ask(room), LIMITS.passMs);
+    if (again) void ask(room);
+  }
+  /** You are not in this room any more. Nothing of it is drawn or saved again, in this tab and in the others. `at`:
+   *  when the refused read was asked, 0 when it is not known (the others then ask). */
+  function lose(room: string, at: number) {
+    if (dead || refused.has(room)) return;
+    refused.set(room, moment());
     forget(room);
     void store.dropRoom(room);
-    if (tell)
-      tabs?.postMessage({ account: env.account, lost: room } satisfies Lost);
+    tabs?.postMessage({
+      account: env.account,
+      lost: room,
+      asked: at,
+    } satisfies Lost);
     env.denied(room);
   }
   if (tabs)
     tabs.onmessage = (event: MessageEvent<Lost>) => {
-      if (event.data?.account === env.account) lose(event.data.lost, false);
+      const { account, lost, asked } = event.data ?? {};
+      if (account === env.account && lost) refusal(lost, { at: asked ?? 0 });
     };
   const spend = (chars: number) => {
     hour.requests++;
@@ -174,6 +250,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     const key = windowKey(c.room, c.thread),
       reads: MessagesByIds[] = [];
     flights.set(key, reads);
+    const asked = moment();
     const out = await env.rpc.call("messages.list", {
       room: c.room,
       thread: c.thread,
@@ -185,9 +262,10 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     if (!out.ok) {
       spend(0);
       if (out.error.code !== ContentErrorCode.FORBIDDEN) return false;
-      lose(c.room);
+      refusal(c.room, asked);
       return true;
     }
+    authorized(c.room, asked);
     spend(JSON.stringify(out.result.items).length);
     if (!mine) return true;
     if (!out.result.items.length) empty.set(key, c.at);
@@ -270,17 +348,19 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     for (const window of old.slice(0, windows.size - LIMITS.windows))
       set(window.key, null);
   }
+  /** A pass in `ms`, or earlier when one is due earlier. A timer that a nearer one passed does nothing. */
   function next(ms: number) {
-    if (dead || timer) return;
+    if (dead) return;
     // Something changed during a pass: another one follows it.
     if (running) {
-      again = true;
+      again = Math.min(again ?? ms, ms);
       return;
     }
-    timer = true;
+    if (timer && timer.ms <= ms) return;
+    const mine = (timer = { ms });
     env.schedule(() => {
-      timer = false;
-      if (dead) return;
+      if (dead || timer !== mine) return;
+      timer = null;
       running = true;
       let wait: number | null = null;
       void pass()
@@ -289,15 +369,27 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
         .catch(() => (wait = LIMITS.maxBackoffMs))
         .finally(() => {
           running = false;
-          if (wait !== null) next(wait);
-          else if (again) next(LIMITS.passMs);
-          again = false;
+          const after = wait ?? again;
+          again = null;
+          if (after !== null) next(after);
         });
     }, ms);
+  }
+  /** Something changed in the lists. The Inbox's list or another room that just came is read soon: on a phone the tap
+   *  comes right after it. Never before the wait that a failure asks for. */
+  function wake() {
+    if (dead) return;
+    const { room, threads } = env.server(),
+      came = `${room?.id ?? ""}/${threads.size > 0}`,
+      fresh = came !== seen && (threads.size > 0 || !!room);
+    seen = came;
+    if (failures && timer) return;
+    next(fresh ? LIMITS.soonMs : LIMITS.passMs);
   }
 
   /** The room session read these messages (a live message, an edit): the windows have them too. */
   function read(room: string, got: MessagesByIds, asked = heard) {
+    authorized(room);
     const waiting = unseen.get(room);
     for (const id of [...got.messages.map((m) => m.id), ...got.missing])
       if ((waiting?.get(id) ?? Infinity) <= asked) waiting!.delete(id);
@@ -335,6 +427,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     const newest = windows.get(windowKey(roomId, thread))?.messages.at(-1)?.id;
     // A page that does not reach the window leaves a gap: it goes on, a few pages at most.
     for (let n = 0; n < 5; n++) {
+      const asked = moment();
       const out = await env.rpc.call("messages.list", {
         room: roomId,
         thread,
@@ -343,9 +436,11 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       });
       if (dead) return;
       if (!out.ok) {
-        if (out.error.code === ContentErrorCode.FORBIDDEN) lose(roomId);
+        if (out.error.code === ContentErrorCode.FORBIDDEN)
+          refusal(roomId, asked);
         return;
       }
+      authorized(roomId, asked);
       const now = env.open();
       if (now.generation !== generation || !now.room) return;
       const { items, acks, nextCursor, hasMore } = out.result;
@@ -449,6 +544,15 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       return next;
     },
     shown(snapshot: RootRoomSnapshot) {
+      if (
+        snapshot.roomId !== opening.room ||
+        snapshot.generation !== opening.generation
+      )
+        opening = {
+          room: snapshot.roomId,
+          generation: snapshot.generation,
+          ...moment(),
+        };
       if (!drawn) return;
       if (snapshot.roomId !== drawn.room || snapshot.thread !== drawn.thread) {
         drawn = null;
@@ -466,7 +570,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       unseen.set(notice.book, ids);
       // Too many to read one by one: its windows are read again when a list wants them.
       if (ids.size > 200) forget(notice.book);
-      this.wake();
+      wake();
     },
     read,
     /** The place in what this tab heard: taken before a read is asked, given back with its answer. */
@@ -476,17 +580,21 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
       unseen.clear();
       for (const [key, window] of windows)
         windows.set(key, { ...window, at: -1 });
-      this.wake();
+      wake();
     },
     keep(list: readonly string[]) {
       const mine = (rooms = new Set(list));
       // Out of the list: back in it later, it is a room of yours again.
-      for (const room of refused) if (!mine.has(room)) refused.delete(room);
+      for (const room of refused.keys())
+        if (!mine.has(room)) refused.delete(room);
       for (const room of new Set([...windows.values()].map((w) => w.room)))
         if (!mine.has(room)) forget(room);
     },
-    lose: (room: string) => lose(room),
-    wake: () => next(LIMITS.passMs),
+    /** The room session says it: it answers for its own opening. */
+    lose: (room: string) => lose(room, 0),
+    asking: moment,
+    authorized,
+    wake,
     stop() {
       dead = true;
       windows.clear();

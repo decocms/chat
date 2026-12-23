@@ -9308,7 +9308,33 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - A bot is an author whose login ends with `[bot]` or whose type is `Bot`. No repository has pull requests from a release bot: version bumps are commits or pull requests by people.
 - Other options: a required check (a branch protection setting, for a human); a check that the chat-ux pull request exists (chat-ux is private, so it needs a token with access to it).
 - Risk: low. A new workflow that is not required. It reads only the event.
+
+### 2026-12-22 · feat/triage-focus-mode · "Triar agora" opens a focus mode (TriageFocus)
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock v8 (deco.chat room b1e9be13fb69, thread 2ab5c1c0, m5999): the brief stays as it is, "Triar agora" opens a focus mode. Spec: decocms/chat-ux `inbox.triage-focus`.
+- Decision:
+  - A new component `web/features/smart-inbox/TriageFocus.svelte`: no existing one draws a full-frame view over the sidebar with the rail still visible. It is a bits-ui `Portal` at `left-[68px]` (the rail's width), not a change to AppShell's grid, so the brief keeps its state in one place (SmartBrief).
+  - E, S and M wait until the exit: the snackbar "Triagem: … · Desfazer" (8 s) undoes them all, then they go to the server. A reply goes at once (it cannot be taken back).
+  - The reply's 2–3 suggestions are fixed short lines per kind of row ("Pode seguir.", "Pode fechar.", the "Lembrar" line), until the server can propose them.
+  - "Resumo da thread" is the ask's one line, and the thread column shows that line, until the server sends the thread doc's **Agora:** paragraph and the last messages (phase 2).
+  - An item that was handled stays in the dots with its stamp; its buttons are off (K goes back to it without undoing it).
+- Other options: collapse the sidebar in AppShell (a store shared with the brief); send each action after 5 s, as before.
+- Risk: medium. Closing the tab in the 8 s after the exit loses the E/S/M of that triage (they were not sent yet).
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-22 · fix/thread-prefetch-late-refusal · An old refusal asks again
+
+- Agent: claude-opus-5-6
+- Context: A review of #1629 found that a refused read could close a room that you had opened again after it was asked, in every tab.
+- Decision:
+  - A refusal acts at once only when nothing in the tab is newer than its read. Else one new read decides. To ignore it would miss a real loss that happened after you came back.
+  - Between tabs, the word has the time of the read (`Date.now`), and each tab compares it with what it knows. When the room session closed the room, that time is not known, so the other tabs ask.
+  - Not covered, because the server corrects it at the next answer: a tab that did not open the room again still closes it on an old refusal, and deletes the shared saved copies. The other tab stays open and saves them again as it goes.
+- Other options: compare the session's generation only (it does not see an allowed read in the same opening, and it means nothing in another tab); ask again for every refusal (a real loss would hide one round trip later).
+- Risk: low. Only for the people with the flag `thread_prefetch`.
+- Undo: revert the pull request.
 - Status: open
 
 ### 2026-12-22 · feat/room-row-asks · A room's thread row says what waits on you, as the Inbox does

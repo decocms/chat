@@ -627,6 +627,56 @@ describe("the prefetch", () => {
     ]);
     expect(r.state.room.unread).toEqual(unread);
   });
+  test("a list or a room that just came is read soon, not at the next slow pass; after a failure it waits", async () => {
+    const waits: number[] = [];
+    const queue: (() => void)[] = [];
+    let threads = new Map() as Server["threads"];
+    const r = rig({
+      schedule: (fn, ms) => {
+        waits.push(ms);
+        queue.push(fn);
+      },
+      server: () => server({ threads }),
+    });
+    const p = r.start();
+    const run = async () => {
+      await tick();
+      for (const fn of queue.splice(0)) fn();
+      await tick();
+    };
+    await run();
+    // The phone's Inbox: no thread list yet, and a slow pass is on its way.
+    p.wake();
+    expect(waits.at(-1)).toBe(LIMITS.passMs);
+    const list = (id: string) =>
+      new Map([
+        [
+          id,
+          { book_id: ROOM, thread: id, ts: 5, done: false, last: { id: 90 } },
+        ],
+      ]) as unknown as Server["threads"];
+    threads = list("t1");
+    p.wake();
+    expect(waits.at(-1)).toBe(LIMITS.soonMs);
+    await run();
+    // Once: the slow timer that it passed does nothing.
+    expect(r.calls.filter((c) => c.method === "messages.list")).toHaveLength(1);
+    // The same list again: the slow pass.
+    p.wake();
+    expect(waits.at(-1)).toBe(LIMITS.passMs);
+    threads = new Map();
+    p.wake();
+    r.state.refuse = -32603;
+    threads = list("t2");
+    p.wake();
+    await run();
+    const n = waits.length;
+    threads = new Map();
+    p.wake();
+    threads = list("t3");
+    p.wake();
+    expect(waits.slice(n)).toEqual([]);
+  });
   test("its hourly budget", async () => {
     const r = rig();
     const p = r.start();
@@ -804,7 +854,12 @@ describe("two tabs with the same room open, and you lose it", () => {
   async function tabs() {
     const db = memoryDb();
     const channels: { onmessage: ((e: MessageEvent) => void) | null }[] = [];
-    const server$ = { refuse: false, hold: null as Promise<void> | null };
+    const server$ = {
+      refuse: false,
+      down: false,
+      asked: 0,
+      hold: null as Promise<void> | null,
+    };
     const tab = () => {
       const timers: (() => void)[] = [];
       const dropped: string[] = [];
@@ -848,8 +903,10 @@ describe("two tabs with the same room open, and you lose it", () => {
       channels.push(me);
       const rpc = {
         async call(_method: string, params: { limit: number; thread: string }) {
-          const refuse = server$.refuse;
+          const { refuse, down } = server$;
+          server$.asked++;
           await server$.hold;
+          if (down) return { ok: false, error: { code: -32603, message: "x" } };
           if (refuse)
             return {
               ok: false,
@@ -881,19 +938,27 @@ describe("two tabs with the same room open, and you lose it", () => {
         tabs: () => me as never,
       });
       s.state.subscribe((v) => prefetch?.shown(v));
-      s.open(ROOM);
       const {
         id: _id,
         typing: _typing,
         ...state
       } = room([...range(86, 90), msg(100, "t2")]);
-      event({ t: "state", ...state } as unknown as RoomEvent);
+      /** The room opens, and the server's snapshot says that you are in it (services.ts wraps this read). */
+      const reopen = () => {
+        s.open("bbbbbbbbbbbb");
+        s.open(ROOM);
+        const asked = prefetch!.asking();
+        event({ t: "state", ...state } as unknown as RoomEvent);
+        prefetch!.authorized(ROOM, asked);
+      };
+      reopen();
       const run = async () => {
         await tick();
         for (const fn of timers.splice(0)) fn();
         await tick();
       };
-      return { s, prefetch, run, dropped };
+      const tell = (data: unknown) => me.onmessage?.({ data } as MessageEvent);
+      return { s, prefetch, run, dropped, reopen, tell };
     };
     const a = tab(),
       b = tab();
@@ -968,6 +1033,121 @@ describe("two tabs with the same room open, and you lose it", () => {
     for (let i = 0; i < 3; i++) await b.run();
     expect(b.s.read().phase).toBe("removed");
     expect(saved()).toEqual([]);
+  });
+  /** Tab A opens the thread, and the refusal of its check waits. The answer was made while you were out. */
+  async function late() {
+    const all = await tabs();
+    let release = () => {};
+    all.server$.hold = new Promise((done) => (release = done));
+    all.server$.refuse = true;
+    all.a.s.selectThread("t1");
+    await tick();
+    all.server$.hold = null;
+    return { ...all, release };
+  }
+  const phases = (...list: { s: { read(): { phase: string } } }[]) =>
+    list.map((tab) => tab.s.read().phase);
+  test("a refusal from before both tabs opened the room again closes nothing and deletes nothing", async () => {
+    const { a, b, saved, server$, release } = await late();
+    server$.refuse = false;
+    a.reopen();
+    b.reopen();
+    const before = saved();
+    release();
+    for (let i = 0; i < 3; i++) for (const tab of [a, b]) await tab.run();
+    expect(phases(a, b)).toEqual(["live", "live"]);
+    expect([...a.dropped, ...b.dropped]).toEqual([]);
+    expect(saved()).toEqual(before);
+    // Lost now, for real: the same refusal acts in both.
+    server$.refuse = true;
+    a.s.selectThread("t1");
+    await a.run();
+    expect(phases(a, b)).toEqual(["removed", "removed"]);
+    expect(saved()).toEqual([]);
+  });
+  test("opened again, and lost again before the old refusal came: both still hide it", async () => {
+    const { a, b, saved, release } = await late();
+    a.reopen();
+    b.reopen();
+    release();
+    for (let i = 0; i < 3; i++) for (const tab of [a, b]) await tab.run();
+    expect(phases(a, b)).toEqual(["removed", "removed"]);
+    expect(saved()).toEqual([]);
+  });
+  test("only the other tab opened it again: what this one tells is checked there, not believed", async () => {
+    const { a, b, server$, release } = await late();
+    server$.refuse = false;
+    b.reopen();
+    release();
+    for (let i = 0; i < 3; i++) for (const tab of [a, b]) await tab.run();
+    expect(phases(a, b)).toEqual(["removed", "live"]);
+    expect(b.dropped).toEqual([]);
+  });
+  test("back in the room in the same page, then lost again: the second loss acts too", async () => {
+    const { a, b, saved, server$ } = await tabs();
+    server$.refuse = true;
+    a.s.selectThread("t1");
+    await a.run();
+    expect(phases(a, b)).toEqual(["removed", "removed"]);
+    server$.refuse = false;
+    a.reopen();
+    b.reopen();
+    for (let i = 0; i < 3; i++) for (const tab of [a, b]) await tab.run();
+    expect(phases(a, b)).toEqual(["live", "live"]);
+    expect(saved()).toContain(`${ROOM}/t1`);
+    server$.refuse = true;
+    a.s.selectThread("t1");
+    await a.run();
+    expect(phases(a, b)).toEqual(["removed", "removed"]);
+    expect(saved()).toEqual([]);
+  });
+  test("a doubt that got no answer is asked again", async () => {
+    const { a, b, server$, release } = await late();
+    a.reopen();
+    b.reopen();
+    server$.down = true;
+    release();
+    await a.run();
+    expect(phases(a, b)).toEqual(["live", "live"]);
+    server$.down = false;
+    for (let i = 0; i < 3; i++) await a.run();
+    expect(phases(a, b)).toEqual(["removed", "removed"]);
+  });
+  test("a loss that another tab tells during a check of a doubt is not forgotten", async () => {
+    const { a, b, server$, release } = await late();
+    server$.refuse = false;
+    b.reopen();
+    let answer = () => {};
+    server$.hold = new Promise((done) => (answer = done));
+    // B doubts what A tells, and its own read (you are in) waits. Then you are out, and a third tab tells it.
+    release();
+    await a.run();
+    server$.hold = null;
+    server$.refuse = true;
+    // Its room session closed it, so the time of the read is not known.
+    b.tell({ account: ME, lost: ROOM, asked: 0 });
+    expect(phases(b)).toEqual(["live"]);
+    answer();
+    // No timer: not the next pass of the prefetch, which would find it too.
+    await tick();
+    expect(phases(b)).toEqual(["removed"]);
+  });
+  test("after a sign-out, a refusal and another tab's word do nothing", async () => {
+    const { a, b, server$, release } = await late();
+    a.prefetch.stop();
+    b.prefetch.stop();
+    const asked = server$.asked;
+    release();
+    b.tell({ account: ME, lost: ROOM, asked: Date.now() });
+    await tick();
+    expect(phases(a, b)).toEqual(["live", "live"]);
+    expect(server$.asked).toBe(asked);
+  });
+  test("another account's word does nothing", async () => {
+    const { b } = await tabs();
+    b.tell({ account: "bia@example.com", lost: ROOM, asked: Date.now() });
+    await tick();
+    expect(phases(b)).toEqual(["live"]);
   });
 });
 

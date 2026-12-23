@@ -335,6 +335,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             if (read) prefetch.read(roomId, read, asked);
             return read;
           },
+          async room(roomId, thread, resume) {
+            const asked = prefetch.asking();
+            const state = await plainApi.room(roomId, thread, resume);
+            if (state) prefetch.authorized(roomId, asked);
+            return state;
+          },
         }
       : plainApi;
   const stopPrefetch = prefetch
