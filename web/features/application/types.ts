@@ -73,7 +73,13 @@ export type ApplicationBrowser = {
     motion: "in" | "out",
     ready: (() => Promise<void>) | null,
     update: () => void,
-    options: { still: boolean; drawn(): void; first?(): boolean },
+    options: {
+      still: boolean;
+      drawn(): void;
+      first?(): boolean;
+      /** The page moves, or it will not, and it is the real one. */
+      moved?(): void;
+    },
   ): void;
   /** The home list's scroll and the row you opened (navigation/listPlace.ts). */
   listPlace?: ReturnType<typeof createListPlace>;

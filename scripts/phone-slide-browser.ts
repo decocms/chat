@@ -305,12 +305,18 @@ try {
           row.getBoundingClientRect(),
         ]),
       );
-    let picture: Map<string, DOMRect> | null = null;
+    const line = (from: string) =>
+      document
+        .querySelector(`${from} [data-unread-divider]`)
+        ?.getBoundingClientRect().top ?? null;
+    let picture: Map<string, DOMRect> | null = null,
+      pictureLine: number | null = null;
     const compare = () => {
       const mine = window.__slide;
       if (document.querySelector("[data-page-preview]")) {
         mine.preview = true;
         picture = places("[data-page-preview] [data-chat-row]");
+        pictureLine = line("[data-page-preview]");
       } else if (picture) {
         const page = places("[data-room-chat] [data-chat-row]");
         let most = 0,
@@ -324,6 +330,11 @@ try {
             most = Math.max(most, Math.abs(now.top - was.top));
           }
         }
+        // The unread line, on both or on none.
+        const now = line("[data-room-chat]");
+        if ((now === null) !== (pictureLine === null)) most = Infinity;
+        else if (now !== null)
+          most = Math.max(most, Math.abs(now - pictureLine!));
         picture = null;
         mine.shift = same ? most : null;
       }
@@ -407,8 +418,8 @@ try {
       await say(other, id, count);
     }
 
-  const late = await thread("Chegou agora");
-  await say(page, late, 8);
+  const late = [await thread("Chegou agora 1"), await thread("Chegou agora 2")];
+  for (const id of late) await say(page, id, 8);
 
   const cdp = await context.newCDPSession(page);
   const settle = async () => {
@@ -452,7 +463,11 @@ try {
       rows: got.rows,
       desktop: got.desktop,
       preview: got.preview,
-      shift: got.shift === null ? null : Math.round(got.shift * 10) / 10,
+      // JSON has no Infinity: a row or the unread line that is only on one side.
+      shift:
+        got.shift === null
+          ? null
+          : Math.min(9_999, Math.round(got.shift * 10) / 10),
       longest: Math.round(got.longest),
       ...(trace ? { trace: explain(trace, "slide-tap", "slide-ready") } : {}),
     };
@@ -537,20 +552,97 @@ try {
       await measure("thread > Inbox (back)", back);
       await expect(inboxRow).toBeVisible();
     }
-  // A thread that got its messages after this phone last had the room: it opens at its first unread one.
-  await page.goto(base);
-  await say(other, late, 60);
-  await page.waitForTimeout(4_000);
-  const lateRow = page.locator(
-    `[data-home-layout=chats] [data-thread-inbox-row="${room}/${late}"]`,
-  );
-  await page.locator("[data-phone-tab=threads]").tap();
-  if (await lateRow.isVisible({ timeout: 10_000 }).catch(() => false)) {
-    await measure("Inbox > thread, 60 unread", () => lateRow.tap());
+  // Threads that got their messages after this phone last had the room: each opens at its first unread one, with the
+  // picture and without it (a draft: its composer can be taller).
+  for (const [name, id, draft] of [
+    ["Inbox > thread, 60 unread", late[0]!, false],
+    ["Inbox > thread, 60 unread, draft", late[1]!, true],
+  ] as const) {
+    await page.goto(base);
+    await page.locator("[data-phone-tab=threads]").tap();
+    await say(other, id, 60);
+    if (draft)
+      await page.evaluate(
+        ([key]) =>
+          localStorage.setItem(
+            `vb:draft:${key}`,
+            JSON.stringify({ text: "rascunho", at: Date.now() }),
+          ),
+        [JSON.stringify([me.email, room, id])],
+      );
+    await page.waitForTimeout(4_000);
+    const row = page.locator(
+      `[data-home-layout=chats] [data-thread-inbox-row="${room}/${id}"]`,
+    );
+    await expect(row).toBeVisible();
+    await measure(name, () => row.tap());
     await chat();
-    await page.screenshot({ path: `${output}/late.png` });
-  } else await page.screenshot({ path: `${output}/late-missing.png` });
+    console.log(
+      name,
+      JSON.stringify(
+        await page.evaluate((id) => {
+          const box = document.querySelector<HTMLElement>("[data-room-chat]")!,
+            rows = [...box.querySelectorAll<HTMLElement>("[data-chat-row]")],
+            line = box.querySelector("[data-unread-divider]");
+          return {
+            top: box.scrollTop,
+            height: box.scrollHeight,
+            client: box.clientHeight,
+            rows: [
+              rows.length,
+              rows[0]?.innerText.slice(0, 40),
+              rows.at(-1)?.innerText.slice(0, 40),
+            ],
+            line: line && [
+              line.textContent?.trim(),
+              line.getBoundingClientRect().top -
+                box.getBoundingClientRect().top,
+            ],
+            id,
+          };
+        }, id),
+      ),
+    );
+    await page.screenshot({
+      path: `${output}/late${draft ? "-draft" : ""}.png`,
+    });
+    assert.equal(samples[name]![0]!.preview, !draft);
+  }
+  // A tap on the composer while the page slides goes to the composer of the thread, not to its picture.
+  await page.goto(`${base}/b/${room}?threads=1`);
+  await panel();
+  await all();
+  await settle();
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
+  await inPanel(read).tap();
+  await page.waitForFunction(() => window.__slide.ready !== null);
+  await page.touchscreen.tap(150, 746);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => !!document.activeElement?.closest("[data-room-composer]"),
+      ),
+    )
+    .toBe(true);
+  assert.equal(await page.locator("[data-page-preview]").count(), 0);
+  // Back as soon as the address changes: the list is on screen again and no picture stays.
+  await back();
+  await panel();
+  await settle();
+  await inPanel(read).tap();
+  await page.waitForFunction(() => location.search.startsWith("?t="));
+  await back();
+  await panel();
+  await page.waitForTimeout(1_500);
+  assert.equal(await page.locator("[data-page-preview]").count(), 0);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   assert.deepEqual(errors, []);
+  for (const [name, list] of Object.entries(samples))
+    for (const one of list)
+      assert(
+        !one.preview || (one.shift ?? 0) <= 1,
+        `The rows moved when the page took its picture's place: ${name}, ${one.shift} px`,
+      );
   assert.deepEqual(
     Object.keys(samples).filter((name) =>
       samples[name]!.some((one) => one.desktop),

@@ -100,7 +100,7 @@ export function createBrowserApplicationServices(options: {
     },
     enqueue: (callback) => win.queueMicrotask(callback),
     listPlace: createListPlace(win, doc),
-    slide(motion, ready, update, { still, drawn, first }) {
+    slide(motion, ready, update, { still, drawn, first, moved }) {
       // Read from the tap on, while the browser takes its picture of this page.
       const saved =
         ready &&
@@ -122,31 +122,41 @@ export function createBrowserApplicationServices(options: {
         typeof doc.startViewTransition !== "function" ||
         win.matchMedia?.("(prefers-reduced-motion: reduce)").matches
       ) {
-        void run();
+        void run().then(() => moved?.());
         return;
       }
       // A room switch still running ends here: the slide has no layer of its own for the chat.
       delete doc.documentElement.dataset.vt;
       let moving = false,
+        built = false,
         rest: (() => void) | null = null;
       const change = () => {
         moving = true;
         const next = rest;
         rest = null;
-        next?.();
+        if (next) next();
+        else if (built) moved?.();
       };
       latestTransition = slidePages(
         doc,
         motion,
         async () => {
           await saved;
-          if (moving || !first?.()) return run();
+          if (moving || !first?.()) {
+            await run();
+            built = true;
+            if (moving) moved?.();
+            return;
+          }
           await tick();
           drawn();
           rest = () => {
             update();
             // The page that takes the picture's place is already in view: what comes in with a fade is there at once.
-            void tick().then(() => endEntrances(doc));
+            void tick().then(() => {
+              endEntrances(doc);
+              moved?.();
+            });
           };
           // A touch came in the meantime: the page itself is under the finger.
           if (moving) change();

@@ -29,9 +29,15 @@ export function slidePages(
   motion: NonNullable<PageMotion>,
   update: () => Promise<void>,
   /** The pages move, or they will not: called once, before a touch that ends the slide is passed on. */
-  moving: () => void = () => {},
+  onmoving: () => void = () => {},
 ): ViewTransition {
   const root = doc.documentElement;
+  let told = false;
+  const moving = () => {
+    if (told) return;
+    told = true;
+    onmoving();
+  };
   const transition = doc.startViewTransition(update);
   // The pictures take no touch: a finger down during the slide ends it. That press began on no element, so its click
   // goes to the document; it is passed on to what the finger is on, so the tap is not lost.
@@ -103,6 +109,8 @@ export function slidePages(
       () => win.requestAnimationFrame(() => win.setTimeout(moving, 0)),
       moving,
     );
+    // A page that is not in view gets no frame.
+    win.setTimeout(moving, SLIDE_MS);
   }, moving);
   return transition;
 }

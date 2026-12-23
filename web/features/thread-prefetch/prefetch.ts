@@ -524,16 +524,29 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
     next(0);
   });
 
+  /** The saved messages of a thread that may go into its room now. */
+  const usable = (room: Room, thread: string) => {
+    if (dead || room.me !== env.account || thread.startsWith("pre:"))
+      return null;
+    const window = windows.get(windowKey(room.id, thread)),
+      changed = unseen.get(room.id);
+    return window &&
+      !(changed && window.messages.some((m) => changed.has(m.id)))
+      ? window
+      : null;
+  };
   return {
+    /** The room as `fill` would give it, for a picture of the thread that is still to open: it counts as no opening. */
+    look(room: Room, thread: string): Room {
+      const window = usable(room, thread);
+      return window ? fillRoom(room, window) : room;
+    },
     /** The room with the saved messages of the thread that opens, before its first frame. */
     fill(room: Room, thread: string): Room {
       if (dead || room.me !== env.account || thread.startsWith("pre:"))
         return room;
-      const window = windows.get(windowKey(room.id, thread));
-      const changed = unseen.get(room.id);
-      const usable =
-        window && !(changed && window.messages.some((m) => changed.has(m.id)));
-      const next = usable ? fillRoom(room, window) : room;
+      const window = usable(room, thread);
+      const next = window ? fillRoom(room, window) : room;
       if (next !== room) {
         drawn = { room: room.id, thread };
         env.opened?.(room.id, thread, true);
@@ -541,7 +554,7 @@ export function createThreadPrefetch(env: PrefetchEnvironment) {
         const have = new Set<number>();
         for (const m of room.messages) if (m.thread === thread) have.add(m.id);
         // The same thread again, with its window already in the room, is no miss.
-        const drawn = usable && window.messages.every((m) => have.has(m.id));
+        const drawn = window && window.messages.every((m) => have.has(m.id));
         if (!drawn && have.size < LIMITS.screen)
           env.opened?.(room.id, thread, false);
       }

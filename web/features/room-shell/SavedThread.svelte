@@ -51,8 +51,27 @@
   };
   /** The rows drawn: a phone shows about ten. More come only while they do not fill it. The page slides only after they
    *  are drawn, so a room that is on this phone starts with fewer. */
-  const STEP = untrack(() => (given.kept ? 8 : 12));
-  let count = $state(STEP);
+  const STEP = untrack(() => (given.kept ? 4 : 12));
+  let count = $state(untrack(() => (given.kept ? firstRows(given) : STEP)));
+  /** About how many rows fill the chat: a guess from their text, so the first draw is most often the only one. */
+  function firstRows({ list, unread }: SavedThread) {
+    const LINE = 24,
+      LETTERS = 38,
+      // Some rows are above the unread line, out of view.
+      over = unread ? list.findIndex((message) => message.id === unread.id) : 0,
+      rows = unread ? list.slice(over) : [...list].reverse();
+    let height = 0,
+      n = 0;
+    while (n < rows.length && height < innerHeight - 200)
+      height += (rows[n++]!.text ?? "")
+        .split("\n")
+        .reduce(
+          (sum, line) =>
+            sum + LINE * Math.max(1, Math.ceil(line.length / LETTERS)),
+          0,
+        );
+    return Math.max(1, over) + n;
+  }
   const start = $derived(
       saved.unread ? 0 : Math.max(0, saved.list.length - count),
     ),

@@ -516,6 +516,7 @@
       {active}
       onpick={pick}
       label={vb.t("Threads da sala")}
+      still={most !== undefined}
       class={ROOM_PILLS}
     />{/if}
   {@render beforeRows?.()}

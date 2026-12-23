@@ -735,7 +735,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const open = root.read();
     if (!account || roomId === refusedRoom) return null;
     if (open.roomId === roomId && open.thread === thread) return null;
-    const room = root.kept(roomId, thread, account);
+    const kept = root.kept(roomId, account),
+      room = kept && !list && prefetch ? prefetch.look(kept, thread) : kept;
     if (list)
       return room &&
         open.roomId !== roomId &&
@@ -783,6 +784,13 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         browser.listPlace?.leave();
       if (motion) {
         leaving = shown;
+        const home = to.kind === "home",
+          // Back at a list as you left it. The page's own top on `up`: no list was left there.
+          atList =
+            motion === "out" &&
+            (home
+              ? kind === "back"
+              : to.kind === "room" && !!to.target.threads);
         browser.slide(
           motion,
           to.kind === "room"
@@ -811,18 +819,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
               return !!preview;
             },
             drawn() {
-              if (!active || intent !== transitions || motion !== "out") return;
-              // The page's own top on `up`: no list was left there.
-              const home = to.kind === "home";
-              if (home && kind !== "back") return;
-              if (home || (to.kind === "room" && to.target.threads))
-                browser.listPlace?.restore(
-                  from.kind === "room"
-                    ? {
-                        roomId: from.target.roomId,
-                        thread: from.target.thread || "main",
-                      }
-                    : null,
+              if (active && intent === transitions && atList && home)
+                browser.listPlace?.restore();
+            },
+            moved() {
+              if (!active || intent !== transitions || !atList) return;
+              if (from.kind === "room")
+                browser.listPlace?.focus(
+                  {
+                    roomId: from.target.roomId,
+                    thread: from.target.thread || "main",
+                  },
                   home,
                 );
             },
