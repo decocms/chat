@@ -4,12 +4,7 @@ import type { ContentMethod } from "../shared/contentRpc";
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows, rosterOf } from "../shared/callable";
 import { CHANNEL_KIND } from "../shared/channelBot";
-import {
-  APP_FRESH,
-  APP_SQL,
-  MACHINE_FRESH,
-  sandboxMachine,
-} from "./delivery";
+import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine } from "./delivery";
 import { agentListens, agentWorking } from "./agentEntity";
 import { ROOM_SESSIONS_SQL } from "./roomAgents";
 import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
@@ -194,6 +189,8 @@ import {
   type SmartInboxResult,
   BriefKeepBody,
   BriefSnoozeBody,
+  TriagePeekBody,
+  type TriagePeekResult,
   BroadcastPreviewBody,
   type BroadcastPreviewResult,
   BroadcastCreateBody,
@@ -512,6 +509,11 @@ export interface ApiServices {
   snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
   /** "Não fechar" in your smart Inbox's summary: that thread is not offered as done again (Book.briefKeep). */
   keepBrief(book: string, thread: string): Promise<boolean>;
+  /** The triage's focus mode: the summary, last lines, pull requests and files of each row (Book.triagePeek), only
+   *  in rooms you are in. One call per room. */
+  triagePeek(
+    items: readonly { book_id: string; thread: string }[],
+  ): Promise<TriagePeekResult>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** The broadcasts you send ("Comunicados", src/broadcasts.ts). Each one is only yours: another person's id is
@@ -546,7 +548,10 @@ export interface ApiServices {
     people(q: string): Promise<BroadcastPeopleResult["people"]>;
   };
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
-  startRoom(text: string, orgId?: string): Promise<unknown | false | "not_in_org">;
+  startRoom(
+    text: string,
+    orgId?: string,
+  ): Promise<unknown | false | "not_in_org">;
   /** The request came from our own pages (no Origin, or ours). */
   sameOrigin: boolean;
   /** Per-person rate limit for pasting secrets (LOGIN_LIMIT): false = over it. */
@@ -731,7 +736,11 @@ export interface ApiServices {
   allowSettingsUsage(): Promise<boolean>;
   /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. segment and since
    *  (ms) keep only the external people and the accounts made from then on. */
-  growthMetrics(window: InfraWindow, segment?: GrowthSegment, since?: number | null): Promise<GrowthMetrics>;
+  growthMetrics(
+    window: InfraWindow,
+    segment?: GrowthSegment,
+    since?: number | null,
+  ): Promise<GrowthMetrics>;
   /** The external people one by one, with their e-mails (src/externalPeople.ts), same rooms and people as aiSpend. */
   externalPeople(since: number | null): Promise<ExternalPeople>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
@@ -920,19 +929,13 @@ const roomPosts = new Hono<ApiCtx>()
       const r = PostMessageBody.safeParse(value);
       return r.success
         ? r.data
-        : c.json(
-            postFail("invalid message payload"),
-            400,
-          );
+        : c.json(postFail("invalid message payload"), 400);
     }),
     async (c) => {
       const svc = c.get("svc"),
         id = c.req.param("id");
       if (!(await svc.isMember(id)))
-        return c.json(
-          postFail("forbidden", "forbidden"),
-          403,
-        );
+        return c.json(postFail("forbidden", "forbidden"), 403);
       const { text, thread, client_id, routed, files, poll, sent_via, via } =
         c.req.valid("json");
       const out = await svc.humanPost(id, text, thread || "main", client_id, {
@@ -941,11 +944,7 @@ const roomPosts = new Hono<ApiCtx>()
         poll,
         sentVia: humanSentVia(sent_via, via),
       });
-      if (!out.ok)
-        return c.json(
-          postFail(out.error, out.code),
-          400,
-        );
+      if (!out.ok) return c.json(postFail(out.error, out.code), 400);
       svc.track("home_route_sent", { book: id, epic: out.thread !== "main" });
       return c.json(
         {
@@ -1384,6 +1383,16 @@ export const api = roomPosts
     svc.track("inbox_brief_keep", {});
     return c.json(ok, 200);
   })
+  // The triage's focus mode (web/features/smart-inbox/TriageFocus.svelte): what it shows of each row, in one request.
+  .post("/api/smart-inbox/triage", body(TriagePeekBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const { items } = c.req.valid("json");
+    const out = await svc.triagePeek(items);
+    svc.track("inbox_triage_peek", { n: out.items.length });
+    return c.json(out satisfies TriagePeekResult, 200);
+  })
   // "Arquivar": scope "room" archives a room for everyone (any member, src/rooms.ts archiveRoom); no scope or "me" is
   // the personal archive (members.archived_at), as the released desktop and iOS apps send it. archived: false restores.
   .post("/api/books/:id/archive", body(ArchiveBody), async (c) => {
@@ -1614,17 +1623,15 @@ export const accountApi = api
       else if (q.via === "folder")
         c.get("svc").track("pinned_folder_opened", {});
       return c.json(
-        (await c
-          .get("svc")
-          .inboxThreads(
-            q.room || (Number.isFinite(limit) && limit > 0)
-              ? {
-                  limit: Number.isFinite(limit) && limit > 0 ? limit : 10,
-                  cursor: q.cursor,
-                  room: q.room,
-                }
-              : undefined,
-          )) satisfies InboxThreadsResult,
+        (await c.get("svc").inboxThreads(
+          q.room || (Number.isFinite(limit) && limit > 0)
+            ? {
+                limit: Number.isFinite(limit) && limit > 0 ? limit : 10,
+                cursor: q.cursor,
+                room: q.room,
+              }
+            : undefined,
+        )) satisfies InboxThreadsResult,
         200,
       );
     },
@@ -2081,7 +2088,10 @@ export const roomApi = accountApi
       return c.json(
         {
           ok: false as const,
-          error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+          error: (error instanceof Error ? error.message : String(error)).slice(
+            0,
+            200,
+          ),
         },
         502,
       );
@@ -2316,11 +2326,7 @@ export const homeApi = roomApi
   .post("/api/broadcasts/preview", body(BroadcastPreviewBody), async (c) => {
     const svc = c.get("svc"),
       out = await svc.broadcasts.preview(c.req.valid("json").audience);
-    if ("error" in out)
-      return c.json(
-        broadcastFail(out, svc.en),
-        400,
-      );
+    if ("error" in out) return c.json(broadcastFail(out, svc.en), 400);
     return c.json(out satisfies BroadcastPreviewResult, 200);
   })
   // Send: each person gets a thread in their DM with you, in batches. A retry with the same client_id sends nothing new.
@@ -3017,9 +3023,7 @@ const connFail = (r: ConnFail) =>
     ...(r.sign_in ? { sign_in: true as const } : {}),
     code:
       r.code ??
-      (r.sign_in
-        ? "mcp_sign_in"
-        : (statusErrorCode(r.status) ?? "mcp_failed")),
+      (r.sign_in ? "mcp_sign_in" : (statusErrorCode(r.status) ?? "mcp_failed")),
   }) satisfies ConnectionError;
 const uiQuery = validator("query", (value, c) => {
   const r = ConnectionUiQuery.safeParse(value);

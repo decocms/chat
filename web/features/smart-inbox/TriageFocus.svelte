@@ -36,6 +36,8 @@
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { briefKey, nextMondayAt9, tomorrowAt9 } from "./brief";
+  import type { TriagePeekItem } from "../../../shared/schemas";
+  import { swipeStyle } from "./swipeStyle";
   /**
    * "Triar agora" as a focus mode (mock v8, deco.chat thread 2ab5c1c0; spec chat-ux inbox.triage-focus): one item at a
    * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ dots › "k de n", "esc Sair". Center: the
@@ -55,6 +57,8 @@
     verb,
     proof,
     remindText,
+    peeks = {},
+    peeking = false,
     error = null,
   }: {
     items: FocusItem[];
@@ -67,6 +71,9 @@
     verb: (v: string) => string;
     proof: (d: { proof: string; quote?: string }) => string;
     remindText: (row: BriefRow) => string;
+    /** What the server sent of each row (POST /api/smart-inbox/triage), by key. */
+    peeks?: Record<string, TriagePeekItem>;
+    peeking?: boolean;
     error?: string | null;
   } = $props();
 
@@ -83,10 +90,11 @@
   let root = $state<HTMLElement | null>(null);
   onMount(() => void tick().then(() => root?.focus()));
 
-  /** "Resumo da thread": for now the ask's one line (the thread doc's **Agora:** paragraph comes from the server in
-   *  phase 2). */
+  const peekOf = (r: BriefRow) => peeks[r.key] ?? null;
+  /** "Resumo da thread": the thread doc's **Agora:** paragraph from the server; without one, the brief's own line. */
   const summary = (r: BriefRow) =>
-    r.group === "needs"
+    peekOf(r)?.summary ||
+    (r.group === "needs"
       ? r.line
         ? `${r.who ? `${r.who}: ` : ""}${r.line}`
         : r.title
@@ -97,7 +105,10 @@
             r.line ? `${t("você")}: ${r.line}` : "",
           ]
             .filter(Boolean)
-            .join(" · ") || r.title;
+            .join(" · ") || r.title);
+  const fileSrc = (book: string, id: string) =>
+    `/api/books/${encodeURIComponent(book)}/files/${encodeURIComponent(id)}`;
+  const isImage = (type: string) => type.startsWith("image/");
   /** The thread's last line we know of: who wrote it, when, what. */
   const last = (r: BriefRow) =>
     r.group === "needs"
@@ -260,7 +271,7 @@
 
   // ---- phone: swipe the item sideways to move ----
   let dx = $state(0),
-    x0: number | null = null,
+    x0 = $state<number | null>(null),
     y0 = 0,
     lock: "x" | "y" | null = null;
   function down(event: PointerEvent) {
@@ -367,10 +378,79 @@
     <p data-triage-summary class="m-0 text-[15px] leading-[23px]">
       {summary(r)}
     </p>
-  </div>{/snippet}
+  </div>
+  {#if peekOf(r)?.prs.length || peekOf(r)?.files.length}{@const p = peekOf(r)!}
+    <div class="flex flex-col gap-2">
+      <span class={LABEL}>{t("Arquivos")}</span>
+      <div
+        data-triage-files
+        class="flex gap-2.5 overflow-x-auto max-md:-mx-4 max-md:px-4 md:grid md:grid-cols-2"
+      >
+        {#each p.files.filter((f) => isImage(f.type)) as f (f.id)}<a
+            href={fileSrc(r.book, f.id)}
+            target="_blank"
+            rel="noreferrer"
+            data-triage-image
+            class="flex w-60 shrink-0 flex-col overflow-hidden rounded-xl bg-card shadow-edge md:w-auto"
+            ><img
+              src={fileSrc(r.book, f.id)}
+              alt={f.name}
+              loading="lazy"
+              class="h-32 w-full border-b border-border bg-muted object-cover object-top md:h-40"
+            /><span class="truncate px-3.5 py-2.5 font-medium">{f.name}</span
+            ></a
+          >{/each}
+        {#each p.prs as pr (pr.url)}<a
+            href={pr.url}
+            target="_blank"
+            rel="noreferrer"
+            data-triage-pr
+            class="flex w-60 shrink-0 flex-col gap-1 rounded-xl bg-card px-3.5 py-3 shadow-edge hover:bg-accent md:w-auto"
+            ><span
+              class="flex items-center gap-1.5 text-xs text-muted-foreground"
+              ><Icon icon="git-branch-01" size={12} />{pr.repo}#{pr.n}</span
+            ><span class="truncate font-medium">{t("Pull request")}</span></a
+          >{/each}
+        {#each p.files.filter((f) => !isImage(f.type)) as f (f.id)}<a
+            href={fileSrc(r.book, f.id)}
+            target="_blank"
+            rel="noreferrer"
+            data-triage-file
+            class="flex w-60 shrink-0 items-center gap-2 rounded-xl bg-card px-3.5 py-3 shadow-edge hover:bg-accent md:w-auto"
+            ><Icon
+              icon="file-06"
+              size={16}
+              class="shrink-0 text-muted-foreground"
+            /><span class="truncate">{f.name}</span></a
+          >{/each}
+      </div>
+    </div>{/if}{/snippet}
 
-{#snippet thread(r: BriefRow)}{@const line = last(r)}
-  {#if line}<div data-triage-thread class="flex items-start gap-2.5">
+{#snippet thread(r: BriefRow)}{@const p = peekOf(r)}{@const line = last(r)}
+  {#if p?.messages.length}<div data-triage-thread class="flex flex-col gap-3">
+      {#each p.messages as m, i (m.id)}{@const cont =
+          i > 0 && p.messages[i - 1]!.name === m.name}
+        <div class={cn("flex items-start gap-2.5", cont && "-mt-2")}>
+          {#if cont}<span class="w-7 shrink-0"></span>{:else}<Avatar
+              subject={m.agent
+                ? { kind: "agent" }
+                : { kind: "person", email: m.email ?? null, name: m.name }}
+              size="sm"
+              class="size-7"
+            />{/if}
+          <div class="min-w-0 flex-1">
+            {#if !cont}<div
+                class="flex gap-2 text-xs leading-5 text-muted-foreground"
+              >
+                <b class="font-medium text-foreground">{m.name}</b>{age(m.ts)}
+              </div>{/if}
+            <p class="m-0 break-words">{m.text}</p>
+          </div>
+        </div>{/each}
+    </div>{:else if line}<div
+      data-triage-thread
+      class="flex items-start gap-2.5"
+    >
       <Avatar
         subject={{ kind: "person", name: line.who }}
         size="sm"
@@ -382,7 +462,7 @@
         </div>
         <p class="m-0 break-words">{line.text}</p>
       </div>
-    </div>{:else}<p class="m-0 text-xs text-muted-foreground">
+    </div>{:else if !peeking}<p class="m-0 text-xs text-muted-foreground">
       {t("Abra a thread para ver as mensagens.")}
     </p>{/if}{/snippet}
 
@@ -631,7 +711,12 @@
         >
           {#if row}{#key item?.key}<div
                 data-triage-item={item?.key}
-                class="flex animate-in flex-col gap-3 px-4 pt-1.5 pb-2 select-none fade-in-0"
+                use:swipeStyle={dx}
+                class={cn(
+                  "flex animate-in flex-col gap-3 px-4 pt-1.5 pb-2 opacity-(--swipe-o) select-none fade-in-0 [transform:translateX(var(--swipe-x))_rotate(var(--swipe-r))]",
+                  x0 === null &&
+                    "transition-[transform,opacity] duration-200 ease-out",
+                )}
               >
                 {@render head(row, item?.did ?? null)}
                 <div class="flex flex-col gap-2">

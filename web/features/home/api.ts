@@ -16,6 +16,7 @@ import {
   RoomSearchResult,
   StartRoomResult,
   TINTS,
+  TriagePeekResult,
   type RailItem,
 } from "../../../shared/schemas";
 export type RoomTint = (typeof TINTS)[number] | null;
@@ -132,6 +133,15 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"].keep
         .$post({ json: { book_id, thread } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
+    /** The triage's focus mode: the summary, last lines, pull requests and files of each row, in one request (POST
+     *  /api/smart-inbox/triage). */
+    smartTriage: (
+      items: { book_id: string; thread: string }[],
+      signal?: AbortSignal,
+    ) =>
+      api["smart-inbox"].triage
+        .$post({ json: { items } }, { init: { signal } })
+        .then((response) => read(response, TriagePeekResult)),
     /** `org`: one of your deco organizations (DecoOrg.id); the room starts private inside it. */
     startRoom: (text: string, signal?: AbortSignal, org?: string) =>
       api.books.start

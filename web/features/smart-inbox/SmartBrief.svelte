@@ -3,6 +3,7 @@
   import type { Message } from "../../../shared/room";
   import type { BriefDone, InboxBrief } from "../../../shared/inboxBrief";
   import type { ChatBridge } from "../../app/chatTypes";
+  import type { TriagePeekItem } from "../../../shared/schemas";
   import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import IconButton from "../../lib/studio/IconButton.svelte";
@@ -377,6 +378,22 @@
     focusError = null;
     local.end = false;
     local.triage = { keys: queue.map((r) => r.key), at: 0 };
+    void loadPeeks(queue);
+  }
+  // What the focus mode shows of each row beyond the brief (summary, last lines, PRs, files): one request per triage.
+  let peeks = $state<Record<string, TriagePeekItem>>({}),
+    peeking = $state(false);
+  async function loadPeeks(rows: readonly BriefRow[]) {
+    if (!port.peek) return;
+    const want = rows.filter((r) => !peeks[r.key]);
+    if (!want.length) return;
+    peeking = true;
+    const got = await port.peek(want).catch(() => null);
+    peeking = false;
+    if (!got) return;
+    const next = { ...peeks };
+    for (const p of got) next[`${p.book_id}/${p.thread}`] = p;
+    peeks = next;
   }
   /** On from the current item to the next one still open; none left: the triage ends by itself. */
   function advance() {
@@ -922,5 +939,7 @@
     {verb}
     proof={proofText}
     {remindText}
+    {peeks}
+    {peeking}
     error={focusError}
   />{/if}

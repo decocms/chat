@@ -1249,6 +1249,60 @@ export const BriefKeepBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
 });
+/** POST /api/smart-inbox/triage: what the triage's focus mode shows of each row, in one request (shared/triagePeek.ts).
+ *  Only threads of rooms you are in; at most TRIAGE_PEEK_MAX rows. */
+export const TriagePeekBody = z.object({
+  items: z
+    .array(
+      z.object({
+        book_id: z.string().check(z.minLength(1), z.maxLength(64)),
+        thread: z.string().check(z.minLength(1), z.maxLength(128)),
+      }),
+    )
+    .check(z.maxLength(20)),
+});
+export const TriagePeekMessage = z.object({
+  id: z.number(),
+  /** The author's display name (a person's name, an agent's name, "chat"). */
+  name: z.string(),
+  /** A person's email, for the avatar; absent for an agent or chat. */
+  email: z.optional(z.string()),
+  agent: z.boolean(),
+  ts: z.number(),
+  /** Plain text, flattened and cut (TRIAGE_PEEK_TEXT). */
+  text: z.string(),
+});
+export const TriagePeekPr = z.object({
+  url: z.string(),
+  repo: z.string(),
+  n: z.number(),
+});
+export const TriagePeekFile = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+});
+export const TriagePeekItem = z.object({
+  book_id: z.string(),
+  thread: z.string(),
+  /** The thread doc's **Agora:** (**Now:**) paragraph, as markdown text; null: the doc has none. */
+  summary: z.nullable(z.string()),
+  /** When the doc last changed (ms); null: unknown. */
+  summary_ts: z.nullable(z.number()),
+  /** The thread's last line (ms). */
+  last_ts: z.number(),
+  /** The summary is older than the thread's last line by TRIAGE_STALE_MS or more. */
+  stale: z.boolean(),
+  /** The last lines of the thread, oldest first (TRIAGE_PEEK_MESSAGES). */
+  messages: z.array(TriagePeekMessage),
+  /** The GitHub pull requests the thread or its doc names (newest first). */
+  prs: z.array(TriagePeekPr),
+  /** The files of the thread (newest first). */
+  files: z.array(TriagePeekFile),
+});
+export type TriagePeekItem = z.infer<typeof TriagePeekItem>;
+export const TriagePeekResult = z.object({ items: z.array(TriagePeekItem) });
+export type TriagePeekResult = z.infer<typeof TriagePeekResult>;
 export const InviteAnswerBody = z.object({ yes: z.boolean() });
 export type MeFriendRequest = z.infer<typeof MeFriendRequest>;
 export const MeWait = z.object({
