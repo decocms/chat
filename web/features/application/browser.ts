@@ -101,12 +101,15 @@ export function createBrowserApplicationServices(options: {
     enqueue: (callback) => win.queueMicrotask(callback),
     listPlace: createListPlace(win, doc),
     slide(motion, ready, update, { still, drawn }) {
+      // Read from the tap on, while the browser takes its picture of this page.
+      const saved =
+        ready &&
+        Promise.race([
+          ready(),
+          new Promise((done) => win.setTimeout(done, 120)),
+        ]);
       const run = async () => {
-        if (ready)
-          await Promise.race([
-            ready(),
-            new Promise((done) => win.setTimeout(done, 120)),
-          ]);
+        await saved;
         update();
         await tick();
         drawn();

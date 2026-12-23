@@ -18,6 +18,12 @@ export function slidePages(
 ): ViewTransition {
   const root = doc.documentElement;
   const transition = doc.startViewTransition(update);
+  // The pictures take no touch: a finger down during the slide ends it, so the tap reaches the new page.
+  const skip = () => transition.skipTransition();
+  doc.addEventListener("pointerdown", skip, { capture: true, once: true });
+  void transition.finished.finally(() =>
+    doc.removeEventListener("pointerdown", skip, { capture: true }),
+  );
   void transition.ready.then(
     () => {
       // The browser's own crossfade.
@@ -48,8 +54,6 @@ export function slidePages(
         boxShadow: "0 0 24px rgb(0 0 0 / 0.16)",
       });
       hold(under, { zIndex: 0, mixBlendMode: "normal" });
-      // A tap during the slide reaches the new page.
-      hold("::view-transition", { pointerEvents: "none" });
       play(over, [AWAY, { transform: "none" }]);
       play(under, [REST, UNDER]);
     },
