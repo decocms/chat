@@ -763,6 +763,7 @@
       })
       .catch(() => {});
   }
+  const homeKept: NonNullable<HomeBridge["kept"]> = { pill: "all" };
   const home = $derived<HomeBridge>({
     pwa: services.pwa,
     personal: services.personal,
@@ -788,6 +789,7 @@
     },
     inbox,
     smartTab: phoneTabs ? smartTab : undefined,
+    kept: $personal.me?.flags?.native_back ? homeKept : undefined,
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },

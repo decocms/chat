@@ -90,7 +90,8 @@ import {
   resumeRoomThread,
   type RoomVisits,
 } from "../navigation/recent";
-import { goBack } from "../navigation/back";
+import { entryPlace, goBack } from "../navigation/back";
+import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
@@ -659,10 +660,51 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   let transitions = 0;
   /** Runs a navigation; a room switch runs inside a view transition, started
    * before anything changes so the browser captures the screen as it was. */
-  function animated(to: ApplicationRoute, run: () => void) {
+  function animated(
+    to: ApplicationRoute,
+    kind: NavigationKind,
+    run: () => void,
+    still = false,
+  ) {
     const intent = ++transitions;
-    if (!browser.viewTransition || !roomTransition(get(state).route, to))
-      return run();
+    const from = get(state).route;
+    if (nativeBack() && browser.slide) {
+      const motion = pageMotion(from, to, kind);
+      if (from.kind === "home" && to.kind !== "home")
+        browser.listPlace?.leave();
+      if (motion) {
+        browser.slide(
+          motion,
+          () => {
+            // A newer navigation came first: only the latest one runs.
+            if (!active || intent !== transitions) return;
+            run();
+            if (to.kind === "room") return root.saved();
+          },
+          {
+            still,
+            drawn() {
+              if (!active || intent !== transitions || motion !== "out") return;
+              // The page's own top on `up`: no list was left there.
+              const home = to.kind === "home";
+              if (home && kind !== "back") return;
+              if (home || (to.kind === "room" && to.target.threads))
+                browser.listPlace?.restore(
+                  from.kind === "room"
+                    ? {
+                        roomId: from.target.roomId,
+                        thread: from.target.thread || "main",
+                      }
+                    : null,
+                  home,
+                );
+            },
+          },
+        );
+        return;
+      }
+    }
+    if (!browser.viewTransition || !roomTransition(from, to)) return run();
     browser.viewTransition(() => {
       // A newer navigation came first: only the latest one runs.
       if (!active || intent !== transitions) return;
@@ -670,11 +712,27 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (to.kind === "room") return roomReady(to.target.roomId);
     });
   }
-  function pop() {
+  /** The phone's page motion and the lists that stay as you left them: a trial per person (src/flags.ts). */
+  const nativeBack = () =>
+    browser.phone?.() !== false &&
+    get(personal.state).me?.flags?.native_back === true;
+  /** The history place of the page on screen, to tell Back from Forward. */
+  let place = entryPlace(browser.history.state);
+  /** The top bar's back is going to the parent route: no page of the app is before this one. */
+  let goingUp = false;
+  function pop(drawn = false) {
     if (!active || sessionDenied) return;
-    animated(applicationRoute(browser.href()), () => {
-      if (active && !sessionDenied) router.pop();
-    });
+    const next = entryPlace(browser.history.state),
+      kind = next > place ? "forward" : "back";
+    place = next;
+    animated(
+      applicationRoute(browser.href()),
+      kind,
+      () => {
+        if (active && !sessionDenied) router.pop();
+      },
+      drawn,
+    );
   }
   /** Settles once the room's state is in (or it is refused, or left). */
   function roomReady(roomId: string) {
@@ -1016,7 +1074,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       typeof value === "string"
         ? applicationRoute(new URL(value, browser.href()).href)
         : ({ kind: "room", target: value } as const);
-    animated(to, () => router.go(value, replace, presentationThread));
+    animated(to, goingUp ? "up" : replace ? "replace" : "push", () => {
+      router.go(value, replace, presentationThread);
+      place = entryPlace(browser.history.state);
+    });
   }
   /** A room opened by itself (Salas, the rail, the room grid, the switcher, search) opens on its threads list
    *  (`?threads=1`) on a phone (Gimenes, deco.chat msg 4096; Gui #1512). On a computer it reopens the thread you left
@@ -1277,7 +1338,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       navigate,
       home: () => navigate("/"),
       /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */
-      back: (fallback: () => void) => goBack(browser.history, fallback),
+      back: (fallback: () => void) =>
+        goBack(browser.history, () => {
+          goingUp = true;
+          try {
+            fallback();
+          } finally {
+            goingUp = false;
+          }
+        }),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

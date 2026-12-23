@@ -119,6 +119,7 @@ export function createRootRoomSession(options: {
   });
   const state = writable<RootRoomSnapshot>(blank(0));
   const cache = new Map<string, Room>();
+  let looked: Promise<void> = Promise.resolve();
   // In request order, for this room generation. A timeout still permits a late answer.
   type HistoryRead = {
     thread: string;
@@ -439,8 +440,12 @@ export function createRootRoomSession(options: {
       delete: (id: string) => cache.delete(id),
       clear: () => cache.clear(),
     },
+    /** Settles when what this device has of the room just opened (memory, else IndexedDB) is on, or it has nothing. */
+    saved: () => looked,
     open(roomId: string, selected = "main") {
       if (!active) return;
+      let found = () => {};
+      looked = new Promise((resolve) => (found = resolve));
       const intent = generation + 1;
       leave();
       if (!active || generation !== intent) return;
@@ -540,6 +545,7 @@ export function createRootRoomSession(options: {
       const whenAccount = options.whenAccount;
       if (room || !persist || (!account && !whenAccount)) {
         if (owns(ticket, connection)) connection.start();
+        found();
         return;
       }
       let started = false;
@@ -587,7 +593,8 @@ export function createRootRoomSession(options: {
               phase: "cached",
             }));
           start();
-        });
+        })
+        .finally(found);
     },
     selectThread(thread: string) {
       if (!active) return;

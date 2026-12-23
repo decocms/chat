@@ -48,6 +48,11 @@
   const tabs = $derived($view.mobile && !!props.tabbar);
   // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
   const overComposer = $derived($view.mobile && $view.pane === "doc" && !tabs);
+  const threadsShown = $derived($view.active && $view.sheet === "side");
+  let threadsOpened = $state(false);
+  $effect(() => {
+    if (threadsShown) threadsOpened = true;
+  });
   const docPresented = $derived($view.presentedSheet === "doc");
   const docLive = $derived(!$view.mobile || $view.sheet === "doc");
   const rightVisible = $derived($view.documentVisible);
@@ -186,12 +191,16 @@
            the chat's place under the top bar, the foot bar stays, and the top bar names it ("Threads", the room under
            it) with ← to close. The foot bar's Threads opens it. Closing it goes through the room's history, so Back
            closes it too. -->
-      {#if $view.active && $view.sheet === "side"}<section
+      {#if threadsShown || (props.keepThreads && threadsOpened && $view.active)}<section
           data-room-sidebar
-          data-room-threads-panel
+          data-room-threads-panel={threadsShown ? "" : undefined}
+          inert={!threadsShown}
           aria-label={props.labels.threads}
           class={[
-            "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 animate-in flex-col overflow-hidden bg-background duration-150 fade-in motion-reduce:animate-none",
+            "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background",
+            props.keepThreads
+              ? !threadsShown && "invisible"
+              : "animate-in duration-150 fade-in motion-reduce:animate-none",
             tabs ? "row-end-6" : "row-end-6 pb-[env(safe-area-inset-bottom)]",
           ]}
         >

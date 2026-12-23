@@ -1,3 +1,5 @@
+import { createListPlace } from "../navigation/listPlace";
+import { slidePages } from "../navigation/slide";
 import { listenPageSeen, pageSeen } from "./seen";
 import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
@@ -91,10 +93,35 @@ export function createBrowserApplicationServices(options: {
     seen: () => pageSeen(doc),
     listenSeen: (callback) => listenPageSeen(win, doc, callback),
     listenPop(callback) {
-      win.addEventListener("popstate", callback);
-      return () => win.removeEventListener("popstate", callback);
+      const popped = (event: PopStateEvent) =>
+        callback(event.hasUAVisualTransition === true);
+      win.addEventListener("popstate", popped);
+      return () => win.removeEventListener("popstate", popped);
     },
     enqueue: (callback) => win.queueMicrotask(callback),
+    listPlace: createListPlace(win, doc),
+    slide(motion, update, { still, drawn }) {
+      const run = async () => {
+        // At most 120 ms for what this device saved of the page (services.ts `savedRoom`); the network never holds it.
+        await Promise.race([
+          update(),
+          new Promise((done) => win.setTimeout(done, 120)),
+        ]);
+        await tick();
+        drawn();
+      };
+      if (
+        still ||
+        typeof doc.startViewTransition !== "function" ||
+        win.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ) {
+        void run();
+        return;
+      }
+      // A room switch still running ends here: the slide has no layer of its own for the chat.
+      delete doc.documentElement.dataset.vt;
+      latestTransition = slidePages(doc, motion, run);
+    },
     viewTransition(update) {
       const root = doc.documentElement;
       if (

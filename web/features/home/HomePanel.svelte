@@ -96,6 +96,7 @@
     oncompanyclose,
     inbox,
     smartTab,
+    kept,
   }: HomeBridge = $props();
   const account = $derived(personal.state),
     facts = $derived(personal.facts);
@@ -170,7 +171,12 @@
   );
   // The Threads tab's pills (version B, msg 4745): Pra você and its filters, as the computer's Inbox. No DMs pill: the
   // foot bar's DMs is that list on a phone (PhoneTabs, kept as is).
-  let threadsPill = $state<Exclude<InboxPill, "dms">>("all");
+  let threadsPill = $state<Exclude<InboxPill, "dms">>(
+    untrack(() => kept?.pill ?? "all"),
+  );
+  $effect(() => {
+    if (kept) kept.pill = threadsPill;
+  });
   const threadsCounts = $derived(inboxCounts(threadRows, []));
   const threadsPills = $derived([
     {
