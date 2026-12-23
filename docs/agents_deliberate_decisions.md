@@ -9600,6 +9600,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-23 · fix/delete-root-of-killed-thread · A killed thread does not block its origin's delete
+
+- Agent: claude-opus-5-5
+- Context: Pamela (room b1e9be13fb69, thread f4c3f59f): after she killed a thread ("Matar thread"), she could not delete the message it started from. `changeMessage` refused it with 409 ("a thread started from this message"), because the killed thread keeps its `epics` row (it can come back). A deleted thread has no row, so it did not block.
+- Decision: only a live thread (`killed IS NULL`) blocks the delete of its origin. A killed thread stays as it is: "Desfazer" (`restoreThread`) still brings it back, with the "Mensagem apagada" tombstone as its origin. Only the author of the message can delete it, as before.
+- Other options: delete the killed thread with its origin (no way back after the delete); keep the 409 and tell the person to bring the thread back and delete it (two more steps, and a thread with other people's messages cannot be deleted).
+- Risk: low. The thread is in no list while it is killed; only its restore shows a deleted origin.
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-23 · feat/native-back-everyone · The kept home asks for no agents
 
 - Agent: claude-opus-5-6

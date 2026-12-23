@@ -8665,10 +8665,13 @@ export class Book extends DurableObject<Env> {
       ({ ok: false, error, status: 403 }) as const;
     const now = Date.now();
     if (text === null) {
-      // A thread started from this message keeps its origin (Gimenes #4621): delete the thread first.
+      // A live thread started from this message keeps its origin (Gimenes #4621): delete the thread first. A killed one
+      // (shared/threadKill.ts) does not block: it is in no list, and "Desfazer" brings it back with a deleted origin.
+      // A deleted thread has no row any more.
       if (
-        this.sql.exec(`SELECT 1 FROM epics WHERE from_msg = ?`, id).toArray()
-          .length
+        this.sql
+          .exec(`SELECT 1 FROM epics WHERE from_msg = ? AND killed IS NULL`, id)
+          .toArray().length
       )
         return {
           ok: false,
@@ -8680,7 +8683,7 @@ export class Book extends DurableObject<Env> {
         .exec(
           `UPDATE messages SET text = '', files = NULL, card = NULL, choices = NULL, poll = NULL, deleted = ?1
             WHERE id = ?2 AND deleted IS NULL AND ${OWN_DELETE_SQL}
-              AND NOT EXISTS (SELECT 1 FROM epics WHERE from_msg = ?2) RETURNING id`,
+              AND NOT EXISTS (SELECT 1 FROM epics WHERE from_msg = ?2 AND killed IS NULL) RETURNING id`,
           now,
           id,
           by.email,
