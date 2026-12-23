@@ -9501,4 +9501,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: a new route only for this event (more surface for one counter); no event (AGENTS.md rule 9); keep the setting on the server (the other layout choices are per device).
 - Risk: low. A layout choice on one browser; off by default.
 - Undo: Revert the pull request.
+
+### 2026-12-23 · perf/phone-slide-first · A room on a phone starts as a phone
+
+- Agent: Claude
+- Context: The page slides only after its first draw. A room learned that it is on a phone after that draw, so each room built the computer's threads bar and card, and removed them before the first frame.
+- Decision: With the flag `native_back`, a phone tells the room's layout before the first draw. The room's links are read before that, as before. The threads of the room are still read when it opens, so the threads panel has its rows. A browser script in CI reports the time from the tap to the movement, with the CPU 4x slower, and fails if the threads bar is built.
+- Other options: Do it for all accounts. The trial is for one person, so it stays behind the flag. Draw fewer messages: they are a small part of the time.
+- Risk: low. Only phones in the `native_back` trial change.
+- Undo: revert the pull request.
 - Status: open
