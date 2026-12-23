@@ -11,7 +11,7 @@ import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
 import { machineKinds } from "../shared/agentKinds";
 import { machineUsage } from "../shared/subscriptionUsage";
 import { isKind } from "../shared/agentKinds";
-import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
+import { KILL_RETRY, killing, kills, opensKind } from "./desiredState";
 import { AGENT_STAGE_REASONS } from "../shared/agentStage";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
@@ -2936,7 +2936,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           ...(usage ? { usage } : {}),
           ...(managed
             ? {
-                cli_old: !reconciles(p.runner_v),
+                cli_old: !opensKind(p.kind, p.runner_v),
                 acks: true,
                 runner_at: p.runner_at ?? null,
                 started_at: p.started_at ?? null,

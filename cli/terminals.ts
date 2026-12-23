@@ -7,7 +7,7 @@
 export type TerminalRow = {
   address: string;
   name?: string | null;
-  /** The agent program running in it, when the host knows it: `claude-code` or `codex`. */
+  /** The agent program running in it, when the host knows it: `claude-code`, `codex` or `opencode`. */
   agent?: string | null;
   cwd?: string;
   /** `live` while it runs. */
@@ -34,7 +34,7 @@ export type RunSpec = {
   cwd: string;
   labels: Record<string, string>;
   argv: string[];
-  /** The agent program it runs (`claude-code` or `codex`): a native host reports it in `ls`; hc finds it itself. */
+  /** The agent program it runs (`claude-code`, `codex` or `opencode`): a native host reports it in `ls`; hc finds it itself. */
   agent?: string;
 };
 

@@ -164,35 +164,48 @@ export async function linkAgents(
 
 // ---- the session headers ----
 
-/** The raw session id that the CLI sends (x-deco-chat-session): Claude Code's CLAUDE_CODE_SESSION_ID or Codex's
- *  CODEX_THREAD_ID. Kept only when it is the session of this agent (agent id = s_ + sha256 of "<client>:<session>",
+/** The raw session id that the CLI sends (x-deco-chat-session): Claude Code's CLAUDE_CODE_SESSION_ID, Codex's
+ *  CODEX_THREAD_ID, or `opencode:` and OpenCode's OPENCODE_SESSION_ID. Kept only when it is the session of this agent (agent id = s_ + sha256 of "<client>:<session>",
  *  cli/deco-chat.ts agentId), so a caller cannot take another session's seat with its id. */
 export const SESSION_HEADER = "x-deco-chat-session";
-const SESSION_ID = /^[\w-]{8,80}$/;
-const verified = new Map<string, string>();
-export async function sessionOf(
+const SESSION_ID = /^(opencode:)?([\w-]{8,80})$/;
+/** The client that a verified session is of, as its agent id was hashed. */
+export type SessionClient = "claude-code" | "codex" | "opencode";
+export type VerifiedSession = { id: string; client: SessionClient };
+const verified = new Map<string, VerifiedSession>();
+/** The session of the header when it is this agent's, with its client. `id` is the client's own id, with no prefix: the
+ *  runner resumes it. */
+export async function verifiedSession(
   raw: string | null,
   agent: string,
-): Promise<string | null> {
-  if (!raw || !SESSION_ID.test(raw) || !/^s_[a-f0-9]{32}$/.test(agent))
-    return null;
-  if (verified.get(agent) === raw) return raw;
-  for (const client of ["claude-code", "codex"]) {
+): Promise<VerifiedSession | null> {
+  const m = raw?.match(SESSION_ID);
+  if (!m || !/^s_[a-f0-9]{32}$/.test(agent)) return null;
+  const id = m[2]!;
+  const known = verified.get(agent);
+  if (known?.id === id && (!m[1] || known.client === "opencode")) return known;
+  const clients: readonly SessionClient[] = m[1]
+    ? ["opencode"]
+    : ["claude-code", "codex", "opencode"];
+  for (const client of clients) {
     const hash = new Uint8Array(
       await crypto.subtle.digest(
         "SHA-256",
-        new TextEncoder().encode(`${client}:${raw}`),
+        new TextEncoder().encode(`${client}:${id}`),
       ),
     );
     const hex = [...hash].map((b) => b.toString(16).padStart(2, "0")).join("");
     if (`s_${hex.slice(0, 32)}` === agent) {
       if (verified.size > 20_000) verified.clear();
-      verified.set(agent, raw);
-      return raw;
+      const session = { id, client };
+      verified.set(agent, session);
+      return session;
     }
   }
   return null;
 }
+export const sessionOf = async (raw: string | null, agent: string) =>
+  (await verifiedSession(raw, agent))?.id ?? null;
 
 /** The agent that a runner gives the Claude it opens: DECO_CHAT_AGENT=<agent id>:<nonce>, sent as x-deco-chat-agent. An
  *  older runner gives DECO_CHAT_SEAT=<room row id>:<nonce> (x-deco-chat-seat): the same agent. */

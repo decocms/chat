@@ -18,13 +18,14 @@
 //   or a new Claude in the same folder comes back to the same agent and name.
 // - A session is never given a new agent (Gimenes, Dec 2026: the backend is authoritative). With no agent of its token,
 //   its folder or an explicit --take, it is not linked: no @name, no "ouvindo", no delivery. One exception (Viktor,
-//   thread 84a670d1): a new session that listens in a room where its person has no agent yet gets that
-//   person's first agent there (adoptAgent).
+//   thread 84a670d1): a new session that listens in a room where its person has no agent of its
+//   kind yet gets that person's first agent of that kind there (adoptAgent).
 
 import { freeName } from "../shared/agentNames";
 import { agentClashes, agentFullName, agentLabel, ownerHandle } from "../shared/refs";
 import { namesRoom, type NamesDb } from "./refsNames";
 import { LIVE_SEAT } from "./liveSeat";
+import type { SessionClient } from "./roomAgents";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
 type Stmt = {
@@ -181,8 +182,10 @@ export type Conn = {
   email: string;
   /** Its `agents` row (s_…, c_…). */
   conn: string;
-  /** The raw Claude Code / Codex session id (x-deco-chat-session), when the CLI sent one. */
+  /** The raw Claude Code / Codex / OpenCode session id (x-deco-chat-session), when the CLI sent one. */
   session: string | null;
+  /** The client that session is of, when it was verified (src/roomAgents.ts verifiedSession). */
+  client?: SessionClient | null;
   machine: string | null;
   /** The folder it runs in, as a hash (x-deco-chat-folder), when the CLI sent one. */
   folder: string | null;
@@ -341,32 +344,38 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
   return null;
 }
 
+/** The kind that seat `ra` counts as for adoptAgent. */
+const SEAT_KIND = `CASE coalesce(ra.kind, '') WHEN '' THEN 'claude' WHEN 'sandbox' THEN 'claude' ELSE ra.kind END`;
+
 /** How new a session must be for adoptAgent: its connection row was made this recently. */
 export const ADOPT_WINDOW = 30 * 60_000;
 
 /** Whether adoptAgent would make the person's first agent of the room for this session. All of these hold:
- *  - it is a Claude Code or Codex session of the CLI (`session`: its id hashes to the connection's, src/roomAgents.ts
+ *  - it is a Claude Code, Codex or OpenCode session of the CLI (`session`: its id hashes to the connection's, src/roomAgents.ts
  *    sessionOf), never another MCP client (Claude.ai) or a plain terminal, which nothing would run as an agent;
  *  - it is new: its connection row was made in the last ADOPT_WINDOW, has no launch token, and never ran an agent in any
  *    room (no agent row points at it, and it never read a room with an @name);
  *  - the person is a member of the room (their own members row);
- *  - the person has no agent in the room and never removed one there (no seat of any kind, removed ones included): it
- *    never takes an agent's seat, adds a second, or brings back one that its person removed. */
-export async function canAdopt(db: AgentDb, c: Pick<Conn, "email" | "conn" | "session" | "token">, book: string, now = Date.now()): Promise<boolean> {
+ *  - the person has no agent of the session's kind in the room and never removed one there (removed ones included): it
+ *    never takes an agent's seat, adds a second of a kind, or brings back one that its person removed. So an OpenCode
+ *    next to a @claude gets @opencode. A sandbox runs Claude and a row with no kind is from before the kinds: both count
+ *    as claude (SEAT_KIND). A Codex opened by hand is stored as claude (the computer's login does not name the client):
+ *    a @claude or a @codex of the person stops it, or it would become a second one under the wrong name. */
+export async function canAdopt(db: AgentDb, c: Pick<Conn, "email" | "conn" | "session" | "token" | "kind" | "client">, book: string, now = Date.now()): Promise<boolean> {
   if (!c.session || c.token) return false;
   return !!(await db
     .prepare(
       `SELECT 1 AS ok WHERE EXISTS (SELECT 1 FROM members WHERE book_id = ?1 AND email = ?2)
          AND EXISTS (SELECT 1 FROM agents WHERE id = ?3 AND created_at >= ?4)
-         AND NOT EXISTS (SELECT 1 FROM room_agents WHERE email = ?2 AND book_id = ?1)
+         AND NOT EXISTS (SELECT 1 FROM room_agents ra WHERE ra.email = ?2 AND ra.book_id = ?1 AND ${SEAT_KIND} IN (?5, ?6))
          AND NOT EXISTS (SELECT 1 FROM agents WHERE conn_id = ?3)
          AND NOT EXISTS (SELECT 1 FROM agent_reads WHERE agent = ?3 AND name_seen IS NOT NULL)`,
     )
-    .bind(book, c.email, c.conn, now - ADOPT_WINDOW)
+    .bind(book, c.email, c.conn, now - ADOPT_WINDOW, c.kind, c.client === "codex" ? "codex" : c.kind)
     .first<{ ok: number }>());
 }
 
-/** The first agent of a person in a room, for a new session that listens there (Viktor, option B, thread 84a670d1):
+/** The first agent of its kind of a person in a room, for a new session that listens there (Viktor, option B, thread 84a670d1):
  *  the AI that the app's connect prompt set up comes online and runs `listen --room`, and nothing else makes it an
  *  agent. Made with createRoomAgent (as the "Adicionar agent" wizard, src/agentAdmin.ts addAgent): its kind's first
  *  free name, on, on the session's machine, with its folder. Not managed: the session runs it itself, so its machine's
@@ -374,8 +383,8 @@ export async function canAdopt(db: AgentDb, c: Pick<Conn, "email" | "conn" | "se
 export async function adoptAgent(db: AgentDb, c: Conn, book: string, now = Date.now()): Promise<AgentRow | null> {
   if (!(await canAdopt(db, c, book, now))) return null;
   // Before each try: an agent of the person that a race made here meanwhile. Its own one is the answer; another
-  // session's stops the adoption (the room is no longer without an agent).
-  const existing = () => rowWhere(db, `ra.email = ? AND ra.book_id = ? ORDER BY e.conn_id IS NOT ? LIMIT 1`, c.email, book, c.conn);
+  // session's stops the adoption (the room is no longer without an agent of this kind).
+  const existing = () => rowWhere(db, `ra.email = ? AND ra.book_id = ? AND ${SEAT_KIND} = ? ORDER BY e.conn_id IS NOT ? LIMIT 1`, c.email, book, c.kind, c.conn);
   const made = await createRoomAgent(
     db,
     {
@@ -435,7 +444,7 @@ export const unlinkedWords = (agents: readonly PersonAgent[] = [], cli = "deco-c
       ? `To link it, run ${agents.map((a) => `\`${cli} listen --take ${agentLabel(a.name)}\``).join(" or ")} here (your agents in this room: ${agentList(agents)}), or add another agent in the room's agents list in the app (the deco.chat app opens it).`
       : removed
         ? `Your human removed their agent here, so a new session does not become one by itself. To link it, they add an agent in the room's agents list in the app (the deco.chat app opens it), then run \`${cli} listen --take @name\` here, or let the app open it.`
-        : `To link it, start a new session here and run \`${cli} listen\` in this room within ${ADOPT_WINDOW / 60_000} minutes (a new session becomes your first agent of a room), or add an agent in the room's agents list in the app (the deco.chat app opens it).`
+        : `To link it, start a new session here and run \`${cli} listen\` in this room within ${ADOPT_WINDOW / 60_000} minutes (a new session becomes your first agent of its kind in a room), or add an agent in the room's agents list in the app (the deco.chat app opens it).`
   }`;
 
 /** unlinkedWords for this person in the room, as the room is now. */

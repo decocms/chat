@@ -1,18 +1,19 @@
 // `deco-chat doctor`: what this computer has for deco.chat, one line each (✓ ok, ! works with a gap, ✗ missing, - not
 // needed here), with the command that fixes each gap. --json prints the same checks, for the app and for agents. --fix
 // installs what needs no sudo: Node.js in ~/.deco-chat/node (install.sh), Claude Code (Anthropic's own installer) and
-// the deco-chat plugin in Claude Code and Codex. It names what it can't fix: the logins are the person's.
+// the deco-chat plugin in Claude Code and Codex, and the deco-chat skill in OpenCode. It names what it can't fix: the logins are the person's.
 // Never a token or a file's contents: only paths, versions, and logged in or not.
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import { ensureOpencodeSkill } from "./opencodeWake";
 import { olderVersion } from "./versionOrder";
 import { agentCmd } from "./winShim";
 
 export type Status = "ok" | "warn" | "fail" | "skip";
 /** What `--fix` can install. */
-export type Fixer = "claude" | "node" | "claude-plugin" | "codex-plugin";
+export type Fixer = "claude" | "node" | "claude-plugin" | "codex-plugin" | "opencode-skill";
 export type Check = { id: string; status: Status; title: string; detail: string; fix?: string; fixer?: Fixer };
 
 export type DoctorContext = {
@@ -31,10 +32,14 @@ export type DoctorContext = {
   /** The deco-chat plugin's version in Claude Code, or "". */
   claudePlugin: () => string;
   codexPlugin: () => boolean;
+  /** The deco-chat skill in OpenCode's config folder: "" none, "old" another version's. */
+  opencodeSkill: () => "" | "old" | "ok";
 };
 
 /** The minimum Codex for deco.chat (codex queue, plugin list --json). */
 export const MIN_CODEX = "0.172.0";
+/** The OpenCode that deco.chat was checked with (the service API that wakes a session, `--prompt` with `--session`). */
+export const MIN_OPENCODE = "2.6.6";
 const CLAUDE_INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
 const HC_INSTALL = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
 
@@ -115,11 +120,13 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
   const win = process.platform === "win32";
   const claude = ctx.findAgent("claude");
   const codex = ctx.findAgent("codex");
+  const opencode = ctx.findAgent("opencode");
   const node = nodeBin(ctx.home);
-  const [nodeV, claudeV, codexV, claudeShell, claudeAuth, codexAuth, chat, github] = await Promise.all([
+  const [nodeV, claudeV, codexV, opencodeV, claudeShell, claudeAuth, codexAuth, chat, github] = await Promise.all([
     node ? versionOf(node) : Promise.resolve(""),
     claude ? versionOf(claude) : Promise.resolve(""),
     codex ? versionOf(codex) : Promise.resolve(""),
+    opencode ? versionOf(opencode) : Promise.resolve(""),
     claude ? loginShellPath("claude") : Promise.resolve(undefined),
     claude ? run(claude, ["auth", "status"]) : Promise.resolve(null),
     codex ? run(codex, ["login", "status"]) : Promise.resolve(null),
@@ -172,8 +179,8 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
 
   // Claude Code: where it is, where a new terminal finds it (the runner opens it there), its login and the plugin.
   if (!claude) {
-    if (codex) add({ id: "claude", status: "skip", title: "Claude Code", detail: "not installed (this computer has Codex)" });
-    else add({ id: "claude", status: "fail", title: "Claude Code", detail: "not installed, and Codex is not either", fix: win ? "irm https://claude.ai/install.ps1 | iex (PowerShell)" : `deco-chat doctor --fix (or: ${CLAUDE_INSTALL})`, ...(win ? {} : { fixer: "claude" as const }) });
+    if (codex || opencode) add({ id: "claude", status: "skip", title: "Claude Code", detail: `not installed (this computer has ${codex ? "Codex" : "OpenCode"})` });
+    else add({ id: "claude", status: "fail", title: "Claude Code", detail: "not installed, and Codex and OpenCode are not either", fix: win ? "irm https://claude.ai/install.ps1 | iex (PowerShell)" : `deco-chat doctor --fix (or: ${CLAUDE_INSTALL})`, ...(win ? {} : { fixer: "claude" as const }) });
   } else {
     const where = `${claudeV || "unknown version"} at ${tilde(claude)}`;
     if (claudeShell === "")
@@ -197,7 +204,7 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
     else add({ id: "claude-plugin", status: "ok", title: "deco-chat plugin (Claude Code)", detail: plugin });
   }
 
-  // Codex: optional when Claude Code is here.
+  // Codex: optional when another agent is here.
   if (!codex) add({ id: "codex", status: "skip", title: "Codex", detail: "not installed (optional)" });
   else {
     if (olderVersion(codexV, MIN_CODEX))
@@ -209,6 +216,18 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
     else add({ id: "codex-login", status: "warn", title: "Codex login", detail: "couldn't read `codex login status`", fix: "codex login" });
     if (ctx.codexPlugin()) add({ id: "codex-plugin", status: "ok", title: "deco-chat plugin (Codex)", detail: "installed" });
     else add({ id: "codex-plugin", status: "fail", title: "deco-chat plugin (Codex)", detail: "not installed", fix: "deco-chat doctor --fix (or: codex plugin marketplace add decocms/chat, then codex plugin add deco-chat@deco-chat)", fixer: "codex-plugin" });
+  }
+
+  // OpenCode: optional too. It has free models without a login, so its login is not checked.
+  if (!opencode) add({ id: "opencode", status: "skip", title: "OpenCode", detail: "not installed (optional)" });
+  else {
+    const where = `${opencodeV || "unknown version"} at ${tilde(opencode)}`;
+    if (olderVersion(opencodeV, MIN_OPENCODE))
+      add({ id: "opencode", status: "warn", title: "OpenCode", detail: `${where}: deco.chat was checked with ${MIN_OPENCODE} or newer`, fix: "opencode upgrade" });
+    else add({ id: "opencode", status: "ok", title: "OpenCode", detail: where });
+    const skill = ctx.opencodeSkill();
+    if (skill === "ok") add({ id: "opencode-skill", status: "ok", title: "deco-chat skill (OpenCode)", detail: "installed" });
+    else add({ id: "opencode-skill", status: "warn", title: "deco-chat skill (OpenCode)", detail: skill ? "of another version of the CLI" : "not installed", fix: "deco-chat doctor --fix", fixer: "opencode-skill" });
   }
 
   const host = ctx.origin.replace(/^https?:\/\//, "");
@@ -257,6 +276,14 @@ function fix(fixer: Fixer, ctx: DoctorContext): boolean {
       c("plugin", "marketplace", "add", "decocms/chat");
       return c("plugin", "add", "deco-chat@deco-chat");
     }
+    case "opencode-skill":
+      say("writing the deco-chat skill in OpenCode's config folder");
+      try {
+        ensureOpencodeSkill();
+        return true;
+      } catch (e) {
+        return say(String((e as Error).message ?? e).split("\n")[0]), false;
+      }
   }
 }
 
@@ -274,16 +301,16 @@ export function render(list: Check[], color: boolean): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** `deco-chat doctor [--json] [--fix]`. Exits 1 when a check fails. */
-export async function doctor(ctx: DoctorContext, opts: { json: boolean; fix: boolean }): Promise<never> {
+/** `deco-chat doctor [--json] [--fix[=<fixer>]]`: with a fixer, only that fix. Exits 1 when a check fails. */
+export async function doctor(ctx: DoctorContext, opts: { json: boolean; fix: boolean | string }): Promise<never> {
   let list = await checks(ctx);
   const fixed: { id: string; fixer: Fixer; ok: boolean }[] = [];
   if (opts.fix) {
     // Claude Code first: the plugin and Node.js checks only show once it is there. Each fix runs at most once.
     for (let round = 0; round < 3; round++) {
-      const todo = list.filter((c) => c.fixer && c.status !== "ok" && c.status !== "skip" && !fixed.some((f) => f.fixer === c.fixer));
+      const todo = list.filter((c) => c.fixer && (opts.fix === true || opts.fix === c.fixer) && c.status !== "ok" && c.status !== "skip" && !fixed.some((f) => f.fixer === c.fixer));
       if (!todo.length) break;
-      const order: Fixer[] = ["claude", "node", "claude-plugin", "codex-plugin"];
+      const order: Fixer[] = ["claude", "node", "claude-plugin", "codex-plugin", "opencode-skill"];
       const first = order.find((f) => todo.some((c) => c.fixer === f));
       for (const c of todo.filter((c) => (first === "claude" ? c.fixer === "claude" : true)))
         fixed.push({ id: c.id, fixer: c.fixer as Fixer, ok: fix(c.fixer as Fixer, ctx) });

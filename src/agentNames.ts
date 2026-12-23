@@ -1,5 +1,5 @@
 // Agent names (Gimenes #5472, #5506, Nov 2026): every agent in a room has an @name there, so its human can call one of
-// their agents when they have two. Without a role it is its kind (`claude`, `codex`); a second agent of the same
+// their agents when they have two. Without a role it is its kind (`claude`, `codex`, `opencode`); a second agent of the same
 // person in the room is `claude-2`, then `claude-3`. With `--role reviewer` it is `reviewer`. Names are per person:
 // `@claude` in Viktor's message is Viktor's Claude, never yours. Two people can each have a `claude` in one room; one
 // person cannot have two (room_agents_name).
@@ -15,7 +15,7 @@
 import { baseName } from "../shared/agentNames";
 import { AgentRefused, bindAgent } from "./agentEntity";
 import { seatJoin, seatOn } from "./delivery";
-import type { Seat } from "./roomAgents";
+import type { Seat, SessionClient } from "./roomAgents";
 import { LIVE_SEAT } from "./liveSeat";
 
 export { AgentRefused };
@@ -40,6 +40,8 @@ export type SelfMe = {
   role?: string | null;
   client?: string | null;
   session?: string | null;
+  /** The client of that session (src/roomAgents.ts verifiedSession). */
+  sessionClient?: SessionClient | null;
   seat?: Seat | null;
   delegated?: boolean;
   /** The machine id the CLI sent (x-deco-chat-machine), used when the connection has none yet. */
@@ -77,6 +79,7 @@ export async function selfIn(
       email: me.email,
       conn: me.agent,
       session: me.session ?? null,
+      client: me.sessionClient ?? null,
       machine: conn?.machine_id ?? null,
       folder: me.folder ?? null,
       kind,

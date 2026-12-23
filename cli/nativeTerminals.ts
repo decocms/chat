@@ -10,6 +10,7 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { SESSION_ENV } from "./clientSession";
 import { menuOf } from "./menu";
 import type { RunSpec, TerminalInfo, TerminalRow, Terminals } from "./terminals";
 
@@ -55,11 +56,11 @@ export function nativeUnsupported(): string | null {
  *  this folder`, "enter to confirm · esc to cancel"). */
 const CONFIRM = /enter to confirm|Yes, I trust this folder|Do you trust the (files|contents) (in|of) this/i;
 
-/** The agent's state from its screen: a menu or a question waits for an answer (`blocked`), "esc to interrupt" is on
- *  while Claude Code and Codex work (`working`), else `idle`. */
+/** The agent's state from its screen: a menu or a question waits for an answer (`blocked`), "esc to interrupt" (OpenCode:
+ *  "esc interrupt") is on while the agent works (`working`), else `idle`. */
 export function screenStatus(screen: string): "idle" | "working" | "blocked" {
   if (menuOf(screen) || CONFIRM.test(screen)) return "blocked";
-  if (/esc to interrupt/i.test(screen)) return "working";
+  if (/esc (to )?interrupt/i.test(screen)) return "working";
   return "idle";
 }
 
@@ -217,7 +218,7 @@ export async function nativeTerminals(o: {
   const env = () => {
     const out: Record<string, string | undefined> = { ...process.env, TERM: "xterm-256color" };
     // The runner's own variables are not the agent's (an agent is not the runner, and not inside herdr-core).
-    for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE", "DECO_CHAT_RUNNER", "DECO_CHAT_TERMINALS"])
+    for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE", "DECO_CHAT_RUNNER", "DECO_CHAT_TERMINALS", ...Object.values(SESSION_ENV)])
       delete out[k];
     return out;
   };

@@ -40,8 +40,9 @@ import {
   SESSION_HEADER,
   folderOf,
   seatOf,
-  sessionOf,
+  verifiedSession,
   type Seat,
+  type SessionClient,
 } from "./roomAgents";
 import {
   AgentRefused,
@@ -927,6 +928,11 @@ export const TOOLS = [
         room_id: { type: "string" },
         message_id: { type: "number" },
         timeout_seconds: { type: "number" },
+        question: {
+          type: "boolean",
+          description:
+            'true: a question with its own options (a menu of the terminal), which "Aprovar tudo" does not answer',
+        },
         model: { type: "string" },
       },
       required: ["room_id", "message_id"],
@@ -1671,13 +1677,15 @@ export async function receipt(
     });
 }
 
-/** session: the raw Claude Code / Codex session id of this connection (x-deco-chat-session, src/roomAgents.ts sessionOf).
+/** session: the raw Claude Code / Codex / OpenCode session id of this connection (x-deco-chat-session), and sessionClient:
+ *  which of them it is (src/roomAgents.ts verifiedSession).
  *  seat: the agent its runner opened it for (x-deco-chat-agent, or the older x-deco-chat-seat). machine, folder, cli:
  *  what its CLI says (src/agentEntity.ts bindAgent). */
 export type Me = AgentProps & {
   agent: string;
   role?: string | null;
   session?: string | null;
+  sessionClient?: SessionClient | null;
   seat?: Seat | null;
   delegated?: boolean;
   machine?: string | null;
@@ -1844,6 +1852,8 @@ async function call(
                 conn: me.agent,
                 session: me.session ?? null,
                 token: me.seat ?? null,
+                kind: baseName(me.client),
+                client: me.sessionClient ?? null,
               },
               id,
             )),
@@ -2508,9 +2518,13 @@ async function call(
           .trim()
           .slice(0, 40) || "computer";
       const before = await db
-        .prepare(`SELECT email, seen_at FROM machines WHERE id = ?`)
+        .prepare(`SELECT email, seen_at, runner_v FROM machines WHERE id = ?`)
         .bind(mid)
-        .first<{ email: string; seen_at: number | null }>();
+        .first<{
+          email: string;
+          seen_at: number | null;
+          runner_v: string | null;
+        }>();
       if (before && before.email !== me.email)
         return { desired: [], rooms: [], agents: [] };
       // Back after it was away (it slept): its switches' stages and relaunches start again (src/switchSettle.ts).
@@ -2535,6 +2549,9 @@ async function call(
           )
           .bind(me.cli, mid, me.email)
           .run();
+      // An updated runner can open more kinds (src/desiredState.ts opensKind): its hub gets the list again.
+      if (me.cli && before && before.runner_v !== me.cli)
+        ctx.waitUntil(poke(env, [me.email], { t: "agents", book: "*" }));
       // The agent kinds this machine has (shared/agentKinds.ts): "Adicionar agent" offers only these.
       const kinds = machineKinds(mc!.kinds);
       if (kinds)
@@ -3593,11 +3610,12 @@ async function call(
       // "Aprovar tudo" on for this person (users.auto_approve, on unless 0: autoApproveOn; Settings → Account): approved here, with no app open,
       // and the question is marked approved in the room. On the server, so it works with every plugin version. An ask
       // that `post` approved has no message (AUTO_APPROVED_ID): an older hook waits on it, closeAsk finds nothing.
+      // `question` (the runner, for a menu of the terminal): "Aprovar" is none of its options.
       const auto = await db
         .prepare(`SELECT auto_approve FROM users WHERE email = ?`)
         .bind(me.email)
         .first<{ auto_approve: number | null }>();
-      if (autoApproveOn(auto?.auto_approve)) {
+      if (a.question !== true && autoApproveOn(auto?.auto_approve)) {
         await bookStub(env, id).closeAsk(
           id,
           Number(a.message_id),
@@ -4210,10 +4228,20 @@ export async function handleAgentMcp(
     if (owner && owner !== props.email)
       sid = await ownSession(sid, props.email);
   }
-  const client = props.client;
   const agentId = /^s_[a-f0-9]{32}$/.test(sid)
     ? sid
-    : `c_${props.email}|${client}`;
+    : `c_${props.email}|${props.client}`;
+  // Its raw session id (x-deco-chat-session, a CLI after 1.10.3): only when it hashes to this agent's id. Its seat in a
+  // room is keyed by it (src/roomAgents.ts).
+  const own = await verifiedSession(
+    request.headers.get(SESSION_HEADER),
+    agentId,
+  );
+  const session = own?.id ?? null;
+  // All the agents of a computer share one login, so its client name does not say which one calls. An OpenCode session
+  // proves that it is one. A Codex opened by hand keeps the login's client, as its existing seats have it.
+  const client =
+    own?.client === "opencode" && !props.sandbox ? "opencode" : props.client;
   if (agentOwner.get(agentId) !== props.email) {
     await ensureAgent(env.DB, agentId, props.email, client);
     // A sandbox's Claude is that sandbox's agent: its switch in the room covers it (src/delivery.ts).
@@ -4298,15 +4326,14 @@ export async function handleAgentMcp(
         .catch(() => {}),
     );
   }
-  // Its raw session id (x-deco-chat-session, a CLI after 1.10.3): only when it hashes to this agent's id. Its seat in a
-  // room is keyed by it (src/roomAgents.ts).
-  const session = await sessionOf(request.headers.get(SESSION_HEADER), agentId);
   // The seat its runner gave it (DECO_CHAT_SEAT, x-deco-chat-seat): a new session of that process takes the same row.
   const me: Me = {
     ...props,
+    client,
     agent: agentId,
     role,
     session,
+    sessionClient: own?.client ?? null,
     delegated: cliHeader(request, "delegate") === "1",
     seat: seatOf(
       request.headers.get(AGENT_HEADER) ?? request.headers.get(SEAT_HEADER),

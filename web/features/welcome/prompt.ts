@@ -42,16 +42,24 @@ const pt = (
    a) Baixar e instalar o app do Claude pra computador em https://claude.ai/download (se eu ainda não tiver) e entrar com a minha conta do Claude.
    b) No app, abrir a aba "Code", escolher qualquer pasta (por exemplo, Documentos) e colar este mesmo prompt lá.
    Se eu não quiser instalar nada disso, me indique o app do deco.chat em ${origin}/download: ele conecta com um toque.`
-    : `Se você NÃO consegue rodar comandos neste computador (por exemplo, você é uma conversa comum do ChatGPT), não tente o resto aqui. Me guie, um clique por vez:
+    : agent === "opencode"
+      ? `Se você NÃO consegue rodar comandos neste computador, não tente o resto aqui. Me guie, um clique por vez:
+   a) Baixar e instalar o app do OpenCode pra computador em https://opencode.ai/download.
+   b) Abrir uma conversa nova nele, escolher qualquer pasta (por exemplo, Documentos) e colar este mesmo prompt lá.
+   Se eu não quiser instalar nada disso, me indique o app do deco.chat em ${origin}/download: ele conecta com um toque.`
+      : `Se você NÃO consegue rodar comandos neste computador (por exemplo, você é uma conversa comum do ChatGPT), não tente o resto aqui. Me guie, um clique por vez:
    a) Baixar e instalar o app do Codex pra computador em https://openai.com/codex e entrar com a minha conta do ChatGPT.
    b) Abrir uma conversa nova no Codex, escolher qualquer pasta (por exemplo, Documentos) e colar este mesmo prompt lá.
    Se eu não quiser instalar nada disso, me indique o app do deco.chat em ${origin}/download: ele conecta com um toque.`;
   const agentSteps = claude
     ? `   - Claude Code: se o comando \`claude\` não existir, instale com o instalador oficial (macOS/Linux: \`curl -fsSL https://claude.ai/install.sh | bash\`; Windows, no PowerShell: \`irm https://claude.ai/install.ps1 | iex\`). Depois instale o plugin do deco.chat: \`claude plugin marketplace add decocms/chat\` e \`claude plugin install deco-chat@deco-chat\`. Se o plugin falhar, siga sem ele e me avise no fim.`
-    : `   - Plugin do deco.chat no Codex: \`codex plugin marketplace add decocms/chat\` e \`codex plugin add deco-chat@deco-chat\`. Se falhar, siga sem ele e me avise no fim.`;
-  const sandbox = claude
-    ? ""
-    : `\n- O sandbox do Codex bloqueia a internet e a pasta ~/.deco-chat (o erro é "fetch failed"). Quando um comando precisar de internet ou for um \`deco-chat\`, peça pra rodar fora do sandbox e me diga pra escolher "Sempre permitir" quando o Codex perguntar.`;
+    : agent === "opencode"
+      ? `   - Skill do deco.chat no OpenCode: \`deco-chat doctor --fix=opencode-skill\`. Se falhar, siga sem ela e me avise no fim.`
+      : `   - Plugin do deco.chat no Codex: \`codex plugin marketplace add decocms/chat\` e \`codex plugin add deco-chat@deco-chat\`. Se falhar, siga sem ele e me avise no fim.`;
+  const sandbox =
+    agent !== "codex"
+      ? ""
+      : `\n- O sandbox do Codex bloqueia a internet e a pasta ~/.deco-chat (o erro é "fetch failed"). Quando um comando precisar de internet ou for um \`deco-chat\`, peça pra rodar fora do sandbox e me diga pra escolher "Sempre permitir" quando o Codex perguntar.`;
   return `${hello} Configure tudo pra mim neste computador, do começo ao fim. Eu não sou de tecnologia: não uso terminal, GitHub nem linha de comando.
 
 Como trabalhar comigo:
@@ -98,16 +106,24 @@ const en = (
    a) Download and install the Claude desktop app from https://claude.ai/download (if I don't have it yet) and sign in with my Claude account.
    b) In the app, open the "Code" tab, pick any folder (for example, Documents) and paste this same prompt there.
    If I don't want to install any of that, point me to the deco.chat app at ${origin}/download: it connects with one tap.`
-    : `If you CANNOT run commands on this computer (for example, you are a plain ChatGPT conversation), do not try the rest here. Walk me through it, one click at a time:
+    : agent === "opencode"
+      ? `If you CANNOT run commands on this computer, do not try the rest here. Walk me through it, one click at a time:
+   a) Download and install the OpenCode desktop app from https://opencode.ai/download.
+   b) Open a new conversation in it, pick any folder (for example, Documents) and paste this same prompt there.
+   If I don't want to install any of that, point me to the deco.chat app at ${origin}/download: it connects with one tap.`
+      : `If you CANNOT run commands on this computer (for example, you are a plain ChatGPT conversation), do not try the rest here. Walk me through it, one click at a time:
    a) Download and install the Codex desktop app from https://openai.com/codex and sign in with my ChatGPT account.
    b) Open a new conversation in Codex, pick any folder (for example, Documents) and paste this same prompt there.
    If I don't want to install any of that, point me to the deco.chat app at ${origin}/download: it connects with one tap.`;
   const agentSteps = claude
     ? `   - Claude Code: if the \`claude\` command is missing, install it with the official installer (macOS/Linux: \`curl -fsSL https://claude.ai/install.sh | bash\`; Windows, in PowerShell: \`irm https://claude.ai/install.ps1 | iex\`). Then install the deco.chat plugin: \`claude plugin marketplace add decocms/chat\` and \`claude plugin install deco-chat@deco-chat\`. If the plugin fails, go on without it and tell me at the end.`
-    : `   - The deco.chat plugin in Codex: \`codex plugin marketplace add decocms/chat\` and \`codex plugin add deco-chat@deco-chat\`. If it fails, go on without it and tell me at the end.`;
-  const sandbox = claude
-    ? ""
-    : `\n- Codex's sandbox blocks the internet and the ~/.deco-chat folder (the error is "fetch failed"). When a command needs the internet or is a \`deco-chat\` one, ask to run it outside the sandbox and tell me to choose "Always allow" when Codex asks.`;
+    : agent === "opencode"
+      ? `   - The deco.chat skill in OpenCode: \`deco-chat doctor --fix=opencode-skill\`. If it fails, go on without it and tell me at the end.`
+      : `   - The deco.chat plugin in Codex: \`codex plugin marketplace add decocms/chat\` and \`codex plugin add deco-chat@deco-chat\`. If it fails, go on without it and tell me at the end.`;
+  const sandbox =
+    agent !== "codex"
+      ? ""
+      : `\n- Codex's sandbox blocks the internet and the ~/.deco-chat folder (the error is "fetch failed"). When a command needs the internet or is a \`deco-chat\` one, ask to run it outside the sandbox and tell me to choose "Always allow" when Codex asks.`;
   return `${hello} Set it all up for me on this computer, start to finish. I'm not technical: I don't use the terminal, GitHub or the command line.
 
 How to work with me:

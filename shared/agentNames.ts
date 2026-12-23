@@ -1,12 +1,16 @@
 // Agent names in a room (src/agentNames.ts): the pure part, shared with the profile's handle check and the tests.
 
 /** Handles that are agent names, never a person's @handle (src/profile.ts). */
-export const AGENT_HANDLE = /^(agent|claude|codex)(-\d{1,3})?$/;
+export const AGENT_HANDLE = /^(agent|claude|codex|opencode)(-\d{1,3})?$/;
 /** A name not used for this long goes back to the pool. */
 export const NAME_KEEP = 3 * 86400_000;
 
 export const baseName = (client: string | null | undefined) =>
-  /codex/i.test(client ?? "") ? "codex" : "claude";
+  /codex/i.test(client ?? "")
+    ? "codex"
+    : /opencode/i.test(client ?? "")
+      ? "opencode"
+      : "claude";
 
 /** `claude` < `claude-2` < `claude-10` < `codex`. */
 const order = (n: string) => {

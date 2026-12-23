@@ -60,11 +60,12 @@ export function codexListenerArgs(
   return args;
 }
 
-/** The Codex process in a terminal's process tree: the first process named `codex`, from the terminal's own pids
+/** The Codex process in a terminal's process tree: the first process named `codex` (or as `program` says), from the terminal's own pids
  * (its program and its foreground) down through their children, breadth first. */
 export function codexPidIn(
   rows: readonly { pid: number; ppid: number; comm: string }[],
   roots: readonly number[],
+  program = /(^|\/)codex$/i,
 ): number | undefined {
   const seen = new Set<number>();
   const queue = roots.filter((pid) => Number.isSafeInteger(pid) && pid > 1);
@@ -73,7 +74,7 @@ export function codexPidIn(
     if (seen.has(pid)) continue;
     seen.add(pid);
     const row = rows.find((r) => r.pid === pid);
-    if (row && /(^|\/)codex$/i.test(row.comm.trim())) return pid;
+    if (row && program.test(row.comm.trim())) return pid;
     for (const r of rows) if (r.ppid === pid) queue.push(r.pid);
   }
   return undefined;

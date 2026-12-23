@@ -6,13 +6,15 @@
 // terminal (a Claude the person opened by hand, a terminal of another machine) is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
 // closed with /exit as an agent switched off.
 
+import type { ClientKind } from "./clientSession";
+
 /** One agent that must run on this machine, as the server sends it. */
 export type DesiredAgent = {
   agent_id: string;
   room_id: string;
   title: string;
   name: string;
-  kind: "claude" | "codex";
+  kind: ClientKind;
   machine: string;
   token: string;
   epoch: number;
@@ -33,6 +35,8 @@ export type LiveTerminal = {
   room?: string | null;
   /** deco-chat.profile: the Claude Code profile it was opened with (cli/claudeProfile.ts). None: ~/.claude. */
   profile?: string | null;
+  /** deco-chat.session: the OpenCode session it shows. The session runs in OpenCode's service, not in the terminal. */
+  session?: string | null;
 };
 
 export type Action =

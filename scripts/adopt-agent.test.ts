@@ -134,6 +134,55 @@ describe("adoptAgent (bindAgent with adopt)", () => {
     expect(seats(raw, "S")).toEqual([{ name: "claude", on_: 1, conn_id: "s_old", managed: 0, folder: null }]);
   });
 
+  /** Ana's agent `name` of `kind` in room R, run by another session of hers. */
+  const own = (raw: Database, name: string, kind: string | null, removed = false) => {
+    raw.run(`INSERT INTO agents (id, email, machine_id, kind, conn_id, state, epoch) VALUES (?, 'ana@x.com', 'M', ?, ?, 'live', 1)`, [`a_${name}`, kind, `s_of_${name}`]);
+    raw.run(`INSERT INTO room_agents (id, email, book_id, machine_id, agent_id, name, kind, on_, removed_at) VALUES (?, 'ana@x.com', 'R', 'M', ?, ?, ?, 1, ?)`, [`ra_${name}`, `a_${name}`, name, kind, removed ? NOW - 1 : null]);
+  };
+  const opencode = (raw: Database, id = "s_oc"): Conn => ({ ...session(raw, id, 60_000), session: "ses_1", kind: "opencode", client: "opencode" });
+  const names = (raw: Database) => raw.query(`SELECT name FROM room_agents WHERE book_id = 'R' AND removed_at IS NULL ORDER BY name`).all().map((r) => (r as { name: string }).name);
+
+  test("@claude and @opencode live in one folder, whichever comes first", async () => {
+    for (const first of ["claude", "opencode"]) {
+      const { raw, db } = seeded();
+      const cc = session(raw, "s_cc", 60_000);
+      const oc = opencode(raw);
+      const [a, b] = first === "claude" ? [cc, oc] : [oc, cc];
+      expect((await bindAgent(db, a, "R", NOW, { adopt: true }))?.row.name).toBe(a.kind);
+      expect((await bindAgent(db, b, "R", NOW, { adopt: true }))?.row.name).toBe(b.kind);
+      // The same machine and folder: each one still gets its own agent back.
+      expect((await bindAgent(db, a, "R", NOW + 1))?.row.name).toBe(a.kind);
+      expect((await bindAgent(db, b, "R", NOW + 1))?.row.name).toBe(b.kind);
+      expect(names(raw)).toEqual(["claude", "opencode"]);
+    }
+  });
+
+  test("a second OpenCode is not linked, also after its person removed the first", async () => {
+    for (const removed of [false, true]) {
+      const { raw, db } = seeded();
+      own(raw, "opencode", "opencode", removed);
+      expect(await bindAgent(db, opencode(raw), "R", NOW, { adopt: true })).toBeNull();
+    }
+  });
+
+  test("an agent with no kind and a sandbox count as a Claude", async () => {
+    for (const kind of [null, "", "sandbox"]) {
+      const { raw, db } = seeded();
+      own(raw, "old", kind);
+      expect(await bindAgent(db, session(raw, "s_cc", 60_000), "R", NOW, { adopt: true })).toBeNull();
+      expect((await bindAgent(db, opencode(raw), "R", NOW, { adopt: true }))?.row.name).toBe("opencode");
+    }
+  });
+
+  test("a Codex opened by hand is stopped by a @claude and by a @codex, not by an @opencode", async () => {
+    for (const [name, linked] of [["claude", false], ["codex", false], ["opencode", true]] as const) {
+      const { raw, db } = seeded();
+      own(raw, name, name);
+      const codex: Conn = { ...session(raw, "s_cx", 60_000), client: "codex" };
+      expect(!!(await bindAgent(db, codex, "R", NOW, { adopt: true }))).toBe(linked);
+    }
+  });
+
   test("another person's agent in the room does not count, and is not touched", async () => {
     const { raw, db } = seeded();
     raw.run(`INSERT INTO agents (id, email, machine_id, kind, conn_id, state, epoch) VALUES ('a_bia', 'bia@x.com', 'N', 'claude', 's_bia', 'live', 1)`);

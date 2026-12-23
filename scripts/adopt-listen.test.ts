@@ -79,6 +79,14 @@ const cli = (raw: string) => ({
   sid: `s_${createHash("sha256").update(`claude-code:${raw}`).digest("hex").slice(0, 32)}`,
   headers: { "x-deco-chat-session": raw, "x-deco-chat-machine": `m_${"1".repeat(32)}`, "x-deco-chat-folder": "f".repeat(32), "x-deco-chat-cli": "99.0.0" } as Record<string, string>,
 });
+/** An OpenCode session, on the same computer and login. */
+const opencode = (raw: string, header = `opencode:${raw}`) => {
+  const c = cli(raw);
+  return {
+    sid: `s_${createHash("sha256").update(`opencode:${raw}`).digest("hex").slice(0, 32)}`,
+    headers: { ...c.headers, "x-deco-chat-session": header },
+  };
+};
 const listen = { room_id: ROOM, timeout_seconds: 0 };
 
 test("read_room makes no agent and sends a new session on to listen, which makes it", async () => {
@@ -129,4 +137,50 @@ test("a new session does not bring back an agent that its person removed", async
   // The CLI prints the first 400 characters.
   expect(out.error.length).toBeLessThanOrEqual(400);
   expect(seats()).toEqual([{ name: "claude", on_: 0, removed: 1 }]);
+});
+
+test("an OpenCode in the folder of a @claude becomes @opencode, and each one keeps its agent", async () => {
+  const { raw, call, seats } = world();
+  const cc = cli("session-of-claude"),
+    oc = opencode("ses_0123456789ab");
+  const claude = await call(cc.sid, "wait_for_messages", listen, cc.headers);
+  const read = await call(oc.sid, "read_room", { room_id: ROOM }, oc.headers);
+  expect(read.next).toContain(`deco-chat listen --room ${ROOM}`);
+  const open = await call(oc.sid, "wait_for_messages", listen, oc.headers);
+  expect(open.agent_id).toMatch(/^a_/);
+  expect(open.agent_id).not.toBe(claude.agent_id);
+  expect(seats()).toEqual([
+    { name: "claude", on_: 1, removed: 0 },
+    { name: "opencode", on_: 1, removed: 0 },
+  ]);
+  expect((await call(cc.sid, "wait_for_messages", listen, cc.headers)).agent_id).toBe(claude.agent_id);
+  expect((await call(oc.sid, "wait_for_messages", listen, oc.headers)).agent_id).toBe(open.agent_id);
+  // The runner resumes the session by its own id, with no prefix.
+  expect(raw.query(`SELECT kind, claude_session_id AS session FROM agents WHERE id = ?`).get(open.agent_id)).toEqual({ kind: "opencode", session: "ses_0123456789ab" });
+});
+
+test("an OpenCode subagent does not become an agent and does not move the main session's", async () => {
+  const { call, seats } = world();
+  const main = opencode("ses_main_0000000"),
+    child = opencode("ses_child_000000");
+  const mine = await call(main.sid, "wait_for_messages", listen, main.headers);
+  await call(child.sid, "read_room", { room_id: ROOM }, { ...child.headers, "x-deco-chat-delegate": "1" });
+  expect(seats()).toHaveLength(1);
+  expect((await call(main.sid, "wait_for_messages", listen, main.headers)).agent_id).toBe(mine.agent_id);
+});
+
+test("an OpenCode header that is not this session's is not believed", async () => {
+  const { call, seats } = world();
+  const { sid, headers } = opencode("ses_0123456789ab", "opencode:ses_of_another");
+  expect((await call(sid, "wait_for_messages", listen, headers)).unlinked).toBe(true);
+  expect(seats()).toEqual([]);
+});
+
+test("a menu of the terminal waits for its person, also with Aprovar tudo on (the default)", async () => {
+  const { call } = world();
+  const { sid, headers } = opencode("ses_0123456789ab");
+  await call(sid, "wait_for_messages", listen, headers);
+  const wait = { room_id: ROOM, message_id: 1, timeout_seconds: 1 };
+  expect((await call(sid, "permission_wait", wait, headers)).auto).toBe(true);
+  expect((await call(sid, "permission_wait", { ...wait, question: true }, headers)).auto).toBeUndefined();
 });

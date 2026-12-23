@@ -138,6 +138,7 @@
   const MENTION = {
     claude: "text-agent-claude-text",
     codex: "text-agent-codex-text",
+    opencode: "text-agent-opencode-text",
   };
   // Skipped, in a room you made: a short start for its doc, once.
   onMount(() => {

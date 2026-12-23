@@ -16,7 +16,7 @@ import { agentLabel } from "../shared/refs";
 import { LIVE_SEAT } from "./liveSeat";
 
 /** The kind of agent `ag` from its client, as the seats store it (shared/agentNames.ts baseName). */
-const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END`;
+const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' WHEN ag.client LIKE '%opencode%' THEN 'opencode' ELSE 'claude' END`;
 
 /** The LEFT JOIN that seatOn reads: the seat (`ra_d`) in the room with id expression `book` (e.g. `b.id`, `?1`) of the
  *  agent that connection `ag` runs there now (src/agentEntity.ts: the agent's conn_id). */
