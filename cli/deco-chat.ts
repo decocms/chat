@@ -93,6 +93,7 @@ import { createContentRpcClient } from "../shared/contentRpc";
 import { commandHelp, helpTopic, parseArgs } from "./args";
 import { appCore } from "./appCore";
 import { placement, type AppSpace } from "./appSpace";
+import { checkProfile, claudeFiles, machineAccount, profileRefusal, profilesSupported, withProfile } from "./claudeProfile";
 import {
   checkFolder,
   claudeProjectDir,
@@ -639,21 +640,25 @@ async function session(source?: "socket"): Promise<Session> {
 // transcript: 1M (Claude 5), or DECO_CHAT_CONTEXT_WINDOW.
 const CTX_WINDOW = Number(process.env.DECO_CHAT_CONTEXT_WINDOW) || 1_000_000;
 /** The last `max` bytes of a Claude Code session's transcript, as lines (the first one is usually cut). */
-/** The folder of ~/.claude/projects that holds this Claude conversation, else undefined. */
-function transcriptDir(sid: string): string | undefined {
+/** The folder of ~/.claude/projects (or the profile's) that holds this Claude conversation, else undefined. */
+function transcriptDir(sid: string, profile?: string): string | undefined {
   if (!/^[\w-]{8,80}$/.test(sid)) return;
   try {
-    const root = join(homedir(), ".claude", "projects");
+    const root = claudeFiles(homedir(), profile).projects;
     return readdirSync(root).find((d) =>
       existsSync(join(root, d, `${sid}.jsonl`)),
     );
   } catch {}
 }
-function transcriptTail(sid: string, max = 4 << 20): string[] | undefined {
-  const dir = transcriptDir(sid);
+function transcriptTail(
+  sid: string,
+  profile?: string,
+  max = 4 << 20,
+): string[] | undefined {
+  const dir = transcriptDir(sid, profile);
   if (!dir) return;
   try {
-    const root = join(homedir(), ".claude", "projects");
+    const root = claudeFiles(homedir(), profile).projects;
     const fd = openSync(join(root, dir, `${sid}.jsonl`), "r");
     const size = fstatSync(fd).size;
     const n = Math.min(size, max);
@@ -665,9 +670,10 @@ function transcriptTail(sid: string, max = 4 << 20): string[] | undefined {
 }
 function sessionContext(
   sid: string,
+  profile?: string,
 ): { tokens: number; window: number } | undefined {
   try {
-    const lines = transcriptTail(sid); // the tail is enough: one usage line per model call
+    const lines = transcriptTail(sid, profile); // the tail is enough: one usage line per model call
     if (!lines) return;
     for (let i = lines.length - 1; i >= 0; i--) {
       if (lines[i].includes('"compact_boundary"'))
@@ -691,10 +697,10 @@ function sessionContext(
  *  profile stats. Read incrementally: ~/.deco-chat/usage/<session>.json keeps the byte offset and the sum, so each call
  *  reads only what the transcript grew. One model call can span several lines with the same message id: counted once. */
 const USAGE = join(HOME, "usage");
-function sessionUsage(sid: string): number | undefined {
+function sessionUsage(sid: string, profile?: string): number | undefined {
   if (!/^[\w-]{8,80}$/.test(sid)) return;
   try {
-    const root = join(homedir(), ".claude", "projects");
+    const root = claudeFiles(homedir(), profile).projects;
     const dir = readdirSync(root).find((d) =>
       existsSync(join(root, d, `${sid}.jsonl`)),
     );
@@ -761,7 +767,10 @@ function statusline() {
       }
       mkdirSync(STATUS, { recursive: true });
       // The account's usage too (not per session): the runner sends it with its report (shared/subscriptionUsage.ts).
-      const usage = claudeUsageFromStatus(j);
+      // Only from ~/.claude: the report names one account, and another CLAUDE_CONFIG_DIR has another account's usage.
+      const usage = machineAccount(process.env.CLAUDE_CONFIG_DIR, homedir())
+        ? claudeUsageFromStatus(j)
+        : undefined;
       if (usage) writeFileSync(CLAUDE_USAGE, JSON.stringify(usage));
       writeFileSync(
         join(STATUS, `${j.session_id}.json`),
@@ -945,13 +954,15 @@ function localUsage(): SubscriptionUsage | undefined {
 const myContext = (): Record<string, string> => {
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
   if (!sid) return codexContext();
-  const c = sessionContext(sid);
+  // This runs inside the Claude: its own environment names its profile.
+  const profile = process.env.CLAUDE_CONFIG_DIR || undefined;
+  const c = sessionContext(sid, profile);
   if (!c) return {};
   const st = sessionStatus(sid);
   const h: Record<string, string> = {
     "x-deco-chat-context": `${c.tokens}/${st?.window ?? c.window}`,
   };
-  const used = sessionUsage(sid);
+  const used = sessionUsage(sid, profile);
   if (used !== undefined) h["x-deco-chat-usage"] = `${sid}:${used}`;
   if (st?.limits && Object.keys(st.limits).length)
     h["x-deco-chat-limits"] = JSON.stringify(st.limits);
@@ -1268,13 +1279,11 @@ const MARKETPLACE = "deco-chat";
 const PLUGINS = [`deco-chat@${MARKETPLACE}`];
 function installedPlugin(
   ids: string[],
+  profile?: string,
 ): { id: string; version?: string; installPath?: string } | undefined {
   try {
     const j = JSON.parse(
-      readFileSync(
-        join(homedir(), ".claude", "plugins", "installed_plugins.json"),
-        "utf8",
-      ),
+      readFileSync(claudeFiles(homedir(), profile).plugins, "utf8"),
     );
     for (const id of ids) {
       const p = (j.plugins ?? j)[id]?.[0];
@@ -1286,7 +1295,8 @@ function installedPlugin(
 /** The plugin's version. "" when it is not installed. */
 const pluginVersion = () => String(installedPlugin(PLUGINS)?.version ?? "");
 /** The installed plugin's listen command, or "". */
-const listenCommand = () => (installedPlugin(PLUGINS) ? "/deco-chat:listen" : "");
+const listenCommand = (profile?: string) =>
+  installedPlugin(PLUGINS, profile) ? "/deco-chat:listen" : "";
 const PROJECTS = join(homedir(), "Projects");
 const LISTEN_PROMPT = (vb = CLI_NAME()) => listenPrompt(vb);
 const CODEX_LISTEN_PROMPT = (vb = CLI_NAME()) => codexListenPrompt(vb);
@@ -1362,8 +1372,8 @@ function editJson(
 }
 /** Accept the bypass mode of Claude Code once (`skipDangerousModePermissionPrompt` in ~/.claude/settings.json), so the
  *  first Claude the runner opens does not stop at that question. */
-function acceptBypass() {
-  editJson(join(homedir(), ".claude", "settings.json"), (cfg) => {
+function acceptBypass(profile?: string) {
+  editJson(claudeFiles(homedir(), profile).settings, (cfg) => {
     if (cfg.skipDangerousModePermissionPrompt === true) return false;
     cfg.skipDangerousModePermissionPrompt = true;
     return true;
@@ -1372,17 +1382,17 @@ function acceptBypass() {
 /** Claude Code's statusLine runs `deco-chat statusline [the old command]` (cli/statusline.ts), so the agent's card shows
  *  Claude's plan usage. The deco-chat command's absolute path: Claude Code's shell can lack ~/.local/bin. True when it
  *  changed ~/.claude/settings.json. Throws on a write error. */
-function ensureClaudeStatusLine(): boolean {
+function ensureClaudeStatusLine(profile?: string): boolean {
   const bin = decoChatBin(process.env.PATH, homedir(), COMPILED ? process.execPath : undefined);
-  return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
+  return !!bin && ensureStatusLine(claudeFiles(homedir(), profile).settings, bin);
 }
 /** `Bash(deco-chat:*)` in Claude Code's `permissions.allow` (~/.claude/settings.json), so its agents run deco-chat
  *  without a prompt each time. Only with Claude Code on this machine (claudeCodePresent): it makes no ~/.claude for a
  *  person who uses only Codex or Gemini. True when it changed the file. Never throws. */
-function ensureClaudeAllow(): boolean {
+function ensureClaudeAllow(profile?: string): boolean {
   try {
     if (!claudeCodePresent(homedir(), findAgent("claude"))) return false;
-    return ensureDecoChatAllowed(join(homedir(), ".claude", "settings.json"));
+    return ensureDecoChatAllowed(claudeFiles(homedir(), profile).settings);
   } catch {
     return false;
   }
@@ -1392,7 +1402,11 @@ const ALLOW_NOTE =
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
  *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat). Never throws. */
-function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
+function trustFolder(
+  folder: string,
+  kind: "claude" | "codex",
+  profile?: string,
+): boolean {
   try {
     if (linkedRoom(folder) === undefined) return false;
   } catch {
@@ -1401,9 +1415,9 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
   if (kind === "claude") {
     // No Claude Code here (only Codex, say): no ~/.claude/settings.json or ~/.claude.json is made for it.
     if (!claudeCodePresent(homedir(), findAgent("claude"))) return false;
-    acceptBypass();
+    acceptBypass(profile);
     // true only when the key was written now: an already trusted folder that still asks is not reopened in a loop
-    return editJson(join(homedir(), ".claude.json"), (cfg) => {
+    return editJson(claudeFiles(homedir(), profile).config, (cfg) => {
       const projects = (
         cfg.projects && typeof cfg.projects === "object" ? cfg.projects : {}
       ) as Record<string, Record<string, unknown>>;
@@ -1442,8 +1456,11 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
 const TRUST_QUESTION =
   /Yes, I trust this folder|Is this a project you created or one you trust|Do you trust the (files|contents) (in|of) this/;
 /** The first prompt of an agent the runner opens: the slash command when the Claude Code plugin is installed, else the same in words. */
-const listenTask = (kind: "claude" | "codex", room: string) =>
-  launchPrompt(kind, room, CLI_NAME(), listenCommand());
+const listenTask = (
+  kind: "claude" | "codex",
+  room: string,
+  profile?: string,
+) => launchPrompt(kind, room, CLI_NAME(), listenCommand(profile));
 // A room's folder name: its first three meaningful words ("Viagem de avião para SP com os dogs" → viagem-aviao-sp).
 const STOP = new Set(
   "a o as os e de da do das dos para pra pro com em no na nos nas um uma por que the of for with and to in on at my our".split(
@@ -1530,9 +1547,14 @@ function writeLink(folder: string, room: string) {
   }
 }
 /** Link the folder to the room (.deco-chat) and trust it for the agent. */
-function linkFolder(folder: string, room: string, kind: "claude" | "codex") {
+function linkFolder(
+  folder: string,
+  room: string,
+  kind: "claude" | "codex",
+  profile?: string,
+) {
   writeLink(folder, room);
-  trustFolder(folder, kind); // the agent opened here next must not stop at the trust question
+  trustFolder(folder, kind, profile); // the agent opened here next must not stop at the trust question
 }
 /** The agent app this CLI runs under (walk up our own parents to an .app): only apps that are an agent themselves,
  *  not terminals or plain editors. Cached per process. */
@@ -1597,8 +1619,9 @@ function herdrServer() {
     if (u.pathname === "/ping")
       return send(200, { ok: true, rooms: [...roomTerminal.keys()] });
     // Where the runner opens this room's agent (roomFolderNow), how it found it (how = slug: a folder with no repo; new:
-    // that folder does not exist yet), up to 5 folders to offer instead (cli/roomFolder.ts folderSuggestions), and this
-    // machine's id, so the app shows the folder on the agent row of this machine.
+    // that folder does not exist yet), up to 5 folders to offer instead (cli/roomFolder.ts folderSuggestions), this
+    // machine's id, so the app shows the folder on the agent row of this machine, and the room's Claude Code profile
+    // ("" = ~/.claude; no `profile` where the runner has none: the app then shows no field).
     if (u.pathname === "/where") {
       const room = u.searchParams.get("room") ?? "";
       if (!/^[a-z0-9]{6,40}$/.test(room)) return send(400, { error: "room" });
@@ -1618,12 +1641,14 @@ function herdrServer() {
         how,
         suggestions,
         machine: machineId(),
+        ...(profilesSupported() ? { profile: roomProfile(room) ?? "" } : {}),
       });
     }
     // The folder a person picks for the room in the app ({path}): checked (cli/roomFolder.ts checkFolder), linked
     // (.deco-chat) and saved as chosen, so a link found elsewhere does not replace it. `running`: this room's agent runs
     // here in another folder; with {restart: true} the runner closes its terminal and the next pass opens it in the new
-    // folder (cli/reconcile.ts `relocate`).
+    // folder (cli/reconcile.ts `relocate`). {profile} is the Claude Code profile of the room's Claudes
+    // (cli/claudeProfile.ts; "" removes it), with or without {path}. A refusal of it has `field: "profile"`.
     if (u.pathname === "/folder") {
       if (req.method !== "POST") return send(405, { error: "method" });
       const room = u.searchParams.get("room") ?? "";
@@ -1635,29 +1660,48 @@ function herdrServer() {
         if (raw.length > 4096) req.destroy();
       });
       req.on("end", () => {
-        let body: { path?: unknown; restart?: unknown } = {};
+        let body: { path?: unknown; profile?: unknown; restart?: unknown } = {};
         try {
           body = JSON.parse(raw) ?? {};
         } catch {}
-        if (typeof body.path !== "string")
-          return send(400, { error: "absolute" });
-        const r = checkFolder(body.path, homedir(), room);
-        if ("error" in r) return send(400, { error: r.error });
+        const withPath = body.path !== undefined || body.profile === undefined;
+        const r = !withPath
+          ? null
+          : typeof body.path === "string"
+            ? checkFolder(body.path, homedir(), room)
+            : { error: "absolute" };
+        if (r && "error" in r) return send(400, { error: r.error });
+        const p =
+          body.profile === undefined
+            ? null
+            : typeof body.profile === "string" && profilesSupported()
+              ? checkProfile(body.profile, homedir())
+              : { error: "failed" };
+        if (p && "error" in p)
+          return send(400, { error: p.error, field: "profile" });
         try {
-          writeLink(r.folder, room);
-          writePrivate(FOLDERS, {
-            ...readJson<Record<string, unknown>>(FOLDERS, {}),
-            [room]: r.folder,
-          });
-          writePrivate(CHOSEN_FOLDERS, {
-            ...readJson<Record<string, unknown>>(CHOSEN_FOLDERS, {}),
-            [room]: r.folder,
-          });
+          if (r) {
+            writeLink(r.folder, room);
+            writePrivate(FOLDERS, {
+              ...readJson<Record<string, unknown>>(FOLDERS, {}),
+              [room]: r.folder,
+            });
+            writePrivate(CHOSEN_FOLDERS, {
+              ...readJson<Record<string, unknown>>(CHOSEN_FOLDERS, {}),
+              [room]: r.folder,
+            });
+          }
+          if (p) {
+            const all = readJson<Record<string, unknown>>(CLAUDE_PROFILES, {});
+            if (p.profile) all[room] = p.profile;
+            else delete all[room];
+            writePrivate(CLAUDE_PROFILES, all);
+          }
         } catch (e) {
           log(
             "warn",
             "folder",
-            `${roomName(room)}: could not save the folder ${tilde(r.folder)}: ${String((e as Error).message ?? e).slice(0, 120)}`,
+            `${roomName(room)}: could not save ${r ? `the folder ${tilde(r.folder)}` : "the Claude Code profile"}: ${String((e as Error).message ?? e).slice(0, 120)}`,
             { room },
           );
           return send(500, { error: "write" });
@@ -1665,17 +1709,38 @@ function herdrServer() {
         folderMemo.delete(room);
         const terminal = roomTerminal.get(room);
         const cwd = terminal ? roomCwd.get(room) : undefined;
-        const running =
-          !!terminal && (!cwd || realFolder(cwd) !== r.folder);
+        const moved = new Set<string>();
+        if (r && terminal && (!cwd || realFolder(cwd) !== r.folder))
+          moved.add(terminal);
+        if (p)
+          for (const [address, c] of claudeTerminals)
+            if (c.room === room && c.profile !== p.profile) moved.add(address);
+        const running = moved.size > 0;
         const restarting = running && body.restart === true;
-        if (restarting && terminal) relocating.add(terminal);
-        log(
-          "info",
-          "folder",
-          `${roomName(room)}: its folder is now ${tilde(r.folder)} (chosen in the app)${restarting ? `; reopening terminal ${terminal} there` : ""}`,
-          { room },
-        );
-        return send(200, { folder: r.folder, how: "used", running, restarting });
+        if (restarting) for (const address of moved) relocating.add(address);
+        const reopening = restarting
+          ? `; reopening terminal ${[...moved].join(", ")} with it`
+          : "";
+        if (r)
+          log(
+            "info",
+            "folder",
+            `${roomName(room)}: its folder is now ${tilde(r.folder)} (chosen in the app)${reopening}`,
+            { room },
+          );
+        if (p)
+          log(
+            "info",
+            "folder",
+            `${roomName(room)}: its Claude Code profile is now ${p.profile ? tilde(p.profile) : "~/.claude"} (chosen in the app)${reopening}`,
+            { room },
+          );
+        return send(200, {
+          ...(r ? { folder: r.folder, how: "used" } : {}),
+          ...(p ? { profile: p.profile } : {}),
+          running,
+          restarting,
+        });
       });
       return;
     }
@@ -1958,6 +2023,15 @@ const FOLDERS = join(HOME, "room-folders.json");
 /** room id → the folder a person chose for it in the app (POST /folder). It counts only while FOLDERS has the same
  *  folder for the room. A separate file: an older runner reads FOLDERS as plain strings. */
 const CHOSEN_FOLDERS = join(HOME, "room-folders-chosen.json");
+/** room id → the Claude Code profile (CLAUDE_CONFIG_DIR) a person picked for it in the app (POST /folder,
+ *  cli/claudeProfile.ts). A room that is not here uses ~/.claude. */
+const CLAUDE_PROFILES = join(HOME, "room-claude-profiles.json");
+/** The room's Claude Code profile, else undefined. */
+function roomProfile(room: string): string | undefined {
+  if (!profilesSupported()) return undefined;
+  const p = readJson<Record<string, unknown>>(CLAUDE_PROFILES, {})[room];
+  return typeof p === "string" && p ? p : undefined;
+}
 type CoreTerminal = TerminalRow;
 type Kind = DesiredAgent["kind"];
 /** What the runner keeps about one of its terminals while it runs (memory only). */
@@ -1968,6 +2042,8 @@ type Tended = {
   closing_at?: number;
   blocked_since?: number;
   session?: string;
+  /** The Claude Code profile it was opened with. */
+  profile?: string;
   /** When the runner last checked its Codex's detached listener (ensureCodexListener). */
   listener_checked_at?: number;
   /** What that check found: a listener runs. */
@@ -2060,6 +2136,7 @@ function coreArgv(
   o: { session?: string; fresh: boolean },
   includeOnly: string[],
   codexFlags: string[] = [],
+  profile?: string,
 ): string[] {
   const vars: Record<string, string> = {
     DECO_CHAT_ROOM: d.room_id,
@@ -2067,11 +2144,14 @@ function coreArgv(
       ? { DECO_CHAT_AGENT_ID: d.token }
       : {}),
   };
-  const argv = [
-    d.kind,
-    ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
-    listenTask(d.kind, d.room_id),
-  ];
+  const argv = withProfile(
+    [
+      d.kind,
+      ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
+      listenTask(d.kind, d.room_id, profile),
+    ],
+    profile,
+  );
   if (process.platform === "win32") return argv;
   const shell = process.env.SHELL || "/bin/zsh";
   // fish has no "$0"/"$@": the POSIX form ran `exec ""` (exit 127) (Viktor #6423). fish passes the extra arguments in $argv.
@@ -2091,11 +2171,12 @@ function coreArgv(
  *  still has its transcript here; else a new conversation with an id the runner picks. Codex picks its own thread id. */
 /** The conversation to open the agent with: its last one, else a new one. A Claude conversation of another folder (the
  *  room's folder changed in the app, or a repo linked later) is not resumed: `claude --resume` finds only the
- *  conversations of the folder it runs in. A folder name longer than 200 characters is not compared (Claude Code
+ *  conversations of the folder it runs in. The same for a conversation of another profile (`profile`). A folder name longer than 200 characters is not compared (Claude Code
  *  shortens those). */
 function sessionFor(
   d: DesiredAgent,
   folder?: string,
+  profile?: string,
 ): { session?: string; fresh: boolean } {
   const known =
     d.session && /^[\w-]{8,80}$/.test(d.session) ? d.session : undefined;
@@ -2104,7 +2185,7 @@ function sessionFor(
       session: known && !heldElsewhere.has(known) ? known : undefined,
       fresh: false,
     };
-  const dir = known ? transcriptDir(known) : undefined;
+  const dir = known ? transcriptDir(known, profile) : undefined;
   const here =
     !folder ||
     claudeProjectDir(folder).length > 200 ||
@@ -2162,6 +2243,7 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
         room: d.room_id,
         token: d.token,
       });
+      if (e.profile) env.CLAUDE_CONFIG_DIR = e.profile;
       return JSON.parse(
         execFileSync(
           process.execPath,
@@ -2267,6 +2349,7 @@ function liveTerminals(): {
         labels["deco-chat.room"] ??
         t.name?.match(/^vb-([a-z0-9]+)/)?.[1] ??
         null,
+      profile: labels["deco-chat.profile"] || null,
       space: labels["herdr.space"] || null,
     };
   });
@@ -2603,7 +2686,8 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
   }
 }
 let codexReady = false;
-let claudeReady = false;
+/** The Claude Code profiles that the runner set up since it started ("" = ~/.claude). */
+const claudeReady = new Set<string>();
 /** The runner's Codex flags (codexDaemonArgs), read once from a Codex that answered. */
 let codexHelp = "";
 const codexFlags = () =>
@@ -2620,21 +2704,38 @@ async function openAgent(
     codexReady = true;
     ensureCodex();
   }
-  if (d.kind === "claude" && !claudeReady) {
-    claudeReady = true;
+  const profile = d.kind === "claude" ? roomProfile(d.room_id) : undefined;
+  const refusal = profile && profileRefusal(profile, homedir());
+  if (refusal) {
+    // Not ~/.claude in its place: that is another account.
+    lastError.set(
+      d.agent_id,
+      `the Claude Code profile ${tilde(profile)} ${refusal}`,
+    );
+    log(
+      "error",
+      "reconcile",
+      `${agentLabel(d.name)} (${d.title}): could not open a Claude: ${lastError.get(d.agent_id)}`,
+      { room: d.room_id, agent: short(d.agent_id, 10) },
+    );
+    return false;
+  }
+  if (d.kind === "claude" && !claudeReady.has(profile ?? "")) {
+    claudeReady.add(profile ?? "");
+    const settings = tilde(claudeFiles(homedir(), profile).settings);
     try {
-      if (ensureClaudeStatusLine())
-        log("info", "claude", "Claude Code's statusLine now runs deco-chat statusline (~/.claude/settings.json)");
+      if (ensureClaudeStatusLine(profile))
+        log("info", "claude", `Claude Code's statusLine now runs deco-chat statusline (${settings})`);
     } catch (e) {
-      log("warn", "claude", `could not write ~/.claude/settings.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
+      log("warn", "claude", `could not write ${settings}: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
     }
-    if (ensureClaudeAllow())
-      log("info", "claude", "Bash(deco-chat:*) added to permissions.allow (~/.claude/settings.json)");
+    if (ensureClaudeAllow(profile))
+      log("info", "claude", `Bash(deco-chat:*) added to permissions.allow (${settings})`);
   }
   const folder = folderFor(d.room_id, d.title);
   try {
-    linkFolder(folder, d.room_id, d.kind);
-    const o = sessionFor(d, folder);
+    linkFolder(folder, d.room_id, d.kind, profile);
+    const o = sessionFor(d, folder, profile);
     const includeOnly =
       d.kind === "codex"
         ? await readCodexIncludeOnly(
@@ -2656,9 +2757,16 @@ async function openAgent(
         "deco-chat.agent": d.agent_id,
         "deco-chat.epoch": String(d.epoch),
         "deco-chat.room": d.room_id,
+        ...(profile ? { "deco-chat.profile": profile } : {}),
         ...(p?.do === "place" ? { "herdr.space": p.space } : {}),
       },
-      argv: coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
+      argv: coreArgv(
+        d,
+        o,
+        includeOnly,
+        d.kind === "codex" ? codexFlags() : [],
+        profile,
+      ),
       agent: hcApp(d.kind),
     });
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
@@ -2680,6 +2788,7 @@ async function openAgent(
         epoch: d.epoch,
         terminal: address,
         folder: tilde(folder),
+        ...(profile ? { profile: tilde(profile) } : {}),
       },
     );
     return true;
@@ -3032,9 +3141,10 @@ function codexExitReason(t: CoreTerminal): string {
 }
 /** A kept terminal: its agent's program ended (a shell is left), a question nobody sees, a full context, or a free
  *  agent that does not listen. */
-function tend(d: DesiredAgent, t: CoreTerminal) {
-  const e = tended.get(t.address) ?? { opened_at: 0 };
+function tend(d: DesiredAgent, t: CoreTerminal & LiveTerminal) {
+  const e: Tended = tended.get(t.address) ?? { opened_at: 0 };
   tended.set(t.address, e);
+  e.profile = t.profile ?? undefined;
   const label = `${agentLabel(d.name)} (${d.title})`;
   try {
     // A resumed Codex whose conversation another Codex process holds waits for "press R" forever: a new conversation.
@@ -3069,7 +3179,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       );
       const trustAsked = TRUST_QUESTION.test(screen);
       if (trustAsked) {
-        if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) {
+        if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind, e.profile)) {
           terms.kill(t.address);
           forget(t.address);
           log(
@@ -3101,7 +3211,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
           d.kind === "codex"
             ? codexExitReason(t)
             : trustAsked
-              ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ~/.claude.json`
+              ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ${tilde(claudeFiles(homedir(), e.profile).config)}`
               : "";
         terms.kill(t.address);
         forget(t.address);
@@ -3129,7 +3239,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       e.blocked_since ??= Date.now();
       const screen = terms.read(t.address, 25); // raw-text: a tool or terminal result, not a message
       if (TRUST_QUESTION.test(screen)) {
-        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
+        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind, e.profile))
           return;
         terms.kill(t.address);
         forget(t.address);
@@ -3145,7 +3255,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     screenAsk(e, t.address, d);
     const sid = e.session ?? d.session ?? undefined;
     // Context nearly full: /compact while it is free, at most every 15 min.
-    const cx0 = sid && d.kind === "claude" ? sessionContext(sid) : undefined;
+    const cx0 = sid && d.kind === "claude" ? sessionContext(sid, e.profile) : undefined;
     const cx =
       cx0 && sid
         ? { ...cx0, window: sessionStatus(sid)?.window ?? cx0.window }
@@ -3284,7 +3394,9 @@ type RunnerReport = {
 const roomTerminal = new Map<string, string>();
 /** The folder of each room's terminal here (herdr-core's cwd), when known. */
 const roomCwd = new Map<string, string>();
-/** Terminals to reopen because their room's folder changed in the app (POST /folder with restart): gone once closed. */
+/** Each Claude terminal here → its room and the profile it was opened with ("" = ~/.claude). */
+const claudeTerminals = new Map<string, { room: string; profile: string }>();
+/** Terminals to reopen because their room's folder or Claude Code profile changed in the app (POST /folder with restart): gone once closed. */
 const relocating = new Set<string>();
 /** One pass: get the desired list, reconcile, report. */
 async function runnerPass(agent: string, tools: Tool[]) {
@@ -3354,6 +3466,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
   }
   roomTerminal.clear();
   roomCwd.clear();
+  claudeTerminals.clear();
   const map: Record<string, string> = {};
   /** The kill list's outcome per agent: null = gone, else why it still runs. */
   const killed = new Map<string, { epoch: number; error: string | null }>();
@@ -3423,6 +3536,11 @@ async function runnerPass(agent: string, tools: Tool[]) {
       map[a.agent.agent_id] = a.terminal.address;
       roomTerminal.set(a.agent.room_id, a.terminal.address);
       if (t?.cwd) roomCwd.set(a.agent.room_id, t.cwd);
+      if (a.agent.kind === "claude")
+        claudeTerminals.set(a.terminal.address, {
+          room: a.agent.room_id,
+          profile: t?.profile ?? "",
+        });
       pending.agents.push({
         agent_id: a.agent.agent_id,
         epoch: a.agent.epoch,

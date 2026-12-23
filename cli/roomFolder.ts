@@ -99,17 +99,20 @@ export function resolveRoomFolder(o: {
 }
 
 /** Why a folder that a person typed is refused. */
-export type FolderError = "absolute" | "missing" | "notDir" | "outside" | "home" | "otherRoom";
+export type DirError = "absolute" | "missing" | "notDir" | "outside" | "home";
+export type FolderError = DirError | "otherRoom";
 
-/** The real path of a folder that a person typed for the room, or why it is refused: it must be absolute (after `~`),
- *  exist, be a folder inside the home folder (its real path) and not the home folder itself. A folder whose `.deco-chat`
- *  names another room is refused too: writing over it would move that room's link (and dirty a repo that tracks it). */
-export function checkFolder(input: string, home: string, room: string): { folder: string } | { error: FolderError } {
-  let p = input.trim();
-  if (p.length > 1024) return { error: "absolute" };
-  if (p === "~") p = home;
-  else if (p.startsWith("~/")) p = join(home, p.slice(2));
-  if (!p || !isAbsolute(p)) return { error: "absolute" };
+/** What a person typed, with `~` as the home folder. */
+export function expandHome(input: string, home: string): string {
+  const p = input.trim();
+  return p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p;
+}
+
+/** The real path of a folder that a person typed, or why it is refused: it must be absolute (after `~`), exist, be a
+ *  folder inside the home folder (its real path) and not the home folder itself. */
+export function checkDir(input: string, home: string): { folder: string } | { error: DirError } {
+  const p = expandHome(input, home);
+  if (p.length > 1024 || !p || !isAbsolute(p)) return { error: "absolute" };
   let real: string;
   try {
     real = realpathSync(p);
@@ -123,9 +126,17 @@ export function checkFolder(input: string, home: string, room: string): { folder
   } catch {}
   if (real === realHome) return { error: "home" };
   if (!real.startsWith(realHome.endsWith(sep) ? realHome : realHome + sep)) return { error: "outside" };
-  const other = linkedRoomOf(real);
-  if (other && other !== room) return { error: "otherRoom" };
   return { folder: real };
+}
+
+/** The real path of a folder that a person typed for the room, or why it is refused (checkDir). A folder whose
+ *  `.deco-chat` names another room is refused too: writing over it would move that room's link (and dirty a repo that
+ *  tracks it). */
+export function checkFolder(input: string, home: string, room: string): { folder: string } | { error: FolderError } {
+  const r = checkDir(input, home);
+  if ("error" in r) return r;
+  const other = linkedRoomOf(r.folder);
+  return other && other !== room ? { error: "otherRoom" } : r;
 }
 
 /**
