@@ -362,9 +362,9 @@ export function createApplicationInbox(
     };
     let place: string | null = end;
     for (let page = 1; ; page++) {
-      const { threads, next } = get(state);
+      const { threads, next }: InboxSnapshot = get(state);
       const from: string | null = place;
-      const rest = threads.filter((row) => rowAfter(row, from));
+      const rest: InboxThread[] = threads.filter((row) => rowAfter(row, from));
       const passed = !from || (!!next && furtherEnd(from, next) === from);
       if (!rest.length && (passed || !missed.size)) break;
       if (page >= REFRESH_PAGES) {
@@ -379,7 +379,7 @@ export function createApplicationInbox(
       )
         return;
       const turn = long && page === REFRESH_PAGES - 1;
-      let cursor = from!;
+      let cursor: string = from!;
       if (turn && turnFrom && rest.some((row) => rowAfter(row, turnFrom)))
         cursor = furtherEnd(turnFrom, cursor) ?? cursor;
       const left = rest.find((row) => rowAfter(row, cursor));
@@ -409,7 +409,7 @@ export function createApplicationInbox(
       if (!read || !owns(binding) || ticket !== readRevision) return;
       if (room && read.threads.some((row) => row.book_id !== room)) return;
       services.stateModule.setThreads(read.threads);
-      const to = read.next ?? null;
+      const to: string | null = read.next ?? null;
       state.update((value) => ({
         ...value,
         threads: land(value, read.threads, cursor, to),
