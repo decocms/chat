@@ -6,9 +6,10 @@
     row: BriefRow;
     did: Receipt["did"] | null;
   };
-  /** What the triage asks of the summary (SmartBrief owns the state, the undo and the server). */
+  /** What the triage asks of the summary (SmartBrief owns the state and the server). */
   export type FocusActions = {
-    /** E, M and S: the item leaves the queue; SmartBrief sends it to the server after the exit's "Desfazer". */
+    /** E, M and S: the item leaves the queue and SmartBrief sends it to the server at once. On an item already settled,
+     *  it changes what you did (canSettle says what can change). */
     settle(kind: "done" | "kept" | "snoozed", until?: number): void;
     /** R: your reply, sent now in the thread. False: it did not go. */
     reply(text: string): Promise<boolean>;
@@ -36,7 +37,7 @@
   import { cn } from "../../lib/studio/utils";
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import { briefKey, nextMondayAt9, tomorrowAt9 } from "./brief";
+  import { briefKey, canSettle, nextMondayAt9, tomorrowAt9 } from "./brief";
   import type {
     TriagePeekItem,
     TriageThreadResult,
@@ -57,8 +58,10 @@
    * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with a quiet "Mensagens anteriores estão
    * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and a reply field.
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
-   * "parece concluída", J/K and ← → move, Esc leaves. On a phone (max-md): a full-screen sheet, swipe to move, buttons for
-   * the keys. It draws and listens; SmartBrief keeps the state.
+   * "parece concluída", J/K and ← → move, Esc leaves. Each action goes to the server at once (no undo on exit): back on a
+   * settled item (‹ or K) its stamp shows, and what can still change stays on (canSettle; a concluded one stays). On a
+   * phone (max-md): a full-screen sheet, swipe to move, buttons for the keys. It draws and listens; SmartBrief keeps the
+   * state.
    */
   let {
     items,
@@ -295,13 +298,18 @@
   const go = (index: number) => {
     if (index >= 0 && index < items.length && index !== at) actions.go(index);
   };
+  /** What this item lets you do: on one settled here, only what can change (canSettle). R only while it is open. */
+  const did = $derived(item?.did ?? null);
+  const can = (kind: "done" | "kept" | "snoozed") => canSettle(did, kind);
   function act(key: "e" | "s" | "r" | "m") {
-    if (!row || item?.did) return;
-    if (key === "e") actions.settle("done");
-    else if (key === "m") {
-      if (row.group === "done") actions.settle("kept");
-    } else if (key === "s") snoozeOpen = !snoozeOpen;
-    else void startReply();
+    if (!row) return;
+    if (key === "e") {
+      if (can("done")) actions.settle("done");
+    } else if (key === "m") {
+      if (row.group === "done" && can("kept")) actions.settle("kept");
+    } else if (key === "s") {
+      if (can("snoozed")) snoozeOpen = !snoozeOpen;
+    } else if (!did) void startReply();
   }
   // Capture: while the triage is open its keys are its own, before the chat and the sidebar's lists see them.
   function onkey(event: KeyboardEvent) {
@@ -561,7 +569,7 @@
           variant="ghost"
           size={wide ? "sm" : "default"}
           data-triage-key="S"
-          disabled={!!item?.did}
+          disabled={!can("snoozed")}
           class={wide
             ? "font-normal"
             : "h-13 w-20 flex-col gap-0.5 text-xs font-medium"}
@@ -621,7 +629,7 @@
         data-triage-reply-field
         aria-label={t("Responder na thread…")}
         placeholder={t("Responder na thread…")}
-        disabled={!!item?.did || sending}
+        disabled={!!did || sending}
         class="field-sizing-content max-h-30 min-h-7 flex-1 resize-none bg-transparent py-1 text-sm leading-5 text-foreground outline-none placeholder:text-subtle-foreground pointer-coarse:text-[16px]"
         onfocus={() => (replying = true)}
         onkeydown={onField}></textarea>
@@ -694,7 +702,7 @@
               variant="ghost"
               size="sm"
               data-triage-key="E"
-              disabled={!!item?.did}
+              disabled={!can("done")}
               onclick={() => act("e")}
               ><kbd class={KBD_CLASS}>E</kbd>{t("Concluir")}</Button
             >
@@ -703,7 +711,7 @@
               variant="ghost"
               size="sm"
               data-triage-key="R"
-              disabled={!!item?.did}
+              disabled={!!did}
               onclick={() => act("r")}
               ><kbd class={KBD_CLASS}>R</kbd>{t("Responder")}</Button
             >
@@ -711,7 +719,7 @@
                 variant="ghost"
                 size="sm"
                 data-triage-key="M"
-                disabled={!!item?.did}
+                disabled={!can("kept")}
                 class="font-normal text-muted-foreground"
                 onclick={() => act("m")}
                 ><kbd class={KBD_CLASS}>M</kbd>{t("Manter aberta")}</Button
@@ -842,7 +850,7 @@
               variant="ghost"
               class="h-13 w-20 flex-col gap-0.5 text-xs"
               data-triage-key="E"
-              disabled={!!item?.did}
+              disabled={!can("done")}
               onclick={() => act("e")}
               ><Icon icon="check" size={20} />{t("Concluir")}</Button
             >
@@ -851,7 +859,7 @@
               variant="ghost"
               class="h-13 w-20 flex-col gap-0.5 text-xs"
               data-triage-key="R"
-              disabled={!!item?.did}
+              disabled={!!did}
               onclick={() => act("r")}
               ><Icon icon="corner-down-right" size={20} />{t(
                 "Responder",

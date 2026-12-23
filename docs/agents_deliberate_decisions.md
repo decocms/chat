@@ -9326,7 +9326,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: Pamela approved mock v8 (deco.chat room b1e9be13fb69, thread 2ab5c1c0, m5999): the brief stays as it is, "Triar agora" opens a focus mode. Spec: decocms/chat-ux `inbox.triage-focus`.
 - Decision:
   - A new component `web/features/smart-inbox/TriageFocus.svelte`: no existing one draws a full-frame view over the sidebar with the rail still visible. It is a bits-ui `Portal` at `left-[68px]` (the rail's width), not a change to AppShell's grid, so the brief keeps its state in one place (SmartBrief).
-  - E, S and M wait until the exit: the snackbar "Triagem: … · Desfazer" (8 s) undoes them all, then they go to the server. A reply goes at once (it cannot be taken back).
+  - E, S and M wait until the exit: the snackbar "Triagem: … · Desfazer" (8 s) undoes them all, then they go to the server. A reply goes at once (it cannot be taken back). Replaced on 2026-12-23: each action goes at once (see "Triage actions go to the server at once").
   - The reply's 2–3 suggestions are fixed short lines per kind of row ("Pode seguir.", "Pode fechar.", the "Lembrar" line), until the server can propose them.
   - "Resumo da thread" is the ask's one line, and the thread column shows that line, until the server sends the thread doc's **Agora:** paragraph and the last messages (phase 2).
   - An item that was handled stays in the dots with its stamp; its buttons are off (K goes back to it without undoing it).
@@ -9524,6 +9524,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The chip shows only the waits that have a message to go to. Its words: one ask, "<agent> pede seu ok · <task>" and "Ver"; two or more, "{n} esperando você" (its English copy already says "waiting on you") and "Próximo" after the first click. The Inbox row of such a thread opens at its newest ask; the brief and the digest at the ask of their row.
 - Other options: approve always to doing (the agent marks done after the merge); a separate "approve" flag on choices (a new field the agents must send); keep a wait with no ask until the 3 minutes end (a chip with nowhere to go).
 - Risk: medium. A task can leave review on a message that did not mean to answer it (a reply to the ask, or the only ask). The agent rule says to set review again when the next step is still the person's.
+
+### 2026-12-23 · feat/triage-commit-now · Triage actions go to the server at once
+
+- Agent: claude-opus-5-5
+- Context: Pamela (room b1e9be13fb69, thread 2ab5c1c0, m7349): "não acho que precisa deixar desfazer, muda nos 4". The triage's E, S and M go to the server at once, with no "Desfazer" on exit. To change an item, go back to it and pick another action, as far as the server allows. Spec: decocms/chat-ux `inbox.triage-focus`.
+- Decision:
+  - What can change (`canSettle` in `web/features/smart-inbox/brief.ts`): snoozed → snooze again, conclude or keep open; kept → conclude or snooze. Concluded and replied stay, with their stamp. To open a concluded thread again from the Inbox needs a new route, and its cleared waits (`/api/waits/resolve-many`) cannot come back. No new server route.
+  - "Manter aberta" on a snoozed item sends `keep`, then a snooze that ends now (`/api/smart-inbox/snooze` with `until` = now): the existing route drops a past snooze, so the row is not hidden.
+  - The triage goes to the next item before the server answers. If the server refuses, the item is open again (or back to its earlier receipt), the triage goes back to it, and its footer says "Não deu para salvar.". After the exit, the error shows under the summary. The requests of one item go one after another, and only the newest one can undo the state.
+  - The summary's own 5 s undo (`later`, `pending`) stays: "Concluir todas", ✓ and x in "Parecem concluídas" use it.
+- Other options: wait for the server before the next item (each item waits a round trip); open a concluded thread again with the room command `epic.status` (its cleared waits would not come back, so the item would not be as before).
+- Risk: low. A refused request is shown on its item; nothing waits in the tab.
 - Undo: Revert the pull request.
 - Status: open
 
