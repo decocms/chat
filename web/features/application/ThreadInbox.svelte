@@ -324,7 +324,9 @@
   function goOn() {
     stopped = null;
     search.goOn();
-    nextPage();
+    // During a refresh, the page comes right after it.
+    if (holding) onmore?.(true);
+    else nextPage();
   }
 </script>
 

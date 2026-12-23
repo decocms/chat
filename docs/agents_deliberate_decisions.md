@@ -9404,29 +9404,41 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
 - Status: open
 
+### 2026-12-23 · feat/phone-first-open · A thread of a room that is not on the phone draws its saved messages while it loads
+
+- Agent: claude-opus-5-6
+- Context: The first tap on a thread of a room that this phone never saved shows grey rows until the server answers (about 1.3 s with a slow processor and 250 ms of network). The thread prefetch often has that thread's messages in memory already, but the app draws them only inside a saved room. The owner asked that the phone draws what it has in IndexedDB.
+- Decision: With the flag `native_back`, on a phone, the loading screen draws those messages with the room's own chat, to look at only. The room session does not change: it never sees them. So they are never saved, never a point to resume from, and never used to send or to allow something. The composer does not take text until the room comes.
+- Other options: a temporary room in the session (each reader of the session would have to know that it is not real); save each room that has a prefetched thread (many more reads for rooms that you may not open); add the read receipts to `messages.list`, so the "seen" faces are there too (a change of the server for a line of 28 px).
+- Risk: low. It helps only for threads that the prefetch read, from about 2 seconds after the app starts.
+- Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
+- Status: open
+
 ### 2026-12-22 · fix/inbox-keep-reached-pages · A refresh keeps the Inbox's pages already read
 
 - Agent: claude-opus-5-6
 - Context: A refresh read the first page again (50 threads at most) and put it in the place of the whole list. A thread that "Não lidas" had found further down went away, and the search stayed stopped until "Mostrar mais". In a short list, a new thread on top pushed the last row out.
 - Decision:
-  - One rule for each list, with and without the flag `native_back`; `keepsPages` of `feat/phone-motion-2` is removed. A refresh reads again the pages that the list reached, from the top, one after the other, four at most (200 threads).
-  - Each page only gives rows their new data and adds rows. Rows go only at the end, when all the pages reached were read. A page that fails fails the refresh, as before: the list says so, with "Tentar de novo". The rows stay, and no row goes. A row that a page did not find stays in its old place until a later page has it, so no state of the list is without it, or has it twice.
-  - When three pages do not reach the end of what the list had, the fourth read takes one page of the rest in turn. A row goes only after a full round without it. In a list of more than 200 rows, or after very many new threads at once, a thread done or dismissed on another device can thus stay for some refreshes.
+  - One rule for each list, with and without the flag `native_back`; `keepsPages` of `feat/phone-motion-2` is removed. A refresh reads the list again from the top, in pages, down to its last row, four pages at most (200 threads).
+  - After a refresh, the next page always starts where the refresh stopped. In a longer list, the rows after that place stay on screen as they were. When the list's foot comes into view, the next pages read them again, 50 at a time, and each row is there once. Before, the web tried to join the two parts and go on from the old end; a thread opened again in the part between them was then in no page.
+  - Each page gives rows their new data and adds rows. Rows go only at the end of a refresh, when the pages that it read should have them and do not. A next page only notes the rows that it did not find; the next refresh takes them out. So in a list of more than 200 rows, a thread done or dismissed on another device can stay after that place until you scroll to it again, or open the list again.
+  - A row whose last message was deleted can move down past the place where the refresh stopped. It goes from the screen, and a next page has it.
+  - The whole refresh has one time limit, 20 s, as when it was one read. A page that fails, or the limit, fails the refresh: the list says so, with "Tentar de novo". The rows stay, and no row goes. The phone's `/?inbox` page now shows the rows under that notice, as the computer's list does.
   - One read at a time, and only closing the list cancels it. Before, a refresh and a next page cancelled each other, and each repair of that made another defect.
 
-    | The list is | A refresh is due | The foot is in view | "Tentar de novo" |
+    | The list is | A refresh is due | The foot is in view | A click on "Mostrar mais" or "Tentar de novo" |
     |---|---|---|---|
     | at rest | it runs | the next page | - |
-    | in a refresh | once more, 2 s after the end | nothing; it looks again at the end | the failure goes; the foot asks at the end |
+    | in a refresh | once more, 2 s after the end | nothing; it looks again at the end | the page, right after the refresh and before another one |
     | in a next page | right after the page | nothing | - |
-    | stopped (10 pages with no row) | it runs; the stop stays | nothing | - ("Mostrar mais" goes on) |
+    | stopped (10 pages with no new row) | it runs; the stop stays | nothing | the next page |
     | failed at a page | it runs; the failure stays | nothing | that page |
+    | failed at a refresh | it runs | nothing | the refresh only; a page that failed before still waits for its own click |
 
     Another pill changes only the stop. Another account closes the list.
-  - The next page starts where the pages read from the top end. If they end before the end reached earlier, it starts at that end only when a row that did not move joins the two.
   - New data shows as each page of a refresh comes. The order of the rows, and the next page, wait for its end.
   - The saved copy that a reload draws first is still replaced by the first page.
-- Other options: read all the pages on each refresh (a list of 500 rows makes 10 reads each time something waits on you); two reads at most, with all the rows after the first page in turn (a deleted thread stays longer after Back on the phone); start the search again after a refresh (the row goes and comes back).
+- Other options: read all the pages on each refresh (a list of 500 rows makes 10 reads each time something waits on you); one page of the far rows in turn on each refresh (built first: it needed a rule to join the two parts, and that rule had gaps); start the search again after a refresh (the row goes and comes back).
 - Risk: low. A computer's list scrolled past 50 threads now costs up to four reads for each refresh, not one.
 - Undo: revert the pull request.
 - Status: open

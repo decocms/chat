@@ -160,10 +160,11 @@
           compact
           onretry={() => {
             const binding = $inbox.binding;
-            if (binding && owner.owns(binding)) void owner.refresh(binding);
+            if (binding && owner.owns(binding)) owner.retry(binding);
           }}
           retryLabel={t("Tentar de novo")}
-        />{:else}<ThreadInbox
+        />{/if}
+      {#if !$inbox.error || ($inbox.loaded && rows.length)}<ThreadInbox
           {rows}
           me={$personal.me?.email ?? ""}
           loading={!$inbox.loaded}
