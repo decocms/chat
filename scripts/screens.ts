@@ -871,7 +871,9 @@ try {
       const connect = page.locator("[data-agent-connect]").first();
       await connect.waitFor({ timeout: 20_000 });
       await connect.click();
-      const copyPrompt = page.locator('[data-agent-copy="prompt"]');
+      const copyPrompt = page
+        .locator('[data-prompt-copy], [data-agent-copy="prompt"]')
+        .first();
       await copyPrompt.waitFor({ timeout: 10_000 });
       await page.waitForTimeout(600);
       const sheet = `agent-connect-sheet-1440-${scheme}.png`;
@@ -890,6 +892,20 @@ try {
         join(out, `agent-connect-prompt-${scheme}.txt`),
         copiedPrompt,
       );
+      // Ajustes, with no agent connected yet (faked): the same prompt line.
+      await context.route(/\/api\/agents$/, (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({ json: { agents: [], last_used: null } })
+          : route.continue(),
+      );
+      await page.goto(`${base}/settings#agents`, { waitUntil: "networkidle" });
+      const setup = page.locator("[data-setup-instructions]").first();
+      await setup.waitFor({ timeout: 20_000 });
+      await setup.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(600);
+      const settings = `agent-connect-settings-1440-${scheme}.png`;
+      await page.screenshot({ path: join(out, settings) });
+      shots.push(settings);
       await context.close();
     }
   }
@@ -1083,7 +1099,7 @@ try {
       );
       await shot("name");
       await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator('[data-agent-setup="once"]').waitFor();
+      await wizard.locator('[data-agent-setup="computer"]').waitFor();
       await wizard
         .locator(
           `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`,
@@ -3345,7 +3361,7 @@ try {
         await page.waitForTimeout(300);
         await mine.locator("[data-agent-new]").click();
         const wizard = page.locator("[data-agent-wizard]");
-        await wizard.locator('[data-agent-setup="once"]').waitFor();
+        await wizard.locator('[data-agent-setup="computer"]').waitFor();
         for (const way of ["computer", "sandbox", "once"])
           if (!(await wizard.locator(`[data-agent-setup="${way}"]`).count()))
             throw new Error(`team: Adicionar agent has no "${way}" way`);
