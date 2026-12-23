@@ -9403,3 +9403,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A Back to the Inbox costs one read, as before the lists were kept; a list scrolled past 50 threads costs up to four.
 - Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
 - Status: open
+
+### 2026-12-23 · feat/phone-first-open · A thread of a room that is not on the phone draws its saved messages while it loads
+
+- Agent: claude-opus-5-6
+- Context: The first tap on a thread of a room that this phone never saved shows grey rows until the server answers (about 1.3 s with a slow processor and 250 ms of network). The thread prefetch often has that thread's messages in memory already, but the app draws them only inside a saved room. The owner asked that the phone draws what it has in IndexedDB.
+- Decision: With the flag `native_back`, on a phone, the loading screen draws those messages with the room's own chat, to look at only. The room session does not change: it never sees them. So they are never saved, never a point to resume from, and never used to send or to allow something. The composer does not take text until the room comes.
+- Other options: a temporary room in the session (each reader of the session would have to know that it is not real); save each room that has a prefetched thread (many more reads for rooms that you may not open); add the read receipts to `messages.list`, so the "seen" faces are there too (a change of the server for a line of 28 px).
+- Risk: low. It helps only for threads that the prefetch read, from about 2 seconds after the app starts.
+- Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
+- Status: open
