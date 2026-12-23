@@ -3,7 +3,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import Snapshot from "../../lib/components/Snapshot.svelte";
-  import type { ApplicationInbox, InboxBinding } from "./inbox";
+  import { inboxFoot, type ApplicationInbox, type InboxBinding } from "./inbox";
   import type { BrowserApplicationServices } from "./browser";
   import type { Snippet } from "svelte";
   import type { ApplicationRoomList } from "./shellTypes";
@@ -175,11 +175,7 @@
           {lang}
           roomIcon={roomIconById($personal.me)}
           onopen={(row) => services.actions.navigate(inboxTarget(row))}
-          more={!!$inbox.next}
-          onmore={() => {
-            const binding = $inbox.binding;
-            if (binding && owner.owns(binding)) void owner.loadMore(binding);
-          }}
+          {...inboxFoot(owner, $inbox)}
           empty={left ? "" : t("Nada pra você agora.")}
           menuOwner={owner}
         />{/if}

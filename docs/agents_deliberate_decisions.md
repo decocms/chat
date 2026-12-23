@@ -9261,6 +9261,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - No `track()` event: the web has no client event route, and a new route is out of scope for this change.
 - Other options: a CSS container query that draws both the cards and the grid (each row would be twice in the page, in the copy and in the click-to-edit offsets); a toggle choice saved per person (no one asked for it).
 - Risk: low. Only the doc preview under 600 px changes. Messages, questions and the file viewer do not pass `tableCards`.
+
+### 2026-12-22 · feat/pedido-de-ok · A task in review reads its agent's newest posts
+
+- Agent: claude-opus-5-5
+- Context: "Pedido de ok" (deco.chat thread 3bf05c29, approved by Pamela): the card of a task in review says who asks, one line of what was delivered and the link. The spec left open where the line comes from: the agent's last post in the thread, or a field of the task.
+- Decision:
+  - The server reads it from the newest posts of the agent that put the task in review (`tasks.review_by`; any agent's when a person put it there), in the task's thread, and writes it as JSON in the t wait's `about` (shared/reviewAsk.ts): the agent's @name, the first line with words of its newest post, the first GitHub pull request of its last 10 posts (else the first web link) and that post's id. It is written again when the agent posts in the thread while the task is in review.
+  - "Pedir ajuste" and "Pedir o link" post `“<task>”: <text>` as a reply to that post, so the agent gets it; then Pedir ajuste moves the task to doing.
+  - No "CI verde" badge and no diff: deco.chat does not call GitHub (rule 1), so it has no source for them.
+- Other options: a new task field that the agent fills (needs a new tool argument and a change in every agent's rules); an LLM summary (adds cost).
+- Risk: low. An older client ignores `about` on a t wait; an older row shows the title alone.
 - Undo: Revert the pull request.
 - Status: open
 
@@ -9351,4 +9362,90 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: keep the last line and put what waits on you in a third line (the row keeps two lines). Make the pills, the empty states and the j/k keys the same too (the pills are version B, a recorded choice; the keys need the rows that the room's list does not draw).
 - Risk: low to medium. In a room, the last message of a thread that waits on you is not in the list.
 - Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · feat/phone-back-transition · The phone's pages slide, and its lists stay, behind a flag
+
+- Agent: claude-opus-5-6
+- Context: Gimenes asked for Back and Forward on the phone as in a native app: a matching pair of motions, and never a skeleton for a list that the phone has. Before, leaving the phone's home closed the Inbox's list and destroyed the page. Back built it again: a skeleton until `/api/inbox/threads` answered, then the first page only, at the top. A room's threads panel lost its scroll.
+- Decision:
+  - The home and the threads panel stay built under the page that they opened. Keeping only the data was tried first: the 40 rows took about 400 ms to build again with a CPU 4 times slower.
+  - The Inbox's list stays open while you are in a room, as on a computer. It costs one `/api/inbox/threads` read each time that what waits on you changes.
+  - The direction comes from the history (`vbAt`), not from how deep a page is: a thread can open its room's list, and Back must still look like Back. The field is in the history entries of everyone and does nothing without the flag.
+  - The whole screen slides as two pictures. The bars move with their page.
+  - The slide ends when a finger touches the screen, because the pictures take no touch.
+  - After Back, the focus goes to the box around the row, not to the row: the row's tooltip opens on focus and would stay over the list.
+  - All of it is behind the flag, also the parts that are only a fix (the kept lists, the saved room before its first draw).
+- Other options: only the saved rows (above); a slide of the content under fixed bars (the bars of the home and of a room are different, so they would jump); a router library.
+- Risk: medium for the person with the flag (a page not drawn stays in memory and follows the live data). Low for the others.
+- Undo: set `NATIVE_BACK` to `off`, or revert the pull request.
+- Status: open
+
+### 2026-12-22 · feat/room-opens-on-for-you · A room's threads open on Pra você
+
+- Agent: claude-opus-5-5
+- Context: Pamela (deco.chat b1e9be13fb69, thread c0078524, m6025): a room's thread list opens on "Pra você" by default; she clicks "Todas" to see all. Until now a room with nothing for you opened on "Todas" (`inboxLanding`, her 2026-12-16 spec).
+- Decision: A room opens on "Pra você", also when it is empty: its empty state ("Nada esperando você" and the "N threads abertas" pill) is the way to Todas. The pill you click still follows you from room to room while the app is open, as before; nothing is stored, so a reload opens on "Pra você". `inboxLanding` is deleted.
+- Other options: Reset to "Pra você" on every room switch (her message is about the default, not the memory of a click). Keep the pick in `localStorage` (a reload would then not open on the default).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-22 · fix/inbox-unread-skeleton · A pill reads the next pages until it has rows, and then stops
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: with "Não lidas" in the Inbox, a last loading row stays forever. The pill filters in the browser, and the pages come from the server without the filter. The list's foot asked for a page only when the number of rows on screen changed, so a page with no unread thread stopped it. With no row at all, the list did not ask for the next page.
+- Decision:
+  - The foot looks again after each page (`room-sidebar/nearEnd.ts`, the same for a room's list and the Inbox). The loading row shows only while a page is on its way.
+  - After a page with no row for the pill, the next page has 50 threads. After 10 such pages in a row the list stops and shows "Mostrar mais".
+  - A failed page shows "Não deu para carregar as threads." with "Tentar de novo". In a room, a failed page was read again with no limit.
+  - The empty sentence shows only when the pages end, or when the list stopped.
+- Other options: a filter on the server (`GET /api/inbox/threads?unread=1`), which needs the read points and the red numbers in the query, for the two other pills too; remove the loading row only (an unread thread of a later page stays hidden).
+- Risk: low. A pill with few rows reads more pages than before, one at a time.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-22 · feat/phone-motion-2 · The kept Inbox list reads again after Back, and a tap in the slide counts
+
+- Agent: claude-opus-5-6
+- Context: The phone's lists stay built under the page they opened (flag `native_back`). A check of the edge cases found three defects. A thread deleted or done in a room stayed in the Inbox's list after Back, because no event told the list. A read again kept only the first 50 threads, so a list scrolled further became shorter while it was not on screen. A tap in the slide ended the slide and did nothing else.
+- Decision: 500 ms after Back, the Inbox reads again under the drawn rows. A kept list reads as many pages as it shows, at most four pages of 50. The click of a press that began on the pictures goes to what is under the finger.
+- Other options: an event for each change of a thread of the Inbox (a change of the server for everyone); keep the old rows past the first page (a deleted one would stay).
+- Risk: low. A Back to the Inbox costs one read, as before the lists were kept; a list scrolled past 50 threads costs up to four.
+- Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
+- Status: open
+
+### 2026-12-23 · feat/phone-first-open · A thread of a room that is not on the phone draws its saved messages while it loads
+
+- Agent: claude-opus-5-6
+- Context: The first tap on a thread of a room that this phone never saved shows grey rows until the server answers (about 1.3 s with a slow processor and 250 ms of network). The thread prefetch often has that thread's messages in memory already, but the app draws them only inside a saved room. The owner asked that the phone draws what it has in IndexedDB.
+- Decision: With the flag `native_back`, on a phone, the loading screen draws those messages with the room's own chat, to look at only. The room session does not change: it never sees them. So they are never saved, never a point to resume from, and never used to send or to allow something. The composer does not take text until the room comes.
+- Other options: a temporary room in the session (each reader of the session would have to know that it is not real); save each room that has a prefetched thread (many more reads for rooms that you may not open); add the read receipts to `messages.list`, so the "seen" faces are there too (a change of the server for a line of 28 px).
+- Risk: low. It helps only for threads that the prefetch read, from about 2 seconds after the app starts.
+- Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
+
+### 2026-12-22 · feat/threads-bar-hover-rail-avatar · Threads bar A/B: where the choice is kept and the edge
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the mock "J evoluída" (deco.chat b1e9be13fb69, thread 1cc52090): ◧ switches the threads bar open (A) and closed (B), with a peek over the chat on hover, and you at the foot of the rail.
+- Decision:
+  - The choice is kept per browser in localStorage (`vb.threadsClosed`), as the pane's `vb.docClosed`. The app has no preference that the desktop app also reads, so nothing is on the server.
+  - The 8 px left edge of the chat also peeks (a note of the mock's B tab, not in the thread's spec), with the same 150 ms wait.
+  - The peek's state is in the room layout's controller (`sidebarPeek`), next to `sidebarCollapsed`, so the top bar and the frame read one state.
+  - The old narrow column (the collapsed `Sidebar`, and the narrow variants of `CallPanel` and `CallSidebarRow`) is deleted: nothing else used it.
+  - The person leaves the user center on the home too (AppShell), not only in a room, and the user center box is not drawn when it has no row.
+  - No `track()` event: the peek is the same sidebar, and the web app has no client event to send.
+- Other options: keep the choice on the server; no edge.
+- Risk: low. A layout choice on one browser.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-23 · fix/refused-room-screen · A room that refuses you says so, and does not load forever
+
+- Agent: claude-opus-5-6
+- Context: On the ws-me data flow, a room opened from a link in the app that you are not in showed the loading screen forever, with a new `room.get` every few seconds. The data flow made every failure of `room.get` the same. The old room socket did show the refusal. The owner asked for a fix for everyone.
+- Decision: Only the content API's own codes FORBIDDEN and NOT_FOUND are a refusal, and only when the last `/api/me` answer does not list the room. If it lists the room, the app reads `/api/me` again and keeps asking. A room that does not exist shows the same sentence, because the server gives the same answer for it and must not say which one it is. An HTTP 403 or 404 of `/api/rpc` is not a refusal of a room: it is a cross-site guard, or the content API that is off for the person.
+- Other options: end on every 403 and 404 (a switched-off API would close every room); end on the first refusal without `/api/me` (a member could lose the room on screen on one wrong answer).
+- Risk: low. A member who was removed sees the loading screen or the saved room until the next `/api/me` answer, usually one retry.
+- Undo: revert the pull request.
 - Status: open

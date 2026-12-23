@@ -3,18 +3,31 @@
  *  its scroll). A deep link, a new tab or a link from another site has no mark: back then goes to the parent route.
  *  A room sheet's entry copies the fields of the entry under it, so the mark stays. */
 const MARK = "vbInApp";
+/** The entry's place in the app's history: Back has a lower one, Forward a higher one (navigation/motion.ts). */
+const PLACE = "vbAt";
 
 const fields = (state: unknown): Record<string, unknown> =>
   state && typeof state === "object" && !Array.isArray(state)
     ? { ...state }
     : {};
 
-/** The state of a new entry that the app pushes. */
-export const inAppEntry = (): Record<string, unknown> => ({ [MARK]: true });
+/** The entry's place; 0 for the page the app started on. */
+export const entryPlace = (state: unknown): number => {
+  const at = fields(state)[PLACE];
+  return typeof at === "number" ? at : 0;
+};
+
+/** The state of a new entry that the app pushes over the one with `state`. */
+export const inAppEntry = (state: unknown): Record<string, unknown> => ({
+  [MARK]: true,
+  [PLACE]: entryPlace(state) + 1,
+});
 
 /** The state for replaceState on the current entry: the mark stays if it was there. */
 export function keepInApp(state: unknown): Record<string, unknown> | null {
-  return fields(state)[MARK] === true ? { [MARK]: true } : null;
+  return fields(state)[MARK] === true
+    ? { [MARK]: true, [PLACE]: entryPlace(state) }
+    : null;
 }
 
 /** True when the entry before this one is a page of this app. */

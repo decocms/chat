@@ -1375,13 +1375,16 @@ export const MeResult = z.extend(MeData, {
   /** Your feature flags, decided by the server (src/flags.ts). dataflow "wsme": the ws-me data flow. calls true: the
    *  native desktop app may join calls (phase 1, decocms/chat-desktop). smart_inbox true: everyone, since
    *  2026-12-15 (POST /api/smart-inbox); kept for the clients that read it. thread_prefetch true: the web app reads the
-   *  threads you are likely to open before you open them (web/features/thread-prefetch); other clients ignore it. */
+   *  threads you are likely to open before you open them (web/features/thread-prefetch); other clients ignore it.
+   *  native_back true: the phone web app slides between its pages and keeps its lists (web/features/navigation/motion.ts);
+   *  other clients ignore it. */
   flags: z.optional(
     z.object({
       dataflow: z.optional(z.literal("wsme")),
       calls: z.optional(z.literal(true)),
       smart_inbox: z.optional(z.literal(true)),
       thread_prefetch: z.optional(z.literal(true)),
+      native_back: z.optional(z.literal(true)),
     }),
   ),
   cached: z.optional(z.literal(true)),

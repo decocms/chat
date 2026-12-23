@@ -3936,6 +3936,7 @@ try {
       }
     }
   }
+  if (flag("review-ask")) await reviewAskScreens(browser, shots);
   if (flag("forward")) await forwardScreens(browser, shots);
   if (flag("search")) await searchScreens(browser, shots);
   if (flag("search-empty")) await searchEmptyScreens(browser, shots);
@@ -10075,13 +10076,113 @@ async function doneAvatarScreens(
 }
 
 /**
- * The room inbox's chips and its empty "Pra você" (--for-you-empty, Pamela 2026-12-16): three rooms where only test
- * colleagues opened threads (3 open threads by 3 people, 1 open thread, and 1 thread that is done). At 1440 px, light
- * and dark, it saves each room as it opens (on Todas), its "Pra você" (the line and the pill with its faces), the pill
- * under the pointer and with the keyboard's focus, and Todas after a click on the pill; in light also in English. The
- * run fails if a room does not show the three chips, does not open on Todas, if the pill has the wrong text or faces,
- * if the done room shows a pill, or if the pill does not open Todas. `--before` takes the screens without the checks.
+ * The room inbox's pills and its empty "Pra você" (--for-you-empty, Pamela 2026-12-16; opens on Pra você, deco.chat
+ * c0078524 m6025): three rooms where only test colleagues opened threads (3 open threads by 3 people, 1 open thread, and
+ * 1 thread that is done). At 1440 px, light and dark, it saves each room as it opens (on Pra você, empty: the line and
+ * the pill with its faces), the pill under the pointer and with the keyboard's focus, and Todas after a click on the
+ * pill; in light also in English. The run fails if a room does not show the pills, does not open on Pra você, if the
+ * pill has the wrong text or faces, if the done room shows a pill, or if the pill does not open Todas. `--before` takes
+ * the screens without the checks.
  */
+/** --review-ask: a task of yours in review, the card over the composer and its pill (Pamela, deco.chat thread
+ *  3bf05c29, "Pedido de ok"). A test agent of the dev email finishes a task in a thread with a pull request link, and
+ *  another without a link. At 1440 and 390 px, light and dark: the card, the pill (Depois), and "Pedir ajuste" open.
+ *  `--before` names the files before-… and skips what main does not have. */
+async function reviewAskScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const tag = flag("before") ? "before" : "after";
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const colleague = `bia@${email.split("@")[1] ?? "example.test"}`;
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const room = await threadRoom(
+    "Produto · Web",
+    [
+      { id: "c0000001", title: "Link mágico expirado" },
+      { id: "c0000002", title: "Busca sem resultado" },
+    ],
+    setup,
+    colleague,
+  );
+  await setup.close();
+  const agent = await connectTestAgent(email, "Claude Code (test)");
+  await agent.switchOn(room);
+  const finish = async (thread: string, title: string, text: string) => {
+    const made = (await agent("add_task", {
+      room_id: room,
+      epic_id: thread,
+      title,
+      owner: email,
+    })) as { id?: string; task_id?: string };
+    const task = made.id ?? made.task_id;
+    assert(task, `--review-ask: add_task gave no id (${JSON.stringify(made)})`);
+    await agent("post", { room_id: room, thread, text });
+    await agent("set_task_status", {
+      room_id: room,
+      task_id: task,
+      status: "review",
+    });
+  };
+  await finish(
+    "c0000001",
+    "Tela de link expirado",
+    'A tela explica que o link venceu e oferece "Mandar um novo link".\n\nPR: https://github.com/decocms/chat/pull/1612',
+  );
+  await finish(
+    "c0000002",
+    "Mensagem de busca vazia",
+    "Pronto: a busca vazia repete o termo que a pessoa procurou.",
+  );
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 500 ? 900 : 844 },
+        colorScheme: scheme,
+      });
+      const shot = async (what: string) => {
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(500);
+        const file = `review-ask-${what}-${scheme}-${width}-${tag}.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      for (const [thread, what] of [
+        ["c0000001", "card"],
+        ["c0000002", "nolink"],
+      ] as const) {
+        await page.goto(`${base}/b/${room}?t=${thread}`, {
+          waitUntil: "networkidle",
+        });
+        const card = page.locator("[data-ask-wait]:visible");
+        const pill = page.locator("[data-ask-pill]:visible");
+        await card.or(pill).first().waitFor({ timeout: 15000 });
+        if (!(await card.count())) await pill.click();
+        await card.waitFor();
+        await shot(what);
+        if (what !== "card") continue;
+        const later = page.locator("[data-review-later]:visible");
+        if (await later.count()) await later.click();
+        else await page.keyboard.press("Escape");
+        await pill.waitFor();
+        await shot("pill");
+        const adjust = page.locator("[data-review-adjust]:visible");
+        await pill.click();
+        if (!(await adjust.count())) continue;
+        await adjust.click();
+        await page
+          .locator("[data-review-reason]:visible")
+          .fill("o botão tá muito escondido");
+        await shot("adjust");
+      }
+      await page.close();
+    }
+}
+
 async function forYouEmptyScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -10150,12 +10251,12 @@ async function forYouEmptyScreens(
     page
       .locator("[data-room-sidebar] [data-list-pill]")
       .evaluateAll((els) =>
-        els.map((el) => el.getAttribute("data-inbox-chip")),
+        els.map((el) => el.getAttribute("data-list-pill")),
       );
   const selected = (page: Page) =>
     page
       .locator("[data-room-sidebar] [data-list-pill][aria-selected=true]")
-      .getAttribute("data-inbox-chip");
+      .getAttribute("data-list-pill");
   const runs = [
     { scheme: "light", locale: "pt-BR" },
     { scheme: "dark", locale: "pt-BR" },
@@ -10182,20 +10283,23 @@ async function forYouEmptyScreens(
       await desk.mouse.move(0, 0);
       await desk.waitForTimeout(400);
       check(
-        JSON.stringify(await chips(desk)) === '["you","all","done"]',
+        JSON.stringify((await chips(desk)).slice(0, 3)) ===
+          '["you","all","unread"]',
         `${name}: the chips are ${JSON.stringify(await chips(desk))}`,
       );
       check(
-        (await selected(desk)) === "all",
+        (await selected(desk)) === "you",
         `${name}: it opened on ${await selected(desk)}`,
       );
       await desk.screenshot({ path: join(out, `${name}-landing-1440.png`) });
       shots.push(`${name}-landing-1440.png`);
       const you = desk.locator('[data-room-sidebar] [data-list-pill="you"]');
       if (!(await you.count())) continue;
-      await you.click();
-      await desk.mouse.move(0, 0);
-      await desk.waitForTimeout(300);
+      if ((await selected(desk)) !== "you") {
+        await you.click();
+        await desk.mouse.move(0, 0);
+        await desk.waitForTimeout(300);
+      }
       await desk.screenshot({ path: join(out, `${name}-empty-1440.png`) });
       shots.push(`${name}-empty-1440.png`);
       const sidebar = desk.locator("[data-room-sidebar] [data-sidebar-inbox]");

@@ -344,6 +344,7 @@ import {
 } from "../shared/broadcast";
 import { mentionInvites } from "./mentionInvite";
 import { dismissReviews, reviewWaits } from "./reviewWaits";
+import { reviewAskOf } from "../shared/reviewAsk";
 import { sendInviteEmail } from "./invite-mail";
 import { findSecret, secretName } from "./secrets";
 import { statusErrorCode, type ErrorCode } from "../shared/errorCodes";
@@ -1328,6 +1329,7 @@ export class Book extends DurableObject<Env> {
       all,
       this.dismissedReviews(),
     );
+    const asks = this.reviewAsks(review);
     this.set("review_dismissed", JSON.stringify(dismissed));
     const gone = epics.filter((e) => e.done).map((e) => e.id);
     // A done thread is read for everyone: its u rows go with its other waits (the D1 delete below).
@@ -1363,7 +1365,7 @@ export class Book extends DurableObject<Env> {
             ).bind(id, JSON.stringify(gone)),
             ...review.map(({ t, e }) =>
               DB.prepare(
-                `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
+                `INSERT OR IGNORE INTO waits (book_id, ref, email, thread, topic, author, text, ts, about) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?)`,
               ).bind(
                 id,
                 `t${t.id}`,
@@ -1372,10 +1374,13 @@ export class Book extends DurableObject<Env> {
                 e.title,
                 t.title,
                 Date.now(),
+                asks.get(t.id) ?? null,
               ),
             ),
             ...threadWaits,
             ...bc.statements,
+            // A row written before the agent's delivery post (or before `about`) gets it now.
+            ...this.reviewAskStatements(id, review, asks),
           ]),
         epics,
       )
@@ -1401,6 +1406,86 @@ export class Book extends DurableObject<Env> {
     );
     // Something changed on the board: @vibe grades it again (debounced, on the alarm).
     this.ctx.waitUntil(this.wakeAt(Date.now() + CLASSIFY_DELAY_MS));
+  }
+  /** What each task in review asks of its owner (shared/reviewAsk.ts): who put it there, one line of what it delivered
+   *  and the link, from the newest posts of that agent in the task's thread (any agent's when a person put it there).
+   *  JSON for the t wait's `about`; none while no agent posted there. */
+  reviewAsks(review: readonly { t: { id: string }; e: { id: string } }[]) {
+    const asks = new Map<string, string>();
+    for (const { t, e } of review) {
+      const by =
+        this.sql
+          .exec<{ review_by: string | null }>(
+            `SELECT review_by FROM tasks WHERE id = ?`,
+            t.id,
+          )
+          .toArray()[0]?.review_by ?? null;
+      const posts = this.sql
+        .exec<{ id: number; text: string; agent_name: string | null }>(
+          `SELECT id, text, agent_name FROM messages
+            WHERE thread = ? AND kind = 'agent' AND COALESCE(deleted, 0) = 0 AND private_to IS NULL
+              AND (?2 IS NULL OR author = ?2)
+            ORDER BY id DESC LIMIT 10`,
+          e.id,
+          by,
+        )
+        .toArray()
+        .map((m) => ({ ...m, text: flatText(m.text) }));
+      if (posts.length) asks.set(t.id, JSON.stringify(reviewAskOf(posts)));
+    }
+    return asks;
+  }
+  /** The `about` of t rows that already exist, when it changed (the agent's delivery came after the review). */
+  reviewAskStatements(
+    bookId: string,
+    review: readonly { t: { id: string; owner: string } }[],
+    asks: ReadonlyMap<string, string>,
+  ) {
+    const DB = this.env.DB;
+    return review.flatMap(({ t }) => {
+      const about = asks.get(t.id);
+      return about
+        ? [
+            DB.prepare(
+              `UPDATE waits SET about = ? WHERE book_id = ? AND ref = ? AND email = ? AND COALESCE(about, '') != ?`,
+            ).bind(about, bookId, `t${t.id}`, t.owner, about),
+          ]
+        : [];
+    });
+  }
+  /** An agent posted in a thread with a task in review that it did not take back: the post may be its delivery (the
+   *  summary and the link), so the t waits read it again. */
+  reviewAskPosted(thread: string) {
+    const bookId = this.get("book_id");
+    if (
+      !bookId ||
+      !this.sql
+        .exec(
+          `SELECT 1 FROM tasks WHERE epic_id = ? AND status = 'review' AND owner IS NOT NULL LIMIT 1`,
+          thread,
+        )
+        .toArray().length
+    )
+      return;
+    const all = this.reviewTasks(this.epics(), this.roomTasks()).filter(
+      ({ e }) => e.id === thread,
+    );
+    if (!all.length) return;
+    const { rows } = reviewWaits(all, this.dismissedReviews());
+    const statements = this.reviewAskStatements(
+      bookId,
+      rows,
+      this.reviewAsks(rows),
+    );
+    if (!statements.length) return;
+    this.ctx.waitUntil(
+      this.env.DB.batch(statements)
+        .then((out) => {
+          if (out.some((r) => r.meta.changes))
+            this.pokeMembers(false, { activity: true });
+        })
+        .catch((err) => console.error("review ask", String(err))),
+    );
   }
   /** Every task in review with an owner: in an open thread, or the room's own tasks (main). */
   reviewTasks(
@@ -11882,6 +11967,8 @@ export class Book extends DurableObject<Env> {
         name: m.agent_name,
         kind: m.agent_kind,
       });
+    // Its delivery post (the summary and the link) reaches the t wait of a task still in review.
+    if (thread !== "main") this.reviewAskPosted(thread);
     // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
     // done post the requests it closes. latencyOnce keeps only messages of this person, the first time.
     const fromMsg =
