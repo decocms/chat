@@ -9412,8 +9412,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - One rule for each list, with and without the flag `native_back`; `keepsPages` of `feat/phone-motion-2` is removed. A refresh reads again the pages that the list reached, from the top, one after the other, four at most (200 threads).
   - Each page only gives rows their new data and adds rows. Rows go only at the end, when all the pages reached were read. After a failed page no row goes. A row that a page did not find stays in its old place until a later page has it, so no state of the list is without it, or has it twice.
   - A longer list keeps its far rows. The fourth read takes one page of them in turn, and a row goes only after a full round without it. In such a list, a thread done or dismissed on another device can thus stay for some refreshes, at any place.
-  - A next page takes the place of the rest of a refresh. No row goes then, and the refresh runs again 2 seconds after. A refresh that waits does not cancel a next page on its way.
-  - The first page shows as soon as it comes, before the other pages. The web reads the page's cursor to know which rows a page covers (`shared/inboxCursor.ts`).
+  - One read at a time, and only closing the list cancels it. Before, a refresh and a next page cancelled each other, and each repair of that made another defect.
+
+    | The list is | A refresh is due | The foot is in view | "Tentar de novo" |
+    |---|---|---|---|
+    | at rest | it runs | the next page | - |
+    | in a refresh | once more, 2 s after the end | nothing; it looks again at the end | the failure goes; the foot asks at the end |
+    | in a next page | right after the page | nothing | - |
+    | stopped (10 pages with no row) | it runs; the stop stays | nothing | - ("Mostrar mais" goes on) |
+    | failed at a page | it runs; the failure stays, unless the next page is another one | nothing | that page |
+
+    Another pill changes only the stop. Another account closes the list.
+  - New data shows as each page of a refresh comes. The order of the rows, and the next page, wait for its end.
   - The saved copy that a reload draws first is still replaced by the first page.
 - Other options: read all the pages on each refresh (a list of 500 rows makes 10 reads each time something waits on you); two reads at most, with all the rows after the first page in turn (a deleted thread stays longer after Back on the phone); start the search again after a refresh (the row goes and comes back).
 - Risk: low. A computer's list scrolled past 50 threads now costs up to four reads for each refresh, not one.

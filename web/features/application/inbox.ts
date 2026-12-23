@@ -36,9 +36,11 @@ export type InboxSnapshot = {
   next: string | null;
   /** A next page is on its way. */
   more: boolean;
-  /** The last next page failed: the list's foot says so, and asks again only on "Tentar de novo". */
+  /** The page at `next` failed: the list's foot says so, and asks again only on "Tentar de novo" (`retry`), or when a
+   *  refresh gives another `next`. */
   moreFailed?: boolean;
-  /** "loading": a page is on its way. The list keeps the order it drew until it comes (ThreadInbox `holding`). */
+  /** "loading": a refresh is on its way. The list keeps the order it drew, and asks for no next page, until it ends
+   *  (ThreadInbox `holding`). */
   phase: "idle" | "loading" | "ready" | "error";
   /** This binding's first page came. Before it the list draws no row (ThreadInbox `loading`): /api/me's waits alone
    *  are not the list, and a row drawn from them would move when the page comes. */
@@ -86,6 +88,11 @@ function furtherEnd(a: string | null, b: string | null) {
     y = decodeCursor(b);
   return x && y ? (cursorAfter(x, y) ? a : b) : null;
 }
+/** Another `next`: what failed at the last one is not known here. */
+const nextFrom = (value: InboxSnapshot, next: string | null) => ({
+  next,
+  moreFailed: !!value.moreFailed && next === value.next,
+});
 /** The global Inbox (Gimenes, mock inbox-ux): the threads that are for you, read for one account and opening. It
  *  owns no waits (the red numbers are /api/me's) and has no action of its own: opening a thread reads it in its room
  *  (the room beside the list, or the room). Every callback belongs to one account/opening. */
@@ -118,8 +125,14 @@ export function createApplicationInbox(
   const timers = clock ?? clientClock;
   let again: unknown;
   let active = true,
-    generation = 0,
-    readRevision = 0;
+    generation = 0;
+  // One read of the server at a time: a refresh (all its pages) or a next page. Only `close` cancels it.
+  //   A refresh asked for during a next page runs right after it; during a refresh, THREADS_AGAIN_MS after it (`due`).
+  //   A next page is not asked for during a read (`loadMore` does nothing): the list's foot looks again when it ends.
+  //   A page that failed stays failed until "Tentar de novo" or another `next`, also through a refresh.
+  // The pause of a pill with no rows is the list's (pageSearch.ts); a refresh does not change `next`, so it stays.
+  let job: object | null = null,
+    due = false;
   // The server answered this opening: `next` is where its pages end. A saved copy's `next` is not known.
   let answered = false;
   // A list longer than REFRESH_PAGES: where the turn of its far rows goes on (`readReached`; null: from their start).
@@ -129,8 +142,6 @@ export function createApplicationInbox(
   // without it (`dropMissed`): no state of the list is without a row that is still yours.
   const missed = new Map<string, number>();
   let round = 0;
-  // `readReached` is on its way.
-  let reading = false;
   const reader = createAgentLease(
     clock ? { ...clock, now: () => Date.now() } : undefined,
   );
@@ -152,10 +163,21 @@ export function createApplicationInbox(
   };
   const owns = (binding: InboxBinding) =>
     get(state).binding === binding && sameScope(binding);
+  /** The read ended: the refresh that waited for it. */
+  function end(mine: object, binding: InboxBinding, kind: "refresh" | "page") {
+    if (job !== mine) return;
+    job = null;
+    if (!due) return;
+    due = false;
+    if (!owns(binding)) return;
+    if (kind === "page") void refresh(binding);
+    else refreshSoon(binding);
+  }
   function close(expected?: InboxBinding) {
     if (expected && get(state).binding !== expected) return;
     generation++;
-    readRevision++;
+    job = null;
+    due = false;
     reader.cancel();
     timers.cancel(again);
     again = undefined;
@@ -168,6 +190,7 @@ export function createApplicationInbox(
       threads: [],
       next: null,
       more: false,
+      moreFailed: false,
       phase: "idle",
       error: null,
       loaded: false,
@@ -192,10 +215,7 @@ export function createApplicationInbox(
     timers.cancel(again);
     again = timers.schedule(() => {
       again = undefined;
-      if (!owns(binding)) return;
-      // A next page on its way comes first: a refresh would cancel it.
-      if (get(state).more) refreshSoon(binding, wait);
-      else void refresh(binding);
+      if (owns(binding)) void refresh(binding);
     }, wait);
   }
   const stopPersonal = services.personal.state.subscribe((value) => {
@@ -270,7 +290,7 @@ export function createApplicationInbox(
   /** All the pages reached were read: the rows missed before `until` are gone. */
   function dropMissed(until = Infinity) {
     // Something changed during the reads and a refresh is on its way: it says.
-    if (again !== undefined) return;
+    if (due || again !== undefined) return;
     const gone = new Set(
       [...missed].filter(([, since]) => since < until).map(([key]) => key),
     );
@@ -285,16 +305,15 @@ export function createApplicationInbox(
     if (!owns(binding)) return;
     timers.cancel(again);
     again = undefined;
-    const ticket = ++readRevision;
-    state.update((value) => ({
-      ...value,
-      phase: "loading",
-      error: null,
-      more: false,
-      moreFailed: false,
-    }));
-    if (!owns(binding) || ticket !== readRevision) return;
+    if (job) {
+      due = true;
+      return;
+    }
+    const mine = (job = {});
+    const mineStill = () => owns(binding) && job === mine;
+    state.update((value) => ({ ...value, phase: "loading", error: null }));
     try {
+      if (!mineStill()) return;
       // One D1 read (src/forYou.ts); the web does not read /api/inbox (its 30-room tasks fan-out). The first page, as
       // long as what the list already shows, up to the server's longest page. The rows after it, down to where the list
       // was read, stay: a row you can see never goes because the page is short.
@@ -307,40 +326,37 @@ export function createApplicationInbox(
           }),
         AUTH_REQUEST_TIMEOUT,
       );
-      if (!owns(binding) || ticket !== readRevision) return;
+      if (!mineStill()) return;
       services.stateModule.setThreads(read.threads);
       const matchesScope =
         !room || read.threads.every((row) => row.book_id === room);
-      const end = matchesScope ? (read.next ?? null) : null,
+      const pageEnd = matchesScope ? (read.next ?? null) : null,
         page = room
           ? read.threads.filter((row) => row.book_id === room)
           : read.threads;
       // The first answer of this opening, or a page that is the whole list (or has no
       // place to compare), takes the place of all the rows.
-      const whole = !answered || !decodeCursor(end);
+      const whole = !answered || !decodeCursor(pageEnd);
       answered = true;
       if (whole) missed.clear();
       state.update((value) => ({
         ...value,
         threads: whole
           ? reuseThreads(value.threads, page)
-          : land(value, page, null, end),
-        next: whole ? end : furtherEnd(end, value.next),
-        phase: "ready",
+          : land(value, page, null, pageEnd),
+        ...nextFrom(value, whole ? pageEnd : furtherEnd(pageEnd, value.next)),
         error: null,
         loaded: true,
         scopeComplete: !!room && matchesScope && read.scope_complete === true,
       }));
       if (!room)
         services.accountCopy?.inbox(binding.account, get(state).threads);
-      if (end && !whole) {
-        reading = true;
-        await readReached(binding, ticket, end, shown).finally(() => {
-          reading = false;
-        });
-      }
+      if (pageEnd && !whole)
+        await readReached(binding, mineStill, pageEnd, shown);
+      if (!mineStill()) return;
+      state.update((value) => ({ ...value, phase: "ready" }));
     } catch (error) {
-      if (!owns(binding) || ticket !== readRevision) return;
+      if (!mineStill()) return;
       if (error instanceof HomeFailure && error.status === 401)
         services.actions.sessionLost();
       else
@@ -352,16 +368,17 @@ export function createApplicationInbox(
               ? "timeout"
               : "read",
         }));
+    } finally {
+      end(mine, binding, "refresh");
     }
   }
   /** After a refresh's first page, the other pages that the list reached, one after the other. When all of them were
    *  read, the threads that are no longer for you go (done, deleted, dismissed on another device). A list longer than
    *  REFRESH_PAGES keeps its far rows: the last read takes one page of them in turn, and a thread goes after a full round
-   *  without it. No read for a list of one page (the next refresh reads all of it). A new refresh or a next page takes
-   *  its place, and after a failure no row goes. */
+   *  without it. No read for a list of one page (the next refresh reads all of it). After a failure no row goes. */
   async function readReached(
     binding: InboxBinding,
-    ticket: number,
+    mineStill: () => boolean,
     end: string,
     shown: number,
   ) {
@@ -416,14 +433,17 @@ export function createApplicationInbox(
           AUTH_REQUEST_TIMEOUT,
         )
         .catch(() => null);
-      if (!read || !owns(binding) || ticket !== readRevision) return;
+      if (!read || !mineStill()) return;
       if (room && read.threads.some((row) => row.book_id !== room)) return;
       services.stateModule.setThreads(read.threads);
       const to: string | null = read.next ?? null;
       state.update((value) => ({
         ...value,
         threads: land(value, read.threads, cursor, to),
-        next: far && left ? value.next : furtherEnd(value.next, to),
+        ...nextFrom(
+          value,
+          far && left ? value.next : furtherEnd(value.next, to),
+        ),
       }));
       if (turn) {
         turnFrom = to;
@@ -443,13 +463,18 @@ export function createApplicationInbox(
   /** The next page (the list's foot came into view): its rows join the list, once each. */
   async function loadMore(binding: InboxBinding, long = false) {
     const now = get(state);
-    if (!owns(binding) || !now.next || now.more || now.phase !== "ready")
+    if (
+      job ||
+      !owns(binding) ||
+      !now.next ||
+      now.moreFailed ||
+      now.phase !== "ready"
+    )
       return;
     const cursor = now.next,
-      ticket = readRevision,
-      // This page takes the place of the rest of a refresh: that refresh runs again when the list is quiet.
-      cut = reading;
-    state.update((value) => ({ ...value, more: true, moreFailed: false }));
+      mine = (job = {});
+    const mineStill = () => owns(binding) && job === mine;
+    state.update((value) => ({ ...value, more: true }));
     try {
       const read = await reader.run(
         (signal) =>
@@ -460,7 +485,7 @@ export function createApplicationInbox(
           }),
         AUTH_REQUEST_TIMEOUT,
       );
-      if (!owns(binding) || ticket !== readRevision) return;
+      if (!mineStill()) return;
       services.stateModule.setThreads(read.threads);
       state.update((value) => {
         const matchesScope =
@@ -479,13 +504,21 @@ export function createApplicationInbox(
       if (!room)
         services.accountCopy?.inbox(binding.account, get(state).threads);
     } catch (error) {
-      if (!owns(binding) || ticket !== readRevision) return;
+      if (!mineStill()) return;
       if (error instanceof HomeFailure && error.status === 401)
         services.actions.sessionLost();
       else
         state.update((value) => ({ ...value, more: false, moreFailed: true }));
+    } finally {
+      end(mine, binding, "page");
     }
-    if (cut && owns(binding) && ticket === readRevision) refreshSoon(binding);
+  }
+  /** "Tentar de novo": the page that failed. During a refresh, the list's foot asks for it when the refresh ends. */
+  function retry(binding: InboxBinding) {
+    if (!owns(binding)) return;
+    if (get(state).phase === "error") return void refresh(binding);
+    state.update((value) => ({ ...value, moreFailed: false }));
+    void loadMore(binding);
   }
   /** The Home's open thread changed something in a room: /api/me and the list read again. */
   function changed(binding: InboxBinding) {
@@ -499,6 +532,7 @@ export function createApplicationInbox(
     refresh,
     refreshSoon,
     loadMore,
+    retry,
     open(trigger?: HTMLElement, page?: (route: ApplicationRoute) => boolean) {
       if (!active || !services.active()) return;
       const data = get(services.personal.state);
@@ -592,7 +626,8 @@ export function createApplicationInbox(
     dispose() {
       if (!active) return;
       active = false;
-      readRevision++;
+      job = null;
+      due = false;
       stopPersonal();
       stopServer();
       stopFollowing();
@@ -630,11 +665,6 @@ export function inboxFoot(
     failed: !!view && (view.phase === "error" || !!view.moreFailed),
     onmore: (long?: boolean) =>
       void run((owner, binding) => void owner.loadMore(binding, long)),
-    onretry: () =>
-      void run((owner, binding) =>
-        view?.phase === "error"
-          ? void owner.refresh(binding)
-          : void owner.loadMore(binding),
-      ),
+    onretry: () => void run((owner, binding) => owner.retry(binding)),
   };
 }
