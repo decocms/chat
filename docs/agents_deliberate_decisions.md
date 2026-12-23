@@ -9424,8 +9424,6 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. It helps only for threads that the prefetch read, from about 2 seconds after the app starts.
 - Undo: revert the pull request, or set `NATIVE_BACK` to `off`.
 
-### 2026-12-22 · feat/threads-bar-hover-rail-avatar · Threads bar A/B: where the choice is kept, the edge and "N novas"
-
 ### 2026-12-22 · feat/threads-bar-hover-rail-avatar · Threads bar A/B: where the choice is kept and the edge
 
 - Agent: claude-opus-5-5
