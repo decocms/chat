@@ -1828,7 +1828,14 @@ async function call(
     // Switched off here (src/delivery.ts): out of the room, for every room tool but the ones that turn it on.
     if (!OFF_OK.has(name)) {
       const off = await offIn(db, me.agent, id);
-      if (off) throw new OffRoom(id, off.name);
+      // A session with no agent here reads as off. A new one's read_room makes its person's first agent of the room,
+      // on (src/agentEntity.ts adoptAgent), and goes on.
+      const adopted =
+        off &&
+        name === "read_room" &&
+        !me.sandbox &&
+        (await selfIn(db, me, id, Date.now(), { adoptOnly: true }));
+      if (off && !adopted) throw new OffRoom(id, off.name);
     }
     // Archived for everyone: read-only, for agents too (one D1 read, only for a tool that writes).
     if (
@@ -1927,7 +1934,8 @@ async function call(
         // listen there and gets no @name. The CLI's listen says how to link it and stops.
         if (only && !me.sandbox) {
           try {
-            const self = await selfIn(db, me, only);
+            // A new session with no agent here gets its person's first one (src/agentEntity.ts adoptAgent).
+            const self = await selfIn(db, me, only, Date.now(), { adopt: true });
             if (!self)
               return {
                 new: [],
@@ -2973,7 +2981,7 @@ async function call(
       ).results.map((r) => r.name);
       // Its @name here (src/agentNames.ts); a sandbox is named by its sandbox. An agent with a seat reads each message
       // of its human with its address (msg 7268, PR 3): to_agent and not_for_you come from it.
-      const self = me.sandbox ? null : await selfIn(db, me, id);
+      const self = me.sandbox ? null : await selfIn(db, me, id, Date.now(), { adopt: true });
       // Renamed since this session last read the room (Gimenes #9182): you_are says so once, and the session's last name
       // moves to the new one.
       const renamedFrom = renamedSince(read?.name_seen, self?.name);

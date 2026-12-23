@@ -9526,3 +9526,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A task can leave review on a message that did not mean to answer it (a reply to the ask, or the only ask). The agent rule says to set review again when the next step is still the person's.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/adopt-fresh-session · A new session gets its person's first agent of a room
+
+- Agent: claude-opus-5-5
+- Context: Viktor chose option B and Pamela confirmed (room b1e9be13fb69, thread 84a670d1, m7425 and m7430). In an end-to-end test, the AI that followed the app's connect prompt installed, signed in and came online, but `deco-chat listen --room` said "não vinculada": only the "Adicionar agent" wizard and the switches make an agent, and the prompt told the AI not to use `--take`.
+- Decision:
+  - `listen` with a room and `read_room` call bindAgent with `adopt` (src/agentEntity.ts adoptAgent). When the session has no agent in the room, it gets its person's first agent there, made by createRoomAgent, the function that the wizard's addAgent uses. The name is the kind's first free name (`claude`). The agent is on, on the session's machine, with the session's folder. No other tool adopts.
+  - Guards, all required:
+    - The session is new. Its connection row was made in the last `ADOPT_WINDOW` (30 minutes). It has no launch token. No agent row points at it, and it never read a room with an @name.
+    - The person is a member of the room (their own `members` row).
+    - The person has no live agent of any kind in the room. It never takes a seat and never makes a second agent.
+    - It never adopts with `--take`.
+  - The agent is not managed, unlike the wizard's: the session runs it, so the machine's runner does not open a second Claude for it. A Claude opened later in the same folder binds it again (bindAgent step 4).
+  - In a repo whose `.deco-chat` names a room where its person has no agent, the SessionStart hook's `read_room` of a new Claude also adopts. This is the same case: the person has no agent there.
+- Other options: option A, the prompt asks the person to add the agent in the app (one more step for a person who is not technical); adopt in any room at any age (before Gimenes's change, which made agents that nobody wanted); a managed agent (the runner would open a second Claude).
+- Risk: low. At most one agent per person and room, only for sessions under 30 minutes old that never ran an agent. A wrong one is removed in the app like any agent.
+- Undo: Revert the pull request. The connect prompt then needs its "ligar este agent" fallback again.
+- Status: open
