@@ -138,7 +138,7 @@ Pamela's approved mock "J evoluída" (deco.chat b1e9be13fb69, thread 1cc52090, 2
 2. In B, the pointer resting 150 ms on ◧, on the room's name in the top bar or on the chat's left 8 px opens the bar over the chat (`sidebarPeek`), under the top bar; the chat does not move. Leaving it closes it after 300 ms, so the pointer can go from ◧ or the name into the bar. A click on the room's name still opens the room. A click on ◧, the pin in the bar's top bar (`data-threads-pin`) or ⌘\ pins it open again (A). A thread picked in it closes it.
 3. Touch: a tap on ◧ opens it, a tap outside closes it. Keyboard: focus on ◧ opens it, Tab goes into its search, Esc closes it and puts the focus back on ◧, and "/" opens it with its search focused.
 4. In B the top bar adds no count or dot for new threads (Pamela, m6849): the list's own signals are enough.
-5. The person is the avatar at the foot of the rail (`AccountRow rail`), with the online dot and "Nome · Online" in its tooltip; a click opens Settings, as the user center's row did. "Seus agents" stays at the foot of the threads bar, unchanged. The rail's room list scrolls, so a short window keeps the avatar in view.
+5. The person is the avatar at the foot of the rail (`AccountRow rail`), with the name in its tooltip and no online dot (the lime dot is the agent's, and two dotted faces read as two agents: Pamela, m6941); a click opens Settings, as the user center's row did. "Seus agents" stays at the foot of the threads bar, unchanged. The rail's room list scrolls, so a short window keeps the avatar in view.
 
 ## The user center
 

@@ -765,7 +765,7 @@
     />
   </div>
   {#if $personal.me}<!-- You, at the foot of the rail on a computer (in a room too: the sidebar's user center no longer
-       has you), with the online dot; a click opens Settings. A phone's bar has you after search and +. -->
+       has you), no online dot (that dot is an agent's); a click opens Settings. A phone's bar has you after search and +. -->
     <span
       aria-hidden="true"
       class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:h-px md:w-6"
