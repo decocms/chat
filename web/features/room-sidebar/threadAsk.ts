@@ -6,6 +6,7 @@ import { broadcastWait, type BroadcastMode } from "../../../shared/broadcast";
 import { dueLabel } from "../broadcasts/model";
 import { messageIdentity, plainWaitText } from "../home/model";
 import { threadWhy, type ThreadRowCopy } from "./threadRow";
+import { reviewAsk } from "../../../shared/reviewAsk";
 
 /** How soon an ask needs you: your agent is stopped (high), a person or a review waits (medium), a thread of yours
  *  is ready to close or stood still (low). */
@@ -23,7 +24,7 @@ export type InboxAsk = {
   from: { email: string; name: string | null } | null;
   /** The request in one line (the wait's text, flattened when written); "" when the wait carries none. */
   text: string;
-  /** The message to open (m, a, b): the room scrolls to it and lights it. */
+  /** The message to open (m, a, b, and t: the ask): the room scrolls to it and lights it. */
   messageId: number | undefined;
   ts: number;
   /** The other asks in the same thread. */
@@ -58,7 +59,10 @@ export function waitAsk(wait: MeWait): Omit<InboxAsk, "more"> | null {
                 : "close"
               : null;
   if (!kind) return null;
-  const message = /^[mab](\d+)$/.exec(wait.ref)?.[1];
+  // A task in review goes to the agent's message that asks for the ok (shared/reviewAsk.ts).
+  const message =
+    /^[mab](\d+)$/.exec(wait.ref)?.[1] ??
+    (kind === "review" ? reviewAsk(wait.about).msg : undefined);
   return {
     kind,
     priority:
@@ -106,7 +110,7 @@ export function dismissSeenId(
   row: { ask: InboxAsk | null; lastId: number | undefined },
   draft?: string,
 ): number {
-  if (row.ask) return row.ask.messageId ?? 0;
+  if (row.ask) return row.ask.kind === "review" ? 0 : (row.ask.messageId ?? 0);
   return draft ? 0 : (row.lastId ?? 0);
 }
 

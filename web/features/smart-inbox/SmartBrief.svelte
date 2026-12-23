@@ -301,9 +301,12 @@
     else keep({ group: "done", ...row }, true);
     void focusDone(at);
   }
-  // As every open: at what you last read, else the end (chat-viewport), never at the message (msg 3748).
+  // As every open: at what you last read, else the end (chat-viewport), never at the message (msg 3748). A task of
+  // yours in review is the exception: it opens at the agent's message that asks for the ok (Pamela, thread 3bf05c29).
   function open(row: BriefRow) {
-    port.open({ book: row.book, thread: row.thread });
+    const msg =
+      row.group === "needs" && row.verb === "review" ? row.msg : undefined;
+    port.open({ book: row.book, thread: row.thread, ...(msg ? { msg } : {}) });
   }
   const remindText = (row: BriefRow) =>
     row.group === "stuck" && row.who

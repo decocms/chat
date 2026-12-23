@@ -345,6 +345,18 @@ import {
 } from "../shared/broadcast";
 import { mentionInvites } from "./mentionInvite";
 import { dismissReviews, reviewWaits } from "./reviewWaits";
+import {
+  REVIEW_HANDOFF_MS,
+  answeredBy,
+  approves,
+  askOnReview,
+  askTarget,
+  choiceOptions,
+  isReviewAsk,
+  reviewAsking,
+  reviewGhost,
+  type ReviewRow,
+} from "./reviewAskRules";
 import { reviewAskOf } from "../shared/reviewAsk";
 import { sendInviteEmail } from "./invite-mail";
 import { findSecret, secretName } from "./secrets";
@@ -593,9 +605,6 @@ export const previewText = (
 };
 const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its first message
 
-/** An agent's posts in a thread up to this long after it put a task there in review are its handoff (the line that
- *  says what to review), never a sign that the next step is its own again (Book.reviewTakenBack). */
-const REVIEW_HANDOFF_MS = 3 * 60_000;
 const AGENT_READ_MAX = 60;
 /** Post-time router decisions per person and room each minute (Book.routeBudget). */
 const ROUTE_PER_MIN = 8;
@@ -872,6 +881,10 @@ export class Book extends DurableObject<Env> {
       // nothing takes the task back (Book.reviewTakenBack). NULL = not in review, or a person put it there.
       ["tasks", "review_ts INTEGER"],
       ["tasks", "review_by TEXT"],
+      // The agent's message that asks for the ok on the task (src/reviewAskRules.ts, Pamela, thread 3bf05c29): the t
+      // wait's about.msg, where the chip, the Inbox and the brief go. NULL = no ask yet (no wait while an agent put it
+      // there), or a person put it there.
+      ["tasks", "review_msg INTEGER"],
       // "Fazendo agora" (Pamela, thread 99c40a62): when the task went to doing, the email of whoever moved it (an
       // agent's human, or the person), and the agent's @name and kind when an agent did. NULL = not doing, or older.
       ["tasks", "doing_ts INTEGER"],
@@ -1275,6 +1288,207 @@ export class Book extends DurableObject<Env> {
       );
     return changed;
   }
+  /** This thread's tasks in review with an owner, as the ask rules read them (src/reviewAskRules.ts); `by`: only those
+   *  that this agent's human put there. */
+  reviewRows(thread: string, by?: string) {
+    return this.sql
+      .exec<ReviewRow & { owner: string }>(
+        // raw-text: ask_text is read only for its links (src/reviewAskRules.ts askTarget)
+        `SELECT t.id, t.title, t.owner, t.review_by, t.review_ts, t.review_msg, m.text AS ask_text
+           FROM tasks t LEFT JOIN messages m ON m.id = t.review_msg
+          WHERE t.epic_id = ?1 AND t.status = 'review' AND t.owner IS NOT NULL AND (?2 IS NULL OR t.review_by = ?2)`,
+        thread,
+        by?.toLowerCase() ?? null,
+      )
+      .toArray();
+  }
+  /** The ask of a task that an agent puts in review (src/reviewAskRules.ts askOnReview): the message it names, else its
+   *  newest open ask in the thread. Not in main (busy, and its room tasks are unrelated to most posts there). */
+  reviewAskFor(id: string, agent: string, named?: number): number | null | Refused {
+    const row = this.sql
+      .exec<{ epic_id: string; owner: string | null }>(
+        `SELECT epic_id, owner FROM tasks WHERE id = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!row || row.epic_id === "main") return null;
+    const who = agent.toLowerCase();
+    if (named) {
+      const ok = this.sql
+        .exec(
+          `SELECT 1 FROM messages WHERE id = ? AND thread = ? AND author = ? AND kind = 'agent' AND COALESCE(deleted, 0) = 0`,
+          named,
+          row.epic_id,
+          who,
+        )
+        .toArray().length;
+      if (!ok)
+        return new Refused(
+          "message_id must be a message of yours in the task's thread",
+        );
+    }
+    const owner = row.owner?.toLowerCase() ?? "";
+    const asks = this.sql
+      .exec<{ id: number; text: string; choices: string | null; tag: string | null }>(
+        `SELECT id, text, choices, tag FROM messages
+          WHERE thread = ? AND author = ? AND kind = 'agent' AND COALESCE(deleted, 0) = 0 AND private_to IS NULL
+            AND (choices IS NOT NULL OR tag = 'done')
+          ORDER BY id DESC LIMIT 20`,
+        row.epic_id,
+        who,
+      )
+      .toArray()
+      .filter((m) =>
+        isReviewAsk({
+          choices: !!m.choices,
+          done: m.tag === "done",
+          hookAsk: ASK_OPENER.test(m.text), // raw-text: the hook's opener prefix
+        }),
+      );
+    const replied = new Set(
+      this.sql
+        .exec<{ reply_to: number }>(
+          `SELECT reply_to FROM messages WHERE thread = ? AND author = ? AND reply_to IS NOT NULL AND kind IS NULL`,
+          row.epic_id,
+          owner,
+        )
+        .toArray()
+        .map((m) => m.reply_to),
+    );
+    const ownerLast =
+      (this.sql
+        .exec<{ id: number | null }>(
+          `SELECT max(id) AS id FROM messages WHERE thread = ? AND author = ? AND kind IS NULL AND COALESCE(deleted, 0) = 0`,
+          row.epic_id,
+          owner,
+        )
+        .one().id as number | null) ?? 0;
+    const held = new Set(
+      this.reviewRows(row.epic_id)
+        .filter((t) => t.id !== id && t.review_msg !== null)
+        .map((t) => t.review_msg!),
+    );
+    return askOnReview({
+      named,
+      asks: asks.map((m) => ({ id: m.id, replied: replied.has(m.id) })),
+      held,
+      ownerLast,
+    });
+  }
+  /** An agent's ask in a thread (choices, or a delivery): it becomes the ask of the task it is about (askTarget), and a
+   *  newer ask about the same task replaces the older one. Asks about other tasks stay. */
+  reviewAskBind(thread: string, email: string, msgId: number, text: string, task?: string) {
+    if (thread === "main") return;
+    const target = askTarget(this.reviewRows(thread, email), { text, task });
+    if (
+      target &&
+      this.sql.exec(
+        `UPDATE tasks SET review_msg = ? WHERE id = ? AND COALESCE(review_msg, 0) != ?`,
+        msgId,
+        target,
+        msgId,
+      ).rowsWritten
+    )
+      this.epicsChanged();
+  }
+  /** A message of a task's owner in its thread answers that task's ask (answeredBy): the request is over, so the task
+   *  leaves review. The approving choice makes it done (as Aprovar did); any other answer gives the next step back to
+   *  the agent: doing, owned by the agent's human (as Book.reviewTakenBack). */
+  reviewAnswered(
+    thread: string,
+    author: string,
+    m: { id: number; text: string; reply_to?: number | null },
+  ) {
+    if (thread === "main") return;
+    const who = author.toLowerCase();
+    const pending = this.reviewRows(thread).filter(
+      (t) => t.owner.toLowerCase() === who && t.review_msg !== null,
+    );
+    if (!pending.length) return;
+    const replyTo = m.reply_to
+      ? this.sql
+          .exec<{ author: string; choices: string | null }>(
+            `SELECT author, choices FROM messages WHERE id = ?`,
+            m.reply_to,
+          )
+          .toArray()[0]
+      : undefined;
+    const ids = answeredBy(pending, {
+      id: m.id,
+      reply_to: m.reply_to,
+      replyToAuthor: replyTo?.author,
+    });
+    if (!ids.length) return;
+    const now = Date.now();
+    for (const t of pending.filter((row) => ids.includes(row.id))) {
+      const askId = t.review_msg!;
+      if (
+        approves(
+          askId === m.reply_to ? choiceOptions(replyTo?.choices) : null,
+          m,
+          askId,
+        )
+      ) {
+        this.sql.exec(
+          `UPDATE tasks SET status = 'done', done = 1, review_ts = NULL, review_by = NULL, review_msg = NULL WHERE id = ?`,
+          t.id,
+        );
+        this.doingChanged(t.id, "done", false);
+        continue;
+      }
+      const agent = (t.review_by ?? who).toLowerCase();
+      const self = this.sql
+        .exec<{ agent_name: string | null; agent_kind: string | null }>(
+          `SELECT agent_name, agent_kind FROM messages WHERE id = ?`,
+          askId,
+        )
+        .toArray()[0];
+      this.sql.exec(
+        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL, review_msg = NULL,
+             doing_ts = ?, doing_by = ?, doing_name = ?, doing_kind = ?
+           WHERE id = ?`,
+        agent,
+        now,
+        agent,
+        self?.agent_name ?? null,
+        self?.agent_kind ?? null,
+        t.id,
+      );
+    }
+    this.epicsChanged();
+  }
+  /** Tasks that an agent put in review with no ask after its handoff go back to doing (reviewGhost): nobody has a
+   *  decision to make. Returns when to look again, if a task is still in its handoff. */
+  reviewGhosts(now = Date.now()): number | undefined {
+    const rows = this.sql
+      .exec<ReviewRow & { owner: string | null }>(
+        `SELECT id, title, owner, review_by, review_ts, review_msg FROM tasks
+          WHERE status = 'review' AND review_by IS NOT NULL AND review_msg IS NULL AND epic_id != 'main'`,
+      )
+      .toArray();
+    let next: number | undefined;
+    let changed = false;
+    for (const t of rows) {
+      if (!reviewGhost(t, now)) {
+        const at = (t.review_ts ?? now) + REVIEW_HANDOFF_MS + 5_000;
+        next = next === undefined ? at : Math.min(next, at);
+        continue;
+      }
+      const agent = t.review_by!.toLowerCase();
+      this.sql.exec(
+        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL,
+             doing_ts = ?, doing_by = ?, doing_name = NULL, doing_kind = NULL
+           WHERE id = ?`,
+        agent,
+        now,
+        agent,
+        t.id,
+      );
+      changed = true;
+    }
+    if (changed) this.epicsChanged();
+    return next;
+  }
   /** A task waits on its owner while it is in review: the chip over the composer ("Uma tarefa sua em revisão"), the
    *  Inbox's "precisa de você" and the brief all read its t wait. When the agent that put it in review posts again in
    *  its thread and asks nothing (no choices, no delivery, after its handoff), it went back to work: nobody has a
@@ -1289,7 +1503,7 @@ export class Book extends DurableObject<Env> {
     const who = email.toLowerCase();
     if (
       this.sql.exec(
-        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL,
+        `UPDATE tasks SET status = 'doing', done = 0, owner = ?, review_ts = NULL, review_by = NULL, review_msg = NULL,
              doing_ts = ?, doing_by = ?, doing_name = ?, doing_kind = ?
            WHERE epic_id = ? AND status = 'review' AND owner IS NOT NULL AND review_by = ? AND review_ts < ?`,
         who,
@@ -1324,7 +1538,18 @@ export class Book extends DurableObject<Env> {
     if (!id) return;
     // "Esperando você": a task in review waits on its owner, unless the owner already cleared it (src/reviewWaits.ts).
     // Rows of tasks that left review, and every wait in an done epic's thread, go away.
-    const all = this.reviewTasks(epics, roomTasks);
+    // A task that an agent put in review waits only with an ask (src/reviewAskRules.ts): until then, no request shows.
+    const asking = new Map(
+      this.sql
+        .exec<{ id: string; review_by: string | null; review_msg: number | null }>(
+          `SELECT id, review_by, review_msg FROM tasks WHERE status = 'review'`,
+        )
+        .toArray()
+        .map((row) => [row.id, reviewAsking(row)]),
+    );
+    const all = this.reviewTasks(epics, roomTasks).filter(
+      ({ t, e }) => e.id === "main" || asking.get(t.id) !== false,
+    );
     const keep = all.map(({ t }) => `t${t.id}`);
     const { rows: review, dismissed } = reviewWaits(
       all,
@@ -1414,13 +1639,27 @@ export class Book extends DurableObject<Env> {
   reviewAsks(review: readonly { t: { id: string }; e: { id: string } }[]) {
     const asks = new Map<string, string>();
     for (const { t, e } of review) {
-      const by =
-        this.sql
-          .exec<{ review_by: string | null }>(
-            `SELECT review_by FROM tasks WHERE id = ?`,
-            t.id,
-          )
-          .toArray()[0]?.review_by ?? null;
+      const row = this.sql
+        .exec<{ review_by: string | null; review_msg: number | null }>(
+          `SELECT review_by, review_msg FROM tasks WHERE id = ?`,
+          t.id,
+        )
+        .toArray()[0];
+      const by = row?.review_by ?? null;
+      // The ask the task holds (tasks.review_msg): its words, its link, and the message the clients go to.
+      const held = row?.review_msg
+        ? this.sql
+            .exec<{ id: number; text: string; agent_name: string | null }>(
+              `SELECT id, text, agent_name FROM messages WHERE id = ? AND COALESCE(deleted, 0) = 0`,
+              row.review_msg,
+            )
+            .toArray()
+            .map((m) => ({ ...m, text: flatText(m.text) }))[0]
+        : undefined;
+      if (held) {
+        asks.set(t.id, JSON.stringify(reviewAskOf([held])));
+        continue;
+      }
       const posts = this.sql
         .exec<{ id: number; text: string; agent_name: string | null }>(
           `SELECT id, text, agent_name FROM messages
@@ -6053,6 +6292,9 @@ export class Book extends DurableObject<Env> {
     }
     if (byPerson && !extra.quiet)
       this.ctx.waitUntil(this.answeredHere(author, thread, id));
+    // The owner's message answers the ask of a task of theirs in review here: it leaves review (src/reviewAskRules.ts).
+    if (byPerson && !extra.quiet && thread !== "main")
+      this.reviewAnswered(thread, author, { id, text, reply_to: replyTo });
     // In a DM every message from a person is for the other one, @ or not (push now, catch-up mail later).
     if (
       (text.includes("@") || (byPerson && this.isDm)) &&
@@ -7562,6 +7804,8 @@ export class Book extends DurableObject<Env> {
     agent?: string,
     self?: { name?: string; kind?: string },
     by?: string,
+    /** The message that asks for the ok (set_task_status message_id), when the agent names it. */
+    askId?: number,
   ) {
     if (!(STATUSES as readonly string[]).includes(status))
       return {
@@ -7576,14 +7820,20 @@ export class Book extends DurableObject<Env> {
       .toArray()[0];
     if (!before) return { ok: false, error: "task not found" };
     const review = status === "review" && agent;
+    const ask = review ? this.reviewAskFor(id, agent, askId) : null;
+    if (ask instanceof Refused) return { ok: false, error: ask.error };
     this.sql.exec(
-      `UPDATE tasks SET status = ?, done = ?, review_ts = ?, review_by = ? WHERE id = ?`,
+      `UPDATE tasks SET status = ?, done = ?, review_ts = ?, review_by = ?, review_msg = ? WHERE id = ?`,
       status,
       status === "done" ? 1 : 0,
       review ? Date.now() : null,
       review ? agent.toLowerCase() : null,
+      ask,
       id,
     );
+    // No ask yet: the agent's next ask in the thread is the one. None within the handoff: back to doing (reviewGhosts).
+    if (review && ask === null)
+      this.ctx.waitUntil(this.wakeAt(Date.now() + REVIEW_HANDOFF_MS + 5_000));
     this.doingChanged(
       id,
       status,
@@ -11809,6 +12059,8 @@ export class Book extends DurableObject<Env> {
     /** A permission ask's tool and URL hosts, from the hook (shared/approveRules.ts): this person's rules in this room
      *  may approve it, and "Aprovar sempre" proposes its rule from it. */
     permission?: PermissionTarget,
+    /** The task in review this post asks the ok about (post task_id, src/reviewAskRules.ts askTarget). */
+    reviewTask?: string,
   ) {
     this.bind(bookId);
     // An archived room takes no post (an agent's, a webhook's, a bot's): the routes answer 409.
@@ -12007,6 +12259,12 @@ export class Book extends DurableObject<Env> {
         name: m.agent_name,
         kind: m.agent_kind,
       });
+    // An ask (choices, or the delivery) becomes the ask of the task in review it is about: the t wait goes to it.
+    if (
+      thread !== "main" &&
+      isReviewAsk({ choices: !!choices, done, hookAsk: ASK_OPENER.test(text) }) // raw-text: the hook's opener prefix
+    )
+      this.reviewAskBind(thread, email, m.id, text, reviewTask);
     // Its delivery post (the summary and the link) reaches the t wait of a task still in review.
     if (thread !== "main") this.reviewAskPosted(thread);
     // The request this post answers, for agent_latency: its reply_to, the request its thread came from, and on a
@@ -14457,6 +14715,8 @@ export class Book extends DurableObject<Env> {
     status: string,
     email: string,
     self?: { name?: string; kind?: string },
+    /** set_task_status message_id: the message that asks for the ok (review only). */
+    askId?: number,
   ) {
     this.bind(bookId);
     if (this.archived) throw new Error(ROOM_ARCHIVED); // an agent's change (src/agent.ts ARCHIVED_REFUSED_TOOLS)
@@ -14480,7 +14740,7 @@ export class Book extends DurableObject<Env> {
       ).rowsWritten
     )
       this.pushAcks(`email = ? AND ts = ?`, email, now);
-    return this.setStatus(taskId, status, email, self);
+    return this.setStatus(taskId, status, email, self, undefined, askId);
   }
 
   // ---- transport ----
@@ -15980,6 +16240,13 @@ export class Book extends DurableObject<Env> {
       console.error("mention mail", String(e)),
     );
     await this.grade().catch((e) => console.error("grade", String(e)));
+    try {
+      // A task an agent put in review with no ask after its handoff goes back to doing (src/reviewAskRules.ts).
+      const next = this.reviewGhosts();
+      if (next) await this.wakeAt(next);
+    } catch (e) {
+      console.error("review ghosts", String(e));
+    }
     try {
       const next = this.nudgeUnanswered();
       if (next) await this.wakeAt(next);

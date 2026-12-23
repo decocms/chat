@@ -10,6 +10,7 @@
 // The server builds it (src/inboxBrief.ts) and keeps it in the message's card state (`inbox_brief`), with a plain
 // native card around it for the clients that do not know it. The web draws it (web/features/smart-inbox/SmartBrief).
 // Browser-safe.
+import { reviewAsk } from "./reviewAsk";
 import type { InboxThread, MeWait } from "./schemas";
 import type { z } from "zod/mini";
 import { isChatChannelId, isDmId, isSmartInboxId } from "./dm";
@@ -163,7 +164,12 @@ export function classifyBrief(input: {
     }
     const verb = waitVerb(w);
     if (!verb) continue;
-    const msg = /^[mab]\d+$/.test(w.ref) ? Number(w.ref.slice(1)) : undefined;
+    // A task in review: the agent's message that asks for the ok (shared/reviewAsk.ts).
+    const msg = /^[mab]\d+$/.test(w.ref)
+      ? Number(w.ref.slice(1))
+      : w.ref.startsWith("t")
+        ? reviewAsk(w.about).msg
+        : undefined;
     const who =
       w.author === "ai"
         ? "chat"
