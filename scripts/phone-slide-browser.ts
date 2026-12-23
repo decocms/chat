@@ -30,6 +30,8 @@ type Sample = {
   /** Message rows in the DOM when the slide starts, and at the end. */
   rowsAtStart: number;
   rows: number;
+  /** The computer's threads bar was built on this phone, also when it went away before a frame. */
+  desktop: boolean;
   longest: number;
   trace?: unknown;
 };
@@ -42,6 +44,7 @@ declare global {
       ends: number | null;
       usable: number | null;
       rowsAtStart: number;
+      desktop: boolean;
       longest: number;
     };
   }
@@ -192,6 +195,7 @@ try {
       ends: null,
       usable: null,
       rowsAtStart: 0,
+      desktop: false,
       longest: 0,
     };
     const rows = () => document.querySelectorAll("[data-chat-row]").length;
@@ -206,6 +210,7 @@ try {
           ends: null,
           usable: null,
           rowsAtStart: 0,
+          desktop: false,
           longest: 0,
         };
       },
@@ -222,6 +227,7 @@ try {
           ends: null,
           usable: null,
           rowsAtStart: 0,
+          desktop: false,
           longest: 0,
         };
       },
@@ -257,6 +263,19 @@ try {
         });
         return transition;
       };
+    const bar = (node: Node) =>
+      node instanceof Element &&
+      (node.matches("aside[data-room-sidebar]") ||
+        !!node.querySelector("aside[data-room-sidebar]"));
+    new MutationObserver((changes) => {
+      if (
+        window.__slide.tap &&
+        changes.some((change) =>
+          [...change.addedNodes, ...change.removedNodes].some(bar),
+        )
+      )
+        window.__slide.desktop = true;
+    }).observe(document, { childList: true, subtree: true });
     const watch = () => {
       const mine = window.__slide,
         field = document.querySelector<HTMLElement>(
@@ -373,6 +392,7 @@ try {
       usable: round(got.usable),
       rowsAtStart: got.rowsAtStart,
       rows: got.rows,
+      desktop: got.desktop,
       longest: Math.round(got.longest),
       ...(trace ? { trace: explain(trace, "slide-tap", "slide-ready") } : {}),
     };
@@ -458,6 +478,13 @@ try {
       await expect(inboxRow).toBeVisible();
     }
   assert.deepEqual(errors, []);
+  assert.deepEqual(
+    Object.keys(samples).filter((name) =>
+      samples[name]!.some((one) => one.desktop),
+    ),
+    [],
+    "A phone builds no computer threads bar",
+  );
   report.status = "passed";
 } catch (error) {
   report.status = "failed";
