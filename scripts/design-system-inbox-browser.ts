@@ -292,9 +292,17 @@ export async function auditDesignSystemInbox(
       await page.goto(url);
       const one = page.locator(row);
       await expect(one).toBeVisible();
-      // The room's thread has no tasks of its own here: only the Inbox's fixture has them.
-      if (url === inboxUrl)
-        await expect(one.locator("[data-inbox-tasks]")).toHaveText("1/3");
+      // The room's thread has no tasks of its own here: only the Inbox's fixture has them. This row has the red number
+      // in its end slot, so its tasks do not show; the other row has no number and shows them.
+      if (url === inboxUrl) {
+        await expect(one.locator("[data-state-badge]")).toHaveText("1");
+        await expect(one.locator("[data-inbox-tasks]")).toHaveCount(0);
+        await expect(
+          page.locator(
+            `[data-inbox-nav] [data-thread-inbox-row="${second.id}/${target}"] [data-inbox-tasks]`,
+          ),
+        ).toHaveText("1/3");
+      }
       const keys = one.locator("[data-inbox-digit]");
       await page.mouse.move(900, 500);
       await expect(keys).toHaveCSS("opacity", "0");
