@@ -6,6 +6,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import Button from "../../lib/studio/Button.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
+  import { pillMemory } from "../list-pills/memory";
   import { inboxFilter, type InboxPill } from "../list-pills/model";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
@@ -172,7 +173,11 @@
   );
   // The Threads tab's pills (version B, msg 4745): Pra você and its filters, as the computer's Inbox. No DMs pill: the
   // foot bar's DMs is that list on a phone (PhoneTabs, kept as is).
-  let threadsPill = $state<Exclude<InboxPill, "dms">>("all");
+  // The last one you clicked, the computer's too (list-pills/memory.ts); its DMs is Pra você here.
+  const savedPill = pillMemory.inbox();
+  let threadsPill = $state<Exclude<InboxPill, "dms">>(
+    savedPill === "dms" ? "all" : savedPill,
+  );
   const threadsCounts = $derived(inboxCounts(threadRows, []));
   const threadsPills = $derived([
     {
@@ -496,7 +501,10 @@
       {#if listShown === "foryou"}<ListPills
           pills={threadsPills}
           active={threadsPill}
-          onpick={(pill) => (threadsPill = pill)}
+          onpick={(pill) => {
+            threadsPill = pill;
+            pillMemory.saveInbox(pill);
+          }}
           label={appText("Lista da barra lateral")}
           class={found ? "hidden" : "-mx-4 mt-1 px-4"}
         />{/if}

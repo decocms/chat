@@ -360,6 +360,37 @@ export async function auditDesignSystemInbox(
     result.phases.push(result.phase);
 
     result.phase = "Unread finds a thread of a later page, and stops loading";
+    // Every pill that was the chosen one since the page began, the loading screen's too.
+    await page.addInitScript(() => {
+      const seen = ((window as unknown as { pillsSeen: string[] }).pillsSeen =
+        []) as string[];
+      const look = () => {
+        for (const pill of document.querySelectorAll<HTMLElement>(
+          '[data-list-pill][aria-selected="true"]',
+        )) {
+          const id = pill.dataset.listPill!;
+          if (pill.checkVisibility() && !seen.includes(id)) seen.push(id);
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const chosen = page.locator(
+      '[data-list-pill][aria-selected="true"]:visible',
+    );
+    const reloaded = async (pill: string) => {
+      await page.reload();
+      await page.waitForLoadState("networkidle");
+      await expect(chosen).toHaveCount(1);
+      await expect(chosen).toHaveAttribute("data-list-pill", pill);
+      assert.deepEqual(
+        await page.evaluate(
+          () => (window as unknown as { pillsSeen: string[] }).pillsSeen,
+        ),
+        [pill],
+        "No other pill before the saved one",
+      );
+    };
     // Page two has no unread thread; page three has one, and is the last.
     waits = [];
     data = { ...data, next: "page-2" };
@@ -395,7 +426,36 @@ export async function auditDesignSystemInbox(
         inbox.locator(`[data-thread-inbox-row="${first.id}/e0000002"]`),
       ).toHaveCount(0);
       await expect(inbox.locator("[data-inbox-skeleton]")).toHaveCount(0);
+      // A refresh keeps the pill, from the first draw.
+      await reloaded("unread");
+      await expect(
+        inbox.locator(`[data-thread-inbox-row="${second.id}/e0000003"]`),
+      ).toBeVisible();
       await page.locator('[data-list-pill="all"]:visible').click();
+      await reloaded("all");
+    }
+    result.phases.push(result.phase);
+
+    result.phase = "a refresh keeps a room's pill, for that room only";
+    for (const size of [{ width: 1440, height: 900 }, phoneSize]) {
+      if (size) await page.setViewportSize(size);
+      const phone = size === phoneSize;
+      const open = async (room: string) => {
+        await page.goto(`${base}/b/${room}?threads=1`);
+        await expect(chosen).toHaveCount(1);
+      };
+      await open(first.id);
+      // A phone uses what the computer saved: Não lidas; then each room has its own.
+      await expect(chosen).toHaveAttribute(
+        "data-list-pill",
+        phone ? "unread" : "you",
+      );
+      await page
+        .locator(`[data-list-pill="${phone ? "all" : "unread"}"]:visible`)
+        .click();
+      await reloaded(phone ? "all" : "unread");
+      await open(second.id);
+      await expect(chosen).toHaveAttribute("data-list-pill", "you");
     }
     result.phases.push(result.phase);
 

@@ -11337,7 +11337,11 @@ async function smartInboxScreens(
     const desk = await context.newPage();
     await fakeAgents(desk);
     await desk.goto(`${base}/`, { waitUntil: "networkidle" });
-    await desk.evaluate(() => localStorage.removeItem("vb:smart-sidebar"));
+    await desk.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("vb:pills:"))
+        .forEach((key) => localStorage.removeItem(key)),
+    );
     await open(desk);
     // One Inbox: no Inbox row, the sidebar is Todas | DMs, no Equipe, the usage card on top of "Hoje".
     assert.equal(await desk.locator("[data-home-inbox-desk]").count(), 0);

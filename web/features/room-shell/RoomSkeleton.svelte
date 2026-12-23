@@ -4,6 +4,7 @@
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
   import { roomPills } from "../list-pills/model";
+  import { pillMemory } from "../list-pills/memory";
   import { NO_SEARCH } from "../chat/roomSearch";
   import {
     ROOM_PILLS,
@@ -237,10 +238,10 @@
             action={member ? newThread : undefined}
             class={ROOM_TOP_BAR}
           />
-          <!-- Pra você while the room loads, as InboxList picks it until the threads are in (its landing pill). -->
+          <!-- The pill the loaded list opens on (InboxList), so it does not change when the room comes. -->
           <ListPills
             pills={roomPillRow(roomPills(true), t)}
-            active="you"
+            active={roomId ? pillMemory.room(roomId, roomPills(true)) : "you"}
             onpick={() => {}}
             label={t("Threads da sala")}
             class={ROOM_PILLS}

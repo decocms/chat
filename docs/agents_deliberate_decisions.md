@@ -9751,3 +9751,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A computer's list scrolled past 50 threads now costs up to four reads for each refresh, not one.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-22 · feat/remember-thread-pill · A list opens on the pill you clicked last in it
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: the selected pill, of the Inbox and of a room's threads, must stay after a refresh. A computer's Inbox had this (`vb:smart-sidebar`, one value for all accounts). A phone's Threads and the rooms did not. `feat/room-opens-on-for-you` decided on purpose that a reload opens a room on Pra você, and that a clicked pill follows you from room to room.
+- Decision:
+  - One module, `list-pills/memory.ts`, with one `localStorage` key for each account: one pill for the Inbox (computer and phone) and one for each room, for the 200 rooms clicked last. Only a click is saved.
+  - Each room has its own pill, and a clicked pill no longer follows you to the next room. A pill for all rooms, now that it stays after a reload, makes one click on Todas the start of every room, and Pra você (Pamela's default) is then never seen again.
+  - The account in the key is the page's hint (`shared/accountHint.ts`, a hash), not the email: it is there before `/api/me`, so the first draw, the loading screen's too, has the saved pill.
+  - "N threads abertas" in an empty Pra você is a click on Todas: it is saved.
+  - A saved Fixados on a phone, which has no such pill, shows Pra você. Before, it showed Todas.
+  - The old key goes to the first account that reads it, and is deleted.
+  - Sign-out keeps the pills, as it keeps the open rail folders (`vb_rail_open`): they are a preference, with no text from a room.
+- Other options: one pill for all rooms (above); save it on the server (it then follows you to other devices; nobody asked for it).
+- Risk: low. A person who used the follow from room to room clicks once in each room.
+- Undo: revert the pull request.
+- Status: open
