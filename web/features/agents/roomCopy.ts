@@ -23,6 +23,8 @@ const pt = {
   profileRunning: "O agent está ligado com a pasta ou o perfil de antes.",
   profileRestart: "Religar agora",
   profilePath: "Use o caminho completo do perfil, como ~/.claude-pessoal.",
+  profileUnsafe:
+    "Essa pasta precisa ser sua, e só você pode gravar nela (chmod go-w).",
   folderAbsolute: "Use o caminho completo, como ~/Projects/meu-repo.",
   folderMissing: "Essa pasta não existe neste computador.",
   folderNotDir: "Esse caminho é um arquivo, não uma pasta.",
@@ -247,6 +249,8 @@ const en: Record<RoomAgentCopyKey, string> = {
   profileRunning: "The agent is on with the folder or profile from before.",
   profileRestart: "Turn on again now",
   profilePath: "Use the full path of the profile, like ~/.claude-personal.",
+  profileUnsafe:
+    "This folder must be yours, and only you can write in it (chmod go-w).",
   folderAbsolute: "Use the full path, like ~/Projects/my-repo.",
   folderMissing: "This folder does not exist on this computer.",
   folderNotDir: "This path is a file, not a folder.",
@@ -481,6 +485,7 @@ export const FOLDER_ERROR_TEXT: Record<FolderError, RoomAgentCopyKey> = {
   outside: "folderOutside",
   home: "folderHome",
   otherRoom: "folderOtherRoom",
+  unsafe: "profileUnsafe",
   failed: "folderFailed",
 };
 /** The same for a Claude Code profile, where the folder's words name the repo. */

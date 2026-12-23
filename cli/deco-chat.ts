@@ -93,7 +93,7 @@ import { createContentRpcClient } from "../shared/contentRpc";
 import { commandHelp, helpTopic, parseArgs } from "./args";
 import { appCore } from "./appCore";
 import { placement, type AppSpace } from "./appSpace";
-import { checkProfile, claudeFiles, profilesSupported, withProfile } from "./claudeProfile";
+import { checkProfile, claudeFiles, machineAccount, profileRefusal, profilesSupported, withProfile } from "./claudeProfile";
 import {
   checkFolder,
   claudeProjectDir,
@@ -767,10 +767,10 @@ function statusline() {
       }
       mkdirSync(STATUS, { recursive: true });
       // The account's usage too (not per session): the runner sends it with its report (shared/subscriptionUsage.ts).
-      // Not from a room's profile: the report names the account of ~/.claude.json, and that is another account's usage.
-      const usage = isRoomProfile(process.env.CLAUDE_CONFIG_DIR)
-        ? undefined
-        : claudeUsageFromStatus(j);
+      // Only from ~/.claude: the report names one account, and another CLAUDE_CONFIG_DIR has another account's usage.
+      const usage = machineAccount(process.env.CLAUDE_CONFIG_DIR, homedir())
+        ? claudeUsageFromStatus(j)
+        : undefined;
       if (usage) writeFileSync(CLAUDE_USAGE, JSON.stringify(usage));
       writeFileSync(
         join(STATUS, `${j.session_id}.json`),
@@ -2032,12 +2032,6 @@ function roomProfile(room: string): string | undefined {
   const p = readJson<Record<string, unknown>>(CLAUDE_PROFILES, {})[room];
   return typeof p === "string" && p ? p : undefined;
 }
-/** The folder is the profile of a room here. */
-const isRoomProfile = (dir: string | undefined) =>
-  !!dir &&
-  Object.values(readJson<Record<string, unknown>>(CLAUDE_PROFILES, {})).includes(
-    dir,
-  );
 type CoreTerminal = TerminalRow;
 type Kind = DesiredAgent["kind"];
 /** What the runner keeps about one of its terminals while it runs (memory only). */
@@ -2711,11 +2705,12 @@ async function openAgent(
     ensureCodex();
   }
   const profile = d.kind === "claude" ? roomProfile(d.room_id) : undefined;
-  if (profile && !existsSync(profile)) {
+  const refusal = profile && profileRefusal(profile, homedir());
+  if (refusal) {
     // Not ~/.claude in its place: that is another account.
     lastError.set(
       d.agent_id,
-      `the Claude Code profile ${tilde(profile)} does not exist`,
+      `the Claude Code profile ${tilde(profile)} ${refusal}`,
     );
     log(
       "error",

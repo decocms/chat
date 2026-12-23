@@ -24,7 +24,7 @@ const FolderRefused = z.object({
   error: z.string(),
   field: z.optional(z.string()),
 });
-/** Why the runner refused a folder (cli/roomFolder.ts checkFolder), or `failed` (no answer, or one it cannot read). */
+/** Why the runner refused a folder (cli/roomFolder.ts checkFolder) or a profile (cli/claudeProfile.ts checkProfile), or `failed` (no answer, or one it cannot read). */
 export const FOLDER_ERRORS = [
   "absolute",
   "missing",
@@ -32,6 +32,7 @@ export const FOLDER_ERRORS = [
   "outside",
   "home",
   "otherRoom",
+  "unsafe",
   "failed",
 ] as const;
 export type FolderError = (typeof FOLDER_ERRORS)[number];
