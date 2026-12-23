@@ -32,6 +32,9 @@ type Sample = {
   rows: number;
   /** The computer's threads bar was built on this phone, also when it went away before a frame. */
   desktop: boolean;
+  /** The page slid as a quick picture, and how far its rows moved when the page took its place (px). */
+  preview: boolean;
+  shift: number | null;
   longest: number;
   trace?: unknown;
 };
@@ -45,6 +48,8 @@ declare global {
       usable: number | null;
       rowsAtStart: number;
       desktop: boolean;
+      preview: boolean;
+      shift: number | null;
       longest: number;
     };
   }
@@ -166,6 +171,16 @@ function explain(raw: Buffer, from: string, to: string) {
     events: sums,
     self: top(own, 25),
     inclusive: top(inclusive, 110),
+    // The frames on the screen while the page slides, from its start (ms).
+    frames: events
+      .filter(
+        (event) =>
+          event.name === "Display::DrawAndSwap" &&
+          event.ph !== "E" &&
+          event.ts >= end.ts &&
+          event.ts < end.ts + 300_000,
+      )
+      .map((event) => Math.round((event.ts - end.ts) / 1000)),
   };
 }
 
@@ -196,6 +211,8 @@ try {
       usable: null,
       rowsAtStart: 0,
       desktop: false,
+      preview: false,
+      shift: null,
       longest: 0,
     };
     const rows = () => document.querySelectorAll("[data-chat-row]").length;
@@ -211,6 +228,8 @@ try {
           usable: null,
           rowsAtStart: 0,
           desktop: false,
+          preview: false,
+          shift: null,
           longest: 0,
         };
       },
@@ -228,6 +247,8 @@ try {
           usable: null,
           rowsAtStart: 0,
           desktop: false,
+          preview: false,
+          shift: null,
           longest: 0,
         };
       },
@@ -276,7 +297,39 @@ try {
       )
         window.__slide.desktop = true;
     }).observe(document, { childList: true, subtree: true });
+    // The rows of the picture, then the same rows of the page, in the frame that has it.
+    const places = (from: string) =>
+      new Map(
+        [...document.querySelectorAll<HTMLElement>(from)].map((row) => [
+          row.dataset.chatRow!,
+          row.getBoundingClientRect(),
+        ]),
+      );
+    let picture: Map<string, DOMRect> | null = null;
+    const compare = () => {
+      const mine = window.__slide;
+      if (document.querySelector("[data-page-preview]")) {
+        mine.preview = true;
+        picture = places("[data-page-preview] [data-chat-row]");
+      } else if (picture) {
+        const page = places("[data-room-chat] [data-chat-row]");
+        let most = 0,
+          same = 0;
+        for (const [id, was] of picture) {
+          const now = page.get(id);
+          if (was.bottom < 80 || was.top > innerHeight - 160) continue;
+          if (!now) most = Infinity;
+          else {
+            same++;
+            most = Math.max(most, Math.abs(now.top - was.top));
+          }
+        }
+        picture = null;
+        mine.shift = same ? most : null;
+      }
+    };
     const watch = () => {
+      compare();
       const mine = window.__slide,
         field = document.querySelector<HTMLElement>(
           "[data-room-chat] ~ * [data-composer] textarea, [data-composer] textarea, [data-composer] #input",
@@ -370,6 +423,8 @@ try {
           "blink.user_timing",
           "v8.execute",
           "disabled-by-default-v8.cpu_profiler",
+          "viz",
+          "cc",
         ],
       });
     await page.evaluate(() => {
@@ -393,6 +448,8 @@ try {
       rowsAtStart: got.rowsAtStart,
       rows: got.rows,
       desktop: got.desktop,
+      preview: got.preview,
+      shift: got.shift === null ? null : Math.round(got.shift * 10) / 10,
       longest: Math.round(got.longest),
       ...(trace ? { trace: explain(trace, "slide-tap", "slide-ready") } : {}),
     };
@@ -477,6 +534,21 @@ try {
       await measure("thread > Inbox (back)", back);
       await expect(inboxRow).toBeVisible();
     }
+  // A thread that got its messages after this phone last had the room: it opens at its first unread one.
+  await page.goto(base);
+  const late = await thread("Chegou agora");
+  await say(page, late, 8);
+  await say(other, late, 60);
+  await page.waitForTimeout(4_000);
+  const lateRow = page.locator(
+    `[data-home-layout=chats] [data-thread-inbox-row="${room}/${late}"]`,
+  );
+  await page.locator("[data-phone-tab=threads]").tap();
+  if (await lateRow.isVisible({ timeout: 10_000 }).catch(() => false)) {
+    await measure("Inbox > thread, 60 unread", () => lateRow.tap());
+    await chat();
+    await page.screenshot({ path: `${output}/late.png` });
+  } else await page.screenshot({ path: `${output}/late-missing.png` });
   assert.deepEqual(errors, []);
   assert.deepEqual(
     Object.keys(samples).filter((name) =>

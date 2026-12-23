@@ -28,6 +28,7 @@
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import SavedThread from "./SavedThread.svelte";
+  import type { SavedThread as SavedThreadData } from "./savedThread";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
   import { createRoomLayoutBrowser } from "../room-layout/browser";
@@ -68,12 +69,15 @@
     services,
     onhome,
     beside = false,
+    kept,
   }: {
     roomId: string | null;
     /** Drawn beside the Home's list (`?inbox=1`): no room sidebar and no doc, as a DM's. */
     beside?: boolean;
     /** The thread the URL opens (?t=): on a phone, main reads the room's name at once. */
     thread?: string;
+    /** The thread of a room that is on this phone (savedThread.ts `keptThread`): the picture that slides in. */
+    kept?: SavedThreadData;
     services: BrowserApplicationServices;
     onhome(event: MouseEvent): void;
   } = $props();
@@ -132,6 +136,7 @@
   // The thread's messages that this phone has, while the room is on its way (savedThread.ts).
   const savedChanged = untrack(() => services.savedThread.changed);
   const saved = $derived.by(() => {
+    if (kept) return kept;
     $savedChanged;
     $personal;
     return roomId ? services.savedThread.read(roomId, thread) : null;
@@ -359,7 +364,16 @@
                 class="flex h-4 max-w-full min-w-0 items-center text-xs leading-4 font-medium text-muted-foreground"
                 >{#if solo}<span class="truncate">chat</span
                   >{:else if title}<span class="truncate">{title}</span
-                  >{:else}{@render line("w-20", "h-2.5")}{/if}</span
+                  >{:else}{@render line(
+                    "w-20",
+                    "h-2.5",
+                  )}{/if}{#if saved?.kept?.tasks}<Icon
+                    icon="chevron-right"
+                    size={12}
+                    class="shrink-0 text-subtle-foreground"
+                  /><span class="min-w-0 shrink-[2] truncate font-normal"
+                    >{t("{done} de {total} tarefas", saved.kept.tasks)}</span
+                  >{/if}</span
               ><span class="flex h-5 max-w-full min-w-0 items-center"
                 >{#if saved?.title}<b
                     class="truncate text-base leading-5 font-semibold"

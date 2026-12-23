@@ -8,6 +8,19 @@ const UNDER = { opacity: 0.7, transform: "translateX(-24%)" };
 const REST = { opacity: 1, transform: "none" };
 const AWAY = { transform: "translateX(100%)" };
 
+/** Ends the entrances (a fade, a row that opens) of what was just drawn. */
+export function endEntrances(doc: Document) {
+  for (const animation of doc.getAnimations()) {
+    const effect = animation.effect as KeyframeEffect | null;
+    if (
+      animation instanceof CSSAnimation &&
+      !effect?.pseudoElement &&
+      Number.isFinite(effect?.getComputedTiming().endTime)
+    )
+      animation.finish();
+  }
+}
+
 /** A step between two pages of a phone, as Android and iOS draw it. The page of the step crosses the screen over the
  *  other one, which moves a little under it. Both are pictures of the whole screen, so the bars and the composer move
  *  with their page. Only transform and opacity move: the compositor runs them while the new page still fills. */
@@ -15,12 +28,15 @@ export function slidePages(
   doc: Document,
   motion: NonNullable<PageMotion>,
   update: () => Promise<void>,
+  /** The pages move, or they will not: called once, before a touch that ends the slide is passed on. */
+  moving: () => void = () => {},
 ): ViewTransition {
   const root = doc.documentElement;
   const transition = doc.startViewTransition(update);
   // The pictures take no touch: a finger down during the slide ends it. That press began on no element, so its click
   // goes to the document; it is passed on to what the finger is on, so the tap is not lost.
   const skip = () => {
+    moving();
     transition.skipTransition();
     const pass = (event: MouseEvent) => {
       if (event.target !== root) return;
@@ -46,44 +62,47 @@ export function slidePages(
     doc.removeEventListener("pointerdown", skip, { capture: true });
     for (const animation of held) animation.cancel();
   });
-  void transition.ready.then(
-    () => {
-      // The browser's own crossfade.
-      for (const animation of doc.getAnimations()) {
-        const effect = animation.effect as KeyframeEffect | null;
-        if (effect?.pseudoElement?.startsWith("::view-transition"))
-          animation.cancel();
-      }
-      const over = `::view-transition-${motion === "in" ? "new" : "old"}(root)`,
-        under = `::view-transition-${motion === "in" ? "old" : "new"}(root)`;
-      const play = (pseudoElement: string, frames: Keyframe[]) =>
-        held.push(
-          root.animate(motion === "in" ? frames : frames.reverse(), {
-            duration: SLIDE_MS,
-            easing: EASING,
-            fill: "both",
-            pseudoElement,
-          }),
-        );
-      // What does not move, apart from the slide, so it stays off the compositor's work.
-      const hold = (pseudoElement: string, frame: Keyframe) =>
-        held.push(
-          root.animate([frame, frame], {
-            duration: SLIDE_MS,
-            fill: "both",
-            pseudoElement,
-          }),
-        );
-      hold(over, {
-        zIndex: 1,
-        mixBlendMode: "normal",
-        boxShadow: "0 0 24px rgb(0 0 0 / 0.16)",
-      });
-      hold(under, { zIndex: 0, mixBlendMode: "normal" });
-      play(over, [AWAY, { transform: "none" }]);
-      play(under, [REST, UNDER]);
-    },
-    () => {},
-  );
+  void transition.ready.then(() => {
+    // The browser's own crossfade.
+    for (const animation of doc.getAnimations()) {
+      const effect = animation.effect as KeyframeEffect | null;
+      if (effect?.pseudoElement?.startsWith("::view-transition"))
+        animation.cancel();
+    }
+    const over = `::view-transition-${motion === "in" ? "new" : "old"}(root)`,
+      under = `::view-transition-${motion === "in" ? "old" : "new"}(root)`;
+    const play = (pseudoElement: string, frames: Keyframe[]) =>
+      held.push(
+        root.animate(motion === "in" ? frames : frames.reverse(), {
+          duration: SLIDE_MS,
+          easing: EASING,
+          fill: "both",
+          pseudoElement,
+        }),
+      );
+    // What does not move, apart from the slide, so it stays off the compositor's work.
+    const hold = (pseudoElement: string, frame: Keyframe) =>
+      held.push(
+        root.animate([frame, frame], {
+          duration: SLIDE_MS,
+          fill: "both",
+          pseudoElement,
+        }),
+      );
+    hold(over, {
+      zIndex: 1,
+      mixBlendMode: "normal",
+      boxShadow: "0 0 24px rgb(0 0 0 / 0.16)",
+    });
+    hold(under, { zIndex: 0, mixBlendMode: "normal" });
+    play(over, [AWAY, { transform: "none" }]);
+    play(under, [REST, UNDER]);
+    // The compositor has the slide after its first frame: from then on, work here does not hold it.
+    const win = doc.defaultView!;
+    void Promise.all(held.map((animation) => animation.ready)).then(
+      () => win.requestAnimationFrame(() => win.setTimeout(moving, 0)),
+      moving,
+    );
+  }, moving);
   return transition;
 }

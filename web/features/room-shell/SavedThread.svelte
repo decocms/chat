@@ -4,6 +4,7 @@
   import { UNREAD_TOP } from "../chat-viewport/controller";
   import { chatDateTime, chatTime } from "../chat/time";
   import { personName, personVersion } from "../home/model";
+  import { roomAvatarVersion, roomName } from "../room-scope/model";
   import { rowAgo } from "../room-sidebar/inbox";
   import type { ChatActions, ChatBridge } from "../../app/chatTypes";
   import type { BrowserApplicationServices } from "../application/browser";
@@ -24,9 +25,15 @@
   const locale = $derived(services.locale);
   const vb: ChatBridge = $derived({
     t,
-    name: (email) => personName($personal.me, email),
+    name: (email) =>
+      saved.kept
+        ? roomName(saved.room, $personal.me ?? null, email)
+        : personName($personal.me, email),
     locale,
-    avatarVersion: (email) => personVersion($personal.me, email),
+    avatarVersion: (email) =>
+      saved.kept
+        ? roomAvatarVersion(saved.room, $personal.me ?? null, email)
+        : personVersion($personal.me, email),
     ago: (ts) => rowAgo(ts, Date.now(), t("agora")),
     hhmm: (ts) => chatTime(locale, ts),
     dateTime: (ts) => chatDateTime(locale, ts),
@@ -42,8 +49,9 @@
     navigate: none,
     openFile: none,
   };
-  /** The rows drawn: a phone shows about ten. More come only while they do not fill it. */
-  const STEP = 12;
+  /** The rows drawn: a phone shows about ten. More come only while they do not fill it. The page slides only after they
+   *  are drawn, so a room that is on this phone starts with fewer. */
+  const STEP = untrack(() => (given.kept ? 6 : 12));
   let count = $state(STEP);
   const start = $derived(
       saved.unread ? 0 : Math.max(0, saved.list.length - count),
@@ -115,7 +123,7 @@
   }
 </script>
 
-<p role="status" class="sr-only">{t("Carregando…")}</p>
+{#if !saved.kept}<p role="status" class="sr-only">{t("Carregando…")}</p>{/if}
 <!-- The chat's cell (RoomLayoutFrame, data-room-chat): the same column and gutters. -->
 <div
   use:land
@@ -129,7 +137,9 @@
     {list}
     previous={saved.list[start - 1] ?? saved.previous}
     unread={saved.unread}
-    more
+    more={saved.more || start > 0}
+    origin={saved.kept?.origin}
+    replyCount={saved.kept?.replyCount}
     {vb}
     {actions}
     onloadolder={none}

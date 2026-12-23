@@ -2253,6 +2253,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       ),
     deferNavigation: (callback) => defer(callback),
     onTarget: target,
+    opensAfter: (thread) => viewport.opensAfter(thread),
+    revealThreads: () => layout.showThreads(),
     onTransition: transition,
     onTerminal: dispose,
   });

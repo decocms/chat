@@ -1,5 +1,5 @@
 import { createListPlace } from "../navigation/listPlace";
-import { slidePages } from "../navigation/slide";
+import { endEntrances, slidePages } from "../navigation/slide";
 import { listenPageSeen, pageSeen } from "./seen";
 import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
@@ -100,7 +100,7 @@ export function createBrowserApplicationServices(options: {
     },
     enqueue: (callback) => win.queueMicrotask(callback),
     listPlace: createListPlace(win, doc),
-    slide(motion, ready, update, { still, drawn }) {
+    slide(motion, ready, update, { still, drawn, first }) {
       // Read from the tap on, while the browser takes its picture of this page.
       const saved =
         ready &&
@@ -127,7 +127,32 @@ export function createBrowserApplicationServices(options: {
       }
       // A room switch still running ends here: the slide has no layer of its own for the chat.
       delete doc.documentElement.dataset.vt;
-      latestTransition = slidePages(doc, motion, run);
+      let moving = false,
+        rest: (() => void) | null = null;
+      const change = () => {
+        moving = true;
+        const next = rest;
+        rest = null;
+        next?.();
+      };
+      latestTransition = slidePages(
+        doc,
+        motion,
+        async () => {
+          await saved;
+          if (moving || !first?.()) return run();
+          await tick();
+          drawn();
+          rest = () => {
+            update();
+            // The page that takes the picture's place is already in view: what comes in with a fade is there at once.
+            void tick().then(() => endEntrances(doc));
+          };
+          // A touch came in the meantime: the page itself is under the finger.
+          if (moving) change();
+        },
+        change,
+      );
     },
     viewTransition(update) {
       const root = doc.documentElement;

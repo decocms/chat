@@ -54,7 +54,11 @@ import {
   type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
 import { createPrefetchGate, type PrefetchGate } from "../thread-prefetch/gate";
-import { savedThread, type SavedThread } from "../room-shell/savedThread";
+import {
+  keptThread,
+  savedThread,
+  type SavedThread,
+} from "../room-shell/savedThread";
 import { threadPrefetched } from "../rum/browser";
 import { clientClock } from "../../lib/client/clock";
 import { ringNotice } from "../call/ring";
@@ -107,6 +111,12 @@ const isRefusal = (error: ContentError) =>
   error.code === ContentErrorCode.NOT_FOUND ||
   /^http 40[34]$/.test(error.message);
 
+/** The picture of a thread's chat that slides in on a phone (`pagePreview`, AppShell). */
+export type PagePreview = {
+  roomId: string;
+  thread: string;
+  saved: SavedThread;
+};
 export type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
@@ -707,6 +717,37 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     activate: activateRoute,
   });
+  /** The picture of the page that slides in, over the page on screen, until the page itself is built under it. */
+  const pagePreview = writable<PagePreview | null>(null);
+  /** The picture of a thread's chat, when its room is on this phone. Null: the page slides once it is built. */
+  function previewOf(to: ApplicationRoute): PagePreview | null {
+    if (to.kind !== "room") return null;
+    const { roomId, threads, messageId, fileId, document, app } = to.target,
+      thread = to.target.thread || "main",
+      account = answeredAccount();
+    // Only a page that opens as the chat, at its own place.
+    if (thread === "main" || threads || messageId || fileId || document || app)
+      return null;
+    const open = root.read();
+    if (!account || roomId === refusedRoom) return null;
+    if (open.roomId === roomId && open.thread === thread) return null;
+    const room = root.kept(roomId, thread, account);
+    // A draft can be taller than the empty composer.
+    if (
+      !room ||
+      browserDrafts().read(JSON.stringify([account, roomId, thread]))
+    )
+      return null;
+    const saved = keptThread({
+      room,
+      thread,
+      readFrom:
+        open.roomId === roomId
+          ? currentLease()?.adapter.opensAfter?.(thread)
+          : stateModule.pointNow(roomId),
+    });
+    return saved && { roomId, thread, saved };
+  }
   let transitions = 0;
   /** Runs a navigation; a room switch runs inside a view transition, started
    * before anything changes so the browser captures the screen as it was. */
@@ -721,7 +762,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const run = () => {
       leaving = null;
       change();
+      pagePreview.set(null);
     };
+    pagePreview.set(null);
     if (nativeBack() && browser.slide) {
       const motion = pageMotion(from, to, kind);
       if (from.kind === "home" && to.kind !== "home")
@@ -739,6 +782,22 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           },
           {
             still,
+            first() {
+              if (!active || intent !== transitions) return false;
+              if (
+                motion === "out" &&
+                to.kind === "room" &&
+                to.target.threads &&
+                root.read().roomId === to.target.roomId
+              ) {
+                const reveal = currentLease()?.adapter.revealThreads;
+                reveal?.();
+                return !!reveal;
+              }
+              const preview = previewOf(to);
+              pagePreview.set(preview);
+              return !!preview;
+            },
             drawn() {
               if (!active || intent !== transitions || motion !== "out") return;
               // The page's own top on `up`: no list was left there.
@@ -1347,6 +1406,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     /** What the loading screen of a room that is not on this phone draws of the thread you opened (flag `native_back`):
      *  its saved messages, to look at only. It never enters the room session, so it is never saved, resumed from, or
      *  used to send or to allow something. Null: the loading screen as it was. */
+    pagePreview: readonly(pagePreview),
     savedThread: {
       changed: readonly(savedThreadsChanged),
       /** The rows that it had on screen, for the first frame of the room that replaces it. */
