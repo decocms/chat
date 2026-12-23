@@ -669,16 +669,21 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   function animated(
     to: ApplicationRoute,
     kind: NavigationKind,
-    run: () => void,
+    change: () => void,
     still = false,
   ) {
     const intent = ++transitions;
-    const from = get(state).route;
+    const { route: from, href: shown } = get(state);
+    const run = () => {
+      leaving = null;
+      change();
+    };
     if (nativeBack() && browser.slide) {
       const motion = pageMotion(from, to, kind);
       if (from.kind === "home" && to.kind !== "home")
         browser.listPlace?.leave();
       if (motion) {
+        leaving = shown;
         browser.slide(
           motion,
           to.kind === "room"
@@ -856,8 +861,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   // The room of the address, read again only when the address changes: it is asked thousands of times per room event.
   let lastHref = "",
     lastRoomId: ReturnType<typeof roomIdFromPath> = roomIdFromPath("/");
+  /** The page on screen until its slide starts. On Back, the address is already the next page's: without this, an
+   *  event of the room in that moment draws the room as gone, and that is the picture that slides out. */
+  let leaving: string | null = null;
   function currentRoomId() {
-    const href = browser.href();
+    const href = leaving ?? browser.href();
     if (href !== lastHref) {
       lastHref = href;
       lastRoomId = roomIdFromPath(new URL(href).pathname);
