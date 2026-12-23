@@ -1,5 +1,4 @@
-// The runner hosts its agents' terminals itself (deco.chat thread 44271470, wave 1: opt-in with
-// `deco-chat watch --terminals native` or DECO_CHAT_TERMINALS=native). Each agent runs in a PTY of Bun
+// The runner can host its own terminals (deco.chat thread 44271470). Each native session uses a Bun PTY
 // (`Bun.spawn({ terminal })`), and a headless xterm (`@xterm/headless`) keeps its screen, so the runner reads menus and
 // the trust question the way it read them from herdr-core. A file per terminal in ~/.deco-chat/terminals/ says what runs
 // (pid, room, folder, state), for people and for `deco-chat attach`.

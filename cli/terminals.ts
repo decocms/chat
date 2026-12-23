@@ -1,7 +1,7 @@
 // The runner's terminal host behind one interface (deco.chat thread 44271470, "herdr: remover dependência"). The runner
 // (`deco-chat herdr --core`) opens each agent in a terminal, reads its screen, types into it and kills it. Up to now it
 // called herdr-core's `hc` for each of these. `Terminals` has the same operations, so the runner does not care who
-// hosts the terminals: `hcTerminals` (herdr-core, the default) or the runner itself (a later wave).
+// hosts the terminals: herdr-core or the runner's own PTYs.
 
 /** A live terminal, as `ls` lists it (hc's own fields). */
 export type TerminalRow = {
@@ -64,16 +64,17 @@ export interface Terminals {
 export type HcExec = (args: string[]) => string;
 
 /** herdr-core's terminals, through the `hc` binary. `exec` runs hc; `--json` is added after the command. */
-export function hcTerminals(exec: HcExec): Terminals {
+export function hcTerminals(exec: HcExec, strictInventory = false): Terminals {
   const hc = (...args: string[]): Record<string, unknown> => {
     // --json right after the command: at the end it went past `run`'s `--`, into the agent's own arguments.
     const out = exec([args[0]!, "--json", ...args.slice(1)]);
     try {
       const j: unknown = JSON.parse(out);
-      return j && typeof j === "object" ? (j as Record<string, unknown>) : {};
-    } catch {
-      return {};
-    }
+      if (j && typeof j === "object" && !Array.isArray(j))
+        return j as Record<string, unknown>;
+    } catch {}
+    if (strictInventory) throw new Error(`invalid herdr terminal response for ${args[0]}`);
+    return {};
   };
   return {
     kind: "hc",
@@ -99,7 +100,9 @@ export function hcTerminals(exec: HcExec): Terminals {
     },
     ls: () => {
       const t = hc("ls").terminals;
-      return Array.isArray(t) ? (t as TerminalRow[]) : [];
+      if (Array.isArray(t)) return t as TerminalRow[];
+      if (strictInventory) throw new Error("herdr terminal inventory is incomplete");
+      return [];
     },
     get: (address) => hc("get", address) as TerminalInfo,
     read: (address, lines) =>
