@@ -13,7 +13,6 @@
   import { cn } from "../../lib/studio/utils";
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import { snackbar } from "../snackbar/store";
   import TriageFocus, {
     type FocusActions,
     type FocusItem,
@@ -23,12 +22,15 @@
     briefKey,
     briefLocal,
     briefRow,
+    canSettle,
     claimKeys,
     ownsKeys,
     receiptCounts,
     remindTag,
     saveBriefLocal,
     nextOpen,
+    settleLocal,
+    unsettleLocal,
     stepRow,
     tomorrowAt9,
     triageMinutes,
@@ -44,8 +46,9 @@
    * handled one by one: a click opens the thread, ✓ concludes it, x keeps it open, and "Concluir todas (N)"; mock
    * chat-inbox-v3, item 2), the stuck threads (with "Lembrar <pessoa>"), and "Triar agora" (T): one row at a time in
    * this chat (E concluir, S adiar, R responder, J próxima, Esc sair; on a "parece concluída": E concluir, M manter
-   * aberta, Enter abrir), each one done folding into a one-line receipt, then "Tudo em dia". What removes rows waits
-   * 5 s with "Desfazer" before it goes to the server (docs/design.md, Feedback). No agent needed.
+   * aberta, Enter abrir), each one done folding into a one-line receipt, then "Tudo em dia". What removes rows from the
+   * summary's own lists waits 5 s with "Desfazer" before it goes to the server (docs/design.md, Feedback); what the
+   * triage settles goes at once, and you change it by going back to the item. No agent needed.
    */
   let {
     brief,
@@ -330,36 +333,18 @@
     ];
   }
 
-  // ---- the triage: a focus mode over the frame (TriageFocus); what you settle there goes to the server after the
-  // exit's "Desfazer" ----
-  type Held = {
-    keys: string[];
-    receipts: Receipt[];
-    run: () => Promise<boolean>;
+  // ---- the triage: a focus mode over the frame (TriageFocus); each action goes to the server at once, as a reply does.
+  // To change one, go back to it and pick another (canSettle). A refused one comes back open, with its error ----
+  /** What the server refused, by item: shown on that item in the focus mode until you act on it again. */
+  let focusErrors = $state<Record<string, string>>({});
+  const setFocusError = (key: string, text: string | null) => {
+    const { [key]: _, ...rest } = focusErrors;
+    focusErrors = text ? { ...rest, [key]: text } : rest;
   };
-  let held: Held[] = [];
-  let focusError = $state<string | null>(null);
-  const HOLD_MS = 8000;
-  let holdTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Sends what the triage settled (after the snackbar, or a new triage, or leaving the view). */
-  function commitHeld() {
-    clearTimeout(holdTimer);
-    const all = held;
-    held = [];
-    for (const h of all)
-      void h
-        .run()
-        .catch(() => false)
-        .then((ok) => {
-          if (ok) return;
-          local.gone = local.gone.filter((k) => !h.keys.includes(k));
-          local.receipts = local.receipts.filter(
-            (r) => !h.receipts.includes(r),
-          );
-          error = t("Não deu para salvar a triagem.");
-        });
-  }
-  onDestroy(commitHeld);
+  /** Each item's newest settle: a slower, older answer does not undo a newer action. */
+  const settleSeq = new Map<string, number>();
+  /** Each item's requests, one after another: the server ends with the last action. */
+  const settleChain = new Map<string, Promise<unknown>>();
   const focusItems = $derived.by((): FocusItem[] => {
     const tr = local.triage;
     if (!tr) return [];
@@ -378,10 +363,8 @@
   function startTriage() {
     if (!queue.length) return;
     flush();
-    commitHeld();
-    snackbar.dismiss({ id: snackId });
     error = null;
-    focusError = null;
+    focusErrors = {};
     local.end = false;
     local.triage = { keys: queue.map((r) => r.key), at: 0 };
     void loadPeeks(queue);
@@ -437,47 +420,78 @@
           day: "numeric",
         });
   };
+  function go(index: number) {
+    const tr = local.triage;
+    if (tr) local.triage = { ...tr, at: index };
+  }
   const focusActions: FocusActions = {
     settle(kind, until) {
       const item = focusItems[focusAt];
-      if (!item || item.did) return;
-      const row = item.row;
+      if (!item || !canSettle(item.did, kind)) return;
+      const row = item.row,
+        was = item.did;
+      const before = was
+        ? ($state.snapshot(
+            [...local.receipts].reverse().find((r) => r.key === row.key),
+          ) ?? null)
+        : null;
       const receipt: Receipt = {
         key: row.key,
         title: row.title,
         did: kind,
         ...(until ? { until } : {}),
       };
-      local.gone = [...local.gone, row.key];
-      local.receipts = [...local.receipts, receipt];
-      held.push({
-        keys: [row.key],
-        receipts: [receipt],
-        run:
-          kind === "done"
-            ? () =>
-                port.done([
-                  {
-                    book: row.book,
-                    thread: row.thread,
-                    refs: row.group === "needs" ? row.refs : [],
-                  },
-                ])
-            : kind === "kept"
-              ? () => port.keep(row)
-              : () => port.snooze(row, until ?? tomorrowAt9()),
+      Object.assign(local, settleLocal(local, receipt));
+      setFocusError(row.key, null);
+      const seq = (settleSeq.get(row.key) ?? 0) + 1;
+      settleSeq.set(row.key, seq);
+      const run =
+        kind === "done"
+          ? () =>
+              port.done([
+                {
+                  book: row.book,
+                  thread: row.thread,
+                  refs: row.group === "needs" ? row.refs : [],
+                },
+              ])
+          : kind === "kept"
+            ? // A snoozed one kept open: its snooze ends now, so it is not hidden.
+              () =>
+                port
+                  .keep(row)
+                  .then(
+                    (ok) =>
+                      ok && (was !== "snoozed" || port.snooze(row, Date.now())),
+                  )
+            : () => port.snooze(row, until ?? tomorrowAt9());
+      const sent = (settleChain.get(row.key) ?? Promise.resolve())
+        .then(run)
+        .catch(() => false);
+      settleChain.set(row.key, sent);
+      void sent.then((ok) => {
+        if (ok || settleSeq.get(row.key) !== seq) return;
+        Object.assign(local, unsettleLocal(local, row.key, before));
+        const i = local.triage
+          ? focusItems.findIndex((x) => x.key === row.key)
+          : -1;
+        if (i < 0) {
+          error = t("Não deu para salvar.");
+          return;
+        }
+        setFocusError(row.key, t("Não deu para salvar."));
+        go(i);
       });
-      focusError = null;
       advance();
     },
     async reply(text) {
       const item = focusItems[focusAt];
       if (!item || item.did) return false;
       const row = item.row;
-      focusError = null;
+      setFocusError(row.key, null);
       const ok = await port.remind(row, text).catch(() => false);
       if (!ok) {
-        focusError = t("Não deu para enviar.");
+        setFocusError(row.key, t("Não deu para enviar."));
         return false;
       }
       local.gone = [...local.gone, row.key];
@@ -488,10 +502,7 @@
       advance();
       return true;
     },
-    go(index) {
-      const tr = local.triage;
-      if (tr) local.triage = { ...tr, at: index };
-    },
+    go,
     exit: () => exitTriage(),
     open() {
       const item = focusItems[focusAt];
@@ -499,61 +510,13 @@
       if (item) open(item.row);
     },
   };
-  let snackId: number | undefined;
-  /** Back to the chat: the summary, in place, shows the receipts and the end line; the snackbar says what was done,
-   *  with "Desfazer" for what is not sent yet (a reply is sent at once). */
+  /** Back to the chat: the summary, in place, shows the receipts and the end line. Everything already went to the
+   *  server, so there is nothing to undo here. */
   function exitTriage() {
     const tr = local.triage;
     if (!tr) return;
     local.triage = null;
-    focusError = null;
-    const mine = local.receipts.filter((r) => tr.keys.includes(r.key));
-    if (!mine.length) return;
-    local.end = true;
-    const c = receiptCounts(mine);
-    const parts = [
-      c.done === 1
-        ? t("1 concluída")
-        : c.done
-          ? t("{n} concluídas", { n: c.done })
-          : "",
-      c.snoozed === 1
-        ? t("1 adiada")
-        : c.snoozed
-          ? t("{n} adiadas", { n: c.snoozed })
-          : "",
-      c.replied === 1
-        ? t("1 respondida")
-        : c.replied
-          ? t("{n} respondidas", { n: c.replied })
-          : "",
-      c.kept === 1
-        ? t("1 mantida aberta")
-        : c.kept
-          ? t("{n} mantidas abertas", { n: c.kept })
-          : "",
-    ].filter(Boolean);
-    const text = t("Triagem: {did}", { did: parts.join(", ") });
-    clearTimeout(holdTimer);
-    if (held.length) {
-      holdTimer = setTimeout(commitHeld, HOLD_MS);
-      snackId = snackbar.notice(text, HOLD_MS, {
-        label: "Desfazer",
-        run: undoTriage,
-      });
-    } else snackId = snackbar.notice(text, HOLD_MS);
-  }
-  /** "Desfazer" on the snackbar: what the triage settled comes back (a reply already went). */
-  function undoTriage() {
-    clearTimeout(holdTimer);
-    const all = held;
-    held = [];
-    const keys = all.flatMap((h) => h.keys),
-      receipts = all.flatMap((h) => h.receipts);
-    local.gone = local.gone.filter((k) => !keys.includes(k));
-    local.receipts = local.receipts.filter((r) => !receipts.includes(r));
-    if (!local.receipts.length) local.end = false;
-    snackbar.dismiss({ id: snackId });
+    if (local.receipts.some((r) => tr.keys.includes(r.key))) local.end = true;
   }
   const counts = $derived(receiptCounts(local.receipts));
   /** The end's receipt: what was done, what is left, and when the next summary comes. */
@@ -960,5 +923,5 @@
     {peeks}
     {threads}
     {vb}
-    error={focusError}
+    error={focusErrors[focusItems[focusAt]?.key ?? ""] ?? null}
   />{/if}

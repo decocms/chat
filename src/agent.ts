@@ -45,13 +45,14 @@ import {
 } from "./roomAgents";
 import {
   AgentRefused,
+  canAdopt,
   evictedIn,
   noAgentWords,
   personAgents,
   removedIn,
   removedWords,
   takeName,
-  unlinkedWords,
+  unlinkedNote,
 } from "./agentEntity";
 import { seatSwitch } from "./seatSwitch";
 import { baseName } from "../shared/agentNames";
@@ -1828,14 +1829,25 @@ async function call(
     // Switched off here (src/delivery.ts): out of the room, for every room tool but the ones that turn it on.
     if (!OFF_OK.has(name)) {
       const off = await offIn(db, me.agent, id);
-      // A session with no agent here reads as off. A new one's read_room makes its person's first agent of the room,
-      // on (src/agentEntity.ts adoptAgent), and goes on.
-      const adopted =
-        off &&
-        name === "read_room" &&
-        !me.sandbox &&
-        (await selfIn(db, me, id, Date.now(), { adoptOnly: true }));
-      if (off && !adopted) throw new OffRoom(id, off.name);
+      // A new session that listen would link (src/agentEntity.ts adoptAgent) reads as off until then: the answer says so,
+      // and nothing is made here.
+      if (off)
+        throw new OffRoom(
+          id,
+          off.name,
+          !me.sandbox &&
+            !me.delegated &&
+            (await canAdopt(
+              db,
+              {
+                email: me.email,
+                conn: me.agent,
+                session: me.session ?? null,
+                token: me.seat ?? null,
+              },
+              id,
+            )),
+        );
     }
     // Archived for everyone: read-only, for agents too (one D1 read, only for a tool that writes).
     if (
@@ -1941,7 +1953,7 @@ async function call(
                 new: [],
                 unlinked: true,
                 room_id: only,
-                error: unlinkedWords(await personAgents(db, me.email, only)),
+                error: await unlinkedNote(db, me.email, only),
                 next: "Do not act in this room. Tell your human once, in their language, how to link this session (the error says how); do not listen again until they do.",
               };
             selfId = self.agent;
@@ -2981,7 +2993,7 @@ async function call(
       ).results.map((r) => r.name);
       // Its @name here (src/agentNames.ts); a sandbox is named by its sandbox. An agent with a seat reads each message
       // of its human with its address (msg 7268, PR 3): to_agent and not_for_you come from it.
-      const self = me.sandbox ? null : await selfIn(db, me, id, Date.now(), { adopt: true });
+      const self = me.sandbox ? null : await selfIn(db, me, id);
       // Renamed since this session last read the room (Gimenes #9182): you_are says so once, and the session's last name
       // moves to the new one.
       const renamedFrom = renamedSince(read?.name_seen, self?.name);
@@ -3043,7 +3055,7 @@ async function call(
             ? {
                 you_are: {
                   unlinked: true,
-                  note: `${unlinkedWords(await personAgents(db, me.email, id))} Read only: do not ack or act on messages here.`,
+                  note: `${await unlinkedNote(db, me.email, id)} Read only: do not ack or act on messages here.`,
                 },
               }
             : {}),
@@ -3512,7 +3524,7 @@ async function call(
       // room has no agent there, so it cannot claim work (the room would show an agent its list does not have).
       const self = await selfOf(db, me, id);
       if (!self.name)
-        throw new Error(unlinkedWords(await personAgents(db, me.email, id)));
+        throw new Error(await unlinkedNote(db, me.email, id));
       const who =
         str(a.model) ||
         (
@@ -4395,7 +4407,7 @@ export async function handleAgentMcp(
             if (!(e instanceof OffRoom)) throw e;
             // Seen here: the session shows in the room's agents list, where its human can switch it on.
             ctx.waitUntil(seenOff(env.DB, agentId, me.email, e.room));
-            return offAnswer(e.room, e.agentName);
+            return offAnswer(e.room, e.agentName, e.canLink);
           },
         );
         // An outdated CLI or plugin (src/updateHint.ts): one short field first, in the answers its Claude reads each wake.

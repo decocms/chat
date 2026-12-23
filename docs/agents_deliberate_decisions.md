@@ -9326,7 +9326,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: Pamela approved mock v8 (deco.chat room b1e9be13fb69, thread 2ab5c1c0, m5999): the brief stays as it is, "Triar agora" opens a focus mode. Spec: decocms/chat-ux `inbox.triage-focus`.
 - Decision:
   - A new component `web/features/smart-inbox/TriageFocus.svelte`: no existing one draws a full-frame view over the sidebar with the rail still visible. It is a bits-ui `Portal` at `left-[68px]` (the rail's width), not a change to AppShell's grid, so the brief keeps its state in one place (SmartBrief).
-  - E, S and M wait until the exit: the snackbar "Triagem: … · Desfazer" (8 s) undoes them all, then they go to the server. A reply goes at once (it cannot be taken back).
+  - E, S and M wait until the exit: the snackbar "Triagem: … · Desfazer" (8 s) undoes them all, then they go to the server. A reply goes at once (it cannot be taken back). Replaced on 2026-12-23: each action goes at once (see "Triage actions go to the server at once").
   - The reply's 2–3 suggestions are fixed short lines per kind of row ("Pode seguir.", "Pode fechar.", the "Lembrar" line), until the server can propose them.
   - "Resumo da thread" is the ask's one line, and the thread column shows that line, until the server sends the thread doc's **Agora:** paragraph and the last messages (phase 2).
   - An item that was handled stays in the dots with its stamp; its buttons are off (K goes back to it without undoing it).
@@ -9524,6 +9524,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The chip shows only the waits that have a message to go to. Its words: one ask, "<agent> pede seu ok · <task>" and "Ver"; two or more, "{n} esperando você" (its English copy already says "waiting on you") and "Próximo" after the first click. The Inbox row of such a thread opens at its newest ask; the brief and the digest at the ask of their row.
 - Other options: approve always to doing (the agent marks done after the merge); a separate "approve" flag on choices (a new field the agents must send); keep a wait with no ask until the 3 minutes end (a chip with nowhere to go).
 - Risk: medium. A task can leave review on a message that did not mean to answer it (a reply to the ask, or the only ask). The agent rule says to set review again when the next step is still the person's.
+
+### 2026-12-23 · feat/triage-commit-now · Triage actions go to the server at once
+
+- Agent: claude-opus-5-5
+- Context: Pamela (room b1e9be13fb69, thread 2ab5c1c0, m7349): "não acho que precisa deixar desfazer, muda nos 4". The triage's E, S and M go to the server at once, with no "Desfazer" on exit. To change an item, go back to it and pick another action, as far as the server allows. Spec: decocms/chat-ux `inbox.triage-focus`.
+- Decision:
+  - What can change (`canSettle` in `web/features/smart-inbox/brief.ts`): snoozed → snooze again, conclude or keep open; kept → conclude or snooze. Concluded and replied stay, with their stamp. To open a concluded thread again from the Inbox needs a new route, and its cleared waits (`/api/waits/resolve-many`) cannot come back. No new server route.
+  - "Manter aberta" on a snoozed item sends `keep`, then a snooze that ends now (`/api/smart-inbox/snooze` with `until` = now): the existing route drops a past snooze, so the row is not hidden.
+  - The triage goes to the next item before the server answers. If the server refuses, the item is open again (or back to its earlier receipt), the triage goes back to it, and its footer says "Não deu para salvar.". After the exit, the error shows under the summary. The requests of one item go one after another, and only the newest one can undo the state.
+  - The summary's own 5 s undo (`later`, `pending`) stays: "Concluir todas", ✓ and x in "Parecem concluídas" use it.
+- Other options: wait for the server before the next item (each item waits a round trip); open a concluded thread again with the room command `epic.status` (its cleared waits would not come back, so the item would not be as before).
+- Risk: low. A refused request is shown on its item; nothing waits in the tab.
 - Undo: Revert the pull request.
 - Status: open
 
@@ -9532,15 +9544,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Agent: claude-opus-5-5
 - Context: Viktor chose option B and Pamela confirmed (room b1e9be13fb69, thread 84a670d1, m7425 and m7430). In an end-to-end test, the AI that followed the app's connect prompt installed, signed in and came online, but `deco-chat listen --room` said "não vinculada": only the "Adicionar agent" wizard and the switches make an agent, and the prompt told the AI not to use `--take`.
 - Decision:
-  - `listen` with a room and `read_room` call bindAgent with `adopt` (src/agentEntity.ts adoptAgent). When the session has no agent in the room, it gets its person's first agent there, made by createRoomAgent, the function that the wizard's addAgent uses. The name is the kind's first free name (`claude`). The agent is on, on the session's machine, with the session's folder. No other tool adopts.
+  - `listen` with a room calls bindAgent with `adopt` (src/agentEntity.ts adoptAgent). When the session has no agent in the room, it gets its person's first agent there, made by createRoomAgent, the function that the wizard's addAgent uses. The name is the kind's first free name (`claude`). The agent is on, on the session's machine, with the session's folder. No other tool adopts. `read_room` makes nothing: a session with no agent reads as off there, and when `listen` would link it (canAdopt, the same guards) the answer says to run `listen`.
   - Guards, all required:
+    - It is a Claude Code or Codex session of the CLI (a session id that the server verified). Another MCP client or a plain terminal never adopts.
     - The session is new. Its connection row was made in the last `ADOPT_WINDOW` (30 minutes). It has no launch token. No agent row points at it, and it never read a room with an @name.
     - The person is a member of the room (their own `members` row).
-    - The person has no live agent of any kind in the room. It never takes a seat and never makes a second agent.
+    - The person has no agent of any kind in the room and never removed one there. It never takes a seat, and an agent that its person removed does not come back: they add it again in the app.
     - It never adopts with `--take`.
   - The agent is not managed, unlike the wizard's: the session runs it, so the machine's runner does not open a second Claude for it. A Claude opened later in the same folder binds it again (bindAgent step 4).
-  - In a repo whose `.deco-chat` names a room where its person has no agent, the SessionStart hook's `read_room` of a new Claude also adopts. This is the same case: the person has no agent there.
+  - In a repo whose `.deco-chat` names a room where its person has no agent, the `listen` that the SessionStart hook asks a new Claude for also adopts. This is the same case: the person has no agent there.
 - Other options: option A, the prompt asks the person to add the agent in the app (one more step for a person who is not technical); adopt in any room at any age (before Gimenes's change, which made agents that nobody wanted); a managed agent (the runner would open a second Claude).
-- Risk: low. At most one agent per person and room, only for sessions under 30 minutes old that never ran an agent. A wrong one is removed in the app like any agent.
+- Risk: low. At most one agent per person and room, only for sessions under 30 minutes old that never ran an agent. A wrong one is removed in the app like any agent, and stays removed.
 - Undo: Revert the pull request. The connect prompt then needs its "ligar este agent" fallback again.
 - Status: open

@@ -1,6 +1,7 @@
-// A new session that listens or reads in a room where its person has no agent gets the person's first agent there
+// A new session that listens in a room where its person has no agent gets the person's first agent there
 // (src/agentEntity.ts adoptAgent; Viktor, option B, thread 84a670d1). The guards: only a new session (made in the last
-// ADOPT_WINDOW, never bound, no launch token), only a member, never when the person has an agent there, never --take.
+// ADOPT_WINDOW, of the CLI, never bound, no launch token), only a member, never when the person has an agent there or
+// removed one, never --take. scripts/adopt-listen.test.ts has the same through the MCP handler.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import {
@@ -109,6 +110,13 @@ describe("adoptAgent (bindAgent with adopt)", () => {
     const read = session(raw, "s_read", 60_000);
     raw.run(`INSERT INTO agent_reads (agent, book_id, email, last_id, name_seen) VALUES ('s_read', 'S', 'ana@x.com', 1, 'claude')`);
     expect(await bindAgent(db, read, "R", NOW, { adopt: true })).toBeNull();
+    expect(seats(raw, "R")).toHaveLength(0);
+  });
+
+  test("a connection that is not a Claude Code or Codex session of the CLI is not linked", async () => {
+    const { raw, db } = seeded();
+    const c = { ...session(raw, "s_mcp", 60_000), session: null };
+    expect(await bindAgent(db, c, "R", NOW, { adopt: true })).toBeNull();
     expect(seats(raw, "R")).toHaveLength(0);
   });
 

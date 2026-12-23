@@ -13,7 +13,7 @@
 // its @name, the agent it replies to, the thread's owner, else all the person's live agents.
 
 import { baseName } from "../shared/agentNames";
-import { AgentRefused, adoptAgent, bindAgent, type Conn } from "./agentEntity";
+import { AgentRefused, bindAgent } from "./agentEntity";
 import { seatJoin, seatOn } from "./delivery";
 import type { Seat } from "./roomAgents";
 import { LIVE_SEAT } from "./liveSeat";
@@ -51,14 +51,13 @@ export type SelfMe = {
 /** This connection's agent in the room (src/agentEntity.ts bindAgent), its name and the names of the human's other
  *  agents there. Null when no agent of the room is its own: the session is not linked there (no @name, no delivery). `take`: take the person's agent with that name from whoever runs it (take_seat). Throws AgentRefused
  *  for an agent that runs on another machine. `adopt`: a new session gets the person's first agent of the room
- *  (src/agentEntity.ts adoptAgent; only listen and read_room ask for it). `adoptOnly`: only that, no other bind (a
- *  read_room that the room's switch refuses: a session with no agent reads as off there). */
+ *  (src/agentEntity.ts adoptAgent; only listen asks for it). */
 export async function selfIn(
   db: D1Database,
   me: SelfMe,
   book: string,
   now = Date.now(),
-  opts: { take?: string; adopt?: boolean; adoptOnly?: boolean } = {},
+  opts: { take?: string; adopt?: boolean } = {},
 ): Promise<Self | null> {
   // A delegated query cannot claim an agent, even before the root starts or through the folder fallback.
   if (me.delegated) return null;
@@ -72,21 +71,25 @@ export async function selfIn(
     .bind(book, me.agent, me.email, me.machine ?? null)
     .first<{ machine_id: string | null; created_at: number | null; on_: number }>();
   const kind = baseName(me.client);
-  const c: Conn = {
-    email: me.email,
-    conn: me.agent,
-    session: me.session ?? null,
-    machine: conn?.machine_id ?? null,
-    folder: me.folder ?? null,
-    kind,
-    role: me.role ?? null,
-    cli: me.cli ?? null,
-    token: me.seat ?? null,
-    created: conn?.created_at ?? null,
-    on: !!conn?.on_,
-  };
-  const adopted = opts.adoptOnly ? await adoptAgent(db, c, book, now) : null;
-  const bound = opts.adoptOnly ? (adopted ? { row: adopted } : null) : await bindAgent(db, c, book, now, opts);
+  const bound = await bindAgent(
+    db,
+    {
+      email: me.email,
+      conn: me.agent,
+      session: me.session ?? null,
+      machine: conn?.machine_id ?? null,
+      folder: me.folder ?? null,
+      kind,
+      role: me.role ?? null,
+      cli: me.cli ?? null,
+      token: me.seat ?? null,
+      created: conn?.created_at ?? null,
+      on: !!conn?.on_,
+    },
+    book,
+    now,
+    opts,
+  );
   if (!bound) return null;
   const a = bound.row;
   const others = (
