@@ -41,8 +41,36 @@ async function fixture(run: (f: ReturnType<typeof setup>) => Promise<void>) {
   }
 }
 
+function reserveProfile() {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const dir = mkdtempSync(join(tmpdir(), "deco-runner-pilot-"));
+    const canonical = realpathSync(dir);
+    const port = runnerPilotPort(
+      process.platform === "win32" ? canonical.toLowerCase() : canonical,
+    );
+    try {
+      const hold = Bun.serve({
+        hostname: "127.0.0.1",
+        port,
+        fetch: () => new Response("fixture port reservation"),
+      });
+      return { dir, port, hold };
+    } catch (error) {
+      rmSync(dir, { recursive: true, force: true });
+      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    }
+  }
+  throw new Error("No free loopback port for a synthetic profile");
+}
+
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "deco-runner-pilot-"));
+  const { dir, port, hold } = reserveProfile();
+  let reserved: typeof hold | undefined = hold;
+  const releasePort = async () => {
+    const server = reserved;
+    reserved = undefined;
+    await server?.stop(true);
+  };
   const children = new Map<
     ChildProcessWithoutNullStreams,
     Promise<{ code: number | null; stdout: string; stderr: string }>
@@ -161,6 +189,8 @@ function setup() {
   };
   return {
     dir,
+    port,
+    releasePort,
     save,
     read,
     session,
@@ -184,12 +214,15 @@ function setup() {
         if (child.exitCode === null && child.signalCode === null) child.kill();
       await Promise.allSettled(children.values());
       await upstream.stop(true);
+      await releasePort();
       rmSync(dir, { recursive: true, force: true });
     },
   };
 }
 
 async function bootPilot(f: ReturnType<typeof setup>) {
+  // Hold the port while Bun assigns the fixture's upstream listener, then let the real CLI hubs compete for it.
+  await f.releasePort();
   const candidates = [f.start("hub"), f.start("hub"), f.start("hub")];
   const owner = await eventually(f.owner);
   expect(owner.pilotGeneration).toBeDefined();
@@ -364,28 +397,15 @@ test("authenticated hub rotation forgets the old probe and app quit keeps stdout
 
 test("an occupied pilot port leaves the loopback communications hub available", async () => {
   await fixture(async (f) => {
-    const profile = realpathSync(f.dir);
-    const port = runnerPilotPort(
-      process.platform === "win32" ? profile.toLowerCase() : profile,
+    f.start("hub");
+    const owner = await eventually(f.owner);
+    expect(owner.port).not.toBe(f.port);
+    expect(owner.pilotGeneration).toBeUndefined();
+    expect((await f.start("listen", "--once", "--room", ROOM).done).code).toBe(
+      0,
     );
-    const occupied = Bun.serve({
-      hostname: "127.0.0.1",
-      port,
-      fetch: () => new Response("other service"),
-    });
-    try {
-      f.start("hub");
-      const owner = await eventually(f.owner);
-      expect(owner.port).not.toBe(port);
-      expect(owner.pilotGeneration).toBeUndefined();
-      expect(
-        (await f.start("listen", "--once", "--room", ROOM).done).code,
-      ).toBe(0);
-      expect((await f.control("status")).state).toBe("unavailable");
-      expect(f.pings()).toBe(0);
-    } finally {
-      await occupied.stop(true);
-    }
+    expect((await f.control("status")).state).toBe("unavailable");
+    expect(f.pings()).toBe(0);
   });
 }, 12_000);
 
