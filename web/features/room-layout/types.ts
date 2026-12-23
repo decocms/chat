@@ -64,6 +64,9 @@ export type RoomLayoutController = {
   /** The room's threads list as the page's own view (its address says `?threads=1`), with no history entry of its own,
    *  so Back leaves it as it leaves the page. A phone draws it as its threads panel; a computer's sidebar is the list. */
   showThreads(): void;
+  /** Before the first draw, on a phone: the frame draws the phone's cells at once. Without it, the frame draws the
+   *  computer's cells first and builds the phone's after the geometry reads the screen. */
+  startAsPhone(): void;
   closeSheet(pick?: boolean): void;
   /** Close without Back; true requires the caller's route write to replace. */
   takeSheetEntry(): boolean;

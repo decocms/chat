@@ -21,3 +21,5 @@ export const macKeys =
 export const newThreadShortcut = macKeys ? "⌥⌘N" : "Ctrl+Alt+N";
 /** The keys that close the room's threads bar or pin it open again (RoomLayoutFrame), as this computer writes them. */
 export const threadsBarShortcut = macKeys ? "⌘\\" : "Ctrl+\\";
+/** The keys that show or hide the rooms' names on the rail (railNames.ts), as this computer writes them. */
+export const railNamesShortcut = macKeys ? "⌘⇧D" : "Ctrl+Shift+D";

@@ -38,6 +38,7 @@
     lang,
     phone = false,
     row = false,
+    side = "right",
     onjoin,
     onopenorg,
     onopen,
@@ -56,6 +57,8 @@
     /** A row of the phone home's announcements (UserCenter phone) in place of a button: "Ver todas (N)", under the
      *  first rooms drawn there as cards (Requests `company`; Gimenes, df22340d msgs 3388, 3404, 3405). */
     row?: boolean;
+    /** The rail's button: where its tooltip and list open (above, in the foot row of the rail with names). */
+    side?: "right" | "top";
     /** Joins a room open to your company and opens it. */
     onjoin?: (room: string) => Promise<void>;
     /** Called each time the list opens: reads it again and marks what it shows as seen. */
@@ -162,6 +165,7 @@
       {...props}
       icon="grid-01"
       {label}
+      {side}
       data-company-rooms-button
       data-new={fresh || undefined}
     >
@@ -289,8 +293,8 @@
       {#snippet child({ props })}{@render trigger(props)}{/snippet}
     </PopoverTrigger>
     <PopoverContent
-      side={phone ? "bottom" : "right"}
-      align="end"
+      side={phone ? "bottom" : side}
+      align={side === "top" ? "start" : "end"}
       sideOffset={8}
       data-company-rooms
       aria-label={title}
