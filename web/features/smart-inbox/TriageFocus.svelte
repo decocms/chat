@@ -12,8 +12,10 @@
      *  the triage goes on. On an item already settled, it changes what you did (canSettle: any other action; a
      *  concluded thread opens again first; a dismissed one can only still be concluded). */
     settle(kind: SettleKind, until?: number): void;
-    /** R: your reply, sent now in the thread. False: it did not go. */
-    reply(text: string): Promise<boolean>;
+    /** R: your reply left the room's composer (triageReply.ts) for the item `key`: its other actions wait. */
+    replying(key: string): void;
+    /** The room's answer to it. ok: the item gets its stamp, and the triage goes on once the thread's copy shows. */
+    replied(key: string, ok: boolean): void;
     go(index: number): void;
     exit(): void;
     open(): void;
@@ -24,7 +26,7 @@
   import { getLocalTimeZone, type DateValue } from "@internationalized/date";
   import { Portal } from "bits-ui";
   import { railNames } from "../app-navigation/railNames";
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import Badge from "../../lib/studio/Badge.svelte";
@@ -53,12 +55,18 @@
   import Message from "../chat/Message.svelte";
   import { dayLabel, foldMessages, newDay } from "../chat/model";
   import { swipeStyle } from "./swipeStyle";
+  import ComposerForm from "../composer/ComposerForm.svelte";
+  import type { ComposerEntry } from "../composer/drafts";
+  import { rowKey, withOutbox, type OutboxItem } from "../composer/outbox";
+  import { triageDrafts, triageRequest, type TriageRoom } from "./triageReply";
   /**
    * "Triar agora" as a focus mode (mock v8, deco.chat thread 2ab5c1c0; spec chat-ux inbox.triage-focus): one item at a
    * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ dots › "k de n", "esc Sair". Center: the
    * room and what to do, the title and "Resumo da thread". Right: the thread, its newest messages drawn as the room draws
    * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with a quiet "Mensagens anteriores estão
-   * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and a reply field.
+   * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and the room's own composer
+   * bound to the thread (triageReply.ts): the @ list and mentions as in the room, and your reply at the end of the
+   * thread at once, dimmed with "enviando…" until the thread's copy takes its place (Pamela, m7815 and m7825).
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
    * "parece concluída" (shown on every item, off with its reason elsewhere), D dispensar até precisar de você (private;
    * deco.chat thread 732daf8a), J/K and ← → move, Esc leaves. The dots are one colour: done and current filled, the
@@ -81,6 +89,7 @@
     remindText,
     peeks = {},
     threads = {},
+    rooms = {},
     vb,
     error = null,
     saving = false,
@@ -101,6 +110,8 @@
     peeks?: Record<string, TriagePeekItem>;
     /** The thread of each row (POST /api/smart-inbox/triage/thread), by key; null: it did not come. */
     threads?: Record<string, TriageThreadResult | null>;
+    /** The room of each row, by its id, for the reply's composer; null: it could not be read. */
+    rooms?: Record<string, TriageRoom | null>;
     /** The Inbox chat's formatting (names, times, copy): the thread's messages use it, with their room's names. */
     vb: ChatBridge;
     error?: string | null;
@@ -145,10 +156,10 @@
   const rowsOf = (got: TriageThreadResult): ChatMessage[] =>
     foldMessages(got.messages);
   /** The bridge of the thread's room: its people's names; nothing waits, no roster of the Inbox's agents. */
-  const bridgeOf = (got: TriageThreadResult): ChatBridge => ({
+  const bridgeOf = (names: Record<string, string>): ChatBridge => ({
     ...vb,
-    name: (email) => got.names[email] ?? vb.name(email),
-    knownNames: { ...vb.knownNames, ...got.names },
+    name: (email) => names[email] ?? vb.name(email),
+    knownNames: { ...vb.knownNames, ...names },
     agentsById: undefined,
     agentsByFull: undefined,
     waiting: () => false,
@@ -156,14 +167,14 @@
     unreadIn: undefined,
   });
   /** The thread's room as the message rows read it: its id (files, avatars), you, and these messages (quotes). */
-  const roomOf = (r: BriefRow, got: TriageThreadResult) =>
+  const roomOf = (r: BriefRow, me: string, messages: ChatMessage[]) =>
     ({
       id: r.book,
-      me: got.me,
+      me,
       book: { title: r.room, owner: "" },
       members: [],
       online: [],
-      messages: got.messages,
+      messages,
       typing: {},
       acks: [],
       suggestions: [],
@@ -261,43 +272,98 @@
     if (!snoozeOpen) picking = false;
   });
 
-  // ---- reply: R opens it, the chips fill it, Enter sends and goes on, Esc cancels ----
+  // ---- reply: R opens it, the chips fill it, Enter sends and goes on, Esc cancels. The field is the room's composer
+  // (ComposerForm) bound to the item's room and thread (triageReply.ts): its @ list, its mention links and its optimistic
+  // send (composer/outbox.ts) are the room's ----
   let replying = $state(false),
-    text = $state(""),
-    sending = $state(false),
-    field = $state<HTMLTextAreaElement | null>(null);
+    composerHost = $state<HTMLElement | null>(null);
+  /** The item's room: undefined while it is read, null when it could not be. */
+  const bound = $derived(row ? rooms[row.book] : undefined);
+  /** The composer's draft of this thread, and your messages it has not seen the thread's copy of yet. */
+  let entry: ComposerEntry | null = null,
+    outbox = $state<readonly OutboxItem[]>([]);
+  $effect(() => {
+    const r = row,
+      b = bound;
+    if (!r || !b) {
+      entry = null;
+      outbox = [];
+      return;
+    }
+    const next = triageDrafts.entry({
+      account: b.room.me,
+      roomId: r.book,
+      thread: r.thread,
+    });
+    entry = next;
+    return next.outbox.subscribe((items) => (outbox = items));
+  });
+  // The thread read again after a reply has its copy (same client_id): the sending row goes, the copy takes its place.
+  $effect(() => {
+    const got = row ? threads[row.key] : undefined,
+      b = bound,
+      pending = outbox.length;
+    if (!got || !b || !pending || !entry) return;
+    entry.observeEcho({
+      ...b.room,
+      messages: [...b.room.messages, ...got.messages],
+    });
+  });
+  /** The composer's commands: a message to this thread tells the triage (its stamp, then on). */
+  const request = $derived.by(() => {
+    const r = row,
+      b = bound;
+    if (!r || !b) return null;
+    const key = r.key;
+    return triageRequest(b.run, r.thread, {
+      start() {
+        // Sent: the reply is in the thread now, in sight; the keys are the triage's again.
+        replying = false;
+        root?.focus();
+        actions.replying(key);
+        void showReply();
+      },
+      sent: (ok) => actions.replied(key, ok),
+    });
+  });
+  /** Your newest unsent row, in sight (a phone's sheet starts at the item's top). */
+  async function showReply() {
+    await tick();
+    [...(root?.querySelectorAll("[data-triage-thread] [data-outgoing]") ?? [])]
+      .at(-1)
+      ?.scrollIntoView({ block: "nearest" });
+  }
+  // A reply that did not go grows its row with "Não enviada": it stays in sight, with "Tentar de novo".
+  $effect(() => {
+    if (outbox.at(-1)?.status === "failed") untrack(() => void showReply());
+  });
+  /** The composer's bridge: the Inbox's, with the room's names for its @ list. */
+  const composerVb = $derived(bound ? bridgeOf(bound.room.names ?? {}) : null);
+  function focusField() {
+    const box = composerHost?.querySelector<HTMLTextAreaElement>(
+      "[data-composer] textarea",
+    );
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
   async function startReply() {
     replying = true;
     await tick();
-    field?.focus();
+    focusField();
   }
   function stopReply() {
     replying = false;
-    text = "";
-    field?.blur();
+    entry?.edit("");
+    (document.activeElement as HTMLElement | null)?.blur();
     root?.focus();
   }
-  async function send() {
-    const body = text.trim();
-    if (!body || sending) return;
-    sending = true;
-    const ok = await actions.reply(body).catch(() => false);
-    sending = false;
-    if (ok) {
-      replying = false;
-      text = "";
-      root?.focus();
-    }
-  }
-  function onField(event: KeyboardEvent) {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      void send();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      stopReply();
-    }
+  /** Esc in the composer (its @ list closes first, there): the reply closes. */
+  function onComposerKey(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopReply();
   }
   // A new item starts clean.
   let shown = $state<string | null>(null);
@@ -306,7 +372,6 @@
     if (key === shown) return;
     shown = key;
     replying = false;
-    text = "";
     snoozeOpen = false;
   });
 
@@ -546,13 +611,17 @@
     </div>{/if}{/snippet}
 
 {#snippet thread(r: BriefRow)}{@const got = threads[r.key]}{@const line =
-    last(r)}
-  {#if got?.messages.length}{@const rows = rowsOf(got)}{@const room = roomOf(
-      r,
-      got,
-    )}{@const bridge = bridgeOf(got)}
+    last(r)}{@const me = got?.me ?? bound?.room.me ?? ""}
+  {#if got?.messages.length || outbox.length}{@const rows = withOutbox(
+      got ? rowsOf(got) : [],
+      outbox,
+      me,
+    )}{@const room = roomOf(r, me, rows)}{@const bridge = bridgeOf({
+      ...bound?.room.names,
+      ...got?.names,
+    })}
     <div data-triage-thread class="flex flex-col pb-2">
-      {#if got.more}<p
+      {#if got?.more}<p
           data-triage-older
           class="m-0 flex items-center justify-center gap-1.5 px-3 pt-2 pb-1 text-xs text-muted-foreground"
         >
@@ -560,7 +629,7 @@
             "Mensagens anteriores estão na thread",
           )}
         </p>{/if}
-      {#each rows as m, i (m.id)}{@const before = rows[i - 1]}
+      {#each rows as m, i (rowKey(m, me))}{@const before = rows[i - 1]}
         {#if newDay(before, m)}<div
             data-day-divider
             role="separator"
@@ -574,6 +643,9 @@
           vb={bridge}
           {room}
           actions={stillActions}
+          onretry={(id) => entry?.retry(id)}
+          ondiscard={(id) => entry?.discard(id)}
+          quiet={!!m.outgoing && rows[i + 1]?.outgoing?.status === "sending"}
           still
         />{/each}
     </div>{:else if line && got !== undefined}<div
@@ -637,46 +709,52 @@
     data-triage-reply={replying ? "on" : "off"}
     class="flex flex-col gap-2"
   >
-    {#if replying}<div class="flex gap-1.5 overflow-x-auto md:flex-wrap">
+    {#if replying && !did}<div
+        class="flex gap-1.5 overflow-x-auto md:flex-wrap"
+      >
         {#each suggestions(r) as s (s)}<Button
             variant="outline"
             size="xs"
             class="shrink-0 rounded-full"
             data-triage-suggestion
+            onpointerdown={(event) => event.preventDefault()}
             onclick={() => {
-              text = s;
-              field?.focus();
+              entry?.edit(s);
+              focusField();
             }}>{s}</Button
           >{/each}
       </div>{/if}
-    <div
-      class={cn(
-        "flex min-h-12 items-end gap-2.5 rounded-xl bg-muted py-2 pr-2 pl-3.5",
-        replying && "outline-1 outline-ring",
-      )}
-    >
-      <textarea
-        bind:this={field}
-        bind:value={text}
-        rows="1"
-        data-triage-reply-field
-        aria-label={t("Responder na thread…")}
-        placeholder={t("Responder na thread…")}
-        disabled={!!did || saving || sending}
-        class="field-sizing-content max-h-30 min-h-7 flex-1 resize-none bg-transparent py-1 text-sm leading-5 text-foreground outline-none placeholder:text-subtle-foreground pointer-coarse:text-[16px]"
-        onfocus={() => (replying = true)}
-        onkeydown={onField}></textarea>
-      <IconButton
-        label={t("Enviar")}
-        size="icon"
-        class="rounded-full"
-        variant="default"
-        data-triage-send
-        disabled={!text.trim() || sending}
-        onclick={() => void send()}
-        ><Icon icon="arrow-up" size={16} /></IconButton
+    {#if bound && request && composerVb && !did}<!-- The room's composer, bound to this thread: a new item mounts it
+         again (its draft is that thread's). -->
+      <div
+        bind:this={composerHost}
+        role="presentation"
+        data-triage-composer={r.book}
+        onfocusin={() => (replying = true)}
+        onkeydown={onComposerKey}
       >
-    </div>
+        {#key r.key}<ComposerForm
+            room={bound.room}
+            thread={r.thread}
+            vb={composerVb}
+            drafts={triageDrafts}
+            {request}
+            upload={bound.upload}
+            navigate={() => actions.open()}
+            agents={bound.agents}
+            agentsByFull={bound.agentsByFull}
+            rooms={bound.rooms}
+            colleagues={bound.colleagues}
+            placeholder={t("Responder na thread…")}
+          />{/key}
+      </div>{:else}<div
+        class="flex min-h-12 items-center rounded-xl bg-muted px-3.5 text-sm text-subtle-foreground"
+        data-triage-reply-off
+      >
+        {bound === null && !did
+          ? t("Não deu para abrir a sala.")
+          : t("Responder na thread…")}
+      </div>{/if}
     {#if replying && wide}<div
         class="flex justify-between text-xs text-muted-foreground"
       >

@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4361,6 +4361,8 @@ try {
   if (flag("mention-read")) await mentionReadScreens(browser, shots);
   if (flag("smart-inbox")) await smartInboxScreens(browser, shots);
   if (flag("inbox-brief")) await inboxBriefScreens(browser, shots);
+  if (flag("triage-reply"))
+    await inboxBriefScreens(browser, shots, false, true);
   if (flag("archive")) await archiveScreens(browser, shots);
   if (flag("inbox-chat")) await inboxBriefScreens(browser, shots, true);
   if (flag("org-rooms")) await orgRoomsScreens(browser, shots, room);
@@ -11488,6 +11490,67 @@ async function smartInboxScreens(
 }
 
 /**
+ * The triage's "Responder" on the real Worker (--triage-reply; Pamela, thread 2ab5c1c0, m7815 and m7825): the reply
+ * field is the room's composer bound to the item's room, so `@` lists the room's people and a pick is a mention link;
+ * a sent reply is at the end of the thread's preview at once ("enviando…"), the thread's copy takes its place, the
+ * item gets "respondida", and the triage goes on. The browser test with a held answer is
+ * scripts/triage-reply-browser.ts.
+ */
+async function triageReplyScreens(
+  page: Page,
+  tag: string,
+  phone: boolean,
+  shots: string[],
+) {
+  const take = async (file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  await page.locator("[data-brief-triage]:visible").first().click();
+  const focus = page.locator("[data-triage-focus]");
+  await focus.waitFor();
+  const first = await focus
+    .locator("[data-triage-item]")
+    .first()
+    .getAttribute("data-triage-item");
+  await focus.locator('[data-triage-key="R"]').first().click();
+  const field = focus.locator(
+    "[data-triage-composer] [data-composer] textarea",
+  );
+  await field.waitFor({ timeout: 15_000 });
+  await field.pressSequentially("Combinado @bi");
+  await focus.getByRole("option", { name: /Bia Souza/ }).waitFor();
+  await take(`triage-reply-mention-${tag}.png`);
+  await page.keyboard.press("Enter");
+  // The pick is a mention link, drawn in the field as the purple @name (as in the room).
+  await focus
+    .locator("[data-triage-composer] [data-field-mention]", { hasText: "@bia" })
+    .waitFor();
+  const text = `vou olhar hoje (${tag}).`;
+  await field.pressSequentially(text);
+  if (phone)
+    await focus.locator("[data-triage-composer] [data-composer-send]").click();
+  else await field.press("Enter");
+  const row = focus.locator("[data-triage-thread] [data-outgoing]", {
+    hasText: text,
+  });
+  await row.waitFor({ timeout: 2_000 });
+  await take(`triage-reply-sending-${tag}.png`);
+  await focus.locator('[data-triage-stamp="replied"]').waitFor();
+  await focus
+    .locator("[data-triage-thread] [data-chat-message]", { hasText: text })
+    .waitFor();
+  assert.equal(await row.count(), 0, "the thread's copy took the row's place");
+  await take(`triage-reply-sent-${tag}.png`);
+  await page
+    .locator(`[data-triage-item]:not([data-triage-item="${first}"])`)
+    .first()
+    .waitFor();
+}
+
+/**
  * chat's summary of the day in the smart Inbox (--inbox-brief, approved mock 7e0ce96a fluxo-1..4): at 1440 px and 390 px
  * in light and dark, the summary (Precisa de você, Parecem concluídas with its proof, Paradas with "Lembrar Bia"), the
  * sidebar foot's "Seu agent · Conectar" (a computer; no banner over the composer), then at 1440 px "Triar agora" one row at a time (receipts on top) and its end. The run
@@ -11500,6 +11563,8 @@ async function inboxBriefScreens(
   browser: import("playwright").Browser,
   shots: string[],
   chat = false,
+  /** --triage-reply: only the triage's "Responder" on the seeded summary (triageReplyScreens). */
+  reply = false,
 ) {
   const call = async (path: string, body: unknown, email?: string) => {
     const response = await fetch(`${base}${path}`, {
@@ -11809,6 +11874,16 @@ async function inboxBriefScreens(
             : "[data-agent-footer] [data-agent-connect]:visible",
         )
         .waitFor();
+      if (reply) {
+        await triageReplyScreens(
+          page,
+          `${scheme}-${width}`,
+          width < 900,
+          shots,
+        );
+        await context.close();
+        continue;
+      }
       if (chat) {
         // Needs you, with "Parecem concluídas" one by one (mock chat-inbox-v3, item 2): one row concluded (its receipt
         // with Desfazer in place), the pointer on the next one (✓ and x; a phone shows them always).

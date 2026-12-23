@@ -1,5 +1,10 @@
 <script lang="ts">
-  import type { Message } from "../../../shared/room";
+  import type { Message, Room } from "../../../shared/room";
+  import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
+  import type {
+    TriageRoom,
+    TriageRoomPort,
+  } from "../../features/smart-inbox/triageReply";
   import type { InboxBrief } from "../../../shared/inboxBrief";
   import type { ChatBridge } from "../../app/chatTypes";
   import { createApplicationCopy } from "../../features/application/copy";
@@ -328,7 +333,8 @@
     save === "wait"
       ? new Promise<boolean>(() => {})
       : Promise.resolve(save !== "fail");
-  const port: InboxBriefPort & { icon(book: string): string | null } = {
+  const port: InboxBriefPort &
+    TriageRoomPort & { icon(book: string): string | null } = {
     icon: () => null,
     open: () => {},
     done: saved,
@@ -348,13 +354,74 @@
               ...(PEEKS[`${r.book}/${r.thread}`] ?? EMPTY),
             })),
       ),
-    thread: (r) =>
-      Promise.resolve(
-        params.get("peek") === "0"
+    thread: (r) => {
+      const got = THREADS[`${r.book}/${r.thread}`];
+      return Promise.resolve(
+        params.get("peek") === "0" || !got
           ? null
-          : (THREADS[`${r.book}/${r.thread}`] ?? null),
-      ),
+          : {
+              ...got,
+              messages: [...got.messages, ...(posted[r.thread] ?? [])],
+            },
+      );
+    },
+    // The reply's composer (triageReply.ts): the item's room as GET /api/books/:id/room reads it, its members for the @
+    // list. ?reply=wait holds each reply's answer until `window.__triageReply()` answers yes; ?reply=fail refuses it.
+    room: (r) => Promise.resolve(roomFor(r.book)),
   };
+  const ROOM_TITLES: Record<string, string> = {
+    r1: "Produto",
+    r2: "Loja",
+    r3: "Time",
+  };
+  const CAIO = "caio@example.test";
+  const roomFor = (book: string): TriageRoom => {
+    const room = {
+      id: book,
+      me: ME,
+      book: { title: ROOM_TITLES[book] ?? book, owner: ME },
+      messages: [],
+      epics: [...brief.needs, ...brief.done, ...brief.stuck].map((row) => ({
+        id: row.thread,
+        title: row.title,
+        tasks: [],
+      })),
+      members: [ME, BIA, CAIO],
+      online: [],
+      suggestions: [],
+      typing: {},
+      names: { [ME]: "Ana Lima", [BIA]: "Bia Souza", [CAIO]: "Caio Reis" },
+      handles: { [ME]: "ana", [BIA]: "bia", [CAIO]: "caio" },
+      uids: { [ME]: "u-ana", [BIA]: "u-bia", [CAIO]: "u-caio" },
+    } as Room;
+    return {
+      room,
+      agents: [],
+      agentsByFull: {},
+      rooms: [],
+      colleagues: [],
+      upload: () => Promise.reject(new Error("offline")),
+      run: runReply,
+    };
+  };
+  // What the room stored of each reply (the thread's copy, with its client_id), by thread.
+  const posted: Record<string, Message[]> = {};
+  let nextId = 100;
+  const held: (() => void)[] = [];
+  (window as unknown as { __triageReply: () => void }).__triageReply = () =>
+    held.splice(0).forEach((go) => go());
+  async function runReply(command: RoomCommand): Promise<CommandOutcome> {
+    const mode = params.get("reply");
+    if (mode === "fail") return { ok: false, error: "forbidden" };
+    if (mode === "wait") await new Promise<void>((go) => held.push(go));
+    if (command.t === "msg" && command.thread)
+      (posted[command.thread] ??= []).push({
+        ...line(nextId++, ME, 0, command.text ?? ""),
+        thread: command.thread,
+        client_id: command.client_id,
+      });
+    return { ok: true };
+  }
   const vb = {
     t,
     name: (email: string) => email.split("@")[0]!,
