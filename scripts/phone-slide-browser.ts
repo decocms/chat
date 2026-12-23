@@ -394,7 +394,7 @@ try {
   const panel = () =>
     expect(page.locator("[data-room-threads-panel]")).toBeVisible();
 
-  await page.goto(`${base}/?inbox`);
+  await page.goto(base);
   await page.locator("[data-phone-tab=rooms]").tap();
   const row = page
     .locator("[data-home-chat]")
@@ -445,7 +445,7 @@ try {
     dispatchEvent(new PopStateEvent("popstate", { state: null }));
   }, `/b/${room}?t=${read}`);
   await chat();
-  await page.goto(`${base}/?inbox`);
+  await page.goto(base);
   await page.locator("[data-phone-tab=threads]").tap();
   const inboxRow = page
     .locator("[data-home-layout=chats] [data-thread-inbox-row]")
