@@ -77,8 +77,8 @@
       thread: row.thread,
     });
     const after = decodeCursor(page?.cursor);
-    const rest = threads
-      .toSorted((a, b) => b.ts - a.ts)
+    const rest = [...threads]
+      .sort((a, b) => b.ts - a.ts)
       .filter((row) => !after || cursorAfter(place(row), after));
     const limit = page?.limit ?? INBOX_PAGE;
     const rows = rest.slice(0, limit);
