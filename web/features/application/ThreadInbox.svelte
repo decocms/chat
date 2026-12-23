@@ -1,41 +1,42 @@
 <script lang="ts">
-  import Avatar from "../../lib/components/Avatar.svelte";
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
-  // (InboxRow, the same height, avatar and type): the thread's opener with the room's tile in the corner, the title and
+  // (InboxRow) and with the room's own thread row (ThreadRow, as InboxList): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
   // list, newest first (msg 4594), through the pill's filter (`filter`, list-pills): the threads where you wrote, were mentioned or your agent spoke; one that
-  // asks something of you (threadInbox.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
+  // asks something of you (threadAsk.ts inboxAsk) carries its reason, request, priority and next action on its row. An agent's line names whose agent it
   // is ("Claude de Ana: … você …": that "você" is Ana). The next page loads when the list's foot comes into view
   // (`onmore`). A click opens its thread as every open does: at what you last read, else the end
   // (threadInbox.ts inboxTarget); a right-click, a long press or Shift+F10 opens the room's thread menu (`onmenu`).
-  import Skeleton from "../../lib/studio/Skeleton.svelte";
+  import InboxSkeleton from "../room-sidebar/InboxSkeleton.svelte";
+  import { FOOT_AT_REST, nearEnd } from "../room-sidebar/nearEnd";
+  import Button from "../../lib/studio/Button.svelte";
   import ThreadInboxSkeleton from "./ThreadInboxSkeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   import { untrack, type Snippet } from "svelte";
-  import { inboxCreatorAvatar, inboxDiff } from "../room-sidebar/inbox";
+  import { DIGIT_ROWS, inboxDiff } from "../room-sidebar/inbox";
   import {
     arrangeList,
     type ListFilter,
     type ListRowFacts,
   } from "../list-pills/model";
   import { createFlipList } from "../../lib/components/flipList";
-  import InboxRow from "../room-sidebar/InboxRow.svelte";
+  import ThreadRow from "../room-sidebar/ThreadRow.svelte";
+  import { rowShortcut, type RowShortcut } from "../room-sidebar/threadRow";
+  import { dismissSeenId } from "../room-sidebar/threadAsk";
+  import { digitTarget } from "../room-sidebar/rowKeys";
+  import { macKeys } from "../app-navigation/shortcut";
   import ThreadMenu from "../room-sidebar/ThreadMenu.svelte";
   import { copyThreadLink } from "../room-sidebar/threadActions";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import type { BadgeCopy } from "../waits/badge";
   import {
-    inboxDismissSeenId,
     keepOpen,
     openPlace,
     threadFacts,
-    type InboxAsk,
     type OpenPlace,
     type ThreadInboxRow,
   } from "./threadInbox";
   import type { MenuPoint } from "../app-navigation/roomMenuTrigger";
   import type { ApplicationInbox, InboxBinding } from "./inbox";
-  import { dueLabel } from "../broadcasts/model";
   let {
     rows,
     drafts,
@@ -52,12 +53,16 @@
     onopen,
     empty,
     more = false,
+    paging = false,
+    failed = false,
     onmore,
+    onretry,
     roomIcon,
     lang,
     menuOwner,
     onstatus,
     filter = "all",
+    keys = false,
   }: {
     rows: readonly ThreadInboxRow[];
     /** Your email: your own last line reads "✓✓ Você:". */
@@ -80,7 +85,13 @@
     empty: string;
     /** More rows wait on the server: the foot of the list asks for them (onmore). */
     more?: boolean;
-    onmore?: () => void;
+    /** `long`: the last page had no row for the pill, so ask for a longer one. */
+    onmore?: (long?: boolean) => void;
+    /** The next page is on its way: the loading row at the foot. */
+    paging?: boolean;
+    /** The last read failed: the foot says so, with "Tentar de novo" (`onretry`). */
+    failed?: boolean;
+    onretry?: () => void;
     /** A room's icon (its tile in the row's corner), by id; null: the marble its name draws. Required, as `lang`: a
      *  list that left it out drew every room's marble on a phone where the computer drew its icon (Gimenes, df22340d
      *  msg 3484). Pass home/model.ts `roomIconById`. */
@@ -106,7 +117,9 @@
     }[];
     /** The pill's filter (list-pills): Não lidas, Esperando você, Abertas. Left out: every row. */
     filter?: ListFilter;
-    conversation?: Snippet<[string]>;
+    conversation?: Snippet<[string, RowShortcut | null]>;
+    /** ⌘1 to ⌘8 open the first rows, as in a room's list: only the sidebar's list, the one that is always in view. */
+    keys?: boolean;
     /** The rows with an unsent draft on this device, by row key (InboxNav, composer/drafts.ts `unsent`). */
     drafts?: ReadonlyMap<string, string>;
   } = $props();
@@ -129,7 +142,10 @@
       menu = {
         binding,
         row,
-        seenId: inboxDismissSeenId(row, drafts?.get(row.key)),
+        seenId: dismissSeenId(
+          { ask: row.ask, lastId: row.item.last?.id },
+          drafts?.get(row.key),
+        ),
         trigger,
         point: point ?? { x: box.left + 12, y: box.bottom },
         keyboard: !point,
@@ -252,6 +268,33 @@
     return out;
   });
   let list = $state<HTMLElement | null>(null);
+  // The first rows by their place, threads and conversations alike (a row on its way out has no key).
+  const digits = $derived(
+    keys && !loading
+      ? lines
+          .filter((line) => !leaving.has(line.key))
+          .slice(0, DIGIT_ROWS)
+          .map((line) => line.key)
+      : [],
+  );
+  const shortcutOf = (key: string) => {
+    const digit = digits.indexOf(key) + 1;
+    return digit ? rowShortcut(digit, macKeys, t) : null;
+  };
+  /** A click on the row, as Alt+↓ does (listKeys.ts stepKey): a conversation's row is its own component. */
+  function onwindowkey(event: KeyboardEvent) {
+    const key = digits.length ? digitTarget(event, digits) : null;
+    if (!key) return;
+    const row = [
+      ...(list?.querySelectorAll<HTMLElement>(
+        ":scope > [data-thread-inbox-wrap]",
+      ) ?? []),
+    ]
+      .find((wrap) => wrap.dataset.threadInboxWrap === key)
+      ?.querySelector<HTMLElement>("a, button");
+    row?.scrollIntoView({ block: "nearest" });
+    row?.click();
+  }
   const order = $derived(lines.map((line) => line.key).join());
   const flip = createFlipList(() =>
     list
@@ -266,138 +309,33 @@
     void order;
     untrack(flip.play);
   });
-  /** Calls onmore when the node scrolls into view (or near it), and again each time it comes back. */
-  function nearEnd(node: HTMLElement, ask: (() => void) | undefined) {
-    let current = ask;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) current?.();
-      },
-      { rootMargin: "0px 0px 240px 0px" },
-    );
-    observer.observe(node);
-    return {
-      update(next: (() => void) | undefined) {
-        current = next;
-      },
-      destroy() {
-        observer.disconnect();
-      },
-    };
+  // A pill can hide every row of a page, so the list goes on to the next one until the screen is full or the pages end.
+  // After DRY_PAGES pages in a row with no row for the pill it stops, and a button goes on.
+  const DRY_PAGES = 10;
+  let asked: { rows: number; filter: ListFilter } | null = null;
+  let dry = 0;
+  let stopped = $state<ListFilter | null>(null);
+  const paused = $derived(stopped === filter);
+  const foot = $derived(more && !!onmore);
+  function nextPage() {
+    if (paging || holding || failed) return;
+    dry = asked?.filter === filter && lines.length <= asked.rows ? dry + 1 : 0;
+    asked = { rows: lines.length, filter };
+    if (dry >= DRY_PAGES) stopped = filter;
+    else onmore?.(dry > 0);
   }
-  // Why a thread you only follow is here, in the mock's words (the server only adds reasons: an unknown one is left
-  // out). "need" is not one: a thread that waits on you now has its ask, and an old "need" (it only grows) says
-  // nothing about now.
-  const whyLabel = (why: string) =>
-    why === "mentioned"
-      ? t("Você foi marcado")
-      : why === "wrote"
-        ? t("Você abriu ou escreveu")
-        : why === "agent"
-          ? t("Seu agent falou")
-          : "";
-  /** Who asks, by name: the wait's, else the address book's. */
-  const asker = (ask: InboxAsk) =>
-    ask.from ? ask.from.name || name(ask.from.email) : null;
-  /** A row that waits on you, in words: why (who asks what), the request, and what you do next. No priority pill:
-   *  the priority shows only in chat's summary of the day (Pamela, 2026-12-17); it still orders the rows. */
-  function askView(ask: InboxAsk) {
-    const who = asker(ask);
-    const [reason, next] =
-      ask.kind === "blocked"
-        ? [
-            t("Seu agent está parado no terminal"),
-            t("Responder ao agent no terminal"),
-          ]
-        : ask.kind === "question"
-          ? [t("Seu agent pergunta"), t("Responder ao agent")]
-          : ask.kind === "ask"
-            ? who
-              ? [
-                  t("{name} pede algo a você", { name: who }),
-                  t("Responder a {name}", { name: who }),
-                ]
-              : [t("Pedem algo a você"), t("Responder")]
-            : ask.kind === "review"
-              ? [t("Sua tarefa está em revisão"), t("Revisar a tarefa")]
-              : ask.kind === "broadcast"
-                ? [
-                    [
-                      t("Comunicado de {name}", { name: who ?? "" }),
-                      ask.broadcast?.due
-                        ? t("prazo {date}", {
-                            date: dueLabel(ask.broadcast.due, lang),
-                          })
-                        : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · "),
-                    ask.broadcast?.mode === "ack"
-                      ? t("Marcar como ciente")
-                      : t("Marcar como feito"),
-                  ]
-                : ask.kind === "stale"
-                  ? [t("Parada há 3 dias"), t("Decidir o próximo passo")]
-                  : [t("Pronta pra fechar"), t("Marcar como feita")];
-    return {
-      reason,
-      text: ask.text,
-      next: ask.more ? `${next} · ${t("e mais {n}", { n: ask.more })}` : next,
-      nextLabel: t("Próxima ação"),
-    };
+  function goOn() {
+    stopped = asked = null;
+    nextPage();
   }
-  const tip = (row: ThreadInboxRow) => {
-    if (row.ask) {
-      const view = askView(row.ask);
-      return [
-        row.item.title,
-        view.reason,
-        ...(view.text ? [`“${view.text.replace(/\s+/g, " ").trim()}”`] : []),
-        `${view.nextLabel}: ${view.next}`,
-      ];
-    }
-    const why = row.item.why.map(whyLabel).filter(Boolean);
-    return [
-      row.item.title,
-      t("Por que está aqui: {why}", {
-        why: why.length ? why.join(", ") : t("você acompanha esta thread"),
-      }),
-    ];
-  };
-  const preview = (row: ThreadInboxRow) => {
-    const last = row.item.last;
-    if (!last) return null;
-    const agent = last.kind === "agent";
-    return {
-      text: last.text,
-      who:
-        last.author === me && !agent
-          ? { kind: "you" as const }
-          : agent
-            ? {
-                kind: "agent" as const,
-                // Someone else's agent says whose it is: its "você" is its own human, not you (a weekly report
-                // by a colleague's agent read as waiting on you).
-                name:
-                  last.author && last.author !== me && last.author !== "ai"
-                    ? t("{agent} de {name}", {
-                        agent: last.name || "agent",
-                        name: last.author_name || name(last.author),
-                      })
-                    : last.name || "agent",
-                via: last.via ?? undefined,
-              }
-            : {
-                kind: "person" as const,
-                name: last.author_name || name(last.author),
-              },
-    };
-  };
 </script>
+
+<svelte:window onkeydown={onwindowkey} />
 
 {#if loading}<ThreadInboxSkeleton
     label={t("Carregando…")}
-  />{:else if !lines.length}<p
+  />{:else if !lines.length && (failed || (foot && !paused))}<!-- The foot says it. -->
+{:else if !lines.length}<p
     data-thread-inbox-empty
     role="status"
     class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
@@ -423,73 +361,78 @@
         <div class="min-h-0 overflow-hidden">
           {#if entry.kind === "thread"}{@render line(
               entry.row,
-            )}{:else}{@render conversation?.(entry.key)}{/if}
+            )}{:else}{@render conversation?.(
+              entry.key,
+              shortcutOf(entry.key),
+            )}{/if}
         </div>
       </div>
     {/each}
-    <!-- One loading row per page: the next page's rows take its place and a new row follows them, so the row
-         never moves down (a moved row counts as a layout shift; Gimenes, df22340d msg 3296). -->
-    {#if more && onmore}{#key lines.length}<div
-          data-thread-inbox-more
-          use:nearEnd={onmore}
-          role="status"
-          aria-label={t("Carregando…")}
-          class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 gap-y-1.5 px-3 py-2.5"
-        >
-          <Skeleton class="size-8 rounded-full" />
-          <Skeleton class="h-3.5 w-2/5 self-center" />
-          <Skeleton class="col-start-2 h-3 w-3/4" />
-        </div>{/key}{/if}
   </div>{/if}
+{#if loading}{:else if failed}<div
+    data-thread-inbox-failed
+    role="status"
+    class="flex flex-col items-center gap-1 px-4 py-4 text-center text-sm text-muted-foreground"
+  >
+    {t("Não deu para carregar as threads.")}
+    {#if onretry}<Button variant="ghost" size="sm" onclick={onretry}
+        >{t("Tentar de novo")}</Button
+      >{/if}
+  </div>{:else if foot && paused}<div class="flex justify-center py-2">
+    <Button variant="ghost" size="sm" onclick={goOn}>{t("Mostrar mais")}</Button
+    >
+  </div>{:else if foot}<!-- One loading row per page: the next page's rows take its place and a new row follows
+         them, so the row never moves down (a moved row counts as a layout shift; Gimenes, df22340d msg 3296). -->
+  {#key lines.length}<div
+      data-thread-inbox-more
+      use:nearEnd={{
+        ask: nextPage,
+        key: `${paging}/${holding}/${filter}`,
+      }}
+      role="status"
+      class={paging ? undefined : FOOT_AT_REST}
+      aria-label={t("Carregando…")}
+    >
+      <InboxSkeleton rows={1} />
+    </div>{/key}{/if}
 
-{#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const {
-    person,
-    agent,
-  } = inboxCreatorAvatar(
-    item.creator,
-    item.creator_agent,
-    avatarVersion,
-  )}<InboxRow
+{#snippet line(row: ThreadInboxRow)}{@const item = row.item}{@const last =
+    item.last}<ThreadRow
     data-thread-inbox-row={row.key}
     data-inbox-open=""
     data-done={row.done ? "" : undefined}
+    data-inbox-waiting={row.ask?.kind}
     selected={selected === row.key}
     title={item.title}
-    place={item.room}
-    time={item.ts ? ago(item.ts) : null}
+    at={item.ts}
     strong={row.strong}
-    muted={row.done}
     done={row.done}
-    preview={preview(row)}
-    draft={drafts?.get(row.key)
-      ? { label: t("Rascunho"), text: drafts.get(row.key)! }
-      : null}
+    progress={item.tasks}
+    creator={{ author: item.creator, agent: item.creator_agent }}
+    last={last && {
+      author: last.author,
+      text: last.text,
+      kind: last.kind,
+      agentName: last.name,
+      via: last.via,
+    }}
+    about={{ status: row.known ? row.status : null, why: item.why }}
+    draft={drafts?.get(row.key)}
     badge={row.badge}
-    ask={row.ask ? askView(row.ask) : null}
-    data-inbox-waiting={row.ask ? row.ask.kind : undefined}
+    ask={row.ask}
+    {lang}
+    room={{ title: item.room, icon: roomIcon(item.book_id) }}
+    {me}
+    name={(email) =>
+      (email === last?.author && last.author_name) || name(email)}
+    {avatarVersion}
+    {ago}
     {t}
-    tip={tip(row)}
-    labels={{ you: t("Você") }}
     onopen={(event) => onopen(row, event)}
     menu={menuOwner && !row.done ? openMenu(row) : undefined}
     menuOpen={menu?.row.key === row.key && menu.binding === $menuState?.binding}
-  >
-    {#snippet avatar()}<span class="relative block size-8 max-md:size-10"
-        ><Avatar
-          subject={agent ?? person}
-          size={agent ? "base" : "xs"}
-          class={agent
-            ? "size-8 text-base max-md:size-10 max-md:text-lg"
-            : "size-8 max-md:size-10"}
-        /><RoomAvatar
-          title={item.room}
-          icon={roomIcon(item.book_id)}
-          {lang}
-          size="2xs"
-          class="absolute -right-1 -bottom-1 rounded-sm ring-2 ring-sidebar max-md:ring-background"
-        /></span
-      >{/snippet}
-  </InboxRow>{/snippet}
+    shortcut={shortcutOf(row.key)}
+  />{/snippet}
 
 {#key menu}{#if menu && menu.binding === $menuState?.binding}{@const {
       row,

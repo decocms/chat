@@ -462,6 +462,151 @@ try {
   assert.equal(loadedFaces.length, 5, JSON.stringify(loadedFaces));
   sameFaces(loadedFaces);
   report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
+
+  // A thread row's one end slot (RowEnd): a red @, else the red number, else the tasks, else a done thread's ✓. The
+  // same in the room's list and in the Inbox, on one axis, and hover moves nothing.
+  await page.goto(`${base}${galleryPath}?probe=row-end`, {
+    waitUntil: "domcontentloaded",
+  });
+  const lists = page.locator("[data-row-end-probe]");
+  await expect(
+    lists.locator('[data-row-end-list="room"] [data-inbox-row]'),
+  ).toHaveCount(10);
+  const slots = (list: "room" | "inbox") =>
+    lists.locator(`[data-row-end-list="${list}"]`).evaluate((root) =>
+      [
+        ...root.querySelectorAll<HTMLElement>(
+          "[data-inbox-row], [data-thread-inbox-row]",
+        ),
+      ].map((row) => {
+        const line = row.querySelector("[data-inbox-preview-line]")!;
+        const end = [...line.children].slice(1);
+        const box = end[0]?.getBoundingClientRect();
+        return {
+          id: (row.dataset.inboxRow ?? row.dataset.threadInboxRow)!
+            .split("/")
+            .at(-1)!,
+          count: end.length,
+          html: end.map((one) => one.outerHTML).join(""),
+          label:
+            end[0]?.getAttribute("aria-label") ??
+            end[0]?.querySelector("[aria-label]")?.getAttribute("aria-label") ??
+            null,
+          fromRight: box
+            ? line.getBoundingClientRect().right - (box.x + box.width / 2)
+            : null,
+          height: row.getBoundingClientRect().height,
+        };
+      }),
+    );
+  const roomSlots = await slots("room"),
+    inboxSlots = await slots("inbox");
+  report.rowEnds = { room: roomSlots, inbox: inboxSlots };
+  // The Inbox lists open threads only: the two done ones, last, are the room's.
+  assert.equal(inboxSlots.length, 8);
+  assert.deepEqual(
+    inboxSlots,
+    roomSlots.slice(0, 8),
+    "Both lists draw the same end slot",
+  );
+  assert.deepEqual(
+    Object.fromEntries(roomSlots.map((slot) => [slot.id, slot.label])),
+    {
+      mention: "menção pra você",
+      selected: "menção pra você",
+      number: "1 conversa não lida pra você",
+      long: "1 conversa não lida pra você",
+      question: "2/6 tarefas",
+      progress: "3/7 tarefas",
+      complete: "5/5 tarefas",
+      nothing: null,
+      "done-tasks": "4/4 tarefas",
+      done: "Feito",
+    },
+  );
+  // What waits on you takes the last line's place beside the slot, with the same words in both lists.
+  for (const [id, words] of [
+    ["mention", "Bruno pede algo a você"],
+    ["selected", "Carla pede algo a você"],
+    ["question", "Seu agent pergunta"],
+  ] as const)
+    for (const row of [
+      `[data-inbox-row="${id}"]`,
+      `[data-thread-inbox-row="fixture/${id}"]`,
+    ])
+      await expect(lists.locator(`${row} [data-inbox-reason]`)).toHaveText(
+        words,
+      );
+  await expect(lists.locator("[data-inbox-reason]")).toHaveCount(6);
+  for (const slot of roomSlots) {
+    assert.equal(slot.count, slot.id === "nothing" ? 0 : 1, slot.id);
+    assert.equal(slot.height, roomSlots[0]!.height, slot.id);
+    if (["mention", "selected", "number", "long", "done"].includes(slot.id))
+      assert.equal(slot.fromRight, 9, `${slot.id} is off the number's axis`);
+  }
+  await lists.locator('[data-inbox-row="mention"]').hover();
+  await expect(
+    lists.locator('[data-inbox-row="mention"] [data-inbox-digit]'),
+  ).toHaveCSS("opacity", "1");
+  assert.deepEqual(await slots("room"), roomSlots, "Hover moves no end slot");
+
+  // The Inbox's next pages under a pill (InboxPagesFixture): 35 threads on a server, 10 at a time. A page with no row
+  // for the pill does not stop the list, and the loading row is in view only while a read is on its way.
+  checkpoint("desktop/inbox-pages");
+  const tab = page;
+  const pages = tab.locator("[data-inbox-pages-probe]");
+  const loadingRow = pages.locator("[data-inbox-skeleton]:visible");
+  const openPages = (query: string) =>
+    tab.goto(`${base}${galleryPath}?probe=inbox-pages&${query}`, {
+      waitUntil: "domcontentloaded",
+    });
+  const reads = async () => Number(await pages.getAttribute("data-reads"));
+  const settled = async () => {
+    await expect(loadingRow).toHaveCount(0);
+    const before = await reads();
+    await tab.waitForTimeout(400);
+    await expect(loadingRow).toHaveCount(0);
+    assert.equal(await reads(), before, "The list at rest reads nothing");
+  };
+  await openPages("unread=2,25");
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
+  await settled();
+  await openPages("unread=25");
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(1);
+  await settled();
+  await openPages("unread=");
+  await expect(pages.locator("[data-thread-inbox-empty]")).toBeVisible();
+  await settled();
+  await openPages("unread=all");
+  await expect(pages.locator("[data-thread-inbox-row]")).not.toHaveCount(0);
+  await settled();
+  // A failed page: a button, not a loading row, and no read until it is pressed.
+  await openPages("unread=2,25&fail=2");
+  const retry = pages.getByRole("button", { name: "Tentar de novo" });
+  await expect(retry).toBeVisible();
+  await settled();
+  assert.equal(await reads(), 2);
+  await retry.click();
+  await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
+  await settled();
+  // No row in a long list: the reads stop, and a button goes on.
+  await openPages("unread=990&total=1000&delay=5");
+  const next = pages.getByRole("button", { name: "Mostrar mais" });
+  await expect(next).toBeVisible();
+  await settled();
+  assert((await reads()) <= 12, "The reads for one pill have a limit");
+  await next.click();
+  await expect
+    .poll(async () => {
+      if (await next.isVisible()) await next.click();
+      return pages.locator("[data-thread-inbox-row]").count();
+    })
+    .toBe(1);
+  // A room's Pra você has the same rules.
+  await openPages("list=room&fail=2");
+  await expect(retry).toBeVisible();
+  await settled();
+  assert.equal(await reads(), 2);
   assert.deepEqual(errors, []);
 
   report.status = "passed";

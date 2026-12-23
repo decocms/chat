@@ -819,6 +819,12 @@ export const RoomAgentRow = z.object({
   off_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
   /** With off_reason: the last lines its terminal showed when its runner gave up opening it (src/desiredState.ts). */
   off_detail: z.optional(str),
+  /** A runner's agent that is on and failed since it last listened: how many times the server opened it again
+   *  (src/switchSettle.ts, past RELAUNCH_MAX it waits for its person), and why its last start failed. */
+  retries: z.optional(z.number()),
+  fail_reason: z.optional(z.enum(AGENT_STAGE_REASONS)),
+  /** With fail_reason `missing`: its machine's platform (`win32`, `darwin`, `linux`), for the install command. */
+  fail_detail: z.optional(str),
   /** A live session runs it (it bound its agent with its launch token, or opened by hand). */
   bound: z.optional(z.boolean()),
   /** The connection that runs it now (its context and process), when one does. */
@@ -1314,12 +1320,17 @@ export const MeResult = z.extend(MeData, {
   v: z.string(),
   /** Your feature flags, decided by the server (src/flags.ts). dataflow "wsme": the ws-me data flow. calls true: the
    *  native desktop app may join calls (phase 1, decocms/chat-desktop). smart_inbox true: everyone, since
-   *  2026-12-15 (POST /api/smart-inbox); kept for the clients that read it. */
+   *  2026-12-15 (POST /api/smart-inbox); kept for the clients that read it. thread_prefetch true: the web app reads the
+   *  threads you are likely to open before you open them (web/features/thread-prefetch); other clients ignore it.
+   *  native_back true: the phone web app slides between its pages and keeps its lists (web/features/navigation/motion.ts);
+   *  other clients ignore it. */
   flags: z.optional(
     z.object({
       dataflow: z.optional(z.literal("wsme")),
       calls: z.optional(z.literal(true)),
       smart_inbox: z.optional(z.literal(true)),
+      thread_prefetch: z.optional(z.literal(true)),
+      native_back: z.optional(z.literal(true)),
     }),
   ),
   cached: z.optional(z.literal(true)),

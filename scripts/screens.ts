@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -433,8 +433,8 @@ try {
   }
   if (flag("rename")) {
     // Rename wave 2 (Gimenes #6527): the commands that the app shows say deco-chat. An agent that is on, on a machine
-    // that is offline, shows the command that starts its runner (faked agents answer, test data only); a profile
-    // without a plan reading names `deco-chat statusline`.
+    // that is offline, says the computer sleeps and comes back on its own, with no command (Pamela, thread 7320b629;
+    // faked agents answer, test data only); a profile without a plan reading names `deco-chat statusline`.
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -477,11 +477,12 @@ try {
     });
     await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
     await page.locator("[data-agent-summary]").first().click();
-    const fix = page.locator("[data-agent-cli-down]");
-    await fix.waitFor();
-    if (!(await fix.innerText()).includes("deco-chat watch"))
+    // The computer sleeps and comes back on its own: a grey line, no command (Pamela, thread 7320b629).
+    const status = page.locator('[data-agent="a_offline"] [data-agent-status]');
+    await status.waitFor();
+    if (!/computador dormindo|computer asleep/.test(await status.innerText()))
       throw new Error(
-        "rename: the offline machine does not show deco-chat watch",
+        `rename: the offline machine says "${await status.innerText()}", not that the computer sleeps`,
       );
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "rename-offline-1440.png") });
@@ -983,25 +984,29 @@ try {
       await wizard.waitFor({ state: "detached" });
       await foot.locator('[data-agent="a_new"]').waitFor();
       await shot("added");
+      // A minute later it has not listened: its line says it is still opening, no help block (thread 7320b629).
       await page.clock.fastForward(61_000);
-      await foot.locator('[data-agent-row-error="a_new"]').waitFor();
+      await foot.locator('[data-agent="a_new"] [data-agent-status]').waitFor();
       await shot("error");
       await context.close();
     }
   }
   if (flag("agent-stages")) {
-    // The stages of an agent turned on in a room (shared/agentStage.ts, room f94aedb83899): one row per stage in "Seus
-    // agents": enviando…, abrindo na <máquina>…, iniciando o Claude…, ouvindo, trabalhando, esperando a sessão,
-    // reconectando, and the errors (the runner did not answer, the Claude did not take its agent, the Claude did not
-    // start to listen, the CLI is too old, the machine is offline), each shown with its switch off, a switch the server
-    // turned off with the reason (it fell), and a session opened by hand that fell (no switch, only remove). The room's agents answer is faked here (test data only).
-    for (const [width, height, tag] of [
-      [1440, 900, "1440"],
+    // The status line of each agent in "Seus agents" (shared/agentStatus.ts, Pamela, thread 7320b629): the switch is
+    // the person's intent and stays on; one short line next to it, grey while the app handles it (abrindo, reconectando
+    // sozinho, computador dormindo), strong with one button when it needs the person (não conseguiu reconectar, an old
+    // deco.chat, Claude Code not installed), and a session opened by hand that closed (no switch, only remove). Two
+    // computers, so each line names its computer where it matters. The room's agents answer is faked (test data only).
+    for (const [width, height, tag, scheme] of [
+      [1440, 900, "1440", "light"],
+      [1440, 900, "1440-dark", "dark"],
       // No 390: these steps drive the sidebar's foot; a phone opens the same rows from your row in Equipe (--team).
     ] as const) {
       const phone = width < 900;
       const context = await browser.newContext({
         viewport: { width, height },
+        colorScheme: scheme,
+        locale: "pt-BR",
         ...(phone ? { isMobile: true, hasTouch: true } : {}),
       });
       const page = await context.newPage();
@@ -1028,7 +1033,7 @@ try {
         server_now: now,
         ...stage,
       });
-      const mine = [
+      let mine = [
         row("a_sending", "enviando", { switched_at: now - 2_000 }),
         row("a_opening", "abrindo", {
           switched_at: now - 6_000,
@@ -1085,16 +1090,30 @@ try {
           down_at: now - 30_000,
           online: false,
         }),
+        // Dropped: the server opens it again after a wait (#1589), switched_at in the future.
         row("a_ended", "caiu", {
-          switched_at: now - 3600_000,
-          on: false,
-          off_reason: "ended",
+          switched_at: now + 120_000,
+          retries: 2,
+          fail_reason: "ended",
         }),
+        // Opened again RELAUNCH_MAX times without listening: it waits for its person.
+        row("a_stuck", "nao-voltou", {
+          switched_at: now - 3600_000,
+          retries: 9,
+          fail_reason: "ended",
+        }),
+        // Its computer does not have Claude Code (the runner's `missing`, parked at once).
+        row("a_missing", "sem-claude", {
+          switched_at: now + 1_800_000,
+          retries: 9,
+          fail_reason: "missing",
+          fail_detail: "darwin",
+        }),
+        row("a_off", "desligado", { switched_at: now - 3600_000, on: false }),
         row("a_session", "sem-sessao", {
           switched_at: now - 3600_000,
           on: false,
           managed: false,
-          off_reason: "session",
         }),
       ];
       await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
@@ -1178,7 +1197,10 @@ try {
         a_working: "working",
         a_waiting: "waiting",
         a_reconnecting: "reconnecting",
-        a_ended: "off",
+        a_ended: "sending",
+        a_stuck: "failed",
+        a_missing: "sending",
+        a_off: "off",
         a_session: "off",
       } as const;
       // A session opened by hand that fell has no switch: only remove (owner, msg 7481).
@@ -1202,34 +1224,98 @@ try {
         if (got !== stage)
           throw new Error(`agent-stages: ${pid} is ${got}, not ${stage}`);
       }
-      // Each error shows its whole status and its fix (shared/agentStageText.ts): nothing cut with an ellipsis.
-      for (const pid of [
-        "a_runner",
-        "a_bind",
-        "a_listen",
-        "a_cli",
-        "a_offline",
-        "a_ended",
-        "a_session",
-      ]) {
+      // Each row shows one short line (shared/agentStatus.ts), its switch as its person left it, at most one button,
+      // and no help block under it.
+      const expected: Record<
+        string,
+        { line: string; on: boolean; action: string | null }
+      > = {
+        a_sending: { line: "abrindo o Claude Code…", on: true, action: null },
+        a_listening: { line: "ouvindo", on: true, action: null },
+        a_runner: { line: "reconectando sozinho…", on: true, action: null },
+        a_ended: { line: "reconectando sozinho…", on: true, action: null },
+        a_offline: {
+          line: "dev-box dormindo · volta sozinho",
+          on: true,
+          action: null,
+        },
+        a_reconnecting: {
+          line: "Mac de teste dormindo · volta sozinho",
+          on: true,
+          action: null,
+        },
+        a_cli: {
+          line: "deco.chat desatualizado em Mac de teste",
+          on: true,
+          action: "update",
+        },
+        a_stuck: {
+          line: "não conseguiu reconectar",
+          on: true,
+          action: "retry",
+        },
+        a_missing: {
+          line: "Claude Code não instalado em Mac de teste",
+          on: true,
+          action: "install",
+        },
+        a_off: { line: "desligado", on: false, action: null },
+      };
+      for (const gone of [
+        "[data-agent-fix]",
+        "[data-agent-row-error]",
+        "[data-agent-cli-down]",
+      ])
+        if ((await foot.locator(gone).count()) !== 0)
+          throw new Error(`agent-stages: a row still shows ${gone}`);
+      for (const [pid, want] of Object.entries(expected)) {
         const wrap = foot.locator(`[data-agent-row-wrap="${pid}"]`);
-        const fix =
-          (await wrap.locator("[data-agent-fix]").textContent()) ?? "";
-        const cut = await wrap
-          .locator("[data-agent-status], [data-agent-fix]")
+        const line =
+          (await wrap.locator("[data-agent-status]").getAttribute("title")) ??
+          "";
+        const on =
+          (await wrap
+            .locator('[role="switch"]')
+            .getAttribute("aria-checked")) === "true";
+        const buttons = await wrap
+          .locator("[data-agent-action]")
           .evaluateAll((els) =>
-            els.some((el) => el.scrollWidth > el.clientWidth + 1),
+            els.map((el) => el.getAttribute("data-agent-action")),
           );
-        if (!fix.trim() || cut)
+        const tall = await wrap
+          .locator("[data-agent-status]")
+          .evaluate((el) => el.getBoundingClientRect().height > 20);
+        if (
+          !line.startsWith(want.line) ||
+          on !== want.on ||
+          buttons.length > 1 ||
+          (buttons[0] ?? null) !== want.action ||
+          tall
+        )
           throw new Error(
-            `agent-stages: ${pid} must show its whole status and its fix`,
+            `agent-stages: ${pid} shows "${line}" (switch ${on}, buttons ${buttons.join(",")}), not "${want.line}" (switch ${want.on}, ${want.action ?? "no"} button) on one line`,
           );
       }
+      // The header counts them (the foot's sub-line).
+      const header =
+        (await foot.locator("[data-foot-sub]").first().textContent()) ?? "";
+      if (!/ouvindo/.test(header) || !/precisam de você/.test(header))
+        throw new Error(`agent-stages: the header says "${header}"`);
       await page.waitForTimeout(450);
       await page.screenshot({ path: join(out, `agent-stages-${tag}.png`) });
       shots.push(`agent-stages-${tag}.png`);
-      // The end of the list: working, waiting, reconnecting, a switch the server turned off, and a fallen session
-      // opened by hand (no switch).
+      // A row that needs you, hovered: edit and remove show, the status stays on one line, the button under it.
+      await foot
+        .locator('[data-agent="a_stuck"] [data-agent-action]')
+        .scrollIntoViewIfNeeded();
+      await foot.locator('[data-agent="a_stuck"]').hover();
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(out, `agent-stages-hover-${tag}.png`),
+      });
+      shots.push(`agent-stages-hover-${tag}.png`);
+      // The end of the list: dropped and reconnecting, did not come back, not installed, off by its person, and a
+      // closed session opened by hand (no switch).
       await foot
         .locator('[data-agent-row-wrap="a_session"]')
         .scrollIntoViewIfNeeded();
@@ -1237,6 +1323,51 @@ try {
       await page.waitForTimeout(800);
       await page.screenshot({ path: join(out, `agent-stages-end-${tag}.png`) });
       shots.push(`agent-stages-end-${tag}.png`);
+      // A usual person: three agents on one computer (no machine names), one listening, one reconnecting on its own,
+      // one that did not come back. The header counts them.
+      mine = [
+        row("a_listening", "claude", {
+          switched_at: now - 60_000,
+          listening: true,
+          process: "s_" + "7".repeat(32),
+        }),
+        row("a_ended", "claude-2", {
+          switched_at: now + 120_000,
+          retries: 2,
+          fail_reason: "ended",
+        }),
+        row("a_stuck", "claude-3", {
+          switched_at: now - 3600_000,
+          retries: 9,
+          fail_reason: "ended",
+        }),
+      ];
+      await page.reload({ waitUntil: "networkidle" });
+      await foot.locator("[data-agent-summary]").waitFor({ timeout: 15_000 });
+      if (
+        (await foot
+          .locator('[data-agent-foot="here"]')
+          .getAttribute("data-agent-open")) !== "true"
+      )
+        await foot.locator("[data-agent-summary]").click();
+      await foot.locator('[data-agent="a_stuck"]').waitFor();
+      const sub =
+        (await foot.locator("[data-foot-sub]").first().textContent()) ?? "";
+      if (sub.trim() !== "1 precisa de você · 1 ouvindo · 1 reconectando")
+        throw new Error(`agent-stages: the header of three says "${sub}"`);
+      const named = await foot
+        .locator("[data-agent-status]")
+        .evaluateAll((els) =>
+          els.some((el) => /Mac de teste/.test(el.getAttribute("title") ?? "")),
+        );
+      if (named)
+        throw new Error("agent-stages: one computer, and a row names it");
+      await page.mouse.move(700, 300);
+      await page.waitForTimeout(450);
+      await page.screenshot({
+        path: join(out, `agent-stages-three-${tag}.png`),
+      });
+      shots.push(`agent-stages-three-${tag}.png`);
       await context.close();
     }
   }
@@ -3816,6 +3947,8 @@ try {
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
+  if (flag("doc-table") || flag("doc-table-before"))
+    await docTableScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
   if (flag("main-actions")) await mainActionsScreens(browser, shots);
   if (flag("thread-actions")) await threadActionsScreens(browser, shots);
@@ -3901,6 +4034,7 @@ try {
   if (flag("one-rows")) await oneRowsScreens(browser, shots);
   if (flag("one-threads")) await oneThreadsScreens(browser, shots);
   if (flag("thread-bold")) await threadBoldScreens(browser, shots);
+  if (flag("thread-card-news")) await threadCardNewsScreens(browser, shots);
   if (flag("one-intents")) await oneIntentsScreens(browser, shots);
   if (flag("one-read-point")) await oneReadPointScreens(browser, shots);
   if (flag("cold-cache")) await coldCacheScreens(browser, shots);
@@ -9368,6 +9502,279 @@ async function docClickScreens(
 }
 
 /**
+ * A doc's table as cards on a phone (--doc-table, Pamela, deco.chat thread f1559c1d). At 390 px in light and dark it
+ * saves a doc with a 4-column table (a link, inline code, a mention and an empty first cell), as cards and as the
+ * grid after "Tabela" (scrolled sideways, the first column fixed), and a message with the same table (a grid, as
+ * before). At 1440 px the doc's table is a grid. A 2-column table stays a grid. A doc with a 100-row table scrolls.
+ * With --doc-table-before it saves only the message and the doc at 390 px (for main, before the change). The run fails if a
+ * check fails.
+ */
+async function docTableScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const before = flag("doc-table-before");
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`doc-table: ${text}`);
+    console.log(`doc-table: ok: ${text}`);
+  };
+  const table = [
+    "| Fornecedor | Entrega | Prazo | Onde |",
+    "|---|---|---|---|",
+    "| Buffet Sabor & Cia | Almoço para 80 pessoas, com opção vegana | até 15/01 | Salão 2, entrada lateral |",
+    "| Gráfica Rápida | Crachás e 3 banners, ver [o pedido](https://example.test/pedido) | até 10/01 | `retirada na loja` |",
+    "|  | Microfone sem fio e 2 caixas, @Ana confirma | no dia, 8h | Palco principal |",
+  ].join("\n");
+  const doc = [
+    "# Fornecedores do evento",
+    "",
+    "## Quem entrega o quê",
+    "",
+    table,
+    "",
+    "## Contatos",
+    "",
+    "| Nome | Telefone |",
+    "|---|---|",
+    "| Ana | 11 5555-0101 |",
+    "",
+  ].join("\n");
+  const rows = [
+    "| Item | Dono | Prazo | Status |",
+    "|---|---|---|---|",
+    ...Array.from(
+      { length: 100 },
+      (_, i) =>
+        `| Item ${i + 1} | Pessoa ${(i % 7) + 1} | ${(i % 28) + 1}/01 | ${i % 3 ? "a fazer" : "feito"} |`,
+    ),
+  ].join("\n");
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const preview = (page: Page) =>
+    page.locator("[data-document] [data-document-preview]:visible");
+  async function room(title: string) {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    if (!made.ok) throw new Error(`doc-table: create room: ${made.status}`);
+    const { id } = (await made.json()) as { id: string };
+    return id;
+  }
+  async function openDoc(page: Page) {
+    const button = page.locator('[data-room-pane-button="doc"]:visible');
+    if (!(await preview(page).count())) await button.first().tap();
+    await preview(page).first().waitFor();
+  }
+  // An agent's message is Markdown (a person's is not): its table is the grid to compare.
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectTestAgent(email, "Claude Code (test)");
+  for (const scheme of ["light", "dark"] as const) {
+    const { room_id: id } = (await tool("create_room", {
+      title: `Doc com tabela (${scheme})`,
+    })) as { room_id: string };
+    await tool.switchOn(id);
+    await tool("post", { room_id: id, text: table });
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "pt-BR",
+      colorScheme: scheme,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const phone = await context.newPage();
+    await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await commands(phone, id, [{ t: "doc", text: doc }]);
+    // The message with the table: the same grid as before the change.
+    const message = phone.locator("[data-chat-message]", {
+      hasText: "Gráfica Rápida",
+    });
+    await message.first().waitFor();
+    await message.first().scrollIntoViewIfNeeded();
+    await shot(phone, `doc-table-message-${scheme}-390.png`);
+    check(
+      (await message.locator("[data-doc-table-card]").count()) === 0 &&
+        (await message.locator("table").count()) === 1,
+      `${scheme}: a message's table stays a grid`,
+    );
+    await openDoc(phone);
+    const doc390 = preview(phone);
+    await doc390.getByText("Buffet Sabor & Cia").first().waitFor();
+    await shot(phone, `doc-table-cards-${scheme}-390.png`);
+    // main, before the change: the doc's table as it was is the screen to compare.
+    if (before) {
+      await context.close();
+      continue;
+    }
+    const cards = doc390.locator("[data-doc-table-card]");
+    check((await cards.count()) === 3, `${scheme}: 3 rows are 3 cards`);
+    check(
+      (await cards.nth(2).innerText()).includes("Linha 3"),
+      `${scheme}: an empty first cell has the title "Linha 3"`,
+    );
+    check(
+      (await cards.nth(1).getByRole("link", { name: "o pedido" }).count()) ===
+        1 && (await cards.nth(1).locator("code").count()) === 1,
+      `${scheme}: a link and inline code work in a card`,
+    );
+    check(
+      (await doc390.locator("table").count()) === 1,
+      `${scheme}: a 2-column table stays a grid`,
+    );
+    const overflow = await cards.evaluateAll((nodes) =>
+      nodes.some((node) => node.scrollWidth > node.clientWidth + 1),
+    );
+    check(!overflow, `${scheme}: a long cell wraps in its card`);
+    // The toggle does not open the editor.
+    const toggle = doc390.locator("[data-doc-table-toggle]");
+    await toggle.getByRole("radio", { name: "Tabela" }).tap();
+    await phone.waitForTimeout(300);
+    check(
+      (await phone
+        .locator("[data-document-edit]")
+        .first()
+        .getAttribute("aria-pressed")) === "false",
+      `${scheme}: the toggle does not open the editor`,
+    );
+    const grid = doc390
+      .locator('[data-doc-table="table"] div:has(> table)')
+      .first();
+    await grid.evaluate((node) => node.scrollBy(300, 0));
+    await shot(phone, `doc-table-grid-${scheme}-390.png`);
+    const fixed = await grid.evaluate((node) => {
+      const first = node.querySelector("tbody tr > :first-child")!;
+      return (
+        getComputedStyle(first).position === "sticky" &&
+        Math.abs(
+          first.getBoundingClientRect().left -
+            node.getBoundingClientRect().left,
+        ) < 2 &&
+        node.scrollLeft > 0
+      );
+    });
+    check(
+      fixed,
+      `${scheme}: the grid scrolls sideways, its first column fixed`,
+    );
+    await toggle.getByRole("radio", { name: "Cartões" }).tap();
+    // Copy doc: the doc's Markdown, byte for byte.
+    await phone.locator("[data-document-copy]").first().tap();
+    await phone.waitForTimeout(300);
+    check(
+      (await phone.evaluate(() => navigator.clipboard.readText())) === doc,
+      `${scheme}: copy doc puts the doc's Markdown on the clipboard`,
+    );
+    // A selection of the cards has each value once and no labels.
+    const selected = await cards.first().evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      return getSelection()!.toString();
+    });
+    check(
+      !selected.includes("Entrega") && selected.includes("até 15/01"),
+      `${scheme}: a selection of a card has no labels`,
+    );
+    // A tap on a card's value opens the editor at that cell.
+    await phone.evaluate(() => getSelection()!.removeAllRanges());
+    await cards.first().getByText("Salão 2, entrada lateral").tap();
+    await phone.waitForFunction(() =>
+      (
+        document.querySelector("[data-document-editor] .cm-content")
+          ?.textContent ?? ""
+      ).includes("Salão 2"),
+    );
+    await phone.waitForTimeout(500);
+    const caret = await phone.evaluate(() => {
+      const selection = getSelection();
+      if (!selection?.rangeCount) return "";
+      const range = selection.getRangeAt(0);
+      return range.startContainer.textContent ?? "";
+    });
+    await shot(phone, `doc-table-edit-${scheme}-390.png`);
+    check(
+      caret.includes("Salão 2"),
+      `${scheme}: a tap on a value edits its table row (${JSON.stringify(caret.slice(0, 60))})`,
+    );
+    await context.close();
+    // A computer: the doc is wide, so the table stays a grid.
+    const desk = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await desk.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    const pane = desk.locator("[data-room-document]");
+    if (!(await pane.isVisible()))
+      await desk
+        .locator('[data-room-pane-button="doc"]:visible')
+        .first()
+        .click();
+    await preview(desk).getByText("Buffet Sabor & Cia").first().waitFor();
+    const wide = await preview(desk).evaluate((node) => node.clientWidth);
+    await shot(desk, `doc-table-wide-${scheme}-1440.png`);
+    check(
+      wide < 600 ||
+        (await preview(desk).locator("[data-doc-table-card]").count()) === 0,
+      `${scheme}: a doc ${wide} px wide keeps the grid`,
+    );
+    await desk.close();
+  }
+  if (before) return;
+  // 100 rows: the cards scroll without long frames.
+  const id = await room("Doc com 100 linhas");
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  await phone.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+  await commands(phone, id, [{ t: "doc", text: rows }]);
+  await openDoc(phone);
+  await preview(phone).getByText("Item 100").first().waitFor();
+  const frames = await preview(phone)
+    .first()
+    .evaluate(async (node) => {
+      const times: number[] = [];
+      let last = performance.now();
+      for (let i = 0; i < 120; i++) {
+        node.scrollTop += 80;
+        await new Promise(requestAnimationFrame);
+        const now = performance.now();
+        times.push(now - last);
+        last = now;
+      }
+      times.sort((a, b) => a - b);
+      return {
+        p95: times[Math.floor(times.length * 0.95)]!,
+        max: times.at(-1)!,
+      };
+    });
+  console.log(
+    `doc-table: 100 rows: frame p95 ${frames.p95.toFixed(1)} ms, max ${frames.max.toFixed(1)} ms`,
+  );
+  await shot(phone, "doc-table-100-rows-390.png");
+  check(
+    (await preview(phone).locator("[data-doc-table-card]").count()) === 100,
+    "100 rows are 100 cards",
+  );
+  check(
+    frames.p95 < 50,
+    `100 rows scroll (frame p95 ${frames.p95.toFixed(1)} ms)`,
+  );
+  await phone.close();
+}
+
+/**
  * The message box under a doc (--doc-message, Gui #11950), in a thread with a long doc, two tasks and a long chat.
  * At 390 px: the top bar's Doc button opens the doc and closes it, back to the same place in the chat; so does Back. The
  * message box stays under the doc while it scrolls, its draft is the chat's, and a message goes to the doc's own
@@ -9668,12 +10075,13 @@ async function doneAvatarScreens(
 }
 
 /**
- * The room inbox's chips and its empty "Pra você" (--for-you-empty, Pamela 2026-12-16): three rooms where only test
- * colleagues opened threads (3 open threads by 3 people, 1 open thread, and 1 thread that is done). At 1440 px, light
- * and dark, it saves each room as it opens (on Todas), its "Pra você" (the line and the pill with its faces), the pill
- * under the pointer and with the keyboard's focus, and Todas after a click on the pill; in light also in English. The
- * run fails if a room does not show the three chips, does not open on Todas, if the pill has the wrong text or faces,
- * if the done room shows a pill, or if the pill does not open Todas. `--before` takes the screens without the checks.
+ * The room inbox's pills and its empty "Pra você" (--for-you-empty, Pamela 2026-12-16; opens on Pra você, deco.chat
+ * c0078524 m6025): three rooms where only test colleagues opened threads (3 open threads by 3 people, 1 open thread, and
+ * 1 thread that is done). At 1440 px, light and dark, it saves each room as it opens (on Pra você, empty: the line and
+ * the pill with its faces), the pill under the pointer and with the keyboard's focus, and Todas after a click on the
+ * pill; in light also in English. The run fails if a room does not show the pills, does not open on Pra você, if the
+ * pill has the wrong text or faces, if the done room shows a pill, or if the pill does not open Todas. `--before` takes
+ * the screens without the checks.
  */
 async function forYouEmptyScreens(
   browser: import("playwright").Browser,
@@ -9743,12 +10151,12 @@ async function forYouEmptyScreens(
     page
       .locator("[data-room-sidebar] [data-list-pill]")
       .evaluateAll((els) =>
-        els.map((el) => el.getAttribute("data-inbox-chip")),
+        els.map((el) => el.getAttribute("data-list-pill")),
       );
   const selected = (page: Page) =>
     page
       .locator("[data-room-sidebar] [data-list-pill][aria-selected=true]")
-      .getAttribute("data-inbox-chip");
+      .getAttribute("data-list-pill");
   const runs = [
     { scheme: "light", locale: "pt-BR" },
     { scheme: "dark", locale: "pt-BR" },
@@ -9775,20 +10183,23 @@ async function forYouEmptyScreens(
       await desk.mouse.move(0, 0);
       await desk.waitForTimeout(400);
       check(
-        JSON.stringify(await chips(desk)) === '["you","all","done"]',
+        JSON.stringify((await chips(desk)).slice(0, 3)) ===
+          '["you","all","unread"]',
         `${name}: the chips are ${JSON.stringify(await chips(desk))}`,
       );
       check(
-        (await selected(desk)) === "all",
+        (await selected(desk)) === "you",
         `${name}: it opened on ${await selected(desk)}`,
       );
       await desk.screenshot({ path: join(out, `${name}-landing-1440.png`) });
       shots.push(`${name}-landing-1440.png`);
       const you = desk.locator('[data-room-sidebar] [data-list-pill="you"]');
       if (!(await you.count())) continue;
-      await you.click();
-      await desk.mouse.move(0, 0);
-      await desk.waitForTimeout(300);
+      if ((await selected(desk)) !== "you") {
+        await you.click();
+        await desk.mouse.move(0, 0);
+        await desk.waitForTimeout(300);
+      }
       await desk.screenshot({ path: join(out, `${name}-empty-1440.png`) });
       shots.push(`${name}-empty-1440.png`);
       const sidebar = desk.locator("[data-room-sidebar] [data-sidebar-inbox]");
@@ -23143,6 +23554,285 @@ async function threadBoldScreens(
   if (problems.length) throw new Error(`thread-bold:\n${problems.join("\n")}`);
   console.log(
     "thread-bold: bold in every list while new, plain in every list once read",
+  );
+}
+
+/**
+ * A thread card's "N novas" (--thread-card-news, approved in room b1e9be13fb69, thread 06ad8560). Per scheme, a new
+ * test person (Ana) makes a room "Cartões" with Bruno. Four messages in its main became threads: "Lançamento" (Ana
+ * wrote there), "Notas da reunião" (only Bruno), "Revisão do design" (Bruno @mentions Ana there) and "Checklist
+ * antigo" (Ana wrote there). Bruno then writes 3, 2, 2 and 2 more lines in them, and marks the last one done. At 1440 px Ana
+ * opens the room: the run fails unless only "Lançamento" says "3 novas" and "Revisão do design" "2 novas". A click
+ * on "Lançamento" opens it at "3 mensagens não lidas"; back in the main, its card has no pill. At 390 px, the main.
+ */
+async function threadCardNewsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (
+    method: string,
+    path: string,
+    body: unknown,
+    email: string,
+  ) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  };
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  const persist = process.env.SCREENS_PERSIST;
+  const d1 = (sql: string) =>
+    persist
+      ? $`bunx wrangler d1 execute chat --local --json --persist-to ${persist} --command ${sql}`.quiet()
+      : $`bunx wrangler d1 execute chat --local --json --command ${sql}`.quiet();
+  const problems: string[] = [];
+  const shot = async (page: Page, file: string) => {
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  /** Every card on screen: its thread and its pill's number (0: no pill). */
+  const pills = (page: Page) =>
+    page.locator("[data-thread-card]").evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        id: node.getAttribute("data-thread-card") ?? "",
+        news: Number(
+          node
+            .querySelector("[data-thread-card-news]")
+            ?.getAttribute("data-thread-card-news") ?? 0,
+        ),
+        text:
+          node.querySelector("[data-thread-card-news]")?.textContent?.trim() ??
+          "",
+      })),
+    );
+  for (const scheme of ["light", "dark"] as const) {
+    // A room open reads it (Book: the room's read point moves to its newest line), so each width gets its own room.
+    for (const width of [1440, 390] as const) {
+      const id = () => crypto.randomUUID().slice(0, 8);
+      const ana = `ana.cards.${id()}@example.test`,
+        bruno = `bruno.cards.${id()}@example.test`;
+      await call("POST", "/api/me", { name: "Ana Souza" }, ana);
+      await call("POST", "/api/me", { name: "Bruno Lima" }, bruno);
+      const { id: room } = (await call(
+        "POST",
+        "/api/books",
+        { title: "Cartões" },
+        ana,
+      )) as { id: string };
+      await call("POST", `/api/books/${room}/members`, { email: bruno }, ana);
+      await call("POST", `/api/books/${room}/invite`, { yes: true }, bruno);
+      const users = JSON.parse(
+        (await d1(`SELECT uid FROM users WHERE email = '${ana}'`)).stdout
+          .toString()
+          .replace(/^[^[]*/, ""),
+      ) as { results: { uid: string | null }[] }[];
+      const uid = users[0]?.results[0]?.uid;
+      if (!uid) throw new Error("thread-card-news: Ana has no uid");
+      const post = async (email: string, text: string, thread = "main") =>
+        (
+          (await call(
+            "POST",
+            `/api/books/${room}/post`,
+            { text, thread },
+            email,
+          )) as { id: number }
+        ).id;
+      const launch = id(),
+        notes = id(),
+        review = id(),
+        done = id();
+      const seeding = async (email: string) => {
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 900 },
+        });
+        await context.addCookies([
+          { name: "dev_as", value: encodeURIComponent(email), url: base },
+        ]);
+        const page = await context.newPage();
+        await page.goto(`${base}/b/${room}`, {
+          waitUntil: "load",
+          timeout: 90_000,
+        });
+        return { context, page };
+      };
+      const thread = async (
+        email: string,
+        title: string,
+        threadId: string,
+        first: string,
+        line: string,
+      ) => {
+        const from = await post(email, first);
+        const { context, page } = await seeding(email);
+        await commands(page, room, [
+          { t: "epic", title, id: threadId, from },
+          {
+            t: "msg",
+            thread: threadId,
+            text: line,
+            client_id: crypto.randomUUID(),
+          },
+        ]);
+        await pause(600);
+        await page.goto(`${base}/`, { waitUntil: "load", timeout: 90_000 });
+        await context.close();
+      };
+      await thread(
+        ana,
+        "Lançamento",
+        launch,
+        "Vamos fechar o lançamento desta semana?",
+        "Abri a thread pra gente combinar.",
+      );
+      await thread(
+        bruno,
+        "Notas da reunião",
+        notes,
+        "Notas da reunião de ontem.",
+        "Primeiro rascunho das notas.",
+      );
+      await thread(
+        bruno,
+        "Revisão do design",
+        review,
+        "Revisão do design da home.",
+        "Comecei a revisão.",
+      );
+      await thread(
+        ana,
+        "Checklist antigo",
+        done,
+        "Checklist da versão anterior.",
+        "Tudo certo por aqui.",
+      );
+      for (const text of [
+        "Fechei a data: quinta.",
+        "O texto do post está no doc.",
+        "Falta só a imagem.",
+      ])
+        await post(bruno, text, launch);
+      for (const text of ["Segunda parte das notas.", "Notas revisadas."])
+        await post(bruno, text, notes);
+      await post(
+        bruno,
+        `[@Ana Souza](https://chat.decocms.com/u/${uid}) pode olhar o topo da home?`,
+        review,
+      );
+      await post(bruno, "Mudei o espaçamento também.", review);
+      for (const text of ["Achei mais um item.", "Fechado de novo."])
+        await post(bruno, text, done);
+      // Done after its news (Bruno marks it: an open by Ana would read the room).
+      {
+        const { context, page } = await seeding(bruno);
+        await commands(page, room, [{ t: "epic.done", id: done, done: true }]);
+        await pause(600);
+        await page.goto(`${base}/`, { waitUntil: "load", timeout: 90_000 });
+        await context.close();
+      }
+      await pause(1500);
+      const expected: Record<string, number> = {
+        [launch]: 3,
+        [notes]: 0,
+        [review]: 2,
+        [done]: 0,
+      };
+      const check = (
+        tag: string,
+        seen: { id: string; news: number; text: string }[],
+        want: Record<string, number>,
+      ) => {
+        console.log(
+          `thread-card-news ${tag}: ${seen.map((card) => `${card.id}=${card.news}${card.text ? ` "${card.text}"` : ""}`).join(", ")}`,
+        );
+        for (const [card, n] of Object.entries(want)) {
+          const got = seen.find((one) => one.id === card);
+          if (!got) problems.push(`${tag}: no card for ${card}`);
+          else if (got.news !== n)
+            problems.push(`${tag}: card ${card} says ${got.news}, not ${n}`);
+          else if (n && got.text !== `${n} novas`)
+            problems.push(`${tag}: card ${card} reads "${got.text}"`);
+        }
+      };
+      const phone = width === 390;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await context.addCookies([
+        { name: "dev_as", value: encodeURIComponent(ana), url: base },
+      ]);
+      const page = await context.newPage();
+      try {
+        await page.goto(`${base}/b/${room}`, {
+          waitUntil: "load",
+          timeout: 90_000,
+        });
+        await page
+          .locator(`[data-thread-card="${launch}"]`)
+          .first()
+          .waitFor({ timeout: 60_000 });
+        await page.waitForTimeout(1200);
+        check(`${scheme} ${width} unread`, await pills(page), expected);
+        await page
+          .locator(`[data-thread-card="${launch}"]`)
+          .first()
+          .scrollIntoViewIfNeeded();
+        await shot(page, `thread-card-news-${scheme}-${width}.png`);
+        if (phone) continue;
+        await page
+          .locator(`[data-thread-card="${launch}"] [data-thread-card-news]`)
+          .first()
+          .screenshot({
+            path: join(out, `thread-card-news-pill-${scheme}.png`),
+          });
+        shots.push(`thread-card-news-pill-${scheme}.png`);
+        await page.locator(`[data-thread-card="${launch}"]`).first().click();
+        const divider = page.locator("[data-unread-divider]");
+        await divider.first().waitFor({ timeout: 60_000 });
+        await page.waitForTimeout(800);
+        const count = Number(
+          await divider.first().getAttribute("data-unread-count"),
+        );
+        console.log(`thread-card-news ${scheme}: divider ${count}`);
+        if (count !== 3)
+          problems.push(`${scheme}: the thread opened at ${count}, not 3`);
+        await shot(page, `thread-card-news-opened-${scheme}-1440.png`);
+        await page.goBack({ waitUntil: "load", timeout: 90_000 });
+        await page
+          .locator(`[data-thread-card="${launch}"]`)
+          .first()
+          .waitFor({ timeout: 60_000 });
+        await page.waitForTimeout(1500);
+        check(`${scheme} 1440 read`, await pills(page), {
+          ...expected,
+          [launch]: 0,
+        });
+        await page
+          .locator(`[data-thread-card="${launch}"]`)
+          .first()
+          .scrollIntoViewIfNeeded();
+        await shot(page, `thread-card-news-read-${scheme}-1440.png`);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+  if (problems.length)
+    throw new Error(`thread-card-news:\n${problems.join("\n")}`);
+  console.log(
+    "thread-card-news: the pill shows only on followed threads, equals the unread line and goes once read",
   );
 }
 

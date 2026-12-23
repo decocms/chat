@@ -6,6 +6,10 @@ import AgentFootFixture from "./AgentFootFixture.svelte";
 import SystemLinesFixture from "./SystemLinesFixture.svelte";
 import SnackbarFixture from "./SnackbarFixture.svelte";
 import TaskDoingFixture from "./TaskDoingFixture.svelte";
+import ResumeFixture from "./ResumeFixture.svelte";
+import RowEndFixture from "./RowEndFixture.svelte";
+import InboxPagesFixture from "./InboxPagesFixture.svelte";
+import TriageFixture from "./TriageFixture.svelte";
 
 export function mountGallery(target: Element) {
   const probe = new URLSearchParams(location.search).get("probe");
@@ -22,7 +26,15 @@ export function mountGallery(target: Element) {
               ? SnackbarFixture
               : probe === "task-doing"
                 ? TaskDoingFixture
-                : Gallery,
+                : probe === "resume"
+                  ? ResumeFixture
+                  : probe === "row-end"
+                    ? RowEndFixture
+                    : probe === "inbox-pages"
+                      ? InboxPagesFixture
+                      : probe === "triage"
+                        ? TriageFixture
+                        : Gallery,
     { target },
   );
   return () => unmount(instance);

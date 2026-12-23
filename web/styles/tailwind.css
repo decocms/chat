@@ -198,6 +198,8 @@
   --vb-brand-purple-tint: #efecff;
   /* Purple as text (a count on your own reaction): darker on light, the brand purple on dark. */
   --vb-brand-purple-text: #6a58d6;
+  /* Lime as text (a thread card's "N novas"): a dark green on light (6.2:1 on white), the brand lime on dark. */
+  --vb-brand-lime-text: #4a6b00;
   --vb-brand-yellow-light: #ffc116;
   --vb-brand-yellow-dark: #392b02;
   --vb-brand-yellow-tint: #fff4d1;
@@ -355,6 +357,7 @@
   --vb-agent-claude: #e07f55;
   --vb-agent-claude-text: #e07f55;
   --vb-brand-purple-text: #a595ff;
+  --vb-brand-lime-text: #d0ec1a;
   --vb-agent-gemini-text: #7c9ef5;
   --vb-agent-copilot-text: #a283e6;
   --vb-agent-codex: #ececec;
@@ -441,6 +444,7 @@
     --vb-agent-claude: #e07f55;
     --vb-agent-claude-text: #e07f55;
     --vb-brand-purple-text: #a595ff;
+    --vb-brand-lime-text: #d0ec1a;
     --vb-agent-gemini-text: #7c9ef5;
     --vb-agent-copilot-text: #a283e6;
     --vb-agent-codex: #ececec;
@@ -614,6 +618,7 @@
   --color-brand-purple-dark: var(--vb-brand-purple-dark);
   --color-brand-purple-tint: var(--vb-brand-purple-tint);
   --color-brand-purple-text: var(--vb-brand-purple-text);
+  --color-brand-lime-text: var(--vb-brand-lime-text);
   --color-brand-yellow-light: var(--vb-brand-yellow-light);
   --color-brand-yellow-dark: var(--vb-brand-yellow-dark);
   --color-brand-yellow-tint: var(--vb-brand-yellow-tint);

@@ -1,3 +1,5 @@
+import { createListPlace } from "../navigation/listPlace";
+import { slidePages } from "../navigation/slide";
 import { listenPageSeen, pageSeen } from "./seen";
 import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
@@ -33,6 +35,21 @@ function readIndexedDb(win: Window): IDBFactory | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The page is on screen, online, and the connection does not ask to save data (web/features/thread-prefetch). */
+function prefetchAllowed(win: Window): boolean {
+  const connection: unknown = Reflect.get(win.navigator, "connection");
+  const say = (name: string) =>
+    connection && typeof connection === "object"
+      ? Reflect.get(connection, name)
+      : undefined;
+  return (
+    win.document.visibilityState === "visible" &&
+    win.navigator.onLine !== false &&
+    say("saveData") !== true &&
+    !/2g$/.test(String(say("effectiveType") ?? ""))
+  );
 }
 
 /** The production document binds browser effects once. Core services have no
@@ -76,10 +93,39 @@ export function createBrowserApplicationServices(options: {
     seen: () => pageSeen(doc),
     listenSeen: (callback) => listenPageSeen(win, doc, callback),
     listenPop(callback) {
-      win.addEventListener("popstate", callback);
-      return () => win.removeEventListener("popstate", callback);
+      const popped = (event: PopStateEvent) =>
+        callback(event.hasUAVisualTransition === true);
+      win.addEventListener("popstate", popped);
+      return () => win.removeEventListener("popstate", popped);
     },
     enqueue: (callback) => win.queueMicrotask(callback),
+    listPlace: createListPlace(win, doc),
+    slide(motion, ready, update, { still, drawn }) {
+      // Read from the tap on, while the browser takes its picture of this page.
+      const saved =
+        ready &&
+        Promise.race([
+          ready(),
+          new Promise((done) => win.setTimeout(done, 120)),
+        ]);
+      const run = async () => {
+        await saved;
+        update();
+        await tick();
+        drawn();
+      };
+      if (
+        still ||
+        typeof doc.startViewTransition !== "function" ||
+        win.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      ) {
+        void run();
+        return;
+      }
+      // A room switch still running ends here: the slide has no layer of its own for the chat.
+      delete doc.documentElement.dataset.vt;
+      latestTransition = slidePages(doc, motion, run);
+    },
     viewTransition(update) {
       const root = doc.documentElement;
       if (
@@ -191,6 +237,10 @@ export function createBrowserApplicationServices(options: {
     messagesApi: createMessagesApi(fetcher),
     contentRpc: createContentRpcClient(fetcher),
     roomCache: createRoomCache(readIndexedDb(win), { onKept: roomsCovered }),
+    threadPrefetch: {
+      idb: readIndexedDb(win),
+      allowed: () => prefetchAllowed(win),
+    },
     accountCopy: readAccountCopy(win),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,

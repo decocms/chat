@@ -78,6 +78,9 @@ export function createRootRoomSession(options: {
   /** The signed-in person before any state arrives (a reload): which account's saved rooms to read. */
   whenAccount?: (found: (email: string) => void) => () => void;
   schedule?: (fn: () => void, ms: number) => unknown;
+  /** The room with what the device already has of the thread that opens (web/features/thread-prefetch), or the same
+   *  room. It never adds a message newer than the room's newest: the room resumes from that one. */
+  prefetched?: (room: Room, thread: string) => Room;
   /** The page is seen (application/seen.ts pageSeen: the tab shows and its window has focus). Only then is the thread
    *  on screen read, as the room reads it (room.here `visible`, #1502). Without it, the page is always seen. */
   seen?: () => boolean;
@@ -436,6 +439,19 @@ export function createRootRoomSession(options: {
       delete: (id: string) => cache.delete(id),
       clear: () => cache.clear(),
     },
+    /** Brings the room that is about to open from IndexedDB into memory, so its first draw is the room and not the
+     *  loading state for one frame. `who`: the account that /api/me answered, null while it is not known (then nothing
+     *  is read). It never waits for the network; `open` resumes from it as from any kept room. */
+    async warm(roomId: string, who: string | null) {
+      const persist = options.persist;
+      const mine = () => active && (account === null || account === who);
+      if (!mine() || !persist || !who || read().roomId === roomId) return;
+      if (cache.has(roomId)) return;
+      const saved = await persist.load(who, roomId).catch(() => null);
+      if (!saved || !mine() || read().roomId === roomId) return;
+      if (cache.has(roomId) || saved.me !== who || !isRoomMember(saved)) return;
+      cache.set(roomId, options.present ? options.present(saved) : saved);
+    },
     open(roomId: string, selected = "main") {
       if (!active) return;
       const intent = generation + 1;
@@ -520,7 +536,7 @@ export function createRootRoomSession(options: {
       const next: RootRoomSnapshot = {
         ...blank(ticket),
         roomId,
-        room,
+        room: room && (options.prefetched?.(room, thread) ?? room),
         thread,
         phase: room ? "cached" : "loading",
         connection,
@@ -577,7 +593,10 @@ export function createRootRoomSession(options: {
           if (drawn)
             state.update((current) => ({
               ...current,
-              room: options.present ? options.present(saved!) : saved,
+              room: (() => {
+                const room = options.present ? options.present(saved!) : saved!;
+                return options.prefetched?.(room, current.thread) ?? room;
+              })(),
               phase: "cached",
             }));
           start();
@@ -586,13 +605,15 @@ export function createRootRoomSession(options: {
     selectThread(thread: string) {
       if (!active) return;
       const before = read();
-      state.update((current) => ({
-        ...current,
-        thread,
-        room:
-          current.room &&
-          (seen() ? readThread(current.room, thread) : current.room),
-      }));
+      const filled = before.room && options.prefetched?.(before.room, thread);
+      state.update((current) => {
+        const room = filled ?? current.room;
+        return {
+          ...current,
+          thread,
+          room: room && (seen() ? readThread(room, thread) : room),
+        };
+      });
       // The Book reads the thread for this tab, and what arrives in it while it shows.
       if (before.thread !== thread && !thread.startsWith("pre:")) {
         before.connection?.send({ t: "thread.open", thread });
@@ -675,6 +696,17 @@ export function createRootRoomSession(options: {
       return true;
     },
     request,
+    /** What was read apart from the connection (the check of a prefetched thread), as the server's own events. Older
+     *  lines only join the room: no transition, so nothing scrolls or notifies. */
+    merge(roomId: string, events: readonly RoomEvent[]) {
+      const { connection, phase } = read(),
+        ticket = generation;
+      if (!connection || phase !== "live" || read().roomId !== roomId) return;
+      for (const event of events)
+        if (event.t === "older")
+          receive(event, roomId, ticket, connection, true, 0);
+        else receive(event, roomId, ticket, connection);
+    },
     /** A definite HTTP membership refusal revokes only the captured live room. */
     denyMembership(
       roomId: string,
