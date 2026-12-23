@@ -12,9 +12,12 @@
    *  place where the room will open, so nothing moves when it lands. To look at only: it is inert, and it does not
    *  scroll, because the room would then open at another place. */
   let {
-    saved,
+    saved: given,
     services,
   }: { saved: SavedThread; services: BrowserApplicationServices } = $props();
+  /** A refused room takes them away while this chat is still drawn: until it is gone, it reads the last ones. */
+  let last = untrack(() => given);
+  const saved = $derived((last = given ?? last));
   const personal = untrack(() => services.personal.state);
   const t = (text: string, vars?: Record<string, string | number>) =>
     services.t(text, vars);
@@ -48,7 +51,7 @@
     list = $derived(saved.list.slice(start, saved.unread ? count : undefined));
   /** The end, or the unread line, as the room's viewport puts it; again when an image changes a height. */
   function land(node: HTMLElement) {
-    let last: { id: string; top: number } | null = null;
+    let mark: { id: string; top: number } | null = null;
     const place = () => {
       node.scrollTop = node.scrollHeight;
       const top = node.getBoundingClientRect().top,
@@ -68,7 +71,7 @@
         count += STEP;
         void tick().then(() => node.isConnected && place());
       }
-      last = shown
+      mark = shown
         ? { id: shown.dataset.chatRow!, top: shown.getBoundingClientRect().top }
         : null;
       // The room's first frame draws at least these rows: none of them goes and comes back.
@@ -85,7 +88,7 @@
     return {
       destroy() {
         observer.disconnect();
-        const from = last;
+        const from = mark;
         if (from) void tick().then(() => settle(from));
       },
     };

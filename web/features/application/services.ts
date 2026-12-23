@@ -35,7 +35,11 @@ import {
 import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
-import type { ContentRpcClient } from "../../../shared/contentRpc";
+import {
+  ContentErrorCode,
+  type ContentError,
+  type ContentRpcClient,
+} from "../../../shared/contentRpc";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
@@ -96,6 +100,12 @@ import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
+
+/** Not a member, no such room, or the HTTP answer that says so. */
+const isRefusal = (error: ContentError) =>
+  error.code === ContentErrorCode.FORBIDDEN ||
+  error.code === ContentErrorCode.NOT_FOUND ||
+  /^http 40[34]$/.test(error.message);
 
 export type ApplicationPwa = Pick<
   PwaService,
@@ -300,6 +310,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   const savedThreadsChanged = writable(0);
   /** The room that ended as removed or not available: nothing saved of it draws until the server sends it again. */
   let refusedRoom: string | null = null;
+  const refuseSaved = (roomId: string | null) => {
+    refusedRoom = roomId;
+    savedThreadsChanged.update((n) => n + 1);
+  };
   // The threads you are likely to open, read before you open them: only for the people with the flag.
   const prefetch: PrefetchGate | null =
     options.threadPrefetch && options.contentRpc
@@ -329,8 +343,21 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           },
         })
       : null;
+  /** The content API, which also tells the loading screen that a room refused you: the data flow takes a refused read
+   *  as no answer, and asks again. */
+  const watchedRpc = (client: ContentRpcClient): ContentRpcClient => ({
+    ...client,
+    call: (async (method: "room.get", params: { room: string }) => {
+      const out = await client.call(method, params);
+      if (method === "room.get" && !out.ok && isRefusal(out.error))
+        refuseSaved(params.room);
+      return out;
+    }) as ContentRpcClient["call"],
+  });
   const plainApi = options.contentRpc
-    ? createDataflowApi(options.contentRpc)
+    ? createDataflowApi(
+        prefetch ? watchedRpc(options.contentRpc) : options.contentRpc,
+      )
     : null;
   const dataflowApi: DataflowApi | null =
     plainApi && prefetch
@@ -518,8 +545,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       flushTarget();
     },
     onTerminal(snapshot) {
-      refusedRoom = snapshot.roomId;
-      savedThreadsChanged.update((n) => n + 1);
+      refuseSaved(snapshot.roomId);
       if (snapshot.roomId && snapshot.phase === "removed")
         prefetch?.lose(snapshot.roomId);
       pending = null;

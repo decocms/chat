@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import type { HomeApi } from "../web/features/home/api";
 import type { Message, Room, RoomEvent } from "../shared/room";
-import type { ContentRpcClient } from "../shared/contentRpc";
+import { ContentErrorCode, type ContentRpcClient } from "../shared/contentRpc";
 import type { RoomCache } from "../web/features/room-cache/store";
 import { createApplicationServices } from "../web/features/application/services";
 import { savedThread } from "../web/features/room-shell/savedThread";
@@ -25,11 +25,14 @@ const settle = async () => {
   for (let n = 0; n < 5; n++) await new Promise((done) => setTimeout(done, 2));
 };
 
-async function app(more: { flag?: boolean; phone?: boolean } = {}) {
+async function app(
+  more: { flag?: boolean; phone?: boolean; live?: boolean } = {},
+) {
   let href = "http://x/",
     entry: unknown = null,
     email = ME,
     dataflow = "wsme",
+    refusal: { code: number; message: string } | null = null,
     link: {
       onEvent(event: RoomEvent): void;
       onRemoved(): void;
@@ -68,6 +71,8 @@ async function app(more: { flag?: boolean; phone?: boolean } = {}) {
   });
   const rpc = {
     async call(method: string, params: { thread?: string }) {
+      if (method === "room.get" && refusal)
+        return { ok: false, error: refusal };
       if (method !== "messages.list") return { ok: false, error: { code: 0 } };
       return {
         ok: true,
@@ -106,7 +111,7 @@ async function app(more: { flag?: boolean; phone?: boolean } = {}) {
         },
         back() {},
       },
-      socketUrl: (path) => path,
+      socketUrl: (path: string) => `ws://x${path}`,
       visible: () => true,
       listenVisibility: () => () => {},
       seen: () => true,
@@ -158,8 +163,8 @@ async function app(more: { flag?: boolean; phone?: boolean } = {}) {
     for (const fn of timers.splice(0)) fn();
     await settle();
   }
-  // The rooms come by the fake connection from here on.
-  dataflow = "off";
+  // The rooms come by the fake connection from here on, or by the data flow as in production (`live`).
+  if (!more.live) dataflow = "off";
   await services.personal.refresh();
   await settle();
   return {
@@ -169,6 +174,7 @@ async function app(more: { flag?: boolean; phone?: boolean } = {}) {
     sent,
     link: () => link!,
     timers,
+    refuse: (error: typeof refusal) => (refusal = error),
     account: (next: string) => (email = next),
     open: async (target: object = {}) => {
       services.actions.navigate({ roomId: ROOM, thread: "main", ...target });
@@ -273,6 +279,34 @@ test("a room that refuses you takes them away at once, and trying again does not
     expect(a.seen()).toBeNull();
     a.services.dispose();
   }
+});
+
+test("the data flow asks a refused room again: its saved messages go at the first refusal", async () => {
+  for (const error of [
+    { code: ContentErrorCode.FORBIDDEN, message: "forbidden" },
+    { code: ContentErrorCode.NOT_FOUND, message: "not found" },
+    { code: -32603, message: "http 403" },
+    { code: -32603, message: "http 404" },
+  ]) {
+    const a = await app({ live: true });
+    a.refuse(error);
+    const shown: boolean[] = [];
+    const stop = a.services.savedThread.changed.subscribe(() =>
+      shown.push(a.seen() !== null),
+    );
+    await a.open();
+    expect(a.seen()).toBeNull();
+    // The loading screen heard it.
+    expect(shown.at(-1)).toBe(false);
+    stop();
+    a.services.dispose();
+  }
+  // No network is not a refusal: they stay.
+  const a = await app({ live: true });
+  a.refuse({ code: -32603, message: "network" });
+  await a.open();
+  expect(a.seen()).not.toBeNull();
+  a.services.dispose();
 });
 
 test("a refused read says so to the loading screen", async () => {
