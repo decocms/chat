@@ -156,9 +156,12 @@ async function run(width: number, scheme: "light" | "dark") {
     ];
     await route.fulfill({ response, json: value });
   });
-  await page.route(/\/api\/waits\/resolve/, (route) =>
-    route.fulfill({ json: { ok: true } }),
-  );
+  // As the server: the wait goes when the request comes.
+  await page.route(/\/api\/waits\/resolve/, (route) => {
+    const { ref } = route.request().postDataJSON() as { ref: string };
+    waits = waits.filter((wait) => wait.ref !== ref);
+    return route.fulfill({ json: { ok: true } });
+  });
 
   // setOffline leaves the open sockets open: the drop closes them too.
   let down = false;
@@ -322,7 +325,6 @@ async function run(width: number, scheme: "light" | "dark") {
   const resolved = page.waitForRequest(/\/api\/waits\/resolve/);
   await press(button("done"));
   await expect(title).toHaveText("Feito");
-  waits = [];
   await page.mouse.move(5, 5);
   await resolved;
   await expect(slot).toHaveCount(0);
