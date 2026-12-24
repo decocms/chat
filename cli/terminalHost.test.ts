@@ -16,20 +16,21 @@ import {
   herdrState,
   loginShellFinds,
   nativeWithHerdr,
+  procTable,
   type HcProblem,
   type HostKind,
 } from "./terminalHost";
 import { hcTerminals, type Terminals } from "./terminals";
 
 describe("the host for new sessions", () => {
-  const choose = (o: { asked?: HostKind; installed?: string; shipped?: string; problem?: HcProblem; bun?: boolean; agents?: boolean }) =>
+  const choose = (o: { asked?: HostKind; installed?: string; shipped?: string; problem?: HcProblem; bun?: boolean; agents?: boolean | null }) =>
     chooseTerminalHost({
       asked: o.asked ?? null,
       installed: o.installed ?? "",
       shipped: o.shipped ?? "",
       problem: () => o.problem ?? null,
       native: () => (o.bun ? { bin: "/bun" } : { why: "no Bun" }),
-      agentsInHerdr: () => !!o.agents,
+      agentsInHerdr: () => (o.agents === undefined ? false : o.agents),
     });
 
   test("the option wins over the environment; any other value is refused", () => {
@@ -55,7 +56,7 @@ describe("the host for new sessions", () => {
     expect(choose({ asked: "hc", shipped: "/app/hc", bun: true })).toEqual({ kind: "hc", bin: "/app/hc" });
     expect(choose({ asked: "hc", bun: true }).kind).toBeNull();
     expect(choose({ asked: "hc", installed: "/hc", problem: "broken", bun: true }).kind).toBeNull();
-    expect(choose({ asked: "hc", installed: "/hc", problem: "old", bun: true })).toMatchObject({ kind: "hc", warn: expect.stringContaining("too old") });
+    expect(choose({ asked: "hc", installed: "/hc", problem: "old", bun: true })).toMatchObject({ kind: null, why: expect.stringContaining("too old") });
   });
 
   test("a broken or old hc on PATH: native with a warning, unless agents run in it", () => {
@@ -63,7 +64,13 @@ describe("the host for new sessions", () => {
     expect(choose({ installed: "/hc", problem: "old", bun: true, agents: true })).toMatchObject({ kind: "native", warn: expect.stringContaining("too old") });
     expect(choose({ installed: "/hc", problem: "broken", bun: true, agents: true })).toMatchObject({ kind: null, why: expect.stringContaining("agents run in it") });
     expect(choose({ installed: "/hc", problem: "broken" }).kind).toBeNull();
-    expect(choose({ installed: "/hc", problem: "old" })).toMatchObject({ kind: "hc" });
+    expect(choose({ installed: "/hc", problem: "old" })).toMatchObject({ kind: null, why: expect.stringContaining("too old") });
+  });
+
+  test("a broken hc, and the process list cannot say if agents run in it: no host, not native", () => {
+    expect(choose({ installed: "/hc", problem: "broken", bun: true, agents: null })).toMatchObject({ kind: null, twice: true, why: expect.stringContaining("could not be read") });
+    expect(choose({ installed: "/hc", problem: "broken", bun: true, agents: true })).toMatchObject({ kind: null, twice: true });
+    expect(choose({ installed: "/hc", bun: true, agents: null })).toEqual({ kind: "hc", bin: "/hc" });
   });
 
   test("what is wrong with an hc", () => {
@@ -115,11 +122,36 @@ describe.skipIf(process.platform === "win32")("programs on this computer", () =>
 describe("the sessions that herdr has when a native runner starts", () => {
   test("adopted, ignored when herdr does not run, waited for when it does not answer", () => {
     const never = () => { throw new Error("asking starts herdr-core"); };
-    expect(earlierSessions({ readable: true, runs: false, agents: false, answers: never })).toBe("ignore");
-    expect(earlierSessions({ readable: true, runs: true, agents: true, answers: () => true })).toBe("adopt");
-    expect(earlierSessions({ readable: true, runs: true, agents: true, answers: () => false })).toBe("wait");
-    expect(earlierSessions({ readable: true, runs: true, agents: false, answers: () => false })).toBe("ignore");
-    expect(earlierSessions({ readable: false, runs: false, agents: false, answers: () => true })).toBe("adopt");
+    expect(earlierSessions({ runs: false, agents: false, answers: never })).toBe("ignore");
+    expect(earlierSessions({ runs: true, agents: true, answers: () => true })).toBe("adopt");
+    expect(earlierSessions({ runs: true, agents: true, answers: () => false })).toBe("wait");
+    expect(earlierSessions({ runs: true, agents: false, answers: () => false })).toBe("ignore");
+  });
+
+  test("unknown is not empty: with no process list and no answer, the runner waits", () => {
+    const unread = herdrState([], () => new Map(), 99);
+    expect(unread).toEqual({ runs: null, agents: null });
+    expect(earlierSessions({ ...unread, answers: () => true })).toBe("adopt");
+    expect(earlierSessions({ ...unread, answers: () => false })).toBe("wait");
+    // A list without this process is cut short.
+    expect(herdrState([{ pid: 1, ppid: 0, command: "init" }], () => new Map(), 99)).toEqual(unread);
+    // herdr runs with a Claude in it, and the environments (whose Claude it is) could not be read.
+    const table = [
+      { pid: 10, ppid: 1, command: "hc serve" },
+      { pid: 12, ppid: 10, command: "claude" },
+      { pid: 99, ppid: 1, command: "deco-chat" },
+    ];
+    const state = herdrState(table, () => null, 99);
+    expect(state).toEqual({ runs: true, agents: null });
+    expect(earlierSessions({ ...state, answers: () => false })).toBe("wait");
+    expect(herdrState(table.filter((r) => r.pid !== 12), () => null, 99)).toEqual({ runs: true, agents: false });
+  });
+
+  test.skipIf(process.platform !== "linux")("Linux with no ps: the process list comes from /proc", () => {
+    const table = procTable();
+    const self = table.find((r) => r.pid === process.pid);
+    expect(self?.ppid).toBe(process.ppid);
+    expect(self?.command).toContain("bun");
   });
 
   test("only an agent under herdr counts, not what an agent left running", () => {
@@ -129,10 +161,11 @@ describe("the sessions that herdr has when a native runner starts", () => {
       { pid: 12, ppid: 11, command: "claude --resume x" },
       { pid: 20, ppid: 1, command: "node /x/dev-server.js" },
       { pid: 21, ppid: 1, command: "claude" },
+      { pid: 99, ppid: 1, command: "deco-chat" },
     ];
-    expect(herdrState(table, () => new Map([[12, "a"]]))).toEqual({ runs: true, agents: true });
-    expect(herdrState(table, () => new Map([[20, "a"], [21, "a"]]))).toEqual({ runs: true, agents: false });
-    expect(herdrState(table.slice(3), () => new Map([[21, "a"]]))).toEqual({ runs: false, agents: false });
+    expect(herdrState(table, () => new Map([[12, "a"]]), 99)).toEqual({ runs: true, agents: true });
+    expect(herdrState(table, () => new Map([[20, "a"], [21, "a"]]), 99)).toEqual({ runs: true, agents: false });
+    expect(herdrState(table.slice(3), () => new Map([[21, "a"]]), 99)).toEqual({ runs: false, agents: false });
   });
 
   const spec = { name: "dc-a-1", cwd: "/tmp", labels: {}, argv: ["fake"] };

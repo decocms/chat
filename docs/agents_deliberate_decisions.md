@@ -9922,7 +9922,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The `hc` that the app ships is not "on PATH". On macOS, a person with no `hc` of their own gets native terminals. The `.deb` puts its `hc` in `/usr/bin`, so there it is on PATH.
   - An app opened from Finder has a short PATH. "On PATH" is then: that PATH, the folders where CLIs install, and what the login shell finds.
   - An `hc` on PATH that does not answer, or that has not the arguments that the runner uses, counts as "none", with a warning. If the runner's agents run in it now, `watch` does not start, because each agent would run twice.
-  - A choice (`--terminals`, `DECO_CHAT_TERMINALS`) that cannot run is an error. Before, the other host took its place with a warning. An unknown value is an error too.
+  - "It cannot be known" is not "no agents": if that `hc` does not answer and the process list cannot be read, `watch` does not start, and a native runner opens nothing and tries again. On Linux with no `ps`, the list comes from `/proc`.
+  - A choice (`--terminals`, `DECO_CHAT_TERMINALS`) that cannot run is an error. Before, the other host took its place with a warning. An unknown value is an error too. An `hc` that is too old is also an error when native terminals cannot run, because each open would fail.
   - A native runner reads the sessions that herdr has and does not close them. Before, it closed them and opened them again. If herdr does not run, the runner does not call `hc`, because each call starts herdr-core.
   - The runner waits 2 minutes before it ends a session from before its start whose agent herdr does not know. Before, it ended it at once.
   - `deco-chat doctor` has the check `terminals` in place of `hc`.

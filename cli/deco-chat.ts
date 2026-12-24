@@ -156,11 +156,13 @@ import {
   isNativeAddress,
   loginShellFinds,
   nativeWithHerdr,
+  procTable,
+  type HerdrState,
   type HostChoice,
 } from "./terminalHost";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.203" */
-const VERSION = "1.10.203";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.205" */
+const VERSION = "1.10.205";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -2417,8 +2419,9 @@ async function stopTerminal(
   return r;
 }
 /** The runner's processes that run with an agent's launch token in their env (pid → agent id). macOS/BSD: `ps -E`;
- *  Linux: /proc/<pid>/environ. Only the person's own processes can be read, which is all the runner opens. */
-function markedProcesses(table: ProcessRow[]): Map<number, string> {
+ *  Linux: /proc/<pid>/environ. Only the person's own processes can be read, which is all the runner opens. null: `ps`
+ *  failed. */
+function markedProcesses(table: ProcessRow[]): Map<number, string> | null {
   const out = new Map<number, string>();
   if (process.platform === "linux") {
     for (const r of table)
@@ -2445,7 +2448,9 @@ function markedProcesses(table: ProcessRow[]): Map<number, string> {
       const a = m && markerOf(m[2]);
       if (a) out.set(Number(m[1]), a);
     }
-  } catch {}
+  } catch {
+    return null;
+  }
   return out;
 }
 let lastSweep = 0;
@@ -2479,7 +2484,7 @@ async function sweep(
   lastSweep = Date.now();
   const table = psTable();
   const marked = markedProcesses(table);
-  if (!table.length) return { ran: false, failed };
+  if (!table.length || !marked) return { ran: false, failed };
   if (!marked.size) return { ran: true, failed };
   let roots: number[];
   try {
@@ -3640,10 +3645,11 @@ function nativeRuntime(self = false): { bin: string } | { why: string } {
   const bin = executables("bun", agentDirs()).find(bunSupportsPty) ?? [inLoginShell("bun")].find((b) => b && bunSupportsPty(b));
   return bin ? { bin } : { why: "native terminals need Bun 1.3.5 or newer, which was not found" };
 }
-/** herdr on this computer now (cli/terminalHost.ts herdrState). `readable`: false when the process table was not. */
-function herdrNow() {
-  const table = psTable();
-  return { readable: table.length > 0, ...herdrState(table, () => markedProcesses(table)) };
+/** herdr on this computer now (cli/terminalHost.ts herdrState). */
+function herdrNow(): HerdrState {
+  let table = psTable();
+  if (!table.length && process.platform === "linux") table = procTable();
+  return herdrState(table, () => markedProcesses(table), process.pid);
 }
 /** The host for new sessions. `self`: only what this process can host (the runner). `check`: change nothing (doctor). */
 function terminalHost(asked: "hc" | "native" | null, o: { self?: boolean; check?: boolean } = {}): HostChoice {
@@ -3657,7 +3663,11 @@ function terminalHost(asked: "hc" | "native" | null, o: { self?: boolean; check?
   });
 }
 /** No host for the agents' terminals: why, what to install (nothing is installed for you), and a non-zero exit. */
-function terminalHostMissing(why: string): never {
+function terminalHostMissing({ why, twice }: { why: string; twice?: true }): never {
+  if (twice)
+    return die(
+      `O \`deco-chat watch\` não abriu nada: um agent poderia rodar duas vezes. Atualize o herdr (hc) ou faça ele responder, e tente de novo.\n\`deco-chat watch\` opened nothing: an agent could run twice. Update herdr (hc) or make it answer, then try again.\n  ${why}`,
+    );
   const win = process.platform === "win32";
   console.error(
     `O \`deco-chat watch\` não tem onde abrir os terminais dos agents: instale ou atualize o herdr (hc)${win ? "" : " ou o Bun"}.\n\`deco-chat watch\` has nowhere to open its agents' terminals: install or update herdr (hc)${win ? "" : " or Bun"}.\n  ${why}\n\n  curl -fsSL https://releases.herdr.dev/core/install.sh | sh${win ? "" : "\n  curl -fsSL https://bun.sh/install | bash"}`,
@@ -5336,7 +5346,7 @@ async function main() {
       if (invalid !== undefined)
         return die(`terminals "${invalid}": use hc ou native. / terminals "${invalid}": use hc or native.`);
       const host = terminalHost(asked);
-      if (!host.kind) return terminalHostMissing(host.why);
+      if (!host.kind) return terminalHostMissing(host);
       if (host.warn) log("warn", "start", host.warn);
       log("info", "start", `terminals: ${host.kind === "hc" ? "herdr (hc)" : "native"}`, { path: tilde(host.bin) });
       // The runner child reads these at each start, so its host stays the same while this process runs.
@@ -5585,7 +5595,7 @@ async function main() {
       // `watch` chose the host. A `watch` from before an update can name one that this runtime does not have: the default then.
       const { asked } = askedTerminals(flags.terminals, process.env.DECO_CHAT_TERMINALS);
       const host = terminalHost(asked === "native" && nativeUnsupported() ? null : asked, { self: true });
-      if (!host.kind) return terminalHostMissing(host.why);
+      if (!host.kind) return terminalHostMissing(host);
       if (host.warn) log("warn", "start", host.warn);
       writeFileSync(lock, String(process.pid));
       const release = () => {
@@ -5602,13 +5612,16 @@ async function main() {
       if (host.kind === "hc") process.env.DECO_CHAT_HC = host.bin;
       else {
         const hc = installedHc() || shippedHc();
+        const now = herdrNow();
         const earlier = earlierSessions({
-          ...herdrNow(),
+          ...now,
           answers: () => !!hc && hcProblem((args) => hcExec(args, hc, 20_000)) !== "broken",
         });
         if (earlier === "wait")
           return die(
-            "Há agents num herdr (hc) que não responde: o runner tenta de novo. / Agents run in a herdr (hc) that does not answer: the runner tries again.",
+            now.agents
+              ? "Há agents num herdr (hc) que não responde: o runner tenta de novo. / Agents run in a herdr (hc) that does not answer: the runner tries again."
+              : "Não deu para ler a lista de processos, e o herdr (hc) não responde: pode haver agents nele. O runner não abre nada e tenta de novo. / The process list could not be read, and herdr (hc) does not answer: agents may run in it. The runner opens nothing and tries again.",
           );
         const native = await nativeTerminals({
           dir: join(HOME, "terminals"),

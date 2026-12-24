@@ -360,6 +360,38 @@ if (process.env.HC_BIN) {
     });
   }
 
+  if (!win)
+    await scenario("hc does not answer and ps fails: never twice", async (use) => {
+      const c = use(computer("blind", { hc: "path" }));
+      const first = c.start(app);
+      const s = await started(c, first, 1);
+      await first.stop();
+      c.fakeHc("exit 1");
+      const ps = join(c.home, "tools", "ps");
+      const linux = process.platform === "linux";
+      for (const [body, says] of [
+        ["exit 1", linux ? "agents run in it" : "could not be read"], // Linux: /proc says it
+        ["echo '1 0 S 00:01 init'", "could not be read"], // a list that is not complete
+      ] as const) {
+        writeFileSync(ps, `#!/bin/sh\n${body}\n`);
+        chmodSync(ps, 0o755);
+        const w = c.start(app);
+        await until(`watch refuses, or a second start (${body})`, () => w.p.exitCode !== null || c.starts().length > 1);
+        expect(c.starts().length === 1, `one start, not ${c.starts().length}: ${w.out()}`);
+        expect(w.p.exitCode === 1 && w.out().includes(says), `says why: ${w.out()}`);
+      }
+      const n = c.start([...app, "--terminals", "native"]);
+      await passes();
+      await started(c, n, 1);
+      expect(alive(s.pid) && c.log().includes("could not be read"), "the runner opens nothing and tries again");
+      Bun.spawnSync(["rm", ps]);
+      c.fakeHc(null);
+      await passes();
+      await started(c, n, 1);
+      expect(alive(s.pid) && c.log().includes("sessions in herdr (hc) stay there"), "adopted when hc answers");
+      await n.stop();
+    });
+
   await scenario("a watch from before this rule, under Node: the new runner stays in hc", async (use) => {
     const c = use(computer("old-watch", { hc: "app", bun: true }));
     const w = c.start([node, cli, "herdr", "--core"], { DECO_CHAT_RUNNER: "1", DECO_CHAT_HC: c.hcFile });
