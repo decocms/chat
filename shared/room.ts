@@ -380,6 +380,9 @@ export type Room = z.infer<typeof RoomSnapshotSchema> & {
   history?: Record<number, MessageVersion[]>;
   /** The message an agent's upload came with, by file id (fileAdd's msg): a room app of the file waits for it. */
   fileMsgs?: Record<string, { id: number; thread: string }>;
+  /** Messages that a whole state did not have and this copy kept (replica/sync.ts keepHeld): they can have an edit or
+   *  a delete that this device missed, until they are read once (checkKept). */
+  kept?: number[];
 };
 
 export type {

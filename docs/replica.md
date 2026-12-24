@@ -41,7 +41,7 @@ Rules:
 
 - **Errors.** No operation throws or rejects. A failure is "none" for `load` and a no-op for the others.
 - **Order.** Operations apply in the order that the client calls them. A `drop` after a `save` is not undone by that save.
-- **Batched saves.** `save` keeps the newest room for each id in memory. One second after the first waiting save, it writes all waiting rooms (one write for each room). A client must also write the waiting rooms before it exits (the CLI adapter has `flush()` for this). The delay is a setting (`delayMs`): 0 writes each save at once (write-through). The browser keeps one second; the CLI hub uses 0, so a reader right after an event finds it on disk.
+- **Batched saves.** `save` keeps the newest room for each id in memory. One second after the first waiting save, it writes all waiting rooms (one write for each room). A client must also write the waiting rooms before it exits (the CLI adapter has `flush()` for this). The delay is a setting (`delayMs`): 0 writes each save at once (write-through). The browser keeps one second; the CLI hub uses 0, so a reader right after an event finds it on disk. `load` returns a room that waits for its write, not the older stored row: if not, two messages in the same second each start from the older row, and the second save loses the first message.
 - **Expiry.** A row whose `savedAt` is more than 7 days (604 800 000 ms) before now is expired. `load` returns none for it and deletes it.
 - **Account check.** `load` uses a row only when `row.account == account` and `row.room.me == account`. A row of another account is not deleted by `load` (only by `keep` or `clear`).
 
@@ -69,7 +69,7 @@ The saved room is the room without what is only true now:
 
 - `typing` is saved as `{}` (empty).
 - `history` (earlier versions of messages that the owner asked for) is not saved.
-- `messages` keeps only the newest 400 (by position: the list is in id order). Older pages come from `messages.list`.
+- `messages` keeps only the newest 400 (by position: the list is in id order). Older pages come from `messages.list`. Over that, it keeps the messages that it has of its unread threads (`unread`): the newest 200 of each thread, and 800 in all.
 - `full` loses each thread that had a message in the part that was cut. That thread is no longer whole in the saved room, so the client must read its older messages when the thread opens.
 
 The other lists are saved as they are. Their size has a limit on the server (for example, the short list of files).
@@ -116,11 +116,16 @@ Keep fields that you do not know. A newer server can send more fields, and a new
 
 The client changes the replica only with room events, in the same way as the reducer (`reduceRoom` in `shared/replica/reduce.ts`). A native client must give the same result for each event. The contract test and `scripts/room-store.test.ts` are the reference cases.
 
-1. **Open.** The client loads the replica and shows it at once. Then it reads the room with `room.get` and `resume: { since, at, eh, rev }`:
+1. **Open.** The client loads the replica and shows it at once, also when it lacks new messages. They join it when they come, and what is on screen does not move. Then it reads the room with `room.get` and `resume: { since, at, eh, rev }`:
    - `since`: the newest message id in the replica.
    - `at`, `eh`, `rev`: the values in the replica.
    - Resume only when the replica has `rev`. Without it, ask without `resume` and replace the replica.
 2. **The answer.** It is a `state` event. With `resume: true`, merge it: messages and acks are upserted by id; `epicsSame` keeps the replica's threads; `epicsOrder` means that only the changed threads came (merge by id, in that order); `filesPatch` merges the changed and removed files; a list that is missing did not change. Without `resume`, the event replaces the room.
+   - **Older messages after a whole state.** A whole state has only the newest 5 messages of a thread that is not open. The browser keeps the older ones that it has of the thread on screen and of each thread that is unread in the replica or in the event (`reduceState` in `shared/replica/sync.ts`). Two rules apply:
+     - Keep them only when the counts prove that no message is missing between: `counts[thread]` in the event less `counts[thread]` in the replica must be the number of different messages of that thread, in the replica and in the event, with an id above the replica's `countsAt` and not above the event's. A thread that is not in the replica's `counts` had 0. If not, or if the replica or the event has no `counts`, take only the event's messages. If the client kept them across a hole, the hole would stay, because the new `rev` says that the replica is up to date.
+     - Such a message can have an edit or a delete that the replica missed. Save the ids in `kept` with the room, and read them one time with `messages.getMany` (`checkKept`). Clear `kept` only after that answer. If a kept message is not there, or is now in another thread, the counts proved nothing: remove the kept messages of that thread.
+     - A client that does not read them again must not keep them. The CLI hub replaces the room.
+   - **An old message alone.** An edit or a reaction can bring one message with an id not above `countsAt` that is older than the replica's first message of its thread (or the replica has none of the thread, and `counts` says that the thread has messages). Do not add it, from a resume or from `messages.getMany`: the messages between would never be read. It comes with its page. In a resume, the newest 60 messages of the thread that you asked for do join.
    - **`full` after a resume.** The server makes `full` and `counts` for the window of a whole state (the newest 60 messages of the open thread, the newest 5 of each other thread that is not done). A resume sends `full` and `counts` too, but not that window: it sends only the open thread's window and the messages that are new or changed. Thus, after the merge, keep a thread in `full` only when the replica has at least `counts[thread]` messages of that thread with an id not above `countsAt` (`wholeThreads` in `shared/replica/reduce.ts`). A thread with no entry in `counts` leaves `full`. A client that shows a thread in `full` does not read its older messages, so a wrong `full` shows a thread with messages missing, or empty.
    - **A thread that the replica does not have.** A replica does not prove that a thread is gone: a closed room takes new messages, not new threads. If the person opens a thread that the replica (or the room in memory) does not have, show it as opening and wait for the answer of a `room.get` that you sent after that. Only that answer says that the thread is gone. If no answer comes (the browser waits 10 seconds), say that it could not open, with a retry.
 3. **Room events.** The client's own socket (`/realtime`) sends `{ "t": "room", "book", "ids", "kind", "seq" }` for each change:
