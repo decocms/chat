@@ -49,7 +49,8 @@
   );
   // A delivered thread no longer asks to be marked done here: an open thread of yours (e) is in the Inbox's "Pra
   // fazer" only (Gimenes, 04/12, D2).
-  // The thread's other waits on you (b, m, t, r: waits/doneAction.ts) are the same bar, with their own actions. One
+  // The thread's other waits on you (m, t: waits/doneAction.ts) are the same bar, with their own actions. Not b: an agent
+  // of yours that stopped is said on the presence line (chat/stopped.ts), and a bar here would move the chat. One
   // resolved here leaves at once; ✓ Feito waits UNDO_MS for Desfazer before it reaches the server.
   const UNDO_MS = 5000;
   // What you resolved here leaves every list at once, also while Desfazer can take it back (`hideWait`, the state
@@ -61,9 +62,7 @@
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
   const waits = $derived(props.hidden ? [] : (props.waits ?? []));
-  const waitHere = $derived(
-    asks.length ? undefined : firstDone(waits, ["b", "m"]),
-  );
+  const waitHere = $derived(asks.length ? undefined : firstDone(waits, ["m"]));
   // "Pedido de ok" (Pamela, deco.chat thread 3bf05c29): a task of yours in review is no card. Its chip goes to the
   // agent's message that asks for the ok, lit, as a #m link does; with several, each click goes to the next one, the
   // oldest first. You answer there, in the conversation, and the room takes the task out of review.

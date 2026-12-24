@@ -644,6 +644,10 @@ export function services(
       callClose(env, roomId, email, session, mids, names),
     callLeave: (roomId, session) =>
       bookStub(env, roomId).callLeave(email, session),
+    agentStopped: (roomId, agent) =>
+      bookStub(env, roomId).agentStopped(roomId, email, agent),
+    noticeSeen: (roomId, msgId) =>
+      bookStub(env, roomId).noticeSeen(roomId, email, msgId),
     callDecline: (roomId) => bookStub(env, roomId).callDecline(roomId, email),
     humanPost: (roomId, text, thread, clientId, extra) =>
       bookStub(env, roomId).humanPost(roomId, email, text, thread, en, {

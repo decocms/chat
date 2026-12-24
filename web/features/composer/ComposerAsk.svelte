@@ -40,7 +40,7 @@
    * the request without an answer (Valls, Dec 2026: Esc is leave): the room marks its questions closed "dismissed"
    * (ask.dismiss), so they do not come back on reload or on another device. Several questions are a slider: ←/→ move, an answer goes to the next one, and
    * "Revisar" shows every answer before "Enviar tudo". One question alone is sent at once (no confirmation, #718).
-   * With no question of your Claude, the thread's other waits on you (`waits`: b, m) come first, the highest one, with
+   * With no question of your Claude, the thread's other waits on you (`waits`: m) come first, the highest one, with
    * its actions from waits/doneAction.ts: Responder / ✓ Feito. A task of yours in review (t) has no card here: its chip
    * over the composer goes to the agent's message that asks for the ok (Composer, Pamela, deco.chat thread 3bf05c29).
    */
@@ -72,7 +72,7 @@
     onsent: (ids: number[]) => void;
     /** The composer's own send hook (the room asks for notifications on the first send). */
     onsend?: () => void;
-    /** The thread's waits on you that the bar handles (b, m: waits/doneAction.ts), yours alone. */
+    /** The thread's waits on you that the bar handles (m: waits/doneAction.ts), yours alone. */
     waits?: readonly DoneWait[];
     /** A wait is done: "undo" (✓ Feito, with Desfazer), "now" (✓ Ciente), "done" (the room already took the command
      *  that clears it). */
@@ -103,10 +103,8 @@
     active = false;
   });
   const open = $derived(asks);
-  /** The thread's highest wait on you, with no question of your Claude waiting (b › m). */
-  const waitNow = $derived(
-    open.length ? undefined : firstDone(waits, ["b", "m"]),
-  );
+  /** The thread's highest wait on you, with no question of your Claude waiting (m; b is on the presence line). */
+  const waitNow = $derived(open.length ? undefined : firstDone(waits, ["m"]));
   /** Its actions; "Outra coisa…" last when none of them hands over to the composer. */
   const waitActions = $derived.by((): DoneAction[] => {
     if (!waitNow) return [];
@@ -642,9 +640,7 @@
             aria-hidden="true"
             class={cn(
               "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-background",
-              waitNow.ref.startsWith("b")
-                ? "text-destructive-text"
-                : "text-brand-purple-text",
+              "text-brand-purple-text",
             )}><Icon icon={BADGE_ICON_OF(waitNow.ref)} size={14} /></span
           >
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">

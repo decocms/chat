@@ -104,6 +104,11 @@ export type ChatActions = {
   agentSwitch?: {
     off: (ack: Ack) => boolean;
     turnOn: (ack: Ack) => void;
+    /** An agent of yours that stopped at a question (chat/stopped.ts): its machine's name, when it is known, and
+     *  "Tentar de novo" (off and on again), when its machine's runner opens it. Undefined: not yours. */
+    stopped?: (
+      ack: Ack,
+    ) => { machine?: string; retry?: () => void } | undefined;
   };
   /** Opens a thread of this room (a new one made from a message, Gimenes #4123). */
   openThread?: (id: string) => void;

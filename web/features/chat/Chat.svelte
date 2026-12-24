@@ -58,6 +58,7 @@
     openRequest,
     withWorkers,
   } from "./presenceLine";
+  import { noticeStopped, stoppedAgents, stoppedAsWork } from "./stopped";
   import { dismissedProds, dismissProd, prodCardShown } from "./prodDismiss";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { startedThread, THREAD_UNDO_MS } from "./threadUndo";
@@ -237,7 +238,10 @@
   const acks = $derived(room.acks),
     epics = $derived(room.epics);
   const statuses = $derived(ackStatuses({ acks, epics }, now));
-  const workers = $derived(threadWorkers(room, thread, now));
+  const stopped = $derived(stoppedAgents(room, now));
+  const workers = $derived(
+    threadWorkers(stoppedAsWork(room, stopped, now), thread, now),
+  );
   const epic = $derived(room.epics.find((e) => e.id === thread));
   /** A sub-thread's origin is a message in its parent thread (Gui #6781): the link names that thread. */
   const originThread = $derived(
@@ -287,10 +291,11 @@
       isMessage(row) ? [{ row, key: rowKey(row, room.me), i }] : [],
     );
     const last = drawn.at(-1)?.row;
-    if (last) {
-      const footer = withWorkers(footers.get(last.id), workers, doingNow);
-      if (footer) footers.set(last.id, footer);
-    }
+    // 0: no message is here yet, and the line stands alone under the thread's first message.
+    const end = last?.id ?? 0;
+    const working = noticeStopped(footers, end, workers, stopped);
+    const footer = withWorkers(footers.get(end), working, doingNow);
+    if (footer) footers.set(end, footer);
     let run: (string | number)[] = [];
     const runs = drawn.map(({ row, key, i }) => {
       run =
@@ -602,12 +607,14 @@
               )}
       </p>{/if}
     <!-- An agent works on the message that started the thread, and no message is here yet to carry the line. -->
-    {#if !presence.last && workers.length}<div class="px-3 pl-17">
+    {#if !presence.last && presence.footers.has(0)}<div class="px-3 pl-17">
         <div class="flex h-6 items-center select-none">
           <div class="min-w-0 flex-1">
             <MessageFooter
-              footer={withWorkers(undefined, workers, doingNow)!}
+              footer={presence.footers.get(0)!}
               {vb}
+              agentSwitch={actions.agentSwitch}
+              onanswer={(ask) => actions.navigate(ask.id, ask.thread)}
               onopen={(id) => actions.navigateRich?.({ kind: "thread", id })}
             />
           </div>

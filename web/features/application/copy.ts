@@ -1497,8 +1497,7 @@ const EN: Readonly<Record<string, string>> = {
   "Nada espera por você agora.": "Nothing is waiting on you now.",
   "Só acompanhando": "Following only",
   "Próxima ação": "Next step",
-  "Seu agent está parado no terminal": "Your agent is stopped in the terminal",
-  "Responder ao agent no terminal": "Answer your agent in the terminal",
+  "Responder ao agent na tela dele": "Answer your agent on its screen",
   "Seu agent pergunta": "Your agent asks",
   "Responder ao agent": "Answer your agent",
   "{name} pede algo a você": "{name} asks you for something",
@@ -1609,7 +1608,6 @@ const EN: Readonly<Record<string, string>> = {
   "Cole o token (sk-ant-…) aqui: o Claude do sandbox já sobe logado na sua assinatura. Fica cifrado, igual à key do freestyle. Sem isso, faça /login no terminal do sandbox.":
     "Paste the token (sk-ant-…) here: the sandbox's Claude starts logged in to your subscription. It's kept encrypted, like the freestyle key. Without it, run /login in the sandbox terminal.",
   "Rodando setup… (até 4 min)": "Running setup… (up to 4 min)",
-  "espera você no terminal": "waiting for you in the terminal",
   "Tirar da fila (já resolvido)": "Take out of the queue (already handled)",
   "mostrar menos": "show less",
   "mostrar mais {n}": "show {n} more",
@@ -1620,8 +1618,8 @@ const EN: Readonly<Record<string, string>> = {
   "seu agent nesta sala": "your agent in this room",
   "todos na sala": "everyone in the room",
   "Nova versão do deco.chat · atualizar": "New deco.chat version · update",
-  "Seu agent espera você no terminal":
-    "Your agent is waiting for you in the terminal",
+  "Seu agent precisa de você na tela dele":
+    "Your agent needs you on its screen",
   feito: "done",
   Lista: "List",
   "Todas as threads": "All threads",
@@ -1657,7 +1655,14 @@ const EN: Readonly<Record<string, string>> = {
     "spent so far on your freestyle account",
   "freestyle.sh conectado": "freestyle.sh connected",
   desconectar: "disconnect",
-  "{who} espera você no terminal": "{who} is waiting for you in the terminal",
+  "{who} está em pausa": "{who} is paused",
+  "em pausa": "paused",
+  "Seu agent @{agent} precisa de você na tela dele, em {machine}":
+    "Your agent @{agent} needs you on its screen, on {machine}",
+  "Seu agent @{agent} precisa de você na tela dele":
+    "Your agent @{agent} needs you on its screen",
+  "Seu agent fez uma pergunta pra você": "Your agent asked you a question",
+  "Fecha e abre o agent de novo": "Closes the agent and opens it again",
   "Na nuvem": "In the cloud",
   "carregando…": "loading…",
   "Conecte sua conta do freestyle.sh": "Connect your freestyle.sh account",

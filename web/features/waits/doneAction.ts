@@ -5,7 +5,8 @@
 //                                asks for the ok (reviewJumps; shared/reviewAsk.ts, the wait's `about`; Pamela, deco.chat
 //                                thread 3bf05c29). You answer the agent there, in the conversation.
 //   a  your Claude's question:   its choices (an answer that replies to it) · Outra coisa… (the composer)
-//   b  your agent stuck:         Responder · ✓ Feito
+//   b  your agent stopped:       no bar and no pill. The line under the message says it, with its button (chat/stopped.ts),
+//                                and a bar that comes and goes here would move the chat. The Inbox still lists it.
 //   e  an open thread of yours:  Marcar feito (the thread is done) · Ainda não (this tab stops asking)
 // Every wait in /api/me is for the person who reads it, so "Feito" only ever shows to the person the wait is for.
 import type { RoomCommand } from "../../../shared/commands";
@@ -37,8 +38,8 @@ export type DoneAction = {
   check?: boolean;
 };
 
-/** The kinds the bar handles, in the order it shows them (b › a › m › t › e). */
-export const DONE_ORDER = ["b", "a", "m", "t", "e"] as const;
+/** The kinds the bar handles, in the order it shows them (a › m › t › e). */
+export const DONE_ORDER = ["a", "m", "t", "e"] as const;
 export type DoneKind = (typeof DONE_ORDER)[number];
 export const doneKind = (wait: Pick<DoneWait, "ref">): DoneKind | null =>
   (DONE_ORDER as readonly string[]).includes(wait.ref[0] ?? "")
@@ -48,8 +49,6 @@ export const doneKind = (wait: Pick<DoneWait, "ref">): DoneKind | null =>
 /** The bar's title for a wait, in Portuguese. */
 export function doneTitle(wait: Pick<DoneWait, "ref">): string {
   switch (doneKind(wait)) {
-    case "b":
-      return "Seu agent espera você no terminal";
     case "a":
       return "Seu Claude pergunta";
     case "m":
@@ -66,7 +65,6 @@ export function doneActions(wait: DoneWait): DoneAction[] {
   const id = wait.ref.slice(1);
   switch (doneKind(wait)) {
     case "m":
-    case "b":
       return [
         { label: "Responder", effect: { kind: "compose" }, primary: true },
         {

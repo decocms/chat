@@ -29,6 +29,7 @@
     onresume,
     agentSwitch,
     onopen,
+    onanswer,
     fresh,
   }: {
     footer: MessageFooter;
@@ -38,11 +39,43 @@
     agentSwitch?: ChatActions["agentSwitch"];
     /** Opens the thread that an agent took a message to. */
     onopen?: (thread: string) => void;
+    /** "Responder": goes to the question your agent asked in the room. */
+    onanswer?: (ask: NonNullable<MessageStatus["ask"]>) => void;
     /** The faces (`agent|email`) that came after the first draw: they fade in. */
     fresh?: (face: string) => boolean;
   } = $props();
   const doing = $derived(footer.statuses.filter((s) => s.kind === "doing"));
-  const others = $derived(footer.statuses.filter((s) => s.kind !== "doing"));
+  const others = $derived(
+    footer.statuses.filter((s) => s.kind !== "doing" && s.kind !== "blocked"),
+  );
+  // The notice (stopped.ts): one line, yours first; the others are a number. Why it stopped is only in your title.
+  const paused = $derived.by(() => {
+    const all = footer.statuses
+      .filter((s) => s.kind === "blocked")
+      .map((status) => ({ status, own: agentSwitch?.stopped?.(status.ack) }))
+      .sort((a, b) => Number(!!b.own) - Number(!!a.own));
+    const [first] = all;
+    if (!first) return null;
+    const { status, own } = first;
+    const agent = status.ack.name || prettyModel(status.ack.who);
+    return {
+      status,
+      says: status.ask
+        ? vb.t("Seu agent fez uma pergunta pra você")
+        : !own
+          ? vb.t("{who} está em pausa", { who: who(status.ack) })
+          : own.machine
+            ? vb.t(
+                "Seu agent @{agent} precisa de você na tela dele, em {machine}",
+                { agent, machine: own.machine },
+              )
+            : vb.t("Seu agent @{agent} precisa de você na tela dele", {
+                agent,
+              }),
+      retry: status.ask ? undefined : own?.retry,
+      more: all.length - 1,
+    };
+  });
   // What the working line says, on one line: one agent by its name; more are a number, their names are in the list.
   const work = $derived.by(() => {
     const [one] = doing;
@@ -334,6 +367,46 @@
         >{/if}</span
     >{/if}{/snippet}
 
+<!-- An agent that stopped at a question: one line too, cut with "…"; its button is never cut. A phone draws "Tentar de
+     novo" as its icon, so the words have the place. -->
+{#snippet pausedLine()}{#if paused}{@const ask =
+      paused.status.ask}{@const retry = paused.retry}<span
+      data-ack-state="blocked"
+      data-agent-notice={ask
+        ? "asked"
+        : retry || paused.status.ack.note
+          ? "needs"
+          : "paused"}
+      class="flex min-w-0 items-center gap-2"
+      ><span
+        class={[
+          // A phone has room for the words only in two short lines: both fit in the line's 24 px.
+          "min-w-0 max-md:line-clamp-2 max-md:text-[11px] max-md:leading-3 md:truncate",
+          (ask || retry) && "text-warning",
+        ]}
+        title={[paused.says, paused.status.ack.note].filter(Boolean).join(": ")}
+        >{ask ? "❓" : "⏸"} {paused.says}</span
+      >{#if paused.more}<span class="shrink-0">+{paused.more}</span
+        >{/if}{#if ask && onanswer}<Button
+          variant="outline"
+          size="xs"
+          class="shrink-0"
+          data-agent-notice-answer
+          onclick={() => onanswer(ask)}>{vb.t("Responder")}</Button
+        >{:else if retry}<Button
+          variant="outline"
+          size="xs"
+          class="shrink-0"
+          data-agent-notice-retry
+          aria-label={vb.t("Tentar de novo")}
+          title={vb.t("Fecha e abre o agent de novo")}
+          onclick={() => void retry()}
+          ><Icon icon="refresh-cw-01" size={12} /><span class="max-md:hidden"
+            >{vb.t("Tentar de novo")}</span
+          ></Button
+        >{/if}</span
+    >{/if}{/snippet}
+
 {#snippet check()}<span
     aria-hidden="true"
     data-readers-check
@@ -345,29 +418,24 @@
   data-message-footer
   class={[
     "flex items-center justify-end gap-2 text-xs text-muted-foreground",
-    // What asks something of you (a question in the terminal, "Pedir de novo") is never cut: it may take a second line.
+    // "Pedir de novo" is never cut: it may take a second line.
     others.length > 0 && "flex-wrap",
   ]}
 >
-  {#if doing.length}{@render doingLine()}{/if}
+  {#if doing.length}{@render doingLine()}{/if}{@render pausedLine()}
   {#each others as status (`${agentOf(status.ack)}|${status.ack.email}|${status.on?.id ?? 0}`)}
     <span
       data-ack-state={status.kind}
-      class={status.kind === "blocked"
-        ? "whitespace-pre-wrap break-words text-warning"
-        : status.kind === "waiting"
-          ? "min-w-0 truncate"
-          : "whitespace-pre-wrap break-words"}
+      class={status.kind === "waiting"
+        ? "min-w-0 truncate"
+        : "whitespace-pre-wrap break-words"}
       title={status.kind === "waiting"
         ? vb.t("aguardando {who}", {
             who: status.owners.map(vb.name).join(", "),
           })
         : undefined}
     >
-      {#if status.kind === "blocked"}⏸ {vb.t("{who} espera você no terminal", {
-          who: who(status.ack),
-        })}{status.ack.note ? `: ${status.ack.note}` : ""}
-      {:else if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
+      {#if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
           who: status.owners.map(vb.name).join(", "),
         })}
       {:else}– {vb.t("{who} parou", {

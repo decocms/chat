@@ -154,8 +154,13 @@ Nothing moves when a person reads, an agent works or a reaction comes (`chat/pre
 3. Messages of one person in a row have one line, at the end of the last one. A status about an earlier message says which one ("está fazendo a 1ª mensagem").
 4. Reactions are on the left. Statuses and faces are on the right. A face that comes fades in, and does not fade in with reduced motion.
 5. A person who read only the first messages of the row has a dimmed face, and the list says it ("leu só a 1ª").
-6. An agent at work is one line, cut with "…". Text that asks something of a person ("espera você no terminal", "Pedir de novo") is never cut.
-7. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
+6. An agent at work is one line, cut with "…". "Pedir de novo" and its text are never cut.
+7. An agent that stopped at a question is one line too (`chat/stopped.ts`), at the end of the chat. Its text can be cut; its button is never cut.
+   - Its person reads "⏸ Seu agent @claude precisa de você na tela dele, em servidor-loja", with "Tentar de novo". The machine shows only when the app knows it. A phone draws "Tentar de novo" as its icon.
+   - If the question is in the room, its person reads "❓ Seu agent fez uma pergunta pra você", with "Responder", which goes to the question.
+   - Everyone else reads "⏸ claude de Ana está em pausa". The server does not send them the reason (`acksFor`, `src/privateAsk.ts`) or the machine.
+   - "Seus agents" says the same in the agent's row, not "trabalhando" (`shared/agentStatus.ts`: `needs`, `asked`). It also says it after 3 failed starts.
+8. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
 
 ## The threads bar
 
@@ -352,7 +357,7 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
    - Two or more requests are a slider: a tab for each request, ←/→ to move, "Revisar", then "Enviar tudo".
    - The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").
    - The request and its answer are private to you (`src/privateAsk.ts`). Thus the line has no "só você vê" badge.
-   - When no request of your Claude waits, the other waits on you in the thread (`b`, `m`, `t`) use the same bar, with the actions of `web/features/waits/doneAction.ts`: `m` and `b` "Responder" or "Feito" (with "Desfazer" for 5 seconds), `t` "Aprovar" or "Devolver". The highest one shows first (`b`, `m`, `t`). The bar starts collapsed as the pill over the composer, because reading a message also clears its `m`. Only the person that the wait is for sees it: the waits come from their `/api/me`.
+   - When no request of your Claude waits, the other waits on you in the thread (`m`, `t`) use the same bar, with the actions of `web/features/waits/doneAction.ts`: `m` "Responder" or "Feito" (with "Desfazer" for 5 seconds), `t` "Aprovar" or "Devolver". The highest one shows first (`m`, `t`). A stopped agent of yours (`b`) has no bar and no pill: the line under the message says it. The bar starts collapsed as the pill over the composer, because reading a message also clears its `m`. Only the person that the wait is for sees it: the waits come from their `/api/me`.
    - A delivered thread that is still open does not ask in the composer to be marked done. Its status in the thread's bar marks it done.
 5. The close button of a view stays in the view.
 
