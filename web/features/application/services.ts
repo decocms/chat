@@ -313,6 +313,23 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         account: () => get(personal.state).me?.email ?? null,
         followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
+        unreadRooms: async () => {
+          const me = await new Promise<MeResult>((found) => {
+            const stop = personal.state.subscribe((value) => {
+              if (!value.me || value.fromCopy) return;
+              found(value.me);
+              // Not in this call: a store can answer before `stop` is here.
+              queueMicrotask(() => stop());
+            });
+          });
+          return me.books
+            .filter(
+              (book) =>
+                Math.max(book.last_human_id, book.last_agent_id) > book.read_id,
+            )
+            .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
+            .map((book) => book.id);
+        },
       })
     : null;
   // The app's call follows its room over the data flow (web/features/call/hub.ts), not over /ws/:id?call=1.

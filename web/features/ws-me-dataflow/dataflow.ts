@@ -18,9 +18,11 @@ import {
   batchEvents,
   readByIds,
   readRoomState,
+  resumeOf,
   type MessagesByIds,
   type Resume,
 } from "../../../shared/replica/sync";
+import { roomHasThread } from "../../../shared/call";
 import type { RoomNotice } from "../home/connection";
 import { errorCode, type ErrorCode } from "../../../shared/errorCodes";
 import { isRoomEventValue, type RoomStateEvent } from "../../../shared/events";
@@ -197,6 +199,10 @@ export function createDataflowApi(client: ContentRpcClient): DataflowApi {
 
 type SeqStorage = Pick<Storage, "getItem" | "setItem"> | null | undefined;
 const seqKey = (account: string) => `deco-realtime-seq:${account}`;
+/** The notices of a closed room wait this long for the rest of their burst. */
+const PREFETCH_WAIT_MS = 100;
+/** After a gap that the log does not have, how many saved rooms are read again. */
+const RESYNC_ROOMS = 5;
 type RoomListener = {
   notice(notice: RoomNotice): void;
   live(event: RoomEvent): void;
@@ -213,6 +219,8 @@ export function createDataflowHub(options: {
   account(): string | null;
   followingProjected?(book: string): void;
   storage?: SeqStorage;
+  /** Your rooms with unread messages, the newest first, once the account is known. */
+  unreadRooms?(): Promise<string[]>;
 }) {
   const listeners = new Map<string, Set<RoomListener>>();
   // Who follows a room's live events without having it open (the app's call): a room's notices still go to the
@@ -241,21 +249,70 @@ export function createDataflowHub(options: {
       /* Kept in memory only. */
     }
   };
+  // The ids that came for each closed room and are not read yet: a burst (and a catch-up of the log) is one read.
+  const waiting = new Map<string, Set<number>>();
   // One prefetch per room at a time; what arrives meanwhile waits for it (in order).
   const chains = new Map<string, Promise<void>>();
-  async function prefetch(notice: RoomNotice) {
+  // The threads that a room was read for, so one that the room does not send asks one time.
+  const asked = new Set<string>();
+  function chain(book: string, step: () => Promise<void>) {
+    const next = (chains.get(book) ?? Promise.resolve())
+      .then(step)
+      .catch(() => {});
+    chains.set(book, next);
+    void next.then(() => {
+      if (chains.get(book) === next) chains.delete(book);
+    });
+    return next;
+  }
+  const isOpen = (book: string) => !!listeners.get(book)?.size;
+  /** The saved room reads what changed since it was saved, as it does when it opens (resumed from its change log). */
+  async function refresh(account: string, saved: Room) {
+    const state = await options.api.room(saved.id, "main", resumeOf(saved));
+    // The room opened meanwhile: its session owns the saved copy now, and has newer state than this one.
+    if (!state || state === "refused" || isOpen(saved.id)) return;
+    const room = reduceRoom(saved, state, saved.id);
+    if (room) options.cache!.save(account, room);
+  }
+  async function prefetch(book: string, ids: number[]) {
     const account = options.account();
-    if (!account || !options.cache || notice.change === "state") return;
-    const saved = await options.cache.load(account, notice.book);
+    if (!account || !options.cache) return;
+    const saved = await options.cache.load(account, book);
     // Only rooms already saved: a room never opened here is read whole when it opens.
     if (!saved) return;
-    const read = await options.api.byIds(notice.book, notice.ids);
-    // The room opened meanwhile: its session owns the saved copy now, and has newer state than this one.
-    if (!read || listeners.get(notice.book)?.size) return;
+    const read = await options.api.byIds(book, ids);
+    if (!read || isOpen(book)) return;
     let room: Room | null = saved;
     for (const event of batchEvents(read))
-      room = room && reduceRoom(room, event, notice.book);
-    if (room) options.cache.save(account, room);
+      room = room && reduceRoom(room, event, book);
+    if (!room) return;
+    options.cache.save(account, room);
+    // A message of a thread that this copy does not have: a notice says that messages came, not that a thread did.
+    const unknown = read.messages.filter(
+      (message) =>
+        !roomHasThread(room, message.thread) &&
+        !asked.has(`${book}/${message.thread}`),
+    );
+    if (!unknown.length) return;
+    for (const message of unknown) asked.add(`${book}/${message.thread}`);
+    await refresh(account, room);
+  }
+  /** The log lost what this device missed: the saved rooms with unread messages read it, the newest first, one at a
+   *  time and at most RESYNC_ROOMS. The others do it when they open. */
+  async function resyncSaved() {
+    const rooms = (await options.unreadRooms?.()) ?? [];
+    let left = RESYNC_ROOMS;
+    for (const book of rooms) {
+      if (!left) return;
+      await chain(book, async () => {
+        const account = options.account();
+        if (!account || !options.cache || isOpen(book)) return;
+        const saved = await options.cache.load(account, book);
+        if (!saved) return;
+        left--;
+        await refresh(account, saved);
+      });
+    }
   }
   const hub = {
     /** The seq for the next /realtime?since=, or null (none known: the socket opens without since). */
@@ -279,11 +336,18 @@ export function createDataflowHub(options: {
         for (const listener of open) listener.notice(notice);
         return;
       }
-      const prior = chains.get(notice.book) ?? Promise.resolve();
-      const next = prior.then(() => prefetch(notice)).catch(() => {});
-      chains.set(notice.book, next);
-      void next.then(() => {
-        if (chains.get(notice.book) === next) chains.delete(notice.book);
+      if (notice.change === "state") return;
+      const more = waiting.get(notice.book);
+      if (more) {
+        for (const id of notice.ids) more.add(id);
+        return;
+      }
+      waiting.set(notice.book, new Set(notice.ids));
+      void chain(notice.book, async () => {
+        await new Promise((done) => setTimeout(done, PREFETCH_WAIT_MS));
+        const ids = [...(waiting.get(notice.book) ?? [])];
+        waiting.delete(notice.book);
+        await prefetch(notice.book, ids);
       });
     },
     /** A room event for the room open over HTTP (room.here). */
@@ -297,7 +361,7 @@ export function createDataflowHub(options: {
       loadSeq();
       if (seq === null || next < seq) saveSeq(next);
     },
-    /** The log no longer had our gap: open rooms read again; saved rooms resume from their change log when they open. */
+    /** The log no longer had our gap: open rooms read again, then the saved rooms with unread messages. */
     resync(next: number) {
       loadSeq();
       saveSeq(next);
@@ -305,6 +369,7 @@ export function createDataflowHub(options: {
         for (const listener of set) listener.resync();
       for (const set of watchers.values())
         for (const watcher of set) watcher.resync();
+      void resyncSaved();
     },
     /** The HTTP fallback (the app came back to the screen): what /realtime may have missed, by events.since. */
     async catchUp() {

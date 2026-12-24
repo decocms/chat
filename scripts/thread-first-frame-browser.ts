@@ -12,6 +12,7 @@ import {
   expect as baseExpect,
   type BrowserContext,
   type Page,
+  type WebSocketRoute,
 } from "@playwright/test";
 
 const expect = baseExpect.configure({ timeout: 30_000 });
@@ -184,16 +185,20 @@ try {
         email,
       );
   };
-  const newThread = async (title: string) => {
+  const newThread = async (title: string, email = ANA) => {
     const id = crypto.randomUUID().slice(0, 8);
-    await post("/api/rpc", [
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "room.command",
-        params: { room, command: { t: "epic", id, title } },
-      },
-    ]);
+    await post(
+      "/api/rpc",
+      [
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "room.command",
+          params: { room, command: { t: "epic", id, title } },
+        },
+      ],
+      email,
+    );
     return id;
   };
   await say("main", 14, ANA);
@@ -214,6 +219,14 @@ try {
     await context.route(/\/api\/(rpc|books\/\w+\/messages)/, async (route) => {
       if (late) await Bun.sleep(LATE);
       await route.continue().catch(() => {});
+    });
+    // The app's socket, to cut it.
+    const sockets = new Set<WebSocketRoute>();
+    let cut = false;
+    await context.routeWebSocket(/\/realtime/, async (socket) => {
+      if (cut) return socket.close();
+      socket.connectToServer();
+      sockets.add(socket);
     });
     const page: Page = await context.newPage();
     page.on("pageerror", (error) =>
@@ -250,6 +263,8 @@ try {
       never?: boolean;
       /** This device lacks the messages: it draws what it has, and they join it. */
       lacks?: boolean;
+      /** The thread is made while Ana is away. */
+      newborn?: boolean;
       /** Ana goes in before this device could read the messages. */
       soon?: boolean;
     }[] = [];
@@ -288,6 +303,51 @@ try {
         await expect(row(id)).toContainText(text(12));
       },
       enter: (id) => press(row(id)),
+    });
+    // The log that the server keeps ended before this device came back: the rooms with unread messages are read again.
+    cases.push({
+      entry: "inbox, app started after a long time",
+      unread: 12,
+      away: async () => {
+        await page.evaluate(
+          (key) => localStorage.setItem(key, "999999999"),
+          `deco-realtime-seq:${ANA}`,
+        );
+        await page.goto("about:blank");
+      },
+      ready: async (id) => {
+        await page.goto(base);
+        await inbox();
+        await expect(row(id)).toContainText(text(12));
+        await page.waitForTimeout(2_000);
+      },
+      enter: (id) => press(row(id)),
+    });
+    // The socket was down while the messages came.
+    cases.push({
+      entry: "inbox, after a reconnect",
+      unread: 12,
+      away: async () => {
+        await inbox();
+        cut = true;
+        for (const socket of sockets) await socket.close();
+        sockets.clear();
+      },
+      ready: async (id) => {
+        cut = false;
+        await expect.poll(() => sockets.size).toBeGreaterThan(0);
+        await page.waitForTimeout(1_500);
+        await expect(row(id)).toContainText(text(12));
+      },
+      enter: (id) => press(row(id)),
+    });
+    // Someone makes the thread while Ana is in the Inbox: this device never had it.
+    cases.push({
+      entry: "new thread",
+      unread: 3,
+      newborn: true,
+      away: inbox,
+      enter: (id) => visit(`/b/${room}?t=${id}`),
     });
     // The room is open on its threads (its main chat on a computer) while the messages come.
     cases.push({
@@ -348,7 +408,8 @@ try {
     for (const [index, one] of cases.entries()) {
       const name = `${one.entry} · ${one.unread} unread · ${width}`;
       step = name;
-      const id = await newThread(`Entrega ${width}-${index + 1}`);
+      const title = `Entrega ${width}-${index + 1}`;
+      let id = await newThread(one.newborn ? `${title}, antes` : title);
       // Not the texts of the unread ones: the room takes the same line of the same person one time.
       await say(id, 6, ANA, 200);
       await say(id, 4, BRUNO, 300);
@@ -362,6 +423,7 @@ try {
       await page.waitForTimeout(1_800);
       await one.away(id);
       await page.waitForTimeout(1_800);
+      if (one.newborn) id = await newThread(title, BRUNO);
       late = !!one.soon;
       await say(id, one.unread);
       const answer = (await (
