@@ -1,5 +1,5 @@
 // The composer's one slot (web/features/composer/ComposerSlot.svelte), in real Chromium against a real loopback Worker.
-// CI runs it with the composer-paste suite. One person's room at 1440, 390 and 360 px, light and dark: each state, two at
+// CI runs it with the design-system suite. One person's room at 1440, 390 and 360 px, light and dark: each state, two at
 // once and what comes back, an open request while the connection drops, and what you type while a row comes. At every
 // step there is at most one row, of one height, and nothing is wider than the screen. It saves a picture of each state.
 import assert from "node:assert/strict";
