@@ -439,14 +439,17 @@ try {
           await view.waitForTimeout(1_000);
           await tab("threads");
           await expect(panel).toBeVisible();
-          await list.evaluate((node) => (node.scrollTop = 240));
+          const place = await list.evaluate(
+            (node) => (node.scrollTop = 120) && node.scrollTop,
+          );
+          assert(place > 0, "The list scrolls");
           await view.waitForTimeout(300);
           await tab("chat");
           await marked("chat");
           await view.waitForTimeout(400);
           await tab("threads");
           await view.waitForTimeout(400);
-          assert.equal(await list.evaluate((node) => node.scrollTop), 240);
+          assert.equal(await list.evaluate((node) => node.scrollTop), place);
           step = `${look} Back`;
           await view.evaluate(() => history.back());
           await marked("chat");
@@ -527,6 +530,18 @@ try {
       .filter(([, bare]) => bare.length),
   );
   assert.deepEqual(errors, []);
+  // What a view covers does not show again when it goes (viewMotion.ts LEAVING_MS).
+  assert.deepEqual(
+    Object.entries(samples)
+      .filter(
+        ([name, list]) =>
+          name.startsWith("390") &&
+          list.some((one) => (one.ends ?? 0) - (one.moves ?? 0) > 400),
+      )
+      .map(([name]) => name),
+    [],
+    "A switch is over when its motion is",
+  );
   report.fab = [
     ...new Set(
       Object.values(samples)
