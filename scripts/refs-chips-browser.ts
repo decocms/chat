@@ -24,6 +24,9 @@
 //  m  the Home's composer (an Inbox item open in its workspace) offers the room's agents in its @ list
 //  n  an avatar or a mention: a click opens the card, a popover on a computer and a bottom drawer on a phone (Escape,
 //     focus, a card over a card, the DM button and the browser's history)
+//  q  on a phone the card is the drawer: as wide as it, on one surface with no edge where the card starts and ends
+//     (the pixels on both sides), no jump when the profile comes, and its button on a small screen; a person, an agent
+//     and a bot, light and dark
 //  i  a link to an agent ([@label](/a/<id>)) is a chip under its current full form, after a rename too
 //  j  hovering an author's name opens their card (the avatar's), with no layout shift; Escape closes it
 //  p  a rename (PATCH room-agents) reaches another member's open tab with no reload: their @ list has the new name
@@ -32,7 +35,13 @@
 // screenshot per case.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
-import { chromium, expect as baseExpect, type Page } from "@playwright/test";
+import {
+  chromium,
+  expect as baseExpect,
+  type BrowserContextOptions,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
@@ -92,10 +101,11 @@ const results: Record<
   { ok: boolean; error?: string; detail?: unknown }
 > = {};
 
-async function person(email: string) {
+async function person(email: string, look: BrowserContextOptions = {}) {
   const context = await browser.newContext({
     locale: "en-US",
     viewport: { width: 1440, height: 900 },
+    ...look,
   });
   context.setDefaultTimeout(30_000);
   await context.addCookies([{ name: "vb_lang", value: "en", url: base }]);
@@ -716,6 +726,7 @@ try {
     await expect(card.locator(`[data-card-dm="${email}"]`)).toBeVisible();
     expect(await avatar.boundingBox()).toEqual(box);
     await expect(bia).not.toHaveURL(/\/b\/dm[0-9a-f]{20}/);
+    await bia.waitForTimeout(500);
     await bia.screenshot({ path: `${output}/n-card.png` });
     await bia.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
@@ -734,6 +745,7 @@ try {
     await expect(bia.locator("[data-card-content] [data-card-dm]")).toHaveCount(
       0,
     );
+    await bia.waitForTimeout(500);
     await bia.screenshot({ path: `${output}/n-agent-card.png` });
     // A click outside closes it.
     await bia.mouse.click(5, 5);
@@ -778,6 +790,247 @@ try {
     await expect
       .poll(() => bia.evaluate(() => document.body.style.pointerEvents))
       .not.toBe("none");
+  });
+
+  await run("q-card-is-the-drawer", async () => {
+    const other = "bia-chips@example.com";
+    const bia = await person(other);
+    await post(bia, `/api/books/${room}/post`, {
+      text: "qcase pessoa",
+      client_id: `chips-q0-${Date.now()}`,
+    });
+    const bot = JSON.parse(
+      await post(ana, `/api/books/${room}/bots`, {
+        name: "Deploy bot",
+        url: "https://bot.example.com/deco",
+      }),
+    ) as { id: string; token: string };
+    assert(bot.id && bot.token, "no bot");
+    const line = await fetch(`${base}/bot/${bot.id}/rooms/${room}/post`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${bot.token}`,
+      },
+      body: JSON.stringify({ text: "qcase bot" }),
+    });
+    assert(line.ok, `bot post: ${line.status}`);
+    await post(ana, `/api/books/${room}/post`, {
+      text: `qcase agent [@x](${base}/a/${agent})`,
+      client_id: `chips-q1-${Date.now()}`,
+    });
+
+    const seen: Record<string, unknown> = {};
+    for (const colorScheme of ["light", "dark"] as const) {
+      const page = await person(email, {
+        colorScheme,
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        deviceScaleFactor: 2,
+      });
+      // A profile waits here while `hold` is set: the drawer of the loading state is measured.
+      let release = () => {};
+      let gate = Promise.resolve();
+      const hold = () => {
+        gate = new Promise((done) => (release = done));
+      };
+      await page.route("**/auth/profile/**", async (route) => {
+        await gate;
+        await route.continue();
+      });
+      // Ana's own agent with all that a card can say: its plan usage, its context and its machine.
+      const at = Date.now();
+      const full = {
+        machine_name: "studio-1",
+        context: { tokens: 62_000, window: 200_000, at, limits: null },
+        usage: {
+          five_hour: { pct: 42, resets_at: Math.round(at / 1000) + 7_200 },
+          seven_day: { pct: 17, resets_at: Math.round(at / 1000) + 259_200 },
+          at,
+          account: { email: "dev@example.com", plan: "Max 5x", org: "Acme" },
+        },
+      };
+      await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
+        const response = await route.fetch();
+        const data = (await response.json()) as { mine?: object[] };
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            mine: data.mine?.map((row) => ({ ...row, ...full })),
+          },
+        });
+      });
+      const row = (text: string) =>
+        page.locator("[data-message-row]").filter({ hasText: text }).last();
+      const drawer = page.locator("[data-card-content]").last();
+      const surface = drawer.locator("[data-drawer-surface]");
+      const box = async (what: Locator) => {
+        const got = await what.boundingBox();
+        assert(got, "no box");
+        return got;
+      };
+      const settle = () => page.waitForTimeout(600);
+      /** The card is as wide as the drawer, and the rows of pixels around its two ends are the same. */
+      const oneSurface = async (card: Locator) => {
+        const outer = await box(surface),
+          inner = await box(card);
+        assert(
+          Math.abs(inner.width - outer.width) <= 1 &&
+            Math.abs(inner.x - outer.x) <= 1,
+          `card ${inner.width} px in a drawer of ${outer.width} px`,
+        );
+        const png = (await page.screenshot()).toString("base64");
+        const edges = [inner.y, inner.y + inner.height].filter(
+          (y) => y > outer.y + 8 && y < outer.y + outer.height - 8,
+        );
+        assert(edges.length, "no edge of the card is in the drawer");
+        const steps = await page.evaluate(
+          async ([data, ys]) => {
+            const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes]));
+            const canvas = new OffscreenCanvas(image.width, image.height);
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0);
+            const scale = image.width / innerWidth;
+            return ys.map((y) => {
+              const at = (offset: number) =>
+                context.getImageData(
+                  0,
+                  Math.round((y + offset) * scale),
+                  image.width,
+                  1,
+                ).data;
+              // Every row of pixels from 6 px over the edge to 6 px under it, against the first.
+              const first = at(-6);
+              let worst = 0;
+              for (let offset = -6; offset <= 6; offset += 1 / scale) {
+                const line = at(offset);
+                const gaps: number[] = [];
+                for (let x = 0; x < line.length; x += 4)
+                  gaps.push(
+                    Math.max(
+                      ...[0, 1, 2].map((i) =>
+                        Math.abs(first[x + i]! - line[x + i]!),
+                      ),
+                    ),
+                  );
+                // A sparkle of the foil is a few pixels: an edge is on all of the line.
+                gaps.sort((a, b) => a - b);
+                worst = Math.max(worst, gaps[Math.floor(gaps.length * 0.8)]!);
+              }
+              return worst;
+            });
+          },
+          [png, edges] as const,
+        );
+        assert(
+          steps.every((step) => step <= 6),
+          `an edge shows: ${steps.join(", ")}`,
+        );
+        return { width: inner.width, height: outer.height, steps };
+      };
+      const shot = (name: string) =>
+        page.screenshot({ path: `${output}/q-${name}-${colorScheme}.png` });
+      const shut = async () => {
+        await page.keyboard.press("Escape");
+        await expect(page.locator("[data-card-content]")).toHaveCount(0);
+      };
+
+      await open(page, room);
+      hold();
+      const trigger = row("qcase pessoa").locator(
+        `[data-message-avatar] [data-card-trigger="${other}"]`,
+      );
+      await trigger.tap();
+      await expect(drawer.locator("[data-card-skeleton]")).toBeVisible();
+      await settle();
+      const loading = await box(surface);
+      await shot("person-loading");
+      release();
+      const profile = drawer.locator("[data-profile-card]");
+      await expect(profile).toBeVisible();
+      await settle();
+      const loaded = await box(surface);
+      assert(
+        Math.abs(loaded.height - loading.height) <= 1,
+        `the drawer jumped: ${loading.height} to ${loaded.height} px`,
+      );
+      await expect(drawer.locator("[data-card-dm]")).toBeInViewport({
+        ratio: 1,
+      });
+      seen[`person ${colorScheme}`] = await oneSurface(profile);
+      await shot("person");
+      await shut();
+
+      await row("qcase bot")
+        .locator("[data-message-avatar] [data-card-trigger]")
+        .tap();
+      const agentCard = drawer.locator("[data-agent-card]");
+      await expect(drawer.locator("[data-bot-created-at]")).toBeVisible();
+      await settle();
+      await expect(drawer.locator("[data-card-manage]")).toBeInViewport({
+        ratio: 1,
+      });
+      seen[`bot ${colorScheme}`] = await oneSurface(agentCard);
+      await shot("bot");
+      await shut();
+
+      hold();
+      await row("qcase agent").locator("[data-rich-agent-mention]").tap();
+      await expect(agentCard).toBeVisible();
+      await settle();
+      const before = await box(surface);
+      release();
+      await settle();
+      await expect(drawer.locator("[data-agent-usage]")).toBeVisible();
+      const after = await box(surface);
+      assert(
+        Math.abs(after.height - before.height) <= 1,
+        `the agent's drawer jumped: ${before.height} to ${after.height} px`,
+      );
+      seen[`agent ${colorScheme}`] = await oneSurface(agentCard);
+      await shot("agent");
+      // Its person's card over it.
+      await drawer.locator("[data-card-trigger]").tap();
+      await expect(profile).toBeVisible();
+      await settle();
+      await oneSurface(profile);
+      await shot("person-over-agent");
+      await page.keyboard.press("Escape");
+      await expect(profile).toHaveCount(0);
+      await shut();
+
+      for (const [width, height] of [
+        [360, 667],
+        [430, 932],
+        [768, 900],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await trigger.tap();
+        await expect(profile).toBeVisible();
+        await settle();
+        seen[`person ${colorScheme} ${width}`] = await oneSurface(profile);
+        await expect(drawer.locator("[data-card-dm]")).toBeInViewport({
+          ratio: 1,
+        });
+        await shot(`person-${width}`);
+        await shut();
+      }
+      // A card taller than a small phone: it scrolls to its end.
+      await page.setViewportSize({ width: 360, height: 480 });
+      await row("qcase agent").locator("[data-rich-agent-mention]").tap();
+      const end = drawer.locator("[data-card-trigger]");
+      await end.scrollIntoViewIfNeeded();
+      await expect(end).toBeInViewport({ ratio: 1 });
+      await settle();
+      await shot("agent-small");
+      await shut();
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await page.context().close();
+    }
+    return seen;
   });
 
   await run("i-link-chip-current-name", async () => {

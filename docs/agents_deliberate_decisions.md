@@ -9823,6 +9823,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request.
 - Status: open
 
+### 2026-12-23 · fix/profile-drawer-full-width · The drawer is the profile card
+
+- Agent: claude-opus-5-6
+- Context: A human asked for the card to cover the full width of the phone's drawer, with the same background color. The card has a gradient, a foil and a 5/7 shape, and it moves in 3D.
+- Decision:
+  - The gradient and the foil are on the drawer's surface, so they have no edge. In the drawer, the card has no frame, no 5/7 shape and no 3D movement. The light of the foil still follows the phone.
+  - A person's card has one minimum height, the same while it loads. An agent's card shows what the room knows at once, not a skeleton, and follows its content.
+  - On a screen wider than 480 px, the content stays in a column of 448 px in the middle. The surface goes to the edges.
+  - The button is light in both themes, because the card is dark in both, and 40 px high.
+- Other options: Keep the 5/7 shape at full width (at 430 px it is 602 px high, and the button goes off a small screen). A flat color for the drawer (an edge shows beside the gradient).
+- Risk: low. The popover and the pages with a card do not change.
+- Undo: revert the pull request.
+- Status: open
+
 ### 2026-12-23 · chore/remove-terminal-focus · What goes with the terminal button and `deco-chat attach`
 
 - Agent: claude-opus-5-6
