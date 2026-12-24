@@ -55,21 +55,6 @@ export function wholeThreads(
     return count !== undefined && (held.get(thread) ?? 0) >= count;
   });
 }
-/** A whole state has the newest 5 messages of a thread that is not open. The older ones that this device has of a thread
- *  that is unread stay, so it opens at its first unread message. Not when the state's first one is not here: the
- *  thread would have a hole. */
-function unreadHeld(current: Room, state: Pick<Room, "messages" | "unread">) {
-  const first = new Map<string, number>();
-  for (const m of state.messages)
-    if (!first.has(m.thread)) first.set(m.thread, m.id);
-  const have = new Set(current.messages.map((m) => m.id)),
-    threads = new Set(
-      (state.unread ?? []).filter((thread) => have.has(first.get(thread) ?? 0)),
-    );
-  return current.messages.filter(
-    (m) => threads.has(m.thread) && m.id < first.get(m.thread)!,
-  );
-}
 export function reduceRoom(
   current: Room | null,
   event: RoomEvent,
@@ -119,12 +104,8 @@ export function reduceRoom(
   if (event.t === "state") {
     // A patch with no room to merge into (it should not happen: only a resume has one): its files are the short list.
     const { filesPatch, ...state } = event;
-    const held = current?.id === id ? unreadHeld(current, state) : [];
     return {
       ...state,
-      ...(held.length
-        ? { messages: [...held, ...state.messages].sort((a, b) => a.id - b.id) }
-        : {}),
       ...(filesPatch && !state.files
         ? { files: mergeFiles([], filesPatch) }
         : {}),

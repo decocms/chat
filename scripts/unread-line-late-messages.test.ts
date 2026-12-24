@@ -436,3 +436,16 @@ test("a reader who went to the end stays there, also when the room is read again
   chat.state(lines(1, 30), true, true);
   expect(chat.gap()).toBe(0);
 });
+
+test("messages that came in a hidden tab: the next one does not move the line to what you read before", () => {
+  // Read up to 100 when the thread opened; 101-110 came while it was on screen.
+  const chat = phone(100, 60);
+  chat.state(lines(90, 100), true, true);
+  for (let id = 101; id <= 110; id++) chat.message(lines(id, id)[0]!);
+  expect(chat.unread()).toBeNull();
+  chat.viewport.visibility(false);
+  for (let id = 111; id <= 113; id++) chat.message(lines(id, id)[0]!);
+  chat.viewport.visibility(true);
+  chat.message(lines(114, 114)[0]!);
+  expect(chat.unread()).toEqual({ id: 111, count: 4 });
+});

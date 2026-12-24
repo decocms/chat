@@ -1154,6 +1154,8 @@ export function createChatViewport(options: {
       const since = hiddenAt;
       hiddenAt = null;
       if (since === null || divider !== null) return;
+      // What was here before the tab was hidden is read: a message that comes later does not move the line to it.
+      seen.set(thread, Math.max(seen.get(thread) ?? 0, since));
       divider = firstUnread(since);
       if (divider !== null) options.render("stay");
     },
