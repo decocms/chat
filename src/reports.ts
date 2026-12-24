@@ -227,16 +227,25 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
 // on every open. With D1 "overloaded" (2026-12-21/22) one of them failed and the route answered 500. Like the costs and
 // AI spend reports, the result is stored in D1 for 10 minutes per window, segment and since, recomputed by one isolate
 // at a time (sharedReport), and a stale result is served at once while it is recomputed.
+// The first call's waitUntil keeps the read alive if that request ends; a joiner waits at most JOIN_MS, then reads alone
+// (as costsReport, src/costs.ts).
 const growthInflight = new Map<string, Promise<GrowthMetrics>>();
+const JOIN_MS = 25_000;
 export function sharedGrowth(env: Env, window: InfraWindow, filter: GrowthFilter = {}, waitUntil?: (p: Promise<unknown>) => void): Promise<GrowthMetrics> {
   const since = filter.since != null && Number.isFinite(filter.since) ? Math.floor(filter.since) : "";
   const key = `growth_${window}_${filter.segment ?? "all"}_${since}`;
+  const report = () => sharedReport(env.DB, key, () => growthMetrics(env, window, Date.now(), filter), () => 600_000, { waitUntil });
   const running = growthInflight.get(key);
-  if (running) return running;
-  const p = sharedReport(env.DB, key, () => growthMetrics(env, window, Date.now(), filter), () => 600_000, { waitUntil }).finally(() =>
-    growthInflight.delete(key),
-  );
+  if (running) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), JOIN_MS)));
+    return Promise.race([running, late])
+      .then((r) => (r === "late" ? report() : r))
+      .finally(() => timer && clearTimeout(timer));
+  }
+  const p = report().finally(() => growthInflight.delete(key));
   growthInflight.set(key, p);
+  waitUntil?.(p.catch(() => {}));
   return p;
 }
 

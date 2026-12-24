@@ -9879,3 +9879,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. One `report_state` row per window, segment and `since` date that someone opened.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-24 · fix/growth-metrics-500-rebased · A growth call does not wait on an ended request
+
+- Agent: claude-opus-5-6
+- Context: `sharedGrowth` gave each call in an isolate the promise of the first call. If the first request ended, its read could stop, and the later calls with the same key could wait with no limit. `costsReport` already prevents this.
+- Decision:
+  - `sharedGrowth` does the same as `costsReport`: the first call's `waitUntil` keeps the read alive, and a joiner waits 25 seconds at most, then reads alone.
+  - The entry of 2026-12-22 says that the numbers can be up to 10 minutes old. That is not true for a report that nobody opened for a longer time: the first call then gets the old stored report, and the next call after the recompute gets the new one. This is the same for the costs report, and it does not change here. `generated_at` has the time of the numbers.
+- Other options: One helper for the two reports (a larger change). A maximum age for a stale report (the first open then waits for D1, and answers 500 when D1 is overloaded).
+- Risk: low. The queries and the key do not change.
+- Undo: Revert the commit.
+- Status: open
