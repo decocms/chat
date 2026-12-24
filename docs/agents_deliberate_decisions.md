@@ -9868,6 +9868,42 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-22 · fix/growth-metrics-500 · The growth report is stored for 10 minutes
+
+- Agent: claude-opus-5-5
+- Context: `GET /api/metrics/growth` (room app `apps/growth.html`) answered HTTP 500 on 2026-12-22, while D1 was "overloaded" (the same bursts as the 500s on `/api/me`). Each call ran about 10 scans of `events` at once with no cache (60 days of all events for a 30-day window, 10 weeks for retention). A failed D1 read threw, and the route answered 500.
+- Decision:
+  - `sharedGrowth` (`src/reports.ts`) stores the result in `report_state` for 10 minutes per window, segment and `since`, recomputed by one isolate at a time (`sharedReport`), as the costs and AI spend reports do. A stale result is served at once while one isolate recomputes it. One read per isolate at a time.
+  - The numbers can be up to 10 minutes old. The queries do not change.
+- Other options: make the queries cheaper (a daily rollup of the events, like the AI spend): a larger change; it can come later. Answer 503 instead of 500: the app still shows no numbers.
+- Risk: low. One `report_state` row per window, segment and `since` date that someone opened.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-24 · fix/growth-metrics-500-rebased · A growth call does not wait on an ended request
+
+- Agent: claude-opus-5-6
+- Context: `sharedGrowth` gave each call in an isolate the promise of the first call. If the first request ended, its read could stop, and the later calls with the same key could wait with no limit. `costsReport` already prevents this.
+- Decision:
+  - `sharedGrowth` does the same as `costsReport`: the first call's `waitUntil` keeps the read alive, and a joiner waits 25 seconds at most, then reads alone.
+  - The entry of 2026-12-22 says that the numbers can be up to 10 minutes old. That is not true for a report that nobody opened for a longer time: the first call then gets the old stored report, and the next call after the recompute gets the new one. This is the same for the costs report, and it does not change here. `generated_at` has the time of the numbers.
+- Other options: One helper for the two reports (a larger change). A maximum age for a stale report (the first open then waits for D1, and answers 500 when D1 is overloaded).
+- Risk: low. The queries and the key do not change.
+- Undo: Revert the commit.
+
+### 2026-12-24 · fix/unread-divider-visible · When late messages move a thread to its unread line
+
+- Agent: claude-opus-5-6
+- Context: A thread opens at its first unread message from a copy of the room that can lack a part of its messages. The rest came later and took the reader to the end of the thread. The request was: stay at the first unread message, and do not move a reader who scrolled or used the page.
+- Decision:
+  - "Used the page" is a pointer press, the wheel or a key, on the whole page and not only on the chat, or a scroll that the chat did not make.
+  - Until then, the unread line goes over the first unread message that came, and the thread goes to the line again. After that, the reader and the line both stay, so the line can be too low and its number too small, as before.
+  - The thread does not go to a line that is more than 300 rows from the end (`MAX_DRAWN`). It stays at the first unread message that it had.
+  - When the room is read again, a reader above the end keeps the message on screen, and new messages do not push the first row out.
+- Other options: Move only the line for a reader who used the page (the rows near it move). Wait for all the messages before the first draw (a slower open). Send more messages of each thread with the room (a larger room for each open).
+- Risk: low to medium. The scroll position of each room and thread goes through this code.
+- Undo: revert the commit.
+
 ### 2026-12-24 · fix/inbox-thread-gone · Unknown thread: loading screen, then retry after 10 seconds
 
 - Agent: claude-opus-5-6

@@ -114,7 +114,7 @@ import { connOps } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
-import { aiSpend, growthMetrics, infraMonitor, recordSends } from "./reports";
+import { aiSpend, infraMonitor, recordSends, sharedGrowth } from "./reports";
 import { externalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
@@ -1399,7 +1399,7 @@ export function services(
       return true;
     },
     growthMetrics: (window, segment, since) =>
-      growthMetrics(env, window, Date.now(), { segment, since }),
+      sharedGrowth(env, window, { segment, since }, (p) => ctx.waitUntil(p)),
     externalPeople: (since) => externalPeople(env, since),
     costs: (window) =>
       costsReport(env, window, Date.now(), (p) => ctx.waitUntil(p)),
