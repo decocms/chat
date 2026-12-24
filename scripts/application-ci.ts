@@ -346,6 +346,13 @@ try {
               args: [],
               output: resolve(reportDirectory, "room-cache-upgrade"),
             },
+            // A link to a message ends at the message, also when the server's answer comes on the way.
+            {
+              name: "link to a message",
+              script: "scripts/message-link-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "message-link"),
+            },
           ];
   let failed = false;
   for (const check of checks) {

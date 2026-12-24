@@ -9993,3 +9993,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A second row (the slot shows one thing at a time). The error in the title (it hides where the text goes).
 - Risk: low. A long error ends with "…" on a small phone.
 - Undo: Revert the pull request.
+
+### 2026-12-24 · fix/link-to-message-anchor · A link to a message ends at the message, also when the room is replaced on the way
+
+- Agent: claude-opus-5-6
+- Context: A link to a message, a quote or a search result scrolls the chat to the message. From a saved room, the scroll starts before the server's answer. The answer replaces the room: the chat forgot where it was going, and the new draw stopped the scroll on its way. The reader stayed in another part of the thread. A message that was still being looked for did not have this problem (#4843).
+- Decision: When the room is replaced within 900 ms of the start of the scroll, the chat goes to the message again. After that, the reader keeps the place, as before.
+- Other options: Do not touch the scroll while it runs. But the answer can add rows above the message, so the scroll would end in another place. Wait for the server's answer before the scroll starts: a slow network then makes each link slow.
+- Risk: low. The message can light up two times.
+- Undo: revert the commit.
+- Status: open
