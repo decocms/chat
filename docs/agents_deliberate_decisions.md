@@ -9947,3 +9947,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-24 · fix/doc-cursor-escuro · Direct CodeMirror highlight packages
+
+- Agent: grok-4.7
+- Context: The Doc editor now imports `HighlightStyle` from `@codemirror/language` and `tags` from `@lezer/highlight`. Both packages were already in the tree, as 6.13.1 and 1.2.5.
+- Decision: Declare those two exact versions in `devDependencies`. Do not add a second copy.
+- Other options: Import through `codemirror` (that package does not export `HighlightStyle`). Leave the imports undeclared (the browser bundle would still resolve them, but the direct import would stay hidden).
+- Risk: low
+- Undo: Remove the two `package.json` entries and the lockfile lines.
+- Status: open

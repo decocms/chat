@@ -1,5 +1,7 @@
 // Browser-only adapter. CM/Yjs structural styles are the existing named vendor families.
 import { markdown } from "@codemirror/lang-markdown";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { EditorView, minimalSetup } from "codemirror";
 import { keymap } from "@codemirror/view";
 import { Compartment, EditorState } from "@codemirror/state";
@@ -8,6 +10,25 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { safeAwareness } from "./model";
 import type { Editor, EditorOptions } from "./types";
+// A non-fallback style replaces the light defaultHighlightStyle from minimalSetup.
+const highlight = HighlightStyle.define([
+  {
+    tag: [
+      tags.processingInstruction,
+      tags.labelName,
+      tags.contentSeparator,
+      tags.meta,
+      tags.comment,
+    ],
+    class: "text-muted-foreground",
+  },
+  { tag: tags.url, class: "text-link" },
+  { tag: tags.heading, class: "font-bold underline" },
+  { tag: tags.strong, class: "font-bold" },
+  { tag: tags.emphasis, class: "italic" },
+  { tag: tags.strikethrough, class: "line-through" },
+  { tag: tags.link, class: "underline" },
+]);
 export function mountEditor(
   element: HTMLElement,
   options: EditorOptions,
@@ -73,6 +94,7 @@ export function mountEditor(
         ]),
         minimalSetup,
         markdown(),
+        syntaxHighlighting(highlight),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
           "aria-label": options.label,

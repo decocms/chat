@@ -415,7 +415,7 @@
         $view.status === "fallback"}
       use:editor
       data-document-editor
-      class="min-h-0 flex-1 overflow-auto [&:not([hidden])]:flex [&_.cm-editor]:min-w-0 [&_.cm-editor]:flex-1 [&_.cm-editor]:bg-transparent [&_.cm-scroller]:overflow-auto [&_.cm-scroller]:p-4 [&_.cm-scroller]:font-mono [&_.cm-scroller]:text-base [&_.cm-scroller]:leading-6 [&_.cm-content]:caret-foreground [&_.cm-cursor]:border-l-2 [&_.cm-cursor]:border-foreground [&_.cm-dropCursor]:border-foreground [&_.cm-selectionBackground]:bg-accent! [&_.cm-ySelectionInfo]:rounded-sm [&_.cm-ySelectionInfo]:px-1 [&_.cm-ySelectionInfo]:font-sans! [&_.cm-ySelectionInfo]:text-xs! [&_.cm-ySelectionInfo]:font-medium! [&_.cm-ySelectionInfo]:leading-4!"
+      class="min-h-0 flex-1 overflow-auto [&:not([hidden])]:flex [&_.cm-editor]:min-w-0 [&_.cm-editor]:flex-1 [&_.cm-editor]:bg-transparent [&_.cm-scroller]:overflow-auto [&_.cm-scroller]:p-4 [&_.cm-scroller]:font-mono [&_.cm-scroller]:text-base [&_.cm-scroller]:leading-6 [&_.cm-content]:caret-foreground [&_.cm-cursor]:border-l-2! [&_.cm-cursor]:border-foreground! [&_.cm-dropCursor]:border-foreground [&_.cm-selectionBackground]:bg-accent! [&_.cm-ySelectionInfo]:rounded-sm [&_.cm-ySelectionInfo]:px-1 [&_.cm-ySelectionInfo]:font-sans! [&_.cm-ySelectionInfo]:text-xs! [&_.cm-ySelectionInfo]:font-medium! [&_.cm-ySelectionInfo]:leading-4!"
     ></div>
     {#if !$view.denied}{#if $view.mode === "edit" && $view.status === "fallback"}<div
           class="flex min-h-0 flex-1 flex-col p-3"
