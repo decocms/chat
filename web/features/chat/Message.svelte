@@ -974,7 +974,8 @@
           {#if footer && !origin}<div
               class={footer.statuses.length &&
               footer.statuses.every(
-                (status) => status.kind === "doing" || status.kind === "blocked",
+                (status) =>
+                  status.kind === "doing" || status.kind === "blocked",
               )
                 ? // Beside the chips and "enviando…" it takes what is left: its text is cut, the row stays one line.
                   "min-w-24 flex-1"

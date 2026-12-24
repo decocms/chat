@@ -63,7 +63,7 @@ export const BACKFILL_SQL = [
 /** Acks as one viewer reads them: what a blocked agent stopped at (its note: a command, a path) is its person's alone.
  *  Everyone else sees only that it is paused. An empty viewer reads no note. */
 export const acksFor = <A extends { email: string; note: string | null }>(acks: readonly A[], viewer: string): A[] =>
-  acks.map((a) => (a.note && a.email !== viewer ? { ...a, note: null } : a));
+  acks.map((a) => (a.note !== null && a.email !== viewer ? { ...a, note: null } : a));
 
 /** The sockets a message goes to: everyone's for the room's own, only its owner's for a private one. */
 export const recipients = <S>(sockets: readonly S[], emailOf: (s: S) => string, privateTo: string | null) =>

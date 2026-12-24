@@ -1863,8 +1863,20 @@ export const roomApi = accountApi
         { error: "say which: machine, agent or all" } satisfies ErrorBody,
         400,
       );
-    if (!on && (all || agent))
-      await svc.agentStopped(id, all ? undefined : agent);
+    // Off: an off agent cannot ack, so the room takes its "precisa de você" back here.
+    if (!on)
+      for (const one of all
+        ? [undefined]
+        : agent
+          ? [agent]
+          : (
+              await svc.sqlAll(
+                `SELECT id FROM agents WHERE machine_id = ? AND email = ?`,
+                machine ?? "",
+                email,
+              )
+            ).map((r) => (r as { id: string }).id))
+        await svc.agentStopped(id, one);
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
     await svc.pokeMe(); // agent_on on your rail (src/railActivity.ts)

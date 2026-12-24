@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, expect as baseExpect, type Page } from "@playwright/test";
+import type { Ack } from "../shared/room";
 import { connectTestAgent } from "./test-agent";
 
 const expect = baseExpect.configure({ timeout: 30_000 });
@@ -322,22 +323,218 @@ try {
   await step("run-2-read", () => second("read_room", { room_id: room }));
   await step("run-3-agent-ends", () => ack(agent, one, "done"));
 
-  // 3. What may take a second line on a phone: a question in the terminal. Only captured.
-  await ack(
-    agent,
-    one,
-    "blocked",
-    "posso apagar o título antigo dos três idiomas?",
+  // 3. An agent that stopped at a question (web/features/chat/stopped.ts). The notice comes and goes on the last line.
+  const acksOf = async (email: string) => {
+    const response = await fetch(
+      `${base}/api/books/${room}/messages?thread=main&limit=50`,
+      {
+        headers: {
+          origin: base,
+          cookie: `dev_as=${encodeURIComponent(email)}`,
+        },
+      },
+    );
+    assert(response.ok, `messages: ${response.status}`);
+    return ((await response.json()) as { acks: Ack[] }).acks;
+  };
+  const notice = (kind: string, says: string) => async (page: Page) => {
+    const on = page.locator("[data-agent-notice]:visible");
+    await expect(on).toHaveCount(1);
+    await expect(on).toHaveAttribute("data-agent-notice", kind);
+    await expect(on).toContainText(says);
+  };
+  const quiet = (page: Page) =>
+    expect(page.locator("[data-agent-notice]")).toHaveCount(0);
+  // Another person's agent: it is paused, and nothing says why, on the screen or in what the server sends.
+  const WHY = "posso apagar o título antigo dos três idiomas?";
+  await step(
+    "notice-1-other-person",
+    () => ack(agent, one, "blocked", WHY),
+    async (page) => {
+      await notice("paused", "claude de Bruno Lima está em pausa")(page);
+      await expect(page.locator("[data-agent-notice] button")).toHaveCount(0);
+      assert(!(await page.content()).includes(WHY), "the page has the reason");
+    },
   );
-  if (!measureOnly)
-    for (const { page } of all)
-      await line(TWO, "espera você no terminal")(page);
-  await settle();
-  for (const view of views)
-    await view.page.screenshot({ path: `${output}/blocked-${view.name}.png` });
-  await ack(agent, one, "done");
-  // That line may be taller: it is gone before the next message takes the run's line.
-  await settle();
+  if (!measureOnly) {
+    const noteOf = async (email: string) =>
+      (await acksOf(email)).find((a) => a.msg_id === one && a.email === BRUNO)
+        ?.note;
+    assert.equal(await noteOf(BRUNO), WHY, "its person gets the reason");
+    assert.equal((await noteOf(ANA)) ?? null, null, "Ana got the reason");
+  }
+  await step(
+    "notice-2-other-person-ends",
+    () => ack(agent, one, "done"),
+    quiet,
+  );
+
+  // Ana's own agents: one that her computer's runner opens, and one opened by hand.
+  // By hand first: switchOn turns on every session of hers that is off, the runner's too.
+  const byHand = await connectTestAgent(base, ANA, "Codex");
+  await byHand.switchOn(room!);
+  const runner = await connectTestAgent(base, ANA, "deco-chat", {
+    "x-deco-chat-cli": "1.10.204",
+  });
+  const machine = {
+    id: `m_${"ab".repeat(16)}`,
+    name: "servidor-loja",
+    kind: "herdr",
+    kinds: { claude: "2.1.4" },
+  };
+  const checkIn = async () =>
+    (await runner("claude_rooms", { machine, agents: [] })) as {
+      desired?: {
+        agent_id: string;
+        room_id: string;
+        token: string;
+        epoch: number;
+      }[];
+    };
+  await checkIn();
+  await post(`/api/books/${room}/room-agents`, {
+    machine: machine.id,
+    kind: "claude",
+    name: "claude",
+  });
+  const launch = (await checkIn()).desired?.find((d) => d.room_id === room);
+  assert(launch, "the runner got no agent to open");
+  const own = await connectTestAgent(base, ANA, "Claude Code", {
+    "x-deco-chat-agent": launch.token,
+    "x-deco-chat-machine": machine.id,
+    "x-deco-chat-cli": "1.10.204",
+  });
+  await own("read_room", { room_id: room });
+  const REQUEST = "Publica a versão nova no site de teste?";
+  await say("Tudo pronto do meu lado.", BRUNO);
+  const topic = (await own("start_thread", {
+    room_id: room,
+    title: "Site de teste: versão nova",
+    why: "Publicar a versão nova para o time conferir.",
+    tasks: ["Publicar a versão nova"],
+  })) as { id?: string; epic_id?: string; thread?: string };
+  const topicId = topic.epic_id ?? topic.thread ?? topic.id;
+  assert(topicId, `start_thread: ${JSON.stringify(topic)}`);
+  await say(REQUEST);
+  await start(REQUEST);
+  const request = await idOf(REQUEST);
+  const NEEDS = "Seu agent @claude precisa de você na tela dele";
+  await step(
+    "notice-3-needs-you",
+    // As the runner sends it: no reason.
+    () => ack(own, request, "blocked"),
+    async (page) => {
+      await notice("needs", `${NEEDS}, em servidor-loja`)(page);
+      await expect(
+        page.locator("[data-agent-notice-retry]:visible"),
+      ).toHaveCount(1);
+    },
+  );
+  /** "Seus agents" with its row, on each page; closed after. */
+  const list = async (name: string, says: string) => {
+    for (const { name: view, page } of views) {
+      const phone = view.endsWith("390");
+      if (phone)
+        await page.locator('[data-room-pane-button="people"]:visible').click();
+      else await page.locator("[data-agent-summary]:visible").first().click();
+      await expect(
+        page.locator("[data-agent-status]:visible", { hasText: says }).first(),
+      ).toBeVisible();
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${output}/${name}-${view}.png` });
+      if (phone) await page.goBack();
+      else await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+    }
+  };
+  if (!measureOnly) {
+    await list("notice-list-needs", "precisa de você na tela dele");
+    const theirs = await open(`/b/${room}`, BRUNO, 390);
+    await notice("paused", "claude de Ana Souza está em pausa")(theirs);
+    assert(
+      !(await theirs.content()).includes(machine.name),
+      "Bruno's page has the machine's name",
+    );
+    await theirs.screenshot({
+      path: `${output}/notice-3-seen-by-bruno-light-390.png`,
+    });
+    await theirs.context().close();
+    // One agent's move clears only its own notice.
+    await ack(byHand, request, "blocked");
+    await own("ack", {
+      room_id: room,
+      message_id: request,
+      status: "doing",
+      unblock: true,
+    });
+    const statuses = Object.fromEntries(
+      (await acksOf(ANA))
+        .filter((a) => a.msg_id === request)
+        .map((a) => [a.name, a.status]),
+    );
+    assert.deepEqual(statuses, { claude: "doing", codex: "blocked" });
+    await ack(byHand, request, "idle");
+    await ack(own, request, "blocked");
+    await settle();
+    for (const view of all) known.set(view, await places(view.page));
+  }
+  // Its question gets to the room, in another thread: "Responder" goes there.
+  const QUESTION = "❓ Seu Claude pergunta: qual versão eu publico?";
+  await step(
+    "notice-4-question-in-room",
+    async () => {
+      const posted = await own("post", {
+        room_id: room,
+        thread: topicId,
+        text: QUESTION,
+        choices: ["A de hoje", "A de ontem"],
+      });
+      assert(posted.ok, `post: ${JSON.stringify(posted)}`);
+      await ack(own, request, "blocked", WHY);
+    },
+    async (page) => {
+      await notice("asked", "Seu agent fez uma pergunta pra você")(page);
+      await expect(
+        page.locator("[data-agent-notice-answer]:visible"),
+      ).toHaveCount(1);
+    },
+  );
+  if (!measureOnly) {
+    await list("notice-list-asked", "fez uma pergunta pra você na sala");
+    for (const { name, page } of [views[0], views[2]]) {
+      await page.locator("[data-agent-notice-answer]:visible").click();
+      await expect(page.locator("[data-composer-ask]:visible")).toContainText(
+        "qual versão eu publico",
+      );
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${output}/notice-answer-${name}.png` });
+    }
+    // Answered: the notice goes from every page.
+    const option = views[0].page.locator("[data-ask-option]:visible").first();
+    await option.click();
+    for (const { page } of [views[1], views[3], scrolled]) await quiet(page);
+    for (const { page } of [views[0], views[2]]) {
+      await page.goto(`${base}/b/${room}`);
+      await expect(row(page, REQUEST)).toBeVisible();
+    }
+    await settle();
+    for (const view of all) known.set(view, await places(view.page));
+    // "Tentar de novo": off and on again, a new launch, and no notice left behind.
+    await step(
+      "notice-5-again",
+      () => ack(own, request, "blocked"),
+      notice("needs", NEEDS),
+    );
+    await step(
+      "notice-6-retry",
+      () => views[0].page.locator("[data-agent-notice-retry]:visible").click(),
+      quiet,
+    );
+    const again = (await checkIn()).desired?.find(
+      (d) => d.agent_id === launch.agent_id,
+    );
+    assert(again && again.epoch > launch.epoch, "no new launch after a retry");
+  }
 
   // 4. Your own message, from the first frame to the room's copy.
   const page = views[0].page;

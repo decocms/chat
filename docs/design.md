@@ -154,8 +154,13 @@ Nothing moves when a person reads, an agent works or a reaction comes (`chat/pre
 3. Messages of one person in a row have one line, at the end of the last one. A status about an earlier message says which one ("está fazendo a 1ª mensagem").
 4. Reactions are on the left. Statuses and faces are on the right. A face that comes fades in, and does not fade in with reduced motion.
 5. A person who read only the first messages of the row has a dimmed face, and the list says it ("leu só a 1ª").
-6. An agent at work is one line, cut with "…". Text that asks something of a person ("espera você no terminal", "Pedir de novo") is never cut.
-7. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
+6. An agent at work is one line, cut with "…". "Pedir de novo" and its text are never cut.
+7. An agent that stopped at a question is one line too (`chat/stopped.ts`), at the end of the chat. Its text can be cut; its button is never cut.
+   - Its person reads "⏸ Seu agent @claude precisa de você na tela dele, em servidor-loja", with "Tentar de novo". The machine shows only when the app knows it. A phone draws "Tentar de novo" as its icon.
+   - If the question is in the room, its person reads "❓ Seu agent fez uma pergunta pra você", with "Responder", which goes to the question.
+   - Everyone else reads "⏸ claude de Ana está em pausa". The server does not send them the reason (`acksFor`, `src/privateAsk.ts`) or the machine.
+   - "Seus agents" says the same in the agent's row, not "trabalhando" (`shared/agentStatus.ts`: `needs`, `asked`). It also says it after 3 failed starts.
+8. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
 
 ## The threads bar
 

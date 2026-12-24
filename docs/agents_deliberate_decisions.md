@@ -9891,3 +9891,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The queries and the key do not change.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-24 · feat/agent-needs-you-notice · "Your agent needs you on its screen"
+
+- Agent: claude-opus-5-6
+- Context: An agent that stops at a question on its own screen read as "trabalhando". The owner approved a notice in the presence line and in "Seus agents", with no new panel and no new command.
+- Decision:
+  - The signal is the `ack` status `blocked` that exists. No new table, route or event. Old CLIs and the native apps read the same rows.
+  - The server hides `acks.note` from everyone but the agent's person, in each read and in `ackRows`. Before, the room got it. An app that shows the note to other people now gets null.
+  - The notice is on the last line of the chat, not under the request. That line always has its 24px, so nothing moves. The text is cut on a narrow screen (before, this text took a second line).
+  - A question of the agent in the room wins over the screen notice, in any thread. The runner's `blocked` sends no second push when the agent is already blocked or its question is open.
+  - `ack` has one new field, `unblock: true`. With `status: "doing"` the server could open a thread for a message that the agent never took.
+  - When a person turns an agent off (also "Tentar de novo"), the room takes the notice back, because an agent that is off cannot ack.
+  - The word "terminal" is out of these texts: "na tela dele". The app still reads the old texts of stored waits.
+  - "3 failed starts" counts the starts that failed with the reason `bind` (its terminal opened and its program did not take the agent). Other reasons still say "reconectando sozinho…".
+- Other options: a new event with its own privacy (more code, and old apps show nothing). Keep the reason for the room (a command or a path of one person's computer).
+- Risk: medium. A runner that restarts while a terminal is blocked forgets the notice: it stays until the agent's next post, or until its person turns the agent off.
+- Undo: revert the commit. To take away only the web notice, remove `web/features/chat/stopped.ts` and what imports it.
+- Status: open

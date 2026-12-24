@@ -69,7 +69,9 @@
                 "Seu agent @{agent} precisa de você na tela dele, em {machine}",
                 { agent, machine: own.machine },
               )
-            : vb.t("Seu agent @{agent} precisa de você na tela dele", { agent }),
+            : vb.t("Seu agent @{agent} precisa de você na tela dele", {
+                agent,
+              }),
       retry: status.ask ? undefined : own?.retry,
       more: all.length - 1,
     };
@@ -367,10 +369,14 @@
 
 <!-- An agent that stopped at a question: one line too, cut with "…"; its button is never cut. A phone draws "Tentar de
      novo" as its icon, so the words have the place. -->
-{#snippet pausedLine()}{#if paused}{@const ask = paused.status.ask}{@const retry =
-        paused.retry}<span
+{#snippet pausedLine()}{#if paused}{@const ask =
+      paused.status.ask}{@const retry = paused.retry}<span
       data-ack-state="blocked"
-      data-agent-notice={ask ? "asked" : retry || paused.status.ack.note ? "needs" : "paused"}
+      data-agent-notice={ask
+        ? "asked"
+        : retry || paused.status.ack.note
+          ? "needs"
+          : "paused"}
       class="flex min-w-0 items-center gap-2"
       ><span
         class={["min-w-0 truncate", (ask || retry) && "text-warning"]}

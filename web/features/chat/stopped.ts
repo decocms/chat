@@ -25,10 +25,7 @@ const QUESTION = /^[⏸❓]/u; // raw-text: the hook's opener prefix: a link nev
 
 /** The room's agents that stopped, by agent: the newest ack of the agent is blocked, or (yours) its question waits in
  *  the room. */
-export function stoppedAgents(
-  room: Room,
-  now: number,
-): Map<string, Stopped> {
+export function stoppedAgents(room: Room, now: number): Map<string, Stopped> {
   const out = new Map<string, Stopped>(),
     newest = new Map<string, Ack>();
   for (const ack of room.acks ?? []) {
@@ -95,7 +92,8 @@ export function noticeStopped(
   workers: readonly Worker[],
   stopped: ReadonlyMap<string, Stopped>,
 ): Worker[] {
-  if (!stopped.size && ![...footers.values()].some(blocked)) return [...workers];
+  if (!stopped.size && ![...footers.values()].some(blocked))
+    return [...workers];
   const here = new Map<string, MessageStatus>();
   for (const worker of workers) {
     const at = stopped.get(keyOf(worker));
