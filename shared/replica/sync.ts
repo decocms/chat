@@ -117,12 +117,12 @@ function keepHeld(current: Room, next: Room, shown?: string): Room {
   const whole = new Set(
     [...(current.unread ?? []), ...(next.unread ?? []), shown].filter(
       (thread) => {
-        const before = thread && current.counts?.[thread],
-          now = thread && next.counts?.[thread];
+        const now = thread && next.counts?.[thread];
+        // The counts name each thread that has a message: one that is not there had none.
         return (
-          typeof before === "number" &&
-          typeof now === "number" &&
-          now - before === (news.get(thread!)?.size ?? 0)
+          !!current.counts &&
+          !!now &&
+          now - (current.counts[thread] ?? 0) === (news.get(thread)?.size ?? 0)
         );
       },
     ),

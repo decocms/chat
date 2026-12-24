@@ -281,3 +281,92 @@ test("a saved room does not lose unread messages to the newest 400", () => {
   expect(long.messages[0]!.id).toBe(51);
   expect(long.full).toEqual([]);
 });
+
+const msg = (id: number, thread = "t1") =>
+  ({ t: "msg", m: { ...message(id), thread } }) as RoomEvent;
+
+test("an edit of a message that is older than the copy's first one makes no hole", async () => {
+  const have = counted(span(241, 300), 300, 300);
+  // The background read of a notice brings it alone (batchEvents), and so does a resume.
+  const resumed = {
+    ...whole(counted([7], 300, 300)),
+    resume: true,
+  } as RoomEvent;
+  for (const event of [msg(7), resumed]) {
+    const next = reduceState(have, event, ROOM)!;
+    expect(idsOf(next)).toEqual(span(241, 300));
+    // The thread did not get news.
+    expect(next.unread ?? []).toEqual([]);
+    expect(
+      idsOf(
+        reduceState(next, whole(counted(span(242, 301), 301, 301)), ROOM, "t1"),
+      ),
+    ).toEqual(span(241, 301));
+  }
+  // The same with nothing of the thread here, when the counts say that it has messages.
+  const none = { ...have, messages: [] } as Room;
+  expect(idsOf(reduceState(none, msg(7), ROOM))).toEqual([]);
+  expect(idsOf(reduceState(none, resumed, ROOM))).toEqual([]);
+});
+
+test("the older messages that do join: a page, the window of the asked thread, a message moved to a new thread", () => {
+  const have = counted(span(296, 300), 300, 300);
+  // A page of the scroll-back.
+  const page = {
+    t: "older",
+    thread: "t1",
+    messages: span(200, 295).map(message),
+    more: true,
+  } as unknown as RoomEvent;
+  expect(idsOf(reduceState(have, page, ROOM))).toEqual(span(200, 300));
+  // A resume has the newest 60 of the thread it asked for, and message 7 changed.
+  const window = {
+    ...whole(counted([7, ...span(241, 300)], 300, 300)),
+    resume: true,
+  } as RoomEvent;
+  expect(idsOf(reduceState(have, window, ROOM))).toEqual(span(241, 300));
+  // A short thread comes whole.
+  const short = {
+    ...whole(counted(span(1, 8), 8, 300)),
+    resume: true,
+  } as RoomEvent;
+  expect(idsOf(reduceState(counted(span(4, 8), 8, 300), short, ROOM))).toEqual(
+    span(1, 8),
+  );
+  // The counts do not know the thread: nothing of it is missing here.
+  const moved = reduceState(have, msg(7, "t2"), ROOM);
+  expect(idsOf(moved)).toEqual([7, ...span(296, 300)]);
+  // News, also out of order.
+  const late = reduceState(reduceState(have, msg(302), ROOM), msg(301), ROOM);
+  expect(idsOf(late)).toEqual(span(296, 302));
+});
+
+test("a thread that is newer than the copy's counts keeps its messages too", () => {
+  const have = counted(span(1, 90), 0, 0, { counts: { main: 3 } });
+  const next = (from: number) =>
+    idsOf(
+      reduceState(have, whole(counted(span(from, 91), 91, 91)), ROOM, "t1"),
+    );
+  expect(next(32)).toEqual(span(1, 91));
+  // 91 came with the state, so nothing is missing.
+  expect(
+    idsOf(reduceState(have, whole(counted(span(33, 92), 92, 92)), ROOM, "t1")),
+  ).toEqual(span(1, 92));
+  // 91 and 92 are missing between.
+  expect(
+    idsOf(
+      reduceState(have, whole(counted(span(93, 152), 152, 152)), ROOM, "t1"),
+    ),
+  ).toEqual(span(93, 152));
+  // No counts at all prove nothing.
+  expect(
+    idsOf(
+      reduceState(
+        { ...have, counts: undefined },
+        whole(counted(span(32, 91), 91, 91)),
+        ROOM,
+        "t1",
+      ),
+    ),
+  ).toEqual(span(32, 91));
+});
