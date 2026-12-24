@@ -12,7 +12,8 @@ import {
   type SlotResult,
   type SlotWorld,
 } from "../web/features/composer/slotMachine";
-import { noticeTone } from "../web/features/snackbar/model";
+import { noteRow } from "../web/features/composer/slotRows";
+import { noticeTone, snackIcon } from "../web/features/snackbar/model";
 import { createSnackbar, snackbar } from "../web/features/snackbar/store";
 import { createInteractiveSession } from "../web/features/chat-interactive/session";
 import type { Room } from "../shared/room";
@@ -191,7 +192,7 @@ describe("while you write the answer of a request", () => {
     for (const held of [false, true])
       for (const before of [
         SLOT_EMPTY,
-        { shown: "result:1", pushed: true, waiting: [] },
+        { ...SLOT_EMPTY, shown: "result:1", pushed: true },
       ])
         expect(
           decide(
@@ -212,10 +213,111 @@ describe("while you write the answer of a request", () => {
     expect(
       decide(
         world({ results: [result(1)], needs: [ask] }),
-        { shown: "ask", pushed: true, waiting: [] },
+        { ...SLOT_EMPTY, shown: "ask", pushed: true },
         false,
       ).shown,
     ).toBe("result:1");
+  });
+});
+
+describe("an error of the field itself while you write the answer", () => {
+  const pinned: SlotNeed = { ...ask, pinned: true };
+  const writing = decide(world({ needs: [pinned] }), SLOT_EMPTY, false);
+  const during = (...results: SlotResult[]) =>
+    decide(world({ needs: [pinned, message], results }), writing, false);
+  const error = (id: number, more: Partial<SlotResult> = {}) =>
+    result(id, { field: true, ...more });
+
+  test("takes the place of the detail; the row stays, and nothing else shows", () => {
+    expect(writing.note).toBeNull();
+    expect(during(error(1))).toMatchObject({
+      shown: "ask",
+      note: "result:1",
+      waiting: ["m1"],
+    });
+  });
+  test("another result and Sem conexão still wait", () => {
+    expect(during(result(1))).toMatchObject({
+      note: null,
+      waiting: ["result:1", "m1"],
+    });
+    expect(
+      decide(
+        world({
+          needs: [pinned],
+          results: [result(2), error(1)],
+          link: "offline",
+        }),
+        writing,
+        false,
+      ),
+    ).toMatchObject({
+      shown: "ask",
+      note: "result:1",
+      waiting: ["result:2", "link:offline"],
+    });
+  });
+  test("it is not shown again as a row after you go back", () => {
+    const noted = during(error(1));
+    const back = decide(
+      world({ needs: [ask], results: [error(1)] }),
+      noted,
+      false,
+    );
+    expect(back).toMatchObject({ shown: "ask", note: null, waiting: [] });
+    // Nor when the slot is decided again, nor while you answer again.
+    const again = decide(
+      world({ needs: [ask], results: [error(1)] }),
+      back,
+      false,
+    );
+    expect(again.shown).toBe("ask");
+    expect(
+      decide(world({ needs: [pinned], results: [error(1)] }), again, false)
+        .note,
+    ).toBeNull();
+  });
+  test("a newer one takes its place, and the older one does not come back", () => {
+    const both = decide(
+      world({ needs: [pinned], results: [error(2), error(1)] }),
+      during(error(1)),
+      false,
+    );
+    expect(both).toMatchObject({ note: "result:2", waiting: [] });
+    const ended = decide(
+      world({ needs: [pinned], results: [error(1)] }),
+      both,
+      false,
+    );
+    expect(ended).toMatchObject({ shown: "ask", note: null, waiting: [] });
+  });
+  test("when you do not write an answer, it is a row as before", () => {
+    expect(
+      decide(world({ needs: [ask], results: [error(1)] }), SLOT_EMPTY, false),
+    ).toMatchObject({ shown: "result:1", note: null, waiting: ["ask"] });
+  });
+  test("the row keeps its title and buttons; only the icon and the detail change", () => {
+    const row = {
+      icon: "clock" as const,
+      title: "O texto conta como Negar",
+      short: "Conta como Negar",
+      detail: "Bash · publicar",
+      actions: [{ key: "back", label: "Voltar" }],
+    };
+    const store = createSnackbar();
+    const id = store.show("generic", undefined, "Arquivo grande demais.", {
+      field: true,
+    });
+    const next = noteRow(row, store.current()!, (text) => text);
+    expect(next).toEqual({
+      ...row,
+      icon: snackIcon("failed"),
+      tone: "failed",
+      detail: "Arquivo grande demais.",
+      note: id,
+    });
+    expect(next.actions).toBe(row.actions);
+    store.dismiss();
   });
 });
 

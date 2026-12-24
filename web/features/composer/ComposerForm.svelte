@@ -94,7 +94,8 @@
     voiceWaiting = $state(false),
     voiceIssue = $state("");
   // Nothing under the composer (warnings pass 2): a draft's error and the mic's are results in the slot, once each
-  // time they change. The send that failed stays in the thread ("Não enviada").
+  // time they change. The send that failed stays in the thread ("Não enviada"). `field`: while you write an answer, they
+  // are the detail of its row (slotMachine.ts `note`).
   let shownError = "";
   $effect(() => {
     const error = $draft.error;
@@ -102,7 +103,9 @@
     shownError = error;
     if (!composerLine(error)) return;
     untrack(() =>
-      snackbar.show("generic", undefined, composerError(error, vb.t)),
+      snackbar.show("generic", undefined, composerError(error, vb.t), {
+        field: true,
+      }),
     );
   });
   $effect(() => {
@@ -119,7 +122,7 @@
               ? "O ditado parou."
               : "Não deu para ditar.",
         ),
-        { ms: issue === "invalid-result" ? 4_000 : undefined },
+        { ms: issue === "invalid-result" ? 4_000 : undefined, field: true },
       ),
     );
   });

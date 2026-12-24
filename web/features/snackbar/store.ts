@@ -81,6 +81,8 @@ export function createSnackbar(
         actionLabel?: string;
         tone?: SnackTone;
         onend?: () => void;
+        /** An error of the composer's field itself (slotMachine.ts). */
+        field?: boolean;
       } = {},
     ) {
       // The time until now is of those that are here, not of this one.
@@ -96,6 +98,7 @@ export function createSnackbar(
         waits: button || tone === "failed",
         stays: ms === null,
         settled: false,
+        ...(options.field ? { field: true } : {}),
         ...(text ? { text } : {}),
         ...(button ? { retry } : {}),
         ...(button && options.actionLabel
