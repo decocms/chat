@@ -408,8 +408,4 @@ const waitingSql = (
 export const FOR_YOU_WAITING_SQL = waitingSql();
 export const FOR_YOU_ROOM_WAITING_SQL = waitingSql(true);
 export const FOR_YOU_PAGE_MAX = 50;
-export {
-  decodeCursor,
-  encodeCursor,
-  type ForYouCursor,
-} from "../shared/inboxCursor";
+export { decodeCursor, encodeCursor } from "../shared/inboxCursor";
