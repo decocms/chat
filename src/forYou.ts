@@ -408,27 +408,8 @@ const waitingSql = (
 export const FOR_YOU_WAITING_SQL = waitingSql();
 export const FOR_YOU_ROOM_WAITING_SQL = waitingSql(true);
 export const FOR_YOU_PAGE_MAX = 50;
-/** A page's position: the last row's (ts, book_id, thread), opaque to clients. */
-export type ForYouCursor = { ts: number; book: string; thread: string };
-export const encodeCursor = (c: ForYouCursor) =>
-  btoa(JSON.stringify([c.ts, c.book, c.thread]))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-export function decodeCursor(text: string | undefined): ForYouCursor | null {
-  if (!text || text.length > 200) return null;
-  try {
-    const value: unknown = JSON.parse(
-      atob(text.replace(/-/g, "+").replace(/_/g, "/")),
-    );
-    if (
-      Array.isArray(value) &&
-      typeof value[0] === "number" &&
-      Number.isFinite(value[0]) &&
-      typeof value[1] === "string" &&
-      typeof value[2] === "string"
-    )
-      return { ts: value[0], book: value[1], thread: value[2] };
-  } catch {}
-  return null;
-}
+export {
+  decodeCursor,
+  encodeCursor,
+  type ForYouCursor,
+} from "../shared/inboxCursor";
