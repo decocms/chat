@@ -9980,3 +9980,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The first open of each room after the update reads it from the server.
 - Undo: revert the change of the upgrade, but keep `VERSION` at 3 or higher. A browser refuses a lower version, and each device then has no saved rooms.
 - Status: open
+
+### 2026-12-24 · feat/slot-field-errors · An error of the field shows while you write an answer
+
+- Agent: claude-opus-5-6
+- Context: While you write the answer of a request, its row stays over all others (feat/composer-slot). A file that was too big or a microphone with no access also waited, so the press looked like it did nothing. The owner approved the text in the detail on 2026-12-24.
+- Decision:
+  - An error of the field itself takes the place of the row's detail, with the failure icon, for its usual time. Other results and "Sem conexão" still wait. This changes one part of the feat/composer-slot entry.
+  - The 400 ms without presses do not start again for it, because the buttons under the finger are the same.
+  - After it showed there, it is over when you send, go back or leave the thread, also before its time ends. A newer error ends the older one.
+  - On a permission, the title says "O texto conta como Negar", so the error does not hide that.
+- Other options: A second row (the slot shows one thing at a time). The error in the title (it hides where the text goes).
+- Risk: low. A long error ends with "…" on a small phone.
+- Undo: Revert the pull request.

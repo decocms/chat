@@ -16,6 +16,7 @@
   } from "./slotMachine";
   import {
     linkRow,
+    noteRow,
     resultRow,
     type SlotCard,
     type SlotNeedView,
@@ -71,6 +72,8 @@
     const { id, detach } = attachSlotHost();
     host = id;
     return () => {
+      // The slot that draws the results next does not show the field's error again.
+      dropNote();
       host = null;
       detach();
     };
@@ -160,6 +163,25 @@
       : undefined,
   );
   const need = $derived(needs.find((one) => one.id === view.shown));
+  // The field's error in the detail of the row that you answer. It is over when its time ends, when a newer one comes,
+  // and when you send or go back.
+  const note = $derived(
+    view.note === null
+      ? undefined
+      : $snacks.find((snack) => resultKey(snack.id) === view.note),
+  );
+  const noteId = $derived(note?.id);
+  let dropNote = () => {};
+  $effect(() => {
+    const id = noteId;
+    if (id === undefined) return;
+    const drop = () => snackbar.dismiss({ id });
+    dropNote = drop;
+    return () => {
+      if (dropNote === drop) dropNote = () => {};
+      drop();
+    };
+  });
   const opened = $derived(open && need?.kind === "ask" && !!card);
   $effect(() => {
     if (open && need?.kind !== "ask") open = false;
@@ -235,10 +257,12 @@
   });
   // What leaves is drawn until it is gone.
   let drawnLast: SlotRowView | null = null;
-  const drawn = $derived((drawnLast = row ?? drawnLast));
+  const drawn = $derived(
+    (drawnLast = row ? (note ? noteRow(row, note, t) : row) : drawnLast),
+  );
 
   // The time of a result with a button runs only while it is here, and not under the finger.
-  const seen = $derived(result?.id ?? null);
+  const seen = $derived(result?.id ?? noteId ?? null);
   $effect(() => {
     if (!own) return;
     return snackbar.watch(seen, touched);
@@ -262,7 +286,7 @@
   );
 </script>
 
-<!-- Always there, so a screen reader hears what comes; a failure is an alert on its own row. -->
+<!-- Always there, so a screen reader hears what comes; a failure is an alert on its own row, or in its detail. -->
 <p
   bind:this={root}
   role="status"
