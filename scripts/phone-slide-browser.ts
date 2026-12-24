@@ -621,6 +621,23 @@ try {
       await measure("thread > Inbox (back)", back);
       await expect(inboxRow).toBeVisible();
     }
+  /** The thread is at its first unread message: the line says how many, and is near the top of the chat. */
+  const atLine = async (on: Page, name: string, count: number) => {
+    const line = on.locator("[data-room-chat] [data-unread-divider]");
+    await expect(line).toHaveAttribute("data-unread-count", String(count));
+    await expect
+      .poll(
+        () =>
+          line.evaluate((node) =>
+            Math.round(
+              node.getBoundingClientRect().top -
+                node.closest("[data-room-chat]")!.getBoundingClientRect().top,
+            ),
+          ),
+        { message: `${name}: the unread line is near the top of the chat` },
+      )
+      .toBe(48);
+  };
   // Threads that got their messages after this phone last had the room: each opens at its first unread one, with the
   // picture and without it (a draft: its composer can be taller).
   for (const [name, id, draft] of [
@@ -648,25 +665,48 @@ try {
     await chat();
     // This phone's copy of the room can lack a part of the unread messages. They come after the first draw, and the
     // thread is still at its first unread message, with the picture and without it (chat-viewport `returnToDivider`).
-    const line = page.locator("[data-room-chat] [data-unread-divider]");
-    await expect(line).toHaveAttribute("data-unread-count", "60");
-    await expect
-      .poll(
-        () =>
-          line.evaluate((node) =>
-            Math.round(
-              node.getBoundingClientRect().top -
-                node.closest("[data-room-chat]")!.getBoundingClientRect().top,
-            ),
-          ),
-        { message: `${name}: the unread line is near the top of the chat` },
-      )
-      .toBe(48);
+    await atLine(page, name, 60);
     await page.screenshot({
       path: `${output}/late${draft ? "-draft" : ""}.png`,
     });
     assert.equal(samples[name]![0]!.preview, !draft);
   }
+  // The room is open on its main chat, so it has only the newest 5 messages of a thread. The thread opens from them, and
+  // its older unread messages come later.
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const name = `late-unread-${colorScheme}-${width}`;
+      step = name;
+      const id = await thread(`Chegou depois ${colorScheme} ${width}`);
+      await say(page, id, 8);
+      await say(other, id, 30);
+      const view = await browser.newContext({
+        ...(width === 390
+          ? phone
+          : { locale: "pt-BR", viewport: { width, height: 900 } }),
+        colorScheme,
+        storageState: await context.storageState(),
+      });
+      const opened = await view.newPage();
+      opened.on("pageerror", (error) =>
+        errors.push(`${name}: ${error.stack || error.message}`),
+      );
+      await opened.goto(`${base}/b/${room}`);
+      await expect(
+        opened.locator("[data-room-chat] [data-chat-row]").first(),
+      ).toBeVisible();
+      await opened.waitForTimeout(1_200);
+      await opened.evaluate((to) => {
+        history.pushState(null, "", to);
+        dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      }, `/b/${room}?t=${id}`);
+      await atLine(opened, name, 30);
+      // Still there when everything has come.
+      await opened.waitForTimeout(1_500);
+      await atLine(opened, name, 30);
+      await opened.screenshot({ path: `${output}/${name}.png` });
+      await view.close();
+    }
   // What waits for you in the thread: a mention goes as the thread opens, an agent that is stuck keeps its row over the
   // composer. The picture is as the page in both.
   const asks = async (name: string, pill: number) => {
