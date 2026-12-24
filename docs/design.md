@@ -341,20 +341,47 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
 2. A filter for a part of the list stays at the top of the view. Example: a room's inbox chips (Pra você, Todas, Done).
 3. An action on the selected items stays in a bar above the list. That bar shows only when you select an item.
    - In the chat, the bar of the selected messages ("Encaminhar", `ForwardBar`) takes the composer's place. A bar above the chat covers or moves the messages, because the chat keeps its scroll at the bottom. Its "Copiar" ends selection mode and the room notice says "Copiado".
-4. A request of your own Claude does not go in the top bar. It takes the composer's place (`ComposerAsk`).
-   - A request is a question of your own Claude that waits on you in this thread: a permission or a plan (⏸), or a question (❓). `composerAsks` in `composer/asks.ts` finds them.
-   - The request shows the question and numbered options. A click, 1–9, or Enter on the focused option (↑/↓ move) picks one.
-   - In a multi-select request, a click, 1–9 and Enter toggle an option. A button ("Enviar", or "Próxima" in a slider) sends the picked options.
-   - The last option, "Outra coisa…", looks like the other options (as "Type something" in Claude Code). It has no separate "Conversar" button. It gives the turn to the composer: the draft replies to the request, so what you type and send answers it. On a permission or a plan, free text goes as a deny ("Negar: <text>"). A text that is exactly one of the request's options, or that already starts with "Negar", goes as it is.
-   - While the composer has the turn, a pill above it names the request ("voltar pro pedido"). Esc in the composer, the pill, or × on the reply goes back to the request. After the answer goes, the request comes back with the next request, if one waits.
-   - The x at the top right of the request, or Esc in the options, closes it without an answer (Valls, Dec 2026: Esc is leave). The room marks every request on screen closed as "dismissed" (`ask.dismiss`), so it does not come back on reload or on another device, and the thread shows "Fechado sem resposta". On a wait (`b`, `m`, `t`), the x or Esc folds the bar back to its pill. While the answers go out, the x and Esc do nothing.
-   - A request older than `ASK_LIFE_MS` (15 minutes, `shared/room.ts`) leaves the composer by itself and shows as "foi pro terminal": its hook ended at 630 seconds, so nobody reads an answer after that.
-   - Two or more requests are a slider: a tab for each request, ←/→ to move, "Revisar", then "Enviar tudo".
-   - The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").
-   - The request and its answer are private to you (`src/privateAsk.ts`). Thus the line has no "só você vê" badge.
-   - When no request of your Claude waits, the other waits on you in the thread (`b`, `m`, `t`) use the same bar, with the actions of `web/features/waits/doneAction.ts`: `m` and `b` "Responder" or "Feito" (with "Desfazer" for 5 seconds), `t` "Aprovar" or "Devolver". The highest one shows first (`b`, `m`, `t`). The bar starts collapsed as the pill over the composer, because reading a message also clears its `m`. Only the person that the wait is for sees it: the waits come from their `/api/me`.
-   - A delivered thread that is still open does not ask in the composer to be marked done. Its status in the thread's bar marks it done.
+4. A request of your own Claude does not go in the top bar. It is a row of the composer's slot (see "The composer's slot").
 5. The close button of a view stays in the view.
+
+## The composer's slot
+
+One component (`web/features/composer/ComposerSlot.svelte`) shows everything that asks something of you in a thread, the result of what you did, and the connection. It is the first row in the composer's box. It shows one thing at a time. The pure function `decide` (`composer/slotMachine.ts`) says which one.
+
+| #   | State                                                                                             | What happens to it                                                     |
+| --- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 1   | The result of what you just did: a failure, "Feito · Desfazer", "Copiado", a file, the microphone | The newest shows. It ends after 2.5 to 8 seconds                       |
+| 2   | "Sem conexão", then "Conectado"                                                                   | It stays until the connection is back. "Conectado" stays for 2 seconds |
+| 3   | A question, a permission or a plan of your Claude                                                 | It waits, and comes back                                               |
+| 4   | Your agent stuck in the terminal (`b`)                                                            | It waits, and comes back                                               |
+| 5   | A message for you (`m`)                                                                           | It waits, and comes back                                               |
+| 6   | A review that asks for your ok (`t`)                                                              | It waits, and comes back                                               |
+| 7   | A failure with no end of its own ("Recarregar"), after its 8 seconds at 1                         | It stays until it is solved                                            |
+| 8   | "Reconectando…"                                                                                   | It shows only when nothing else is there                               |
+| 9   | Nothing                                                                                           | There is no row                                                        |
+
+1. Do not add a chip, a toast, a banner or a second row near the composer. Add a state to the slot, or call `snackbar.fail` or `snackbar.notice` (`web/features/snackbar/store.ts`) for a result.
+2. Nothing changes under the finger. The row stays while the request is open, for 1 second after the pointer was on it, and while the keyboard is on it. A press in the first 400 ms after a change does nothing.
+3. The time of a result with a button runs only while it is on screen. The time of a result without a button always runs.
+4. Each row has the same height: 60 px on a phone, 52 px on a computer. It has an icon, a title, a detail and at most two buttons. On a phone, "Feito" is only its icon.
+5. A short result alone covers the end of the conversation: no message moves. A state that lasts moves the conversation up one time, in 180 ms.
+6. The × is only on a result (it goes) and on a request of your Claude ("Fechar sem responder").
+7. When no composer is on screen (the home, a phone's sheet, a room that you can only read), the same row is at the foot of the app, with results and the connection only. In the full screen of a call, or with its chat hidden, the row is over the call's controls.
+8. These are not in the slot: the bar of the selected messages, the quote of a reply or an edit, the text of an archived room, "digitando…", "Ouvindo…", and "Não enviada" on a message.
+
+### A request of your Claude
+
+- A request is a question of your own Claude that waits on you in this thread: a permission or a plan (⏸), or a question (❓). `composerAsks` in `composer/asks.ts` finds them. It arrives as one row and does not take the focus. "Responder" opens it under its row (`AskCard`).
+- The open request shows the question and numbered options. A click, 1–9, or Enter on the focused option (↑/↓ move) picks one. The keys work only while the request is open, and never while you type.
+- In a multi-select request, a click, 1–9 and Enter toggle an option. A button ("Enviar", or "Próxima" in a slider) sends the picked options.
+- "Recolher" or Esc folds the request. What you marked stays (`composer/askMarks.ts`), also when you go to another thread. Only an answer that the room took, or "Fechar sem responder", removes it. If the send fails, the slot says "Resposta não enviada." and then the request comes back with its marks.
+- "Fechar sem responder" (the ×) closes every request of the row as "dismissed" (`ask.dismiss`), so it does not come back on reload or on another device. The thread shows "Fechado sem resposta".
+- The last option, "Outra coisa…", gives the turn to the field: the draft replies to the request, so what you type and send answers it. On a permission or a plan, free text goes as a deny ("Negar: <text>"), and the row says "O texto conta como Negar". A text that is exactly one of the request's options, or that already starts with "Negar", goes as it is. "Voltar", or Esc in the field, goes back.
+- A request older than `ASK_LIFE_MS` (15 minutes, `shared/room.ts`) leaves by itself and shows as "foi pro terminal": its hook ended at 630 seconds, so nobody reads an answer after that.
+- Two or more requests are one row ("2 pedidos do seu Claude"). Open, they are a slider: a tab for each request, ←/→ to move, "Revisar", then "Enviar tudo".
+- The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").
+- The request and its answer are private to you (`src/privateAsk.ts`). Thus the line has no "só você vê" badge.
+- A delivered thread that is still open does not ask in the composer to be marked done. Its status in the thread's bar marks it done.
 
 ## Long chat messages
 
@@ -405,9 +432,9 @@ A list of items to act on follows these rules. The Inbox is not one of them: it 
 6. For an action on many items, or an action that removes items, give "Desfazer" (Undo) for 5 seconds. Do not ask for a confirmation first.
 7. To make Undo possible, send the action to the server after the 5 seconds. If the view closes before that, send the action at once.
 8. If the action fails, put the items back and show the error in the view.
-9. Warnings follow the warnings standard (approved by Pamela, deco.chat thread eaf90a50; the catalogue is `web/features/snackbar/model.ts`):
-   - A general connection or background error is the snackbar (`web/lib/components/Snackbar.svelte`, from the call's toast): at the foot of the chat, centered, 16 px above the composer, over the conversation. One at a time: the newest takes the place of the one before. At most one button, "Tentar de novo".
-   - No connection: "Sem conexão. Reconectando…" after 2 seconds without the realtime socket (or with the browser offline), until it is back, then "Conectado." for 2 seconds. An answer to a card or a permission that did not go: "Resposta não enviada." for 8 seconds. Too many calls (429): "Muitas tentativas. Aguarde um pouco." for 4 seconds, with no button. Another background action that failed: "Não deu certo." for 8 seconds.
+9. A result of what a person did, a failure too, is a row of the composer's slot (see "The composer's slot"; the catalogue is `web/features/snackbar/model.ts`):
+   - "Reconectando…" shows after 2 seconds without the realtime socket. "Sem conexão", with "Tentar de novo", shows after 15 seconds, or after 2 seconds when the browser is offline. An answer that did not go: "Resposta não enviada." for 8 seconds. Too many calls (429): "Muitas tentativas. Aguarde um pouco." for 4 seconds, with no button. Another background action that failed says its action ("Não deu para renomear a thread.") for 8 seconds.
+   - Write a failure as a sentence with a period, and a state without one ("Copiado"). The icon comes from that (`noticeTone`).
    - A send that failed stays in the thread as "Não enviada · Tentar de novo · Apagar". There is no red line under the composer for a send; the composer does not move.
    - Never show the server's or the exception's text (`e.message`, `429`, `internal error`). Map the reason to the catalogue; the reason goes to the console only.
-   - A refusal the room gives for a known reason has its own short sentence (`web/features/snackbar/refusals.ts`: "Você só pode apagar suas mensagens e as dos seus agents."). Only an unknown reason is "Não deu certo.".
+   - A refusal the room gives for a known reason has its own short sentence (`web/features/snackbar/refusals.ts`: "Você só pode apagar suas mensagens e as dos seus agents."). Only an unknown reason is the action's own line.

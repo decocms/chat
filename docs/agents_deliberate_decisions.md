@@ -9913,3 +9913,22 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-24 · feat/composer-slot · One slot over the field, one thing at a time
+
+- Agent: claude-opus-5-6
+- Context: Seven components drew notices around the composer (the request card, its pill, the review chip, "Feito · Desfazer", the snackbar in two places, the connection chip). They could stack and cover each other, and an arriving question took the place of the field.
+- Decision:
+  - One component (`ComposerSlot`) and one pure function (`slotMachine.ts`). This replaces ds-aviso v4 on the web. The owner approved the mock on 2026-12-24. `docs/design.md`, "The composer's slot", has the states and the rules.
+  - A question arrives as one row. It does not take the focus. Before, it opened by itself and hid the field.
+  - Esc in an open request folds it. Before, Esc closed it without an answer (Valls, Dec 2026). Now only the × does that, because the marks are kept and a key press must not lose them.
+  - Results are a list, not one. The one before comes back with the time that it had. A failure removes an older line that said that something was done ("Thread deletada" that was not).
+  - "✓ Feito" goes to the server when its line goes. Under another result or under the finger, that is later than 5 seconds. Leaving the thread sends it at once.
+  - The connection shows on the home too. Before, it showed only in a room.
+  - The icon of a result comes from the punctuation of the catalogue (`noticeTone`): a failure ends with a period. The callers did not change.
+  - The call's notices and "Thread criada em …" are results in the slot. In the full screen of a call, or with its chat hidden, the stage draws the slot over its controls: a page in full screen shows only the stage.
+  - There is no `track()` event: the browser app has no event path (the same as earlier entries).
+- Other options: Keep the request open on arrival (it takes the field from a person who types). Two pull requests (production would show two concepts between them). A flag (two paths to keep).
+- Risk: medium. Each notice of the web app goes through this code. iOS, Android and desktop keep the old behavior.
+- Undo: Revert the pull request. No data or API changes.
+- Status: open

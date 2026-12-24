@@ -9902,15 +9902,15 @@ async function killThreadScreens(
   await menu(desk, wrong).locator("[data-thread-menu-kill]").waitFor();
   await shot(desk, "kill-thread-menu-1440.png");
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
-  const notice = desk.locator('[data-room-snackbar="notice"]', {
+  const notice = desk.locator('[data-composer-slot="result"]', {
     hasText: "Thread deletada",
   });
-  await notice.locator("[data-snackbar-action]").waitFor();
+  await notice.locator('[data-slot-action="result"]').waitFor();
   await row(desk, wrong).waitFor({ state: "detached" });
   await desk.mouse.move(0, 0);
   await shot(desk, "kill-thread-killed-1440.png");
   // Desfazer: the row comes back.
-  await notice.locator("[data-snackbar-action]").click();
+  await notice.locator('[data-slot-action="result"]').click();
   await row(desk, wrong).waitFor();
   await shot(desk, "kill-thread-undone-1440.png");
   // Kill it again, for good.
@@ -9918,7 +9918,7 @@ async function killThreadScreens(
   await menu(desk, wrong).locator("[data-thread-menu-kill]").click();
   await row(desk, wrong).waitFor({ state: "detached" });
   await desk
-    .locator('[data-room-snackbar="notice"]', { hasText: "Thread deletada" })
+    .locator('[data-composer-slot="result"]', { hasText: "Thread deletada" })
     .waitFor({ state: "detached" });
   // The card leaves with the room's next copy: wait for it (a busy machine is slow), then fail.
   await desk
@@ -10770,19 +10770,14 @@ async function reviewAskScreens(
         waitUntil: "networkidle",
       });
       const chip = page.locator(
-        "[data-review-chip]:visible, [data-ask-pill]:visible",
+        "[data-composer-slot] [data-slot-action]:visible",
       );
       await chip.first().waitFor({ timeout: 15000 });
       await shot("chip");
       await chip.first().click();
-      if (tag === "before") {
-        await page.locator("[data-ask-wait]:visible").first().waitFor();
-        await shot("card");
-      } else {
-        await shot("jump", 700);
-        await chip.first().click();
-        await shot("jump2", 700);
-      }
+      await shot("jump", 700);
+      await chip.first().click();
+      await shot("jump2", 700);
       await page.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
       await page.waitForTimeout(800);
       await shot("inbox");
@@ -12300,12 +12295,12 @@ async function newThreadLauncherScreens(
     // Ctrl+Enter: the thread is made, you stay, a toast offers Abrir.
     const before = page.url();
     await page.keyboard.press("ControlOrMeta+Enter");
-    const made = page.locator("[data-new-thread-made]");
+    const made = page.locator('[data-composer-slot="result"]');
     await made.waitFor({ timeout: 15000 });
     await launcher(page).waitFor({ state: "detached" });
     assert.equal(page.url(), before, `Ctrl+Enter navigated (${scheme})`);
     await shot(page, `new-thread-made-1440-${scheme}.png`);
-    await made.locator("[data-snackbar-action]").click();
+    await made.locator('[data-slot-action="result"]').click();
     await page.waitForURL(
       (url) =>
         url.pathname === `/b/${rooms.Marketing}` &&
@@ -17572,7 +17567,7 @@ async function askDismissScreens(
   };
   const composerBack = async (page: Page, what: string) => {
     await page.locator("[data-composer] textarea:visible").first().waitFor();
-    if (await page.locator("[data-composer-ask]").count())
+    if (await page.locator('[data-composer-slot="ask"]').count())
       throw new Error(`ask-dismiss: the question stayed ${what}`);
   };
   for (const scheme of ["light", "dark"] as const) {
@@ -17586,15 +17581,19 @@ async function askDismissScreens(
     const one = await room();
     const id = await post(one);
     await page.goto(`${base}/b/${one}`, { waitUntil: "networkidle" });
-    await page.locator(`[data-composer-ask] [data-ask="${id}"]`).waitFor();
-    await page.locator("[data-ask-close]").waitFor();
+    await openAsk(page, id);
+    await page.locator("[data-slot-close]").waitFor();
     await shot(page, `ask-dismiss-open-1440-${scheme}`);
-    await page.locator("[data-ask-close]").hover();
+    await page.locator("[data-slot-close]").hover();
     await shot(page, `ask-dismiss-x-hover-1440-${scheme}`);
     await page.mouse.move(0, 0);
+    // Esc folds the question to its row; the x closes it without an answer.
     await page.locator('[data-ask-option="0"]').focus();
     await page.keyboard.press("Escape");
-    await composerBack(page, "after Esc");
+    await page.locator("[data-ask-card]").waitFor({ state: "detached" });
+    await page.waitForTimeout(450);
+    await page.locator("[data-slot-close]").click();
+    await composerBack(page, "after the x");
     // Its line folds with the system lines (askLines "group"): the row says it.
     const line = (p: Page, text: string) =>
       p.locator("[data-system-row]", { hasText: text }).first().waitFor();
@@ -17633,12 +17632,25 @@ async function askDismissScreens(
   const three = await room();
   const id = await post(three);
   await page.goto(`${base}/b/${three}`, { waitUntil: "networkidle" });
-  await page.locator(`[data-composer-ask] [data-ask="${id}"]`).waitFor();
+  await openAsk(page, id);
   await shot(page, "ask-dismiss-open-390-light");
-  await page.locator("[data-ask-close]").tap();
+  await page.locator("[data-slot-close]").tap();
   await composerBack(page, "after a tap on the x");
   await shot(page, "ask-dismiss-after-x-390-light");
   await phone.close();
+}
+
+/** Opens the request on the composer's slot: it arrives as one row, and takes no press for 400 ms. */
+async function openAsk(page: import("playwright").Page, id?: number) {
+  const open = page.locator('[data-composer-slot="ask"] [data-slot-action]');
+  await open.first().waitFor();
+  await page.waitForTimeout(450);
+  if (!(await page.locator("[data-ask-card]").count()))
+    await page.locator('[data-slot-action="open"]').click();
+  await page
+    .locator(`[data-ask-card] [data-ask${id === undefined ? "" : `="${id}"`}]`)
+    .first()
+    .waitFor();
 }
 
 async function composerAskScreens(
@@ -17703,9 +17715,7 @@ async function composerAskScreens(
     const one = await room();
     const permission = await post(one, PERMISSION, ["Aprovar", "Negar"]);
     await page.goto(`${base}/b/${one}`, { waitUntil: "networkidle" });
-    await page
-      .locator(`[data-composer-ask] [data-ask="${permission}"]`)
-      .waitFor();
+    await openAsk(page, permission);
     await notInBody(page, permission);
     await shot(page, `composer-ask-permission-${width}`);
     if (await page.locator("[data-ask-chat]").count())
@@ -17718,21 +17728,23 @@ async function composerAskScreens(
         : "Publica primeiro num tema de preview, não no ar.",
     );
     await shot(page, `composer-ask-other-${width}`);
-    if (touch) await page.locator("[data-ask-pill]").click();
-    else await field().press("Escape");
+    if (touch) {
+      await page.waitForTimeout(450);
+      await page.locator('[data-slot-action="back"]').click();
+    } else await field().press("Escape");
     await page.locator('[data-ask-option="0"]:visible').waitFor();
     if (touch) await page.locator('[data-ask-option="0"]').click();
     else await page.keyboard.press("1");
     await answered(one, permission, "Aprovar");
     await page.locator('[data-ask-line="approved"]').waitFor();
-    if (await page.locator("[data-composer-ask]").count())
+    if (await page.locator('[data-composer-slot="ask"]').count())
       throw new Error("composer-ask: the request stayed after its answer");
     await shot(page, `composer-ask-approved-${width}`);
     // "Outra coisa…" sent: a typed answer to a permission is a deny ("Negar: <text>"), never an approval.
     const deny = await room();
     const denied = await post(deny, PERMISSION, ["Aprovar", "Negar"]);
     await page.goto(`${base}/b/${deny}`, { waitUntil: "networkidle" });
-    await page.locator(`[data-composer-ask] [data-ask="${denied}"]`).waitFor();
+    await openAsk(page, denied);
     await page.locator('[data-ask-option="2"]').click();
     await field().fill("ok, mas num tema de preview");
     await page.locator("[data-composer-send]:visible").click();
@@ -17759,8 +17771,8 @@ async function composerAskScreens(
       ["Aprovar", "Negar"],
     );
     await page.goto(`${base}/b/${inputs}`, { waitUntil: "networkidle" });
-    await page.locator(`[data-composer-ask] [data-ask="${empty}"]`).waitFor();
-    if (await page.locator("[data-composer-ask] [data-ask-body]").count())
+    await openAsk(page, empty);
+    if (await page.locator("[data-ask-card] [data-ask-body]").count())
       throw new Error("composer-ask: an empty input still shows a box");
     const approve = (
       await page.locator('[data-ask-option="0"]').innerText()
@@ -17781,11 +17793,11 @@ async function composerAskScreens(
       )}\`\n\nSó vale a resposta da sua conta logada aqui.`,
       ["Aprovar", "Negar"],
     );
-    await page.locator(`[data-composer-ask] [data-ask="${fields}"]`).waitFor();
+    await openAsk(page, fields);
     await page.locator("[data-ask-input='fields']").waitFor();
     if (
       await page
-        .locator("[data-composer-ask] [data-ask-body]")
+        .locator("[data-ask-card] [data-ask-body]")
         .evaluate((el) => el.scrollWidth > el.clientWidth + 1)
     )
       throw new Error("composer-ask: the input scrolls sideways");
@@ -17802,6 +17814,7 @@ async function composerAskScreens(
       await post(two, PLAN, ["Aprovar", "Negar"]),
     ];
     await page.goto(`${base}/b/${two}`, { waitUntil: "networkidle" });
+    await openAsk(page);
     await page.locator("[data-ask-tabs]").waitFor();
     for (const id of ids) await notInBody(page, id);
     await shot(page, `composer-ask-slider-${width}`);
@@ -17865,7 +17878,7 @@ async function composerAskScreens(
       .first();
     await pick.waitFor();
     await page.waitForTimeout(500);
-    if (await page.locator("[data-ask-mark-done], [data-ask-pill]").count())
+    if (await page.locator("[data-composer-slot]").count())
       throw new Error(
         "composer-ask: the mark-done request showed while a question waits",
       );
@@ -17890,7 +17903,7 @@ async function composerAskScreens(
     });
     await page.locator("[data-composer]").first().waitFor();
     await page.waitForTimeout(500);
-    if (await page.locator("[data-ask-mark-done], [data-ask-pill]").count())
+    if (await page.locator("[data-composer-slot]").count())
       throw new Error(
         "composer-ask: the composer asked to mark the thread done",
       );
@@ -17922,9 +17935,7 @@ async function composerAskScreens(
     await seen.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
     await seen.locator("[data-composer]").first().waitFor();
     if (
-      (await seen
-        .locator("[data-ask-line], [data-composer-ask], [data-ask-pill]")
-        .count()) ||
+      (await seen.locator("[data-ask-line], [data-composer-slot]").count()) ||
       (await seen
         .locator("[data-chat-timeline]")
         .getByText(/Seu Claude (pede|pergunta|quer)|shopify theme push/)
@@ -17994,7 +18005,7 @@ async function approvalRunScreens(
         text: `⏸ Seu Claude pede permissão: **mcp__claude-in-chrome__${name}** · mede a página\n\nSó vale a resposta da sua conta logada aqui.`,
         choices: ["Aprovar", "Negar"],
       })) as { id: number };
-      await page.locator(`[data-composer-ask] [data-ask="${id}"]`).waitFor();
+      await openAsk(page, id);
       await page.locator('[data-ask-option="0"]:visible').click();
       const answer = await tool("permission_wait", {
         room_id,
@@ -18102,12 +18113,10 @@ async function autoApproveScreens(
     await tool.switchOn(room_id);
     await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
     const first = await ask(room_id, "/org/projects");
-    await page
-      .locator(`[data-composer-ask] [data-ask="${first.id}"]`)
-      .waitFor();
+    await openAsk(page, first.id);
     // One more option in the list, right after Aprovar, named by the host.
     const always = page.locator(
-      '[data-composer-ask] [data-ask-option="1"][data-ask-always]',
+      '[data-ask-card] [data-ask-option="1"][data-ask-always]',
     );
     await always.waitFor();
     const label = await always.innerText();
@@ -18136,7 +18145,7 @@ async function autoApproveScreens(
         `auto-approve: the second ask was not approved by the rule (${JSON.stringify(second)})`,
       );
     await page.waitForTimeout(800);
-    if (await page.locator("[data-composer-ask] [data-ask]").count())
+    if (await page.locator("[data-ask-card] [data-ask]").count())
       throw new Error("auto-approve: a request is still in the composer");
     await page.locator('[data-room-pane-button="people"]:visible').click();
     // The rules are in "Fila e status" at the foot of "Adicionar agent" (mock v3).
@@ -18225,7 +18234,7 @@ async function askScreens(
   await desk.addCookies([{ name: "dev_as", value: email, url: base }]);
   const page = await desk.newPage();
   await page.goto(`${base}/`, { waitUntil: "networkidle" });
-  // "Responder" opens the question in its room; there the composer is the request (ComposerAsk) and a pick sends it.
+  // "Responder" opens the question in its room; there the composer is the request (ComposerSlot) and a pick sends it.
   const answerInRoom = async (row: Locator, option: string) => {
     const home = page.url();
     await row.getByRole("button", { name: "Responder" }).click();
@@ -18233,8 +18242,11 @@ async function askScreens(
       timeout: 15_000,
       waitUntil: "commit",
     });
+    await page.waitForTimeout(450);
+    if (!(await page.locator("[data-ask-card]").count()))
+      await page.locator('[data-slot-action="open"]').click();
     await page
-      .locator("[data-composer-ask] [data-ask-option]:visible", {
+      .locator("[data-ask-card] [data-ask-option]:visible", {
         hasText: option,
       })
       .first()
@@ -19805,7 +19817,7 @@ async function foldersScreens(
         // 1 · Excluir pasta: the rooms go back in its place; the notice offers Desfazer.
         await folder(page, clientes).click({ button: "right" });
         await page.locator("[data-folder-menu-delete]").click();
-        const notice = page.locator('[data-room-snackbar="notice"]', {
+        const notice = page.locator('[data-composer-slot="result"]', {
           hasText: "Clientes",
         });
         await notice.waitFor();
@@ -19819,7 +19831,7 @@ async function foldersScreens(
           .waitFor({ state: "detached", timeout: 3000 })
           .catch(() => {}); // a slow dev server: the frame still has the notice
         await shot(page, `folders-deleted-1440-${scheme}.png`);
-        await notice.locator("[data-snackbar-action]").click();
+        await notice.locator('[data-slot-action="result"]').click();
         await folder(page, clientes).waitFor();
         await page.waitForTimeout(1500);
         await page.reload({ waitUntil: "networkidle" });
@@ -23781,7 +23793,7 @@ async function oneIntentsScreens(
         await page.goto(`${base}/b/${room}?t=${thread}&inbox=1`, {
           waitUntil: "networkidle",
         });
-        const pill = page.locator("[data-ask-pill]");
+        const pill = page.locator('[data-composer-slot="stuck"]');
         await pill.waitFor();
         await page.waitForTimeout(800);
         const before = await lists();
@@ -23792,11 +23804,10 @@ async function oneIntentsScreens(
           path: join(out, `one-intents-before-${tag}.png`),
         });
         shots.push(`one-intents-before-${tag}.png`);
-        await press(pill);
-        const done = page.getByRole("button", { name: /Feito/ }).last();
+        const done = pill.locator('[data-slot-action="done"]');
         await done.waitFor();
         await press(done);
-        const undo = page.locator("[data-done-undo]");
+        const undo = page.locator('[data-composer-slot="result"]');
         await undo.waitFor();
         await page.waitForTimeout(400);
         const held = await lists();
@@ -23816,13 +23827,12 @@ async function oneIntentsScreens(
         shots.push(`one-intents-held-${tag}.png`);
         await press(undo.getByRole("button", { name: "Desfazer" }));
         await pill.waitFor();
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(450);
         const back = await lists();
         console.log(`one-intents ${tag} after Desfazer: ${say(back)}`);
         for (const [name, on] of Object.entries(back))
           check(on, `${tag}: after Desfazer, ${name} does not show the wait`);
         // ✓ Feito again, left to its end: sent, and gone after /api/me too.
-        await press(pill);
         await done.waitFor();
         await press(done);
         await undo.waitFor();
