@@ -95,7 +95,10 @@
   $effect(() => saveBriefLocal(id, $state.snapshot(local)));
   /** Items waiting for the server, including when you leave the triage and return to the summary. */
   let saving = $state<string[]>([]);
+  const canAct = (key: string) =>
+    !saving.includes(key) && !local.gone.includes(key);
   const groups = $derived(briefGroups(brief, local.gone));
+  const doneForBatch = $derived(groups.done.filter((r) => canAct(r.key)));
   const queue = $derived(triageRows(brief, local.gone));
   const sweep = $derived(sweepRows(brief, [...local.gone, ...saving]));
   let more = $state({ needs: false, done: false, stuck: false }),
@@ -194,11 +197,18 @@
     run: () => Promise<boolean>,
     failed: string,
   ) {
+    if (keys.some((key) => !canAct(key))) return;
+    saving = [...saving, ...keys];
     error = null;
     local.gone = [...local.gone, ...keys];
     local.receipts = [...local.receipts, ...receipts];
-    const ok = await run().catch(() => false);
-    if (ok) return;
+    try {
+      if (await run()) return;
+    } catch {
+      // A request that throws also restores its rows.
+    } finally {
+      saving = saving.filter((k) => !keys.includes(k));
+    }
     const left = new Set(receipts.map((r) => r.key));
     local.gone = local.gone.filter((k) => !keys.includes(k));
     local.receipts = local.receipts.filter((r) => !left.has(r.key));
@@ -248,7 +258,7 @@
     );
   }
   function concludeAll() {
-    const rows = groups.done;
+    const rows = doneForBatch;
     if (!rows.length) return;
     void act(
       rows.map((r) => r.key),
@@ -277,29 +287,23 @@
     const rows = pickedSweep;
     sweeping = false;
     if (!rows.length) return;
-    const keys = rows.map((r) => r.key);
-    saving = [...saving, ...keys];
-    try {
-      await act(
-        keys,
-        [
-          {
-            key: `sweep:${rows.length}:${Date.now()}`,
-            title: t("{n} dispensadas", { n: rows.length }),
-            did: "dismissed",
-            n: rows.length,
-          },
-        ],
-        () =>
-          port.dismiss(
-            rows.map((r) => ({ book: r.book, thread: r.thread, refs: r.refs })),
-            "sweep",
-          ),
-        t("Não deu para dispensar."),
-      );
-    } finally {
-      saving = saving.filter((k) => !keys.includes(k));
-    }
+    await act(
+      rows.map((r) => r.key),
+      [
+        {
+          key: `sweep:${rows.length}:${Date.now()}`,
+          title: t("{n} dispensadas", { n: rows.length }),
+          did: "dismissed",
+          n: rows.length,
+        },
+      ],
+      () =>
+        port.dismiss(
+          rows.map((r) => ({ book: r.book, thread: r.thread, refs: r.refs })),
+          "sweep",
+        ),
+      t("Não deu para dispensar."),
+    );
   }
 
   // ---- the keys of a focused row: E, S and D on what needs you; E and M on what looks done; J and K move ----
@@ -991,6 +995,7 @@
                     label={t("Concluir (E)")}
                     tooltipSide="top"
                     data-brief-need-conclude={n.key}
+                    disabled={!canAct(n.key)}
                     class="text-success hover:text-success"
                     onclick={() => conclude(row)}
                     ><Icon icon="check" size={16} /></IconButton
@@ -998,6 +1003,7 @@
                     label={t("Adiar até amanhã 9h (S)")}
                     tooltipSide="top"
                     data-brief-need-snooze={n.key}
+                    disabled={!canAct(n.key)}
                     class="text-muted-foreground"
                     onclick={() => snooze(row)}
                     ><Icon icon="clock" size={16} /></IconButton
@@ -1005,6 +1011,7 @@
                     label={t("Dispensar até precisar de você (D)")}
                     tooltipSide="top"
                     data-brief-need-dismiss={n.key}
+                    disabled={!canAct(n.key)}
                     class="text-muted-foreground"
                     onclick={() => dismiss(row)}
                     ><Icon icon="bell-off-01" size={16} /></IconButton
@@ -1099,6 +1106,7 @@
               variant="outline"
               size="xs"
               data-brief-conclude
+              disabled={!doneForBatch.length}
               onclick={concludeAll}>{t("Concluir todas")}</Button
             >
           </div>
@@ -1126,6 +1134,7 @@
                     label={t("Concluir (E)")}
                     tooltipSide="top"
                     data-brief-done-conclude={d.key}
+                    disabled={!canAct(d.key)}
                     class="text-success hover:text-success"
                     onclick={() => conclude(row)}
                     ><Icon icon="check" size={16} /></IconButton
@@ -1133,6 +1142,7 @@
                     label={t("Não fechar (M)")}
                     tooltipSide="top"
                     data-brief-done-keep={d.key}
+                    disabled={!canAct(d.key)}
                     class="text-muted-foreground"
                     onclick={() => keep(row)}
                     ><Icon icon="x" size={16} /></IconButton
