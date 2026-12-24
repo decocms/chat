@@ -57,6 +57,7 @@ declare global {
 }
 import { auditDirectMcp } from "./direct-mcp-browser";
 import { auditInlineAppOpen } from "./inline-app-open-browser";
+import { settleAnimations } from "./studio-browser";
 import { auditDocumentAnswers } from "./doc-answer-browser";
 import { auditApplicationProfiles } from "./application-profiles";
 import {
@@ -1334,6 +1335,10 @@ try {
     );
   });
   await independentAudit("refused-room", async () => {
+    // Its screens are in Portuguese, the app's first language.
+    await peer.context.addCookies([
+      { name: "vb_lang", value: "pt", url: base },
+    ]);
     const page = await peer.context.newPage();
     page.on("pageerror", (error) =>
       errors.push(localBrowserError(error, base)),
@@ -1346,6 +1351,25 @@ try {
       }, path);
     const status = (phase: string) =>
       page.locator(`[data-room-status="${phase}"]`);
+    /** The page of this status, on a computer and a phone, light and dark. */
+    const screens = async (phase: string) => {
+      for (const width of [1440, 390])
+        for (const theme of ["light", "dark"]) {
+          await page.setViewportSize({ width, height: 1000 });
+          await page.evaluate((theme) => {
+            document.documentElement.dataset.theme = theme;
+          }, theme);
+          await expect(status(phase)).toBeVisible();
+          await settleAnimations(page);
+          await page.screenshot({
+            path: `${output}/room-${phase}-${theme}-${width}.png`,
+          });
+        }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "light";
+      });
+    };
     const newRoom = async () =>
       CreateRoomResult.parse(
         await (
@@ -1385,6 +1409,7 @@ try {
       const before = asked;
       await page.waitForTimeout(2_500);
       assert.equal(asked, before, "A refused room is not asked again");
+      await screens("unavailable");
     });
     await step("invited, Try again opens it", async () => {
       await letIn(room);
@@ -1440,6 +1465,7 @@ try {
         await expect(gone).toHaveCount(0);
         await expect(status("stalled")).toBeVisible({ timeout: 15_000 });
         await expect(gone).toHaveCount(0);
+        await screens("stalled");
         await page.unroute("**/api/rpc");
         await status("stalled")
           .getByRole("button", { name: /^(Try again|Tentar de novo)$/ })
