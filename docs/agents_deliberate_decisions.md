@@ -9990,3 +9990,29 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-24 · fix/room-cache-clean-start · The rooms saved before version 3 go once
+
+- Agent: claude-opus-5-6
+- Context: Before #1693, an edit or a reaction in a closed room could save one old message alone. The app reads older messages from the first message that it has, so it never read the messages between. #1693 prevents a new one, but it does not find one in a room that is already saved.
+- Decision:
+  - The device's database goes to version 3. The upgrade deletes the saved rooms. The account's copy stays. Drafts and unsent messages are in `localStorage`, and the upgrade does not touch them.
+  - An open tab with version 2 closes its connection. It cannot write its rooms again, and it keeps them in memory only until it loads the new app.
+  - An open tab with version 1 (an app from before 2026-12-21) does not close its connection. The new tab works in memory. When the old tab closes, the new tab uses the database, with no reload. Before, it stayed in memory only until a reload.
+- Other options: A mark on each saved room, and a room without it is not used. An old tab then keeps its cache, and a revert is simple. But an old tab can write its rooms over the new ones for as long as it is open, and each reader of the rows must know the mark. Find the old message in each saved room: the saved room does not have the data for that.
+- Risk: low. The first open of each room after the update reads it from the server.
+- Undo: revert the change of the upgrade, but keep `VERSION` at 3 or higher. A browser refuses a lower version, and each device then has no saved rooms.
+- Status: open
+
+### 2026-12-24 · feat/slot-field-errors · An error of the field shows while you write an answer
+
+- Agent: claude-opus-5-6
+- Context: While you write the answer of a request, its row stays over all others (feat/composer-slot). A file that was too big or a microphone with no access also waited, so the press looked like it did nothing. The owner approved the text in the detail on 2026-12-24.
+- Decision:
+  - An error of the field itself takes the place of the row's detail, with the failure icon, for its usual time. Other results and "Sem conexão" still wait. This changes one part of the feat/composer-slot entry.
+  - The 400 ms without presses do not start again for it, because the buttons under the finger are the same.
+  - After it showed there, it is over when you send, go back or leave the thread, also before its time ends. A newer error ends the older one.
+  - On a permission, the title says "O texto conta como Negar", so the error does not hide that.
+- Other options: A second row (the slot shows one thing at a time). The error in the title (it hides where the text goes).
+- Risk: low. A long error ends with "…" on a small phone.
+- Undo: Revert the pull request.

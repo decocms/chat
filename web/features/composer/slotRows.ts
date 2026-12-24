@@ -28,6 +28,8 @@ export type SlotRowView = {
   /** The title on a phone, where the buttons leave little room: with the full one, the detail would not fit. */
   short?: string;
   detail?: string;
+  /** An error of the field is in the place of the detail: its id. A screen reader hears each one, once. */
+  note?: number;
   actions: readonly SlotAction[];
   close?: { label: string; disabled?: boolean; run: () => void };
 };
@@ -66,6 +68,17 @@ export const resultRow = (
     : [],
   close: { label: t("Fechar"), run: close },
 });
+
+/** The row of the answer that you write, with an error of the field in the place of its detail. The buttons stay. */
+export const noteRow = (row: SlotRowView, note: Snack, t: T): SlotRowView => {
+  const { icon, tone, title } = resultRow(
+    note,
+    t,
+    () => {},
+    () => {},
+  );
+  return { ...row, icon, tone, detail: title, note: note.id };
+};
 
 export const linkRow = (
   phase: Exclude<ConnectionPhase, "hidden">,

@@ -37,12 +37,14 @@
       <span class={row.short ? "max-md:hidden" : ""}>{row.title}</span
       >{#if row.short}<span class="md:hidden">{row.short}</span>{/if}
     </p>
-    {#if row.detail}<p
-        data-slot-detail
-        class="m-0 shrink-0 truncate leading-5 text-muted-foreground"
-      >
-        {row.detail}
-      </p>{/if}
+    {#key row.note}{#if row.detail}<p
+          data-slot-detail
+          data-slot-note={row.note}
+          role={row.note === undefined ? undefined : "alert"}
+          class="m-0 shrink-0 truncate leading-5 text-muted-foreground"
+        >
+          {row.detail}
+        </p>{/if}{/key}
   </div>
   {#if row.actions.length}<div class="flex shrink-0 items-center gap-1">
       {#each row.actions as action (action.key)}<button
