@@ -429,11 +429,12 @@ export function createChatViewport(options: {
             (message) => message.id > leftAt! && !mine(message),
           ).length;
     let count = below();
-    // What the reader has on screen is not below.
+    // What the reader has on screen is not below. A message with only its first pixels there still is.
     const last =
-      count && surface?.connected() ? surface.anchor?.("last")?.id : undefined;
-    if (last !== undefined && last > leftAt!) {
-      leftAt = last;
+      count && surface?.connected() ? surface.anchor?.("last") : undefined;
+    if (last) {
+      const cut = last.offset > surface!.metrics().client - 40;
+      leftAt = Math.max(leftAt!, cut ? last.id - 1 : last.id);
       count = below();
     }
     const mentions = passMentions(mentionIds()).length;
@@ -766,8 +767,8 @@ export function createChatViewport(options: {
         historyStart ??= all[range(all).start]?.id;
       }
       // What the thread has drawn when messages that this device lacked come: it keeps its place on the screen.
-      const drawn = changed ? [] : visibleMessages();
-      let lastDrawn = drawn.at(-1)?.id;
+      const drawn = changed ? [] : visibleMessages(),
+        lastDrawn = drawn.at(-1)?.id;
       if (fresh && opening && pinned)
         historyStart ??= drawn[range(drawn).start]?.id;
       if (newConnection || fresh) {
@@ -815,23 +816,21 @@ export function createChatViewport(options: {
       // while the thread is open. The thread opens there. Only a thread that has drawn nothing goes to it later: the
       // messages that the copy lacked join the ones on screen, and the ↓ button counts the ones under them.
       if (opening && (changed || fresh)) {
-        const point = readUpTo(selected);
+        const point = readUpTo(selected),
+          now = visibleMessages();
         divider = firstUnread(point);
         mentionFrom = point ?? messages().at(-1)?.id ?? 0;
         // A whole state after a long time can have none of them: the thread opens anew.
-        if (!visibleMessages().some((message) => message.id === lastDrawn))
-          lastDrawn = undefined;
-        if (lastDrawn === undefined) {
+        const last = now.find((message) => message.id === lastDrawn)?.id;
+        if (last === undefined) {
           if (!jump && !pending) openAtDivider();
         } else if (
           pinned &&
           divider !== null &&
-          visibleMessages().some(
-            (message) => message.id > lastDrawn && !mine(message),
-          )
+          now.some((message) => message.id > last && !mine(message))
         ) {
           pinned = false;
-          leftAt = lastDrawn;
+          leftAt = last;
         }
       } else if (divider !== null && !changed)
         // A page of older messages can have the first unread one.
