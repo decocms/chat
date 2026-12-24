@@ -429,10 +429,17 @@ async function run(width: number, scheme: "light" | "dark") {
       await page.keyboard.press("Tab");
       await button("result").focus();
       await drop(false);
+      // The app connects again after a random time. Without its socket, the page does not have the second request yet.
+      await expect.poll(() => sockets.size).toBeGreaterThan(0);
       const second = await permission("enviar");
       await expect(slot).toHaveAttribute("data-slot-waiting", "1");
       await page.waitForTimeout(2_000);
       await press(button("result"));
+      // The two requests have the same title. The first one's row can still be there, and a press in the first 400 ms of
+      // the second one's does nothing.
+      await expect(slot.locator("[data-slot-detail]")).toHaveText(
+        "Bash · enviar",
+      );
       await expect(title).toHaveText(ONE);
       await press(button("open"));
       await expect(page.locator(`[data-ask="${second}"]`)).toBeVisible();
