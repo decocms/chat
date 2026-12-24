@@ -336,6 +336,8 @@ try {
   for (const view of views)
     await view.page.screenshot({ path: `${output}/blocked-${view.name}.png` });
   await ack(agent, one, "done");
+  // That line may be taller: it is gone before the next message takes the run's line.
+  await settle();
 
   // 4. Your own message, from the first frame to the room's copy.
   const page = views[0].page;
@@ -347,7 +349,7 @@ try {
       const node = [
         ...document.querySelectorAll("[data-chat-timeline] article"),
       ].findLast((row) => row.textContent?.includes(text));
-      if (node) frames.push(node.getBoundingClientRect().height);
+      if (node) frames.push((node as HTMLElement).offsetHeight); // without the arrival's scale
       requestAnimationFrame(look);
     };
     look();
@@ -361,7 +363,11 @@ try {
     () => (window as unknown as { __frames: number[] }).__frames,
   );
   const spread = Math.max(...heights) - Math.min(...heights);
-  send = { frames: heights.length, spread };
+  send = {
+    frames: heights.length,
+    spread,
+    heights: heights.filter((height, i) => height !== heights[i - 1]),
+  };
   if (!heights.length || spread > 1)
     problems.push(`send: the row's height changed by ${spread}px`);
   console.log("send", JSON.stringify(send));

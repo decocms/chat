@@ -135,8 +135,16 @@
   });
   // The popover's two groups, people first; their labels show only when both are there.
   const people = $derived(footer.readers.filter((r) => r.receipt.person));
+  // An agent at work on a message of this run has its own row.
   const agentReaders = $derived(
-    footer.readers.filter((r) => !r.receipt.person),
+    footer.readers.filter(
+      ({ receipt }) =>
+        !receipt.person &&
+        !doing.some(
+          ({ ack }) =>
+            agentOf(ack) === agentOf(receipt) && ack.email === receipt.email,
+        ),
+    ),
   );
   const agentCount = $derived(
     agentReaders.length + footer.passed.length + doing.length,
@@ -295,26 +303,31 @@
 {#snippet doingLine()}{#if work}<span
       data-ack-state="doing"
       class="flex min-w-0 items-center gap-1"
+      title={[work.who, work.says, work.epic?.title ?? work.task?.title]
+        .filter(Boolean)
+        .join(" ")}
       ><span
         aria-hidden="true"
         data-ack-mark
         class="inline-block shrink-0 animate-spin motion-reduce:animate-none"
         >{work.mark}</span
       ><span
-        class="min-w-0 truncate"
-        title={[work.who, work.says, work.epic?.title ?? work.task?.title]
-          .filter(Boolean)
-          .join(" ")}
-        >{work.who}
-        {work.says}{#if work.epic}{@const epic = work.epic}{" "}<button
+        class={[
+          "min-w-8 truncate",
+          // On a narrow screen the name is cut before what it does ("está fazendo a 1ª mensagem").
+          !work.epic && !work.task && "shrink-[999]",
+        ]}>{work.who}</span
+      ><span class="min-w-0 truncate"
+        >{work.says}{#if work.epic}{@const epic = work.epic}{" "}<button
             type="button"
             data-working-epic={epic.id}
             class="cursor-pointer border-0 bg-transparent p-0 font-sans font-medium text-inherit underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             onclick={() => onopen?.(epic.id)}>{epic.title}</button
           >{:else if work.task}{" "}<span data-working-task class="font-medium"
             >{work.task.title}</span
-          >{/if}{#if work.ts}{" "}·
-          <time title={vb.dateTime?.(work.ts)}>{vb.ago(work.ts)}</time
+          >{/if}{#if work.ts}<span class="max-md:hidden"
+            >{" "}·
+            <time title={vb.dateTime?.(work.ts)}>{vb.ago(work.ts)}</time></span
           >{/if}</span
       >{#if work.task}<span class="shrink-0"
           >· {vb.t("{i} de {n}", { i: work.task.k, n: work.task.n })}</span
@@ -359,8 +372,8 @@
         })}
       {:else}– {vb.t("{who} parou", {
           who: who(status.ack),
-        })}{/if}{#if status.on}
-        · {vb.t("{n}ª mensagem", { n: status.on.nth })}{/if}
+        })}{/if}{#if status.on}{" "}·
+        {vb.t("{n}ª mensagem", { n: status.on.nth })}{/if}
       {#if status.resume && status.resume.tries >= RESUME_TRIES}
         · <span data-resume-unanswered>{vb.t("sem resposta")}</span
         >{:else if status.kind !== "waiting"}
