@@ -9913,3 +9913,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-24 · feat/terminal-from-path · Which terminal opens a new agent session
+
+- Agent: claude-opus-5-6
+- Context: The product owner decided the rule: a new session uses the `hc` (herdr) on PATH, else the runner's own PTY where it can run. The person's choice always wins, and a session that runs keeps its host. The rule does not say what to do in the cases below. It replaces the choice of #1610.
+- Decision:
+  - The `hc` that the app ships is not "on PATH". On macOS, a person with no `hc` of their own gets native terminals. The `.deb` puts its `hc` in `/usr/bin`, so there it is on PATH.
+  - An app opened from Finder has a short PATH. "On PATH" is then: that PATH, the folders where CLIs install, and what the login shell finds.
+  - An `hc` on PATH that does not answer, or that has not the arguments that the runner uses, counts as "none", with a warning. If the runner's agents run in it now, `watch` does not start, because each agent would run twice.
+  - A choice (`--terminals`, `DECO_CHAT_TERMINALS`) that cannot run is an error. Before, the other host took its place with a warning. An unknown value is an error too.
+  - A native runner reads the sessions that herdr has and does not close them. Before, it closed them and opened them again. If herdr does not run, the runner does not call `hc`, because each call starts herdr-core.
+  - The runner waits 2 minutes before it ends a session from before its start whose agent herdr does not know. Before, it ended it at once.
+  - `deco-chat doctor` has the check `terminals` in place of `hc`.
+- Other options: Use the app's `hc` before native terminals (nothing changes for users of the app, but the rule says PATH). Fall back with a warning when a choice cannot run (it hides that the choice has no effect).
+- Risk: medium. Most macOS users of the app get native terminals for new sessions. These end with the runner (an update, or the app closed) and open again with their conversation, and they have no viewer.
+- Undo: Set `DECO_CHAT_TERMINALS=hc`, or revert the pull request. The native sessions end with their runner, and open in herdr.
+- Status: open
