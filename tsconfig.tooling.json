@@ -34,6 +34,7 @@
     "scripts/application-browser-types.ts",
     "scripts/application-profiles.ts",
     "scripts/browser-fixtures.ts",
+    "scripts/room-tabs-browser.ts",
     "scripts/tasks-browser.ts",
     "scripts/board-browser.ts",
     "scripts/navigation.test.ts",
