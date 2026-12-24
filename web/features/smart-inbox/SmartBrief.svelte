@@ -93,9 +93,11 @@
     structuredClone(briefLocal(untrack(() => `${roomId}:${message.id}`))),
   );
   $effect(() => saveBriefLocal(id, $state.snapshot(local)));
+  /** Items waiting for the server, including when you leave the triage and return to the summary. */
+  let saving = $state<string[]>([]);
   const groups = $derived(briefGroups(brief, local.gone));
   const queue = $derived(triageRows(brief, local.gone));
-  const sweep = $derived(sweepRows(brief, local.gone));
+  const sweep = $derived(sweepRows(brief, [...local.gone, ...saving]));
   let more = $state({ needs: false, done: false, stuck: false }),
     asking = $state<string | null>(null),
     sending = $state(false),
@@ -266,31 +268,38 @@
   // ---- "Dispensar N paradas…" (C): a list to review, every row checked; uncheck what stays ----
   let sweeping = $state(false),
     picked = $state<string[]>([]);
+  const pickedSweep = $derived(sweep.filter((s) => picked.includes(s.key)));
   function openSweep() {
     picked = sweep.map((s) => s.key);
     sweeping = true;
   }
-  function confirmSweep() {
-    const rows = sweep.filter((s) => picked.includes(s.key));
+  async function confirmSweep() {
+    const rows = pickedSweep;
     sweeping = false;
     if (!rows.length) return;
-    void act(
-      rows.map((r) => r.key),
-      [
-        {
-          key: `sweep:${rows.length}:${Date.now()}`,
-          title: t("{n} dispensadas", { n: rows.length }),
-          did: "dismissed",
-          n: rows.length,
-        },
-      ],
-      () =>
-        port.dismiss(
-          rows.map((r) => ({ book: r.book, thread: r.thread, refs: r.refs })),
-          "sweep",
-        ),
-      t("Não deu para dispensar."),
-    );
+    const keys = rows.map((r) => r.key);
+    saving = [...saving, ...keys];
+    try {
+      await act(
+        keys,
+        [
+          {
+            key: `sweep:${rows.length}:${Date.now()}`,
+            title: t("{n} dispensadas", { n: rows.length }),
+            did: "dismissed",
+            n: rows.length,
+          },
+        ],
+        () =>
+          port.dismiss(
+            rows.map((r) => ({ book: r.book, thread: r.thread, refs: r.refs })),
+            "sweep",
+          ),
+        t("Não deu para dispensar."),
+      );
+    } finally {
+      saving = saving.filter((k) => !keys.includes(k));
+    }
   }
 
   // ---- the keys of a focused row: E, S and D on what needs you; E and M on what looks done; J and K move ----
@@ -443,8 +452,6 @@
     const { [key]: _, ...rest } = focusErrors;
     focusErrors = text ? { ...rest, [key]: text } : rest;
   };
-  /** Items waiting for the server, even if you leave and reopen the triage before the answer. */
-  let saving = $state<string[]>([]);
   const rowOf = (key: string) => briefRow(brief, key);
   const focusItems = $derived.by((): FocusItem[] => {
     const tr = local.triage;
@@ -1070,9 +1077,9 @@
             ><Button
               size="sm"
               data-brief-sweep-confirm
-              disabled={!picked.length}
+              disabled={!pickedSweep.length}
               onclick={confirmSweep}
-              >{t("Dispensar {n}", { n: picked.length })}</Button
+              >{t("Dispensar {n}", { n: pickedSweep.length })}</Button
             >
           </div>
         </section>{/if}
