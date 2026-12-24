@@ -2,7 +2,8 @@
  * The composer's one slot (ComposerSlot.svelte): the first row inside the composer's box. It shows one thing at a time.
  * This file decides which one, and nothing else: no DOM, no timer, no text. The world goes in, what shows comes out.
  *
- * The request that you are answering in the field stays until you send or go back. Else, the first that exists shows:
+ * The request that you are answering in the field stays until you send or go back. An error of the field itself takes the
+ * place of its detail for a moment (`note`). Else, the first that exists shows:
  *  1. the result of what you just did, the newest first (a failure, "Feito · Desfazer", "Copiado")
  *  2. "Sem conexão", then "Conectado"
  *  3. a question, a permission or a plan of your Claude
@@ -29,6 +30,8 @@ export type SlotResult = {
   /** It has no end of its own: after its time it goes down to 7, and stays until its caller takes it away. */
   stays: boolean;
   settled: boolean;
+  /** An error of the field itself (a file, the microphone, a refused send): it shows while you write an answer. */
+  field?: boolean;
 };
 export type SlotWorld = {
   results: readonly SlotResult[];
@@ -42,8 +45,18 @@ export type SlotView = {
   pushed: boolean;
   /** What waits for its turn, in order. */
   waiting: readonly string[];
+  /** The key of the field's error that takes the place of the pinned row's detail. */
+  note: string | null;
+  /** The errors that had that place and are still here: none of them is shown again. */
+  noted: readonly string[];
 };
-export const SLOT_EMPTY: SlotView = { shown: null, pushed: false, waiting: [] };
+export const SLOT_EMPTY: SlotView = {
+  shown: null,
+  pushed: false,
+  waiting: [],
+  note: null,
+  noted: [],
+};
 /** Nothing swaps for this long after a finger or the pointer was on the row. */
 export const SLOT_TOUCH_MS = 1_000;
 /** A press this soon after a swap was for what showed before: it does nothing. */
@@ -82,8 +95,21 @@ export function decide(
   before: SlotView,
   held: boolean,
 ): SlotView {
-  const list = rank(world);
+  const keys = world.results.map((result) => resultKey(result.id));
+  const had = before.noted.filter((key) => keys.includes(key));
   const pinned = world.needs.find((need) => need.pinned)?.id;
+  // The newest one. An older one does not come back after it.
+  const newest = world.results.find((result) => {
+    const key = resultKey(result.id);
+    return (
+      result.field &&
+      !result.settled &&
+      (key === before.note || !had.includes(key))
+    );
+  });
+  const note = pinned && newest ? resultKey(newest.id) : null;
+  const noted = note && !had.includes(note) ? [...had, note] : had;
+  const list = rank(world).filter((key) => !noted.includes(key));
   const shown =
     pinned ??
     (held && before.shown !== null && list.includes(before.shown)
@@ -100,6 +126,8 @@ export function decide(
     pushed:
       shown !== null && (before.pushed || list.some((key) => !short.has(key))),
     waiting: list.filter((key) => key !== shown),
+    note,
+    noted,
   };
 }
 
