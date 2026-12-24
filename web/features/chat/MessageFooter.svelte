@@ -372,8 +372,7 @@
         })}
       {:else}– {vb.t("{who} parou", {
           who: who(status.ack),
-        })}{/if}{#if status.on}{" "}·
-        {vb.t("{n}ª mensagem", { n: status.on.nth })}{/if}
+        })}{/if}{#if status.on}{` · ${vb.t("{n}ª mensagem", { n: status.on.nth })}`}{/if}
       {#if status.resume && status.resume.tries >= RESUME_TRIES}
         · <span data-resume-unanswered>{vb.t("sem resposta")}</span
         >{:else if status.kind !== "waiting"}
