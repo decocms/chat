@@ -1838,6 +1838,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   if (owned()) viewport.loadOlder();
                 },
                 live: snapshot.phase === "live",
+                following: viewport.pinned(),
                 // Your unsent messages of this thread (optimistic send): drawn at its end, only here.
                 outbox: chatOutbox(
                   resources.composer.entry({

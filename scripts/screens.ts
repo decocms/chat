@@ -14,7 +14,7 @@ import { $ } from "bun";
 import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
 import { dmId } from "../src/dm";
 import { MIN_CLI } from "../src/minCli";
-import { switchOn } from "./test-mcp";
+import { connectTestAgent as connectAgent } from "./test-agent";
 import { fakeHooksFetch } from "../web/features/hooks/fake";
 
 const base = process.env.SCREENS_ORIGIN ?? "http://127.0.0.1:8797";
@@ -9264,10 +9264,10 @@ async function webhookIdentityScreens(
       await named(`message ${width}`, row);
       if (
         !flag("before") &&
-        (await page.locator("[data-chat-working]").count())
+        (await page.locator("[data-ack-state='doing']").count())
       )
         throw new Error(
-          `webhook-identity ${width}: ${await page.locator("[data-chat-working]").innerText()}`,
+          `webhook-identity ${width}: ${await page.locator("[data-ack-state='doing']").innerText()}`,
         );
       if (
         !flag("before") &&
@@ -15275,126 +15275,11 @@ async function pwaNavScreens(
  * as answered, and their Claude waited forever). The test agent connects with OAuth as the dev email (like
  * scripts/agent-check.ts). The run fails if the line does not show, if the click alone answers, or if the typed answer
  * does not reach permission_wait. 1440 px (Portuguese) and 390 px (English). */
-/** A test agent of `email` (OAuth as that person, then an MCP session): returns its tool call. `headers` go on each
- *  MCP call, as a client's own headers (x-deco-chat-cli: the deco-chat CLI). */
-async function connectTestAgent(
+const connectTestAgent = (
   email: string,
   clientName: string,
   headers: Record<string, string> = {},
-) {
-  const redirect = "http://127.0.0.1:9/cb";
-  const b64 = (b: ArrayBuffer | Uint8Array) =>
-    Buffer.from(b instanceof Uint8Array ? b : new Uint8Array(b)).toString(
-      "base64url",
-    );
-  const reg = (await (
-    await fetch(`${base}/oauth/register`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        client_name: clientName,
-        redirect_uris: [redirect],
-        token_endpoint_auth_method: "none",
-        grant_types: ["authorization_code", "refresh_token"],
-      }),
-    })
-  ).json()) as { client_id: string };
-  const verifier = b64(crypto.getRandomValues(new Uint8Array(32)));
-  const query = new URLSearchParams({
-    response_type: "code",
-    client_id: reg.client_id,
-    redirect_uri: redirect,
-    code_challenge: b64(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
-    ),
-    code_challenge_method: "S256",
-    state: "s",
-    scope: "rooms offline_access",
-    resource: `${base}/mcp`,
-  });
-  const cookie = `dev_as=${encodeURIComponent(email)}`;
-  const context = await fetch(`${base}/api/authorize/context?${query}`, {
-    headers: { cookie },
-  });
-  const { handle } = (await context.json()) as { handle: string };
-  const approved = await fetch(`${base}/authorize?${query}`, {
-    method: "POST",
-    headers: {
-      cookie: [
-        cookie,
-        ...context.headers.getSetCookie().map((c) => c.split(";")[0]),
-      ].join("; "),
-      "content-type": "application/x-www-form-urlencoded",
-      origin: base,
-    },
-    body: new URLSearchParams({ handle, decision: "approve" }),
-    redirect: "manual",
-  });
-  const code = new URL(
-    approved.headers.get("location") ?? redirect,
-  ).searchParams.get("code");
-  if (!code)
-    throw new Error(`agent: consent gave no code (${approved.status})`);
-  const token = (
-    (await (
-      await fetch(`${base}/oauth/token`, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "authorization_code",
-          code,
-          redirect_uri: redirect,
-          client_id: reg.client_id,
-          code_verifier: verifier,
-          resource: `${base}/mcp`,
-        }),
-      })
-    ).json()) as { access_token: string }
-  ).access_token;
-  let session = "",
-    seq = 0;
-  const rpc = async (method: string, params: object = {}) => {
-    const r = await fetch(`${base}/mcp`, {
-      method: "POST",
-      headers: {
-        ...headers,
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-        ...(session ? { "mcp-session-id": session } : {}),
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method, params }),
-    });
-    session = r.headers.get("mcp-session-id") ?? session;
-    return (await r.json()) as {
-      result?: { structuredContent?: Record<string, unknown> };
-    };
-  };
-  const tool = async (name: string, args: object) =>
-    (await rpc("tools/call", { name, arguments: args })).result
-      ?.structuredContent ?? {};
-  await rpc("initialize", { protocolVersion: "2025-06-18" });
-  const http = async (path: string, body?: unknown) => {
-    const r = await fetch(base + path, {
-      method: body === undefined ? "GET" : "POST",
-      headers: {
-        cookie,
-        origin: base,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    assert(r.ok, `${path}: ${r.status}`);
-    return r.json();
-  };
-  return Object.assign(tool, {
-    // Agents start off in a room (#658): the person switches this agent on there, as in the room's agents list.
-    switchOn: (room: string) =>
-      switchOn(room, () => tool("open_doc", { room_id: room }), {
-        get: (path) => http(path),
-        post: async (path, body) => void (await http(path, body)),
-      }),
-  });
-}
+) => connectAgent(base, email, clientName, headers);
 
 /** --spacing: what sits under a message and the message after it (Gimenes). Reaction chips under a text, an image and
  *  an agent's choices; seen faces under a message that a reply follows (its quote line); then the hover bar of that
