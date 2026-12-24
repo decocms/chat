@@ -2,26 +2,31 @@
   import { onDestroy, tick, untrack } from "svelte";
   import type { Message } from "../../../shared/room";
   import type { ComposerProps } from "./types";
+  import type { CommandOutcome } from "../../../shared/commands";
+  import AskCard from "./AskCard.svelte";
   import ComposerForm from "./ComposerForm.svelte";
-  import ComposerAsk from "./ComposerAsk.svelte";
-  import TypingLine from "./TypingLine.svelte";
-  import { typingLine } from "./typing";
-  import Icon from "../../lib/studio/Icon.svelte";
-  import { askView, composerAsks } from "./asks";
+  import { askMarkKey, askMarks } from "./askMarks";
   import {
-    doneTitle,
-    firstDone,
-    reviewChip,
-    reviewJumps,
-    type DoneWait,
-  } from "../waits/doneAction";
-  import { BADGE_ICON, type BadgeKind } from "../waits/badge";
+    askSummary,
+    askTitle,
+    askView,
+    composerAsks,
+    type ApproveRuleKey,
+  } from "./asks";
+  import { reviewRow, waitRow, type SlotNeedView } from "./slotRows";
+  import { SNACK_COPY } from "../snackbar/model";
+  import { snackbar } from "../snackbar/store";
+  import { firstDone, reviewJumps, type DoneWait } from "../waits/doneAction";
+  /**
+   * The composer of a thread: the field, and what waits for you here as one row over it (ComposerSlot): your Claude's
+   * questions, your agent stuck in the terminal, a message for you, a review. A question opens under its row (AskCard).
+   * Its last option, "Outra coisa…", hands over to the field: what you type there is a reply to the question, so it
+   * answers it. An answer or a close the room took drops its question at once; the room's update confirms it.
+   */
   let props: ComposerProps = $props();
   const scope = $derived(`${props.room.me}:${props.room.id}:${props.thread}`);
-  // Your Claude's questions that wait on you here take the composer's place (ComposerAsk). Its last option, "Outra
-  // coisa…", gives the turn to the composer: what you type there is a reply to the question, so it answers it. Its x
-  // (or Esc) closes them without an answer. An answer or a close the room took drops its question at once; the room's
-  // update confirms it. A question older than ASK_LIFE_MS leaves by itself (asks.ts composerAsks): `now` moves on.
+  const t = $derived(props.vb.t);
+  // A question older than ASK_LIFE_MS leaves by itself (asks.ts composerAsks): `now` moves on.
   let now = $state(Date.now());
   $effect(() => {
     const timer = setInterval(() => (now = Date.now()), 30_000);
@@ -38,35 +43,194 @@
   // A typed answer that is on its way (or failed, in the thread as "Não enviada") also takes its question away;
   // "Apagar" on it brings the question back.
   const unsent = $derived(entry.outbox);
-  const asks = $derived(
-    props.hidden
-      ? []
-      : composerAsks(props.room, props.thread, now).filter(
-          (ask) =>
-            !sent.includes(ask.id) &&
-            !$unsent.some((item) => item.replyId === ask.id),
-        ),
+  const draft = $derived(entry.state);
+  const waiting = $derived(
+    composerAsks(props.room, props.thread, now).filter(
+      (ask) =>
+        !sent.includes(ask.id) &&
+        !$unsent.some((item) => item.replyId === ask.id),
+    ),
   );
-  // A delivered thread no longer asks to be marked done here: an open thread of yours (e) is in the Inbox's "Pra
-  // fazer" only (Gimenes, 04/12, D2).
-  // The thread's other waits on you (b, m, t, r: waits/doneAction.ts) are the same bar, with their own actions. One
-  // resolved here leaves at once; ✓ Feito waits UNDO_MS for Desfazer before it reaches the server.
-  const UNDO_MS = 5000;
-  // What you resolved here leaves every list at once, also while Desfazer can take it back (`hideWait`, the state
-  // module's `resolve`): the bar reads the waits as drawn.
-  let undo = $state<{
-    key: string;
-    hold: { settle(outcome: "ok" | "refused" | "lost"): void } | undefined;
-    commit: () => void;
-    timer: ReturnType<typeof setTimeout>;
-  } | null>(null);
+  const asks = $derived(props.hidden ? [] : waiting);
+  const markOf = (ask: number) => askMarkKey(props.room.me, props.room.id, ask);
+  // A question answered elsewhere (the terminal, the user center) takes your marks with it.
+  let known: { scope: string; ids: number[] } = { scope: "", ids: [] };
+  $effect(() => {
+    const ids = waiting.map((ask) => ask.id);
+    if (known.scope === scope)
+      for (const id of known.ids)
+        if (!ids.includes(id)) askMarks.clear(markOf(id));
+    known = { scope, ids };
+  });
+  /** The question that the field answers now: the draft replies to it. Its answer is private (src/privateAsk.ts), so
+   *  the composer sends no typing.start for it. */
+  const answering = $derived(asks.find((ask) => ask.id === $draft.replyId));
+
+  let sending = $state(false),
+    active = true;
+  /** Still the thread that this began in. */
+  const here = () => {
+    const began = scope;
+    return () => active && scope === began;
+  };
+  // One client id per question until the room takes its answer: a retry after an unclear failure is the same send.
+  const sendIds = new Map<number, string>();
+  /** The results of this composer: they go with it. */
+  const results = new Set<number>();
+  const failed = (error: string, action: string, retry: () => void) =>
+    void results.add(snackbar.fail(error, action, retry));
+  const outcome = (run: Promise<CommandOutcome>) =>
+    run.catch((error: unknown) => ({
+      ok: false as const,
+      error: error instanceof Error ? error.message : "failed",
+    }));
+  function gone(ids: number[]) {
+    for (const id of ids) askMarks.clear(markOf(id));
+    sent = [...sent, ...ids];
+  }
+  /** Sends the answers. The first that fails stops it: the card folds, the slot says so with "Tentar de novo", and the
+   *  question comes back with its marks. */
+  async function send(
+    list: readonly { ask: Message; text: string }[],
+    fold: () => void,
+  ) {
+    if (sending || !list.length) return;
+    props.onsend?.();
+    sending = true;
+    const current = here(),
+      done: number[] = [];
+    let error: string | null = null;
+    for (const { ask, text } of list) {
+      const id = sendIds.get(ask.id) ?? crypto.randomUUID();
+      sendIds.set(ask.id, id);
+      const result = await outcome(
+        props.request({
+          t: "msg",
+          thread: ask.thread,
+          text,
+          files: [],
+          reply_to: ask.id,
+          // One answer per question: the room returns the first one if this send repeats.
+          client_id: id,
+          sent_via: "web",
+        }),
+      );
+      if (!current()) return;
+      if (!result.ok) {
+        error = result.error;
+        break;
+      }
+      done.push(ask.id);
+    }
+    sending = false;
+    if (done.length) gone(done);
+    if (error === null) return;
+    fold();
+    failed(
+      error,
+      SNACK_COPY.answer,
+      () => void send(list.slice(done.length), fold),
+    );
+  }
+  /** "Aprovar sempre para <host>": the room keeps the rule (yours, for your agents in this room), then this ask is
+   *  approved as with Aprovar. A later ask that the rule matches is approved by the room and never shows. */
+  async function always(ask: Message, rule: ApproveRuleKey, fold: () => void) {
+    if (sending) return;
+    props.onsend?.();
+    sending = true;
+    const current = here();
+    const result = await outcome(
+      props.request({
+        t: "approveRule.add",
+        tool: rule.tool,
+        host: rule.host ?? null,
+      }),
+    );
+    if (!current()) return;
+    sending = false;
+    if (result.ok) return void send([{ ask, text: "Aprovar" }], fold);
+    fold();
+    failed(
+      result.error,
+      "Não deu para criar a regra.",
+      () => void always(ask, rule, fold),
+    );
+  }
+  /** "Fechar sem responder": the room marks every question of the row closed "dismissed" (ask.dismiss), so they do not
+   *  come back on reload or on another device. */
+  async function dismiss() {
+    if (sending) return;
+    const current = here(),
+      ids = asks.map((ask) => ask.id),
+      done: number[] = [];
+    sending = true;
+    for (const id of ids) {
+      const result = await outcome(props.request({ t: "ask.dismiss", id }));
+      if (!current()) return;
+      if (result.ok) done.push(id);
+    }
+    sending = false;
+    if (done.length) gone(done);
+    if (done.length < ids.length)
+      failed("failed", "Não deu para fechar.", () => void dismiss());
+  }
+  async function type(ask: Message | undefined, prefill?: string) {
+    const into = entry;
+    if (ask) into.reply(ask, prefill);
+    await tick();
+    into.focus();
+  }
+
+  // The thread's other waits on you (waits/doneAction.ts). A delivered thread no longer asks to be marked done here: an
+  // open thread of yours (e) is in the Inbox's "Pra fazer" only (Gimenes, 04/12, D2).
   const waits = $derived(props.hidden ? [] : (props.waits ?? []));
-  const waitHere = $derived(
-    asks.length ? undefined : firstDone(waits, ["b", "m"]),
-  );
-  // "Pedido de ok" (Pamela, deco.chat thread 3bf05c29): a task of yours in review is no card. Its chip goes to the
-  // agent's message that asks for the ok, lit, as a #m link does; with several, each click goes to the next one, the
-  // oldest first. You answer there, in the conversation, and the room takes the task out of review.
+  /** Responder: a reply to the message that waits, else a message in the thread; sending it resolves the wait. */
+  function reply(wait: DoneWait) {
+    const id = Number(wait.ref.slice(1));
+    void type(
+      props.room.messages.find((item) => item.id === id && !item.deleted),
+    );
+  }
+  // ✓ Feito: the wait leaves every list at once (`hideWait`, the state module's `resolve`), and goes to the server when
+  // "Desfazer" goes: its time ended, ✕, a second ✓ Feito, or you left the thread.
+  const UNDO_MS = 5_000;
+  let undo: number | undefined;
+  const settleUndo = () => {
+    if (undo !== undefined) snackbar.dismiss({ id: undo });
+    undo = undefined;
+  };
+  function finish(wait: DoneWait) {
+    settleUndo();
+    const hold = props.hideWait?.(wait.ref),
+      // This room's resolve: the composer may show another room when Desfazer's time is up.
+      resolveWait = props.resolveWait;
+    undo = snackbar.notice(
+      t("Feito"),
+      UNDO_MS,
+      { label: t("Desfazer"), run: () => hold?.settle("refused") },
+      {
+        tone: "done",
+        onend: () =>
+          void Promise.resolve(resolveWait?.(wait.ref)).then((ok) =>
+            hold?.settle(ok ? "ok" : "refused"),
+          ),
+      },
+    );
+  }
+  onDestroy(() => (active = false));
+  // You left the thread: "Desfazer" goes, and so does a "Tentar de novo" of its questions.
+  $effect(() => {
+    void scope;
+    return () => {
+      settleUndo();
+      for (const id of results) snackbar.dismiss({ id });
+      results.clear();
+      sending = false;
+    };
+  });
+  // "Pedido de ok" (Pamela, deco.chat thread 3bf05c29): a task of yours in review is no card. "Ver" goes to the agent's
+  // message that asks for the ok, lit, as a #m link does; with several, each press goes to the next one, the oldest
+  // first. You answer there, in the conversation, and the room takes the task out of review.
   const jumps = $derived(reviewJumps(waits));
   let jumpAt = $state(0);
   const jumpKey = $derived(jumps.map((jump) => jump.msg).join(","));
@@ -80,191 +244,98 @@
     jumpAt = (jumpAt + 1) % jumps.length;
     props.navigate(next.msg);
   }
-  function settleUndo() {
-    if (!undo) return;
-    clearTimeout(undo.timer);
-    undo.commit();
-    undo = null;
-  }
-  function resolved(wait: DoneWait, how: "undo" | "now" | "done") {
-    settleUndo();
-    const hold = props.hideWait?.(wait.ref);
-    // A command did it (Aprovar, Marcar feito): the wait stays hidden until /api/me has it gone.
-    if (how === "done") return hold?.settle("ok");
-    // The room's resolve now: the composer may show another room when Desfazer's time is up.
-    const resolveWait = props.resolveWait;
-    const commit = () =>
-      void Promise.resolve(resolveWait?.(wait.ref)).then((ok) =>
-        hold?.settle(ok ? "ok" : "refused"),
-      );
-    if (how === "now") commit();
-    else
-      undo = {
-        key: `${props.room.id}/${wait.ref}`,
-        hold,
-        commit,
-        timer: setTimeout(settleUndo, UNDO_MS),
+
+  const askNeed = $derived.by((): SlotNeedView | null => {
+    const first = answering ?? asks[0];
+    if (!first) return null;
+    const { kind } = askView(first),
+      one = asks.length === 1;
+    const base = { id: "ask", kind: "ask" as const, icon: "clock" as const };
+    // You are writing its answer. A text to a permission is a deny: permission_wait reads only the options as a yes.
+    if (answering)
+      return {
+        ...base,
+        title: t(
+          kind === "question" ? askTitle(kind) : "O texto conta como Negar",
+        ),
+        ...(kind === "question" ? { detail: askSummary(first) } : {}),
+        actions: [
+          { key: "back", label: t("Voltar"), run: () => entry.clearReply() },
+        ],
       };
-  }
-  function undoDone() {
-    if (!undo) return;
-    clearTimeout(undo.timer);
-    undo.hold?.settle("refused");
-    undo = null;
-  }
-  // Leaving the thread sends what Desfazer still held.
-  onDestroy(settleUndo);
-  const holding = $derived(!!asks.length || !!waitHere);
-  let chatIn = $state(""),
-    opened = $state("");
-  /** A wait of the thread: collapsed to the pill until a click opens it. */
-  const folded = $derived(!asks.length && !!waitHere && opened !== scope);
-  const chatting = $derived(chatIn === scope || folded);
-  /** The row over the box: the request's pill (a question or a wait, folded), and the review chip. */
-  const pillRow = $derived(
-    (holding && chatting) || (jumps.length > 0 && !holding),
-  );
-  /** The question that the composer answers now (its draft replies to it), if any. Its answer is private
-   *  (src/privateAsk.ts), so the composer sends no typing.start for it. */
-  let answering = $state<number | null>(null);
-  // The others who type: over the top row (the request's pill, else the Desfazer row, else the box), never over a row.
-  const typingNow = $derived(typingLine(props.typing ?? [], props.vb.t));
-  $effect(() => {
-    if (!holding && chatIn) chatIn = "";
-    if (!waitHere && opened) opened = "";
-    if (!chatting && answering !== null) answering = null;
+    return {
+      ...base,
+      title: one
+        ? t(askTitle(kind))
+        : t("{n} pedidos do seu Claude", { n: asks.length }),
+      detail: askSummary(first),
+      ...(one ? { openDetail: askView(first).header } : {}),
+      actions: [],
+      close: {
+        label: t("Fechar sem responder"),
+        disabled: sending,
+        run: () => void dismiss(),
+      },
+    };
   });
-  // The draft leaves the question when its reply goes: you send the answer (it leaves the box at once, and the
-  // question goes while the answer is unsent: see `asks`), or you dismiss the reply (Esc, ×). Then the request comes
-  // back, with the next question if one waits.
-  $effect(() => {
-    const id = answering,
-      draftEntry = entry;
-    if (id === null) return;
-    return draftEntry.state.subscribe((draft) => {
-      if (draft.replyId === id) return;
-      answering = null;
-      chatIn = "";
-    });
-  });
-  // A typed answer that the room refused for good comes back to the box with its reply and error (drafts.ts): the
-  // composer takes the turn again, so the text and the error show, and Esc still goes back to the request.
-  $effect(() => {
-    const draftEntry = entry;
-    return draftEntry.state.subscribe((draft) => {
-      untrack(() => {
-        if (!draft.error || draft.replyId === undefined || answering !== null)
-          return;
-        if (!asks.some((ask) => ask.id === draft.replyId)) return;
-        answering = draft.replyId;
-        chatIn = scope;
-      });
-    });
-  });
-  async function type(ask: Message | undefined, prefill?: string) {
-    const draft = entry;
-    if (ask) draft.reply(ask, prefill);
-    chatIn = scope;
-    answering = ask ? ask.id : null;
-    await tick();
-    draft.focus();
-  }
-  // The pill names the question the composer answers, else the first one waiting.
-  const first = $derived.by(() => {
-    const ask = asks.find((item) => item.id === answering) ?? asks[0];
-    return ask ? askView(ask) : undefined;
+  const needs = $derived.by((): SlotNeedView[] => {
+    const wait = (kind: "b" | "m"): SlotNeedView[] => {
+      const one = firstDone(waits, [kind]);
+      if (!one) return [];
+      // The agent's own line, or who wrote the message.
+      const from =
+        kind === "m" ? one.author_name || props.vb.name(one.author) : "";
+      return [
+        {
+          ...waitRow(
+            one,
+            t,
+            from,
+            () => reply(one),
+            () => finish(one),
+          ),
+          id: one.ref,
+          kind: kind === "b" ? "stuck" : "message",
+        },
+      ];
+    };
+    return [
+      ...(askNeed ? [askNeed] : []),
+      ...wait("b"),
+      ...wait("m"),
+      ...(jumps.length
+        ? [
+            {
+              ...reviewRow(jumps, jumpAt, t, jump),
+              id: "review",
+              kind: "review" as const,
+            },
+          ]
+        : []),
+    ];
   });
 </script>
 
-{#key props.drafts}{#key scope}{#if holding}<ComposerAsk
-        {asks}
-        {waits}
-        onresolve={resolved}
-        onclose={() => (opened = "")}
-        room={props.room}
-        vb={props.vb}
-        request={props.request}
-        navigate={props.navigate}
-        away={chatting}
-        ontype={(ask, prefill) => void type(ask, prefill)}
-        onsent={(ids) => (sent = [...sent, ...ids])}
-        onsend={props.onsend}
-      />{/if}{#if pillRow}<div
-        class="relative flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2 md:px-2"
-      >
-        {#if typingNow}<TypingLine text={typingNow} />{/if}
-        {#if holding && chatting}<button
-            type="button"
-            data-ask-pill
-            class="flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 font-sans text-xs font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-            onclick={() => {
-              if (answering !== null) entry.clearReply();
-              chatIn = "";
-              opened = scope;
-            }}
-            ><Icon
-              icon={first
-                ? "clock"
-                : waitHere
-                  ? BADGE_ICON[waitHere.ref[0] as BadgeKind]
-                  : "check-circle"}
-              size={12}
-            /><span class="truncate"
-              >{!first && waitHere
-                ? props.vb.t(doneTitle(waitHere))
-                : !first
-                  ? props.vb.t("Isso foi entregue")
-                  : first.kind === "plan"
-                    ? props.vb.t("Seu Claude quer seguir com este plano")
-                    : first.kind === "permission"
-                      ? props.vb.t("Seu Claude pede permissão")
-                      : props.vb.t("Seu Claude pergunta")}{first?.header
-                ? ` · ${first.header}`
-                : ""}</span
-            >{#if asks.length > 1}<span
-                class="shrink-0 rounded-full bg-foreground px-1.5 text-background"
-                >{asks.length}</span
-              >{/if}<span class="shrink-0 text-muted-foreground"
-              >{answering !== null
-                ? props.vb.t("voltar pro pedido")
-                : props.vb.t("Responder")}</span
-            ></button
-          >{/if}{#if jumps.length}<button
-            type="button"
-            data-review-chip
-            data-review-jump={jumps[jumpAt % jumps.length]?.msg}
-            class="flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 font-sans text-xs font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-            onclick={jump}
-            ><Icon icon={BADGE_ICON.t} size={12} /><span class="truncate"
-              >{reviewChip(jumps, props.vb.t)}</span
-            ><span class="shrink-0 text-muted-foreground"
-              >{jumps.length > 1 && jumpAt > 0
-                ? props.vb.t("Próximo")
-                : props.vb.t("Ver")}</span
-            ></button
-          >{/if}{#if holding && chatting && answering !== null && first && first.kind !== "question"}<small
-            data-ask-deny-hint
-            class="text-xs text-muted-foreground"
-            >{props.vb.t(
-              "O texto conta como Negar (o hook só repassa a decisão).",
-            )}</small
-          >{/if}
-      </div>{/if}{#if undo}<div
-        role="status"
-        data-done-undo={undo.key}
-        class="relative flex min-w-0 items-center gap-2 px-3 pt-2 font-sans text-xs text-muted-foreground md:px-2"
-      >
-        {#if typingNow && !pillRow}<TypingLine text={typingNow} />{/if}
-        <Icon icon="check" size={12} /><span>{props.vb.t("Feito")}</span>
-        <button
-          type="button"
-          data-done-undo-button
-          class="cursor-pointer rounded border-0 bg-transparent p-0 font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={undoDone}>{props.vb.t("Desfazer")}</button
-        >
-      </div>{/if}<ComposerForm
+{#snippet card(fold: () => void)}<AskCard
+    {asks}
+    room={props.room}
+    vb={props.vb}
+    navigate={props.navigate}
+    {sending}
+    onanswer={(list) => void send(list, fold)}
+    onalways={(ask, rule) => void always(ask, rule, fold)}
+    ontype={(ask, prefill) => {
+      fold();
+      void type(ask, prefill);
+    }}
+    onfold={() => {
+      fold();
+      entry.focus();
+    }}
+  />{/snippet}
+{#key props.drafts}{#key scope}<ComposerForm
       {...props}
-      hidden={props.hidden || (holding && !chatting)}
-      typing={holding || undo || pillRow ? [] : props.typing}
-      sendTyping={answering === null ? props.sendTyping : undefined}
+      {needs}
+      {card}
+      sendTyping={answering ? undefined : props.sendTyping}
     />{/key}{/key}

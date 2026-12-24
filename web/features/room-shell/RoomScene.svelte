@@ -63,7 +63,6 @@
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
-  import RoomSnackbar from "../snackbar/RoomSnackbar.svelte";
   import { holdNotice } from "../snackbar/store";
   import SidePanelCard from "./SidePanelCard.svelte";
   import SidePanelHeader from "./SidePanelHeader.svelte";
@@ -672,8 +671,10 @@
   /** The loading dialog shows only when the viewer is slow (400 ms) or failed: a fast load opens the viewer at once. */
   let viewerSlow = $state(false);
   const viewerWaiting = $derived($viewerState.open && !FileViewer);
-  // One snackbar on screen (features/snackbar/): over the composer, else at the foot of the screen (a phone's sheet).
-  const snackbarOverComposer = $derived(!!$view?.composer && !$geometry.sheet);
+  // A phone's sheet covers the composer; the doc's leaves it on screen when there is no foot bar (RoomLayoutFrame).
+  const composerCovered = $derived(
+    !!$geometry.sheet && ($geometry.sheet !== "doc" || threadBarSpace),
+  );
   // FileViewer not loaded yet: the room says "O arquivo não fechou." (catalogue C22) until it is solved.
   $effect(() => {
     if (FileViewer || !$viewerState.closingUnconfirmed) return;
@@ -1273,14 +1274,7 @@
         }).outbox}
         onopen={showChat}
       />{/if}{/snippet}
-  {#snippet composer()}{#if $view?.composer}<!-- The room's snackbar (features/snackbar/): over the chat, centered, 16 px above the composer. -->
-      {#if snackbarOverComposer}<div class="relative h-0">
-          <RoomSnackbar
-            t={services.t}
-            class="pointer-events-auto absolute bottom-4 left-1/2 z-40 -translate-x-1/2"
-            chipClass="pointer-events-auto absolute bottom-2 left-1/2 z-40"
-          />
-        </div>{/if}
+  {#snippet composer()}{#if $view?.composer}
       {#if forwarding}<ForwardBar
           count={$forwardSelection?.ids.length ?? 0}
           vb={$view.composer.vb}
@@ -1319,11 +1313,13 @@
           >{#snippet composer(placeholder)}{#if $view?.composer}<Composer
                 {...$view.composer}
                 {placeholder}
+                covered={composerCovered}
                 hidden={$view.composer.hidden || forwarding}
                 onsend={() => services.pwa.offerOnSend()}
               />{/if}{/snippet}</SmartComposer
         >{:else}<Composer
           {...$view.composer}
+          covered={composerCovered}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
         />{/if}{/if}{/snippet}
@@ -1528,13 +1524,6 @@
       }}
       returnFocus={() => inviteTrigger}
     />{/key}
-  <!-- No composer on screen, or the phone's drawer over it (z-50): the snackbar at the foot of the screen, so a thread
-    menu in the drawer says "Copiado" here too. -->
-  {#if !snackbarOverComposer}<RoomSnackbar
-      t={services.t}
-      class="pointer-events-auto fixed bottom-4 left-1/2 z-50 -translate-x-1/2"
-      chipClass="pointer-events-auto fixed bottom-4 left-1/2 z-50"
-    />{/if}
 {/if}
 
 <!-- The smart Inbox's "Seus agents": one dialog, opened from the agents' box, the phone bar or the usage card. -->

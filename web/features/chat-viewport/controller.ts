@@ -617,7 +617,7 @@ export function createChatViewport(options: {
       go(message.reply_to, wanted);
       return;
     }
-    // Your Claude's question that waits is in the composer, not in the thread (ComposerAsk): its thread is the place.
+    // Your Claude's question that waits is in the composer, not in the thread (AskCard): its thread is the place.
     if (message && heldByComposer(room, message)) {
       pending = null;
       clearTimer();

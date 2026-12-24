@@ -10,7 +10,8 @@
   import { isBot, lastEditable } from "../chat/model";
   import { startEditing } from "../chat/editing";
   import { roomHasThread } from "../../../shared/call";
-  import { COMPOSER_FRAME } from "./shape";
+  import { COMPOSER_COVERS, COMPOSER_FRAME } from "./shape";
+  import ComposerSlot from "./ComposerSlot.svelte";
   import { foldHandle } from "../../../shared/mention";
   import { browserSpeech } from "./speech";
   import { browserFireCapture } from "./fireAudio";
@@ -73,6 +74,9 @@
     voice: voicePort,
     onsend,
     suggestions = "field",
+    needs = [],
+    card,
+    covered = false,
   }: ComposerProps = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
@@ -88,7 +92,7 @@
     refining = $state(false),
     voiceWaiting = $state(false),
     voiceIssue = $state("");
-  // Nothing under the composer (warnings pass 2): a draft's error and the mic's are the room's snackbar, once each
+  // Nothing under the composer (warnings pass 2): a draft's error and the mic's are results in the slot, once each
   // time they change. The send that failed stays in the thread ("Não enviada").
   let shownError = "";
   $effect(() => {
@@ -497,6 +501,7 @@
         suggestions !== "panel" && "relative",
         "flex shrink-0 flex-col gap-2 bg-background font-sans text-sm text-foreground",
         COMPOSER_FRAME,
+        COMPOSER_COVERS,
       ]}
 >
   {#if dragging}<div
@@ -686,6 +691,7 @@
     }}
   >
     {#snippet above()}
+      <ComposerSlot t={vb.t} {needs} {card} {covered} />
       {#if $draft.replyId}<div
           data-composer-reply
           class="flex items-center gap-2 border-b border-border py-1 pr-1.5 pl-3.5 text-xs text-muted-foreground transition-[opacity,translate] duration-150 ease-[var(--vb-ease-out-cubic)] starting:translate-y-1 starting:opacity-0"

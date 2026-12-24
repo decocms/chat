@@ -1,0 +1,120 @@
+import type { IconName } from "../../lib/studio/icons";
+import type { ConnectionPhase } from "../snackbar/connection";
+import { snackIcon, snackText } from "../snackbar/model";
+import type { Snack } from "../snackbar/store";
+import {
+  doneKind,
+  doneTitle,
+  reviewTitle,
+  type DoneWait,
+} from "../waits/doneAction";
+import { BADGE_ICON } from "../waits/badge";
+import type { SlotNeedKind } from "./slotMachine";
+
+/** What one row of the slot shows (SlotRow.svelte): an icon, a title, a detail, at most two buttons. The same for the
+ *  loaded composer and for the picture of a thread that opens (RoomSkeleton). */
+export type SlotAction = {
+  key: string;
+  label: string;
+  /** A ✓: on a phone it is the whole button. */
+  check?: boolean;
+  /** It opens (or folds) the request under the row. */
+  expanded?: boolean;
+  disabled?: boolean;
+  run?: () => void;
+};
+export type SlotRowView = {
+  icon: IconName;
+  tone?: "failed" | "you";
+  /** The icon pulses: it is trying now. */
+  pulse?: boolean;
+  title: string;
+  detail?: string;
+  actions: readonly SlotAction[];
+  close?: { label: string; disabled?: boolean; run: () => void };
+};
+/** A request that waits for you, for ComposerSlot. */
+export type SlotNeedView = SlotRowView & {
+  id: string;
+  kind: SlotNeedKind;
+  /** The detail while the request is open under its row: the card says the rest. */
+  openDetail?: string;
+};
+type T = (pt: string, vars?: Record<string, string | number>) => string;
+
+export const resultRow = (
+  snack: Snack,
+  t: T,
+  run: () => void,
+  close: () => void,
+): SlotRowView => ({
+  icon: snackIcon(snack.tone),
+  ...(snack.tone === "failed" ? { tone: "failed" as const } : {}),
+  title: t(snackText(snack)),
+  actions: snack.retry
+    ? [{ key: "result", label: t(snack.actionLabel ?? "Tentar de novo"), run }]
+    : [],
+  close: { label: t("Fechar"), run: close },
+});
+
+export const linkRow = (
+  phase: Exclude<ConnectionPhase, "hidden">,
+  t: T,
+  retry: () => void,
+): SlotRowView => ({
+  icon: phase === "back" ? "check" : "cloud-off",
+  pulse: phase === "reconnecting",
+  title: t(
+    phase === "back"
+      ? "Conectado"
+      : phase === "offline"
+        ? "Sem conexão"
+        : "Reconectando…",
+  ),
+  actions:
+    phase === "offline"
+      ? [{ key: "connect", label: t("Tentar de novo"), run: retry }]
+      : [],
+});
+
+/** Your agent stuck in the terminal (b), or a message for you (m). */
+export function waitRow(
+  wait: DoneWait,
+  t: T,
+  from = "",
+  reply?: () => void,
+  done?: () => void,
+): SlotRowView {
+  const stuck = doneKind(wait) === "b";
+  return {
+    icon: stuck ? BADGE_ICON.b : BADGE_ICON.m,
+    tone: stuck ? "failed" : "you",
+    title: t(doneTitle(wait)),
+    detail: [from, wait.text].filter(Boolean).join(": "),
+    actions: [
+      { key: "reply", label: t("Responder"), run: reply },
+      { key: "done", label: t("Feito"), check: true, run: done },
+    ],
+  };
+}
+
+/** The tasks of yours in review: "Ver" goes to the message that asks for the ok, the next one at each press (`at`). */
+export function reviewRow(
+  jumps: readonly { wait: Pick<DoneWait, "about" | "text"> }[],
+  at: number,
+  t: T,
+  see?: () => void,
+): SlotRowView {
+  return {
+    icon: BADGE_ICON.t,
+    title: reviewTitle(jumps, t),
+    detail: jumps[at % jumps.length]?.wait.text,
+    actions: [
+      {
+        key: "see",
+        label: t(jumps.length > 1 && at > 0 ? "Próximo" : "Ver"),
+        run: see,
+      },
+    ],
+  };
+}

@@ -294,6 +294,13 @@ try {
             args: [],
             output: resolve(reportDirectory, "presence-line"),
           },
+          // One thing at a time over the field: each state, two at once, a request while the connection drops.
+          {
+            name: "composer slot",
+            script: "scripts/composer-slot-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "composer-slot"),
+          },
         ]
       : suite === "application"
         ? [

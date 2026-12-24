@@ -5,7 +5,7 @@
   import { askView } from "../composer/asks";
   import Icon from "../../lib/studio/Icon.svelte";
   /**
-   * The thread's trace of your Claude's question once it left the composer (ComposerAsk): one compact line, "✓ Aprovado
+   * The thread's trace of your Claude's question once it left the composer (AskCard): one compact line, "✓ Aprovado
    * · 15:36", the answer you gave, or "Fechado sem resposta" (you closed it with the x or Esc). Only you have the
    * question (src/privateAsk.ts), so only you see the line.
    */

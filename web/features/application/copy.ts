@@ -87,7 +87,6 @@ const EN: Readonly<Record<string, string>> = {
   "Não enviada": "Not sent",
   // The warnings standard (features/snackbar/model.ts): the same words on web, desktop, iOS and Android.
   "Sem conexão. Reconectando…": "No connection. Reconnecting…",
-  "Conectado.": "Connected.",
   "Resposta não enviada.": "Answer not sent.",
   "Muitas tentativas. Aguarde um pouco.": "Too many tries. Wait a moment.",
   // The room's known refusals (features/snackbar/refusals.ts), the same on desktop.
@@ -442,47 +441,42 @@ const EN: Readonly<Record<string, string>> = {
   "Aprovado por {who}": "Approved by {who}",
   "Negado por {who}": "Denied by {who}",
   Aprovar: "Approve",
-  // "Aprovar sempre para <host>", an option of your Claude's permission (composer/ComposerAsk.svelte,
+  // "Aprovar sempre para <host>", an option of your Claude's permission (composer/AskCard.svelte,
   // chat-interactive/PermissionAsk.svelte), and the rule list (agents/AgentQueue.svelte): shared/approveRules.ts.
   "Aprovar sempre para {target}": "Always approve for {target}",
   "{tool} em {host}": "{tool} on {host}",
   "{tool}, qualquer entrada": "{tool}, any input",
   Devolver: "Send back",
-  // A task of yours in review: the chip over the composer that goes to the agent's ask (composer/Composer.svelte,
-  // waits/doneAction.ts reviewChip, "Pedido de ok"). Two or more: "{n} esperando você".
+  // A task of yours in review: its row in the composer's slot goes to the agent's ask (composer/slotRows.ts,
+  // waits/doneAction.ts reviewTitle, "Pedido de ok"). Two or more: "{n} esperando você".
   "Um agent": "An agent",
   "{name} pede seu ok": "{name} asks for your ok",
-  // The request in the composer (ComposerAsk) and its line in the thread (AskLine).
+  // The request in the composer's slot (ComposerSlot, AskCard) and its line in the thread (AskLine).
   "Seu Claude quer seguir com este plano":
     "Your Claude wants to go ahead with this plan",
   "Seu Claude pede permissão": "Your Claude asks for permission",
   "Seu Claude pergunta": "Your Claude asks",
-  "Pedido do seu Claude": "Your Claude's request",
+  "{n} pedidos do seu Claude": "{n} requests from your Claude",
+  Recolher: "Fold",
   "Pedidos do seu Claude": "Your Claude's requests",
   Revisar: "Review",
   "Revise suas respostas": "Review your answers",
   "sem resposta": "no answer",
   "Só as respondidas vão agora.": "Only the answered ones go now.",
   "Enviar tudo": "Send all",
-  "O texto conta como Negar (o hook só repassa a decisão).":
-    "The text counts as Deny (the hook only passes the decision on).",
-  "voltar pro pedido": "back to the request",
+  "O texto conta como Negar": "The text counts as Deny",
   Próxima: "Next",
-  "1–9 escolhe · ←/→ muda de pedido · Esc fecha":
-    "1–9 picks · ←/→ switches request · Esc closes",
-  // The x (or Esc) on the request: closes it without an answer (ask.dismiss); the thread's line says so.
+  "1–9 escolhe · ←/→ muda de pedido · Esc recolhe":
+    "1–9 picks · ←/→ switches request · Esc folds",
+  // The x on the request: closes it without an answer (ask.dismiss); the thread's line says so.
   "Fechar sem responder": "Close without answering",
   "Fechado sem resposta": "Closed without an answer",
   // The mark-done request in the composer (a delivered thread, still open).
   "Isso foi entregue. Marcar a thread como feita?":
     "This was delivered. Mark the thread as done?",
-  "Isso foi entregue": "This was delivered",
-  "Marcar a thread como feita": "Mark the thread as done",
   "Ainda não": "Not yet",
-  "1–3 escolhe · Enter confirma · Esc escreve":
-    "1–3 picks · Enter confirms · Esc types",
-  "1–9 escolhe · Enter confirma · Esc fecha":
-    "1–9 picks · Enter confirms · Esc closes",
+  "1–9 escolhe · Enter confirma · Esc recolhe":
+    "1–9 picks · Enter confirms · Esc folds",
   Plano: "Plan",
   Permissão: "Permission",
   Pergunta: "Question",
@@ -2216,7 +2210,7 @@ const EN: Readonly<Record<string, string>> = {
   "Não deu para carregar o documento.": "Couldn't load the document.",
   "Não deu para mostrar o diagrama.": "Couldn't show the diagram.",
   "Não deu para carregar esta tela.": "Couldn't load this screen.",
-  // The connection's status chip (ds-aviso v4): state labels, no period.
+  // The connection in the composer's slot: state labels, no period.
   "Reconectando…": "Reconnecting…",
   "Sem conexão": "No connection",
   Conectado: "Connected",

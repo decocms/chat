@@ -1,10 +1,11 @@
-// The warnings standard (deco.chat thread eaf90a50): each failure reason maps to one line of the catalogue, never the
-// server's text; one snackbar at a time with its own time; the connection's line after 2 s, until it is back, then
-// "Conectado." for 2 s. A send error stays in the thread ("Não enviada"), not under the composer.
+// Warnings: each failure reason maps to one line of the catalogue, never the server's text; "Reconectando…" after 2 s
+// without a connection, "Sem conexão" after 15 s, then "Conectado" for 2 s (composer-slot.test.ts has the slot that
+// shows them). A send error stays in the thread ("Não enviada"), not under the composer.
 import { describe, expect, test } from "bun:test";
 import { get } from "svelte/store";
 import {
   CONN_DELAY_MS,
+  CONN_OFFLINE_MS,
   SNACK_COPY,
   SNACK_MS,
   failureSnack,
@@ -15,13 +16,15 @@ import {
 import { createSnackbar } from "../web/features/snackbar/store";
 import {
   connectionDown,
-  createConnectionNotice,
+  createConnectionStatus,
 } from "../web/features/snackbar/connection";
 import { createApplicationCopy } from "../web/features/application/copy";
 import { composerError, composerLine } from "../web/features/composer/model";
 import { retryable } from "../web/features/composer/outbox";
 import { REFUSALS, refusalText } from "../web/features/snackbar/refusals";
 import { createComposerDrafts } from "../web/features/composer/drafts";
+
+const ACTION = "Não deu para salvar.";
 
 /** A clock the test moves by hand. */
 function fakeClock() {
@@ -57,14 +60,11 @@ describe("catalogue copy", () => {
   const en = createApplicationCopy("en");
   test("each line, in Portuguese and English, as approved", () => {
     expect(Object.values(SNACK_COPY).map((key) => [pt(key), en(key)])).toEqual([
-      ["Sem conexão. Reconectando…", "No connection. Reconnecting…"],
-      ["Conectado.", "Connected."],
       ["Resposta não enviada.", "Answer not sent."],
       [
         "Muitas tentativas. Aguarde um pouco.",
         "Too many tries. Wait a moment.",
       ],
-      ["Não deu certo.", "That didn't work."],
     ]);
     expect([pt("Não enviada"), en("Não enviada")]).toEqual([
       "Não enviada",
@@ -76,15 +76,15 @@ describe("catalogue copy", () => {
   });
   test("times and icons", () => {
     expect(SNACK_MS).toEqual({
-      conn: null,
-      back: 2000,
       answer: 8000,
       rate: 4000,
       generic: 8000,
+      notice: 2500,
     });
     expect(CONN_DELAY_MS).toBe(2000);
-    expect(snackIcon("conn")).toBe("wifi-off");
-    expect(snackIcon("rate")).toBe("info-circle");
+    expect(snackIcon("failed")).toBe("alert-circle");
+    expect(snackIcon("done")).toBe("check");
+    expect(snackIcon("info")).toBe("info-circle");
   });
 });
 
@@ -100,7 +100,10 @@ describe("reason -> copy", () => {
       new Error("Too Many Requests"),
       { ok: false, error: "rate limited" },
     ])
-      expect(failureSnack(reason)).toBe("rate");
+      expect(failureSnack(reason, ACTION)).toEqual({
+        kind: "rate",
+        retries: false,
+      });
   });
   test("anything else is the action's own line, never the server's text", () => {
     for (const reason of [
@@ -113,21 +116,28 @@ describe("reason -> copy", () => {
       "HTTP 4290",
     ]) {
       expect(isRateLimited(reason)).toBe(false);
-      expect(failureSnack(reason)).toBe("generic");
-      expect(failureSnack(reason, "answer")).toBe("answer");
-      expect(failureText(reason)).toBe("Não deu certo.");
+      expect(failureSnack(reason, ACTION)).toEqual({
+        kind: "generic",
+        text: ACTION,
+        retries: true,
+      });
+      expect(failureSnack(reason, SNACK_COPY.answer)).toEqual({
+        kind: "answer",
+        retries: true,
+      });
+      expect(failureText(reason, ACTION)).toBe(ACTION);
     }
   });
   test("the composer never shows a raw reason", () => {
     const t = createApplicationCopy("en");
-    expect(composerError("internal error", t)).toBe("That didn't work.");
-    expect(composerError("offline", t)).toBe("That didn't work.");
+    expect(composerError("internal error", t)).toBe("Couldn't send.");
+    expect(composerError("offline", t)).toBe("Couldn't send.");
     expect(composerError("rate limited", t)).toBe(
       "Too many tries. Wait a moment.",
     );
     // A known reason keeps its own line.
     expect(composerError("attachments-limit", t)).toBe(
-      t("Anexe no máximo 10 arquivos por mensagem."),
+      "Up to 10 files per message.",
     );
   });
   test("offline is no line under the composer; a send error stays in the thread", () => {
@@ -157,33 +167,37 @@ describe("known refusals", () => {
     expect(
       failureText(
         "you can delete only your own messages and the ones of your own agents",
+        ACTION,
       ),
-    ).toBe("Você só pode apagar suas mensagens e as dos seus agents.");
-    expect(failureText("only its author can edit a message")).toBe(
+    ).toBe("Só apague suas mensagens ou dos seus agents.");
+    expect(failureText("only its author can edit a message", ACTION)).toBe(
       "Você só pode editar suas próprias mensagens.",
     );
-    expect(failureText('unknown thread t9; use "main" or a thread id')).toBe(
-      "Esta thread não existe mais.",
-    );
-    expect(failureText("empty message: to remove it, delete it")).toBe(
+    expect(
+      failureText('unknown thread t9; use "main" or a thread id', ACTION),
+    ).toBe("Esta thread não existe mais.");
+    expect(failureText("empty message: to remove it, delete it", ACTION)).toBe(
       "Para tirar o texto, apague a mensagem.",
     );
-    expect(failureText("empty message")).toBe("A mensagem está vazia.");
+    expect(failureText("empty message", ACTION)).toBe("A mensagem está vazia.");
     expect(
-      failureText({ error: "this room is archived: restore it to write" }),
+      failureText(
+        { error: "this room is archived: restore it to write" },
+        ACTION,
+      ),
     ).toBe("Esta sala está arquivada.");
-    expect(failureText(new Error("20 pins max: unpin one first"))).toBe(
+    expect(failureText(new Error("20 pins max: unpin one first"), ACTION)).toBe(
       "Já são 20 fixados, o máximo.",
     );
     // An answer refused for a known reason says it; else the answer's own line.
-    expect(failureText("unknown message", "answer")).toBe(
+    expect(failureText("unknown message", SNACK_COPY.answer)).toBe(
       "Essa mensagem não existe mais.",
     );
-    expect(failureText("internal error", "answer")).toBe(
+    expect(failureText("internal error", SNACK_COPY.answer)).toBe(
       "Resposta não enviada.",
     );
   });
-  test("an unknown reason is Não deu certo., never the server's text", () => {
+  test("an unknown reason is the action's own line, never the server's text", () => {
     for (const reason of [
       "internal error",
       "server error",
@@ -196,12 +210,12 @@ describe("known refusals", () => {
     expect(composerError("only its author can edit a message", en)).toBe(
       "You can only edit your own messages.",
     );
-    expect(composerError("weird new reason", en)).toBe("That didn't work.");
+    expect(composerError("weird new reason", en)).toBe("Couldn't send.");
   });
   test("a snackbar with a known refusal has its sentence and no Tentar de novo", () => {
     const clock = fakeClock();
     const bar = createSnackbar(clock);
-    bar.show("answer", () => {}, refusalText("unknown message"));
+    bar.fail("unknown message", SNACK_COPY.answer, () => {});
     expect(bar.current()).toMatchObject({
       kind: "answer",
       text: "Essa mensagem não existe mais.",
@@ -210,34 +224,21 @@ describe("known refusals", () => {
   });
 });
 
-describe("snackbar", () => {
-  test("one at a time, the newest replaces, each with its own time", () => {
+describe("connection", () => {
+  const status = () => {
     const clock = fakeClock();
-    const bar = createSnackbar(clock);
-    bar.show("answer", () => {});
-    expect(bar.current()?.kind).toBe("answer");
-    clock.advance(3000);
-    bar.show("rate", () => {});
-    // "Muitas tentativas." never has a button.
-    expect(bar.current()).toMatchObject({ kind: "rate" });
-    expect(bar.current()?.retry).toBeUndefined();
-    clock.advance(3999);
-    expect(bar.current()?.kind).toBe("rate");
-    clock.advance(1);
-    expect(bar.current()).toBeNull();
-  });
-  test("Tentar de novo closes it and repeats the action", () => {
-    const clock = fakeClock();
-    const bar = createSnackbar(clock);
-    let runs = 0;
-    bar.show("generic", () => runs++);
-    bar.retry();
-    expect(runs).toBe(1);
-    expect(bar.current()).toBeNull();
-  });
-});
-
-describe("connection snackbar", () => {
+    let reconnects = 0;
+    const link = createConnectionStatus({
+      reconnect: () => reconnects++,
+      clock,
+    });
+    return {
+      clock,
+      link,
+      phase: () => get(link.state),
+      tries: () => reconnects,
+    };
+  };
   test("down: browser offline, or the socket that was open is not open", () => {
     expect(connectionDown("connecting", false, true)).toBe(false);
     expect(connectionDown("unknown", false, true)).toBe(false);
@@ -247,56 +248,35 @@ describe("connection snackbar", () => {
     expect(connectionDown("open", true, false)).toBe(true);
   });
   test("a drop under 2 s shows nothing", () => {
-    const clock = fakeClock();
-    const bar = createSnackbar(clock);
-    const notice = createConnectionNotice({
-      snackbar: bar,
-      reconnect: () => {},
-      clock,
-    });
-    notice.update(true);
-    clock.advance(1999);
-    notice.update(false);
-    clock.advance(5000);
-    expect(bar.current()).toBeNull();
+    const { clock, link, phase } = status();
+    link.update(true);
+    clock.advance(CONN_DELAY_MS - 1);
+    link.update(false);
+    clock.advance(5_000);
+    expect(phase()).toBe("hidden");
   });
-  test("after 2 s it stays until back, then Conectado. for 2 s", () => {
-    const clock = fakeClock();
-    const bar = createSnackbar(clock);
-    let reconnects = 0;
-    const notice = createConnectionNotice({
-      snackbar: bar,
-      reconnect: () => reconnects++,
-      clock,
-    });
-    notice.update(true);
-    clock.advance(2000);
-    expect(bar.current()?.kind).toBe("conn");
-    clock.advance(60_000);
-    expect(bar.current()?.kind).toBe("conn");
-    // Tentar de novo connects now; still down: the line stays.
-    bar.retry();
-    expect(reconnects).toBe(1);
-    expect(bar.current()?.kind).toBe("conn");
-    notice.update(false);
-    expect(bar.current()?.kind).toBe("back");
-    expect(bar.current()?.retry).toBeUndefined();
-    clock.advance(2000);
-    expect(bar.current()).toBeNull();
+  test("Reconectando…, Sem conexão, then Conectado for 2 s", () => {
+    const { clock, link, phase, tries } = status();
+    link.update(true);
+    clock.advance(CONN_DELAY_MS);
+    expect(phase()).toBe("reconnecting");
+    clock.advance(CONN_OFFLINE_MS - CONN_DELAY_MS);
+    expect(phase()).toBe("offline");
+    // Tentar de novo connects now and says so.
+    link.retry();
+    expect(tries()).toBe(1);
+    expect(phase()).toBe("reconnecting");
+    clock.advance(CONN_OFFLINE_MS);
+    link.update(false);
+    expect(phase()).toBe("back");
+    clock.advance(2_000);
+    expect(phase()).toBe("hidden");
   });
-  test("a newer snackbar is not covered by Conectado.", () => {
-    const clock = fakeClock();
-    const bar = createSnackbar(clock);
-    const notice = createConnectionNotice({
-      snackbar: bar,
-      reconnect: () => {},
-      clock,
-    });
-    notice.update(true);
-    clock.advance(2000);
-    bar.show("answer", () => {});
-    notice.update(false);
-    expect(bar.current()?.kind).toBe("answer");
+  test("the browser offline: Sem conexão at once after 2 s", () => {
+    const { clock, link, phase } = status();
+    link.update(true, true);
+    clock.advance(CONN_DELAY_MS);
+    expect(phase()).toBe("offline");
   });
 });
 
