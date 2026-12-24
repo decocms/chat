@@ -28,7 +28,8 @@
     marker: DocumentAppMarker;
     source: string;
     current(key: string): boolean;
-    resize(
+    /** None: in a message, whose size its author changes by editing the marker (no Tamanho select). */
+    resize?(
       source: string,
       marker: DocumentAppMarker,
       size: DocumentAppSize,
@@ -85,39 +86,41 @@
 
 <section
   data-document-app
-  class="-mx-4 my-3 w-[calc(100%+2rem)] min-w-0 max-w-none overflow-hidden border-y border-border"
+  class={resize
+    ? "-mx-4 my-3 w-[calc(100%+2rem)] min-w-0 max-w-none overflow-hidden border-y border-border"
+    : "my-2 w-full min-w-0 overflow-hidden rounded-control border border-border"}
 >
   <!-- Edge to edge in the doc (its body pads 1rem): the app gets the doc's whole width (Gui #3115). -->
   <header class="flex items-center gap-2 bg-muted px-4 py-1.5">
     <b class="min-w-0 flex-1 truncate">{marker.tool}</b>
-    {#key source}<Snapshot value={{ source, marker }}
-        >{#snippet children(
-          rendered,
-        )}<!-- One select for the height (Gui #3153), not three buttons. --><Select
-            items={sizes}
-            bind:value={
-              () => rendered.marker.size,
-              (size) => {
-                if (
-                  active &&
-                  current(markerKey) &&
-                  (size === "p" || size === "m" || size === "g")
-                )
-                  resize(rendered.source, rendered.marker, size);
+    {#if resize}{#key source}<Snapshot value={{ source, marker }}
+          >{#snippet children(
+            rendered,
+          )}<!-- One select for the height (Gui #3153), not three buttons. --><Select
+              items={sizes}
+              bind:value={
+                () => rendered.marker.size,
+                (size) => {
+                  if (
+                    active &&
+                    current(markerKey) &&
+                    (size === "p" || size === "m" || size === "g")
+                  )
+                    resize?.(rendered.source, rendered.marker, size);
+                }
               }
-            }
-            ><SelectTrigger
-              size="xs"
-              aria-label={props.t("Tamanho")}
-              class="w-auto"><SelectValue /></SelectTrigger
-            ><SelectContent class="font-sans"
-              >{#each sizes as item (item.value)}<SelectItem
-                  value={item.value}
-                  label={item.label}>{item.label}</SelectItem
-                >{/each}</SelectContent
-            ></Select
-          >{/snippet}</Snapshot
-      >{/key}
+              ><SelectTrigger
+                size="xs"
+                aria-label={props.t("Tamanho")}
+                class="w-auto"><SelectValue /></SelectTrigger
+              ><SelectContent class="font-sans"
+                >{#each sizes as item (item.value)}<SelectItem
+                    value={item.value}
+                    label={item.label}>{item.label}</SelectItem
+                  >{/each}</SelectContent
+              ></Select
+            >{/snippet}</Snapshot
+        >{/key}{/if}
     <IconButton
       label={props.t("Abrir no painel Apps")}
       onclick={(event) => {

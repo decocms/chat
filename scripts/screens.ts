@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4287,6 +4287,7 @@ try {
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
+  if (flag("message-app")) await messageAppScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("doc-table") || flag("doc-table-before"))
     await docTableScreens(browser, shots);
@@ -10365,6 +10366,94 @@ async function docTableScreens(
     `100 rows scroll (frame p95 ${frames.p95.toFixed(1)} ms)`,
   );
   await phone.close();
+}
+
+/** --message-app: an MCP app in a message (deco.chat thread c8755d21, option A). A room app (apps/vendas.html) posted
+ *  as a doc marker in four messages (an agent's and a person's), sizes P and M. At 1440 px and 390 px, light and dark:
+ *  the newest app drawn in its message, and the oldest one's "Carregar app" placeholder. The run fails if more than 3
+ *  apps open by themselves, if the 4th is not a placeholder, or if its click does not open it. */
+async function messageAppScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala do painel",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const bars = [62, 80, 45, 92, 70]
+    .map(
+      (h, i) =>
+        `<div style="flex:1;height:${h}%;background:hsl(${210 + i * 25} 70% 55%);border-radius:6px 6px 0 0"></div>`,
+    )
+    .join("");
+  await tool("upload_file", {
+    room_id,
+    filename: "apps/vendas.html",
+    content_type: "text/html",
+    text: `<!doctype html><html><body style="margin:0;font:14px system-ui;padding:16px;color:#888"><b>Vendas da semana</b><div style="display:flex;gap:8px;align-items:flex-end;height:150px;margin-top:12px">${bars}</div></body></html>`,
+  });
+  await tool("post", {
+    room_id,
+    text: "Painel antigo:\n[[app:room/vendas|p]]",
+  });
+  await tool("post", { room_id, text: "Segunda:\n[[app:room/vendas|p]]" });
+  await tool("post", { room_id, text: "[[app:room/vendas|p]]" });
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`message-app: ${text}`);
+    console.log(`message-app: ok: ${text}`);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 400 ? 900 : 844 },
+        ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      // The person's own message: the newest app, with text around it.
+      // Then a fresh load: an app that opened stays open, so only a new page shows the 3-app limit.
+      if (scheme === "light" && width === 1440) {
+        await send(
+          page,
+          "Olha o painel de hoje:\n[[app:room/vendas|m]]\nO que acham?",
+        );
+        await page.reload({ waitUntil: "networkidle" });
+      }
+      const chat = page.locator("[data-chat-message]");
+      await chat.locator("[data-document-app] iframe").first().waitFor();
+      await page.waitForTimeout(1500);
+      check(
+        (await chat.locator("[data-document-app]").count()) === 3,
+        `${scheme} ${width}: 3 apps open by themselves`,
+      );
+      const placeholder = chat.locator("[data-message-app-placeholder]");
+      check(
+        (await placeholder.count()) === 1,
+        `${scheme} ${width}: the 4th app waits for "Carregar app"`,
+      );
+      const file = `message-app-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+      await placeholder.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      const wait = `message-app-placeholder-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, wait) });
+      shots.push(wait);
+      await placeholder.getByRole("button", { name: "Carregar app" }).click();
+      await chat.locator("[data-document-app]").nth(3).waitFor();
+      check(
+        (await chat.locator("[data-message-app-placeholder]").count()) === 0,
+        `${scheme} ${width}: "Carregar app" opens it`,
+      );
+      await page.close();
+    }
+  }
 }
 
 /**

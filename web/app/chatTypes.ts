@@ -82,6 +82,8 @@ export type ChatActions = {
     text: string;
   }) => void;
   openApp?: (target: import("../features/apps/model").AppTarget) => void;
+  /** The room's apps, for an app line in a message (chat/MessageApp). None: the line stays text. */
+  apps?: import("../features/apps/types").AppsProps;
   /** The link button on a room app's card: who sees it (web/features/apps/share.ts). None: the card has no button. */
   appShare?: import("../features/apps/share").AppShare;
   /** Iframe geometry/consent/lifetime are component-owned. */

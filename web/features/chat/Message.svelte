@@ -63,6 +63,8 @@
   import MessageFooter from "./MessageFooter.svelte";
   import MessageReactions from "./MessageReactions.svelte";
   import Attachments from "./Attachments.svelte";
+  import MessageApp from "./MessageApp.svelte";
+  import { messageAppKey, messageAppParts } from "./messageApps";
   import TweetCard from "../link-preview/TweetCard.svelte";
   import { tweetIds } from "../link-preview/tweets";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
@@ -93,6 +95,7 @@
     quiet = false,
     answered = false,
     still = false,
+    liveApps,
   }: {
     message: ChatMessage;
     previous?: ChatMessage;
@@ -120,7 +123,13 @@
     answered?: boolean;
     /** A message drawn outside a room (the welcome's guide, web/features/welcome): the same look, no actions. */
     still?: boolean;
+    /** The chat's apps that open by themselves (messageApps.ts liveMessageApps); the others wait for a click. */
+    liveApps?: ReadonlySet<string>;
   } = $props();
+  // An app on a line of its own (a doc marker) is drawn in place, where the room's apps can run (actions.apps).
+  const appParts = $derived(
+    actions.apps && m.text && !m.deleted ? messageAppParts(m.text) : null,
+  );
   // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
   // enviada" when it failed, both on its line. It has no actions or reactions: it is not in the room yet.
   const outgoing = $derived(m.outgoing);
@@ -789,6 +798,7 @@
           enabled={!editing &&
             !m.deleted &&
             !briefMessage &&
+            !appParts &&
             !!(m.text || m.files?.length || m.card || m.choices || m.poll)}
           t={vb.t}
         >
@@ -822,6 +832,25 @@
             >
               {m.text.trim()}
             </p>
+          {:else if appParts && actions.apps && !echoesCard && !briefMessage}{#each appParts as part, index (index)}{#if "marker" in part}<MessageApp
+                  apps={actions.apps}
+                  marker={part.marker}
+                  live={!!liveApps?.has(
+                    messageAppKey(m.id, part.marker.occurrence),
+                  )}
+                  open={() =>
+                    actions.openApp?.({
+                      connection: part.marker.connection,
+                      tool: part.marker.tool,
+                      ...(part.marker.args ? { args: part.marker.args } : {}),
+                    })}
+                />{:else}{@render rich(
+                  part.text,
+                  m.author === "ai" || m.kind === "agent"
+                    ? "markdown"
+                    : "human",
+                  speaker,
+                )}{/if}{/each}
           {:else if m.text && !echoesCard && !briefMessage}{@render rich(
               m.text,
               m.author === "ai" || m.kind === "agent" ? "markdown" : "human",

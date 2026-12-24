@@ -186,6 +186,7 @@ const EN: Readonly<Record<string, string>> = {
   "Este link já está nos fixados.": "This link is already pinned.",
   "Carregando arquivo…": "Loading file…",
   "Carregar arquivo": "Load file",
+  "Carregar app": "Load app",
   "Dono: {who}": "Owner: {who}",
   "clique pra trocar": "click to change",
   "Sem dono · clique pra escolher": "No owner · click to pick one",
