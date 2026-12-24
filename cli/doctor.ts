@@ -168,7 +168,7 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
     : { id: "hub", status: "skip", title: "hub", detail: "not running: it starts with the first call, listen or watch" });
   add(ctx.hc
     ? { id: "hc", status: "ok", title: "herdr-core (hc)", detail: tilde(ctx.hc) }
-    : { id: "hc", status: "warn", title: "herdr-core (hc)", detail: "not found: only `deco-chat watch` needs it (the deco.chat app has its own)", fix: HC_INSTALL });
+    : { id: "hc", status: "warn", title: "herdr-core (hc)", detail: "not found: watch on macOS or Linux can use Bun PTYs", fix: HC_INSTALL });
 
   // Claude Code: where it is, where a new terminal finds it (the runner opens it there), its login and the plugin.
   if (!claude) {
