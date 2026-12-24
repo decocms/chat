@@ -673,14 +673,30 @@ try {
     assert.equal(samples[name]![0]!.preview, !draft);
   }
   // The room is open on its main chat, so it has only the newest 5 messages of a thread. The thread opens from them, and
-  // its older unread messages come later.
+  // its older unread messages come later. Nobody of Ana is in the room while Bruno writes: a message that comes to an open
+  // room is read (Book.readOnPost).
+  await page.goto(base);
+  const readId = () =>
+    page.evaluate(
+      async (id) =>
+        (
+          (await (await fetch("/api/me")).json()) as {
+            books: { id: string; read_id: number }[];
+          }
+        ).books.find((book) => book.id === id)!.read_id,
+      room,
+    );
   for (const width of [390, 1440])
     for (const colorScheme of ["light", "dark"] as const) {
       const name = `late-unread-${colorScheme}-${width}`;
       step = name;
       const id = await thread(`Chegou depois ${colorScheme} ${width}`);
       await say(page, id, 8);
+      await page.waitForTimeout(1_500);
+      const read = await readId();
       await say(other, id, 30);
+      await page.waitForTimeout(1_500);
+      assert.equal(await readId(), read, `${name}: the messages are unread`);
       const view = await browser.newContext({
         ...(width === 390
           ? phone
@@ -692,8 +708,7 @@ try {
       opened.on("pageerror", (error) =>
         errors.push(`${name}: ${error.stack || error.message}`),
       );
-      // From the home, with the account loaded: a room that a reload opens can have no read point from before it opened,
-      // so it has no unread line.
+      // From the home, with the account loaded.
       const loaded = opened.waitForResponse(
         (response) => account.test(response.url()) && response.ok(),
       );
@@ -775,6 +790,9 @@ try {
         await opened.waitForTimeout(1_500);
         await expect(chat.locator(`#m${held.id}`)).toBeInViewport();
       }
+      // Leaves the room, so it does not read the next thread's messages.
+      await opened.goto(base);
+      await opened.waitForTimeout(1_000);
       await view.close();
     }
   // What waits for you in the thread: a mention goes as the thread opens, an agent that is stuck keeps its row over the
