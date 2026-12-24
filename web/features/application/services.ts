@@ -662,9 +662,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         open.roomId === roomId
           ? currentLease()?.adapter.opensAfter?.(thread)
           : stateModule.pointNow(roomId, thread),
-      ...(open.roomId === roomId
-        ? {}
-        : { newest: stateModule.newest(roomId, thread) }),
     });
     return saved && { roomId, thread, saved };
   }

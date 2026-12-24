@@ -1,8 +1,4 @@
-import {
-  lacksNews,
-  type ChatUnread,
-  type NewestKnown,
-} from "../chat-viewport/controller";
+import type { ChatUnread } from "../chat-viewport/controller";
 import type { Message, Room } from "../../../shared/room";
 import { roomHasThread } from "../../../shared/call";
 import { visibleChatMessages, visibleMessage } from "../chat/privacy";
@@ -67,14 +63,10 @@ export function keptThread(from: {
   room: Room;
   thread: string;
   readFrom?: number;
-  /** The newest messages that the account knows. Undefined: the room is open, so its copy is the newest. */
-  newest?: NewestKnown;
 }): KeptThread | null {
   const { room, thread } = from;
   if (!roomHasThread(room, thread) || room.book.archived || room.call?.length)
     return null;
-  // The page shows loading rows until its new messages come.
-  if (lacksNews(room, thread, from.readFrom, from.newest)) return null;
   const replies = replyIndex(room.messages),
     visible = visibleChatMessages(room, thread);
   // A question in the composer's place.

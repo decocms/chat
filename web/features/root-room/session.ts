@@ -582,8 +582,9 @@ export function createRootRoomSession(options: {
       // the list you go back to draws it read in its place on the first frame (Gimenes, df22340d msg 3922).
       if (owns(ticket, connection)) readShown();
       // Not in memory: the room saved in IndexedDB draws first and the socket resumes from it (cache plan PR 3).
-      // The read waits at most 300 ms, then the socket starts anyway. After a reload the account is not known
-      // yet: it waits for it in the same 300 ms, and a saved room never draws for an account that is not known.
+      // The socket waits at most 300 ms for that read, then it starts anyway, and the saved room still draws if it is
+      // here before the server's state. After a reload the account is not known yet: a saved room never draws for an
+      // account that is not known.
       const persist = options.persist;
       const whenAccount = options.whenAccount;
       if (kept || !persist || (!account && !whenAccount)) {
@@ -597,19 +598,17 @@ export function createRootRoomSession(options: {
         connection.start();
       };
       schedule(start, 300);
+      let stopAccount: (() => void) | undefined;
       const who = account
         ? Promise.resolve(account)
         : new Promise<string | null>((resolve) => {
-            const stop = whenAccount!((email) => resolve(email));
-            schedule(() => {
-              stop();
-              resolve(null);
-            }, 300);
+            stopAccount = whenAccount!(resolve);
           });
       let readAt = 0;
       void who
         .then((who) => {
-          if (!who || started) return null;
+          stopAccount?.();
+          if (!who || !owns(ticket, connection) || read().room) return null;
           // Only a read that happens is timed (not the 300 ms timeout without an account).
           readAt = performance.now();
           return persist.load(who, roomId);
@@ -617,7 +616,6 @@ export function createRootRoomSession(options: {
         .then((saved) => {
           const usable = !!(
             saved &&
-            !started &&
             owns(ticket, connection) &&
             !read().room &&
             isRoomMember(saved) &&

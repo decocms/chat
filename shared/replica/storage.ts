@@ -9,6 +9,9 @@ import { forOtherView, privateForOther } from "./privacy";
 export const REPLICA_MAX_AGE_MS = 7 * 86_400_000;
 /** The newest messages a saved room keeps: older pages come from GET /messages (or messages.list). */
 export const REPLICA_MAX_MESSAGES = 400;
+/** Over that, a saved room keeps the messages that it has of its unread threads: the newest 200 of each thread, and
+ *  800 in all. */
+export const REPLICA_MAX_UNREAD = { thread: 200, room: 800 };
 /** Saves wait for one quiet second, so a burst of events is one write per room. */
 export const REPLICA_SAVE_DELAY_MS = 1000;
 
@@ -35,16 +38,34 @@ export type ReplicaRow = {
 };
 
 /** What is saved: the room without what is only true now (typing, the owner's edit history), and only its newest
- *  messages. A thread that loses a message to the cut is no longer whole, so it leaves `full`: the next open reads
- *  its older messages again. */
+ *  messages (and more of its unread threads). A thread that loses a message to the cut is no longer whole, so it
+ *  leaves `full`: the next open reads its older messages again. */
 export function savedRoom(room: Room): Room {
   const { typing: _typing, history: _history, ...rest } = room;
-  const cut = new Set(
-    room.messages.slice(0, -REPLICA_MAX_MESSAGES).map((m) => m.thread),
-  );
+  const cut = new Set<string>(),
+    unread = new Set(room.unread),
+    held = new Map<string, number>();
+  let extra = 0;
+  // From the newest: once a thread loses a message, it loses each older one, so it has no hole.
+  const kept = [...room.messages].reverse().filter((m, index) => {
+    const count = (held.get(m.thread) ?? 0) + 1;
+    if (index >= REPLICA_MAX_MESSAGES) {
+      if (
+        !unread.has(m.thread) ||
+        count > REPLICA_MAX_UNREAD.thread ||
+        extra >= REPLICA_MAX_UNREAD.room
+      ) {
+        cut.add(m.thread);
+        return false;
+      }
+      extra++;
+    }
+    held.set(m.thread, count);
+    return true;
+  });
   // Another person's private ask (or a reply to one) is saved flat: no mention link, no names of who it mentions.
-  const messages = room.messages
-    .slice(-REPLICA_MAX_MESSAGES)
+  const messages = kept
+    .reverse()
     .map((m) => (privateForOther(room, m) ? forOtherView(m) : m));
   return {
     ...rest,

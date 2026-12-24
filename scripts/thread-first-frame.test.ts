@@ -2,7 +2,9 @@
 // that a save waits for its write (room-cache/store.ts, ws-me-dataflow/dataflow.ts).
 // scripts/thread-first-frame-browser.ts is the same in a real browser.
 import { expect, test } from "bun:test";
-import type { Message, Room } from "../shared/room";
+import type { Message, Room, RoomEvent } from "../shared/room";
+import { reduceRoom } from "../shared/replica/reduce";
+import { savedRoom } from "../shared/replica/storage";
 import { createRoomCache } from "../web/features/room-cache/store";
 import {
   createRootRoomSession,
@@ -106,4 +108,48 @@ test("a burst of messages in a closed room: the saved copy has each one, and the
   expect(ids(root.read().room)).toEqual([1, 2, 3, 4]);
   await settle();
   root.dispose();
+});
+
+test("a whole state keeps the unread messages that this device has of another thread", () => {
+  const have = { ...room([1, 2, 3, 4, 5, 6, 7, 8]), unread: ["t1"] } as Room;
+  const { id: _id, typing: _typing, ...rest } = have;
+  const state = (ids: number[], unread: string[]) =>
+    reduceRoom(
+      have,
+      { ...rest, t: "state", messages: ids.map(message), unread } as RoomEvent,
+      ROOM,
+    )!.messages.map((one) => one.id);
+  expect(state([4, 5, 6, 7, 8], ["t1"])).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  // Read: the server's window, as before.
+  expect(state([4, 5, 6, 7, 8], [])).toEqual([4, 5, 6, 7, 8]);
+  // More came than the state has: a hole, so only the server's.
+  expect(state([10, 11, 12, 13, 14], ["t1"])).toEqual([10, 11, 12, 13, 14]);
+});
+
+test("a saved room does not lose unread messages to the newest 400", () => {
+  const main = Array.from({ length: 450 }, (_, index) => ({
+    ...message(1001 + index),
+    thread: "main",
+  }));
+  const saved = (unread: string[], count: number) =>
+    savedRoom({
+      ...room(Array.from({ length: count }, (_, index) => index + 1)),
+      unread,
+      messages: [
+        ...Array.from({ length: count }, (_, index) => message(index + 1)),
+        ...main,
+      ],
+      full: ["t1"],
+    } as Room);
+  const count = (value: Room, thread: string) =>
+    value.messages.filter((one) => one.thread === thread).length;
+  expect(count(saved(["t1"], 90), "t1")).toBe(90);
+  expect(saved(["t1"], 90).full).toEqual(["t1"]);
+  expect(count(saved([], 90), "t1")).toBe(0);
+  expect(count(saved(["t1"], 90), "main")).toBe(400);
+  // Not without a limit: the newest 200.
+  const long = saved(["t1"], 250);
+  expect(count(long, "t1")).toBe(200);
+  expect(long.messages[0]!.id).toBe(51);
+  expect(long.full).toEqual([]);
 });

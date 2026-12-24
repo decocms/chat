@@ -60,28 +60,6 @@ test("a page with a part that the picture does not have is built first", () => {
   expect(picture(room({ call: [{}] }))).toBeNull();
 });
 
-test("a thread whose new messages are not on this phone has no picture: its page shows loading rows", () => {
-  const from = { room: room(), thread: "t1", readFrom: 100 };
-  const at = (one: number, thread = one) =>
-    keptThread({ ...from, newest: { room: one, thread } });
-  expect(at(100)).not.toBeNull();
-  // A message of the thread, or of a thread that the account does not name.
-  expect(at(101)).toBeNull();
-  expect(at(101, 0)).toBeNull();
-  // It has 5 messages, all of them new: the first new one can be older.
-  const few = (readFrom: number, more: object = {}) =>
-    picture(
-      room({
-        messages: Array.from({ length: 5 }, (_, index) => line(index + 96)),
-        ...more,
-      }),
-      readFrom,
-    );
-  expect(few(95)).toBeNull();
-  expect(few(96)!.unread).toEqual({ id: 97, count: 4 });
-  expect(few(95, { full: ["t1"] })!.unread).toEqual({ id: 96, count: 5 });
-});
-
 test("the room puts its unread line where the picture has it", () => {
   const viewport = createChatViewport({
     current: () => true,

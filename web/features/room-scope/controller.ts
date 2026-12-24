@@ -336,7 +336,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
     readPoint: (roomId, thread) =>
       services.stateModule.openedReadPoint(roomId, thread),
-    newest: (roomId, thread) => services.stateModule.newest(roomId, thread),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {

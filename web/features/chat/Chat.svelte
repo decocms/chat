@@ -12,7 +12,6 @@
   import JumpToLatest from "./JumpToLatest.svelte";
   import DayPill from "./DayPill.svelte";
   import UnreadDivider from "./UnreadDivider.svelte";
-  import MessagesSkeleton from "../room-shell/MessagesSkeleton.svelte";
   import CallLine from "./CallLine.svelte";
   import SystemLine from "./SystemLine.svelte";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
@@ -90,7 +89,6 @@
     onlatest,
     onmention,
     unread = null,
-    waits = false,
   }: ChatProps = $props();
   const hidden = readable({ show: false, count: 0, mentions: 0 });
   const jump = $derived(below ?? hidden);
@@ -179,8 +177,7 @@
   // first reaction, and that reaction was then already "known").
   const chipArrivals = createChipArrivals();
   const arrived = $derived.by(() => {
-    // The messages that end a wait are the first draw: they do not pop in.
-    const key = `${room.id}:${thread}${waits ? ":waits" : ""}`,
+    const key = `${room.id}:${thread}`,
       options = { motion: motionAllowed(), live };
     return {
       // An unsent row arrives as if it came right after the room's newest message when it was sent.
@@ -440,11 +437,7 @@
             onclick={onloadolder}>{vb.t("Carregando…")}</button
           >
         </div>{/key}{/if}
-    {#if waits}<!-- This device knows that it lacks new messages of the thread: they come first, then the thread draws
-           once, at its first unread message (chat-viewport `lacksNews`). -->
-      <div data-chat-waits role="status" aria-label={vb.t("Carregando…")}>
-        <MessagesSkeleton />
-      </div>{:else if origin}<div
+    {#if origin}<div
         data-chat-origin
         class="mx-3 mt-3 mb-4 rounded-surface border border-border bg-muted/30"
       >
@@ -592,7 +585,7 @@
               />{/if}
           </div>
         </div>{/each}
-    {:else if !waits && !workers.length && !list.length && !composerAsks(room, thread).length}<p
+    {:else if !workers.length && !list.length && !composerAsks(room, thread).length}<p
         data-chat-empty
         class="m-0 p-6 text-center leading-6 text-muted-foreground"
       >
