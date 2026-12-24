@@ -531,6 +531,45 @@ describe("read points", () => {
     expect(state.openedReadPoint(A, "tLook")).toBe(17);
     expect(state.newest(A, "tLook").thread).toBe(18);
   });
+  test("the news of a room is not a thread's news when the Inbox says whose it is, or when it is read", () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    state.setMe(fixture);
+    const book = fixture.books.find((one) => one.id === A)!,
+      last = Math.max(book.last_human_id, book.last_agent_id);
+    const rows = (...ids: [string, number][]) =>
+      state.setThreads(
+        ids.map(
+          ([thread, id]) =>
+            ({
+              book_id: A,
+              thread,
+              ts: id,
+              done: false,
+              status: "todo",
+              read_id: 0,
+              last: { id, author: "bia@example.com" },
+            }) as unknown as InboxThread,
+        ),
+      );
+    expect(last).toBeGreaterThan(book.read_id);
+    // The Inbox is older than the account: the message can be in any thread.
+    rows(["tQuiet", 3], ["tNews", 4]);
+    expect(state.newest(A, "tQuiet")).toEqual({ room: last, thread: 3 });
+    // The Inbox has it: it is in the other thread. A thread with no row can still lack one.
+    rows(["tQuiet", 3], ["tNews", last]);
+    expect(state.newest(A, "tQuiet")).toEqual({ room: 0, thread: 3 });
+    expect(state.newest(A, "tNews")).toEqual({ room: 0, thread: last });
+    expect(state.newest(A, "tUnknown")).toEqual({ room: last, thread: 0 });
+    // All read: nothing to wait for.
+    state.setMe({
+      ...fixture,
+      books: fixture.books.map((one) =>
+        one.id === A ? { ...one, read_id: last } : one,
+      ),
+    });
+    expect(state.newest(A, "main").room).toBe(0);
+  });
   test("a room opened before /api/me came (a reload): the server's read point, without this open's read", () => {
     const { clock } = fakeClock();
     const state = createState({ clock });

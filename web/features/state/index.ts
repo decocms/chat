@@ -312,12 +312,21 @@ export function createState(
     /** The read point that a thread would have if the room opened now. */
     pointNow,
     /** The newest message ids that the account knows, in the room and in the thread: a copy of the room without them is
-     *  behind (chat-viewport `lacksNews`). */
+     *  behind (chat-viewport `lacksNews`). `room` 0: the room has nothing unread, or its news is in another thread. */
     newest(room: string, thread: string) {
-      const { conversations } = facts(get(server));
+      const value = get(server),
+        book = facts(value).rooms.get(room),
+        last = Math.max(book?.last_human_id ?? 0, book?.last_agent_id ?? 0),
+        row = value.threads.get(conversationKey(room, thread));
+      // The Inbox has the room's newest message: then its row of this thread is as new.
+      const elsewhere =
+        !!row &&
+        [...value.threads.values()].some(
+          (one) => one.book_id === room && (one.last?.id ?? 0) >= last,
+        );
       return {
-        room: conversations.get(conversationKey(room, "main"))?.lastId ?? 0,
-        thread: conversations.get(conversationKey(room, thread))?.lastId ?? 0,
+        room: elsewhere || last <= (book?.read_id ?? 0) ? 0 : last,
+        thread: row?.last?.id ?? 0,
       };
     },
     /** The read point of the room as it opened (`opened`). A room the account did not know then (a reload: /api/me

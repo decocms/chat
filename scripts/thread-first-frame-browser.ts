@@ -2,7 +2,8 @@
 // it with the composer-paste suite. Every way into a thread, on a phone (390) and a computer (1440), with 1 unread
 // message, 12, and more than a room's first window (90), while the API answers 700 ms late. The first frame that has
 // messages must already have the unread ones, with the unread line in its place, and nothing may move after it.
-// TEST_FIRST_FRAME_MEASURE=1 only writes the frames (to measure a commit before the change).
+// TEST_FIRST_FRAME_MEASURE=1 only writes the frames (to measure a commit before the change), and TEST_FIRST_FRAME_LATE is
+// how late the API answers, in ms.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import {
@@ -25,7 +26,7 @@ await mkdir(output, { recursive: true });
 const ANA = "ana-first@example.test",
   BRUNO = "bruno-first@example.test",
   /** How late the API answers once the thread is asked for. */
-  LATE = 700,
+  LATE = Number(process.env.TEST_FIRST_FRAME_LATE ?? 700),
   /** The unread line's place, from the chat's top (chat-viewport UNREAD_TOP). */
   LINE = 48;
 const post = async (path: string, body: unknown, email = ANA) => {
@@ -239,9 +240,12 @@ try {
       ready?: (id: string) => Promise<unknown>;
       /** This device never had the thread open. */
       never?: boolean;
+      /** The messages come in another thread of the room: this one draws at once. */
+      elsewhere?: boolean;
       /** Ana goes in before this device could read the messages. */
       soon?: boolean;
     }[] = [];
+    let other = "";
     const row = (id: string) =>
       page.locator(`[data-thread-inbox-row="${room}/${id}"]:visible`).first();
     const listed = (id: string) =>
@@ -263,6 +267,28 @@ try {
       soon: true,
       away: inbox,
       ready: (id) => expect(row(id)).toContainText(text(1)),
+      enter: (id) => press(row(id)),
+    });
+    // The news is in another thread, and this device has not read it either.
+    cases.push({
+      entry: "inbox, news in another thread",
+      unread: 0,
+      soon: true,
+      elsewhere: true,
+      away: inbox,
+      ready: () => expect(row(other)).toContainText(text(1)),
+      enter: (id) => press(row(id)),
+    });
+    // The app starts after the messages came, and Ana goes in as soon as the row is there.
+    cases.push({
+      entry: "inbox, app just started",
+      unread: 12,
+      away: () => page.goto("about:blank"),
+      ready: async (id) => {
+        await page.goto(base);
+        await inbox();
+        await expect(row(id)).toContainText(text(12));
+      },
       enter: (id) => press(row(id)),
     });
     // The room is open on its threads (its main chat on a computer) while the messages come.
@@ -335,8 +361,9 @@ try {
       await page.waitForTimeout(1_800);
       await one.away(id);
       await page.waitForTimeout(1_800);
+      if (one.elsewhere) other = await newThread(`Outra ${width}`);
       late = !!one.soon;
-      await say(id, one.unread);
+      await say(one.elsewhere ? other : id, one.elsewhere ? 1 : one.unread);
       const answer = (await (
         await fetch(
           `${base}/api/books/${room}/messages?thread=${id}&limit=60`,
@@ -374,7 +401,16 @@ try {
       const drawn = frames.filter((frame) => frame.rows > 0),
         start = drawn[0],
         end = drawn.at(-1);
+      // How long the loading rows were there.
+      const held = frames.findIndex((frame) => frame.waits),
+        waited =
+          held < 0
+            ? 0
+            : (frames.slice(held).find((frame) => !frame.waits)?.ms ??
+                Infinity) - frames[held]!.ms;
       const wrong: string[] = [];
+      if (one.elsewhere && waited)
+        wrong.push(`loading rows for ${waited} ms for another thread's news`);
       if (!start || !end) wrong.push("no message was drawn");
       else {
         if (start.last !== newest)
@@ -426,9 +462,20 @@ try {
         if (seen.below >= 80 && !seen.down)
           wrong.push(`no ↓ button with ${seen.below} px below`);
       }
-      report.push({ name, oldest, newest, wrong, frames });
+      report.push({
+        name,
+        oldest,
+        newest,
+        wrong,
+        drawnAt: start?.ms ?? null,
+        waited,
+        frames,
+      });
       for (const problem of wrong) problems.push(`${name}: ${problem}`);
-      console.log(`${wrong.length ? "WRONG" : "ok"} ${name}`, wrong.join("; "));
+      console.log(
+        `${wrong.length ? "WRONG" : "ok"} ${name} (messages at ${start?.ms} ms, loading rows for ${waited} ms)`,
+        wrong.join("; "),
+      );
       for (const frame of frames) console.log("   ", JSON.stringify(frame));
       // The pictures of the way in: what was on screen at some moments after the tap.
       const strip = [100, 250, 400, 700, 1000, 1500, 2500, 4000].map((ms) => ({
