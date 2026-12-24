@@ -111,11 +111,8 @@
   import { holdMusic } from "../call/holdMusic";
   import { createAppBadge } from "../notifications/appBadge";
   import { badge, roomRows } from "../../../shared/state/select";
-  import {
-    conversationFacts,
-    inboxFilter,
-    inboxPill,
-  } from "../list-pills/model";
+  import { conversationFacts, inboxFilter } from "../list-pills/model";
+  import { pillMemory } from "../list-pills/memory";
   import { inboxCounts, inboxThreadRows, threadKey } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
   import AppSnackbar from "../snackbar/AppSnackbar.svelte";
@@ -384,18 +381,9 @@
       !$application.sessionDenied,
   );
   // The smart Inbox's sidebar pill (version B: Pra você, DMs, Não lidas, Esperando você, Abertas), the last one you
-  // picked (this browser). A thread that a list opened (`?inbox=1`) and `/?inbox` keep that list (Pra você when DMs
+  // picked (list-pills/memory.ts). A thread that a list opened (`?inbox=1`) and `/?inbox` keep that list (Pra você when DMs
   // was picked).
-  const SMART_SIDEBAR_KEY = "vb:smart-sidebar";
-  let smartPick = $state<SmartSidebarTab>(
-    untrack(() => {
-      try {
-        return inboxPill(localStorage.getItem(SMART_SIDEBAR_KEY));
-      } catch {
-        return "all";
-      }
-    }),
-  );
+  let smartPick = $state<SmartSidebarTab>(pillMemory.inbox());
   const smartMode = $derived<SmartSidebarTab>(
     (listRoute ||
       ($application.route.kind === "home" && !!$application.route.inbox)) &&
@@ -421,11 +409,7 @@
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
     smartPick = tab;
-    try {
-      localStorage.setItem(SMART_SIDEBAR_KEY, tab);
-    } catch {
-      /* No storage: the tab resets on the next load. */
-    }
+    pillMemory.saveInbox(tab);
     // Out of a thread that a list opened, or `/?inbox`: the home, with the DMs. A computer's `/` lands in the smart
     // Inbox (below), so the DMs are beside it, as the rail's cube opens it (Pamela: not the old Inbox landing).
     if (
