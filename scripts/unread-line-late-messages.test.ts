@@ -283,6 +283,17 @@ test("the saved copy has the new messages: the first frame is at the first unrea
   expect(chat.place(23)).toBe(at);
 });
 
+test("the unread line is near the end of the chat: the thread stays at its line", () => {
+  // 68 px are under the fold.
+  const chat = phone(20, 60, 740);
+  chat.state(lines(1, 32), false);
+  expect(chat.line()).toBe(UNREAD_TOP);
+  chat.state(lines(1, 32), true, true);
+  expect(chat.line()).toBe(UNREAD_TOP);
+  expect(chat.gap()).toBe(68);
+  expect(chat.below().show).toBe(true);
+});
+
 test("a copy with nothing of the thread: it opens at its line when the messages come", () => {
   const chat = phone(8, 200);
   chat.state([], false);

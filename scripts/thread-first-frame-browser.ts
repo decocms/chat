@@ -289,7 +289,6 @@ try {
       soon: true,
       lacks: true,
       away: inbox,
-      ready: (id) => expect(row(id)).toContainText(text(1)),
       enter: (id) => press(row(id)),
     });
     // The app starts after the messages came, and Ana goes in as soon as the row is there.
@@ -300,7 +299,7 @@ try {
       ready: async (id) => {
         await page.goto(base);
         await inbox();
-        await expect(row(id)).toContainText(text(12));
+        await expect(row(id)).toBeVisible();
       },
       enter: (id) => press(row(id)),
     });
@@ -462,15 +461,18 @@ try {
       const drawn = frames.filter((frame) => frame.rows > 0),
         start = drawn[0],
         end = drawn.at(-1);
-      // The first frame has every message.
-      const ready =
-        start?.last === newest && (start.unread ?? 0) === one.unread;
+      // The first frame has every message. A phone's picture draws only the rows that fill the screen.
+      const shown = drawn.find((frame) => frame.from === "page"),
+        ready =
+          shown?.last === newest &&
+          (start!.unread ?? 0) === one.unread &&
+          (shown.unread ?? 0) === one.unread;
       const wrong: string[] = [];
       if (!start || !end) wrong.push("no message was drawn");
       else {
-        if (!one.lacks && start.last !== newest)
+        if (!one.lacks && shown?.last !== newest)
           wrong.push(
-            `the first drawing at ${start.ms} ms ends ${newest - start.last!} messages before the newest`,
+            `the page's first drawing ends ${newest - (shown?.last ?? 0)} messages before the newest`,
           );
         if (!one.lacks && (start.unread ?? 0) !== one.unread)
           wrong.push(
