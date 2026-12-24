@@ -1,5 +1,15 @@
+<script module lang="ts">
+  import { MediaQuery } from "svelte/reactivity";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
+
+  const phone = new MediaQuery(MOBILE_QUERY);
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Drawer from "../../lib/studio/Drawer.svelte";
+  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
+  import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import Popover from "../../lib/studio/Popover.svelte";
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   import Button from "../../lib/studio/Button.svelte";
@@ -10,15 +20,11 @@
   import type { BotInfo } from "./botInfo";
   import { channelBotId } from "../../../shared/channelBot";
   import { isBotOwner } from "../chat/model";
-  import { agentRoom } from "./agentLive";
+  import { agentRoom, type AgentLive } from "./agentLive";
   import Self from "./CardPopover.svelte";
 
-  /** A person or an agent wherever the app shows one: an avatar, a message's author name, a mention chip. One gesture
-   *  (Gimenes, thread 01699c39): a click or a tap (or Enter) opens their card as a popover; a hover does nothing (a
-   *  mention chip only underlines, in its own CSS). Escape or a click outside closes it. A person's card has "Send a
-   *  message" (`ondm`); an agent's (`agent`) is its own card (AgentCard), with no message button, whose person's face
-   *  opens their card. The wrapper is an inline span with no box of its own (no layout shift); the card floats in a
-   *  portal and takes no focus. */
+  /** An avatar, name, or mention opens the same card on click, tap, or Enter. The card opens in a
+   * bottom drawer on phones and an anchored popover on desktop. The trigger stays inline. */
   let {
     email,
     agent,
@@ -58,6 +64,7 @@
   // A channel bot's card has "Gerenciar" where a person's has "Mandar mensagem": any member may manage a bot.
   const botId = $derived(agent ? channelBotId(email) : null);
   let open = $state(false);
+  let restoreFocus = true;
   let anchor = $state<HTMLElement | null>(null);
   // A bot's synthetic owner (bot-…@channel.invalid) is internal: it never goes in the page, not even an attribute.
   const key = $derived(
@@ -67,13 +74,21 @@
         : `${email}/${agent.name}`
       : email,
   );
-  const live = $derived(
-    open && agent ? (room?.live(email, agent.name) ?? null) : null,
-  );
+  // The drawer still draws the card while it slides out: it keeps the last answer, so the card does not shrink.
+  let lastLive: AgentLive | null = null;
+  const live = $derived.by(() => {
+    if (open) lastLive = agent ? (room?.live(email, agent.name) ?? null) : null;
+    return lastLive;
+  });
   function toggle(event: Event) {
     event.preventDefault();
     event.stopPropagation();
+    restoreFocus = true;
     open = !open;
+  }
+  function closeForNavigation() {
+    restoreFocus = false;
+    open = false;
   }
 </script>
 
@@ -90,70 +105,100 @@
   onkeydown={(event) => {
     if (event.key === "Enter" || event.key === " ") toggle(event);
   }}>{@render children()}</span
-><Popover bind:open
-  >{#if open}<PopoverContent
-      customAnchor={anchor}
+><!-- No space here: in a sentence it would show after a mention ("@ana ,"). -->{#if phone.current}<Drawer
+    bind:open
+  >
+    <DrawerContent
       side="bottom"
-      align="start"
-      sideOffset={6}
-      trapFocus={false}
-      onOpenAutoFocus={(event) => event.preventDefault()}
-      onCloseAutoFocus={(event) => event.preventDefault()}
+      closeLabel={profileText(language, "close")}
       data-card-content={key}
-      class="w-72 max-w-[calc(100vw-16px)] border-0 bg-transparent p-0 shadow-none"
+      class="overflow-y-auto px-4 py-2"
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        if (restoreFocus) anchor?.focus({ preventScroll: true });
+      }}
     >
-      {#if email === "ai"}<AgentCard
-          owner="ai"
-          name="chat"
+      <SheetTitle class="sr-only"
+        >{label ?? agent?.name ?? profileText(language, "profile")}</SheetTitle
+      >
+      <div class="mx-auto w-full max-w-72">
+        {@render card()}
+      </div>
+    </DrawerContent>
+  </Drawer>{:else}<Popover bind:open
+    >{#if open}<PopoverContent
+        customAnchor={anchor}
+        side="bottom"
+        align="start"
+        sideOffset={6}
+        trapFocus={false}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        data-card-content={key}
+        class="w-72 max-w-[calc(100vw-16px)] border-0 bg-transparent p-0 shadow-none"
+      >
+        {@render card()}
+      </PopoverContent>{/if}
+  </Popover>{/if}
+
+{#snippet card()}
+  {#if email === "ai"}<AgentCard
+      owner="ai"
+      name="chat"
+      lang={language}
+    />{:else if agent}<AgentCard
+      owner={email}
+      name={agent.name}
+      {picture}
+      {botInfo}
+      kind={agent.kind}
+      {live}
+      lang={language}
+      ago={room?.ago}
+      onopen={room?.open
+        ? (msg, thread) => {
+            closeForNavigation();
+            room.open?.(msg, thread);
+          }
+        : undefined}
+      ontoggle={room?.toggle && live?.id && email === room.me
+        ? (on) => room.toggle?.(live.id!, on)
+        : undefined}
+      >{#snippet ownerTrigger(face)}<Self
+          {email}
           lang={language}
-        />{:else if agent}<AgentCard
-          owner={email}
-          name={agent.name}
-          {picture}
-          {botInfo}
-          kind={agent.kind}
-          {live}
-          lang={language}
-          ago={room?.ago}
-          onopen={room?.open
-            ? (msg, thread) => {
-                open = false;
-                room.open?.(msg, thread);
+          ondm={ondm
+            ? (person) => {
+                // Their card is over this one: both close.
+                closeForNavigation();
+                ondm(person);
               }
             : undefined}
-          ontoggle={room?.toggle && live?.id && email === room.me
-            ? (on) => room.toggle?.(live.id!, on)
-            : undefined}
-          >{#snippet ownerTrigger(face)}<Self
-              {email}
-              lang={language}
-              {ondm}
-              class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
-              >{@render face()}</Self
-            >{/snippet}</AgentCard
-        >{#if botId && room?.manageBot}<Button
-            data-card-manage={botId}
-            size="sm"
-            class="mt-2 w-full"
-            onclick={() => {
-              open = false;
-              room.manageBot?.(botId);
-            }}>{profileText(language, "manageBot")}</Button
-          >{/if}{:else}{#await fetchProfile(email)}<div
-            data-card-skeleton
-            class="aspect-[5/7] w-full animate-pulse rounded-3xl bg-popover motion-reduce:animate-none"
-          ></div>{:then p}{#if p}<ProfileCard
-              profile={p}
-              lang={language}
-            />{/if}{/await}
-        {#if ondm}<Button
-            data-card-dm={email}
-            size="sm"
-            class="mt-2 w-full"
-            onclick={() => {
-              open = false;
-              ondm(email);
-            }}>{profileText(language, "dm")}</Button
-          >{/if}{/if}
-    </PopoverContent>{/if}</Popover
->
+          class="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+          >{@render face()}</Self
+        >{/snippet}</AgentCard
+    >{#if botId && room?.manageBot}<Button
+        data-card-manage={botId}
+        size="sm"
+        class="mt-2 w-full"
+        onclick={() => {
+          closeForNavigation();
+          room.manageBot?.(botId);
+        }}>{profileText(language, "manageBot")}</Button
+      >{/if}{:else}{#await fetchProfile(email)}<div
+        data-card-skeleton
+        class="aspect-[5/7] w-full animate-pulse rounded-3xl bg-popover motion-reduce:animate-none"
+      ></div>{:then p}{#if p}<ProfileCard
+          profile={p}
+          lang={language}
+        />{/if}{/await}
+    {#if ondm}<Button
+        data-card-dm={email}
+        size="sm"
+        class="mt-2 w-full"
+        onclick={() => {
+          closeForNavigation();
+          ondm(email);
+        }}>{profileText(language, "dm")}</Button
+      >{/if}{/if}
+{/snippet}

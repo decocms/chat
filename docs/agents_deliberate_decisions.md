@@ -9809,3 +9809,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit: TriageFocus gets its textarea and `port.remind` back.
 - Status: open
+
+### 2026-12-23 · fix/mobile-profile-card-drawer-7871 · The profile card's drawer on a phone
+
+- Agent: codex, claude-opus-5-6
+- Context: A human asked for the profile cards in a drawer from the bottom on a phone. The request did not name the details.
+- Decision:
+  - The drawer is the app's own (`Drawer`, `DrawerContent`), and the phone is `MOBILE_QUERY`. The card in it is the same as in the popover, with the same width.
+  - The person's card that opens from an agent's card is a second drawer over the first. Escape, the grab bar and the scrim close only the one on top. "Mandar mensagem" closes both.
+  - The browser's Back goes to the page before, and the drawer goes away with its message. It does not only close the drawer, the same as the other phone drawers.
+- Other options: One drawer that changes its content. An entry in the browser's history for each drawer (then all the phone drawers need it).
+- Risk: low. A person can expect Back to close only the drawer.
+- Undo: revert the pull request.
+- Status: open
