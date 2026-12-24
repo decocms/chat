@@ -333,15 +333,6 @@ void api.api.books[":id"].stt.$post({
   query: { prompt: 7 },
 });
 
-sameAs<
-  Equal<
-    InferResponseType<Client["api"]["books"][":id"]["focus"]["$post"], 200>,
-    OkResult
-  >
->(true);
-// @ts-expect-error the relay's requested room parameter is required
-void api.api.books[":id"].focus.$post({});
-
 // Direct identity is inferred from the real no-body authenticated route.
 const identityMethod = api.api.books[":id"].connections[":cid"].identity.$post;
 void identityMethod({ param: { id: "r", cid: "c" } });

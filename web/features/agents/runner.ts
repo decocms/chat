@@ -76,9 +76,6 @@ export type RunnerState = {
   available: boolean;
   rooms: readonly string[];
   probing: boolean;
-  focusing: boolean;
-  focusError: boolean;
-  focusBlocked: boolean;
 };
 const blank = (): RunnerState => ({
   where: null,
@@ -86,15 +83,12 @@ const blank = (): RunnerState => ({
   available: false,
   rooms: [],
   probing: false,
-  focusing: false,
-  focusError: false,
-  focusBlocked: false,
 });
 /** The runner state of an owner with no runner (the gallery's and the tests' owners): no folder, so nothing shows. */
 export const runnerStateOf = (owner: {
   runner?: { state: Readable<RunnerState> };
 }): Readable<RunnerState> => owner.runner?.state ?? readable(blank());
-/** Focus travels through the authenticated server/CLI relay. Optional local folder hints are read only after an existing permission grant; they never prompt. */
+/** Optional local folder hints are read only after an existing permission grant; they never prompt. */
 export function createLocalRunner(
   options: {
     /** The signed-in email: a machine id that another person registered first has a per-person id on the server. */
@@ -102,18 +96,15 @@ export function createLocalRunner(
     fetcher?: FetchLike;
     clock?: AgentClock;
     permission?: () => Promise<PermissionState | null>;
-    relayFocus?: (roomId: string, signal: AbortSignal) => Promise<{ ok: true }>;
   } = {},
 ) {
   const fetcher = options.fetcher ?? fetch,
     clock = options.clock ?? agentClock,
     state = writable<RunnerState>(blank()),
-    probeLease = createAgentLease(clock),
-    focusLease = createAgentLease(clock);
+    probeLease = createAgentLease(clock);
   let active = true,
     scope = "",
     ticket = 0,
-    focusTicket = 0,
     cachedWhere = -Infinity,
     cachedPing = -Infinity,
     probing: Promise<void> | null = null,
@@ -277,56 +268,16 @@ export function createLocalRunner(
       }
       return result;
     },
-    async focus(roomId: string) {
-      if (!active || get(state).focusing) return;
-      const own = ++focusTicket;
-      state.update((value) => ({
-        ...value,
-        focusing: true,
-        focusError: false,
-        focusBlocked: false,
-      }));
-      // Publication may synchronously cancel/dispose this owner. Do not create
-      // a new lease or contact the old room after that invalidation.
-      if (!active || own !== focusTicket) return;
-      try {
-        await focusLease.run(async (signal) => {
-          if (!active || own !== focusTicket || !options.relayFocus)
-            throw Error("Focus relay unavailable");
-          const result = await options.relayFocus(roomId, signal);
-          if (result.ok !== true) throw Error("Invalid focus response");
-        }, 10_000);
-        if (active && own === focusTicket)
-          state.update((value) => ({
-            ...value,
-            focusing: false,
-            focusError: false,
-            focusBlocked: false,
-          }));
-      } catch {
-        if (active && own === focusTicket)
-          state.update((value) => ({
-            ...value,
-            focusing: false,
-            focusError: true,
-            focusBlocked: false,
-          }));
-      }
-    },
     cancel() {
       ticket++;
-      focusTicket++;
       probeLease.cancel();
-      focusLease.cancel();
       probing = null;
-      state.update((value) => ({ ...value, probing: false, focusing: false }));
+      state.update((value) => ({ ...value, probing: false }));
     },
     dispose() {
       active = false;
       ticket++;
-      focusTicket++;
       probeLease.cancel();
-      focusLease.cancel();
       probing = null;
       scope = "";
       reached = false;
