@@ -317,13 +317,6 @@ try {
               args: [],
               output: resolve(reportDirectory, "phone-slide"),
             },
-            // Chat, Doc, Threads, Apps and Arquivos of a room: each comes in as one surface, frame by frame.
-            {
-              name: "room views",
-              script: "scripts/room-tabs-browser.ts",
-              args: [],
-              output: resolve(reportDirectory, "room-tabs"),
-            },
           ]
         : [
             {
@@ -352,6 +345,13 @@ try {
               script: "scripts/room-cache-upgrade-browser.ts",
               args: [],
               output: resolve(reportDirectory, "room-cache-upgrade"),
+            },
+            // Chat, Doc, Threads, Apps and Arquivos of a room: each comes in as one surface, frame by frame.
+            {
+              name: "room views",
+              script: "scripts/room-tabs-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "room-tabs"),
             },
           ];
   let failed = false;
