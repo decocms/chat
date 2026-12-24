@@ -646,8 +646,22 @@ try {
     await expect(row).toBeVisible();
     await measure(name, () => row.tap());
     await chat();
-    // Where the line is later is not checked: when this phone's copy of the room lacks a part of the unread messages,
-    // they come after the first draw and move it, with the picture or without it.
+    // This phone's copy of the room can lack a part of the unread messages. They come after the first draw, and the
+    // thread is still at its first unread message, with the picture and without it (chat-viewport `returnToDivider`).
+    const line = page.locator("[data-room-chat] [data-unread-divider]");
+    await expect(line).toHaveAttribute("data-unread-count", "60");
+    await expect
+      .poll(
+        () =>
+          line.evaluate((node) =>
+            Math.round(
+              node.getBoundingClientRect().top -
+                node.closest("[data-room-chat]")!.getBoundingClientRect().top,
+            ),
+          ),
+        { message: `${name}: the unread line is near the top of the chat` },
+      )
+      .toBe(48);
     await page.screenshot({
       path: `${output}/late${draft ? "-draft" : ""}.png`,
     });

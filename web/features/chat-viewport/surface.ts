@@ -20,6 +20,8 @@ function hoverOnly(record: MutationRecord) {
     )
   );
 }
+/** A person uses the page. */
+const USES = ["pointerdown", "wheel", "keydown"] as const;
 /** How far from the chat's middle a revealed message may sit and still count as centered (px). */
 const CENTER_SLACK = 24;
 // The author header can disappear when the previous page ends with a message from the same author.
@@ -135,7 +137,7 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
           }
         : null;
     },
-    listen(scroll, growth, older) {
+    listen(scroll, growth, older, touched) {
       let active = true;
       // The "Carregando…" line at the top loads older messages when it comes within 150px of view (Gimenes #6078).
       // It is observed again after each change, so a window that does not fill the chat keeps loading by itself.
@@ -213,6 +215,10 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
       rearmOlder();
       mutation.observe(element, { childList: true, subtree: true });
       element.addEventListener("scroll", scroll);
+      // On the whole page: a person who writes, or opens a menu, is also not moved by messages that come late.
+      const use = { capture: true, passive: true };
+      for (const name of USES)
+        element.ownerDocument.addEventListener(name, touched, use);
       element.ownerDocument.fonts?.addEventListener("loadingdone", resized);
       return () => {
         if (!active) return;
@@ -221,6 +227,8 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         near?.disconnect();
         mutation.disconnect();
         element.removeEventListener("scroll", scroll);
+        for (const name of USES)
+          element.ownerDocument.removeEventListener(name, touched, use);
         element.ownerDocument.fonts?.removeEventListener(
           "loadingdone",
           resized,

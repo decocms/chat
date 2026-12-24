@@ -1142,10 +1142,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       snapshot.snapshotGeneration === lastGeneration
         ? viewport.historyStart(snapshot.historyPage)
         : undefined;
+    const fresh = lastGeneration !== snapshot.snapshotGeneration;
     synchronizing = true;
     try {
-      const value = snapshot.room,
-        fresh = lastGeneration !== snapshot.snapshotGeneration;
+      const value = snapshot.room;
       suggestionIntent = mutations.suggestionIntent();
       const changed = viewport.sync(
         value,
@@ -1285,7 +1285,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     project(
       viewport.pinned()
         ? undefined
-        : historyStart !== undefined
+        : // The room read again can have messages above the reader that this copy lacked.
+          historyStart !== undefined || fresh
           ? "anchor"
           : "stay",
     );
@@ -2199,7 +2200,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           ? undefined
           : "stay",
       );
-    } else project(event.t === "older" ? true : "stay");
+    } else if (event.t === "state" && !viewport.pinned()) project("anchor");
+    else project(event.t === "older" ? true : "stay");
   }
   let disposing = false;
   function dispose() {
