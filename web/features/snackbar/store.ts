@@ -1,57 +1,116 @@
-import { readonly, writable } from "svelte/store";
+import { derived, readonly, writable } from "svelte/store";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
-import { failureSnack, SNACK_MS, snackRetries, type SnackKind } from "./model";
+import { pass, SLOT_STAYS_MS, type SlotResult } from "../composer/slotMachine";
+import {
+  failureSnack,
+  noticeTone,
+  SNACK_MS,
+  snackRetries,
+  type SnackKind,
+  type SnackTone,
+} from "./model";
 
-export type Snack = {
-  /** A new number for each one shown: the view keys on it. */
-  id: number;
+/** A result of what the person did: one row of the composer's slot (composer/ComposerSlot.svelte). */
+export type Snack = SlotResult & {
   kind: SnackKind;
+  tone: SnackTone;
   /** Its own sentence (a `t()` key) in place of the kind's line: the failed action's, or a known reason's. */
   text?: string;
   /** "Tentar de novo": repeats the action. Absent: no button. */
   retry?: () => void;
   /** The button's own label (a `t()` key: "Desfazer", "Recarregar") in place of "Tentar de novo". */
   actionLabel?: string;
+  /** It went without its button (its time ended, ✕, `dismiss`): "Feito" then sends what "Desfazer" held. */
+  onend?: () => void;
 };
 /** A notice's button: its label (a `t()` key) and what it does. */
 export type SnackAction = { label: string; run: () => void };
-/** One snackbar at a time: `show` puts the newest in place of the one before, with its own timer. */
-export function createSnackbar(clock: ClientClock = clientClock) {
-  const state = writable<Snack | null>(null);
-  let current: Snack | null = null,
+const TICK_MS = 250;
+type SnackClock = ClientClock & { now(): number };
+/** The results, the newest first. The slot shows one at a time and says which one is on screen (`watch`). */
+export function createSnackbar(
+  clock: SnackClock = { ...clientClock, now: () => performance.now() },
+) {
+  const state = writable<readonly Snack[]>([]);
+  let list: readonly Snack[] = [],
     timer: unknown,
+    seen: number | null = null,
+    held = () => false,
+    at = 0,
     next = 0;
-  const set = (value: Snack | null) => {
-    if (timer !== undefined) clock.cancel(timer);
-    timer = undefined;
-    current = value;
+  const set = (value: readonly Snack[]) => {
+    if (timer === undefined) at = clock.now();
+    list = value;
     state.set(value);
+    if (value.some((snack) => !snack.settled))
+      timer ??= clock.schedule(tick, TICK_MS);
+    else if (timer !== undefined) {
+      clock.cancel(timer);
+      timer = undefined;
+    }
+  };
+  /** The time that went by, by the clock: a browser runs the timers of a tab in the background late. */
+  function advance() {
+    const now = clock.now(),
+      { results, ended } = pass(list, now - at, seen, held());
+    at = now;
+    set(results);
+    for (const snack of ended) snack.onend?.();
+  }
+  function tick() {
+    timer = undefined;
+    advance();
+  }
+  const drop = (gone: (snack: Snack) => boolean) => {
+    const ended = list.filter(gone);
+    if (!ended.length) return;
+    set(list.filter((snack) => !gone(snack)));
+    for (const snack of ended) snack.onend?.();
   };
   return {
     state: readonly(state),
-    current: () => current,
-    /** `text`: its own sentence (a `t()` key) in place of the kind's line. `ms`: its own time (a notice's). */
+    current: () => list[0] ?? null,
+    /** `text`: its own sentence (a `t()` key) in place of the kind's line. `ms`: its own time (a notice's); null:
+     *  until its caller takes it away. */
     show(
       kind: SnackKind,
       retry?: () => void,
       text?: string,
-      options: { ms?: number | null; actionLabel?: string } = {},
+      options: {
+        ms?: number | null;
+        actionLabel?: string;
+        tone?: SnackTone;
+        onend?: () => void;
+      } = {},
     ) {
+      // The time until now is of those that are here, not of this one.
+      if (timer !== undefined) advance();
+      const ms = options.ms !== undefined ? options.ms : SNACK_MS[kind],
+        button = !!retry && snackRetries(kind),
+        tone = options.tone ?? (kind === "notice" ? "done" : "failed");
       const snack: Snack = {
         id: ++next,
         kind,
+        tone,
+        left: ms ?? SLOT_STAYS_MS,
+        waits: button || tone === "failed",
+        stays: ms === null,
+        settled: false,
         ...(text ? { text } : {}),
-        ...(retry && snackRetries(kind) ? { retry } : {}),
-        ...(retry && options.actionLabel
+        ...(button ? { retry } : {}),
+        ...(button && options.actionLabel
           ? { actionLabel: options.actionLabel }
           : {}),
+        ...(options.onend ? { onend: options.onend } : {}),
       };
-      set(snack);
-      const ms = options.ms !== undefined ? options.ms : SNACK_MS[kind];
-      if (ms !== null)
-        timer = clock.schedule(() => {
-          if (current === snack) set(null);
-        }, ms);
+      // The same line twice is one line. A failure ends what said that it was done ("Thread deletada" that was not),
+      // but not one whose action waits for its end ("Feito"): that would send it before its time.
+      drop(
+        (old) =>
+          (old.kind === kind && old.text === snack.text) ||
+          (tone === "failed" && old.tone === "done" && !old.onend),
+      );
+      set([snack, ...list]);
       return snack.id;
     },
     /** A failed background action (model.ts failureSnack): `action` is its line, "Não deu para <ação>.". "Tentar de
@@ -60,47 +119,68 @@ export function createSnackbar(clock: ClientClock = clientClock) {
       const f = failureSnack(reason, action);
       return this.show(f.kind, f.retries ? retry : undefined, f.text);
     },
-    /** A line of the room that is not a failure ("Copiado"; "Thread deletada" with "Desfazer"; "O arquivo não fechou." with
-     *  "Recarregar", `ms` null: until it is solved). `text` is a `t()` key or text already in the person's language. */
+    /** A line of the room ("Copiado"; "Thread deletada" with "Desfazer"; "O arquivo não fechou." with "Recarregar",
+     *  `ms` null: until it is solved). `text` is a `t()` key or text already in the person's language. `tone`: its
+     *  icon, when the text does not say it (model.ts noticeTone). */
     notice(
       text: string,
       ms: number | null = SNACK_MS.notice,
       action?: SnackAction,
+      options: { tone?: SnackTone; onend?: () => void } = {},
     ) {
       return this.show("notice", action?.run, text, {
         ms,
+        tone: options.tone ?? noticeTone(text, action?.label),
+        ...(options.onend ? { onend: options.onend } : {}),
         ...(action ? { actionLabel: action.label } : {}),
       });
     },
-    /** Takes it away (✕), or only the one with this id / kind when given. */
+    /** Takes the newest away (✕), or the one with this id, or those of this kind. */
     dismiss(which?: { id?: number; kind?: SnackKind }) {
-      if (!current) return;
-      if (which?.id !== undefined && current.id !== which.id) return;
-      if (which?.kind !== undefined && current.kind !== which.kind) return;
-      set(null);
+      const id =
+        which?.kind === undefined ? (which?.id ?? list[0]?.id) : which.id;
+      drop(
+        (snack) =>
+          (id === undefined || snack.id === id) &&
+          (which?.kind === undefined || snack.kind === which.kind),
+      );
     },
-    /** "Tentar de novo": the snackbar goes, then the action runs again. */
-    retry() {
-      const run = current?.retry;
-      set(null);
+    /** Its button (the newest one's without `id`): the line goes, then the action runs. */
+    retry(id: number | undefined = list[0]?.id) {
+      const run = list.find((snack) => snack.id === id)?.retry;
+      set(list.filter((snack) => snack.id !== id));
       run?.();
+    },
+    /** The slot on screen shows this result (null: none). `hold`: a finger or the keyboard is on it now. Returns the
+     *  stop, which does nothing once another slot watches. */
+    watch(id: number | null, hold: () => boolean = () => false) {
+      seen = id;
+      held = hold;
+      return () => {
+        if (held === hold) seen = null;
+      };
     },
   };
 }
 export type Snackbar = ReturnType<typeof createSnackbar>;
-/** The app's one snackbar (RoomSnackbar.svelte shows it in a room, AppSnackbar.svelte elsewhere). A failed background
- *  action anywhere calls `show`. */
+/** The app's results. An action anywhere calls `show`, `fail` or `notice`; the slot on screen draws them. */
 export const snackbar = createSnackbar();
-/** How many RoomSnackbars are on screen: with none, AppSnackbar draws the snackbar (one place at a time). */
-const hostCount = writable(0);
-export const snackbarHosts = readonly(hostCount);
-/** A RoomSnackbar on screen (its `onMount`): returns its cleanup. */
-export function attachSnackbarHost() {
-  hostCount.update((n) => n + 1);
-  return () => hostCount.update((n) => n - 1);
+/** The slots on screen that can draw the results and the connection: a composer's, the call's stage. The newest one
+ *  does. With none, the one at the foot of the app does (application/AppShell.svelte). */
+const hosts = writable<readonly number[]>([]);
+export const slotHost = derived(hosts, (list) => list.at(-1) ?? null);
+let hostId = 0;
+/** A slot came on screen. Returns its id, and what to call when it goes. */
+export function attachSlotHost() {
+  const id = ++hostId;
+  hosts.update((list) => [...list, id]);
+  return {
+    id,
+    detach: () => hosts.update((list) => list.filter((one) => one !== id)),
+  };
 }
-/** A notice that stays until it is solved (an `$effect` returns this): shown once, taken away by the cleanup. */
+/** A failure that stays until it is solved (an `$effect` returns this): shown once, taken away by the cleanup. */
 export function holdNotice(text: string, action: SnackAction) {
-  const id = snackbar.notice(text, null, action);
+  const id = snackbar.notice(text, null, action, { tone: "failed" });
   return () => snackbar.dismiss({ id });
 }

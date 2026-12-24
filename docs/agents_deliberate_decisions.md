@@ -9915,6 +9915,26 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-24 · feat/composer-slot · One slot over the field, one thing at a time
+
+- Agent: claude-opus-5-6
+- Context: Seven components drew notices around the composer (the request card, its pill, the review chip, "Feito · Desfazer", the snackbar in two places, the connection chip). They could stack and cover each other, and an arriving question took the place of the field.
+- Decision:
+  - One component (`ComposerSlot`) and one pure function (`slotMachine.ts`). This replaces ds-aviso v4 on the web. The owner approved the mock on 2026-12-24. `docs/design.md`, "The composer's slot", has the states and the rules.
+  - A question arrives as one row. It does not take the focus. Before, it opened by itself and hid the field.
+  - Esc in an open request folds it. Before, Esc closed it without an answer (Valls, Dec 2026). Now only the × does that, because the marks are kept and a key press must not lose them.
+  - Results are a list, not one. The one before comes back with the time that it had. A failure removes an older line that said that something was done ("Thread deletada" that was not).
+  - "✓ Feito" goes to the server when its line goes. Under another result or under the finger, that is later than 5 seconds. Leaving the thread or closing the page sends it at once.
+  - A press can approve a command. Thus the 400 ms without presses start again when a request opens, folds or changes, for the keys too, and the repeats of a held key do nothing. A person who answers two requests very quickly from the keyboard must wait 400 ms between them.
+  - While you write the answer of a request, its row stays over all others, a failure too. The failures wait and keep their time.
+  - The connection shows on the home too. Before, it showed only in a room.
+  - The icon of a result comes from the punctuation of the catalogue (`noticeTone`): a failure ends with a period. The callers did not change.
+  - The call's notices and "Thread criada em …" are results in the slot. In the full screen of a call, or with its chat hidden, the stage draws the slot over its controls: a page in full screen shows only the stage.
+  - There is no `track()` event: the browser app has no event path (the same as earlier entries).
+- Other options: Keep the request open on arrival (it takes the field from a person who types). Two pull requests (production would show two concepts between them). A flag (two paths to keep).
+- Risk: medium. Each notice of the web app goes through this code. iOS, Android and desktop keep the old behavior.
+- Undo: Revert the pull request. No data or API changes.
+
 ### 2026-12-24 · fix/thread-first-frame · Cache first: a thread opens from what the device has
 
 - Agent: claude-opus-5-6

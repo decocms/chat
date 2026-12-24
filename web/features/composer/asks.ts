@@ -1,6 +1,7 @@
 import { ASK_LIFE_MS, type Message, type Room } from "../../../shared/room";
 import { messageById } from "../chat/privacy";
 import type { AskLineKind } from "../chat/model";
+import { permissionParts } from "../chat-interactive/permissionInput";
 import { proposedRule } from "../../../shared/approveRules";
 
 /** A rule's key: its tool and, optionally, its host. */
@@ -14,8 +15,8 @@ import {
   type ReplyIndex,
 } from "../chat-interactive/eligibility";
 
-// "The composer becomes the request" (PO, Dec 2026, variant E): a question of your own Claude (the plugin's hooks:
-// ⏸ permission or plan, ❓ question) that waits on you in this thread takes the composer's place. It does not show in
+// A question of your own Claude (the plugin's hooks: ⏸ permission or plan, ❓ question) that waits on you in this
+// thread is one row of the composer's slot (ComposerSlot), which opens on a press (AskCard). It does not show in
 // the thread body while it waits; once answered, the thread shows one compact line. Both rows stay private to you
 // (src/privateAsk.ts), so nobody else sees any of this.
 
@@ -124,6 +125,48 @@ export function askView(message: Message): {
       .filter(Boolean)
       .join("\n\n"),
   };
+}
+
+/** The request's title, as a `t()` key. */
+export const askTitle = (kind: AskKind) =>
+  kind === "plan"
+    ? "Seu Claude quer seguir com este plano"
+    : kind === "permission"
+      ? "Seu Claude pede permissão"
+      : "Seu Claude pergunta";
+
+/** The same on a phone's row, where the full title takes the detail's place. */
+export const askShort = (kind: AskKind) =>
+  kind === "plan"
+    ? "Tem um plano"
+    : kind === "permission"
+      ? "Pede permissão"
+      : "Pergunta";
+
+/** The request on one line, for its row: the tool or the question's header, then what it asks, as plain text. */
+export function askSummary(message: Message): string {
+  const { kind, header, body } = askView(message);
+  let text = body;
+  if (kind === "permission") {
+    const { about, input } = permissionParts(body, header);
+    text =
+      about ||
+      (input.kind === "code"
+        ? input.text
+        : input.kind === "fields"
+          ? (input.fields[0]?.value ?? "")
+          : "");
+  }
+  return [permissionTool(header).tool, text]
+    .map((part) =>
+      part
+        .replace(/\*\*|`|^(?:[#>]+|[-*]|\d+\.) /gm, "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter(Boolean)
+    .join(" · ")
+    .slice(0, 160);
 }
 
 /** The options of the request: the question's, and "Outra coisa…" last (the composer adds it). */

@@ -8,7 +8,7 @@
   import type { InboxBrief } from "../../../shared/inboxBrief";
   import type { ChatBridge } from "../../app/chatTypes";
   import { createApplicationCopy } from "../../features/application/copy";
-  import AppSnackbar from "../../features/snackbar/AppSnackbar.svelte";
+  import ComposerSlot from "../../features/composer/ComposerSlot.svelte";
   import SmartBrief from "../../features/smart-inbox/SmartBrief.svelte";
   import {
     saveBriefLocal,
@@ -526,4 +526,4 @@
     </main>
   </div>
 </div>
-<AppSnackbar {t} />
+<ComposerSlot {t} place="foot" class="fixed bottom-4 z-60" />

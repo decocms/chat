@@ -4,7 +4,7 @@ import RoomLayoutFixture from "./RoomLayoutFixture.svelte";
 import CallFixture from "./CallFixture.svelte";
 import AgentFootFixture from "./AgentFootFixture.svelte";
 import SystemLinesFixture from "./SystemLinesFixture.svelte";
-import SnackbarFixture from "./SnackbarFixture.svelte";
+import ComposerSlotFixture from "./ComposerSlotFixture.svelte";
 import TaskDoingFixture from "./TaskDoingFixture.svelte";
 import ResumeFixture from "./ResumeFixture.svelte";
 import RowEndFixture from "./RowEndFixture.svelte";
@@ -22,8 +22,8 @@ export function mountGallery(target: Element) {
           ? AgentFootFixture
           : probe === "system-lines"
             ? SystemLinesFixture
-            : probe === "snackbar"
-              ? SnackbarFixture
+            : probe === "composer-slot"
+              ? ComposerSlotFixture
               : probe === "task-doing"
                 ? TaskDoingFixture
                 : probe === "resume"

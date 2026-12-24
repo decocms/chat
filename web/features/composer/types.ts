@@ -7,6 +7,8 @@ import type { ComposerVoicePort } from "./voiceTypes";
 import type { FireCaptureFactory } from "./fireAudio";
 import type { SpeechFactory } from "./speech";
 import type { ComposerDrafts } from "./drafts";
+import type { Snippet } from "svelte";
+import type { SlotCard, SlotNeedView } from "./slotRows";
 import type { DoneWait } from "../waits/doneAction";
 export type ComposerUpload = (
   input: { name: string; type: string; body: File },
@@ -71,8 +73,8 @@ export type ComposerProps = {
   suggestions?: "field" | "panel" | "below";
   /** Called in the send gesture, before the send. The room uses it to ask for notifications on the first send. */
   onsend?: () => void;
-  /** This thread's waits on you (MeWait: b, m, t, r), for the bar over the composer (waits/doneAction.ts). */
-  waits?: readonly (DoneWait & { ts?: number })[];
+  /** This thread's waits on you (MeWait: b, m, t), for the composer's slot (waits/doneAction.ts). */
+  waits?: readonly (DoneWait & { ts?: number; author_name?: string | null })[];
   /** ✓ Feito / ✓ Ciente on one of them: resolves the wait on the server (/api/waits/resolve); false = refused. */
   resolveWait?: (ref: string) => Promise<boolean | undefined> | undefined;
   /** Hides one of them in every list at once, before it is sent (✓ Feito's Desfazer time): `settle("refused")` brings
@@ -80,6 +82,13 @@ export type ComposerProps = {
   hideWait?: (ref: string) => {
     settle(outcome: "ok" | "refused" | "lost"): void;
   };
+  /** What waits for you here, for the slot over the field (Composer.svelte makes it), and the open request. */
+  needs?: readonly SlotNeedView[];
+  card?: Snippet<[SlotCard]>;
+  /** The draft answers your Claude's request: the slot's row says so, in place of the reply's quote. */
+  answering?: boolean;
+  /** A phone's sheet is over the composer: its results show at the foot of the screen. */
+  covered?: boolean;
 };
 /** A passage that an app put next to the draft (the content-os reader, for example). It shows as a chip above
  *  the field, and its `text` goes before the typed text when the message is sent. */

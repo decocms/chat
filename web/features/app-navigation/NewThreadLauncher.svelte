@@ -2,7 +2,6 @@
   import { tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import Avatar from "../../lib/components/Avatar.svelte";
-  import Snackbar from "../../lib/components/Snackbar.svelte";
   import Command from "../../lib/studio/Command.svelte";
   import CommandEmpty from "../../lib/studio/CommandEmpty.svelte";
   import CommandGroup from "../../lib/studio/CommandGroup.svelte";
@@ -23,6 +22,7 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import { cn } from "../../lib/studio/utils";
   import ComposerForm from "../composer/ComposerForm.svelte";
+  import { snackbar } from "../snackbar/store";
   import type { ComposerUpload } from "../composer/types";
   import type { ChatBridge } from "../../app/chatTypes";
   import { roomIcon, type RoomSummary } from "../home/model";
@@ -115,7 +115,6 @@
     failed = $state(false),
     picking = $state(false),
     switched = $state<{ room: string; key: string } | null>(null),
-    made = $state<{ title: string; open: () => void } | null>(null),
     host = $state<HTMLElement | null>(null);
   /** A computer's dialog sits in the middle of the screen; the @ list opens above it (over the scrim, never over its
    *  header) when the screen has room there for the list's 256 px, else under the field. */
@@ -249,7 +248,10 @@
         ? () => now.onopen(thread)
         : () => openThread(id, thread);
     if (!staying) return openIt();
-    made = { title, open: openIt };
+    snackbar.notice(t("Thread criada em {room}", { room: title }), 8_000, {
+      label: t("Abrir"),
+      run: openIt,
+    });
   }
 
   // A refused thread or message: the text comes back to the box, as nothing was made (the room keeps no copy).
@@ -327,16 +329,6 @@
     }, 1600);
     void focusField();
   }
-
-  // The toast after ⌘Enter goes by itself after 8 s (the snackbar's time for a done action with a button).
-  $effect(() => {
-    const shown = made;
-    if (!shown) return;
-    const timer = setTimeout(() => {
-      if (made === shown) made = null;
-    }, 8000);
-    return () => clearTimeout(timer);
-  });
 
   // Before the composer: ⌘Enter marks the send as "stay"; ⌘↑ / ⌘↓ and ⌘1…⌘9 change the room (the Inbox's).
   function keys(event: KeyboardEvent) {
@@ -566,17 +558,3 @@
     </DialogContent>
   </Dialog>
 {/if}
-
-{#if made}<Snackbar
-    data-new-thread-made
-    icon="check"
-    text={t("Thread criada em {room}", { room: made.title })}
-    actionLabel={t("Abrir")}
-    onaction={() => {
-      made?.open();
-      made = null;
-    }}
-    closeLabel={t("Fechar")}
-    onclose={() => (made = null)}
-    class="fixed bottom-24 left-1/2 z-50 -translate-x-1/2"
-  />{/if}

@@ -327,7 +327,7 @@ try {
               "[data-inbox-row]",
               "[data-list-pill]",
               "[data-phone-title]",
-              "[data-ask-pill]",
+              "[data-composer-slot] [data-slot-row]",
               "[data-chat-box-skeleton], [data-room-composer] [data-composer-field]",
             ]
               .flatMap((one) => one.split(", "))
@@ -342,7 +342,7 @@ try {
               part.dataset.listPill ??
               (part.dataset.phoneTitle !== undefined
                 ? "title"
-                : part.dataset.askPill !== undefined
+                : part.dataset.slotRow !== undefined
                   ? "wait"
                   : "composer"),
             part.getBoundingClientRect(),
@@ -723,9 +723,9 @@ try {
     await all();
     await settle();
     await measure(name, () => inPanel(asked).tap());
-    await expect(page.locator("[data-room-root] [data-ask-pill]")).toHaveCount(
-      pill,
-    );
+    await expect(
+      page.locator("[data-room-root] [data-composer-slot]"),
+    ).toHaveCount(pill);
     assert(samples[name]![0]!.preview, `${name}: it slides as its picture`);
   };
   await json(other, `/api/books/${room}/post`, {

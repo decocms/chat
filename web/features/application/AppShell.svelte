@@ -115,7 +115,7 @@
   import { pillMemory } from "../list-pills/memory";
   import { inboxCounts, inboxThreadRows, threadKey } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
-  import AppSnackbar from "../snackbar/AppSnackbar.svelte";
+  import ComposerSlot from "../composer/ComposerSlot.svelte";
   let {
     services,
     roomSnippet,
@@ -1396,6 +1396,11 @@
       api={broadcastApi}
       onsent={openSentBroadcast}
     />{/if}
-  <!-- The app's snackbar outside a room (a room draws it over its composer): the rail's menus, the home. -->
-  <AppSnackbar t={services.t} />
+  <!-- No composer on screen (the home, a phone's sheet, a room you only read): the slot at the foot, over the foot bar. What
+       stands in the composer's place with a button of its own ("Ligue seu agent", "Restaurar") has its own slot. -->
+  <ComposerSlot
+    t={services.t}
+    place="foot"
+    class="fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]"
+  />
 </div>

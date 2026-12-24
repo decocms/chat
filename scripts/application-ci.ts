@@ -294,12 +294,12 @@ try {
             args: [],
             output: resolve(reportDirectory, "presence-line"),
           },
-          // A thread with new messages: its first frame already has them, and nothing moves after it.
+          // One thing at a time over the field: each state, two at once, a request while the connection drops.
           {
-            name: "thread first frame",
-            script: "scripts/thread-first-frame-browser.ts",
+            name: "composer slot",
+            script: "scripts/composer-slot-browser.ts",
             args: [],
-            output: resolve(reportDirectory, "thread-first-frame"),
+            output: resolve(reportDirectory, "composer-slot"),
           },
         ]
       : suite === "application"
@@ -316,6 +316,13 @@ try {
               script: "scripts/phone-slide-browser.ts",
               args: [],
               output: resolve(reportDirectory, "phone-slide"),
+            },
+            // A thread with new messages: its first frame already has them, and nothing moves after it.
+            {
+              name: "thread first frame",
+              script: "scripts/thread-first-frame-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "thread-first-frame"),
             },
           ]
         : [

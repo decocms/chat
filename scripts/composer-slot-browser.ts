@@ -1,0 +1,825 @@
+// The composer's one slot (web/features/composer/ComposerSlot.svelte), in real Chromium against a real loopback Worker.
+// CI runs it with the composer-paste suite. One person's room at 1440, 390 and 360 px, light and dark: each state, two at
+// once and what comes back, an open request while the connection drops, and what you type while a row comes. At every
+// step there is at most one row, of one height, and nothing is wider than the screen. It saves a picture of each state.
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import {
+  chromium,
+  expect as baseExpect,
+  type Locator,
+  type Page,
+  type WebSocketRoute,
+} from "@playwright/test";
+import { connectTestAgent } from "./test-agent";
+
+const expect = baseExpect.configure({ timeout: 20_000 });
+const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
+assert(
+  /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base),
+  "Use a loopback test Worker with DEV_EMAIL enabled",
+);
+const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-composer-slot";
+await mkdir(output, { recursive: true });
+
+const ANA = "ana-slot@example.test",
+  CAIO = "caio-slot@example.test",
+  // No agent of theirs: "Ligue seu agent" takes the composer's place in their Inbox.
+  DORA = "dora-slot@example.test";
+const post = async (path: string, body: unknown, email = ANA) => {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: `dev_as=${encodeURIComponent(email)}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 429 && attempt < 8) {
+      await Bun.sleep(8_000);
+      continue;
+    }
+    assert(response.ok, `${path}: ${response.status}`);
+    return (await response.json()) as { id?: string };
+  }
+};
+type Wait = {
+  ref: string;
+  text: string;
+  author: string;
+  author_name: string | null;
+  about?: string;
+};
+const STUCK: Wait = {
+  ref: "b999001",
+  text: "Falta entrar na conta de testes.",
+  author: ANA,
+  author_name: null,
+};
+// Far past the newest message, so opening the room does not read it.
+const MESSAGE: Wait = {
+  ref: "m999002",
+  text: "consegue revisar o texto da página de preços antes das 15h?",
+  author: CAIO,
+  author_name: "Caio Reis",
+};
+const review = (n: number, text: string, msg: number): Wait => ({
+  ref: `t999${n}`,
+  text,
+  author: "ai",
+  author_name: null,
+  about: JSON.stringify({ agent: "claude", msg }),
+});
+
+const browser = await chromium.launch({
+  headless: true,
+  args: ["--no-sandbox", "--disable-gpu"],
+});
+const report: string[] = [];
+/** The steps that failed: each one runs, and the run says all of them at its end. */
+const broken: string[] = [];
+let shown: Page | null = null,
+  step = "start";
+
+async function run(width: number, scheme: "light" | "dark") {
+  const phone = width < 500,
+    tag = `${scheme}-${width}`;
+  const { id: room } = await post("/api/books", { title: "Site novo" });
+  await post(`/api/books/${room}/members`, { email: CAIO });
+  await post(`/api/books/${room}/invite`, { yes: true }, CAIO);
+  for (let i = 0; i < 12; i++)
+    await post(
+      `/api/books/${room}/post`,
+      {
+        text:
+          i % 2
+            ? `Combinado, olho o item ${(i + 1) / 2} depois do almoço.`
+            : `Item ${i / 2 + 1} da lista fechado: texto revisado e imagens no lugar.`,
+        thread: "main",
+      },
+      i % 2 ? CAIO : ANA,
+    );
+  const agent = await connectTestAgent(base, ANA, "Claude Code");
+  await agent.switchOn(room!);
+  /** The requests of this step, to close what is left of them. */
+  let made: number[] = [];
+  const ask = async (text: string, choices: string[], multi = false) => {
+    const out = (await agent("post", {
+      room_id: room,
+      text,
+      choices,
+      ...(multi ? { multi: true } : {}),
+    })) as { id?: number };
+    assert(out.id, `no question: ${JSON.stringify(out)}`);
+    made.push(out.id);
+    return out.id;
+  };
+  const answer = async (id: number) =>
+    (
+      (await agent("permission_wait", {
+        room_id: room,
+        message_id: id,
+        timeout_seconds: 8,
+      })) as { text?: string }
+    ).text;
+
+  const context = await browser.newContext({
+    viewport: { width, height: phone ? 800 : 900 },
+    locale: "pt-BR",
+    colorScheme: scheme,
+    deviceScaleFactor: phone ? 2 : 1,
+    ...(phone ? { isMobile: true, hasTouch: true } : {}),
+  });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: base,
+  });
+  await context.addCookies([
+    { name: "dev_as", value: encodeURIComponent(ANA), url: base },
+    { name: "vb_lang", value: "pt", url: base },
+  ]);
+  const page = await context.newPage();
+  shown = page;
+  let waits: Wait[] = [];
+  await page.route(/\/api\/me(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const { "if-none-match": _, ...headers } = route.request().headers();
+    const response = await route.fetch({ headers }).catch(() => null);
+    if (!response) return route.abort();
+    const value = await response.json();
+    value.waits = [
+      ...value.waits.filter(
+        (wait: { ref: string }) => !/^[bmt]/.test(wait.ref),
+      ),
+      ...waits.map((wait) => ({
+        ...wait,
+        book_id: room,
+        room: "Site novo",
+        thread: "main",
+        topic: null,
+        ts: Date.now(),
+      })),
+    ];
+    await route.fulfill({ response, json: value });
+  });
+  // As the server: the wait goes when the request comes.
+  await page.route(/\/api\/waits\/resolve/, (route) => {
+    const { ref } = route.request().postDataJSON() as { ref: string };
+    waits = waits.filter((wait) => wait.ref !== ref);
+    return route.fulfill({ json: { ok: true } });
+  });
+
+  // setOffline leaves the open sockets open: the drop closes them too.
+  let down = false;
+  const sockets = new Set<WebSocketRoute>();
+  await page.routeWebSocket(/.*/, (socket) => {
+    if (down) return void socket.close();
+    sockets.add(socket);
+    const server = socket.connectToServer();
+    socket.onClose((code, reason) => {
+      sockets.delete(socket);
+      void server.close({ code: code === 1000 ? 1000 : 3000, reason });
+    });
+  });
+  const drop = async (now: boolean) => {
+    down = now;
+    await context.setOffline(now);
+    if (!now) return;
+    for (const socket of sockets) await socket.close();
+    sockets.clear();
+  };
+
+  // A phone's row has a short title, so what the message says fits under it.
+  const ASKS = phone ? "Pergunta" : "Seu Claude pergunta";
+  const FOR_YOU = phone ? "Pra você" : "Uma mensagem pra você";
+  const composer = page.locator("[data-room-composer] [data-composer]"),
+    field = composer.locator("textarea").first(),
+    slot = composer.locator("[data-composer-slot]"),
+    row = slot.locator("[data-slot-row]"),
+    title = slot.locator("[data-slot-title] span:visible"),
+    button = (key: string) => slot.locator(`[data-slot-action="${key}"]`),
+    close = slot.locator("[data-slot-close]"),
+    card = slot.locator("[data-ask-card]"),
+    last = page.locator("[data-chat-timeline] [data-chat-message]").last();
+  /** A press as a person makes it: after the 400 ms in which a new row takes none. */
+  const press = async (target: Locator) => {
+    await target.waitFor();
+    await page.waitForTimeout(450);
+    await (phone ? target.tap() : target.click());
+  };
+  const top = async (of: Locator) => (await of.boundingBox())!.y;
+  /** One row at most, of one height, inside the screen, with its parts in it. */
+  const check = async () => {
+    const found = await page.evaluate(() => {
+      const wide = document.documentElement.scrollWidth - innerWidth;
+      const rows = [
+        ...document.querySelectorAll<HTMLElement>("[data-slot-row]"),
+      ].filter((node) => node.checkVisibility());
+      return {
+        wide,
+        rows: rows.map((node) => {
+          const box = node.getBoundingClientRect();
+          const parts = [...node.querySelectorAll("button, [data-slot-title]")];
+          const detail = node.querySelector("[data-slot-detail]");
+          return {
+            height: box.height,
+            hidden:
+              !!detail &&
+              detail.getBoundingClientRect().bottom >
+                detail.parentElement!.getBoundingClientRect().bottom + 1,
+            overflow: node.scrollWidth - node.clientWidth,
+            out: parts.filter((part) => {
+              const one = part.getBoundingClientRect();
+              return one.left < box.left - 1 || one.right > box.right + 1;
+            }).length,
+            title:
+              node.querySelector<HTMLElement>("[data-slot-title]")!.offsetWidth,
+          };
+        }),
+      };
+    });
+    assert(found.rows.length <= 1, `${tag} ${step}: ${found.rows.length} rows`);
+    assert(
+      found.wide <= 0,
+      `${tag} ${step}: the page is ${found.wide}px wider`,
+    );
+    for (const one of found.rows) {
+      assert.equal(one.height, phone ? 60 : 52, `${tag} ${step}: row height`);
+      assert.equal(one.out, 0, `${tag} ${step}: a button is out of the row`);
+      assert(one.overflow <= 0, `${tag} ${step}: the row scrolls sideways`);
+      assert(!one.hidden, `${tag} ${step}: the title hides the detail`);
+      assert(one.title >= 80, `${tag} ${step}: the title has ${one.title}px`);
+    }
+  };
+  const shot = async (name: string) => {
+    step = name;
+    if (!phone) await page.mouse.move(5, 5);
+    await page.waitForTimeout(350);
+    await check();
+    await page.screenshot({ path: `${output}/${name}-${tag}.png` });
+    report.push(`${name}-${tag}`);
+  };
+  const open = async (next: Wait[]) => {
+    waits = next;
+    await page.goto(`${base}/b/${room}`);
+    await expect(field).toBeVisible();
+    await expect(last).toBeVisible();
+    await page.waitForTimeout(800);
+    for (
+      let banner = page
+        .locator("[data-agent-banners]")
+        .getByRole("button", { name: "Fechar" });
+      await banner.count();
+    )
+      await banner.first().click();
+  };
+
+  /** What a press must not do, each from a clean room. One that fails does not stop the others. */
+  async function trials() {
+    const option = (n: number) => page.locator(`[data-ask-option="${n}"]`),
+      ONE = phone ? "Pede permissão" : "Seu Claude pede permissão",
+      DENY = phone ? "Conta como Negar" : "O texto conta como Negar",
+      permission = (command: string) =>
+        ask(
+          `⏸ Seu Claude pede permissão: **Bash** · ${command}\n\`bun run ${command}\`\n\nSó vale a resposta da sua conta logada aqui.`,
+          ["Aprovar", "Negar"],
+        ),
+      gone = (id: number) =>
+        agent("permission_close", { room_id: room, message_id: id });
+    /** Still open and with no answer: "Negar" is the one it takes. */
+    const deny = async (id: number) => {
+      if (!(await card.count())) await press(button("open"));
+      await press(option(1));
+      await expect(slot).toHaveCount(0);
+      assert.equal(await answer(id), "Negar", "it was answered before");
+    };
+    const goTo = (path: string) =>
+      page.evaluate((to) => {
+        history.pushState(null, "", to);
+        dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      }, path);
+    const { id: other } = await post("/api/books", { title: "Outra sala" });
+    const trial = async (name: string, run: () => Promise<void>) => {
+      step = name;
+      const asked: number[] = [];
+      made = asked;
+      try {
+        await open([]);
+        await run();
+      } catch (error) {
+        const line = String(error).replace(/\u001b\[\d+m/g, "");
+        broken.push(
+          `${tag} ${name}: ${line.split("\n").slice(0, 6).join(" ")}`,
+        );
+        console.error(`composer slot ${broken.at(-1)}`);
+        await page
+          .screenshot({ path: `${output}/broken-${broken.length}.png` })
+          .catch(() => {});
+      }
+      await drop(false);
+      for (const id of asked) await gone(id).catch(() => {});
+    };
+
+    await trial("a double tap on Responder", async () => {
+      const id = await permission("publicar");
+      await expect(title).toHaveText(ONE);
+      await page.waitForTimeout(450);
+      const box = (await button("open").boundingBox())!,
+        x = box.x + box.width / 2,
+        y = box.y + box.height / 2;
+      const hit = () =>
+        phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+      await hit();
+      await page.waitForTimeout(100);
+      await hit();
+      await expect(card).toBeVisible();
+      await deny(id);
+    });
+    await trial("a press on Aprovar 100 ms after Responder", async () => {
+      const id = await permission("publicar");
+      await expect(title).toHaveText(ONE);
+      await page.waitForTimeout(450);
+      const pressed = await page.evaluate(async () => {
+        const hit = (at: string) => {
+          const node = document.querySelector(`[data-composer-slot] ${at}`);
+          node?.dispatchEvent(
+            new MouseEvent("click", {
+              bubbles: true,
+              cancelable: true,
+              detail: 2,
+            }),
+          );
+          return !!node;
+        };
+        hit('[data-slot-action="open"]');
+        await new Promise((done) => setTimeout(done, 100));
+        return hit('[data-ask-option="0"]');
+      });
+      assert(pressed, "the card did not open");
+      await page.waitForTimeout(500);
+      await expect(card).toBeVisible();
+      await deny(id);
+    });
+    await trial("Enter held on Responder", async () => {
+      const id = await permission("publicar");
+      await expect(title).toHaveText(ONE);
+      await page.waitForTimeout(450);
+      await button("open").focus();
+      // `down` again with no `up` is the repeat of a key that is held.
+      for (let i = 0; i < 20; i++) {
+        await page.keyboard.down("Enter");
+        await page.waitForTimeout(50);
+      }
+      await page.keyboard.up("Enter");
+      await expect(card).toBeVisible();
+      await deny(id);
+    });
+    await trial("the request on screen closes in the terminal", async () => {
+      const first = await permission("apagar");
+      const second = await permission("publicar");
+      await expect(title).toHaveText(
+        phone ? "2 pedidos" : "2 pedidos do seu Claude",
+      );
+      await press(button("open"));
+      await expect(page.locator(`[data-ask="${first}"]`)).toBeVisible();
+      await gone(first);
+      await expect(title).toHaveText(ONE);
+      await expect(card).toHaveCount(0);
+      await shot("22-request-closed");
+      await deny(second);
+    });
+    await trial("the connection drops while you write the answer", async () => {
+      const id = await permission("publicar");
+      await press(button("open"));
+      await press(option(2));
+      await expect(title).toHaveText(DENY);
+      await field.fill("roda os testes antes");
+      await drop(true);
+      await page.waitForTimeout(4_000);
+      await expect(title).toHaveText(DENY, { timeout: 1_000 });
+      await expect(button("back")).toBeVisible();
+      await shot("23-answer-offline");
+      await drop(false);
+      await press(button("back"));
+      await field.fill("");
+      await deny(id);
+    });
+    await trial("Fechar sem responder fails with the card open", async () => {
+      const first = await permission("publicar");
+      await press(button("open"));
+      await expect(card).toBeVisible();
+      await drop(true);
+      await press(close);
+      await expect(title).toHaveText("Não deu para fechar.");
+      await expect(card).toHaveCount(0);
+      await shot("24-close-failed");
+      // The keyboard on it holds its time. A request that comes now is not in "Tentar de novo".
+      await page.keyboard.press("Tab");
+      await button("result").focus();
+      await drop(false);
+      const second = await permission("enviar");
+      await expect(slot).toHaveAttribute("data-slot-waiting", "1");
+      await page.waitForTimeout(2_000);
+      await press(button("result"));
+      await expect(title).toHaveText(ONE);
+      await press(button("open"));
+      await expect(page.locator(`[data-ask="${second}"]`)).toBeVisible();
+      await expect(page.locator("[data-ask-tabs]")).toHaveCount(0);
+      await deny(second);
+      void first;
+    });
+    await trial("Feito goes to the server when the page goes", async () => {
+      // The page's own word: a request of a page that goes away may not reach the test. `true`: it outlives the page.
+      const sent = () =>
+        page.evaluate(() => sessionStorage.getItem("feito-sent") ?? "");
+      await page.addInitScript(() => {
+        const send = window.fetch;
+        window.fetch = (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes("/api/waits/resolve"))
+            sessionStorage.setItem(
+              "feito-sent",
+              `${sessionStorage.getItem("feito-sent") ?? ""}${
+                (input instanceof Request ? input : init)?.keepalive
+              } `,
+            );
+          return send(input, init);
+        };
+      });
+      await open([MESSAGE]);
+      await press(button("done"));
+      await expect(title).toHaveText("Feito");
+      assert.equal(await sent(), "");
+      await page.reload();
+      await expect.poll(sent, { timeout: 3_000 }).toBe("true ");
+      await open([MESSAGE]);
+      await press(button("done"));
+      await expect(title).toHaveText("Feito");
+      await goTo(`/b/${other}`);
+      await expect.poll(sent, { timeout: 3_000 }).toBe("true true ");
+    });
+    await trial("Recarregar stays until it is solved", async () => {
+      const file = await fetch(
+        `${base}/api/books/${room}/files?name=notas.csv`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "text/csv",
+            origin: base,
+            cookie: `dev_as=${encodeURIComponent(ANA)}`,
+          },
+          body: "item,preco\nbase,10",
+        },
+      );
+      assert(file.ok, `the file: ${file.status}`);
+      await post(`/api/books/${room}/post`, {
+        text: "Segue a planilha.",
+        thread: "main",
+        files: [((await file.json()) as { id: string }).id],
+      });
+      await open([MESSAGE]);
+      // The browser that does not confirm a Back.
+      await page.evaluate(() => {
+        history.back = () => {};
+      });
+      const expand = page.locator("[data-file-expand]").last();
+      await (phone ? expand.tap() : expand.click());
+      const viewer = page
+        .getByRole("dialog")
+        .filter({ has: page.locator("[data-file-viewer]") });
+      await expect(viewer).toBeVisible();
+      await viewer
+        .getByRole("button", { name: "Fechar arquivo", exact: true })
+        .click();
+      await expect(title).toHaveText("O arquivo não fechou.");
+      await expect(button("result")).toHaveText("Recarregar");
+      await shot("26-reload");
+      // After its 8 seconds what waits for you is first; then it comes back.
+      await expect(title).toHaveText(FOR_YOU);
+      await press(button("done"));
+      await press(close);
+      await expect(title).toHaveText("O arquivo não fechou.");
+      const loaded = page.waitForEvent("load");
+      await press(button("result"));
+      await loaded;
+    });
+    await trial("Ligar is never under the row", async () => {
+      const { id: inbox } = await post("/api/smart-inbox", {}, DORA);
+      const theirs = await browser.newContext({
+        viewport: { width, height: phone ? 800 : 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        deviceScaleFactor: phone ? 2 : 1,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      try {
+        await theirs.addCookies([
+          { name: "dev_as", value: encodeURIComponent(DORA), url: base },
+          { name: "vb_lang", value: "pt", url: base },
+        ]);
+        const view = await theirs.newPage();
+        await view.goto(`${base}/b/${inbox}`);
+        const turnOn = view.locator("[data-smart-agent-on]:visible");
+        await turnOn.waitFor({ timeout: 45_000 });
+        await view.waitForTimeout(1_000);
+        await theirs.setOffline(true);
+        const row = view.locator("[data-slot-row]:visible");
+        await expect(row).toHaveCount(1);
+        await view.waitForTimeout(400);
+        await view.screenshot({ path: `${output}/27-inbox-off-${tag}.png` });
+        report.push(`27-inbox-off-${tag}`);
+        const [a, b] = [
+          (await row.boundingBox())!,
+          (await turnOn.boundingBox())!,
+        ];
+        assert(
+          a.y + a.height <= b.y || b.y + b.height <= a.y,
+          `the row (${a.y} to ${a.y + a.height}) is over Ligar (${b.y} to ${b.y + b.height})`,
+        );
+      } finally {
+        await theirs.close();
+      }
+    });
+    step = "after the trials";
+    await open([]);
+    await expect(slot).toHaveCount(0);
+  }
+
+  // Nothing: no row.
+  await open([]);
+  await expect(slot).toHaveCount(0);
+  await shot("01-nothing");
+
+  // A short result covers the end of the conversation: no message moves, and neither does the field.
+  step = "copied";
+  {
+    const before = [await top(last), await top(field)];
+    if (phone) {
+      await page.locator("[data-room-bar] [data-phone-more]").tap();
+      await page.locator('[data-phone-more-item="link"]').tap();
+    } else await page.locator("[data-main-copy-link]:visible").first().click();
+    await expect(title).toHaveText("Copiado");
+    await expect(slot).toHaveAttribute("data-slot-covers", "");
+    await page.waitForTimeout(300);
+    assert.deepEqual([await top(last), await top(field)], before, "it moved");
+    await shot("02-copied");
+    await expect(slot).toHaveCount(0);
+    assert.deepEqual([await top(last), await top(field)], before, "it moved");
+  }
+
+  // A failure of the composer itself.
+  step = "attachments";
+  await page
+    .locator('[data-composer] input[type="file"]')
+    .first()
+    .setInputFiles(
+      Array.from({ length: 11 }, (_, i) => ({
+        name: `foto-${i + 1}.txt`,
+        mimeType: "text/plain",
+        buffer: Buffer.from("x"),
+      })),
+    );
+  await expect(slot).toHaveAttribute("role", "alert");
+  await shot("03-attachments");
+  await press(close);
+  await expect(slot).toHaveCount(0);
+
+  // What you type stays, with its focus, while a row comes, changes and goes.
+  await open([MESSAGE]);
+  await expect(slot).toHaveAttribute("data-composer-slot", "message");
+  await shot("04-message");
+  step = "typing under a row";
+  await field.click();
+  await field.fill("Reviso agora");
+  await drop(true);
+  await expect(title).toHaveText("Sem conexão");
+  await expect(field).toHaveValue("Reviso agora");
+  await expect(field).toBeFocused();
+  await shot("05-offline");
+  await drop(false);
+  await expect(title).toHaveText("Conectado");
+  await shot("06-back");
+  await expect(title).toHaveText(FOR_YOU);
+  await expect(field).toHaveValue("Reviso agora");
+  await expect(field).toBeFocused();
+  await field.fill("");
+
+  // Feito, then Desfazer: the message comes back. Feito again and left alone: it goes.
+  step = "done";
+  await press(button("done"));
+  await expect(title).toHaveText("Feito");
+  await shot("07-done");
+  await press(button("result"));
+  await expect(title).toHaveText(FOR_YOU);
+  const resolved = page.waitForRequest(/\/api\/waits\/resolve/);
+  await press(button("done"));
+  await expect(title).toHaveText("Feito");
+  await page.mouse.move(5, 5);
+  await resolved;
+  await expect(slot).toHaveCount(0);
+
+  // The agent in the terminal is before the message, and the message before the review.
+  await open([review(1, "Página de preços", 3), MESSAGE, STUCK]);
+  await expect(slot).toHaveAttribute("data-composer-slot", "stuck");
+  await shot("08-stuck");
+  await press(button("done"));
+  await expect(title).toHaveText("Feito");
+  await press(close);
+  await expect(slot).toHaveAttribute("data-composer-slot", "message");
+  await press(button("done"));
+  await press(close);
+  await expect(slot).toHaveAttribute("data-composer-slot", "review");
+  await shot("09-review");
+  await open([
+    review(1, "Página de preços", 3),
+    review(2, "Fotos do catálogo", 5),
+  ]);
+  await expect(title).toHaveText("2 esperando você");
+  await press(button("see"));
+  await expect(button("see")).toHaveText("Próximo");
+  await shot("10-reviews");
+
+  // A question arrives as one row, before the message that waits. It opens on a press.
+  await open([MESSAGE]);
+  await field.fill("rascunho");
+  const question = await ask(
+    "❓ Seu Claude pergunta · **Escopo**\nQuais páginas entram na primeira entrega?",
+    ["Início", "Preços", "Contato"],
+    true,
+  );
+  await expect(title).toHaveText(ASKS);
+  await expect(card).toHaveCount(0);
+  await expect(field).toHaveValue("rascunho");
+  await shot("11-question");
+  step = "question open";
+  // The keys do nothing while it is folded, and never while you type.
+  await field.press("1");
+  await expect(field).toHaveValue(/1/);
+  await field.fill("");
+  await press(button("open"));
+  await expect(card).toBeVisible();
+  await press(page.locator('[data-ask-option="0"]'));
+  await page.locator('[data-ask-option="2"]').click();
+  await shot("12-question-open");
+  // The connection drops: the open request does not move. Folded, the connection says so; back, the marks are there.
+  await drop(true);
+  await expect(slot).toHaveAttribute("data-slot-waiting", "2");
+  await expect(card).toBeVisible();
+  await shot("13-question-open-offline");
+  if (phone) await press(button("open"));
+  else {
+    await page.locator('[data-ask-option="0"]').focus();
+    await page.keyboard.press("Escape");
+    await expect(field).toBeFocused();
+  }
+  await expect(card).toHaveCount(0);
+  await expect(title).toHaveText("Sem conexão");
+  await drop(false);
+  await expect(title).toHaveText(ASKS);
+  await press(button("open"));
+  await expect(page.locator('[data-ask-option="0"]')).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.locator('[data-ask-option="1"]')).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+  // The send fails: the slot says so, then the question comes back with its marks.
+  step = "answer failed";
+  await drop(true);
+  await page.waitForTimeout(300);
+  await press(page.locator("[data-ask-confirm]"));
+  await expect(title).toHaveText("Resposta não enviada.");
+  await shot("14-answer-failed");
+  await drop(false);
+  await page.waitForTimeout(1_500);
+  await press(close);
+  await expect(title).toHaveText(ASKS);
+  await press(button("open"));
+  await expect(page.locator('[data-ask-option="2"]')).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await press(page.locator("[data-ask-confirm]"));
+  // Answered: what waited comes back.
+  await expect(title).toHaveText(FOR_YOU);
+  assert.equal(await answer(question), "Início · Contato");
+
+  // Two requests: a slider. One alone answers from the keyboard, also through the field.
+  step = "two requests";
+  await open([]);
+  const ids = [
+    await ask("❓ Seu Claude pergunta · **Cor**\nQual cor no botão?", [
+      "Verde",
+      "Roxo",
+    ]),
+    await ask("❓ Seu Claude pergunta · **Prazo**\nEntrego hoje?", [
+      "Hoje",
+      "Amanhã",
+    ]),
+  ];
+  await expect(title).toHaveText(
+    phone ? "2 pedidos" : "2 pedidos do seu Claude",
+  );
+  await shot("15-two");
+  await press(button("open"));
+  await shot("16-two-open");
+  if (phone) {
+    await press(page.locator('[data-ask-option="1"]'));
+    await press(page.locator('[data-ask-option="0"]'));
+  } else {
+    await page.keyboard.press("2");
+    await page.waitForTimeout(450);
+    await page.keyboard.press("1");
+  }
+  await expect(page.locator("[data-ask-review]")).toBeVisible();
+  await shot("17-review-answers");
+  await press(page.locator("[data-ask-send-all]"));
+  await expect(slot).toHaveCount(0);
+  assert.equal(await answer(ids[0]!), "Roxo");
+  assert.equal(await answer(ids[1]!), "Hoje");
+
+  step = "permission";
+  const permission = await ask(
+    "⏸ Seu Claude pede permissão: **Bash** · Publica a página de preços\n`bun run publicar --pagina precos`\n\nSó vale a resposta da sua conta logada aqui.",
+    ["Aprovar", "Negar"],
+  );
+  await expect(title).toHaveText(
+    phone ? "Pede permissão" : "Seu Claude pede permissão",
+  );
+  await shot("18-permission");
+  await press(button("open"));
+  await shot("19-permission-open");
+  await press(page.locator('[data-ask-option="2"]'));
+  await expect(field).toBeFocused();
+  await expect(title).toHaveText(
+    phone ? "Conta como Negar" : "O texto conta como Negar",
+  );
+  await expect(page.locator("[data-composer-reply]")).toHaveCount(0);
+  await shot("20-permission-typing");
+  await press(button("back"));
+  await press(button("open"));
+  await press(page.locator('[data-ask-option="0"]'));
+  await expect(slot).toHaveCount(0);
+  assert.equal(await answer(permission), "Aprovar");
+
+  step = "close without answering";
+  await ask("❓ Seu Claude pergunta\nSigo sem o banner?", ["Sim", "Não"]);
+  await press(close);
+  await expect(slot).toHaveCount(0);
+  await page.reload();
+  await expect(field).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(slot).toHaveCount(0);
+
+  // One size of each kind is enough for what the finger and the keys do.
+  if (width === 1440 ? scheme === "light" : width === 390 && scheme === "dark")
+    await trials();
+
+  // The home: on a phone the row is at the foot of the app; on a computer it is in the Inbox's composer, or in the bar
+  // that takes its place.
+  step = "home";
+  waits = [MESSAGE];
+  await page.goto(base);
+  await page.waitForTimeout(2_000);
+  await drop(true);
+  const home = page.locator("[data-composer-slot]:visible");
+  await expect(home.locator("[data-slot-title]")).toHaveText("Sem conexão");
+  if (phone) await expect(home).toHaveAttribute("data-slot-place", "foot");
+  await shot("21-home-offline");
+  await drop(false);
+  await context.close();
+}
+
+try {
+  await post("/api/me", { name: "Ana Souza" });
+  await post("/api/me/auto-approve", { on: false });
+  await post("/api/me", { name: "Caio Reis" }, CAIO);
+  await post("/api/me", { name: "Dora Lins" }, DORA);
+  for (const [width, scheme] of [
+    [1440, "light"],
+    [390, "dark"],
+    [360, "light"],
+    [1440, "dark"],
+    [390, "light"],
+  ] as const) {
+    await run(width, scheme);
+    console.log(`composer slot ${scheme}-${width}: done`);
+  }
+  assert.equal(broken.length, 0, `\n${broken.join("\n")}`);
+} catch (error) {
+  console.error(`composer slot, at "${step}"`);
+  await (shown as Page | null)
+    ?.screenshot({ path: `${output}/failure.png` })
+    .catch(() => {});
+  throw error;
+} finally {
+  await writeFile(
+    `${output}/results.json`,
+    `${JSON.stringify(report, null, 2)}\n`,
+  );
+  await browser.close();
+}
+console.log(`composer slot: ${report.length} pictures`);

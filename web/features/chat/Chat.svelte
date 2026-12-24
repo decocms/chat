@@ -111,7 +111,7 @@
     }, 30_000);
     return () => clearInterval(timer);
   });
-  // Your Claude's questions: one that waits is in the composer (ComposerAsk), not here; an answered one is a compact
+  // Your Claude's questions: one that waits is in the composer (AskCard), not here; an answered one is a compact
   // line (AskLine) that also says your answer, so the answer's own message is left out.
   // Your unsent messages (optimistic send, composer/outbox.ts) come last, dimmed, until the room's copy takes their
   // place: the same row (keyed by client_id), so it neither flickers nor pops in again.
