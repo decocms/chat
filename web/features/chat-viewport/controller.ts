@@ -73,6 +73,8 @@ export type ScrollAnchor = { id: number; offset: number };
 export type ScrollCapture = ScrollMetrics & {
   scope: number;
   anchor?: ScrollAnchor;
+  /** The unread line, when it is on screen: its message, and its top from the chat's top. */
+  line?: ScrollAnchor;
 };
 export type ChatSurface = {
   connected(): boolean;
@@ -136,6 +138,8 @@ export function createChatViewport(options: {
     // The first unread message of the thread on screen: the "N mensagens não lidas" line goes over it. It stays while
     // the thread is open.
     divider: number | null = null,
+    // The message that has the line over it on the page: the next render can move the line.
+    lineAt: number | null = null,
     // The thread opened at its divider and has not put it on screen yet.
     toDivider = false,
     // The thread opened and its live snapshot has not come yet: the unread line may still be found.
@@ -762,8 +766,8 @@ export function createChatViewport(options: {
         historyStart ??= all[range(all).start]?.id;
       }
       // What the thread has drawn when messages that this device lacked come: it keeps its place on the screen.
-      const drawn = changed ? [] : visibleMessages(),
-        lastDrawn = drawn.at(-1)?.id;
+      const drawn = changed ? [] : visibleMessages();
+      let lastDrawn = drawn.at(-1)?.id;
       if (fresh && opening && pinned)
         historyStart ??= drawn[range(drawn).start]?.id;
       if (newConnection || fresh) {
@@ -814,6 +818,9 @@ export function createChatViewport(options: {
         const point = readUpTo(selected);
         divider = firstUnread(point);
         mentionFrom = point ?? messages().at(-1)?.id ?? 0;
+        // A whole state after a long time can have none of them: the thread opens anew.
+        if (!visibleMessages().some((message) => message.id === lastDrawn))
+          lastDrawn = undefined;
         if (lastDrawn === undefined) {
           if (!jump && !pending) openAtDivider();
         } else if (
@@ -973,8 +980,17 @@ export function createChatViewport(options: {
     },
     capture(withAnchor = false): ScrollCapture | null {
       if (!current() || !surface?.connected()) return null;
-      const anchor = withAnchor ? surface.anchor?.() : undefined;
-      return { ...surface.metrics(), scope, ...(anchor ? { anchor } : {}) };
+      const anchor = withAnchor ? surface.anchor?.() : undefined,
+        metrics = surface.metrics(),
+        offset = lineAt === null ? undefined : surface.divider?.();
+      return {
+        ...metrics,
+        scope,
+        ...(anchor ? { anchor } : {}),
+        ...(offset !== undefined && offset >= 0 && offset < metrics.client
+          ? { line: { id: lineAt!, offset } }
+          : {}),
+      };
     },
     afterRender(keep: KeepChat, before: ScrollCapture | null) {
       if (
@@ -986,10 +1002,20 @@ export function createChatViewport(options: {
         return;
       const ticket = scope,
         ownedSurface = surface;
+      lineAt = divider;
       // A jump in flight owns the position: holding it here would cancel its smooth scroll. A bottom intent measured
       // before the jump waits too: on a cold #m link it sent the reader back to the bottom (Gimenes #4843). A real
       // bottom intent (own send, "latest") ends the jump first (followLatest).
-      if (keep === "anchor") {
+      // The unread line on screen keeps its place: the faces of who read a message can come over it.
+      const line =
+        keep && !pinned && !jump && before.line?.id === divider
+          ? ownedSurface.divider?.()
+          : undefined;
+      if (line !== undefined && before.line)
+        ownedSurface.top(
+          ownedSurface.metrics().top + line - before.line.offset,
+        );
+      else if (keep === "anchor") {
         const offset = before.anchor
           ? anchorOffset(ownedSurface, before.anchor.id)
           : undefined;

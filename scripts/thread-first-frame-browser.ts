@@ -62,6 +62,8 @@ type Frame = {
   /** The unread line: its number and its top from the chat's top. */
   unread: number | null;
   line: number | null;
+  /** The messages do not fill the chat: they are at its foot, and a new one goes under them. */
+  short: boolean;
   /** The foot of each message in view, from the chat's top. */
   feet: Record<string, number>;
   /** The ↓ button. */
@@ -99,6 +101,7 @@ const recorder = () => {
       rows: 0,
       unread: null,
       line: null,
+      short: false,
       feet: {},
       down: false,
     };
@@ -120,6 +123,7 @@ const recorder = () => {
       line: line
         ? Math.round(line.getBoundingClientRect().top - box.top)
         : null,
+      short: chat.scrollHeight - chat.clientHeight <= 1,
       feet: Object.fromEntries(
         rows
           .map(
@@ -246,6 +250,8 @@ try {
       away: (id: string) => Promise<unknown>;
       enter: (id: string) => Promise<unknown>;
       ready?: (id: string) => Promise<unknown>;
+      /** More came than the room's first answer has. */
+      gap?: boolean;
       /** This device never had the thread open. */
       never?: boolean;
       /** This device lacks the messages: it draws what it has, and they join it. */
@@ -332,6 +338,7 @@ try {
         entry: "notification, app closed",
         unread,
         lacks: true,
+        gap: unread > 60,
         away: () => page.goto("about:blank"),
         enter: (id) => page.goto(`${base}/b/${room}?t=${id}`),
       });
@@ -421,7 +428,7 @@ try {
         // What is on screen stays where it is. (The line itself can come between two messages.)
         const moves = drawn.filter((frame, at) => {
           const before = drawn[at - 1]?.feet;
-          if (!before) return false;
+          if (!before || drawn[at - 1]!.short) return false;
           const both = Object.keys(before).filter((id) => id in frame.feet),
             still = both.filter(
               (id) => Math.abs(before[id]! - frame.feet[id]!) <= 1,
@@ -430,7 +437,8 @@ try {
         });
         if (frames.slice(frames.indexOf(start)).some((frame) => !frame.rows))
           wrong.push("the messages went away again");
-        if (moves.length)
+        // The page of the newest messages has none of the saved ones: the thread opens anew, one time.
+        if (moves.length > (one.gap ? 1 : 0))
           wrong.push(
             `the messages moved ${moves.length} times, until ${moves.at(-1)!.ms} ms`,
           );
@@ -504,6 +512,9 @@ try {
       });
       await sheet.close();
     }
+    // A closed page does not say that Ana left the room, and a message that comes to a person in the room is read.
+    await inbox();
+    await page.waitForTimeout(1_000);
     await context.close();
   }
   assert.deepEqual(errors, []);
