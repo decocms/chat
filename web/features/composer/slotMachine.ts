@@ -2,7 +2,7 @@
  * The composer's one slot (ComposerSlot.svelte): the first row inside the composer's box. It shows one thing at a time.
  * This file decides which one, and nothing else: no DOM, no timer, no text. The world goes in, what shows comes out.
  *
- * Priority, the first that exists shows:
+ * The request that you are answering in the field stays until you send or go back. Else, the first that exists shows:
  *  1. the result of what you just did, the newest first (a failure, "Feito · Desfazer", "Copiado")
  *  2. "Sem conexão", then "Conectado"
  *  3. a question, a permission or a plan of your Claude
@@ -14,13 +14,18 @@
  */
 export type SlotLink = "hidden" | "reconnecting" | "offline" | "back";
 export type SlotNeedKind = "ask" | "stuck" | "message" | "review";
-export type SlotNeed = { id: string; kind: SlotNeedKind };
+export type SlotNeed = {
+  id: string;
+  kind: SlotNeedKind;
+  /** You are writing its answer in the field: its row stays, whatever comes, so you know where the text goes. */
+  pinned?: boolean;
+};
 export type SlotResult = {
   id: number;
   /** The time it still has, in ms. */
   left: number;
-  /** It has a button: its time runs only while it is on screen. */
-  button: boolean;
+  /** It has a button, or it is a failure: its time runs only while it is on screen. */
+  waits: boolean;
   /** It has no end of its own: after its time it goes down to 7, and stays until its caller takes it away. */
   stays: boolean;
   settled: boolean;
@@ -43,6 +48,8 @@ export const SLOT_EMPTY: SlotView = { shown: null, pushed: false, waiting: [] };
 export const SLOT_TOUCH_MS = 1_000;
 /** A press this soon after a swap was for what showed before: it does nothing. */
 export const SLOT_GUARD_MS = 400;
+/** The keys that press: Enter and space on a button, 1–9 on an option. */
+export const pressKey = (key: string) => /^([1-9]|Enter| )$/.test(key);
 /** How long a result with no end of its own is at the top. */
 export const SLOT_STAYS_MS = 8_000;
 
@@ -76,10 +83,12 @@ export function decide(
   held: boolean,
 ): SlotView {
   const list = rank(world);
+  const pinned = world.needs.find((need) => need.pinned)?.id;
   const shown =
-    held && before.shown !== null && list.includes(before.shown)
+    pinned ??
+    (held && before.shown !== null && list.includes(before.shown)
       ? before.shown
-      : (list[0] ?? null);
+      : (list[0] ?? null));
   // A short result alone covers the end of the conversation. Anything that lasts pushes it, once.
   const short = new Set(
     world.results
@@ -104,7 +113,7 @@ export function pass<T extends SlotResult>(
   const ended: T[] = [];
   const next = results.flatMap((result): T[] => {
     const here = result.id === seen;
-    if (result.settled || (here && held) || (result.button && !here))
+    if (result.settled || (here && held) || (result.waits && !here))
       return [result];
     const left = result.left - ms;
     if (left > 0) return [{ ...result, left }];

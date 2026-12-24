@@ -27,6 +27,7 @@
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
   import Composer from "../composer/Composer.svelte";
+  import ComposerSlot from "../composer/ComposerSlot.svelte";
   import SmartComposer from "../smart-inbox/SmartComposer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
@@ -1291,18 +1292,22 @@
             {services.t("Esta conversa é só para receber.")}
           </p>{/if}{:else if archived}{#if !forwarding}<div
             data-archived-composer
-            class="m-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border px-4 py-2"
+            class="m-3 flex min-w-0 flex-col overflow-hidden rounded-lg border border-dashed border-border"
           >
-            <Icon icon="archive" class="shrink-0 text-muted-foreground" />
-            <span class="min-w-0 flex-1 text-sm text-muted-foreground"
-              >{services.t("Sala arquivada: só leitura.")}</span
-            ><Button
-              variant="outline"
-              disabled={restoring}
-              aria-busy={restoring || undefined}
-              onclick={() => void restoreRoom()}
-              >{services.t("Restaurar para escrever")}</Button
-            >
+            <!-- As in a composer: a card at the foot would cover the button on a phone. -->
+            <ComposerSlot t={services.t} covered={composerCovered} />
+            <div class="flex flex-wrap items-center gap-3 px-4 py-2">
+              <Icon icon="archive" class="shrink-0 text-muted-foreground" />
+              <span class="min-w-0 flex-1 text-sm text-muted-foreground"
+                >{services.t("Sala arquivada: só leitura.")}</span
+              ><Button
+                variant="outline"
+                disabled={restoring}
+                aria-busy={restoring || undefined}
+                onclick={() => void restoreRoom()}
+                >{services.t("Restaurar para escrever")}</Button
+              >
+            </div>
           </div>{/if}{:else if smartRoom && $view.trigger}<SmartComposer
           owner={$view.trigger.owner}
           origin={$view.trigger.origin ?? ""}
@@ -1310,6 +1315,7 @@
           phone={$geometry.mobile}
           ago={$view.sidebar.vb.ago}
           t={services.t}
+          covered={composerCovered}
           >{#snippet composer(placeholder)}{#if $view?.composer}<Composer
                 {...$view.composer}
                 {placeholder}

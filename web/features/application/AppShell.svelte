@@ -1396,8 +1396,8 @@
       api={broadcastApi}
       onsent={openSentBroadcast}
     />{/if}
-  <!-- No composer on screen (the home, a phone's sheet, a room you only read): the slot at the foot, over the foot bar. On
-       a computer it leaves the composer's place free: what stands there ("Ligue seu agent") has a button. -->
+  <!-- No composer on screen (the home, a phone's sheet, a room you only read): the slot at the foot, over the foot bar. What
+       stands in the composer's place with a button of its own ("Ligue seu agent", "Restaurar") has its own slot. -->
   <ComposerSlot
     t={services.t}
     place="foot"

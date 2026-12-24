@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
   import ComposerSlot from "../composer/ComposerSlot.svelte";
   import { snackbar } from "../snackbar/store";
@@ -132,7 +133,7 @@
   });
   // Every problem or notice of the call is a result in the composer's slot for a few seconds, not a line in the room.
   function showToast(text: string, error = true, retry = false) {
-    snackbar.notice(
+    return snackbar.notice(
       text,
       6_000,
       retry
@@ -141,9 +142,16 @@
       { tone: error ? "failed" : "info" },
     );
   }
+  const problem = $derived($view.error);
   $effect(() => {
-    const error = $view.error;
-    if (error) showToast(errors[error], true, error !== "mic");
+    void call;
+    if (!problem) return;
+    // Its button joins this call and opens the microphone: it goes with the room, and when the call starts again.
+    const retry = problem !== "mic",
+      id = untrack(() => showToast(errors[problem], true, retry));
+    return () => {
+      if (retry) snackbar.dismiss({ id });
+    };
   });
   $effect(() => {
     const notice = $view.notice;

@@ -23,7 +23,9 @@ const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-composer-slot";
 await mkdir(output, { recursive: true });
 
 const ANA = "ana-slot@example.test",
-  CAIO = "caio-slot@example.test";
+  CAIO = "caio-slot@example.test",
+  // No agent of theirs: "Ligue seu agent" takes the composer's place in their Inbox.
+  DORA = "dora-slot@example.test";
 const post = async (path: string, body: unknown, email = ANA) => {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${base}${path}`, {
@@ -73,9 +75,16 @@ const review = (n: number, text: string, msg: number): Wait => ({
 
 const browser = await chromium.launch({
   headless: true,
-  args: ["--no-sandbox", "--disable-gpu"],
+  args: [
+    "--no-sandbox",
+    "--disable-gpu",
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+  ],
 });
 const report: string[] = [];
+/** The steps that failed: each one runs, and the run says all of them at its end. */
+const broken: string[] = [];
 let shown: Page | null = null,
   step = "start";
 
@@ -99,15 +108,18 @@ async function run(width: number, scheme: "light" | "dark") {
     );
   const agent = await connectTestAgent(base, ANA, "Claude Code");
   await agent.switchOn(room!);
+  /** The requests of this step, to close what is left of them. */
+  let made: number[] = [];
   const ask = async (text: string, choices: string[], multi = false) => {
-    const made = (await agent("post", {
+    const out = (await agent("post", {
       room_id: room,
       text,
       choices,
       ...(multi ? { multi: true } : {}),
     })) as { id?: number };
-    assert(made.id, `no question: ${JSON.stringify(made)}`);
-    return made.id;
+    assert(out.id, `no question: ${JSON.stringify(out)}`);
+    made.push(out.id);
+    return out.id;
   };
   const answer = async (id: number) =>
     (
@@ -125,9 +137,10 @@ async function run(width: number, scheme: "light" | "dark") {
     deviceScaleFactor: phone ? 2 : 1,
     ...(phone ? { isMobile: true, hasTouch: true } : {}),
   });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], {
-    origin: base,
-  });
+  await context.grantPermissions(
+    ["clipboard-read", "clipboard-write", "microphone"],
+    { origin: base },
+  );
   await context.addCookies([
     { name: "dev_as", value: encodeURIComponent(ANA), url: base },
     { name: "vb_lang", value: "pt", url: base },
@@ -268,6 +281,281 @@ async function run(width: number, scheme: "light" | "dark") {
       await banner.first().click();
   };
 
+  /** What a press must not do, each from a clean room. One that fails does not stop the others. */
+  async function trials() {
+    const option = (n: number) => page.locator(`[data-ask-option="${n}"]`),
+      ONE = phone ? "Pede permissão" : "Seu Claude pede permissão",
+      DENY = phone ? "Conta como Negar" : "O texto conta como Negar",
+      permission = (command: string) =>
+        ask(
+          `⏸ Seu Claude pede permissão: **Bash** · ${command}\n\`bun run ${command}\`\n\nSó vale a resposta da sua conta logada aqui.`,
+          ["Aprovar", "Negar"],
+        ),
+      gone = (id: number) =>
+        agent("permission_close", { room_id: room, message_id: id });
+    /** Still open and with no answer: "Negar" is the one it takes. */
+    const deny = async (id: number) => {
+      if (!(await card.count())) await press(button("open"));
+      await press(option(1));
+      await expect(slot).toHaveCount(0);
+      assert.equal(await answer(id), "Negar", "it was answered before");
+    };
+    const goTo = (path: string) =>
+      page.evaluate((to) => {
+        history.pushState(null, "", to);
+        dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      }, path);
+    const { id: other } = await post("/api/books", { title: "Outra sala" });
+    const trial = async (name: string, run: () => Promise<void>) => {
+      step = name;
+      const asked: number[] = [];
+      made = asked;
+      try {
+        await open([]);
+        await run();
+      } catch (error) {
+        const line = String(error).replace(/\u001b\[\d+m/g, "");
+        broken.push(
+          `${tag} ${name}: ${line.split("\n").slice(0, 6).join(" ")}`,
+        );
+        console.error(`composer slot ${broken.at(-1)}`);
+        await page
+          .screenshot({ path: `${output}/broken-${broken.length}.png` })
+          .catch(() => {});
+      }
+      await drop(false);
+      for (const id of asked) await gone(id).catch(() => {});
+    };
+
+    await trial("a double tap on Responder", async () => {
+      const id = await permission("publicar");
+      await expect(title).toHaveText(ONE);
+      await page.waitForTimeout(450);
+      const box = (await button("open").boundingBox())!,
+        x = box.x + box.width / 2,
+        y = box.y + box.height / 2;
+      const hit = () =>
+        phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+      await hit();
+      await page.waitForTimeout(100);
+      await hit();
+      await expect(card).toBeVisible();
+      await deny(id);
+    });
+    await trial("a press on Aprovar 100 ms after Responder", async () => {
+      const id = await permission("publicar");
+      await expect(title).toHaveText(ONE);
+      await page.waitForTimeout(450);
+      const pressed = await page.evaluate(async () => {
+        const hit = (at: string) => {
+          const node = document.querySelector(`[data-composer-slot] ${at}`);
+          node?.dispatchEvent(
+            new MouseEvent("click", {
+              bubbles: true,
+              cancelable: true,
+              detail: 2,
+            }),
+          );
+          return !!node;
+        };
+        hit('[data-slot-action="open"]');
+        await new Promise((done) => setTimeout(done, 100));
+        return hit('[data-ask-option="0"]');
+      });
+      assert(pressed, "the card did not open");
+      await page.waitForTimeout(500);
+      await expect(card).toBeVisible();
+      await deny(id);
+    });
+    await trial("Enter held on Responder", async () => {
+      const id = await permission("publicar");
+      await expect(title).toHaveText(ONE);
+      await page.waitForTimeout(450);
+      await button("open").focus();
+      // `down` again with no `up` is the repeat of a key that is held.
+      for (let i = 0; i < 20; i++) {
+        await page.keyboard.down("Enter");
+        await page.waitForTimeout(50);
+      }
+      await page.keyboard.up("Enter");
+      await expect(card).toBeVisible();
+      await deny(id);
+    });
+    await trial("the request on screen closes in the terminal", async () => {
+      const first = await permission("apagar");
+      const second = await permission("publicar");
+      await expect(title).toHaveText(
+        phone ? "2 pedidos" : "2 pedidos do seu Claude",
+      );
+      await press(button("open"));
+      await expect(page.locator(`[data-ask="${first}"]`)).toBeVisible();
+      await gone(first);
+      await expect(title).toHaveText(ONE);
+      await expect(card).toHaveCount(0);
+      await shot("22-request-closed");
+      await deny(second);
+    });
+    await trial("the connection drops while you write the answer", async () => {
+      const id = await permission("publicar");
+      await press(button("open"));
+      await press(option(2));
+      await expect(title).toHaveText(DENY);
+      await field.fill("roda os testes antes");
+      await drop(true);
+      await page.waitForTimeout(4_000);
+      await expect(title).toHaveText(DENY, { timeout: 1_000 });
+      await expect(button("back")).toBeVisible();
+      await shot("23-answer-offline");
+      await drop(false);
+      await press(button("back"));
+      await field.fill("");
+      await deny(id);
+    });
+    await trial("Fechar sem responder fails with the card open", async () => {
+      const first = await permission("publicar");
+      await press(button("open"));
+      await expect(card).toBeVisible();
+      await drop(true);
+      await press(close);
+      await expect(title).toHaveText("Não deu para fechar.");
+      await expect(card).toHaveCount(0);
+      await shot("24-close-failed");
+      // The keyboard on it holds its time. A request that comes now is not in "Tentar de novo".
+      await page.keyboard.press("Tab");
+      await button("result").focus();
+      await drop(false);
+      const second = await permission("enviar");
+      await expect(slot).toHaveAttribute("data-slot-waiting", "1");
+      await page.waitForTimeout(2_000);
+      await press(button("result"));
+      await expect(title).toHaveText(ONE);
+      await press(button("open"));
+      await expect(page.locator(`[data-ask="${second}"]`)).toBeVisible();
+      await expect(page.locator("[data-ask-tabs]")).toHaveCount(0);
+      await deny(second);
+      void first;
+    });
+    await trial("Feito goes to the server when the page goes", async () => {
+      const sent: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/api/waits/resolve"))
+          sent.push(request.postData() ?? "");
+      });
+      await open([MESSAGE]);
+      await press(button("done"));
+      await expect(title).toHaveText("Feito");
+      assert.equal(sent.length, 0);
+      await page.reload();
+      await expect.poll(() => sent.length, { timeout: 3_000 }).toBe(1);
+      await open([MESSAGE]);
+      await press(button("done"));
+      await expect(title).toHaveText("Feito");
+      await goTo(`/b/${other}`);
+      await expect.poll(() => sent.length, { timeout: 3_000 }).toBe(2);
+    });
+    await trial("a call that failed stays in its room", async () => {
+      await page.route(/\/call\/join/, (route) =>
+        route.fulfill({ status: 503, json: { error: "unavailable" } }),
+      );
+      if (phone) {
+        await page.locator("[data-room-bar] [data-phone-more]").tap();
+        await page.locator('[data-phone-more-item="call"]').tap();
+      } else await page.locator("[data-call-start]:visible").first().click();
+      await expect(title).toHaveText("Não deu para entrar na call.");
+      await expect(button("result")).toHaveText("Tentar de novo");
+      await shot("25-call-failed");
+      await goTo(`/b/${other}`);
+      await expect(page).toHaveURL(new RegExp(`/b/${other}`));
+      await expect(field).toBeVisible();
+      await expect(slot).toHaveCount(0, { timeout: 1_500 });
+    });
+    await trial("Recarregar stays until it is solved", async () => {
+      const file = await fetch(
+        `${base}/api/books/${room}/files?name=notas.csv`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "text/csv",
+            origin: base,
+            cookie: `dev_as=${encodeURIComponent(ANA)}`,
+          },
+          body: "item,preco\nbase,10",
+        },
+      );
+      assert(file.ok, `the file: ${file.status}`);
+      await post(`/api/books/${room}/post`, {
+        text: "Segue a planilha.",
+        thread: "main",
+        files: [((await file.json()) as { id: string }).id],
+      });
+      await open([MESSAGE]);
+      // The browser that does not confirm a Back.
+      await page.evaluate(() => {
+        history.back = () => {};
+      });
+      const expand = page.locator("[data-file-expand]").last();
+      await (phone ? expand.tap() : expand.click());
+      const viewer = page
+        .getByRole("dialog")
+        .filter({ has: page.locator("[data-file-viewer]") });
+      await expect(viewer).toBeVisible();
+      await viewer
+        .getByRole("button", { name: "Fechar arquivo", exact: true })
+        .click();
+      await expect(title).toHaveText("O arquivo não fechou.");
+      await expect(button("result")).toHaveText("Recarregar");
+      await shot("26-reload");
+      // After its 8 seconds what waits for you is first; then it comes back.
+      await expect(title).toHaveText(FOR_YOU);
+      await press(button("done"));
+      await press(close);
+      await expect(title).toHaveText("O arquivo não fechou.");
+      const loaded = page.waitForEvent("load");
+      await press(button("result"));
+      await loaded;
+    });
+    await trial("Ligar is never under the row", async () => {
+      const { id: inbox } = await post("/api/smart-inbox", {}, DORA);
+      const theirs = await browser.newContext({
+        viewport: { width, height: phone ? 800 : 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        deviceScaleFactor: phone ? 2 : 1,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      try {
+        await theirs.addCookies([
+          { name: "dev_as", value: encodeURIComponent(DORA), url: base },
+          { name: "vb_lang", value: "pt", url: base },
+        ]);
+        const view = await theirs.newPage();
+        await view.goto(`${base}/b/${inbox}`);
+        const turnOn = view.locator("[data-smart-agent-on]:visible");
+        await turnOn.waitFor({ timeout: 45_000 });
+        await view.waitForTimeout(1_000);
+        await theirs.setOffline(true);
+        const row = view.locator("[data-slot-row]:visible");
+        await expect(row).toHaveCount(1);
+        await view.waitForTimeout(400);
+        await view.screenshot({ path: `${output}/27-inbox-off-${tag}.png` });
+        report.push(`27-inbox-off-${tag}`);
+        const [a, b] = [
+          (await row.boundingBox())!,
+          (await turnOn.boundingBox())!,
+        ];
+        assert(
+          a.y + a.height <= b.y || b.y + b.height <= a.y,
+          `the row (${a.y} to ${a.y + a.height}) is over Ligar (${b.y} to ${b.y + b.height})`,
+        );
+      } finally {
+        await theirs.close();
+      }
+    });
+    step = "after the trials";
+    await open([]);
+    await expect(slot).toHaveCount(0);
+  }
+
   // Nothing: no row.
   await open([]);
   await expect(slot).toHaveCount(0);
@@ -275,9 +563,12 @@ async function run(width: number, scheme: "light" | "dark") {
 
   // A short result covers the end of the conversation: no message moves, and neither does the field.
   step = "copied";
-  if (!phone) {
+  {
     const before = [await top(last), await top(field)];
-    await page.locator("[data-main-copy-link]:visible").first().click();
+    if (phone) {
+      await page.locator("[data-room-bar] [data-phone-more]").tap();
+      await page.locator('[data-phone-more-item="link"]').tap();
+    } else await page.locator("[data-main-copy-link]:visible").first().click();
     await expect(title).toHaveText("Copiado");
     await expect(slot).toHaveAttribute("data-slot-covers", "");
     await page.waitForTimeout(300);
@@ -378,7 +669,7 @@ async function run(width: number, scheme: "light" | "dark") {
   await field.fill("");
   await press(button("open"));
   await expect(card).toBeVisible();
-  await page.locator('[data-ask-option="0"]').click();
+  await press(page.locator('[data-ask-option="0"]'));
   await page.locator('[data-ask-option="2"]').click();
   await shot("12-question-open");
   // The connection drops: the open request does not move. Folded, the connection says so; back, the marks are there.
@@ -409,7 +700,7 @@ async function run(width: number, scheme: "light" | "dark") {
   step = "answer failed";
   await drop(true);
   await page.waitForTimeout(300);
-  await page.locator("[data-ask-confirm]").click();
+  await press(page.locator("[data-ask-confirm]"));
   await expect(title).toHaveText("Resposta não enviada.");
   await shot("14-answer-failed");
   await drop(false);
@@ -421,7 +712,7 @@ async function run(width: number, scheme: "light" | "dark") {
     "aria-checked",
     "true",
   );
-  await page.locator("[data-ask-confirm]").click();
+  await press(page.locator("[data-ask-confirm]"));
   // Answered: what waited comes back.
   await expect(title).toHaveText(FOR_YOU);
   assert.equal(await answer(question), "Início · Contato");
@@ -446,15 +737,16 @@ async function run(width: number, scheme: "light" | "dark") {
   await press(button("open"));
   await shot("16-two-open");
   if (phone) {
-    await page.locator('[data-ask-option="1"]').tap();
-    await page.locator('[data-ask-option="0"]').tap();
+    await press(page.locator('[data-ask-option="1"]'));
+    await press(page.locator('[data-ask-option="0"]'));
   } else {
     await page.keyboard.press("2");
+    await page.waitForTimeout(450);
     await page.keyboard.press("1");
   }
   await expect(page.locator("[data-ask-review]")).toBeVisible();
   await shot("17-review-answers");
-  await page.locator("[data-ask-send-all]").click();
+  await press(page.locator("[data-ask-send-all]"));
   await expect(slot).toHaveCount(0);
   assert.equal(await answer(ids[0]!), "Roxo");
   assert.equal(await answer(ids[1]!), "Hoje");
@@ -470,7 +762,7 @@ async function run(width: number, scheme: "light" | "dark") {
   await shot("18-permission");
   await press(button("open"));
   await shot("19-permission-open");
-  await page.locator('[data-ask-option="2"]').click();
+  await press(page.locator('[data-ask-option="2"]'));
   await expect(field).toBeFocused();
   await expect(title).toHaveText(
     phone ? "Conta como Negar" : "O texto conta como Negar",
@@ -479,7 +771,7 @@ async function run(width: number, scheme: "light" | "dark") {
   await shot("20-permission-typing");
   await press(button("back"));
   await press(button("open"));
-  await page.locator('[data-ask-option="0"]').click();
+  await press(page.locator('[data-ask-option="0"]'));
   await expect(slot).toHaveCount(0);
   assert.equal(await answer(permission), "Aprovar");
 
@@ -491,6 +783,10 @@ async function run(width: number, scheme: "light" | "dark") {
   await expect(field).toBeVisible();
   await page.waitForTimeout(800);
   await expect(slot).toHaveCount(0);
+
+  // One size of each kind is enough for what the finger and the keys do.
+  if (width === 1440 ? scheme === "light" : width === 390 && scheme === "dark")
+    await trials();
 
   // No composer on screen: the same row at the foot of the app.
   step = "home";
@@ -509,6 +805,7 @@ try {
   await post("/api/me", { name: "Ana Souza" });
   await post("/api/me/auto-approve", { on: false });
   await post("/api/me", { name: "Caio Reis" }, CAIO);
+  await post("/api/me", { name: "Dora Lins" }, DORA);
   for (const [width, scheme] of [
     [1440, "light"],
     [390, "dark"],
@@ -517,8 +814,9 @@ try {
     [390, "light"],
   ] as const) {
     await run(width, scheme);
-    console.log(`composer slot ${scheme}-${width}: ok`);
+    console.log(`composer slot ${scheme}-${width}: done`);
   }
+  assert.equal(broken.length, 0, `\n${broken.join("\n")}`);
 } catch (error) {
   console.error(`composer slot, at "${step}"`);
   await (shown as Page | null)

@@ -26,15 +26,20 @@ export type Snack = SlotResult & {
 /** A notice's button: its label (a `t()` key) and what it does. */
 export type SnackAction = { label: string; run: () => void };
 const TICK_MS = 250;
+type SnackClock = ClientClock & { now(): number };
 /** The results, the newest first. The slot shows one at a time and says which one is on screen (`watch`). */
-export function createSnackbar(clock: ClientClock = clientClock) {
+export function createSnackbar(
+  clock: SnackClock = { ...clientClock, now: () => performance.now() },
+) {
   const state = writable<readonly Snack[]>([]);
   let list: readonly Snack[] = [],
     timer: unknown,
     seen: number | null = null,
     held = () => false,
+    at = 0,
     next = 0;
   const set = (value: readonly Snack[]) => {
+    if (timer === undefined) at = clock.now();
     list = value;
     state.set(value);
     if (value.some((snack) => !snack.settled))
@@ -44,11 +49,17 @@ export function createSnackbar(clock: ClientClock = clientClock) {
       timer = undefined;
     }
   };
-  function tick() {
-    timer = undefined;
-    const { results, ended } = pass(list, TICK_MS, seen, held());
+  /** The time that went by, by the clock: a browser runs the timers of a tab in the background late. */
+  function advance() {
+    const now = clock.now(),
+      { results, ended } = pass(list, now - at, seen, held());
+    at = now;
     set(results);
     for (const snack of ended) snack.onend?.();
+  }
+  function tick() {
+    timer = undefined;
+    advance();
   }
   const drop = (gone: (snack: Snack) => boolean) => {
     const ended = list.filter(gone);
@@ -72,6 +83,8 @@ export function createSnackbar(clock: ClientClock = clientClock) {
         onend?: () => void;
       } = {},
     ) {
+      // The time until now is of those that are here, not of this one.
+      if (timer !== undefined) advance();
       const ms = options.ms !== undefined ? options.ms : SNACK_MS[kind],
         button = !!retry && snackRetries(kind),
         tone = options.tone ?? (kind === "notice" ? "done" : "failed");
@@ -80,7 +93,7 @@ export function createSnackbar(clock: ClientClock = clientClock) {
         kind,
         tone,
         left: ms ?? SLOT_STAYS_MS,
-        button,
+        waits: button || tone === "failed",
         stays: ms === null,
         settled: false,
         ...(text ? { text } : {}),
@@ -90,11 +103,12 @@ export function createSnackbar(clock: ClientClock = clientClock) {
           : {}),
         ...(options.onend ? { onend: options.onend } : {}),
       };
-      // The same line twice is one line. A failure ends what said that it was done ("Thread deletada" that was not).
+      // The same line twice is one line. A failure ends what said that it was done ("Thread deletada" that was not),
+      // but not one whose action waits for its end ("Feito"): that would send it before its time.
       drop(
         (old) =>
           (old.kind === kind && old.text === snack.text) ||
-          (tone === "failed" && old.tone === "done"),
+          (tone === "failed" && old.tone === "done" && !old.onend),
       );
       set([snack, ...list]);
       return snack.id;

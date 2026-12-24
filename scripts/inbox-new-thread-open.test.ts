@@ -312,6 +312,8 @@ async function app(more: { persist?: false; scope?: true } = {}) {
     panes,
     /** The links of the room's messages. */
     rich: () => get(scene!.state)!.viewer.actions!,
+    /** What the room gives to its view. */
+    view: () => get(scene!.state)!,
     /** A live event of the open room (/realtime). */
     async live(event: unknown) {
       live(ROOM, event);
@@ -547,5 +549,36 @@ test("a thread link in a room drawn from its saved copy waits for the server's s
   });
   expect(texts).toEqual([]);
   expect(a.room().thread).toBe(NEW);
+  a.end();
+});
+
+test("the room's notices go with the room, not only the last one", async () => {
+  const a = await app({ scope: true });
+  await a.go({ roomId: ROOM, thread: "main" });
+  const { notice } = a.view().header.vb,
+    left = () => get(snackbar.state).map((snack) => snack.text);
+  notice!("Thread deletada", { label: "Desfazer", run: () => {} });
+  notice!("Copiado");
+  expect(left()).toEqual(["Copiado", "Thread deletada"]);
+  await a.go("/");
+  expect(left()).toEqual([]);
+  a.end();
+});
+
+test("Feito goes to the server after you left the thread", async () => {
+  const a = await app({ scope: true }),
+    sent: string[] = [];
+  a.services.rooms.resolve = ((_room: string, ref: string) => {
+    sent.push(ref);
+    return Promise.resolve(true);
+  }) as never;
+  await a.go({ roomId: ROOM, thread: "main" });
+  const { resolveWait } = a.view().composer!;
+  await a.go({ roomId: ROOM, thread: OLD });
+  await resolveWait!("m1");
+  expect(sent).toEqual(["m1"]);
+  await a.go("/");
+  await resolveWait!("m2");
+  expect(sent).toEqual(["m1", "m2"]);
   a.end();
 });

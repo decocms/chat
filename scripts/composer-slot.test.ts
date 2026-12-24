@@ -13,12 +13,14 @@ import {
   type SlotWorld,
 } from "../web/features/composer/slotMachine";
 import { noticeTone } from "../web/features/snackbar/model";
-import { createSnackbar } from "../web/features/snackbar/store";
+import { createSnackbar, snackbar } from "../web/features/snackbar/store";
+import { createInteractiveSession } from "../web/features/chat-interactive/session";
+import type { Room } from "../shared/room";
 
 const result = (id: number, more: Partial<SlotResult> = {}): SlotResult => ({
   id,
   left: 5_000,
-  button: true,
+  waits: true,
   stays: false,
   settled: false,
   ...more,
@@ -128,7 +130,7 @@ describe("the time of a result", () => {
     expect(pass(list, 5_000, 1, false)).toEqual({ results: [], ended: list });
   });
   test("without a button it always runs, also in the queue", () => {
-    const list = [result(1, { button: false, left: 2_500 })];
+    const list = [result(1, { waits: false, left: 2_500 })];
     expect(pass(list, 2_500, null, false).ended).toHaveLength(1);
   });
   test("with no end of its own it goes down after its time, and stays", () => {
@@ -153,12 +155,22 @@ function fakeClock() {
     next = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
   return {
+    now: () => now,
     schedule(fn: () => void, ms: number) {
       timers.set(++next, { at: now + ms, fn });
       return next;
     },
     cancel: (handle: unknown) => void timers.delete(handle as number),
     pending: () => timers.size,
+    /** Time goes by and no timer runs. */
+    jump: (ms: number) => void (now += ms),
+    /** The browser runs the timers once, this late. */
+    late(ms: number) {
+      now += ms;
+      const due = [...timers.values()];
+      timers.clear();
+      for (const timer of due) timer.fn();
+    },
     advance(ms: number) {
       const end = now + ms;
       for (;;) {
@@ -172,6 +184,40 @@ function fakeClock() {
     },
   };
 }
+
+describe("while you write the answer of a request", () => {
+  const answering: SlotNeed = { id: "ask", kind: "ask", pinned: true };
+  test("its row stays over a result, no connection and another request; they wait", () => {
+    for (const held of [false, true])
+      for (const before of [
+        SLOT_EMPTY,
+        { shown: "result:1", pushed: true, waiting: [] },
+      ])
+        expect(
+          decide(
+            world({
+              results: [result(1)],
+              link: "offline",
+              needs: [stuck, answering],
+            }),
+            before,
+            held,
+          ),
+        ).toMatchObject({
+          shown: "ask",
+          waiting: ["result:1", "link:offline", "b1"],
+        });
+  });
+  test("back to a request that only waits, the result shows", () => {
+    expect(
+      decide(
+        world({ results: [result(1)], needs: [ask] }),
+        { shown: "ask", pushed: true, waiting: [] },
+        false,
+      ).shown,
+    ).toBe("result:1");
+  });
+});
 
 describe("the results", () => {
   const texts = (bar: ReturnType<typeof createSnackbar>) =>
@@ -230,6 +276,53 @@ describe("the results", () => {
     });
     expect(texts(bar)).toEqual(["Não deu para deletar a thread."]);
   });
+  test("a new failure does not end Desfazer: its action is not sent early", () => {
+    const bar = createSnackbar(fakeClock()),
+      calls: string[] = [];
+    const done = bar.notice(
+      "Feito",
+      5_000,
+      { label: "Desfazer", run: () => calls.push("undo") },
+      { tone: "done", onend: () => calls.push("send") },
+    );
+    bar.fail("boom", "Não deu para mover a sala.");
+    expect(calls).toEqual([]);
+    expect(texts(bar)).toEqual(["Não deu para mover a sala.", "Feito"]);
+    bar.retry(done);
+    expect(calls).toEqual(["undo"]);
+  });
+  test("the time is the clock's, not the number of ticks (a tab in the background)", () => {
+    const clock = fakeClock(),
+      bar = createSnackbar(clock),
+      calls: string[] = [];
+    bar.watch(
+      bar.notice(
+        "Feito",
+        5_000,
+        { label: "Desfazer", run: () => {} },
+        { onend: () => calls.push("send") },
+      ),
+    );
+    clock.late(60_000);
+    expect(calls).toEqual(["send"]);
+    // One that comes while the timer is late starts with all its time.
+    bar.notice("Copiado", 60_000);
+    clock.jump(50_000);
+    bar.watch(bar.notice("Link copiado", 2_500));
+    clock.advance(2_250);
+    expect(texts(bar)).toEqual(["Link copiado", "Copiado"]);
+    clock.advance(250);
+    expect(texts(bar)).toEqual(["Copiado"]);
+  });
+  test("a failure that nobody saw yet waits; a done line does not", () => {
+    const clock = fakeClock(),
+      bar = createSnackbar(clock);
+    bar.show("generic", undefined, "Até 10 arquivos por mensagem.");
+    bar.notice("Copiado");
+    bar.watch(null);
+    clock.advance(60_000);
+    expect(texts(bar)).toEqual(["Até 10 arquivos por mensagem."]);
+  });
   test("one until it is solved stays, after what waits", () => {
     const clock = fakeClock(),
       bar = createSnackbar(clock);
@@ -280,5 +373,40 @@ describe("what you marked and did not send", () => {
     });
     marks.clear(one);
     expect(Object.keys(get(marks.state))).toEqual([two]);
+  });
+});
+
+describe("a vote that did not go", () => {
+  test("its button goes with the poll", async () => {
+    const poll = {
+      id: "p1",
+      author: "ana@example.test",
+      question: "Qual cor?",
+      options: ["Verde", "Roxo"],
+      multi: false,
+      closed: false,
+      votes: [[], []],
+    };
+    const session = createInteractiveSession(
+      "room",
+      1,
+      () => {},
+      undefined,
+      "poll",
+    );
+    session.sync({
+      id: "room",
+      me: "ana@example.test",
+      members: ["ana@example.test"],
+      messages: [
+        { id: 1, thread: "main", author: "ana@example.test", poll: "p1" },
+      ],
+      polls: { p1: poll },
+    } as unknown as Room);
+    await session.vote(0, async () => ({ ok: false, error: "boom" }));
+    const left = () => get(snackbar.state).map((snack) => snack.text);
+    expect(left()).toEqual(["Não deu para registrar o voto."]);
+    session.dispose();
+    expect(left()).toEqual([]);
   });
 });
