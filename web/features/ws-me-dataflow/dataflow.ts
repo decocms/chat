@@ -13,11 +13,13 @@ import {
   type ContentRpcClient,
 } from "../../../shared/contentRpc";
 import type { RoomConnectionOptions } from "../../app/roomConnection";
-import { reduceRoom } from "../../../shared/replica/reduce";
+import { countsAsUnread, reduceRoom } from "../../../shared/replica/reduce";
 import {
   batchEvents,
+  checkKept,
   readByIds,
   readRoomState,
+  reduceState,
   resumeOf,
   type MessagesByIds,
   type Resume,
@@ -203,6 +205,8 @@ const seqKey = (account: string) => `deco-realtime-seq:${account}`;
 const PREFETCH_WAIT_MS = 100;
 /** After a gap that the log does not have, how many saved rooms are read again. */
 const RESYNC_ROOMS = 5;
+/** How many closed rooms are read at the same time: a catch-up at the app's start can have news of each room. */
+const PREFETCH_ROOMS = 4;
 type RoomListener = {
   notice(notice: RoomNotice): void;
   live(event: RoomEvent): void;
@@ -255,9 +259,26 @@ export function createDataflowHub(options: {
   const chains = new Map<string, Promise<void>>();
   // The threads that a room was read for, so one that the room does not send asks one time.
   const asked = new Set<string>();
-  function chain(book: string, step: () => Promise<void>) {
+  // How many times each room opened: a read that started before an open does not write over what the open saved.
+  const opens = new Map<string, number>();
+  let closed = false,
+    free = PREFETCH_ROOMS;
+  const turns: (() => void)[] = [];
+  /** One step of a closed room: after the room's step before it, and at most PREFETCH_ROOMS at a time. */
+  function chain(book: string, step: () => Promise<void>, wait = 0) {
     const next = (chains.get(book) ?? Promise.resolve())
-      .then(step)
+      .then(async () => {
+        if (wait) await new Promise((done) => setTimeout(done, wait));
+        if (free) free--;
+        else await new Promise<void>((turn) => turns.push(turn));
+        try {
+          await step();
+        } finally {
+          const turn = turns.shift();
+          if (turn) turn();
+          else free++;
+        }
+      })
       .catch(() => {});
     chains.set(book, next);
     void next.then(() => {
@@ -266,36 +287,71 @@ export function createDataflowHub(options: {
     return next;
   }
   const isOpen = (book: string) => !!listeners.get(book)?.size;
-  /** The saved room reads what changed since it was saved, as it does when it opens (resumed from its change log). */
-  async function refresh(account: string, saved: Room) {
-    const state = await options.api.room(saved.id, "main", resumeOf(saved));
-    // The room opened meanwhile: its session owns the saved copy now, and has newer state than this one.
-    if (!state || state === "refused" || isOpen(saved.id)) return;
-    const room = reduceRoom(saved, state, saved.id);
-    if (room) options.cache!.save(account, room);
+  /** Asks if what a read brings can still be saved: the room did not open since now (its session owns the saved copy,
+   *  and has newer state), and the account is the same and signed in. */
+  function lease(account: string, book: string) {
+    const before = opens.get(book);
+    return () =>
+      !closed &&
+      options.account() === account &&
+      !isOpen(book) &&
+      opens.get(book) === before;
   }
-  async function prefetch(book: string, ids: number[]) {
+  /** The saved room reads what changed since it was saved, as it does when it opens (resumed from its change log).
+   *  False: it did not. */
+  async function refresh(saved: Room, mine: () => boolean) {
+    const state = await options.api.room(saved.id, "main", resumeOf(saved));
+    if (!state || state === "refused" || !mine()) return false;
+    let room = reduceState(saved, state, saved.id);
+    if (!room) return false;
+    // The server takes the thread that you ask for as the one on screen, so it is never in `unread`. Nobody sees it.
+    const last = saved.messages.at(-1)?.id ?? 0;
+    if (
+      !room.unread?.includes("main") &&
+      !room.dismissedThreads?.includes("main") &&
+      (saved.unread?.includes("main") ||
+        state.messages.some(
+          (m) =>
+            m.thread === "main" && m.id > last && countsAsUnread(m, saved.me),
+        ))
+    )
+      room = { ...room, unread: [...(room.unread ?? []), "main"] };
+    // As the open room does (root-room/session.ts verifyKept). A read that failed: the room's next state asks again.
+    const read = room.kept && (await options.api.byIds(room.id, room.kept));
+    if (!mine()) return false;
+    if (read)
+      room = checkKept(
+        reduceRoom(room, { t: "ackRows", acks: read.acks }, room.id)!,
+        room,
+        read,
+      );
+    options.cache!.save(saved.me, room);
+    return true;
+  }
+  async function prefetch(book: string, ids: number[]): Promise<void> {
     const account = options.account();
     if (!account || !options.cache) return;
+    const mine = lease(account, book);
     const saved = await options.cache.load(account, book);
     // Only rooms already saved: a room never opened here is read whole when it opens.
-    if (!saved) return;
+    if (!saved || !mine()) return;
     const read = await options.api.byIds(book, ids);
-    if (!read || isOpen(book)) return;
+    if (!read || closed || isOpen(book)) return;
+    // It opened and closed during the read: the copy is another one now.
+    if (!mine()) return prefetch(book, ids);
     let room: Room | null = saved;
     for (const event of batchEvents(read))
       room = room && reduceRoom(room, event, book);
     if (!room) return;
     options.cache.save(account, room);
     // A message of a thread that this copy does not have: a notice says that messages came, not that a thread did.
-    const unknown = read.messages.filter(
-      (message) =>
-        !roomHasThread(room, message.thread) &&
-        !asked.has(`${book}/${message.thread}`),
-    );
-    if (!unknown.length) return;
-    for (const message of unknown) asked.add(`${book}/${message.thread}`);
-    await refresh(account, room);
+    const have = room,
+      unknown = read.messages
+        .filter((message) => !roomHasThread(have, message.thread))
+        .map((message) => `${book}/${message.thread}`)
+        .filter((key) => !asked.has(key));
+    if (unknown.length && (await refresh(room, mine)))
+      for (const key of unknown) asked.add(key);
   }
   /** The log lost what this device missed: the saved rooms with unread messages read it, the newest first, one at a
    *  time and at most RESYNC_ROOMS. The others do it when they open. */
@@ -303,14 +359,15 @@ export function createDataflowHub(options: {
     const rooms = (await options.unreadRooms?.()) ?? [];
     let left = RESYNC_ROOMS;
     for (const book of rooms) {
-      if (!left) return;
+      if (!left || closed) return;
       await chain(book, async () => {
         const account = options.account();
         if (!account || !options.cache || isOpen(book)) return;
+        const mine = lease(account, book);
         const saved = await options.cache.load(account, book);
-        if (!saved) return;
+        if (!saved || !mine()) return;
         left--;
-        await refresh(account, saved);
+        await refresh(saved, mine);
       });
     }
   }
@@ -343,12 +400,15 @@ export function createDataflowHub(options: {
         return;
       }
       waiting.set(notice.book, new Set(notice.ids));
-      void chain(notice.book, async () => {
-        await new Promise((done) => setTimeout(done, PREFETCH_WAIT_MS));
-        const ids = [...(waiting.get(notice.book) ?? [])];
-        waiting.delete(notice.book);
-        await prefetch(notice.book, ids);
-      });
+      void chain(
+        notice.book,
+        async () => {
+          const ids = [...(waiting.get(notice.book) ?? [])];
+          waiting.delete(notice.book);
+          await prefetch(notice.book, ids);
+        },
+        PREFETCH_WAIT_MS,
+      );
     },
     /** A room event for the room open over HTTP (room.here). */
     live(book: string, event: unknown) {
@@ -384,6 +444,7 @@ export function createDataflowHub(options: {
       const set = listeners.get(roomId) ?? new Set();
       set.add(listener);
       listeners.set(roomId, set);
+      opens.set(roomId, (opens.get(roomId) ?? 0) + 1);
       return () => {
         set.delete(listener);
         if (!set.size) listeners.delete(roomId);
@@ -398,6 +459,10 @@ export function createDataflowHub(options: {
         set.delete(watcher);
         if (!set.size) watchers.delete(roomId);
       };
+    },
+    /** The session ended: a read that is still running saves nothing. Call it before the saved rooms are cleared. */
+    close() {
+      closed = true;
     },
     /** Waits for the room prefetches still running (tests). */
     settled: () => Promise.all([...chains.values()]).then(() => {}),

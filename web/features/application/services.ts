@@ -313,15 +313,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         account: () => get(personal.state).me?.email ?? null,
         followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
+        // The answer in memory can be from before the gap. Each connect reads /api/me again, a reconnect after a
+        // random 0-10 s (personal-channel.ts).
         unreadRooms: async () => {
-          const me = await new Promise<MeResult>((found) => {
-            const stop = personal.state.subscribe((value) => {
-              if (!value.me || value.fromCopy) return;
-              found(value.me);
-              // Not in this call: a store can answer before `stop` is here.
-              queueMicrotask(() => stop());
-            });
-          });
+          const me = await personal.nextAnswer(15_000);
+          if (!me) return [];
           return me.books
             .filter(
               (book) =>
@@ -890,6 +886,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       browserDrafts().clear();
       browserOutbox().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
+      dataflow?.close();
       options.roomCache?.clear();
       options.dropThreadWindows?.();
       clearCopy();
@@ -1268,6 +1265,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   function denySession() {
     if (!active || sessionDenied) return;
     sessionDenied = true;
+    dataflow?.close();
     options.roomCache?.clear();
     options.dropThreadWindows?.();
     clearCopy();

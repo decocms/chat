@@ -14,6 +14,7 @@ import {
   type Page,
   type WebSocketRoute,
 } from "@playwright/test";
+import { encodeCall } from "../shared/jsonRpc";
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
@@ -226,11 +227,26 @@ try {
     });
     // The app's socket, to cut it.
     const sockets = new Set<WebSocketRoute>();
-    let cut = false;
+    let cut = false,
+      lost = false;
     await context.routeWebSocket(/\/realtime/, async (socket) => {
       if (cut) return socket.close();
-      socket.connectToServer();
+      const server = socket.connectToServer();
       sockets.add(socket);
+      if (!lost) return;
+      // The server's log does not have what this socket missed: it says `resync`, not the events (src/person.ts).
+      lost = false;
+      let seq: number | null = 0;
+      server.onMessage((frame) => {
+        const at = (JSON.parse(String(frame)) as { params?: { seq?: number } })
+          .params?.seq;
+        if (seq === null || at === undefined) socket.send(frame);
+        else seq = Math.max(seq, at);
+      });
+      setTimeout(() => {
+        socket.send(encodeCall({ t: "resync", seq: seq ?? 0 }));
+        seq = null;
+      }, 500);
     });
     const page: Page = await context.newPage();
     page.on("pageerror", (error) =>
@@ -329,15 +345,30 @@ try {
       enter: (id) => press(row(id)),
     });
     // The socket was down while the messages came.
+    const offline = async () => {
+      await inbox();
+      cut = true;
+      for (const socket of sockets) await socket.close();
+      sockets.clear();
+    };
+    // The app stayed open, and the log does not have the gap. It reads the account again 0 to 10 s after a reconnect.
+    cases.push({
+      entry: "inbox, after a long time offline",
+      unread: 12,
+      away: offline,
+      ready: async (id) => {
+        lost = true;
+        cut = false;
+        await expect.poll(() => sockets.size).toBeGreaterThan(0);
+        await page.waitForTimeout(13_000);
+        await expect(row(id)).toBeVisible();
+      },
+      enter: (id) => press(row(id)),
+    });
     cases.push({
       entry: "inbox, after a reconnect",
       unread: 12,
-      away: async () => {
-        await inbox();
-        cut = true;
-        for (const socket of sockets) await socket.close();
-        sockets.clear();
-      },
+      away: offline,
       ready: async (id) => {
         cut = false;
         await expect.poll(() => sockets.size).toBeGreaterThan(0);
