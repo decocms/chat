@@ -8,7 +8,13 @@ import type { RoomTarget } from "../web/features/home/model";
 import type { Room } from "../shared/room";
 import type { ContentRpcClient } from "../shared/contentRpc";
 import type { RoomCache } from "../web/features/room-cache/store";
+import { get, writable } from "svelte/store";
 import { createApplicationServices } from "../web/features/application/services";
+import { createRoomResources } from "../web/features/application/roomResources";
+import { createRoomScope } from "../web/features/room-scope/controller";
+import type { RoomScope } from "../web/features/room-scope/types";
+import type { RoomLayoutController } from "../web/features/room-layout/types";
+import { snackbar } from "../web/features/snackbar/store";
 
 const ME = "ana@example.com",
   ROOM = "aaaaaaaaaaaa",
@@ -36,13 +42,36 @@ const message = (id: number, thread: string) => ({
   text: `m${id}`,
 });
 
-async function app(more: { persist?: false } = {}) {
+/** The room's layout, only what the room asks of it here: which pane it opens. */
+function layoutOf(panes: string[]) {
+  const view = {
+    pane: "people",
+    sheet: null,
+    documentVisible: false,
+    mobile: false,
+    sidebarCollapsed: false,
+  };
+  const known: Record<string, unknown> = {
+    state: writable(view),
+    read: () => view,
+    setPane: (pane: string, how?: { open?: boolean }) =>
+      void (how?.open && panes.push(pane)),
+    deferNavigation: () => false,
+    consumePop: () => false,
+    takeSheetEntry: () => false,
+  };
+  return new Proxy(known, {
+    get: (own, name: string) => own[name] ?? (() => () => {}),
+  }) as unknown as RoomLayoutController;
+}
+async function app(more: { persist?: false; scope?: true } = {}) {
   let href = "http://x/",
     entry: unknown = null,
     online = true,
     popped = () => {},
     timer = 0,
-    notify = (_notice: RoomNotice) => {};
+    notify = (_notice: RoomNotice) => {},
+    live = (_book: string, _event: unknown) => {};
   const server = {
     epics: [epic(OLD)],
     messages: [message(1, "main"), message(2, OLD)],
@@ -112,6 +141,7 @@ async function app(more: { persist?: false } = {}) {
           name: "Ana",
           books: [{ id: ROOM, title: "Sala", members: ME, dm: 0 }],
           friends: [],
+          people: [],
           waits: [],
           v: "1",
           flags: { dataflow: "wsme" },
@@ -175,21 +205,59 @@ async function app(more: { persist?: false } = {}) {
         }),
     personalConnection: ((options: {
       onRoom?: (notice: RoomNotice) => void;
+      onLive?: (book: string, event: unknown) => void;
     }) => {
+      live = (book, event) => options.onLive?.(book, event);
       notify = (notice) => options.onRoom?.(notice);
       return { start() {}, dispose() {}, visibility() {}, online() {} };
     }) as never,
   });
   // The room's view (RoomShell): it is there while the room is drawn, and takes each place to open.
   let detach = () => {},
-    drawn: number | null = null;
+    drawn: number | null = null,
+    scene: RoomScope | null = null;
+  const panes: string[] = [],
+    resources = createRoomResources();
   const look = () => {
     const scope = services.roomScope();
     if ((scope?.roomGeneration ?? null) === drawn) return;
     drawn = scope?.roomGeneration ?? null;
     detach();
     detach = () => {};
-    if (scope)
+    // The room's own controller, as RoomScene makes it.
+    if (scope && more.scope) {
+      const own = createRoomScope({
+        services: {
+          ...services,
+          t: (text: string) => text,
+          language: "pt",
+          locale: "pt-BR",
+        } as never,
+        resources,
+        layout: layoutOf(panes),
+        browser: {
+          origin: "http://x",
+          href: () => href,
+          historyState: () => entry,
+          history: { pushState() {}, replaceState() {}, back() {} },
+          storage: null,
+          fetcher: async () => new Response("{}", { status: 503 }),
+          iosStandalone: false,
+          phone: () => false,
+          visible: () => true,
+          listenVisibility: () => () => {},
+          openExternal() {},
+          awarenessColor: () => "#000000",
+          clock: { schedule: put, cancel: (id) => timers.delete(id as number) },
+          enqueue: queueMicrotask,
+        },
+      });
+      scene = own;
+      detach = () => {
+        scene = null;
+        own.dispose();
+      };
+    } else if (scope)
       detach = services.attachRoom(scope, {
         beforeNavigation() {},
         reset() {},
@@ -241,6 +309,14 @@ async function app(more: { persist?: false } = {}) {
       await settle();
     },
     room: () => services.rootRoom.read(),
+    panes,
+    /** The links of the room's messages. */
+    rich: () => get(scene!.state)!.viewer.actions!,
+    /** A live event of the open room (/realtime). */
+    async live(event: unknown) {
+      live(ROOM, event);
+      await settle();
+    },
     /** The room was open here, and you went back to the Inbox. */
     async visited() {
       await go({ roomId: ROOM, thread: "main" });
@@ -250,6 +326,8 @@ async function app(more: { persist?: false } = {}) {
     },
     end() {
       unlook();
+      detach();
+      resources.dispose();
       services.dispose();
     },
   };
@@ -408,5 +486,66 @@ test("the room is open and does not have the thread yet: it is read again before
   // Back to the Inbox leaves it.
   await a.pop("/");
   expect(a.room().roomId).toBeNull();
+  a.end();
+});
+
+/** What the snackbar says while `run` runs. */
+async function said(run: () => Promise<void>) {
+  const texts: string[] = [];
+  const notice = snackbar.notice.bind(snackbar),
+    own = snackbar.notice;
+  snackbar.notice = ((text: string, ...rest: [number]) => {
+    texts.push(text);
+    return notice(text, ...rest);
+  }) as typeof own;
+  try {
+    await run();
+  } finally {
+    snackbar.notice = own;
+  }
+  return texts;
+}
+
+test("an agent opens the doc of a thread that the open room does not have yet: the thread opens with its doc", async () => {
+  const a = await app({ scope: true });
+  await a.go({ roomId: ROOM, thread: OLD });
+  expect(a.room().phase).toBe("live");
+  a.panes.length = a.reads.length = 0;
+  // The room missed the thread (realtime was down when it was made). The server checks the thread before it sends this.
+  a.server.epics = [...a.server.epics, epic(NEW)];
+  a.server.rev = 2;
+  const texts = await said(() => a.live({ t: "openDoc", epic: NEW }));
+  expect(texts).toEqual([]);
+  expect(a.room().thread).toBe(NEW);
+  expect(a.panes).toContain("doc");
+  expect(a.reads).toHaveLength(1);
+  // A thread that it has: no read.
+  await a.live({ t: "openDoc", epic: OLD });
+  expect(a.room().thread).toBe(OLD);
+  expect(a.reads).toHaveLength(1);
+  // Deleted before the event came.
+  expect(await said(() => a.live({ t: "openDoc", epic: "dead" }))).toEqual([
+    "Esta thread não existe mais.",
+  ]);
+  expect(a.room().thread).toBe("main");
+  a.end();
+});
+
+test("a thread link in a room drawn from its saved copy waits for the server's state", async () => {
+  const a = await app({ scope: true });
+  await a.visited();
+  await a.newThread();
+  a.network(false);
+  await a.go({ roomId: ROOM, thread: OLD });
+  expect(a.room().phase).toBe("cached");
+  const texts = await said(async () => {
+    a.rich().navigateRich!({ kind: "thread", id: NEW });
+    await settle();
+    expect(a.room().phase).toBe("loading");
+    a.network(true);
+    await a.later(5_000);
+  });
+  expect(texts).toEqual([]);
+  expect(a.room().thread).toBe(NEW);
   a.end();
 });
