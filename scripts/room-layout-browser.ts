@@ -570,12 +570,17 @@ try {
       waitUntil: "domcontentloaded",
     });
   const reads = async () => Number(await pages.getAttribute("data-reads"));
+  // At rest: no loading row and no read for 400 ms. Between two pages there is a moment with neither, before the foot
+  // asks for the next page, so one look is not enough.
   const settled = async () => {
-    await expect(loadingRow).toHaveCount(0);
-    const before = await reads();
-    await tab.waitForTimeout(400);
-    await expect(loadingRow).toHaveCount(0);
-    assert.equal(await reads(), before, "The list at rest reads nothing");
+    for (let look = 0; look < 25; look++) {
+      const before = await reads();
+      await tab.waitForTimeout(400);
+      if ((await reads()) === before && !(await loadingRow.count())) return;
+    }
+    assert.fail(
+      `The list never rests: ${await reads()} reads, ${await loadingRow.count()} loading rows in view`,
+    );
   };
   await openPages("unread=2,25");
   await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
@@ -598,6 +603,20 @@ try {
   await retry.click();
   await expect(pages.locator("[data-thread-inbox-row]")).toHaveCount(2);
   await settled();
+  // The next page fails each time. The list reads again when something waits on you: the button stays, and the page is
+  // not asked for again without a click.
+  await openPages("unread=2,25&fail=pages");
+  await expect(retry).toBeVisible();
+  await settled();
+  for (let event = 1; event <= 2; event++) {
+    const failed = await reads();
+    await pages.locator("[data-inbox-pages-wait]").evaluate((button) => {
+      (button as HTMLButtonElement).click();
+    });
+    await tab.waitForTimeout(2500);
+    assert.equal(await reads(), failed + 1, "Only the refresh reads");
+    await expect(retry).toBeVisible();
+  }
   // No row in a long list: the reads stop, and a button goes on.
   await openPages("unread=990&total=1000&delay=5");
   const next = pages.getByRole("button", { name: "Mostrar mais" });
@@ -611,6 +630,40 @@ try {
       return pages.locator("[data-thread-inbox-row]").count();
     })
     .toBe(1);
+  // The list found an unread thread on a later page and stopped. Then something waits on you in another thread: the
+  // list reads again, and keeps the row, the stop and the button.
+  await openPages("unread=84&total=1000&delay=5");
+  const found = pages.locator('[data-thread-inbox-row="fixture/t84"]');
+  await expect(found).toBeVisible();
+  await expect(next).toBeVisible();
+  await settled();
+  const beforeWait = await reads();
+  await found.evaluate((row) => {
+    const seen = window as unknown as { rowGone?: boolean };
+    new MutationObserver(() => {
+      if (!document.querySelector('[data-thread-inbox-row="fixture/t84"]'))
+        seen.rowGone = true;
+    }).observe(document.body, { childList: true, subtree: true });
+    void row;
+  });
+  await pages.locator("[data-inbox-pages-wait]").evaluate((button) => {
+    (button as HTMLButtonElement).click();
+  });
+  await expect.poll(reads).toBeGreaterThan(beforeWait);
+  await settled();
+  await expect(found).toBeVisible();
+  await expect(next).toBeVisible();
+  assert.equal(
+    await tab.evaluate(
+      () => (window as unknown as { rowGone?: boolean }).rowGone ?? false,
+    ),
+    false,
+    "The unread row never leaves the list",
+  );
+  assert(
+    (await reads()) - beforeWait <= 4,
+    "A refresh reads four pages at most",
+  );
   // A room's Pra você has the same rules.
   await openPages("list=room&fail=2");
   await expect(retry).toBeVisible();
@@ -622,6 +675,7 @@ try {
 } catch (error) {
   report.status = interrupted ? "interrupted" : "failed";
   report.failure = error instanceof Error ? error.message : String(error);
+  console.error(`[room-layout] ${report.phase}: ${report.status}`, error);
   process.exitCode = interrupted ? 130 : 1;
 } finally {
   await closeBrowser();
