@@ -10,7 +10,12 @@ import {
 import { readThread, reduceRoom } from "../../app/roomStore";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { RoomCache } from "../room-cache/store";
-import { resumeOf } from "../../../shared/replica/sync";
+import {
+  checkKept,
+  reduceState,
+  resumeOf,
+  type MessagesByIds,
+} from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
 import { roomOpened, roomRead, roomSynced } from "../rum/browser";
 import {
@@ -90,6 +95,12 @@ export function createRootRoomSession(options: {
   connection?: (options: RoomConnectionOptions) => RootConnection;
   /** Rooms saved in IndexedDB (cache plan PR 3); without it, rooms live in memory only. */
   persist?: RoomCache;
+  /** Messages by id over HTTP (messages.getMany), null when it failed. With it, a whole state does not drop the older
+   *  messages that this device has of the thread on screen and of the unread ones: they are read again one time. */
+  byIds?: (
+    roomId: string,
+    ids: readonly number[],
+  ) => Promise<MessagesByIds | null>;
   /** The signed-in person before any state arrives (a reload): which account's saved rooms to read. */
   whenAccount?: (found: (email: string) => void) => () => void;
   schedule?: (fn: () => void, ms: number) => unknown;
@@ -263,6 +274,8 @@ export function createRootRoomSession(options: {
     connection: RootConnection,
     dataOnly = false,
     historyBefore?: number,
+    /** A local change after the event's. */
+    also: (room: Room) => Room = (room) => room,
   ) {
     if (!owns(ticket, connection)) return;
     const before = read(),
@@ -297,11 +310,13 @@ export function createRootRoomSession(options: {
       account = event.me;
     }
     const shown = options.thread?.() ?? before.thread;
-    const reduced = reduceRoom(
-      event.t === "state" ? (previous ?? held) : previous,
-      event,
-      roomId,
-    );
+    const value = (options.byIds ? reduceState : reduceRoom)(
+        event.t === "state" ? (previous ?? held) : previous,
+        event,
+        roomId,
+        shown,
+      ),
+      reduced = value && also(value);
     const presented =
       reduced && options.present ? options.present(reduced) : reduced;
     // The thread on screen is read when the page is seen: what arrives in it is not new to you (the Book reads it for
@@ -391,6 +406,33 @@ export function createRootRoomSession(options: {
         snapshot: read(),
         ...(historyBefore !== undefined ? { historyBefore } : {}),
       });
+    if (event.t === "state") verifyKept(roomId, ticket, connection);
+  }
+  /** The messages that a whole state did not have and this device kept are read one time: an edit or a delete that this
+   *  device missed applies. A read that failed waits for the next state. */
+  function verifyKept(
+    roomId: string,
+    ticket: number,
+    connection: RootConnection,
+  ) {
+    const asked = canonical(read().room);
+    if (!owns(ticket, connection) || !options.byIds || !asked?.kept?.length)
+      return;
+    const answer = options.byIds(roomId, asked.kept).catch(() => null);
+    void answer.then((found) => {
+      if (!found || !owns(ticket, connection)) return;
+      receive(
+        { t: "ackRows", acks: found.acks },
+        roomId,
+        ticket,
+        connection,
+        false,
+        undefined,
+        (room) => checkKept(room, asked, found),
+      );
+      // One that changed here during the read.
+      verifyKept(roomId, ticket, connection);
+    });
   }
   function request(
     command: RoomCommand,

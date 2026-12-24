@@ -3,7 +3,7 @@
 // scripts/thread-first-frame-browser.ts is the same in a real browser.
 import { expect, test } from "bun:test";
 import type { Message, Room, RoomEvent } from "../shared/room";
-import { reduceRoom } from "../shared/replica/reduce";
+import { checkKept, reduceState } from "../shared/replica/sync";
 import { savedRoom } from "../shared/replica/storage";
 import { createRoomCache } from "../web/features/room-cache/store";
 import {
@@ -46,6 +46,18 @@ const settle = () => new Promise((done) => setTimeout(done, 5));
 function device() {
   const cache = createRoomCache(undefined, { schedule: () => 0 });
   const events: ((event: unknown) => void)[] = [];
+  /** The messages that the server has now, when they are not `message(id)`. */
+  const server = new Map<number, Message>(),
+    reads: number[][] = [];
+  let failing = false;
+  const byIds = async (_room: string, ids: readonly number[]) =>
+    failing
+      ? null
+      : {
+          messages: ids.map((id) => server.get(id) ?? message(id)),
+          acks: [],
+          missing: [],
+        };
   const root = createRootRoomSession({
     url: () => "ws://x",
     acceptIdentity: () => false,
@@ -53,6 +65,10 @@ function device() {
     onTransition() {},
     onTerminal() {},
     persist: cache,
+    byIds(id, ids) {
+      reads.push([...ids]);
+      return byIds(id, ids);
+    },
     schedule: () => 0,
     connection: (options) => {
       events.push(options.onEvent as (event: unknown) => void);
@@ -66,13 +82,7 @@ function device() {
     },
   });
   const hub = createDataflowHub({
-    api: {
-      byIds: async (_room: string, ids: readonly number[]) => ({
-        messages: ids.map(message),
-        acks: [],
-        missing: [],
-      }),
-    } as unknown as DataflowApi,
+    api: { byIds } as unknown as DataflowApi,
     cache,
     account: () => ME,
   });
@@ -80,6 +90,9 @@ function device() {
     cache,
     root,
     hub,
+    server,
+    reads,
+    fail: (value: boolean) => (failing = value),
     answer: (event: unknown) => events.at(-1)!(event),
   };
 }
@@ -110,20 +123,135 @@ test("a burst of messages in a closed room: the saved copy has each one, and the
   root.dispose();
 });
 
-test("a whole state keeps the unread messages that this device has of another thread", () => {
-  const have = { ...room([1, 2, 3, 4, 5, 6, 7, 8]), unread: ["t1"] } as Room;
-  const { id: _id, typing: _typing, ...rest } = have;
-  const state = (ids: number[], unread: string[]) =>
-    reduceRoom(
-      have,
-      { ...rest, t: "state", messages: ids.map(message), unread } as RoomEvent,
-      ROOM,
-    )!.messages.map((one) => one.id);
-  expect(state([4, 5, 6, 7, 8], ["t1"])).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-  // Read: the server's window, as before.
-  expect(state([4, 5, 6, 7, 8], [])).toEqual([4, 5, 6, 7, 8]);
-  // More came than the state has: a hole, so only the server's.
-  expect(state([10, 11, 12, 13, 14], ["t1"])).toEqual([10, 11, 12, 13, 14]);
+/** A room with `counts` (each thread's real total), as the server's last state gave them at message `at`. */
+const counted = (ids: number[], total: number, at: number, extra = {}) =>
+  ({ ...room(ids), counts: { t1: total }, countsAt: at, ...extra }) as Room;
+const span = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, index) => from + index);
+const whole = (value: Room) => {
+  const { id: _id, typing: _typing, ...rest } = value;
+  return { ...rest, t: "state" } as RoomEvent;
+};
+const idsOf = (value: Room | null) => value!.messages.map((one) => one.id);
+
+test("a whole state keeps the unread messages that this device has of a thread, when no message is missing between", () => {
+  const have = counted(span(1, 8), 5, 5, { unread: ["t1"] }),
+    after = (ids: number[], total: number, extra = {}) => {
+      const state = counted(ids, total, ids.at(-1)!, extra);
+      return idsOf(reduceState(have, whole(state), ROOM));
+    };
+  expect(after(span(4, 8), 8, { unread: ["t1"] })).toEqual(span(1, 8));
+  // The state's own messages can be the ones that follow the copy.
+  expect(after(span(9, 13), 13, { unread: ["t1"] })).toEqual(span(1, 13));
+  // Message 9 is in no place: only the server's.
+  expect(after(span(10, 14), 14, { unread: ["t1"] })).toEqual(span(10, 14));
+  // The counts are not known: nothing proves it.
+  expect(after(span(4, 8), 8, { unread: ["t1"], counts: undefined })).toEqual(
+    span(4, 8),
+  );
+  // Read on both sides, and not on screen: the server's window, as before.
+  const read = { ...have, unread: [] } as Room;
+  expect(
+    idsOf(reduceState(read, whole(counted(span(4, 8), 8, 8)), ROOM)),
+  ).toEqual(span(4, 8));
+});
+
+test("a gap inside the copy: a whole state does not keep what is before it", () => {
+  // 1-100, then the prefetch added 251-255. Messages 101-250 never came (the log lost them, or a read failed).
+  const have = counted([...span(1, 100), ...span(251, 255)], 100, 100, {
+    unread: ["t1"],
+  });
+  const state = counted(span(251, 255), 255, 255, { unread: ["t1"], rev: 9 });
+  const next = reduceState(have, whole(state), ROOM)!;
+  // With its first message at 251, the thread asks for the page before it when it opens.
+  expect(idsOf(next)).toEqual(span(251, 255));
+  expect(next.kept).toBeUndefined();
+});
+
+test("a whole state does not cut the thread on screen, which is in no list of unread threads", async () => {
+  const { root, answer } = device();
+  root.open(ROOM, "t1");
+  answer(whole(counted(span(1, 90), 90, 90)));
+  // Hours later: the server sends its newest 60.
+  answer(whole(counted(span(32, 91), 91, 91)));
+  expect(idsOf(root.read().room)).toEqual(span(1, 91));
+  await settle();
+  root.dispose();
+});
+
+test("the messages that a whole state kept are read one time: an edit, a delete and a hidden one apply", async () => {
+  const { root, answer, cache, reads, server } = device();
+  root.open(ROOM, "t1");
+  answer(whole(counted(span(1, 90), 90, 90)));
+  server.set(3, { ...message(3), text: "", deleted: 7 });
+  server.set(4, { ...message(4), text: "novo", edited: 8 });
+  answer(whole(counted(span(31, 90), 90, 90)));
+  expect(root.read().room!.kept).toEqual(span(1, 30));
+  await settle();
+  expect(reads).toEqual([span(1, 30)]);
+  const check = (value: Room) => {
+    const at = (id: number) => value.messages.find((one) => one.id === id)!;
+    expect(at(3)).toMatchObject({ text: "", deleted: 7 });
+    expect(at(4)).toMatchObject({ text: "novo", edited: 8 });
+    expect(idsOf(value)).toEqual(span(1, 90));
+    expect(value.kept).toBeUndefined();
+  };
+  check(root.read().room!);
+  check((await cache.load(ME, ROOM))!);
+  root.dispose();
+});
+
+test("a kept message that is not in its thread any more: the counts proved nothing, and only the server's stay", () => {
+  const kept = {
+    ...counted(span(1, 8), 8, 8),
+    kept: [1, 2, 3],
+  } as Room;
+  const read = {
+    messages: [message(1), { ...message(2), thread: "main" }, message(3)],
+    acks: [],
+    missing: [],
+  };
+  expect(idsOf(checkKept(kept, kept, read))).toEqual(span(4, 8));
+  expect(
+    idsOf(
+      checkKept(kept, kept, {
+        ...read,
+        messages: [message(1), message(3)],
+        missing: [2],
+      }),
+    ),
+  ).toEqual(span(4, 8));
+});
+
+test("a kept message that changed during its read keeps the newer change, and is read again", async () => {
+  const { root, answer, reads } = device();
+  root.open(ROOM, "t1");
+  answer(whole(counted(span(1, 90), 90, 90)));
+  answer(whole(counted(span(31, 90), 90, 90)));
+  answer({ t: "msgEdit", id: 5, text: "", deleted: 9 });
+  await settle();
+  expect(reads[1]).toEqual([5]);
+  root.dispose();
+});
+
+test("a read of the kept messages that failed: the next state asks again, also after a reload", async () => {
+  const { root, answer, cache, reads, fail } = device();
+  root.open(ROOM, "t1");
+  answer(whole(counted(span(1, 90), 90, 90)));
+  fail(true);
+  answer(whole(counted(span(31, 90), 90, 90)));
+  await settle();
+  expect((await cache.load(ME, ROOM))!.kept).toEqual(span(1, 30));
+  fail(false);
+  root.leave();
+  root.cache.delete(ROOM);
+  root.open(ROOM, "t1");
+  await settle();
+  answer({ ...whole(counted([90], 90, 90)), resume: true });
+  await settle();
+  expect(reads).toHaveLength(2);
+  expect(root.read().room!.kept).toBeUndefined();
+  root.dispose();
 });
 
 test("a saved room does not lose unread messages to the newest 400", () => {

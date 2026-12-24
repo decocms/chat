@@ -378,6 +378,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   const reopens = (target: RoomTarget) =>
     resumed?.roomId === target.roomId && resumed.thread === target.thread;
   const root = createRootRoomSession({
+    // The server answers messages.getMany only with the data flow on.
+    get byIds() {
+      return dataflowApi && dataflowOn() ? dataflowApi.byIds : undefined;
+    },
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
         `/ws/${id}?t=${encodeURIComponent(thread)}&ed=1&fp=1${rootLook ? "&peek=1&reads=1" : ""}${lite ? "&lite=1" : ""}${code ? `&rc=${encodeURIComponent(code)}` : ""}${
