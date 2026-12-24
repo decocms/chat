@@ -59,6 +59,19 @@
         }}>{services.t("Tentar de novo")}</Button
       >{/if}
     <Button variant="ghost" onclick={home}>{services.t("suas salas")}</Button>
+  </main>{:else if snapshot.phase === "stalled"}<main
+    data-room-status={snapshot.phase}
+    data-room-generation={snapshot.generation}
+    class="mx-auto flex min-h-[50dvh] w-full max-w-xl flex-col justify-center gap-4 p-6 font-sans text-sm leading-6 text-foreground"
+  >
+    <ErrorState title={services.t("Não deu para abrir a thread.")} />
+    <Button
+      variant="outline"
+      onclick={(event) => {
+        if (current(event)) services.actions.retryRoom();
+      }}>{services.t("Tentar de novo")}</Button
+    >
+    <Button variant="ghost" onclick={home}>{services.t("suas salas")}</Button>
   </main>{:else}<div
     data-room-status={snapshot.phase}
     data-room-generation={snapshot.generation}

@@ -28,7 +28,16 @@ export type RootRoomSnapshot = {
   roomId: string | null;
   room: Room | null;
   thread: string;
-  phase: "idle" | "loading" | "cached" | "live" | "removed" | "unavailable";
+  /** "stalled": the room kept here does not have the thread you asked for, and the server did not answer in
+   *  STALLED_MS. It is still asked: its state makes the room "live". */
+  phase:
+    | "idle"
+    | "loading"
+    | "stalled"
+    | "cached"
+    | "live"
+    | "removed"
+    | "unavailable";
   generation: number;
   snapshotGeneration: number;
   connection: RootConnection | null;
@@ -54,6 +63,12 @@ const TRANSIENT = new Set<RoomEvent["t"]>([
   "online",
   "threadActivity",
 ]);
+/** How long a thread that the kept room does not have shows as opening before the page says that it could not open. */
+export const STALLED_MS = 10_000;
+/** The room here does not have this thread. Only a state read after you asked for it says that the thread is gone: a
+ *  saved room takes new messages while it is closed, not new threads (ws-me-dataflow `prefetch`). */
+export const lacksThread = (room: Room, thread: string) =>
+  !thread.startsWith("pre:") && !roomHasThread(room, thread);
 export function createRootRoomSession(options: {
   url(
     roomId: string,
@@ -127,6 +142,9 @@ export function createRootRoomSession(options: {
   let active = true,
     generation = 0,
     account: string | null = null;
+  /** The room kept here, not drawn because it does not have the thread you asked for (lacksThread): the read resumes
+   *  from it. */
+  let held: Room | null = null;
   const read = () => get(state);
   const seen = () => options.seen?.() ?? true;
   /** The thread on screen is read: the state module's `read` (onRead). Nothing while the page is not seen. */
@@ -211,6 +229,7 @@ export function createRootRoomSession(options: {
     const connection = read().connection;
     creating.clear();
     historyReads.clear();
+    held = null;
     generation++;
     state.set(blank(generation));
     // After the blank state: nothing is drawn over a room that is gone.
@@ -229,6 +248,7 @@ export function createRootRoomSession(options: {
       options.persist?.drop(current.roomId);
     // Revoke public state before notifying consumers or disposing pending requests.
     historyReads.clear();
+    held = null;
     generation++;
     const next = { ...blank(generation), roomId: current.roomId, phase };
     state.set(next);
@@ -277,7 +297,11 @@ export function createRootRoomSession(options: {
       account = event.me;
     }
     const shown = options.thread?.() ?? before.thread;
-    const reduced = reduceRoom(previous, event, roomId);
+    const reduced = reduceRoom(
+      event.t === "state" ? (previous ?? held) : previous,
+      event,
+      roomId,
+    );
     const presented =
       reduced && options.present ? options.present(reduced) : reduced;
     // The thread on screen is read when the page is seen: what arrives in it is not new to you (the Book reads it for
@@ -321,6 +345,7 @@ export function createRootRoomSession(options: {
           : before.typers,
     };
     if (event.t === "state") {
+      held = null;
       cache.delete(roomId);
       // Browser RUM: the first answer after a room drawn from the local replica, and how many messages it added.
       // Only the thread on screen: a saved room keeps a window of each thread, so other threads can gain old
@@ -455,28 +480,26 @@ export function createRootRoomSession(options: {
       if (cache.has(roomId) || saved.me !== who || !isRoomMember(saved)) return;
       cache.set(roomId, options.present ? options.present(saved) : saved);
     },
-    open(roomId: string, selected = "main") {
+    /** `confirm`: a thread that the kept room does not have waits for the server's state; false = the kept room draws
+     *  at once (a thread that you did not ask for). */
+    open(roomId: string, selected = "main", confirm = true) {
       if (!active) return;
       const intent = generation + 1;
       leave();
       if (!active || generation !== intent) return;
       const ticket = generation;
       const cached = cache.get(roomId);
-      const room =
+      const kept =
         cached &&
         isRoomMember(cached) &&
         (account === null || cached.me === account)
           ? cached
           : null;
+      const lacks = !!kept && lacksThread(kept, selected);
+      const room = lacks && confirm ? null : kept;
       // Browser RUM (web/features/rum/): where this room's first messages come from.
       roomOpened(roomId, !!room);
-      const thread =
-        room &&
-        selected !== "main" &&
-        !selected.startsWith("pre:") &&
-        !roomHasThread(room, selected)
-          ? "main"
-          : selected;
+      const thread = room && lacks ? "main" : selected;
       // A light socket (lite=1) sends hello; the state comes over HTTP with the params this socket was opened with.
       // Events after hello wait in `queue` until that state is applied: each one is newer than the read (the Book
       // sends hello first), and each kind is an upsert by id or a whole value, so applying it again is safe.
@@ -515,7 +538,7 @@ export function createRootRoomSession(options: {
           const current = options.thread?.() ?? read().thread;
           // The room this socket already has (a reconnect, or a cached room opened again) resumes from it, by the
           // change log (rev). A room kept without a rev (an old cache) opens whole: the Book resumes only from the log.
-          const had = read().roomId === roomId ? read().room : null;
+          const had = read().roomId === roomId ? (read().room ?? held) : null;
           asked = {
             thread: current.startsWith("pre:") ? "main" : current,
             resume: resumeOf(had),
@@ -544,6 +567,15 @@ export function createRootRoomSession(options: {
         phase: room ? "cached" : "loading",
         connection,
       };
+      const schedule = options.schedule ?? setTimeout;
+      const hold = (value: Room) => {
+        held = value;
+        schedule(() => {
+          if (owns(ticket, connection) && !read().room)
+            state.update((current) => ({ ...current, phase: "stalled" }));
+        }, STALLED_MS);
+      };
+      if (kept && !room) hold(kept);
       state.set(next);
       if (owns(ticket, connection)) options.onOpen(next);
       // The socket's open reads the thread it shows (src/book.ts, `t`): its news goes at once, as selectThread's, so
@@ -554,7 +586,7 @@ export function createRootRoomSession(options: {
       // yet: it waits for it in the same 300 ms, and a saved room never draws for an account that is not known.
       const persist = options.persist;
       const whenAccount = options.whenAccount;
-      if (room || !persist || (!account && !whenAccount)) {
+      if (kept || !persist || (!account && !whenAccount)) {
         if (owns(ticket, connection)) connection.start();
         return;
       }
@@ -564,7 +596,6 @@ export function createRootRoomSession(options: {
         started = true;
         connection.start();
       };
-      const schedule = options.schedule ?? setTimeout;
       schedule(start, 300);
       const who = account
         ? Promise.resolve(account)
@@ -584,7 +615,7 @@ export function createRootRoomSession(options: {
           return persist.load(who, roomId);
         })
         .then((saved) => {
-          const drawn = !!(
+          const usable = !!(
             saved &&
             !started &&
             owns(ticket, connection) &&
@@ -592,6 +623,8 @@ export function createRootRoomSession(options: {
             isRoomMember(saved) &&
             (account === null || saved.me === account)
           );
+          const drawn = usable && !(confirm && lacksThread(saved!, selected));
+          if (usable && !drawn) hold(saved!);
           if (readAt) roomRead(roomId, performance.now() - readAt, drawn);
           if (drawn)
             state.update((current) => ({

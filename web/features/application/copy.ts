@@ -2190,6 +2190,7 @@ const EN: Readonly<Record<string, string>> = {
   "Muitos rascunhos. Envie ou descarte um.":
     "Too many drafts. Send or discard one.",
   "Não deu para abrir a sala.": "Couldn't open the room.",
+  "Não deu para abrir a thread.": "Couldn't open the thread.",
   "Não deu para criar a regra.": "Couldn't create the rule.",
   "Não deu para desfazer.": "Couldn't undo.",
   "Não deu para dispensar as notificações.":

@@ -9890,6 +9890,28 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: One helper for the two reports (a larger change). A maximum age for a stale report (the first open then waits for D1, and answers 500 when D1 is overloaded).
 - Risk: low. The queries and the key do not change.
 - Undo: Revert the commit.
+
+### 2026-12-24 · fix/unread-divider-visible · When late messages move a thread to its unread line
+
+- Agent: claude-opus-5-6
+- Context: A thread opens at its first unread message from a copy of the room that can lack a part of its messages. The rest came later and took the reader to the end of the thread. The request was: stay at the first unread message, and do not move a reader who scrolled or used the page.
+- Decision:
+  - "Used the page" is a pointer press, the wheel or a key, on the whole page and not only on the chat, or a scroll that the chat did not make.
+  - Until then, the unread line goes over the first unread message that came, and the thread goes to the line again. After that, the reader and the line both stay, so the line can be too low and its number too small, as before.
+  - The thread does not go to a line that is more than 300 rows from the end (`MAX_DRAWN`). It stays at the first unread message that it had.
+  - When the room is read again, a reader above the end keeps the message on screen, and new messages do not push the first row out.
+- Other options: Move only the line for a reader who used the page (the rows near it move). Wait for all the messages before the first draw (a slower open). Send more messages of each thread with the room (a larger room for each open).
+- Risk: low to medium. The scroll position of each room and thread goes through this code.
+- Undo: revert the commit.
+
+### 2026-12-24 · fix/inbox-thread-gone · Unknown thread: loading screen, then retry after 10 seconds
+
+- Agent: claude-opus-5-6
+- Context: A thread that is newer than the saved copy of its room opened with "Esta thread não existe mais." and went to main. The saved copy cannot say that a thread is gone.
+- Decision: The room is not drawn until the server's state comes. The room's loading screen shows. After 10 seconds with no state, the page says "Não deu para abrir a thread." with "Tentar de novo", and the client continues to ask. An open room that does not have the thread opens again, which is one more `room.get`.
+- Other options: Read the room for each `state` notice of a closed room (many more requests). Show main while the thread loads (the wrong conversation, and it would mark main as read). Keep the loading screen with no limit (it hangs offline).
+- Risk: low
+- Undo: Revert the commit.
 - Status: open
 
 ### 2026-12-24 · feat/agent-needs-you-notice · "Your agent needs you on its screen"
