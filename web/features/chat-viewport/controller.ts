@@ -479,6 +479,11 @@ export function createChatViewport(options: {
     openAtDivider();
     return true;
   }
+  /** How many messages are over the unread line. */
+  const overDivider = () =>
+    divider === null
+      ? 0
+      : visibleMessages().findIndex((message) => message.id === divider);
   /** The unread line: its first message and how many messages from there are not yours. */
   function unreadLine(all: Message[]): ChatUnread | null {
     if (divider === null) return null;
@@ -774,6 +779,7 @@ export function createChatViewport(options: {
         const all = visibleMessages();
         historyStart ??= all[range(all).start]?.id;
       }
+      const over = changed || fresh || !untouched ? null : overDivider();
       if (newConnection || fresh) {
         done.clear();
         filled.clear();
@@ -799,6 +805,8 @@ export function createChatViewport(options: {
           extendOlder(added, keepId);
         }
       }
+      // Also a page that `older` does not take (asked with a cursor from before the room was read again).
+      if (over !== null && overDivider() > over) returnToDivider();
       if (keepRead) {
         // Only adopt a GET the new snapshot would ask for. Its response then
         // follows the same viewport policy as the live initial history fill.

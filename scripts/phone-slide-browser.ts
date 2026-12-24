@@ -525,9 +525,7 @@ try {
 
   const asked = await thread("Com pedido");
   await say(page, asked, 30);
-  const late: string[] = [];
-  for (let index = 1; index <= 10; index++)
-    late.push(await thread(`Chegou agora ${index}`));
+  const late = [await thread("Chegou agora 1"), await thread("Chegou agora 2")];
   for (const id of late) await say(page, id, 8);
 
   const cdp = await context.newCDPSession(page);
@@ -680,11 +678,11 @@ try {
   };
   // Threads that got their messages after this phone last had the room: each opens at its first unread one, with the
   // picture and without it (a draft: its composer can be taller).
-  // DIAGNOSTIC (temporary): many times, with the line's way in the log.
-  const lost: string[] = [];
-  for (const [index, id] of late.entries()) {
-    const draft = index === 1,
-      name = `Inbox > thread, 60 unread${draft ? ", draft" : ""}`;
+  for (const [name, id, draft] of [
+    ["Inbox > thread, 60 unread", late[0]!, false],
+    ["Inbox > thread, 60 unread, draft", late[1]!, true],
+  ] as const) {
+    step = name;
     await page.goto(base);
     await page.locator("[data-phone-tab=threads]").tap();
     await say(other, id, 60);
@@ -706,157 +704,17 @@ try {
     await chat();
     // This phone's copy of the room can lack a part of the unread messages. They come after the first draw, and the
     // thread is still at its first unread message, with the picture and without it (chat-viewport `returnToDivider`).
-    await atLine(page, name, 60).catch((error: Error) => {
-      lost.push(`${index}: ${error.message.split("\n").slice(0, 8).join(" ")}`);
-    });
+    // Each place that the line had, to read when it is not where it must be.
     console.log(
-      `line ${index}`,
+      `unread line, ${name}`,
       JSON.stringify(await page.evaluate(() => window.__line)),
     );
+    await atLine(page, name, 60);
     await page.screenshot({
       path: `${output}/late${draft ? "-draft" : ""}.png`,
     });
-    assert.equal(samples[name]!.at(-1)!.preview, !draft);
+    assert.equal(samples[name]![0]!.preview, !draft);
   }
-  // The room is open on its main chat, so it has only the newest 5 messages of a thread. The thread opens from them, and
-  // its older unread messages come later. Nobody of Ana is in the room while Bruno writes: a message that comes to an open
-  // room is read (Book.readOnPost).
-  await page.goto(base);
-  const readId = () =>
-    page.evaluate(
-      async (id) =>
-        (
-          (await (await fetch("/api/me")).json()) as {
-            books: { id: string; read_id: number }[];
-          }
-        ).books.find((book) => book.id === id)!.read_id,
-      room,
-    );
-  for (const width of [390, 1440])
-    for (const colorScheme of ["light", "dark"] as const) {
-      const name = `late-unread-${colorScheme}-${width}`;
-      step = name;
-      const id = await thread(`Chegou depois ${colorScheme} ${width}`);
-      await say(page, id, 8);
-      await page.waitForTimeout(1_500);
-      const read = await readId();
-      await say(other, id, 30);
-      await page.waitForTimeout(1_500);
-      assert.equal(await readId(), read, `${name}: the messages are unread`);
-      const view = await browser.newContext({
-        ...(width === 390
-          ? phone
-          : { locale: "pt-BR", viewport: { width, height: 900 } }),
-        colorScheme,
-        storageState: await context.storageState(),
-      });
-      const opened = await view.newPage();
-      opened.on("pageerror", (error) =>
-        errors.push(`${name}: ${error.stack || error.message}`),
-      );
-      // From the home, with the account loaded.
-      const loaded = opened.waitForResponse(
-        (response) => account.test(response.url()) && response.ok(),
-      );
-      await opened.goto(base);
-      await loaded;
-      await opened.waitForTimeout(1_200);
-      const visit = (to: string) =>
-        opened.evaluate((to) => {
-          history.pushState(null, "", to);
-          dispatchEvent(new PopStateEvent("popstate", { state: null }));
-        }, `/b/${room}${to}`);
-      const go = (to: string) => visit(`?t=${to}`);
-      await visit("");
-      await expect(
-        opened.locator("[data-room-chat] [data-chat-row]").first(),
-      ).toBeVisible();
-      await opened.waitForTimeout(1_200);
-      await go(id);
-      await atLine(opened, name, 30);
-      // Still there when everything has come.
-      await opened.waitForTimeout(1_500);
-      await atLine(opened, name, 30);
-      await opened.screenshot({ path: `${output}/${name}.png` });
-      if (colorScheme === "light") {
-        const chat = opened.locator("[data-room-chat]"),
-          rows = chat.locator("[data-chat-row]"),
-          atEnd = async (what: string) => {
-            await opened.waitForTimeout(1_500);
-            await expect(chat.locator("[data-unread-divider]")).toHaveCount(0);
-            assert(
-              await chat.evaluate(
-                (node) =>
-                  node.scrollHeight - node.scrollTop - node.clientHeight < 2,
-              ),
-              `${name}: ${what} is at its end`,
-            );
-          };
-        // A read thread of 128 messages: at its end, also when its older messages have come.
-        step = `${name}: a read thread`;
-        const long = unread[120]![1]!;
-        await go(long);
-        await atEnd("a read thread");
-        // Older rows come over the reader, who does not move.
-        step = `${name}: older rows`;
-        // DIAGNOSTIC (temporary): each step of the scroll-back, in the log.
-        let link = "";
-        for (let turn = 0; turn < 4; turn++) {
-          const held = await chat.evaluate(async (node) => {
-            const list = () => [
-                ...node.querySelectorAll<HTMLElement>("[data-chat-row]"),
-              ],
-              place = (one: Element) =>
-                Math.round(
-                  one.getBoundingClientRect().top -
-                    node.getBoundingClientRect().top,
-                );
-            node.scrollTop = 100;
-            const row = list().find((one) => place(one) > 40)!,
-              id = row.dataset.chatRow!,
-              start = performance.now(),
-              way: unknown[] = [];
-            let last = "";
-            while (performance.now() - start < 1_500) {
-              const all = list(),
-                same = all.find((one) => one.dataset.chatRow === id),
-                now = [
-                  same ? place(same) : "gone",
-                  Math.round(node.scrollTop),
-                  node.scrollHeight,
-                  all.length,
-                  all[0]!.dataset.chatRow,
-                  all.at(-1)!.dataset.chatRow,
-                  all.at(-1)!.offsetHeight,
-                  same?.offsetHeight,
-                ];
-              if (now.join() !== last)
-                way.push([Math.round(performance.now() - start), ...now]);
-              last = now.join();
-              await new Promise((done) => requestAnimationFrame(done));
-            }
-            return { id, way };
-          });
-          link ||= held.id;
-          console.log(`older ${name} ${turn}`, JSON.stringify(held));
-        }
-        // Back to the first thread: it is read now.
-        step = `${name}: Back`;
-        await opened.goBack();
-        await expect(opened).toHaveURL(new RegExp(`t=${id}`));
-        await atEnd("a thread after Back");
-        // A link to a message goes to the message, not to the end.
-        step = `${name}: a link to a message`;
-        await opened.goto(`${base}/b/${room}?t=${long}#m${link}`);
-        await expect(chat.locator(`#m${link}`)).toBeInViewport();
-        await opened.waitForTimeout(1_500);
-        await expect(chat.locator(`#m${link}`)).toBeInViewport();
-      }
-      // Leaves the room, so it does not read the next thread's messages.
-      await opened.goto(base);
-      await opened.waitForTimeout(1_000);
-      await view.close();
-    }
   // What waits for you in the thread: a mention goes as the thread opens, an agent that is stuck keeps its row over the
   // composer. The picture is as the page in both.
   const asks = async (name: string, pill: number) => {
@@ -1027,7 +885,134 @@ try {
   });
   await row.tap();
   await pair("threads-list");
-  assert.deepEqual(lost, []);
+  // Last: its threads would push the others out of the list's first page.
+  // The room is open on its main chat, so it has only the newest 5 messages of a thread. The thread opens from them, and
+  // its older unread messages come later. Nobody of Ana is in the room while Bruno writes: a message that comes to an open
+  // room is read (Book.readOnPost).
+  await page.goto(base);
+  const readId = () =>
+    page.evaluate(
+      async (id) =>
+        (
+          (await (await fetch("/api/me")).json()) as {
+            books: { id: string; read_id: number }[];
+          }
+        ).books.find((book) => book.id === id)!.read_id,
+      room,
+    );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const name = `late-unread-${colorScheme}-${width}`;
+      step = name;
+      const id = await thread(`Chegou depois ${colorScheme} ${width}`);
+      await say(page, id, 8);
+      await page.waitForTimeout(1_500);
+      const read = await readId();
+      await say(other, id, 30);
+      await page.waitForTimeout(1_500);
+      assert.equal(await readId(), read, `${name}: the messages are unread`);
+      const view = await browser.newContext({
+        ...(width === 390
+          ? phone
+          : { locale: "pt-BR", viewport: { width, height: 900 } }),
+        colorScheme,
+        storageState: await context.storageState(),
+      });
+      const opened = await view.newPage();
+      opened.on("pageerror", (error) =>
+        errors.push(`${name}: ${error.stack || error.message}`),
+      );
+      // From the home, with the account loaded.
+      const loaded = opened.waitForResponse(
+        (response) => account.test(response.url()) && response.ok(),
+      );
+      await opened.goto(base);
+      await loaded;
+      await opened.waitForTimeout(1_200);
+      const visit = (to: string) =>
+        opened.evaluate((to) => {
+          history.pushState(null, "", to);
+          dispatchEvent(new PopStateEvent("popstate", { state: null }));
+        }, `/b/${room}${to}`);
+      const go = (to: string) => visit(`?t=${to}`);
+      await visit("");
+      await expect(
+        opened.locator("[data-room-chat] [data-chat-row]").first(),
+      ).toBeVisible();
+      await opened.waitForTimeout(1_200);
+      await go(id);
+      await atLine(opened, name, 30);
+      // Still there when everything has come.
+      await opened.waitForTimeout(1_500);
+      await atLine(opened, name, 30);
+      await opened.screenshot({ path: `${output}/${name}.png` });
+      if (colorScheme === "light") {
+        const chat = opened.locator("[data-room-chat]"),
+          rows = chat.locator("[data-chat-row]"),
+          atEnd = async (what: string) => {
+            await opened.waitForTimeout(1_500);
+            await expect(chat.locator("[data-unread-divider]")).toHaveCount(0);
+            assert(
+              await chat.evaluate(
+                (node) =>
+                  node.scrollHeight - node.scrollTop - node.clientHeight < 2,
+              ),
+              `${name}: ${what} is at its end`,
+            );
+          };
+        // A read thread of 128 messages: at its end, also when its older messages have come.
+        step = `${name}: a read thread`;
+        const long = unread[120]![1]!;
+        await go(long);
+        await atEnd("a read thread");
+        // Older rows come over the reader, who does not move.
+        step = `${name}: older rows`;
+        const before = await rows.count(),
+          foot = (id: string) =>
+            chat.evaluate(
+              (node, id) =>
+                node
+                  .querySelector(`[data-chat-row="${id}"]`)!
+                  .getBoundingClientRect().bottom -
+                node.getBoundingClientRect().top,
+              id,
+            );
+        // The foot of a row: the first row loses its author's name when a row of the same author comes over it.
+        const { link, at } = await chat.evaluate((node) => {
+          node.scrollTop = 100;
+          const top = node.getBoundingClientRect().top,
+            row = [
+              ...node.querySelectorAll<HTMLElement>("[data-chat-row]"),
+            ].find((one) => one.getBoundingClientRect().top > top + 40)!;
+          return {
+            link: row.dataset.chatRow!,
+            at: row.getBoundingClientRect().bottom - top,
+          };
+        });
+        await expect.poll(() => rows.count()).toBeGreaterThan(before);
+        await opened.waitForTimeout(500);
+        const by = (await foot(link)) - at;
+        assert(
+          Math.abs(by) < 2,
+          `${name}: older rows moved the reader by ${by} px`,
+        );
+        // Back to the first thread: it is read now.
+        step = `${name}: Back`;
+        await opened.goBack();
+        await expect(opened).toHaveURL(new RegExp(`t=${id}`));
+        await atEnd("a thread after Back");
+        // A link to a message goes to the message, not to the end.
+        step = `${name}: a link to a message`;
+        await opened.goto(`${base}/b/${room}?t=${long}#m${link}`);
+        await expect(chat.locator(`#m${link}`)).toBeInViewport();
+        await opened.waitForTimeout(1_500);
+        await expect(chat.locator(`#m${link}`)).toBeInViewport();
+      }
+      // Leaves the room, so it does not read the next thread's messages.
+      await opened.goto(base);
+      await opened.waitForTimeout(1_000);
+      await view.close();
+    }
   assert.deepEqual(errors, []);
   for (const [name, list] of Object.entries(samples))
     for (const [index, one] of list.entries())

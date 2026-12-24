@@ -121,12 +121,18 @@ function phone(read: number, row: number, client = 600) {
     presentation.rendered(true);
     if (top !== before) scrolled();
   }
-  function sync(fresh: boolean) {
-    const changed = viewport.sync(room, THREAD, 1, live, fresh);
+  function sync(fresh: boolean, historyStart?: number) {
+    const changed = viewport.sync(room, THREAD, 1, live, fresh, historyStart);
     if (changed) presentation.reset();
     viewport.attach(surface);
     viewport.ensureFilled();
-    project(viewport.pinned() ? undefined : fresh ? "anchor" : "stay");
+    project(
+      viewport.pinned()
+        ? undefined
+        : fresh || historyStart !== undefined
+          ? "anchor"
+          : "stay",
+    );
   }
   return {
     viewport,
@@ -150,10 +156,21 @@ function phone(read: number, row: number, client = 600) {
       frame();
     },
     /** A page of older messages, as root-room/session.ts gives it: the room, then its transition. */
-    page(messages: Message[], more = false) {
-      const before = room.messages[0]!.id;
-      room = { ...room, messages: [...messages, ...room.messages] };
-      sync(false);
+    page(messages: Message[], more = false, before = room.messages[0]!.id) {
+      const have = new Set(room.messages.map((m) => m.id)),
+        start = viewport.historyStart({
+          thread: THREAD,
+          before,
+          dataOnly: false,
+        });
+      room = {
+        ...room,
+        messages: [
+          ...messages.filter((m) => !have.has(m.id)),
+          ...room.messages,
+        ],
+      };
+      sync(false, start);
       viewport.older({ t: "older", thread: THREAD, messages, more }, before);
       frame();
     },
@@ -228,6 +245,20 @@ test("the unread messages come in many pages: the line is over the first one aft
   chat.viewport.loadOlder();
   chat.page(lines(1, 23));
   expect(chat.unread()).toEqual({ id: 9, count: 220 });
+  expect(chat.line()).toBe(UNREAD_TOP);
+});
+
+test("a page asked before the server's answer comes after it: the line does not wait for the next page", () => {
+  const chat = phone(8, 60);
+  chat.state(lines(64, 68), false);
+  chat.viewport.loadOlder();
+  chat.state(lines(9, 68), true);
+  chat.viewport.loadOlder();
+  expect(chat.asked).toEqual([64, 9]);
+  chat.page(lines(1, 63), false, 64);
+  expect(chat.unread()).toEqual({ id: 9, count: 60 });
+  expect(chat.line()).toBe(UNREAD_TOP);
+  chat.page(lines(1, 8), false, 9);
   expect(chat.line()).toBe(UNREAD_TOP);
 });
 
