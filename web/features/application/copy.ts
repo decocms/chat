@@ -321,6 +321,7 @@ const EN: Readonly<Record<string, string>> = {
   "Seu agent te fez uma pergunta": "Your agent asked you a question",
   "Seu agent te fez {n} perguntas": "Your agent asked you {n} questions",
   "Uma mensagem pra você": "A message for you",
+  "{n} pedidos": "{n} requests",
   "Pede permissão": "Asks permission",
   "Tem um plano": "Has a plan",
   "Conta como Negar": "Counts as Deny",
