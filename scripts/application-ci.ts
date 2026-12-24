@@ -294,12 +294,12 @@ try {
             args: [],
             output: resolve(reportDirectory, "presence-line"),
           },
-          // A thread with new messages: its first frame already has them, and nothing moves after it.
+          // One thing at a time over the field: each state, two at once, a request while the connection drops.
           {
-            name: "thread first frame",
-            script: "scripts/thread-first-frame-browser.ts",
+            name: "composer slot",
+            script: "scripts/composer-slot-browser.ts",
             args: [],
-            output: resolve(reportDirectory, "thread-first-frame"),
+            output: resolve(reportDirectory, "composer-slot"),
           },
         ]
       : suite === "application"
@@ -317,6 +317,13 @@ try {
               args: [],
               output: resolve(reportDirectory, "phone-slide"),
             },
+            // A thread with new messages: its first frame already has them, and nothing moves after it.
+            {
+              name: "thread first frame",
+              script: "scripts/thread-first-frame-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "thread-first-frame"),
+            },
           ]
         : [
             {
@@ -330,14 +337,6 @@ try {
               script: "scripts/design-system-browser.ts",
               args: ["--inbox-only"],
               output: resolve(reportDirectory, "inbox"),
-            },
-            // One thing at a time over the field: each state, two at once, a request while the connection drops.
-            // It is here and not with the composer's checks because their job has no time left for its 10 minutes.
-            {
-              name: "composer slot",
-              script: "scripts/composer-slot-browser.ts",
-              args: [],
-              output: resolve(reportDirectory, "composer-slot"),
             },
           ];
   let failed = false;
@@ -361,7 +360,7 @@ try {
           childExited: test.exited,
           workerExited: worker.exited,
           stop,
-          deadlineMs: 15 * 60_000,
+          deadlineMs: 12 * 60_000,
         });
         assert.equal(result, 0, "Browser gate failed");
       });
