@@ -287,7 +287,8 @@ try {
     TWO = "E confere se o menu abre no celular.";
   await say("Conferi, ficou ótimo.", BRUNO);
   await say(ONE);
-  await reads(CARLA);
+  // An agent reads what is there when it asks, so it has read only the first (a person with the room open reads all).
+  await second("read_room", { room_id: room });
   await say(TWO);
   await start(TWO);
   const one = await idOf(ONE);
@@ -317,7 +318,7 @@ try {
     await page.screenshot({ path: `${output}/run-list-light-1440.png` });
     await page.mouse.move(0, 0);
   }
-  await step("run-2-read", () => reads(BRUNO));
+  await step("run-2-read", () => second("read_room", { room_id: room }));
   await step("run-3-agent-ends", () => ack(agent, one, "done"));
 
   // 3. What may take a second line on a phone: a question in the terminal. Only captured.
