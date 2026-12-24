@@ -160,10 +160,11 @@
           compact
           onretry={() => {
             const binding = $inbox.binding;
-            if (binding && owner.owns(binding)) void owner.refresh(binding);
+            if (binding && owner.owns(binding)) owner.retry(binding);
           }}
           retryLabel={t("Tentar de novo")}
-        />{:else}<ThreadInbox
+        />{/if}
+      {#if !$inbox.error || ($inbox.loaded && rows.length)}<ThreadInbox
           {rows}
           me={$personal.me?.email ?? ""}
           loading={!$inbox.loaded}
@@ -175,7 +176,7 @@
           {lang}
           roomIcon={roomIconById($personal.me)}
           onopen={(row) => services.actions.navigate(inboxTarget(row))}
-          {...inboxFoot(owner, $inbox)}
+          {...inboxFoot(owner, $inbox.error ? undefined : $inbox)}
           empty={left ? "" : t("Nada pra você agora.")}
           menuOwner={owner}
         />{/if}

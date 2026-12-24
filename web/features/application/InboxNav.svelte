@@ -160,7 +160,7 @@
           compact
           onretry={() => {
             const binding = owns();
-            if (binding) void owner.refresh(binding);
+            if (binding) owner.retry(binding);
           }}
           retryLabel={t("Tentar de novo")}
         />{/if}
@@ -182,7 +182,7 @@
               services.actions.navigate({ ...inboxTarget(row), inbox: true });
           }}
           {...inboxFoot(owner, $inbox)}
-          failed={!!$inbox.moreFailed}
+          failed={!$inbox.error && !!$inbox.moreFailed}
           empty={filter === "unread"
             ? t("Nada novo agora.")
             : filter === "waiting"
