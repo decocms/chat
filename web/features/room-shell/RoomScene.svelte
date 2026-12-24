@@ -1368,7 +1368,13 @@
               onopen={() => openAgents("usage")}
             />
           </div>{/if}
-        <DocumentPanel {...$view.document} decisions={decisionLog} />
+        <!-- It hides itself for another pane: not while that one comes in over it. --><DocumentPanel
+          {...$view.document}
+          props={paneDrawn("doc")
+            ? { ...$view.document.props, pane: "doc" }
+            : $view.document.props}
+          decisions={decisionLog}
+        />
       </div>
       <div
         class={paneBox("view", "flex h-full min-h-0 flex-col")}

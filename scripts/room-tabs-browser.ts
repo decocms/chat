@@ -36,6 +36,8 @@ type Frame = {
   inside: number;
   /** The + is this far over the screen's foot (px). A phone. */
   fab: number | null;
+  /** The panes drawn in the sheet: the open one, and the one under it while it comes in. */
+  panes: number;
   /** The transitions of `visibility` that hold a part of the surface back. */
   late: string[];
 };
@@ -48,6 +50,8 @@ type Sample = {
   gap: number;
   /** Frames with the threads' background without its rows, or the rows without it. */
   bare: Frame[];
+  /** The most panes drawn at once. */
+  panes: number;
   /** Where the + was. */
   fab: number[];
   /** The parts that transition the visibility they take from their panel. */
@@ -137,6 +141,11 @@ function watch() {
             shown && fab
               ? Math.round(innerHeight - fab.getBoundingClientRect().bottom)
               : null,
+          panes: [
+            ...document.querySelectorAll(
+              "[data-room-document-content] > div > div",
+            ),
+          ].filter((pane) => pane.firstElementChild?.checkVisibility()).length,
           late:
             mine.frames.length < 3
               ? document
@@ -349,6 +358,7 @@ try {
                 0,
                 ...during.slice(1).map((t, index) => t - during[index]!),
               ),
+              panes: Math.max(0, ...got.frames.map((one) => one.panes)),
               // Not while it rises with its panel.
               fab: got.frames
                 .filter((one) => one.shown && one.surface === 1)
@@ -530,12 +540,26 @@ try {
       .filter(([, bare]) => bare.length),
   );
   assert.deepEqual(errors, []);
+  // A pane comes in over the pane that you leave, not over an empty sheet.
+  const inSheet = (name: string) =>
+    / (doc|apps|files) > (doc|apps|files)\b/.test(name);
+  assert.deepEqual(
+    Object.entries(samples)
+      .filter(
+        ([name, list]) => inSheet(name) && list.some((one) => one.panes !== 2),
+      )
+      .map(([name]) => name),
+    [],
+    "The pane that you leave stays under the new one",
+  );
   // What a view covers does not show again when it goes (viewMotion.ts LEAVING_MS).
   assert.deepEqual(
     Object.entries(samples)
       .filter(
         ([name, list]) =>
           name.startsWith("390") &&
+          // Between two panes the text is drawn again, less than a pixel away, when the one under it goes.
+          !inSheet(name) &&
           list.some((one) => (one.ends ?? 0) - (one.moves ?? 0) > 400),
       )
       .map(([name]) => name),

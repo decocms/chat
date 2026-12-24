@@ -293,7 +293,8 @@ All drawers on a phone are one component with one flow in the code (Gimenes #617
 3. A tap on the grab bar or on the scrim closes the drawer. Escape closes it.
 4. The owner decides. The drawer asks to close (`onOpenChange(false)`), and the owner closes it.
 5. One panel shape for each side (`drawerPanel`), and one grab bar (`DrawerHandle`). `fill` makes the drawer as tall as it can be.
-6. The phone doc pane and the threads panel are not drawers: they take the place of the chat, under the top bar, with no scrim.
+6. The phone doc pane and the threads panel are not drawers: they take the place of the chat, under the top bar, with no scrim. They all change with one motion (`room-layout/viewMotion.ts`): the new view fades in and rises 12 px over the one that you leave, in 150 ms, and a view that closes fades out over the chat. The top bar and the foot bar do not move. A view is one surface: its background and its rows come and go together. A page that slides, and a Back gesture that the browser drew, change the view at once. With reduced motion, the view changes at once too.
+   - Do not give an element only a `duration-*` class. With no transition property of its own it transitions every property, also the `visibility` that it takes from its panel, and it then shows after the panel. Add the property (`transition-opacity`), or `transition-none` with `animate-in`.
 7. For a new drawer, use `Drawer` and `DrawerContent` with `side` (top, bottom, left or right). Do not use `Sheet` for a drawer on a phone.
 
 ### Controls of the view
