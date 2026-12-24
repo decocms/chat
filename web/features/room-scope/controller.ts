@@ -334,7 +334,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         : CHAT_WINDOW_DRAW,
     below: (value) => below.set(value),
     // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
-    readPoint: (roomId) => services.stateModule.openedReadPoint(roomId),
+    readPoint: (roomId, thread) =>
+      services.stateModule.openedReadPoint(roomId, thread),
+    newest: (roomId, thread) => services.stateModule.newest(roomId, thread),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {

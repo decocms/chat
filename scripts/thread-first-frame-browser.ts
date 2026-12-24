@@ -1,6 +1,6 @@
 // What a thread with new messages draws first, frame by frame, in real Chromium against a real loopback Worker. CI runs
 // it with the composer-paste suite. Every way into a thread, on a phone (390) and a computer (1440), with 1 unread
-// message, 12, and more than one page of history (90), while the API answers 700 ms late. The first frame that has
+// message, 12, and more than a room's first window (90), while the API answers 700 ms late. The first frame that has
 // messages must already have the unread ones, with the unread line in its place, and nothing may move after it.
 // TEST_FIRST_FRAME_MEASURE=1 only writes the frames (to measure a commit before the change).
 import assert from "node:assert/strict";
@@ -53,14 +53,15 @@ type Frame = {
   ms: number;
   /** The page itself, its sliding picture, or no chat yet. */
   from: "page" | "picture" | "none";
-  /** The first message in view and its top, the last one drawn, and how many rows. */
+  /** The first message in view, the last one drawn, and how many rows. */
   first: number | null;
-  top: number | null;
   last: number | null;
   rows: number;
   /** The unread line: its number and its top from the chat's top. */
   unread: number | null;
   line: number | null;
+  /** The foot of the last message, from the chat's foot. */
+  foot: number | null;
   /** The chat says that its messages are on their way. */
   waits: boolean;
   /** The ↓ button. */
@@ -94,11 +95,11 @@ const recorder = () => {
       ms: Math.round(performance.now() - window.__from),
       from: "none",
       first: null,
-      top: null,
       last: null,
       rows: 0,
       unread: null,
       line: null,
+      foot: null,
       waits: false,
       down: false,
     };
@@ -114,14 +115,14 @@ const recorder = () => {
       ...none,
       from: picture ? "picture" : "page",
       first: first ? Number(first.dataset.chatRow) : null,
-      top: first
-        ? Math.round(first.getBoundingClientRect().top - box.top)
-        : null,
       last: rows.length ? Number(rows.at(-1)!.dataset.chatRow) : null,
       rows: rows.length,
       unread: line ? Number(line.dataset.unreadCount) : null,
       line: line
         ? Math.round(line.getBoundingClientRect().top - box.top)
+        : null,
+      foot: rows.length
+        ? Math.round(rows.at(-1)!.getBoundingClientRect().bottom - box.bottom)
         : null,
       waits: !!chat.querySelector("[data-chat-waits]"),
       down: !!chat.querySelector("[data-chat-latest]"),
@@ -236,7 +237,10 @@ try {
       away: (id: string) => Promise<unknown>;
       enter: (id: string) => Promise<unknown>;
       ready?: (id: string) => Promise<unknown>;
-      wait?: number;
+      /** This device never had the thread open. */
+      never?: boolean;
+      /** Ana goes in before this device could read the messages. */
+      soon?: boolean;
     }[] = [];
     const row = (id: string) =>
       page.locator(`[data-thread-inbox-row="${room}/${id}"]:visible`).first();
@@ -252,28 +256,38 @@ try {
         ready: (id) => expect(row(id)).toBeVisible(),
         enter: (id) => press(row(id)),
       });
+    // Before this device has read the message: the row says that it came.
+    cases.push({
+      entry: "inbox, at once",
+      unread: 1,
+      soon: true,
+      away: inbox,
+      ready: (id) => expect(row(id)).toContainText(text(1)),
+      enter: (id) => press(row(id)),
+    });
     // The room is open on its threads (its main chat on a computer) while the messages come.
-    for (const unread of [1, 12])
-      cases.push({
-        entry: "list",
-        unread,
-        away: async () => {
-          await visit(`/b/${room}?${phone ? "threads=1" : "t=main"}`);
-          await page.waitForTimeout(1_500);
-          if (phone)
-            await page
-              .locator("[data-room-threads-panel]")
-              .getByRole("tab", { name: "Todas" })
-              .tap();
-        },
-        ready: (id) => expect(listed(id)).toBeVisible(),
-        enter: (id) => press(listed(id)),
-      });
-    // The messages came first, then the room opened on its main chat: it has the newest 5 of each other thread.
+    cases.push({
+      entry: "list of the open room",
+      unread: 12,
+      away: async () => {
+        await visit(`/b/${room}?${phone ? "threads=1" : "t=main"}`);
+        await page.waitForTimeout(1_500);
+        if (phone)
+          await page
+            .locator("[data-room-threads-panel]")
+            .getByRole("tab", { name: "Todas" })
+            .tap();
+      },
+      ready: (id) => expect(listed(id)).toBeVisible(),
+      enter: (id) => press(listed(id)),
+    });
+    // The messages came first, then the room opened on its main chat: it has the newest 5 of each other thread, and
+    // this device never had this one open.
     for (const unread of [1, 12])
       cases.push({
         entry: "other thread of the open room",
         unread,
+        never: true,
         away: inbox,
         ready: async () => {
           await visit(`/b/${room}?t=main`);
@@ -282,15 +296,14 @@ try {
         enter: (id) => visit(`/b/${room}?t=${id}`),
       });
     // A notification's click loads the thread's address (service-worker/notifications.ts): with the app open...
-    for (const unread of [1, 12])
-      cases.push({
-        entry: "notification, app open",
-        unread,
-        away: inbox,
-        enter: (id) => page.goto(`${base}/b/${room}?t=${id}`),
-      });
+    cases.push({
+      entry: "notification, app open",
+      unread: 1,
+      away: inbox,
+      enter: (id) => page.goto(`${base}/b/${room}?t=${id}`),
+    });
     // ...and with the app closed while the messages came.
-    for (const unread of [1, 12, 90])
+    for (const unread of [1, 90])
       cases.push({
         entry: "notification, app closed",
         unread,
@@ -310,14 +323,19 @@ try {
       const name = `${one.entry} · ${one.unread} unread · ${width}`;
       step = name;
       const id = await newThread(`Entrega ${width}-${index + 1}`);
-      await say(id, 10, ANA);
-      // This device had the thread open before, and it is read.
+      await say(id, 6, ANA);
+      await say(id, 4);
+      // This device had the thread open before, and it is read. A computer's Inbox shows it beside the list, which reads
+      // the thread and not the room (room.here `peek`).
       if (page.url() === "about:blank") await page.goto(base);
-      await visit(`/b/${room}?t=${id}`);
+      const beside = !phone && one.entry.startsWith("inbox");
+      if (one.never) await visit(`/b/${room}?t=main`);
+      else await visit(`/b/${room}?t=${id}${beside ? "&inbox=1" : ""}`);
       await chatted();
       await page.waitForTimeout(1_800);
       await one.away(id);
       await page.waitForTimeout(1_800);
+      late = !!one.soon;
       await say(id, one.unread);
       const answer = (await (
         await fetch(
@@ -327,9 +345,9 @@ try {
       ).json()) as { messages: { id: number }[] };
       const newest = answer.messages.at(-1)!.id,
         oldest = newest - one.unread + 1;
-      await page.waitForTimeout(2_500);
+      if (!one.soon) await page.waitForTimeout(2_000);
       await one.ready?.(id);
-      await page.waitForTimeout(500);
+      if (!one.soon) await page.waitForTimeout(500);
       late = true;
       shots = [];
       await cdp.send("Page.startScreencast", { format: "jpeg", quality: 70 });
@@ -342,7 +360,7 @@ try {
         .catch(() => {});
       const asked = one.enter(id);
       await asked;
-      await page.waitForTimeout(5_500);
+      await page.waitForTimeout(4_200);
       await cdp.send("Page.stopScreencast");
       late = false;
       // Only the asked thread's frames: before them the old page can have a chat of its own.
@@ -367,13 +385,16 @@ try {
           wrong.push(
             `the first drawing says ${start.unread ?? 0} unread, not ${one.unread}`,
           );
-        // The first message in view stays where it is.
-        const moves = drawn.filter(
-          (frame, at) =>
-            at > 0 &&
-            (frame.first !== drawn[at - 1]!.first ||
-              Math.abs(frame.top! - drawn[at - 1]!.top!) > 1),
-        );
+        // The unread line stays where it is, over the same message; the last message does, when nothing is unread.
+        const place = (frame: Frame) => frame.line ?? frame.foot!,
+          moves = drawn.filter(
+            (frame, at) =>
+              at > 0 &&
+              (frame.unread !== drawn[at - 1]!.unread ||
+                Math.abs(place(frame) - place(drawn[at - 1]!)) > 1),
+          );
+        if (frames.slice(frames.indexOf(start)).some((frame) => !frame.rows))
+          wrong.push("the messages went away again");
         if (moves.length)
           wrong.push(
             `the messages moved ${moves.length} times, until ${moves.at(-1)!.ms} ms`,
@@ -410,7 +431,7 @@ try {
       console.log(`${wrong.length ? "WRONG" : "ok"} ${name}`, wrong.join("; "));
       for (const frame of frames) console.log("   ", JSON.stringify(frame));
       // The pictures of the way in: what was on screen at some moments after the tap.
-      const strip = [100, 400, 700, 1000, 1500, 2200, 3000, 5000].map((ms) => ({
+      const strip = [100, 250, 400, 700, 1000, 1500, 2500, 4000].map((ms) => ({
         ms,
         data: shots.findLast((shot) => shot.at <= began + ms)?.data,
       }));

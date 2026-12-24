@@ -9913,3 +9913,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-24 · fix/thread-first-frame · A thread waits when its new messages are missing
+
+- Agent: claude-opus-5-6
+- Context: The request was: the first frame of a thread already has the new messages, as in WhatsApp, at the oldest unread one, with the ↓ and @ buttons beside it. Measured in the CI browser: messages that came in the same second were lost from the saved copy of a closed room, and a thread with more unread messages than its copy drew a part of them and then jumped.
+- Decision:
+  - A copy that lacks new messages of the thread is not drawn. The thread shows the loading rows of a loading room, then it draws one time. The copy lacks them when the account knows a newer message, or when the copy does not go back to your read point.
+  - The account knows the newest message of a room, and not always of each thread. So a room that is behind also waits when the news is in another thread.
+  - The wait ends after 4 seconds, or when a read fails. The thread then draws what this device has, as before.
+  - With more than 300 unread messages, the line goes over the oldest one that the chat draws.
+  - The ↓ button shows from the open when unread messages are under the fold. Its number is the messages under the fold, and it goes down while you read. Before, it counted only what came after you left the end.
+  - The unread line also uses the thread's own read point. A computer's Inbox reads a thread and not its room, so the line was over messages that you had read there.
+- Other options: Read the messages of each thread before you open it (the thread prefetch, which a human removed). Send all the unread messages with the room (a larger room for each open). Draw the part that is here and move the line later (the jump of the request).
+- Risk: medium. A room that is behind shows loading rows for one request, where it showed the old list at once.
+- Undo: revert the commit.
+- Status: open

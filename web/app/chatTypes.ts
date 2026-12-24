@@ -168,4 +168,6 @@ export type ChatProps = {
   onmention?: () => void;
   /** The "N mensagens não lidas" line: over the first unread message of the thread when it opened. */
   unread?: ChatUnread | null;
+  /** New messages of this thread are on their way: loading rows in place of the messages, not an older list. */
+  waits?: boolean;
 };

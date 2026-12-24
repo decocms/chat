@@ -1,12 +1,15 @@
 // A thread opens at its first unread message ("N mensagens não lidas") from a copy of the room that has only a part of
 // its messages: another thread than the open one comes with its newest 5 (Book.roomWindow), a saved room with less than
-// the server has. The rest comes after the first draw. The page here is a list of rows with fixed heights, drawn and
+// the server has. When the app knows that it lacks some of them, the thread shows loading rows and draws once; the rest
+// can also come after the first draw. The page here is a list of rows with fixed heights, drawn and
 // measured in the order of room-scope/controller.ts (sync, project, render, chatRendered).
 import { expect, test } from "bun:test";
 import type { Message, Room } from "../shared/room";
 import {
   createChatViewport,
+  NEWS_WAIT_MS,
   UNREAD_TOP,
+  type ChatBelow,
   type ChatSurface,
   type KeepChat,
 } from "../web/features/chat-viewport/controller";
@@ -32,7 +35,12 @@ const lines = (from: number, to: number) =>
   );
 
 /** `read`: the newest message you had read. `row`: the height of a message (5 of 60 fit a phone, 5 of 200 do not). */
-function phone(read: number, row: number, client = 600) {
+function phone(
+  read: number,
+  row: number,
+  client = 600,
+  newest?: { room: number; thread: number },
+) {
   let room: Room,
     top = 0,
     keep: KeepChat,
@@ -48,7 +56,10 @@ function phone(read: number, row: number, client = 600) {
     more: false,
     unread: null,
   };
-  const asked: number[] = [];
+  const asked: number[] = [],
+    timers = new Map<number, { run: () => void; ms: number }>();
+  let timer = 0,
+    below: ChatBelow | undefined;
   const rows = () =>
     (drawn.more ? OLDER : 0) +
     drawn.list.length * row +
@@ -77,8 +88,11 @@ function phone(read: number, row: number, client = 600) {
     top(value) {
       top = Math.max(0, Math.min(value, height() - client));
     },
-    anchor() {
-      const first = drawn.list.find((m) => place(m.id)! + row > 0);
+    anchor(edge) {
+      const inView = drawn.list.filter(
+          (m) => place(m.id)! + row > 0 && place(m.id)! < client,
+        ),
+        first = edge === "last" ? inView.at(-1) : inView[0];
       return first && { id: first.id, offset: place(first.id)! };
     },
     offset: (id) => place(id),
@@ -101,9 +115,11 @@ function phone(read: number, row: number, client = 600) {
     render: (value) => project(value),
     selectThread() {},
     notice() {},
-    schedule: () => 0,
-    cancel() {},
+    schedule: (run, ms) => (timers.set(++timer, { run, ms }), timer),
+    cancel: (id) => void timers.delete(id as number),
     readPoint: () => read,
+    ...(newest ? { newest: () => newest } : {}),
+    below: (value) => (below = value),
   });
   const presentation = createChatPresentation(viewport);
   function project(value: KeepChat) {
@@ -174,6 +190,10 @@ function phone(read: number, row: number, client = 600) {
       viewport.older({ t: "older", thread: THREAD, messages, more }, before);
       frame();
     },
+    /** You go to the main chat. */
+    leave() {
+      viewport.sync(room, "main", 1, live, false);
+    },
     message(m: Message) {
       room = { ...room, messages: [...room.messages, m] };
       sync(false);
@@ -185,6 +205,18 @@ function phone(read: number, row: number, client = 600) {
       scrolled();
     },
     touch: () => touched(),
+    /** The page's timers that are due within `ms`. */
+    later(ms: number) {
+      for (const [id, due] of [...timers])
+        if (due.ms <= ms) {
+          timers.delete(id);
+          due.run();
+        }
+      frame();
+    },
+    waits: () => !!drawn.waits,
+    drawn: () => drawn.list.map((m) => m.id),
+    below: () => below,
     unread: () => drawn.unread,
     line: () => surface.divider!(),
     place,
@@ -199,7 +231,9 @@ for (const [name, row] of [
   test(`older unread messages come after the open (${name}): the thread is at its first unread one`, () => {
     const chat = phone(8, row);
     chat.state(lines(24, 28), true);
-    expect(chat.unread()).toEqual({ id: 24, count: 5 });
+    // The first unread message can be an older one: no list that is not whole, then one drawing.
+    expect(chat.waits()).toBe(true);
+    expect(chat.drawn()).toEqual([]);
     expect(chat.asked).toEqual([24]);
     chat.page(lines(1, 23));
     expect(chat.unread()).toEqual({ id: 9, count: 20 });
@@ -233,16 +267,14 @@ for (const [name, row] of [
   });
 }
 
-test("the unread messages come in many pages: the line is over the first one after each", () => {
+test("the unread messages come in many pages: the thread draws once, at the first one", () => {
   const chat = phone(8, 200);
   chat.state(lines(224, 228), true);
   chat.page(lines(124, 223), true);
-  expect(chat.unread()).toEqual({ id: 124, count: 105 });
-  // Nothing is over it but the "Carregando…" line.
-  expect(chat.line()).toBe(OLDER);
-  chat.viewport.loadOlder();
+  expect(chat.waits()).toBe(true);
   chat.page(lines(24, 123), true);
-  chat.viewport.loadOlder();
+  expect(chat.waits()).toBe(true);
+  expect(chat.asked).toEqual([224, 124, 24]);
   chat.page(lines(1, 23));
   expect(chat.unread()).toEqual({ id: 9, count: 220 });
   expect(chat.line()).toBe(UNREAD_TOP);
@@ -262,16 +294,81 @@ test("a page asked before the server's answer comes after it: the line does not 
   expect(chat.line()).toBe(UNREAD_TOP);
 });
 
-test("more unread messages than the chat draws: the reader keeps the place", () => {
+test("more unread messages than the chat draws: the line is over the oldest that it draws, and the reader keeps the place", () => {
   const chat = phone(8, 200);
   chat.state(lines(496, 500), true);
-  for (const from of [396, 296, 196, 96]) {
-    chat.viewport.loadOlder();
-    const at = chat.place(chat.unread()!.id);
-    chat.page(lines(from, from + 99), true);
-    if (from === 196) expect(chat.place(296)).toBe(at);
-  }
-  expect(chat.unread()!.id).toBe(296);
+  for (const from of [396, 296, 196]) chat.page(lines(from, from + 99), true);
+  // It does not wait for the messages that it would not draw.
+  expect(chat.waits()).toBe(false);
+  expect(chat.unread()).toEqual({ id: 204, count: 297 });
+  expect(chat.line()).toBe(UNREAD_TOP);
+  chat.viewport.loadOlder();
+  chat.page(lines(96, 195), true);
+  expect(chat.unread()!.id).toBe(204);
+  expect(chat.line()).toBe(UNREAD_TOP);
+});
+
+test("the saved copy is behind the account: loading rows, then one drawing at the first unread message", () => {
+  const chat = phone(10, 200, 600, { room: 13, thread: 13 });
+  chat.state(lines(1, 10), false, true);
+  expect(chat.waits()).toBe(true);
+  expect(chat.drawn()).toEqual([]);
+  expect(chat.unread()).toBeNull();
+  chat.state(lines(1, 13), true, true);
+  expect(chat.waits()).toBe(false);
+  expect(chat.unread()).toEqual({ id: 11, count: 3 });
+  expect(chat.line()).toBe(UNREAD_TOP);
+});
+
+test("a saved copy with all that the account knows draws at once", () => {
+  const chat = phone(10, 200, 600, { room: 13, thread: 13 });
+  chat.state(lines(1, 13), false, true);
+  expect(chat.waits()).toBe(false);
+  expect(chat.unread()).toEqual({ id: 11, count: 3 });
+});
+
+test("a thread does not wait for ever: with no answer it draws what this device has", () => {
+  const chat = phone(10, 200, 600, { room: 13, thread: 13 });
+  chat.state(lines(1, 10), false, true);
+  chat.later(NEWS_WAIT_MS - 1);
+  expect(chat.waits()).toBe(true);
+  chat.later(NEWS_WAIT_MS);
+  expect(chat.waits()).toBe(false);
+  expect(chat.drawn().at(-1)).toBe(10);
+  // The answer comes at last: the thread goes to its unread line, as before.
+  chat.state(lines(1, 13), true, true);
+  expect(chat.unread()).toEqual({ id: 11, count: 3 });
+});
+
+test("a page that brings nothing older ends the wait", () => {
+  const chat = phone(8, 200);
+  chat.state(lines(24, 28), true);
+  chat.page([], true);
+  expect(chat.waits()).toBe(false);
+  expect(chat.unread()).toEqual({ id: 24, count: 5 });
+  expect(chat.asked).toEqual([24]);
+});
+
+test("a thread that you left while it waited is not read", () => {
+  const chat = phone(8, 200);
+  chat.state(lines(24, 28), true);
+  expect(chat.viewport.opensAfter(THREAD)).toBe(8);
+  chat.leave();
+  expect(chat.viewport.opensAfter(THREAD)).toBe(8);
+});
+
+test("the ↓ button is there from the open when unread messages are under the fold, with their number", () => {
+  const chat = phone(8, 200);
+  chat.state(lines(1, 12), true, true);
+  expect(chat.line()).toBe(UNREAD_TOP);
+  // 9, 10 and a part of 11 are in view.
+  expect(chat.below()).toEqual({ show: true, count: 1, mentions: 0 });
+  chat.scrollBy(10_000);
+  expect(chat.below()!.show).toBe(false);
+  // All of them fit: no button.
+  const short = phone(8, 60);
+  short.state(lines(1, 12), true, true);
+  expect(short.below()?.show ?? false).toBe(false);
 });
 
 for (const [name, act] of [

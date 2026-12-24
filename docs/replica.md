@@ -41,7 +41,7 @@ Rules:
 
 - **Errors.** No operation throws or rejects. A failure is "none" for `load` and a no-op for the others.
 - **Order.** Operations apply in the order that the client calls them. A `drop` after a `save` is not undone by that save.
-- **Batched saves.** `save` keeps the newest room for each id in memory. One second after the first waiting save, it writes all waiting rooms (one write for each room). A client must also write the waiting rooms before it exits (the CLI adapter has `flush()` for this). The delay is a setting (`delayMs`): 0 writes each save at once (write-through). The browser keeps one second; the CLI hub uses 0, so a reader right after an event finds it on disk.
+- **Batched saves.** `save` keeps the newest room for each id in memory. One second after the first waiting save, it writes all waiting rooms (one write for each room). A client must also write the waiting rooms before it exits (the CLI adapter has `flush()` for this). The delay is a setting (`delayMs`): 0 writes each save at once (write-through). The browser keeps one second; the CLI hub uses 0, so a reader right after an event finds it on disk. `load` returns a room that waits for its write, not the older stored row: if not, two messages in the same second each start from the older row, and the second save loses the first message.
 - **Expiry.** A row whose `savedAt` is more than 7 days (604 800 000 ms) before now is expired. `load` returns none for it and deletes it.
 - **Account check.** `load` uses a row only when `row.account == account` and `row.room.me == account`. A row of another account is not deleted by `load` (only by `keep` or `clear`).
 
@@ -116,7 +116,7 @@ Keep fields that you do not know. A newer server can send more fields, and a new
 
 The client changes the replica only with room events, in the same way as the reducer (`reduceRoom` in `shared/replica/reduce.ts`). A native client must give the same result for each event. The contract test and `scripts/room-store.test.ts` are the reference cases.
 
-1. **Open.** The client loads the replica and shows it at once. Then it reads the room with `room.get` and `resume: { since, at, eh, rev }`:
+1. **Open.** The client loads the replica and shows it at once. One case waits (`lacksNews` in `web/features/chat-viewport/controller.ts`): the client knows that the thread has newer messages than the replica (`/api/me` or the Inbox), or the replica does not go back to what the person last read and the thread is not whole. Then the thread shows loading rows, not the old list, until the messages come or 4 seconds pass. Then it reads the room with `room.get` and `resume: { since, at, eh, rev }`:
    - `since`: the newest message id in the replica.
    - `at`, `eh`, `rev`: the values in the replica.
    - Resume only when the replica has `rev`. Without it, ask without `resume` and replace the replica.

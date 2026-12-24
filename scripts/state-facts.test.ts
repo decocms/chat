@@ -505,6 +505,32 @@ describe("read points", () => {
     state.opened("zzzzzzzzzzzz");
     expect(state.openedReadPoint("zzzzzzzzzzzz")).toBeUndefined();
   });
+  test("a look from the Inbox reads the thread and not the room: the thread's unread line starts at its own point", () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    state.setMe(fixture);
+    const seen = (id: number, read_id: number) =>
+      state.setThreads([
+        {
+          book_id: A,
+          thread: "tLook",
+          ts: id,
+          done: false,
+          status: "todo",
+          read_id,
+          last: { id, author: "bia@example.com" },
+        } as unknown as InboxThread,
+      ]);
+    seen(18, 17);
+    state.opened(A);
+    expect(state.openedReadPoint(A)).toBe(10);
+    expect(state.openedReadPoint(A, "tLook")).toBe(17);
+    expect(state.pointNow(A, "tLook")).toBe(17);
+    // What this open reads does not move it.
+    seen(18, 18);
+    expect(state.openedReadPoint(A, "tLook")).toBe(17);
+    expect(state.newest(A, "tLook").thread).toBe(18);
+  });
   test("a room opened before /api/me came (a reload): the server's read point, without this open's read", () => {
     const { clock } = fakeClock();
     const state = createState({ clock });

@@ -125,13 +125,23 @@ export function createState(
   const pending = new Map<string, Child>();
   const timers = new Set<unknown>();
   let active = true;
-  const pointNow = (room: string) => {
+  /** The thread's own read point, from the Inbox's page: a look from the Inbox reads the thread and not the room. */
+  const threadPoint = (value: Server, room: string, thread: string) =>
+    value.threads.get(conversationKey(room, thread))?.read_id ?? 0;
+  const pointNow = (room: string, thread = "main") => {
     const value = get(drawn);
     return !savedMe && value.conversations.has(`${room}/main`)
-      ? readPoint(value, room, "main")
+      ? Math.max(
+          readPoint(value, room, "main"),
+          threadPoint(get(server), room, thread),
+        )
       : undefined;
   };
-  let openedAt: { room: string; point: number | undefined } | null = null;
+  let openedAt: {
+    room: string;
+    point: number | undefined;
+    server: Server;
+  } | null = null;
   /** The account's facts are its saved copy: its read points are older than the server's. */
   let savedMe = false;
 
@@ -297,20 +307,37 @@ export function createState(
     /** A room opens (the root room session's `onOpen`, before this open reads anything): its read point now is where
      *  its unread line goes (`openedReadPoint`). Your reads a moment ago count; this open's do not. */
     opened(room: string) {
-      openedAt = { room, point: pointNow(room) };
+      openedAt = { room, point: pointNow(room), server: get(server) };
     },
-    /** The read point that `opened` would take if the room opened now. */
+    /** The read point that a thread would have if the room opened now. */
     pointNow,
+    /** The newest message ids that the account knows, in the room and in the thread: a copy of the room without them is
+     *  behind (chat-viewport `lacksNews`). */
+    newest(room: string, thread: string) {
+      const { conversations } = facts(get(server));
+      return {
+        room: conversations.get(conversationKey(room, "main"))?.lastId ?? 0,
+        thread: conversations.get(conversationKey(room, thread))?.lastId ?? 0,
+      };
+    },
     /** The read point of the room as it opened (`opened`). A room the account did not know then (a reload: /api/me
      *  came after the room): the server's read point, without this open's read. Undefined while nobody knows it. */
-    openedReadPoint(room: string) {
-      if (openedAt?.room === room && openedAt.point !== undefined)
-        return openedAt.point;
-      if (savedMe) return undefined;
-      const value = facts(get(server));
-      return value.conversations.has(`${room}/main`)
-        ? readPoint(value, room, "main")
-        : undefined;
+    openedReadPoint(room: string, thread = "main") {
+      if (openedAt?.room !== room || openedAt.point === undefined) {
+        if (savedMe) return undefined;
+        const value = get(server);
+        if (!facts(value).conversations.has(`${room}/main`)) return undefined;
+        // Kept: a thread that opens later does not take the reads since.
+        openedAt = {
+          room,
+          point: readPoint(facts(value), room, "main"),
+          server: value,
+        };
+      }
+      return Math.max(
+        openedAt.point!,
+        threadPoint(openedAt.server, room, thread),
+      );
     },
     online: (email: string) => derived(server, (value) => online(value, email)),
     dispose() {
