@@ -872,7 +872,7 @@ try {
         return got;
       };
       const settle = () => page.waitForTimeout(600);
-      /** The card is as wide as the drawer, and the pixels just over and just under its two ends are the same. */
+      /** The card is as wide as the drawer, and the rows of pixels around its two ends are the same. */
       const oneSurface = async (card: Locator) => {
         const outer = await box(surface),
           inner = await box(card);
@@ -883,7 +883,7 @@ try {
         );
         const png = (await page.screenshot()).toString("base64");
         const edges = [inner.y, inner.y + inner.height].filter(
-          (y) => y > outer.y + 4 && y < outer.y + outer.height - 4,
+          (y) => y > outer.y + 8 && y < outer.y + outer.height - 8,
         );
         assert(edges.length, "no edge of the card is in the drawer");
         const steps = await page.evaluate(
@@ -902,20 +902,25 @@ try {
                   image.width,
                   1,
                 ).data;
-              const over = at(-2),
-                under = at(2);
-              const gaps: number[] = [];
-              for (let x = 0; x < over.length; x += 4)
-                gaps.push(
-                  Math.max(
-                    ...[0, 1, 2].map((i) =>
-                      Math.abs(over[x + i]! - under[x + i]!),
+              // Every row of pixels from 6 px over the edge to 6 px under it, against the first.
+              const first = at(-6);
+              let worst = 0;
+              for (let offset = -6; offset <= 6; offset += 1 / scale) {
+                const line = at(offset);
+                const gaps: number[] = [];
+                for (let x = 0; x < line.length; x += 4)
+                  gaps.push(
+                    Math.max(
+                      ...[0, 1, 2].map((i) =>
+                        Math.abs(first[x + i]! - line[x + i]!),
+                      ),
                     ),
-                  ),
-                );
-              // A sparkle of the foil is a few pixels: an edge is on all of the line.
-              gaps.sort((a, b) => a - b);
-              return gaps[Math.floor(gaps.length * 0.8)]!;
+                  );
+                // A sparkle of the foil is a few pixels: an edge is on all of the line.
+                gaps.sort((a, b) => a - b);
+                worst = Math.max(worst, gaps[Math.floor(gaps.length * 0.8)]!);
+              }
+              return worst;
             });
           },
           [png, edges] as const,
