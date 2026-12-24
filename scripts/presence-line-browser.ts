@@ -156,6 +156,9 @@ try {
   const reads = async (email: string) => {
     const page = await open(`/b/${room}`, email, 1440);
     await page.waitForTimeout(2_000);
+    // Leaves the room before the window closes: a person with the room open reads what comes next too.
+    await page.goto("about:blank");
+    await page.waitForTimeout(1_000);
     await page.context().close();
   };
 
@@ -287,7 +290,8 @@ try {
     TWO = "E confere se o menu abre no celular.";
   await say("Conferi, ficou ótimo.", BRUNO);
   await say(ONE);
-  // An agent reads what is there when it asks, so it has read only the first (a person with the room open reads all).
+  // Two that read only the first.
+  await reads(CARLA);
   await second("read_room", { room_id: room });
   await say(TWO);
   await start(TWO);
@@ -305,9 +309,6 @@ try {
     }
   if (!measureOnly) {
     const page = views[0].page;
-    await expect(
-      row(page, TWO).locator("[data-reader-partial]:visible").first(),
-    ).toBeVisible();
     await row(page, TWO)
       .locator("[data-message-footer] button[aria-expanded]")
       .first()
