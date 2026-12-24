@@ -45,6 +45,8 @@ type Sample = {
 declare global {
   interface Window {
     __computerBar: boolean;
+    /** Where the unread line was, each time it moved: ms, px from the chat's top, scrollTop, the chat's slide, rows. */
+    __line: (string | number)[][];
     __slide: {
       tap: number;
       ready: number | null;
@@ -392,8 +394,43 @@ try {
         mine.shift = same ? most : null;
       }
     };
+    window.__line = [];
+    const track = () => {
+      const chat = document.querySelector<HTMLElement>("[data-room-chat]");
+      if (!chat) return;
+      const mark = chat.querySelector("[data-unread-divider]"),
+        timeline = chat.firstElementChild,
+        now = [
+          mark
+            ? Math.round(
+                mark.getBoundingClientRect().top -
+                  chat.getBoundingClientRect().top,
+              )
+            : "none",
+          Math.round(chat.scrollTop),
+          timeline ? getComputedStyle(timeline).transform : "none",
+          chat.querySelectorAll("[data-chat-row]").length,
+          chat.scrollHeight,
+        ];
+      if (window.__line.at(-1)?.slice(1).join() !== now.join())
+        window.__line.push([
+          Math.round(performance.now() - window.__slide.tap),
+          ...now,
+        ]);
+    };
+    for (const name of ["pointerdown", "wheel", "keydown"])
+      addEventListener(
+        name,
+        (event) =>
+          window.__line.push([
+            Math.round(event.timeStamp - window.__slide.tap),
+            name,
+          ]),
+        { capture: true },
+      );
     const frame = () => {
       compare();
+      track();
       const mine = window.__slide,
         field = document.querySelector<HTMLElement>(
           "[data-room-chat] ~ * [data-composer] textarea, [data-composer] textarea, [data-composer] #input",
@@ -488,7 +525,9 @@ try {
 
   const asked = await thread("Com pedido");
   await say(page, asked, 30);
-  const late = [await thread("Chegou agora 1"), await thread("Chegou agora 2")];
+  const late: string[] = [];
+  for (let index = 1; index <= 10; index++)
+    late.push(await thread(`Chegou agora ${index}`));
   for (const id of late) await say(page, id, 8);
 
   const cdp = await context.newCDPSession(page);
@@ -641,10 +680,11 @@ try {
   };
   // Threads that got their messages after this phone last had the room: each opens at its first unread one, with the
   // picture and without it (a draft: its composer can be taller).
-  for (const [name, id, draft] of [
-    ["Inbox > thread, 60 unread", late[0]!, false],
-    ["Inbox > thread, 60 unread, draft", late[1]!, true],
-  ] as const) {
+  // DIAGNOSTIC (temporary): many times, with the line's way in the log.
+  const lost: string[] = [];
+  for (const [index, id] of late.entries()) {
+    const draft = index === 1,
+      name = `Inbox > thread, 60 unread${draft ? ", draft" : ""}`;
     await page.goto(base);
     await page.locator("[data-phone-tab=threads]").tap();
     await say(other, id, 60);
@@ -666,11 +706,17 @@ try {
     await chat();
     // This phone's copy of the room can lack a part of the unread messages. They come after the first draw, and the
     // thread is still at its first unread message, with the picture and without it (chat-viewport `returnToDivider`).
-    await atLine(page, name, 60);
+    await atLine(page, name, 60).catch((error: Error) => {
+      lost.push(`${index}: ${error.message.split("\n").slice(0, 8).join(" ")}`);
+    });
+    console.log(
+      `line ${index}`,
+      JSON.stringify(await page.evaluate(() => window.__line)),
+    );
     await page.screenshot({
       path: `${output}/late${draft ? "-draft" : ""}.png`,
     });
-    assert.equal(samples[name]![0]!.preview, !draft);
+    assert.equal(samples[name]!.at(-1)!.preview, !draft);
   }
   // The room is open on its main chat, so it has only the newest 5 messages of a thread. The thread opens from them, and
   // its older unread messages come later. Nobody of Ana is in the room while Bruno writes: a message that comes to an open
@@ -965,6 +1011,7 @@ try {
   });
   await row.tap();
   await pair("threads-list");
+  assert.deepEqual(lost, []);
   assert.deepEqual(errors, []);
   for (const [name, list] of Object.entries(samples))
     for (const [index, one] of list.entries())
