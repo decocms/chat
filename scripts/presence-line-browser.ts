@@ -121,7 +121,7 @@ try {
   for (let i = 0; i < 30; i++)
     await say(
       i % 2
-        ? "Combinado, olho isso depois do almoço."
+        ? `Combinado, olho o item ${(i + 1) / 2} depois do almoço.`
         : `Item ${i / 2 + 1} da lista fechado: texto revisado, imagens no lugar e link testado nas duas versões da página.`,
       i % 2 ? BRUNO : ANA,
     );
@@ -278,7 +278,7 @@ try {
   await step("last-6-reaction", async () => {
     const page = views[0].page;
     await row(page, LAST).hover();
-    await page.locator("[data-quick-react]:visible").first().click();
+    await row(page, LAST).locator("[data-quick-react]:visible").first().click();
     await page.mouse.move(0, 0);
   });
 
