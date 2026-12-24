@@ -416,6 +416,44 @@ async function run(width: number, scheme: "light" | "dark") {
       await field.fill("");
       await deny(id);
     });
+    await trial("a file is too big while you write the answer", async () => {
+      const id = await permission("publicar");
+      const detail = slot.locator("[data-slot-detail]"),
+        note = slot.locator("[data-slot-note]");
+      const attach = (name: string) =>
+        page
+          .locator('[data-composer] input[type="file"]')
+          .first()
+          .setInputFiles({
+            name,
+            mimeType: "application/octet-stream",
+            buffer: Buffer.alloc(10 * 1024 * 1024 + 1),
+          });
+      await press(button("open"));
+      await press(option(2));
+      await expect(title).toHaveText(DENY);
+      const says = await detail.innerText(),
+        box = await row.boundingBox();
+      await attach("grande-1.bin");
+      await expect(note).toHaveText("Arquivo grande demais.");
+      await expect(note).toHaveAttribute("role", "alert");
+      await expect(title).toHaveText(DENY);
+      assert.deepEqual(await row.boundingBox(), box, "the row moved");
+      await shot("28-field-error");
+      // Its time ends: the detail comes back, and the error is nowhere.
+      await expect(note).toHaveCount(0);
+      await expect(detail).toHaveText(says);
+      await expect(title).toHaveText(DENY);
+      // Voltar works at once, and the error does not come again as a row.
+      await attach("grande-2.bin");
+      await expect(note).toHaveText("Arquivo grande demais.");
+      await (phone ? button("back").tap() : button("back").click());
+      await expect(title).toHaveText(ONE, { timeout: 1_000 });
+      await page.waitForTimeout(1_200);
+      await expect(title).toHaveText(ONE);
+      await expect(slot).not.toHaveAttribute("data-slot-waiting");
+      await deny(id);
+    });
     await trial("Fechar sem responder fails with the card open", async () => {
       const first = await permission("publicar");
       await press(button("open"));
@@ -429,10 +467,17 @@ async function run(width: number, scheme: "light" | "dark") {
       await page.keyboard.press("Tab");
       await button("result").focus();
       await drop(false);
+      // The app connects again after a random time. Without its socket, the page does not have the second request yet.
+      await expect.poll(() => sockets.size).toBeGreaterThan(0);
       const second = await permission("enviar");
       await expect(slot).toHaveAttribute("data-slot-waiting", "1");
       await page.waitForTimeout(2_000);
       await press(button("result"));
+      // The two requests have the same title. The first one's row can still be there, and a press in the first 400 ms of
+      // the second one's does nothing.
+      await expect(slot.locator("[data-slot-detail]")).toHaveText(
+        "Bash · enviar",
+      );
       await expect(title).toHaveText(ONE);
       await press(button("open"));
       await expect(page.locator(`[data-ask="${second}"]`)).toBeVisible();
