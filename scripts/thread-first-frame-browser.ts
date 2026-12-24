@@ -1,5 +1,5 @@
 // What a thread with new messages draws first, frame by frame, in real Chromium against a real loopback Worker. CI runs
-// it with the composer-paste suite. Every way into a thread, on a phone (390) and a computer (1440), with 1 unread
+// it with the design-system suite. Every way into a thread, on a phone (390) and a computer (1440), with 1 unread
 // message, 12, and more than a room's first window (90), while the API answers 700 ms late. The first frame that has
 // messages must already have the unread ones that this device got, with the unread line in its place. The messages that
 // it lacks join them later, and what is on screen does not move.

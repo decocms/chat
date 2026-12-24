@@ -317,13 +317,6 @@ try {
               args: [],
               output: resolve(reportDirectory, "phone-slide"),
             },
-            // A thread with new messages: its first frame already has them, and nothing moves after it.
-            {
-              name: "thread first frame",
-              script: "scripts/thread-first-frame-browser.ts",
-              args: [],
-              output: resolve(reportDirectory, "thread-first-frame"),
-            },
           ]
         : [
             {
@@ -337,6 +330,14 @@ try {
               script: "scripts/design-system-browser.ts",
               args: ["--inbox-only"],
               output: resolve(reportDirectory, "inbox"),
+            },
+            // A thread with new messages: its first frame already has them, and nothing moves after it.
+            // It is here because this suite's job has the most time left of its 20 minutes.
+            {
+              name: "thread first frame",
+              script: "scripts/thread-first-frame-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "thread-first-frame"),
             },
           ];
   let failed = false;
