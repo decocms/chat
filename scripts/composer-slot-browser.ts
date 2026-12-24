@@ -75,12 +75,7 @@ const review = (n: number, text: string, msg: number): Wait => ({
 
 const browser = await chromium.launch({
   headless: true,
-  args: [
-    "--no-sandbox",
-    "--disable-gpu",
-    "--use-fake-ui-for-media-stream",
-    "--use-fake-device-for-media-stream",
-  ],
+  args: ["--no-sandbox", "--disable-gpu"],
 });
 const report: string[] = [];
 /** The steps that failed: each one runs, and the run says all of them at its end. */
@@ -137,10 +132,9 @@ async function run(width: number, scheme: "light" | "dark") {
     deviceScaleFactor: phone ? 2 : 1,
     ...(phone ? { isMobile: true, hasTouch: true } : {}),
   });
-  await context.grantPermissions(
-    ["clipboard-read", "clipboard-write", "microphone"],
-    { origin: base },
-  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: base,
+  });
   await context.addCookies([
     { name: "dev_as", value: encodeURIComponent(ANA), url: base },
     { name: "vb_lang", value: "pt", url: base },
@@ -436,38 +430,34 @@ async function run(width: number, scheme: "light" | "dark") {
       void first;
     });
     await trial("Feito goes to the server when the page goes", async () => {
-      const sent: string[] = [];
-      page.on("request", (request) => {
-        if (request.url().includes("/api/waits/resolve"))
-          sent.push(request.postData() ?? "");
+      // The page's own word: a request of a page that goes away may not reach the test. `true`: it outlives the page.
+      const sent = () =>
+        page.evaluate(() => sessionStorage.getItem("feito-sent") ?? "");
+      await page.addInitScript(() => {
+        const send = window.fetch;
+        window.fetch = (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes("/api/waits/resolve"))
+            sessionStorage.setItem(
+              "feito-sent",
+              `${sessionStorage.getItem("feito-sent") ?? ""}${
+                (input instanceof Request ? input : init)?.keepalive
+              } `,
+            );
+          return send(input, init);
+        };
       });
       await open([MESSAGE]);
       await press(button("done"));
       await expect(title).toHaveText("Feito");
-      assert.equal(sent.length, 0);
+      assert.equal(await sent(), "");
       await page.reload();
-      await expect.poll(() => sent.length, { timeout: 3_000 }).toBe(1);
+      await expect.poll(sent, { timeout: 3_000 }).toBe("true ");
       await open([MESSAGE]);
       await press(button("done"));
       await expect(title).toHaveText("Feito");
       await goTo(`/b/${other}`);
-      await expect.poll(() => sent.length, { timeout: 3_000 }).toBe(2);
-    });
-    await trial("a call that failed stays in its room", async () => {
-      await page.route(/\/call\/join/, (route) =>
-        route.fulfill({ status: 503, json: { error: "unavailable" } }),
-      );
-      if (phone) {
-        await page.locator("[data-room-bar] [data-phone-more]").tap();
-        await page.locator('[data-phone-more-item="call"]').tap();
-      } else await page.locator("[data-call-start]:visible").first().click();
-      await expect(title).toHaveText("Não deu para entrar na call.");
-      await expect(button("result")).toHaveText("Tentar de novo");
-      await shot("25-call-failed");
-      await goTo(`/b/${other}`);
-      await expect(page).toHaveURL(new RegExp(`/b/${other}`));
-      await expect(field).toBeVisible();
-      await expect(slot).toHaveCount(0, { timeout: 1_500 });
+      await expect.poll(sent, { timeout: 3_000 }).toBe("true true ");
     });
     await trial("Recarregar stays until it is solved", async () => {
       const file = await fetch(
@@ -788,14 +778,16 @@ async function run(width: number, scheme: "light" | "dark") {
   if (width === 1440 ? scheme === "light" : width === 390 && scheme === "dark")
     await trials();
 
-  // No composer on screen: the same row at the foot of the app.
+  // The home: on a phone the row is at the foot of the app; on a computer it is in the Inbox's composer, or in the bar
+  // that takes its place.
   step = "home";
   waits = [MESSAGE];
   await page.goto(base);
   await page.waitForTimeout(2_000);
   await drop(true);
-  const foot = page.locator('[data-composer-slot][data-slot-place="foot"]');
-  await expect(foot.locator("[data-slot-title]")).toHaveText("Sem conexão");
+  const home = page.locator("[data-composer-slot]:visible");
+  await expect(home.locator("[data-slot-title]")).toHaveText("Sem conexão");
+  if (phone) await expect(home).toHaveAttribute("data-slot-place", "foot");
   await shot("21-home-offline");
   await drop(false);
   await context.close();
