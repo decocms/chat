@@ -287,6 +287,8 @@ export interface ApiServices {
   callDecline(roomId: string): Promise<void>;
   /** Your agent (or all of yours) was turned off here: its "precisa de você" leaves the room. */
   agentStopped(roomId: string, agent?: string): Promise<void>;
+  /** ✓ on your stopped agent's wait (ref b<message>): its notice leaves the room. */
+  noticeSeen(roomId: string, msgId: number): Promise<void>;
   humanPost(
     roomId: string,
     text: string,
@@ -918,6 +920,16 @@ const readResolved = (
       svc.threadRead(book_id, thread),
     ),
   );
+/** A ✓ on a stopped agent's wait (b<message>) also takes its notice from the room. */
+const noticesSeen = (
+  svc: ApiServices,
+  items: readonly { book_id: string; ref: string }[],
+) =>
+  Promise.all(
+    items
+      .filter((item) => /^b\d+$/.test(item.ref))
+      .map((item) => svc.noticeSeen(item.book_id, Number(item.ref.slice(1)))),
+  );
 const sfuDown = (error: unknown) =>
   ({
     error: (error instanceof Error ? error.message : String(error)).slice(
@@ -1132,6 +1144,7 @@ export const api = roomPosts
       svc = c.get("svc");
     await svc.sqlEach(resolveStatements(c.get("email"), item));
     await readResolved(svc, [item]);
+    await noticesSeen(svc, [item]);
     await reviewsDismissed(svc, [item]);
     await broadcastsChecked(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
@@ -1147,6 +1160,7 @@ export const api = roomPosts
       email = c.get("email");
     await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
     await readResolved(svc, items);
+    await noticesSeen(svc, items);
     await reviewsDismissed(svc, items);
     await broadcastsChecked(svc, items);
     await svc.pokeMe();

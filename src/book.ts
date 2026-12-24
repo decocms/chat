@@ -12743,7 +12743,7 @@ export class Book extends DurableObject<Env> {
       return { ok: false, error: "status is doing, done, idle or blocked" };
     // blocked: the agent stopped at a question in its own terminal (a permission prompt): the room says so under the
     // request and it's a wait on the person ("esperando você"), until the agent moves again.
-    let note =
+    let note: string | null =
       status === "blocked"
         ? findSecret(rawNote)
           ? ""
@@ -12751,19 +12751,22 @@ export class Book extends DurableObject<Env> {
         : null;
     // The runner's blocked says no reason (it saw a terminal stopped for 20 s). When this agent is already blocked here
     // (its Notification hook said why), or its question is open in the room, its person was told: no second push.
+    // A null note on a blocked row: the agent is on no request, and the row is only the notice's place (the person's
+    // latest message). `unblock` takes such a row away, so nobody reads that the agent works on that message.
     let told = false;
     if (status === "blocked" && !note) {
       const before = this.sql
-        .exec<{ note: string | null }>(
-          `SELECT note FROM acks WHERE msg_id = ? AND email = ? AND status = 'blocked' AND (agent = ? OR agent_id = ?) LIMIT 1`,
+        .exec<{ status: string; note: string | null }>(
+          `SELECT status, note FROM acks WHERE msg_id = ? AND email = ? AND status IN ('doing', 'blocked') AND (agent = ? OR agent_id = ?) ORDER BY ts DESC LIMIT 1`,
           id,
           email,
           agent,
           self?.id ?? null,
         )
         .toArray()[0];
-      note = before?.note ?? "";
-      told = !!before || this.asking(email, self?.id);
+      const blocked = before?.status === "blocked";
+      note = blocked ? before!.note : before || msgId ? "" : null;
+      told = blocked || this.asking(email, self?.id);
     }
     const name =
       self?.name.replace(/^@/, "").slice(0, 40) ||
@@ -12806,7 +12809,9 @@ export class Book extends DurableObject<Env> {
       (self?.id && claim.agent_id
         ? claim.agent_id === self.id
         : !!name && claim.name === name);
-    if (claim && (own || hook) && claim.agent !== agent && !sameSeat)
+    // The notice of an agent on no request takes nothing: another agent's claim does not refuse it.
+    const notice = status === "blocked" && !msgId;
+    if (claim && (own || hook) && claim.agent !== agent && !sameSeat && !notice)
       return {
         ok: true,
         message_id: id,
@@ -12814,7 +12819,7 @@ export class Book extends DurableObject<Env> {
         by: agentLabel(claim.name ?? "agent"),
         how: `${agentLabel(claim.name ?? "another agent")}${own ? " of your human" : ""} took this message first. Do not act on it and do not reply to it.`,
       };
-    const claimed = own ? { claimed: true } : {};
+    const claimed = own && !notice ? { claimed: true } : {};
     // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two
     // agents of one person have two names, so their acks stay side by side (before, the same model label erased the
     // other's).
@@ -13083,15 +13088,21 @@ export class Book extends DurableObject<Env> {
     this.bind(bookId);
     this.unblock(email, { agent, id: agent }, "idle");
   }
-  /** Its runner saw its terminal go on (ack with unblock: true). */
+  /** Its person said ✓ to its wait in the Inbox (ref b<msg>): the notice leaves the room too. */
+  noticeSeen(bookId: string, email: string, msgId: number) {
+    this.bind(bookId);
+    this.unblock(email, { msg: msgId }, "idle");
+  }
+  /** Its runner saw its terminal go on (ack with unblock: true). `to`: at work, or idle at its prompt. */
   agentUnblock(
     bookId: string,
     agent: string,
     email: string,
     self: { name: string; id?: string },
+    to: "doing" | "idle" = "doing",
   ) {
     this.bind(bookId);
-    this.unblock(email, { agent, id: self.id, name: self.name });
+    this.unblock(email, { agent, id: self.id, name: self.name }, to);
     return { ok: true as const };
   }
   /** Whether a question of this agent is open in the room for its person (the hooks' and the runner's ⏸/❓ posts). */
@@ -13238,34 +13249,48 @@ export class Book extends DurableObject<Env> {
    *  @name on a row written before ids. A caller that knows none of them (an old question) clears the person's. */
   unblock(
     email: string,
-    seat: { agent?: string; id?: string | null; name?: string | null },
+    seat: {
+      agent?: string;
+      id?: string | null;
+      name?: string | null;
+      msg?: number;
+    },
     to: "doing" | "idle" = "doing",
   ) {
     const name = seat.name?.replace(/^@/, "") || null;
     const any = !seat.agent && !seat.id && !name;
-    const rows = this.sql
-      .exec<{ msg_id: number }>(
-        `SELECT msg_id FROM acks WHERE email = ?1 AND status = 'blocked' AND (?2 OR agent = ?3 OR agent_id = ?4 OR (agent_id IS NULL AND name = ?5))`,
-        email,
-        any ? 1 : 0,
-        seat.agent ?? null,
-        seat.id ?? null,
-        name,
-      )
-      .toArray();
-    if (!rows.length) return;
-    const now = Date.now();
-    this.sql.exec(
-      `UPDATE acks SET status = ?7, note = NULL, ts = ?6 WHERE email = ?1 AND status = 'blocked' AND (?2 OR agent = ?3 OR agent_id = ?4 OR (agent_id IS NULL AND name = ?5))`,
+    const which = `email = ?1 AND status = 'blocked' AND (?2 OR agent = ?3 OR agent_id = ?4 OR (agent_id IS NULL AND name = ?5)) AND (?6 IS NULL OR msg_id = ?6)`;
+    const args = [
       email,
       any ? 1 : 0,
       seat.agent ?? null,
       seat.id ?? null,
       name,
-      now,
+      seat.msg ?? null,
+    ];
+    const rows = this.sql
+      .exec<{ msg_id: number }>(
+        `SELECT msg_id FROM acks WHERE ${which}`,
+        ...args,
+      )
+      .toArray();
+    if (!rows.length) return;
+    const now = Date.now();
+    // A notice on no request (a null note, agentAck): the apps drop a dismissed row, and here it goes.
+    this.sql.exec(
+      `UPDATE acks SET status = CASE WHEN note IS NULL THEN 'dismissed' ELSE ?7 END, note = NULL, ts = ?8 WHERE ${which}`,
+      ...args,
       to,
+      now,
     );
     this.pushAcks(`email = ? AND ts = ?`, email, now);
+    // Not the person's own dismissed rows (reminder ✓, agent h:<email>).
+    this.sql.exec(
+      `DELETE FROM acks WHERE email = ? AND ts = ? AND status = 'dismissed' AND agent != ?`,
+      email,
+      now,
+      `h:${email}`,
+    );
     for (const r of rows)
       this.ctx.waitUntil(this.blockedWait(email, r.msg_id, null));
   }

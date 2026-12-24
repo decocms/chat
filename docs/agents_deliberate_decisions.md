@@ -9926,9 +9926,12 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - A question of the agent in the room wins over the screen notice, in any thread. The runner's `blocked` sends no second push when the agent is already blocked or its question is open.
   - `ack` has one new field, `unblock: true`. With `status: "doing"` the server could open a thread for a message that the agent never took.
   - When a person turns an agent off (also "Tentar de novo"), the room takes the notice back, because an agent that is off cannot ack.
+  - An agent on no request (a login, "trust this folder?") has its notice on the person's latest message. That row has a null note. It is deleted when the notice goes, so nobody reads that the agent works on that message.
+  - The runner tries a failed call again after a minute. A runner that starts takes back once the notice of each terminal that is not blocked, because an earlier runner may have said it.
+  - ✓ on the wait in the Inbox takes the notice from the room too. It is the way out for an agent opened by hand that never posts again.
   - The word "terminal" is out of these texts: "na tela dele". The app still reads the old texts of stored waits.
   - "3 failed starts" counts the starts that failed with the reason `bind` (its terminal opened and its program did not take the agent). Other reasons still say "reconectando sozinho…".
 - Other options: a new event with its own privacy (more code, and old apps show nothing). Keep the reason for the room (a command or a path of one person's computer).
-- Risk: medium. A runner that restarts while a terminal is blocked forgets the notice: it stays until the agent's next post, or until its person turns the agent off.
+- Risk: medium. The notice of an agent opened by hand stays until its next post, a reply, or ✓ in the Inbox.
 - Undo: revert the commit. To take away only the web notice, remove `web/features/chat/stopped.ts` and what imports it.
 - Status: open

@@ -854,7 +854,7 @@ export const TOOLS = [
         unblock: {
           type: "boolean",
           description:
-            "sent by the runner: your terminal went on, so your blocked acks go back to doing",
+            "sent by the runner: your terminal went on, so your blocked acks go back to status (doing or idle)",
         },
       },
       required: ["room_id"],
@@ -3542,10 +3542,13 @@ async function call(
         )?.who ||
         me.client;
       if (a.unblock === true)
-        return bookStub(env, id).agentUnblock(id, me.agent, me.email, {
-          name: self.name,
-          id: self.id,
-        });
+        return bookStub(env, id).agentUnblock(
+          id,
+          me.agent,
+          me.email,
+          { name: self.name, id: self.id },
+          str(a.status) === "idle" ? "idle" : "doing",
+        );
       return bookStub(env, id).agentAckClaim(
         id,
         me.agent,
