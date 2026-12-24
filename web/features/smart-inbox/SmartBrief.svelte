@@ -443,7 +443,7 @@
     const { [key]: _, ...rest } = focusErrors;
     focusErrors = text ? { ...rest, [key]: text } : rest;
   };
-  /** The items whose E, S, D or M is on its way: no stamp yet, and their actions wait for the answer. */
+  /** Items waiting for the server, even if you leave and reopen the triage before the answer. */
   let saving = $state<string[]>([]);
   const rowOf = (key: string) => briefRow(brief, key);
   const focusItems = $derived.by((): FocusItem[] => {
@@ -466,7 +466,6 @@
     if (!queue.length) return;
     error = null;
     focusErrors = {};
-    saving = [];
     sweeping = false;
     local.end = false;
     const keys = queue.map((r) => r.key);
