@@ -218,9 +218,9 @@ opencode_setup() {
   # The same version as MIN_OPENCODE (cli/doctor.ts).
   if older "${OV:-0.0.0}" 2.6.6; then echo "warning: OpenCode ${OV:-(unknown version)} is too old: deco.chat needs 2.6.6 or newer. Run: opencode upgrade"
   else echo "ok: OpenCode $OV"; fi
-  # A CLI before 1.10.202 reads --fix=opencode-skill as a plain --fix, which runs every fixer (it can install Claude Code).
-  if older "$(cli_version)" 1.10.202; then
-    echo "warning: deco-chat $(cli_version) can't set up OpenCode (it needs 1.10.202 or newer). Update deco-chat, then run this line again."
+  # A CLI before 1.10.203 reads --fix=opencode-skill as a plain --fix, which runs every fixer (it can install Claude Code).
+  if older "$(cli_version)" 1.10.203; then
+    echo "warning: deco-chat $(cli_version) can't set up OpenCode (it needs 1.10.203 or newer). Update deco-chat, then run this line again."
     return 0
   fi
   # The doctor compares the file with this CLI's skill: a file that is there can be an older one. It exits 1 when another

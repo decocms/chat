@@ -287,6 +287,13 @@ try {
             args: [],
             output: resolve(reportDirectory, "refs-chips"),
           },
+          // Presence moves nothing: faces, statuses and reactions on the last message and in a run.
+          {
+            name: "presence line",
+            script: "scripts/presence-line-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "presence-line"),
+          },
         ]
       : suite === "application"
         ? [

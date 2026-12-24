@@ -54,7 +54,7 @@ export const KILL_RETRY = 24 * 3600_000;
 /** The kinds a runner opens. */
 export const RUNNER_KINDS = ["claude", "codex", "opencode"] as const;
 /** The first runner that opens an OpenCode. An older one would open it with Claude Code's arguments. */
-export const OPENCODE_CLI = "1.10.202";
+export const OPENCODE_CLI = "1.10.203";
 /** Whether a runner of version `v` opens agents of `kind`. */
 export const opensKind = (kind: string | null | undefined, v: string | null | undefined) =>
   reconciles(v) && (kind !== "opencode" || !cliTooOld(v, OPENCODE_CLI));

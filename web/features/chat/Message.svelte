@@ -84,6 +84,8 @@
     room,
     actions,
     footer,
+    line = false,
+    fresh,
     onpick,
     chipMotion,
     onretry,
@@ -100,6 +102,10 @@
     room: Room;
     actions: ChatActions;
     footer?: Footer;
+    /** It has the 24px line under it, also while nothing is on it (presenceLine.ts). */
+    line?: boolean;
+    /** The faces on it that came after the first draw (MessageFooter). */
+    fresh?: (face: string) => boolean;
     /** Selection mode of "Encaminhar": a click (Shift for a range) or a tap on this message. */
     onpick?: (id: number, shift: boolean) => void;
     /** The reaction chips that pop in or whose count moves, by emoji (Chat.svelte, arrivals.ts). */
@@ -116,7 +122,7 @@
     still?: boolean;
   } = $props();
   // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
-  // enviada" when it failed. It has no actions, reactions or footer: it is not in the room yet.
+  // enviada" when it failed, both on its line. It has no actions or reactions: it is not in the room yet.
   const outgoing = $derived(m.outgoing);
   /** A failed send's known refusal (refusals.ts), the hint of its "Não enviada"; never the server's text. */
   const refused = $derived(refusalText(m.outgoing?.error));
@@ -199,7 +205,8 @@
       t: "msg",
       thread: m.thread,
       text: vb.t("@{agent} retoma isto?", { agent: status.resume.tag }),
-      reply_to: m.id,
+      // A run has one line, at its end: the request can be a message before this one.
+      reply_to: status.on?.id ?? m.id,
       client_id: crypto.randomUUID(),
       sent_via: "web",
     });
@@ -457,6 +464,33 @@
       box,
     )}><Icon icon="phone" size={px} /></span
   >{/snippet}
+<!-- Unsent and failed: on the message's line, in place of "enviando…". -->
+{#snippet failed()}<p
+    data-outgoing-status="failed"
+    role="alert"
+    class="m-0 flex min-h-6 flex-wrap items-center gap-x-1 text-xs"
+  >
+    <!-- The row stays "Não enviada" (the warnings standard); a known refusal's sentence is its hint (refusals.ts). -->
+    <span
+      class="flex items-center gap-1 text-destructive-text"
+      title={refused ? vb.t(refused) : undefined}
+      data-outgoing-reason={refused ? "known" : undefined}
+      ><Icon icon="alert-circle" size={12} />{vb.t("Não enviada")}</span
+    ><Button
+      variant="link"
+      size="sm"
+      data-outgoing-retry
+      class="h-auto px-1 text-xs"
+      onclick={() => onretry?.(outgoing!.clientId)}
+      >{vb.t("Tentar de novo")}</Button
+    ><Button
+      variant="link"
+      size="sm"
+      data-outgoing-discard
+      class="h-auto px-1 text-xs text-muted-foreground"
+      onclick={() => ondiscard?.(outgoing!.clientId)}>{vb.t("Apagar")}</Button
+    >
+  </p>{/snippet}
 <article
   id={origin || outgoing ? undefined : `m${m.id}`}
   data-chat-message={outgoing ? undefined : m.id}
@@ -512,11 +546,11 @@
     editing ? "bg-accent/55" : "",
     !selecting &&
       "[&:has([data-message-fold-toggle])_[data-message-head]]:cursor-pointer [&:has([data-message-fold-toggle])_[data-message-fold]]:cursor-pointer",
-    // Unsent: the quote line and the row fade while it goes; the room's copy (the same row) fades them back in. Only
-    // these two children: the swipe icon and the hover bar keep their own transitions.
-    "[&>:is([data-quote],[data-message-row])]:transition-opacity [&>:is([data-quote],[data-message-row])]:duration-200 motion-reduce:[&>:is([data-quote],[data-message-row])]:transition-none",
+    // Unsent: the quote line and the row fade while it goes; the room's copy (the same row) fades them back in. Not
+    // its line (the faces of your run are on it), the swipe icon or the hover bar.
+    "[&_:is([data-quote],[data-message-avatar],[data-message-body]>:not([data-reaction-row]))]:transition-opacity [&_:is([data-quote],[data-message-avatar],[data-message-body]>:not([data-reaction-row]))]:duration-200 motion-reduce:[&_:is([data-quote],[data-message-avatar],[data-message-body]>:not([data-reaction-row]))]:transition-none",
     outgoing?.status === "sending" &&
-      "[&>:is([data-quote],[data-message-row])]:opacity-55",
+      "[&_:is([data-quote],[data-message-avatar],[data-message-body]>:not([data-reaction-row]))]:opacity-55",
     fireHot
       ? "after:pointer-events-none after:absolute after:inset-0 after:animate-pulse after:rounded-surface after:ring-2 after:ring-warning motion-reduce:after:animate-none"
       : "",
@@ -895,14 +929,15 @@
             {actions}
             {vb}
           />{/each}{/if}
-      <!-- One bar under the message (Gui #2761): reactions on the left, acks and seen on the right. Only when there
-           is something in it (chips or acks): the quick reactions are in the hover toolbar, with reply (Valls), so a
+      <!-- One bar under the message (Gui #2761): reactions on the left, acks and seen on the right. When there
+           is something in it (chips or acks) and, also empty, where presenceLine.ts keeps its place, so nothing moves
+           when a face or a status comes: the quick reactions are in the hover toolbar, with reply (Valls), so a
            hover adds nothing under a message and covers nothing below it. Under text, no margin: the line's own 4px
            leading is the whole gap, so the chips hug their message and the gap to the next one comes after them
            (Gimenes). Under an image or a question's choices (or any
            card), 8px (mt-2), so the chips do not touch them. Not selectable: copying a conversation takes the messages, not ✓ ⏳ ✻ and the reaction chips
            (Gimenes #3622). Not while the text is a box: its "esc / enter" line sits there. -->
-      {#if !origin && !outgoing && !editing && (footer || reacted)}<div
+      {#if !origin && !editing && (line || footer || reacted)}<div
           data-reaction-row={m.id}
           data-faces-only={facesOnly || undefined}
           class={[
@@ -917,7 +952,8 @@
         >
           <!-- The chips and their 🙂 only once there is a reaction: a row with only acks or "seen" offers none (the
                hover bar's 🙂 reacts first). -->
-          {#if reactable && reacted}<MessageReactions
+          {#if outgoing?.status === "failed"}{@render failed()}{/if}
+          {#if reactable && reacted && !outgoing}<MessageReactions
               message={m}
               roomId={room.id}
               me={room.me}
@@ -927,10 +963,29 @@
               {actions}
               {vb}
             />{/if}
-          {#if footer && !origin}<div class="ml-auto">
+          {#if outgoing?.status === "sending" && !quiet}<!-- "enviando…" is on the line, so the room's copy (the same row)
+               moves nothing when it takes its place. -->
+            <span
+              data-outgoing-status="sending"
+              role="status"
+              class="pointer-events-none ml-auto text-xs text-muted-foreground"
+              >{vb.t("enviando…")}</span
+            >{/if}
+          {#if footer && !origin}<div
+              class={footer.statuses.length &&
+              footer.statuses.every((status) => status.kind === "doing")
+                ? // Beside the chips and "enviando…" it takes what is left: its text is cut, the row stays one line.
+                  "min-w-24 flex-1"
+                : outgoing
+                  ? ""
+                  : "ml-auto"}
+            >
               <MessageFooter
                 {footer}
                 {vb}
+                {fresh}
+                onopen={(thread) =>
+                  actions.navigateRich?.({ kind: "thread", id: thread })}
                 onresume={askAgain}
                 agentSwitch={actions.agentSwitch}
               />
@@ -938,39 +993,6 @@
         </div>{/if}
     </div>
   </div>
-  {#if outgoing?.status === "sending"}<!-- "enviando…" hangs in the gap under the message, right-aligned:
-       it takes no height, so the room's copy (the same row) does not move anything when it takes its place. -->
-    {#if !quiet}<span
-        data-outgoing-status="sending"
-        role="status"
-        class="pointer-events-none absolute top-full right-3 flex h-6 items-center text-xs text-muted-foreground select-none"
-        >{vb.t("enviando…")}</span
-      >{/if}{:else if outgoing}<p
-      data-outgoing-status="failed"
-      role="alert"
-      class="m-0 flex min-h-6 flex-wrap items-center gap-x-1 pl-14 text-xs"
-    >
-      <!-- The row stays "Não enviada" (the warnings standard); a known refusal's sentence is its hint (refusals.ts). -->
-      <span
-        class="flex items-center gap-1 text-destructive-text"
-        title={refused ? vb.t(refused) : undefined}
-        data-outgoing-reason={refused ? "known" : undefined}
-        ><Icon icon="alert-circle" size={12} />{vb.t("Não enviada")}</span
-      ><Button
-        variant="link"
-        size="sm"
-        data-outgoing-retry
-        class="h-auto px-1 text-xs"
-        onclick={() => onretry?.(outgoing.clientId)}
-        >{vb.t("Tentar de novo")}</Button
-      ><Button
-        variant="link"
-        size="sm"
-        data-outgoing-discard
-        class="h-auto px-1 text-xs text-muted-foreground"
-        onclick={() => ondiscard?.(outgoing.clientId)}>{vb.t("Apagar")}</Button
-      >
-    </p>{/if}
   {#if editing || selecting || outgoing || still}<!-- No toolbar while the text is a box, while messages are picked, or before the room has the message. -->{:else if toolbar}<MessageActions
       bind:this={actionController}
       bind:sheet

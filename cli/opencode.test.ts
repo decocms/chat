@@ -383,6 +383,8 @@ describe("the runner", () => {
     for (const labels of [["Alpha", "Type your own answer"], ["1", "2", "3", "4", "5", "6", "7", "8", "9"], [`${long}a`, `${long}b`]]) {
       expect(menuOf(ask(labels))).toBeNull();
       expect(screenStatus(ask(labels))).toBe("blocked");
+      // Nor is a numbered list in the message above it the question.
+      expect(menuOf(`  Two ways:\n  1. Keep it\n  2. Drop it\n\n${ask(labels)}`)).toBeNull();
     }
   });
   test("a list in a message is not a box; `esc interrupt` is working", () => {

@@ -9810,6 +9810,64 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit: TriageFocus gets its textarea and `port.remind` back.
 - Status: open
 
+### 2026-12-23 · fix/mobile-profile-card-drawer-7871 · The profile card's drawer on a phone
+
+- Agent: codex, claude-opus-5-6
+- Context: A human asked for the profile cards in a drawer from the bottom on a phone. The request did not name the details.
+- Decision:
+  - The drawer is the app's own (`Drawer`, `DrawerContent`), and the phone is `MOBILE_QUERY`. The card in it is the same as in the popover, with the same width.
+  - The person's card that opens from an agent's card is a second drawer over the first. Escape, the grab bar and the scrim close only the one on top. "Mandar mensagem" closes both.
+  - The browser's Back goes to the page before, and the drawer goes away with its message. It does not only close the drawer, the same as the other phone drawers.
+- Other options: One drawer that changes its content. An entry in the browser's history for each drawer (then all the phone drawers need it).
+- Risk: low. A person can expect Back to close only the drawer.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-23 · fix/profile-drawer-full-width · The drawer is the profile card
+
+- Agent: claude-opus-5-6
+- Context: A human asked for the card to cover the full width of the phone's drawer, with the same background color. The card has a gradient, a foil and a 5/7 shape, and it moves in 3D.
+- Decision:
+  - The gradient and the foil are on the drawer's surface, so they have no edge. In the drawer, the card has no frame, no 5/7 shape and no 3D movement. The light of the foil still follows the phone.
+  - A person's card has one minimum height, the same while it loads. An agent's card shows what the room knows at once, not a skeleton, and follows its content.
+  - On a screen wider than 480 px, the content stays in a column of 448 px in the middle. The surface goes to the edges.
+  - The button is light in both themes, because the card is dark in both, and 40 px high.
+- Other options: Keep the 5/7 shape at full width (at 430 px it is 602 px high, and the button goes off a small screen). A flat color for the drawer (an edge shows beside the gradient).
+- Risk: low. The popover and the pages with a card do not change.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-23 · chore/remove-terminal-focus · What goes with the terminal button and `deco-chat attach`
+
+- Agent: claude-opus-5-6
+- Context: The product owner decided that the button that opened an agent's terminal does not come back, and that the CLI has fewer commands, so `deco-chat attach` goes too. This replaces the choice of #1567. The web lost its last caller of the route on 2026-12-17 (#1356). A human asked to remove what only served the two.
+- Decision:
+  - Remove `POST /api/books/:id/focus`, the `{t:"focus"}` event, the hub's handler, the runner's `/focus` and the web code for it. The runner's `/ping`, `/where` and `/folder` stay.
+  - Remove `deco-chat attach`, its socket, and what only it used in `cli/nativeTerminals.ts` (follow, raw keys, resize) with the package `@xterm/addon-serialize`. Native terminals stay (opt-in), and an agent's question with options still goes to the room. The runner deletes an old `attach.sock` at its start.
+  - Remove the action `open-room` and the link handler of the retired herdr plugin. They only called the runner's `/focus`.
+  - No transition code. An older hub that gets no poke does nothing. A newer hub ignores a poke that it does not know.
+- Other options: Keep the follow and resize code for a later viewer (code with no caller). Keep `/focus` in the runner for the herdr plugin (its README says to remove the plugin).
+- Risk: medium. There is no way now to see the whole screen of a native terminal, or to type into it. With herdr-core, `hc attach <terminal>` still does it. A person who still has the retired herdr plugin and a new CLI sees "That room has no Claude on" when they Ctrl+click a room link in Herdr, also when an agent runs there. To stop it, they remove the plugin.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-23 · feat/presence-reserved-line · The last message keeps a line for presence
+
+- Agent: claude-opus-5-6
+- Context: The chat moved each time a face, a status or the orange "está trabalhando nisso" block came or went. The owner compared four mocks and selected option A, "espaço reservado", with one line per run. The points below are the ones that the mock did not show.
+- Decision:
+  - The owner's choice replaces parts of these entries: "2026-11-26 · feat/reactions-in-hover-bar" (no row under the last message when it is empty), "2026-11-26 · fix/hover-no-cls" (statuses stay on their message), the entry that hung "enviando…" in the gap, and "2026-12-22" for the task in doing (the working block). The 24px row of "2026-12-08 · fix/presence-react-spacing" stays.
+  - `chat/presenceLine.ts` says which messages have the line: the last one, one with something on it, and an open request to an agent. An open request is a message whose `refs` address an agent that did not ack it and did not post after it, for 5 minutes (`RESUME_WAIT`). The text is not read.
+  - An empty line closes only when a new message comes. If the reader is further up, it stays until they are at the end.
+  - The working block is gone. The last line has its text, the thread that the agent went to (a link) and the task with its place ("· 3 de 5"). An agent that works on a message further up is on the last line too.
+  - "está fazendo" and "aguardando" are one line, cut with "…". "espera você no terminal", "parou" and "Pedir de novo" are never cut: on a phone they can take a second line, so the chat can move there.
+  - Two or more agents at work are "2 agentes estão fazendo isso". Their faces are on the line, and the list says who does which message.
+  - "enviando…" and "Não enviada" are on the line.
+- Other options: the line under every message (rejected before, #443: too much space); cut the blocked text too (it hides what the agent asks); keep the block at the end (it moves the chat by about 72px).
+- Risk: medium. It changes what is under each message in every room.
+- Undo: revert the commit.
+- Status: open
+
 ### 2026-12-23 · feat/opencode-support · OpenCode wakes through its background service
 
 - Agent: claude-opus-5-6
@@ -9857,7 +9915,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Agent: claude-opus-5-6
 - Context: A runner of an older CLI does not know OpenCode and would open a Claude for it. OpenCode has no marketplace for the plugin.
 - Decision:
-  - The server gives OpenCode agents only to a runner of CLI 1.10.202 or newer (`opensKind`). For an older one, the app shows "CLI too old".
+  - The server gives OpenCode agents only to a runner of CLI 1.10.203 or newer (`opensKind`). For an older one, the app shows "CLI too old".
   - The CLI contains the `deco-chat` skill and writes it in OpenCode's config folder: the runner, `doctor --fix` and `setup.sh` make the file. When the file is there and is of another version, each `deco-chat` command that is not `doctor`, `hook` or `statusline` replaces it at its start with its own copy.
   - `doctor --fix=<fixer>` runs only one fix, so `setup.sh` can write the skill and nothing more.
   - The room answers a question box of OpenCode with the digit of the option. "Type your own answer" is not in the list. The question is a usual message with choices, as for Codex: the people of the room see it.
@@ -9877,7 +9935,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - A session that OpenCode does not describe sends no folder and no launch token, and no delegate mark. With the mark, the main session of a private server (`--standalone`) could not get its first agent.
   - A session that the service does not have (404) is also not known: a private server has it, and it can be a subagent's.
   - The window of a session is the one that names it in `--session`, else the only one that names no session. With two such windows, the CLI gives none: a wrong one ends the session when it closes.
-  - `GET /agents` and "Adicionar agent" leave out the OpenCode of a computer whose runner is older than 1.10.202 (`offeredKinds`). The rule is on the server, so the native clients have it with no change. The card then says "não instalado", not "CLI too old".
+  - `GET /agents` and "Adicionar agent" leave out the OpenCode of a computer whose runner is older than 1.10.203 (`offeredKinds`). The rule is on the server, so the native clients have it with no change. The card then says "não instalado", not "CLI too old".
   - A question box with fewer than 2 or more than 8 options does not go to the room, because `post` refuses it. Its agent stays blocked, and its person answers in the terminal. A label of more than 120 characters is cut, not refused.
   - On Windows, a small process of the CLI stays above OpenCode's window to give it the variables.
 - Other options: Send the delegate mark when not known (above). Send the runner's version to the app and compare it there (a new field, and each client needs the rule). Put the variables on the command line on Windows (the token is then in the process list).

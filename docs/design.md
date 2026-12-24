@@ -145,6 +145,18 @@ Everyone sees the approved mock v5 (Pamela, 2026-12-15; for everyone the same da
    - R Responder is the room's own composer (`ComposerForm`), bound to the item's room and thread over HTTP as "Nova thread" binds it (`smart-inbox/triageReply.ts`; Pamela, thread 2ab5c1c0, m7815 and m7825): the @ list, its mention links, `#` rooms, emoji and files work as in the room. The send is the room's optimistic send (`composer/outbox.ts`): the reply is at the end of the thread's preview at once, dimmed with "enviando…", while the item's other actions wait. When the server accepts it, the item gets "respondida", the thread is read again and its copy takes the sending row's place, and after a short beat (`REPLY_BEAT_MS`) the triage goes to the next open item. A refused reply stays in the thread as "Não enviada", with "Tentar de novo" and "Apagar", and gets no stamp.
 8. The rows of Conversas have no priority pill ("Alta", "Média"; Pamela, 2026-12-17). The priority still orders what waits on you, and it shows only in chat's summary.
 
+## The line under a message
+
+Nothing moves when a person reads, an agent works or a reaction comes (`chat/presenceLine.ts`; the owner's choice, 2026-12-23).
+
+1. The last message of a chat always has a line of 24px under it, also when the line is empty. The skeleton of a room has the same space.
+2. Another message has the line only when something is on it, or while it waits for an agent's first sign. An empty line closes only when a new message comes.
+3. Messages of one person in a row have one line, at the end of the last one. A status about an earlier message says which one ("está fazendo a 1ª mensagem").
+4. Reactions are on the left. Statuses and faces are on the right. A face that comes fades in, and does not fade in with reduced motion.
+5. A person who read only the first messages of the row has a dimmed face, and the list says it ("leu só a 1ª").
+6. An agent at work is one line, cut with "…". Text that asks something of a person ("espera você no terminal", "Pedir de novo") is never cut.
+7. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
+
 ## The threads bar
 
 Pamela's approved mock "J evoluída" (deco.chat b1e9be13fb69, thread 1cc52090, 2026-12-22). Computer only; a phone keeps its threads panel.
@@ -274,7 +286,7 @@ The agents write the docs and the tasks. A person asks for a change in a message
 
 ### All drawers on phones
 
-All drawers on a phone are one component with one flow in the code (Gimenes #6174, #6175, #6221). Only `side` changes the look. New message, Salas da empresa, the room switcher and the actions of a message are all `Drawer` + `DrawerContent`. The room's threads are not a drawer: they are a panel, as the doc (see "The thread's bar on phones"):
+All drawers on a phone are one component with one flow in the code (Gimenes #6174, #6175, #6221). Only `side` changes the look. New message, Salas da empresa, the room switcher and the actions of a message use `Drawer` + `DrawerContent`. In the chat, tapping an avatar, author name or mention on a phone opens its profile card in a bottom drawer (Gimenes #7871). The drawer is the card: the card's gradient and foil cover the whole drawer, and the card in it has no frame of its own (`web/features/profile/sheet.ts`). On a computer, a click opens the anchored popover. The room's threads are not a drawer: they are a panel, as the doc (see "The thread's bar on phones"):
 
 1. One engine: `createDrawerMotion` in `web/lib/studio/drawer.ts`. One progress value (0 closed, 1 open) moves the panel's keyframe (`animate-drawer-<side>`) and the scrim's (`animate-drawer-scrim`). Open in 360 ms, close in 260 ms, with the `ease-drawer` curve. A slide lasts in proportion to the distance that is left. With reduced motion, there is no slide.
 2. One gesture: a finger on the panel, the grab bar or the scrim drags the drawer towards its edge, on every side. Past a quarter of its size, it closes. Else it goes back. A drag in content that you scrolled scrolls the content. A finger can catch a drawer while it slides.

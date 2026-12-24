@@ -463,8 +463,6 @@ export interface ApiServices {
   };
   /** Wake the person's listeners for this room (their CLI hub waits on {t:"me", book}). */
   pokeListeners(roomId: string): void;
-  /** The room's ↗: ask this person's CLI hub (any machine) to focus the room's Claude in herdr. */
-  pokeFocus(roomId: string): void;
   /** Ask to join a room: unknown room, already a member, over the rate limit, or asked (the owner is told once). */
   requestAccess(
     roomId: string,
@@ -2143,15 +2141,6 @@ export const roomApi = accountApi
         502,
       );
     }
-  })
-  // ↗ through the person's channel to their CLI hub, which asks the local herdr runner: the page never talks to
-  // 127.0.0.1 itself, so the browser's Local Network Access permission isn't needed (Gui, 14/11).
-  .post("/api/books/:id/focus", async (c) => {
-    const svc = c.get("svc"),
-      id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    svc.pokeFocus(id);
-    return c.json(ok, 200);
   })
   .post("/api/books/:id/request", async (c) => {
     const r = await c.get("svc").requestAccess(c.req.param("id"));

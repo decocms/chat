@@ -4,13 +4,15 @@ export type Menu = { question: string; options: string[]; selected: number };
 /** The server's limits on a question's choices (src/agent.ts choicesOf). */
 const CHOICES = { min: 2, max: 8, length: 120 };
 const OPTION_PREFIX = /^\s*([❯›]\s*)?\d\.\s+/;
+/** The last line of OpenCode's question box: its keys. */
+const OPENCODE_FOOT = /↑↓ select\s+enter submit\s+esc dismiss/;
 /** OpenCode's question box: `┃` at the left, a description under each option, and its keys in the last line. Its cursor
  *  is a color, so no row shows it; a digit picks its option. "Type your own answer" needs text: it is left out.
  *  Null when the room can't ask it (CHOICES): its person answers in the terminal. A long label is cut, since the answer
  *  finds its option by the label; two labels that are the same after the cut are refused. */
 function opencodeMenu(screen: string): Menu | null {
   const lines = screen.split("\n").map((l) => l.replace(/^\s*┃/, "").trimEnd());
-  const foot = lines.map((l) => /↑↓ select\s+enter submit\s+esc dismiss/.test(l)).lastIndexOf(true);
+  const foot = lines.map((l) => OPENCODE_FOOT.test(l)).lastIndexOf(true);
   const head = lines.slice(0, Math.max(foot, 0)).map((l) => l.trim()).lastIndexOf("Questions");
   if (head < 0) return null;
   const box = lines.slice(head + 1, foot);
@@ -35,6 +37,8 @@ export function menuOf(screen: string): Menu | null {
   let last = -1;
   for (let i = lines.length - 1; i >= 0; i--) if (OPTION.test(lines[i])) { last = i; break; }
   if (last < 0) return null;
+  // A box that the room can't ask, below a list in a message: that list is not the question.
+  if (lines.slice(last).some((l) => OPENCODE_FOOT.test(l))) return null;
   let first = last;
   while (first > 0 && OPTION.test(lines[first - 1])) first--;
   const rows = lines.slice(first, last + 1);

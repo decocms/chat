@@ -7,21 +7,32 @@
   let {
     face,
     vb,
+    fresh = false,
   }: {
     face: {
       kind: string;
       email: string;
       read?: boolean;
+      upTo?: number;
       person: boolean;
     };
     vb: Pick<ChatBridge, "avatarVersion">;
+    /** It came after the first draw: it fades in, and nothing moves. */
+    fresh?: boolean;
   } = $props();
 </script>
 
 <span
   data-reader-read={face.read}
   data-reader-person={face.person || undefined}
-  class="relative inline-flex"
+  data-reader-partial={face.upTo || undefined}
+  class={[
+    "relative inline-flex",
+    // Read only the first messages of the run; the list says how many.
+    face.upTo && "opacity-50",
+    fresh &&
+      "animate-in [--tw-enter-opacity:0] duration-150 motion-reduce:animate-none",
+  ]}
   >{#if face.person}<Avatar
       subject={{
         kind: "person",

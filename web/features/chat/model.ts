@@ -23,6 +23,7 @@ import { isCallNote } from "../../../shared/call";
 import type { Ack, Message, Room } from "../../../shared/room";
 import type { ChatBridge, ChatMessage } from "../../app/chatTypes";
 import type { RichAuthor } from "../rich-text/types";
+import type { Work } from "./presenceLine";
 import { isGroupBook } from "../room-scope/groupBook";
 type Receipt = NonNullable<Room["receipts"]>[number];
 function lastWhere<T>(
@@ -418,12 +419,18 @@ export type MessageStatus = {
    *  with "Pedir de novo" (resumeStatuses). `tag` is the agent's full @form for the reply, `tries` how many times you
    *  asked again since its last answer. */
   resume?: { tag: string; tries: number };
+  /** The message it is about, when the line is not under it: a run has one line, at its end (messageFooters). `nth` is
+   *  the message's place in the run. */
+  on?: { id: number; nth: number };
+  /** On the last line: what the agent does (presenceLine.ts withWorkers). */
+  work?: Work;
 };
 /** How long a "Pedir de novo" reads as "está fazendo isso" while the agent has not acked it yet. */
 export const RESUME_WAIT = 5 * 60_000;
 /** After this many tries with no answer, the footer says "sem resposta" (the button stays). */
 export const RESUME_TRIES = 2;
-export type Reader = { receipt: Receipt; read: boolean };
+/** `upTo`: how many messages of the run they read, when they did not read its last one. */
+export type Reader = { receipt: Receipt; read: boolean; upTo?: number };
 export type MessageFooter = {
   statuses: MessageStatus[];
   readers: Reader[];
@@ -580,6 +587,8 @@ export function messageFooters(
     number,
     readonly MessageStatus[]
   > = ackStatuses(room, now),
+  /** Your unsent messages (their ids are negative): they end your run before the room has them. */
+  unsent: readonly ChatMessage[] = [],
 ): Map<number, MessageFooter> {
   const footers = new Map<number, MessageFooter>(),
     seen = new Set<string>();
@@ -642,26 +651,48 @@ export function messageFooters(
       continue;
     at(message.id).readers.push({ receipt, read: receipt.read >= message.id });
   }
-  // One "seen" per run of messages from the same person (Gui #5742): readers and the agents that passed move to the
-  // last message of the run, one face per person. Statuses (blocked, doing, waiting) stay on the message they are about.
-  for (let i = 0; i < list.length - 1; i++) {
-    const from = footers.get(list[i].id);
-    if (!from || !continues(list[i], list[i + 1])) continue;
-    const to = at(list[i + 1].id),
-      last = list[i + 1].id;
-    const has = (who: string, email: string) =>
-      to.readers.some(
-        (r) => agentOf(r.receipt) === who && r.receipt.email === email,
-      ) ||
-      to.passed.some((p) => agentOf(p.ack) === who && p.ack.email === email);
-    for (const r of from.readers)
-      if (!has(agentOf(r.receipt), r.receipt.email))
-        to.readers.push({ receipt: r.receipt, read: r.receipt.read >= last });
-    for (const p of from.passed)
-      if (!has(agentOf(p.ack), p.ack.email)) to.passed.push(p);
-    from.readers = [];
-    from.passed = [];
-    if (!from.statuses.length) footers.delete(list[i].id);
+  // One line per run of messages from the same person (Gui #5742): readers and the agents that passed move to the last
+  // message of the run, one face per person. The statuses go with them and say which message they are about (`on`), so
+  // no line opens between two messages of a run.
+  const flow = [...list, ...unsent];
+  for (let end = 0, start = 0; end < flow.length; end++) {
+    const next = flow[end + 1];
+    if (next && continues(flow[end], next) && !newDay(flow[end], next))
+      continue;
+    const run = flow.slice(start, end + 1),
+      last = flow[end].id;
+    start = end + 1;
+    if (run.length < 2) continue;
+    for (let i = run.length - 2; i >= 0; i--) {
+      const from = footers.get(run[i].id);
+      if (!from) continue;
+      const to = at(last);
+      const has = (who: string, email: string) =>
+        to.readers.some(
+          (r) => agentOf(r.receipt) === who && r.receipt.email === email,
+        ) ||
+        to.passed.some((p) => agentOf(p.ack) === who && p.ack.email === email);
+      for (const r of from.readers)
+        if (!has(agentOf(r.receipt), r.receipt.email))
+          to.readers.push({
+            receipt: r.receipt,
+            read: last > 0 && r.receipt.read >= last,
+          });
+      for (const p of from.passed)
+        if (!has(agentOf(p.ack), p.ack.email)) to.passed.push(p);
+      to.statuses.unshift(
+        ...from.statuses.map((s) => ({
+          ...s,
+          on: { id: run[i].id, nth: i + 1 },
+        })),
+      );
+      footers.delete(run[i].id);
+    }
+    for (const r of footers.get(last)?.readers ?? [])
+      if (!r.read)
+        r.upTo =
+          run.filter((m) => m.id > 0 && m.id <= r.receipt.read).length ||
+          undefined;
   }
   // Read before delivered; people before agents ("Visto por Ana, Bia e Claude de Ana").
   for (const footer of footers.values())
@@ -680,6 +711,7 @@ export function footerFaces(footer: MessageFooter, working = false) {
     kind: r.receipt.kind || r.receipt.who,
     email: r.receipt.email,
     read: r.read as boolean | undefined,
+    upTo: r.upTo,
     person: !!r.receipt.person,
   }));
   for (const p of working
@@ -691,6 +723,7 @@ export function footerFaces(footer: MessageFooter, working = false) {
         kind: p.ack.kind || p.ack.who,
         email: p.ack.email,
         read: undefined,
+        upTo: undefined,
         person: false,
       });
   return faces;

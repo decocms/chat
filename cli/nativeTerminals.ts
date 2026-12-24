@@ -2,7 +2,7 @@
 // `deco-chat watch --terminals native` or DECO_CHAT_TERMINALS=native). Each agent runs in a PTY of Bun
 // (`Bun.spawn({ terminal })`), and a headless xterm (`@xterm/headless`) keeps its screen, so the runner reads menus and
 // the trust question the way it read them from herdr-core. A file per terminal in ~/.deco-chat/terminals/ says what runs
-// (pid, room, folder, state), for people and for `deco-chat attach`.
+// (pid, room, folder, state).
 // Limits of this first version:
 // - The PTYs live in the runner's process. When the runner ends (an update of the CLI, `watch` stopped), its agents end
 //   too, and its next start opens them again with --resume (the conversation is kept).
@@ -17,7 +17,6 @@ import type { RunSpec, TerminalInfo, TerminalRow, Terminals } from "./terminals"
 /** The parts of Bun's PTY that this file uses (the CLI is type-checked for Node, without Bun's types). */
 type BunPty = {
   write(data: string | Uint8Array): number;
-  resize(cols: number, rows: number): void;
   close(): void;
 };
 type BunProc = {
@@ -100,8 +99,6 @@ type Entry = {
   screen: HeadlessTerminal;
   status: string;
   started_at: number;
-  /** Bytes from the PTY go to these too (an attached terminal). */
-  taps: Set<(d: Uint8Array) => void>;
 };
 
 /** The parts of @xterm/headless's Terminal that this file uses. */
@@ -109,9 +106,7 @@ type HeadlessTerminal = {
   cols: number;
   rows: number;
   write(data: string | Uint8Array, cb?: () => void): void;
-  resize(cols: number, rows: number): void;
   onData(f: (d: string) => void): unknown;
-  loadAddon(a: unknown): void;
   dispose(): void;
   buffer: {
     active: {
@@ -127,19 +122,13 @@ export type NativeTerminals = Terminals & {
   readonly dir: string;
   /** Wait until every PTY byte read so far is on its screen (tests, and a read right after a write). */
   flush(address: string): Promise<void>;
-  /** Follow a terminal: its screen so far (ANSI, to repaint), then every new byte. Returns the unfollow. */
-  tap(address: string, f: (d: Uint8Array) => void): { screen: string; off: () => void };
-  /** Type raw bytes (an attached person's keys). */
-  write(address: string, data: string | Uint8Array): void;
-  /** Resize its PTY and screen. */
-  resize(address: string, cols: number, rows: number): void;
   /** Hang up every terminal (the runner ends). */
   closeAll(): void;
 };
 
-/** The size of a terminal while nobody is attached. */
-export const COLS = 120;
-export const ROWS = 40;
+/** The size of a terminal. */
+const COLS = 120;
+const ROWS = 40;
 
 /** Native terminals, with the registry in `dir`. Throws when this runtime has no PTY (see nativeUnsupported). */
 export async function nativeTerminals(o: {
@@ -151,10 +140,8 @@ export async function nativeTerminals(o: {
   const { Terminal } = (await import("@xterm/headless")) as unknown as {
     Terminal: new (o: Record<string, unknown>) => HeadlessTerminal;
   };
-  const { SerializeAddon } = (await import("@xterm/addon-serialize")) as unknown as {
-    SerializeAddon: new () => { serialize(o?: Record<string, unknown>): string };
-  };
   mkdirSync(o.dir, { recursive: true, mode: 0o700 });
+  rmSync(join(o.dir, "attach.sock"), { force: true }); // the socket of `deco-chat attach` (CLI 1.10.184 to 1.10.201)
   // A file of an earlier runner: its PTYs ended with it (their programs got SIGHUP). The failsafe sweep of the runner
   // kills what may be left of them.
   let stale = 0;
@@ -165,7 +152,6 @@ export async function nativeTerminals(o: {
     }
   if (stale) o.log?.(`native terminals: removed ${stale} file(s) of an earlier runner from ${o.dir}`);
   const live = new Map<string, Entry>();
-  const serializers = new Map<string, { serialize(o?: Record<string, unknown>): string }>();
   const file = (address: string) => join(o.dir, `${address}.json`);
   const save = (e: Entry) => {
     const entry: RegistryEntry = {
@@ -187,7 +173,6 @@ export async function nativeTerminals(o: {
     const e = live.get(address);
     if (!e) return;
     live.delete(address);
-    serializers.delete(address);
     try {
       e.proc.terminal?.close();
     } catch {}
@@ -228,9 +213,6 @@ export async function nativeTerminals(o: {
     run(spec) {
       const address = `pty-${randomBytes(4).toString("hex")}`;
       const screen = new Terminal({ cols: COLS, rows: ROWS, scrollback: 2000, allowProposedApi: true });
-      const serializer = new SerializeAddon();
-      screen.loadAddon(serializer);
-      const taps = new Set<(d: Uint8Array) => void>();
       const proc = spawn(spec.argv, {
         cwd: spec.cwd,
         env: env(),
@@ -238,20 +220,15 @@ export async function nativeTerminals(o: {
           cols: COLS,
           rows: ROWS,
           name: "xterm-256color",
-          data: (_t, d) => {
-            screen.write(d);
-            for (const f of taps) f(d);
-          },
+          data: (_t, d) => screen.write(d),
         },
       });
-      // The program's questions to its terminal (cursor position, colors): the headless screen answers them while
-      // nobody is attached; an attached terminal answers them itself.
+      // The program's questions to its terminal (cursor position, colors): the headless screen answers them.
       screen.onData((d) => {
-        if (!taps.size && live.has(address)) proc.terminal?.write(d);
+        if (live.has(address)) proc.terminal?.write(d);
       });
-      const e: Entry = { address, spec, labels: { ...spec.labels }, proc, screen, status: "idle", started_at: Date.now(), taps };
+      const e: Entry = { address, spec, labels: { ...spec.labels }, proc, screen, status: "idle", started_at: Date.now() };
       live.set(address, e);
-      serializers.set(address, serializer);
       save(e);
       // It ends when its program ends (hc's --rm).
       void proc.exited.then(() => {
@@ -298,18 +275,6 @@ export async function nativeTerminals(o: {
       drop(address);
     },
     flush: (address) => new Promise((r) => must(address).screen.write("", r)),
-    tap(address, f) {
-      const e = must(address);
-      e.taps.add(f);
-      return { screen: serializers.get(address)?.serialize() ?? "", off: () => void e.taps.delete(f) };
-    },
-    write: (address, data) => void must(address).proc.terminal?.write(data),
-    resize(address, cols, rows) {
-      const e = must(address);
-      if (cols < 2 || rows < 2 || (cols === e.screen.cols && rows === e.screen.rows)) return;
-      e.proc.terminal?.resize(cols, rows);
-      e.screen.resize(cols, rows);
-    },
     closeAll() {
       for (const address of [...live.keys()]) {
         try {

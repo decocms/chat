@@ -60,13 +60,13 @@ describe("the desired list", () => {
     expect(desiredFromRows(rows, "M").map((d) => d.kind)).toEqual(["claude", "opencode"]);
   });
   test("an older runner gets its Claude, not the OpenCode it would open as a Claude", () => {
-    const rows = [row("claude", "1.10.201"), row("opencode", "1.10.201"), row("opencode", null)];
+    const rows = [row("claude", "1.10.202"), row("opencode", "1.10.202"), row("opencode", null)];
     expect(desiredFromRows(rows, "M").map((d) => d.kind)).toEqual(["claude"]);
   });
   test("opensKind", () => {
     expect(opensKind("opencode", OPENCODE_CLI)).toBe(true);
-    expect(opensKind("opencode", "1.10.201")).toBe(false);
-    expect(opensKind("codex", "1.10.201")).toBe(true);
+    expect(opensKind("opencode", "1.10.202")).toBe(false);
+    expect(opensKind("codex", "1.10.202")).toBe(true);
     expect(opensKind("claude", null)).toBe(false);
   });
   // The gate must name the release that ships OpenCode. The first release after it changes this to `RELEASE` is not older.
@@ -78,7 +78,7 @@ describe("the desired list", () => {
   test("a computer offers OpenCode only when its runner opens it", () => {
     const kinds = JSON.stringify({ claude: "2.1.0", opencode: "2.6.6" });
     expect(offeredKinds(kinds, OPENCODE_CLI)).toEqual({ claude: "2.1.0", opencode: "2.6.6" });
-    for (const runner of ["1.10.201", null]) expect(offeredKinds(kinds, runner)).toEqual({ claude: "2.1.0" });
+    for (const runner of ["1.10.202", null]) expect(offeredKinds(kinds, runner)).toEqual({ claude: "2.1.0" });
     expect(offeredKinds(null, OPENCODE_CLI)).toBeNull();
     expect(offeredKinds("{", OPENCODE_CLI)).toBeNull();
   });
