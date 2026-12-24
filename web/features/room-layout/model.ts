@@ -85,11 +85,3 @@ export function threadsClosedBefore(
  * this long after the pointer leaves, so the pointer can reach it (Pamela's mock "J evoluída", B · hover). */
 export const PEEK_OPEN_MS = 150,
   PEEK_GRACE_MS = 300;
-// The room drawer slides and drags like every phone drawer (web/lib/studio/drawer.ts).
-export {
-  drawerProgress as sheetProgress,
-  drawerEndpoint as sheetEndpoint,
-  drawerEasing as sheetEasing,
-  DRAWER_OPEN_MS as SHEET_OPEN_MS,
-  DRAWER_CLOSE_MS as SHEET_CLOSE_MS,
-} from "../../lib/studio/drawer";

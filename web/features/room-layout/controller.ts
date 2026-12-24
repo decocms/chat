@@ -12,6 +12,7 @@ import {
 } from "./model";
 import { createRoomSheetHistory } from "./history";
 import { createRoomGeometry, type RoomGeometry } from "./geometry";
+import { LEAVING_MS } from "./viewMotion";
 import type {
   RoomLayoutBrowser,
   RoomLayoutController,
@@ -117,7 +118,8 @@ export function createRoomLayout(
     sidebarPeek: false,
     mobile: false,
     closingUnconfirmed: false,
-    presentedSheet: null,
+    switched: false,
+    leavingPane: null,
     columnSliding: null,
     documentWidth: 380,
     documentMaximum: 380,
@@ -134,13 +136,28 @@ export function createRoomLayout(
     value = { ...value, ...patch };
     state.set(value);
   };
+  // Whether the view changes by a switch among the room's views (types.ts `switched`).
+  let switching = false;
+  const switchView = (run: () => void) => {
+    const before = switching;
+    switching = true;
+    try {
+      run();
+    } finally {
+      switching = before;
+    }
+  };
+  const showSheet = (sheet: RoomLayoutState["sheet"]) => {
+    if (value.sheet !== sheet)
+      publish({ sheet, switched: value.mobile && switching });
+  };
   const history = createRoomSheetHistory({
     browser,
     current,
     changed(sheet) {
       if (!active) return;
       const closed = value.sheet !== null && sheet === null;
-      publish({ sheet });
+      showSheet(sheet);
       if (closed && current()) options.onDocumentClosed();
       geometry?.sync(value);
     },
@@ -153,8 +170,17 @@ export function createRoomLayout(
     deferSheet: history.deferNavigation,
   });
   const intent = intents.run;
+  let leavingTimer: unknown = null;
   const pane = (next: RoomLayoutState["pane"]) => {
     const changed = value.pane !== next;
+    if (changed && value.mobile && value.sheet === "doc") {
+      if (leavingTimer !== null) browser.cancel(leavingTimer);
+      publish({ leavingPane: value.pane });
+      leavingTimer = browser.schedule(() => {
+        leavingTimer = null;
+        if (active) publish({ leavingPane: null });
+      }, LEAVING_MS);
+    }
     if (!value.documentVisible && !value.mobile)
       rememberDocument(browser, true);
     publish({ pane: next, documentVisible: true });
@@ -212,19 +238,23 @@ export function createRoomLayout(
           value.pane === next;
         pane(next);
         if (value.mobile && flags.open) {
-          if (toggle) history.close();
-          else history.open("doc");
+          switchView(() => {
+            if (toggle) history.close();
+            else history.open("doc");
+          });
         }
       });
     },
     toggleDocument() {
       intent(() => {
         if (value.mobile) {
-          if (value.sheet === "doc") history.close();
-          else {
-            publish({ documentVisible: true });
-            history.open("doc");
-          }
+          switchView(() => {
+            if (value.sheet === "doc") history.close();
+            else {
+              publish({ documentVisible: true });
+              history.open("doc");
+            }
+          });
         } else {
           rememberDocument(browser, !value.documentVisible);
           publish({ documentVisible: !value.documentVisible });
@@ -295,19 +325,20 @@ export function createRoomLayout(
       intent(() => {
         if (value.mobile && value.sheet !== which) {
           if (which === "doc") publish({ documentVisible: true });
-          history.open(which);
+          switchView(() => history.open(which));
         }
       });
     },
     showThreads() {
       if (!current()) return;
-      publish({ sheet: "side" });
+      showSheet("side");
       geometry?.sync(value);
     },
+    switchView,
     closeSheet(pick = false) {
       intent(() => {
         if (pick) history.take();
-        else history.close();
+        else switchView(() => history.close());
       });
     },
     takeSheetEntry() {
@@ -320,7 +351,12 @@ export function createRoomLayout(
       history.beforeNavigation();
       geometry?.cancelGestures();
     },
-    consumePop: history.consumePop,
+    consumePop(drawn = false) {
+      if (drawn) return history.consumePop();
+      let taken = false;
+      switchView(() => (taken = history.consumePop()));
+      return taken;
+    },
     deferNavigation: history.deferNavigation,
     retryHistory() {
       if (current()) history.retry();
@@ -365,7 +401,7 @@ export function createRoomLayout(
           if (active && mountRevision === ticket) publish(patch);
         },
         escaped: () => {
-          if (current()) intent(() => history.close());
+          if (current()) intent(() => switchView(() => history.close()));
         },
         mobile(mobile) {
           if (!current() || value.mobile === mobile) return;
@@ -388,6 +424,7 @@ export function createRoomLayout(
       if (!active) return;
       active = false;
       stopPeekTimer();
+      if (leavingTimer !== null) browser.cancel(leavingTimer);
       intents.dispose();
       history.dispose();
       stopMount();
@@ -396,7 +433,7 @@ export function createRoomLayout(
       publish({
         active: false,
         sheet: null,
-        presentedSheet: null,
+        leavingPane: null,
         closingUnconfirmed: false,
         resizing: false,
         sidebarPeek: false,

@@ -829,7 +829,6 @@
   --animate-drawer-left: vb-drawer-left 1s linear both paused;
   --animate-drawer-right: vb-drawer-right 1s linear both paused;
   --animate-drawer-scrim: vb-drawer-scrim 1s linear both paused;
-  --animate-room-pane: vb-room-pane 1s linear both paused;
   --animate-room-document-width: vb-room-document-width 1s linear both paused;
   --animate-room-document-width-closed: vb-room-document-width-closed 1s linear
     both paused;
@@ -875,16 +874,6 @@
     }
   }
   /* Phones: a pane fades in where the chat was, with a short rise. */
-  @keyframes vb-room-pane {
-    from {
-      opacity: 0;
-      transform: translateY(0.75rem);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
   @keyframes vb-room-document-width {
     from {
       width: 260px;

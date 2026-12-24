@@ -3,6 +3,7 @@
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
+  import { viewClass } from "./viewMotion";
   import { holdNotice } from "../snackbar/store";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
   let props: RoomLayoutProps = $props();
@@ -107,14 +108,12 @@
   $effect(() => {
     if (threadsShown) threadsOpened = true;
   });
-  const docPresented = $derived($view.presentedSheet === "doc");
   const docLive = $derived(!$view.mobile || $view.sheet === "doc");
   // A phone builds the sheet's content when it first opens, then keeps its state. The cells around it are always there:
   // the geometry reads them.
-  const documentRequested = $derived(docLive || docPresented);
   let documentOpened = $state(false);
   $effect(() => {
-    if (documentRequested) documentOpened = true;
+    if (docLive) documentOpened = true;
   });
   const rightVisible = $derived($view.documentVisible);
   // A column that slides shut stays drawn until it is gone, so the chat widens with it.
@@ -164,11 +163,11 @@
   const paneClass = $derived(
     tabs
       ? // A tab, not a floor: it fills the space between the header and the bar.
-        "col-start-2 row-start-3 row-end-6 z-20 h-full w-full animate-room-pane"
+        "col-start-2 row-start-3 row-end-6 h-full w-full"
       : $view.mobile
         ? // Phones: the pane takes the chat's place (under the top bar and the files strip), not a drawer.
           [
-            "col-start-2 row-start-3 z-20 h-full w-full animate-room-pane",
+            "col-start-2 row-start-3 h-full w-full",
             overComposer
               ? "row-end-5"
               : "row-end-6 pb-[env(safe-area-inset-bottom)]",
@@ -261,8 +260,15 @@
           inert={!threadsShown}
           aria-label={props.labels.threads}
           class={[
-            "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background",
-            !threadsShown && "invisible",
+            "relative col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background",
+            // Its floating + is in the panel, 72 px over the screen's foot as the home's, so it moves with the panel.
+            tabs &&
+              "[&_[data-room-fab]]:absolute [&_[data-room-fab]]:bottom-3.5",
+            viewClass({
+              shown: threadsShown,
+              covered: $view.sheet === "doc",
+              switched: $view.switched,
+            }),
             tabs ? "row-end-6" : "row-end-6 pb-[env(safe-area-inset-bottom)]",
           ]}
         >
@@ -499,9 +505,15 @@
           "transition-[translate,opacity] duration-200 ease-out starting:translate-x-6 starting:opacity-0 motion-reduce:transition-none",
           $view.columnSliding === "close" && "translate-x-6 opacity-0 ease-in",
         ],
-        props.overlayOpen || ($view.mobile && !docPresented)
-          ? "invisible"
-          : "visible",
+        $view.mobile
+          ? viewClass({
+              shown: docLive && !props.overlayOpen,
+              covered: $view.sheet === "side",
+              switched: $view.switched,
+            })
+          : props.overlayOpen
+            ? "invisible"
+            : "visible",
       ]}
     >
       <!-- The column's content, at the column's width. -->
@@ -519,11 +531,11 @@
         <!-- The pane stays mounted under the launcher, so its state is kept for the next pick. -->
         <div
           class={[
-            "min-h-0 flex-1 flex-col overflow-auto overscroll-contain",
+            "relative min-h-0 flex-1 flex-col overflow-auto overscroll-contain",
             props.launcher && !$view.mobile && columnShown ? "hidden" : "flex",
           ]}
         >
-          {#if documentOpened || documentRequested}{@render props.document()}{/if}
+          {#if documentOpened || docLive}{@render props.document()}{/if}
         </div>
       </div>
     </section>

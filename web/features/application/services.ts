@@ -615,7 +615,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       options.device?.cancel();
       navigation.pageLeft();
     },
-    consumePop: () => currentLease()?.adapter.consumePop() ?? false,
+    consumePop: () => currentLease()?.adapter.consumePop(popDrawn) ?? false,
     deferNavigation: (callback) =>
       currentLease()?.adapter.deferNavigation(callback) ?? false,
     sameRoom(target) {
@@ -781,6 +781,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   let place = entryPlace(browser.history.state);
   /** The top bar's back is going to the parent route: no page of the app is before this one. */
   let goingUp = false;
+  /** The browser already animated the gesture of the pop that runs now (`hasUAVisualTransition`). */
+  let popDrawn = false;
   function pop(drawn = false) {
     if (!active || sessionDenied) return;
     const next = entryPlace(browser.history.state),
@@ -790,6 +792,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       applicationRoute(browser.href()),
       kind,
       () => {
+        popDrawn = drawn;
         if (active && !sessionDenied) router.pop();
       },
       drawn,

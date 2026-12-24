@@ -26,6 +26,7 @@
   import Chat from "../chat/Chat.svelte";
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
+  import { PANE_ENTERS, PANE_LEAVES } from "../room-layout/viewMotion";
   import Composer from "../composer/Composer.svelte";
   import ComposerSlot from "../composer/ComposerSlot.svelte";
   import SmartComposer from "../smart-inbox/SmartComposer.svelte";
@@ -641,9 +642,7 @@
     FileViewer = $derived($viewerView.component);
   const viewerState = owner.viewer.state;
   const documentShown = $derived(
-    $geometry.mobile
-      ? $geometry.sheet === "doc" || $geometry.presentedSheet === "doc"
-      : $geometry.documentVisible,
+    $geometry.mobile ? $geometry.sheet === "doc" : $geometry.documentVisible,
   );
   $effect(() => {
     if (documentShown) {
@@ -656,6 +655,15 @@
     }
     if ($viewerState.open) void viewerModule.ensure();
   });
+  /** A pane's own box: `shown` while it is the open one, and on a phone while another pane comes in over it. */
+  const paneBox = (pane: DocumentPane, shown: string) =>
+    $geometry.pane === pane
+      ? [shown, $geometry.leavingPane && PANE_ENTERS]
+      : $geometry.leavingPane === pane
+        ? [shown, PANE_LEAVES]
+        : "hidden";
+  const paneDrawn = (pane: DocumentPane) =>
+    $geometry.pane === pane || $geometry.leavingPane === pane;
   /** A press on an image or a file of the chat loads the viewer before the click opens it. Else the first open shows
    *  the loading dialog, then the viewer: a flash on a phone (Gimenes #6014). */
   $effect(() => {
@@ -665,6 +673,15 @@
         event.target.closest("[data-message-image], [data-file-open]")
       )
         void viewerModule.ensure();
+      // The foot bar's Apps and Arquivos: their code starts to load with the press, so the pane comes in with it.
+      const item =
+        event.target instanceof Element
+          ? event.target
+              .closest("[data-phone-thread-item]")
+              ?.getAttribute("data-phone-thread-item")
+          : null;
+      if (item === "files") void filesModule.ensure();
+      if (item === "apps") void appsModule.ensure();
     };
     document.addEventListener("pointerdown", press, true);
     return () => document.removeEventListener("pointerdown", press, true);
@@ -1334,10 +1351,9 @@
   {#snippet document()}{#if $view}
       <div
         use:taskSurface
-        class={$geometry.pane === "doc"
-          ? "flex h-full min-h-0 flex-col"
-          : "hidden"}
-        hidden={$geometry.pane !== "doc"}
+        class={paneBox("doc", "flex h-full min-h-0 flex-col")}
+        inert={$geometry.pane !== "doc"}
+        hidden={!paneDrawn("doc")}
       >
         {#if smartRoom && $view.header.thread === "main" && !$geometry.mobile && $view.trigger}<!-- The doc "Hoje" (approved mock v5): the week's usage on a
              computer, then the doc the agent keeps. No "Precisa de você" here: chat's summary in the chat has it (Pamela,
@@ -1352,13 +1368,18 @@
               onopen={() => openAgents("usage")}
             />
           </div>{/if}
-        <DocumentPanel {...$view.document} decisions={decisionLog} />
+        <!-- It hides itself for another pane: not while that one comes in over it. --><DocumentPanel
+          {...$view.document}
+          props={paneDrawn("doc")
+            ? { ...$view.document.props, pane: "doc" }
+            : $view.document.props}
+          decisions={decisionLog}
+        />
       </div>
       <div
-        class={$geometry.pane === "view"
-          ? "flex h-full min-h-0 flex-col"
-          : "hidden"}
-        hidden={$geometry.pane !== "view"}
+        class={paneBox("view", "flex h-full min-h-0 flex-col")}
+        inert={$geometry.pane !== "view"}
+        hidden={!paneDrawn("view")}
       >
         {#if SideFilePanel}<SideFilePanel
             {...$view.sideFile}
@@ -1374,10 +1395,9 @@
       </div>
       <div
         use:filesSurface
-        class={$geometry.pane === "files"
-          ? "h-full min-h-0 overflow-auto"
-          : "hidden"}
-        hidden={$geometry.pane !== "files"}
+        class={paneBox("files", "h-full min-h-0 overflow-auto")}
+        inert={$geometry.pane !== "files"}
+        hidden={!paneDrawn("files")}
       >
         {#if Files}<Files {...$view.files} />{:else}<DeferredViewStatus
             phase={$filesView.phase}
@@ -1390,10 +1410,9 @@
           />{/if}
       </div>
       <div
-        class={$geometry.pane === "apps"
-          ? "flex h-full min-h-0 flex-col overflow-auto"
-          : "hidden"}
-        hidden={$geometry.pane !== "apps"}
+        class={paneBox("apps", "flex h-full min-h-0 flex-col overflow-auto")}
+        inert={$geometry.pane !== "apps"}
+        hidden={!paneDrawn("apps")}
       >
         {#if AppsPanel}<AppsPanel
             props={$view.apps}
@@ -1408,8 +1427,9 @@
           />{/if}
       </div>
       <div
-        class={$geometry.pane === "reminders" ? "min-h-0" : "hidden"}
-        hidden={$geometry.pane !== "reminders"}
+        class={paneBox("reminders", "min-h-0")}
+        inert={$geometry.pane !== "reminders"}
+        hidden={!paneDrawn("reminders")}
       >
         {#if Reminders}<Reminders
             {...$view.reminders}
@@ -1426,7 +1446,11 @@
       <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
            their agents as marks on the right of the row, and only "Adicionar agent" under yours. A click on your row opens
            your agents with their switches (mock v4); the queue is in "Adicionar agent" (Pamela, mock v3). -->
-      {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
+      {#if paneDrawn("people")}<div
+          data-pane-people
+          class={paneBox("people", "min-h-0")}
+          inert={$geometry.pane !== "people"}
+        >
           <PhoneRoomSection
             part="people"
             sidebar={$view.sidebar}
@@ -1441,30 +1465,37 @@
               : undefined}
           />
         </div>{/if}
-      {#if $geometry.pane === "search"}<RoomSearch
-          roomId={$view.sidebar.room.id}
-          messages={$view.sidebar.room.messages}
-          members={$view.sidebar.room.members}
-          me={$view.sidebar.room.me}
-          placeholder={searchPlaceholder($view.sidebar.room.book, services.t)}
-          phone={$geometry.mobile}
-          epicTitle={(thread) =>
-            threadTitle($view.sidebar.room, thread) ?? null}
-          vb={{
-            t: services.t,
-            name: $view.sidebar.vb.name,
-            ago: $view.sidebar.vb.ago,
-            avatarVersion: $view.sidebar.vb.avatarVersion,
-          }}
-          agentsById={$view.chat?.vb.agentsById}
-          search={(filter, signal) =>
-            services.personal.api.roomSearch(
-              $view.sidebar.room.id,
-              filter,
-              signal,
-            )}
-          onjump={(id, thread) => $view?.chat?.actions.navigate(id, thread)}
-        />{/if}
+      {#if $geometry.pane === "search"}<!-- Without a pane under it, no box of its own. -->
+        <div
+          class={$geometry.leavingPane
+            ? ["flex h-full min-h-0 flex-col", PANE_ENTERS]
+            : "contents"}
+        >
+          <RoomSearch
+            roomId={$view.sidebar.room.id}
+            messages={$view.sidebar.room.messages}
+            members={$view.sidebar.room.members}
+            me={$view.sidebar.room.me}
+            placeholder={searchPlaceholder($view.sidebar.room.book, services.t)}
+            phone={$geometry.mobile}
+            epicTitle={(thread) =>
+              threadTitle($view.sidebar.room, thread) ?? null}
+            vb={{
+              t: services.t,
+              name: $view.sidebar.vb.name,
+              ago: $view.sidebar.vb.ago,
+              avatarVersion: $view.sidebar.vb.avatarVersion,
+            }}
+            agentsById={$view.chat?.vb.agentsById}
+            search={(filter, signal) =>
+              services.personal.api.roomSearch(
+                $view.sidebar.room.id,
+                filter,
+                signal,
+              )}
+            onjump={(id, thread) => $view?.chat?.actions.navigate(id, thread)}
+          />
+        </div>{/if}
     {/if}{/snippet}
 </RoomLayout>
 {#if $view}{#if FileViewer}<FileViewer

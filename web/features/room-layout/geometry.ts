@@ -8,9 +8,6 @@ import {
   preferredDocumentWidth,
   DOCUMENT_MIN,
   DOCUMENT_WIDTH_KEY,
-  sheetEasing,
-  SHEET_OPEN_MS,
-  SHEET_CLOSE_MS,
 } from "./model";
 import type {
   RoomLayoutBrowser,
@@ -19,9 +16,8 @@ import type {
 } from "./types";
 
 /**
- * One mounted layout owns its observers, the width resize and genuine CSS playback. On phones it fades the doc pane
- * in where the chat was. The threads drawer is not here: it is a Drawer (lib/studio/drawer.ts), like every phone
- * drawer (Gimenes #6221).
+ * One mounted layout owns its observers, the width resize and genuine CSS playback. How a phone's views change is in
+ * viewMotion.ts (classes only).
  */
 export function createRoomGeometry(options: {
   cells: RoomLayoutCells;
@@ -42,12 +38,8 @@ export function createRoomGeometry(options: {
   let active = true,
     rootWidth = cells.root.clientWidth,
     preferred = 380,
-    shown = false,
     last = false,
-    motion: number | null = null,
-    motionRevision = 0,
     syncRevision = 0;
-  let position = 0;
   let opener: HTMLElement | null = null;
   const current = () => active && options.current() && cells.root.isConnected;
   const issue = () => {
@@ -58,14 +50,13 @@ export function createRoomGeometry(options: {
       ? ("vb-room-document-width-closed" as const)
       : ("vb-room-document-width" as const);
   const viewport = createRoomPlayback(
-      cells.viewport,
-      () => "vb-room-viewport",
-      issue,
-    ),
-    doc = createRoomPlayback(cells.document, () => "vb-room-pane", issue);
+    cells.viewport,
+    () => "vb-room-viewport",
+    issue,
+  );
   const docWidth = createRoomPlayback(cells.document, widthName, issue);
   const extraWidths = new Map<HTMLElement, RoomPlayback>();
-  const all: RoomPlayback[] = [viewport, doc, docWidth];
+  const all: RoomPlayback[] = [viewport, docWidth];
   let resize: {
     id: number;
     input: HTMLInputElement;
@@ -73,54 +64,25 @@ export function createRoomGeometry(options: {
     width: number;
   } | null = null;
   const stops = new Set<() => void>();
-  const cancelMotion = () => {
-    motionRevision++;
-    if (motion !== null) win.cancelAnimationFrame(motion);
-    motion = null;
-  };
-  function place(value: number) {
-    position = clamp(value, 0, 1);
-    doc.set(position);
-  }
-  function present(value: boolean) {
-    shown = value;
-    options.changed({ presentedSheet: value ? "doc" : null });
-  }
-  // A slide lasts in proportion to the distance it has left, so a reversed one keeps its speed.
-  const slideTime = (target: 0 | 1, distance: number) =>
-    (target ? SHEET_OPEN_MS : SHEET_CLOSE_MS) * Math.max(0.4, distance);
-  function settle(target: 0 | 1) {
-    cancelMotion();
-    present(true);
-    const start = position,
-      time = win.performance.now(),
-      duration = slideTime(target, Math.abs(target - start)),
-      ticket = motionRevision;
-    const run = () => {
-      motion = null;
-      if (!current() || ticket !== motionRevision) return;
-      const fraction = reduced.matches
-        ? 1
-        : clamp((win.performance.now() - time) / duration, 0, 1);
-      place(start + (target - start) * sheetEasing(fraction));
-      if (fraction < 1) motion = win.requestAnimationFrame(run);
-      else if (!target) {
-        present(false);
-        const focused = cells.root.ownerDocument.activeElement;
-        if (
-          opener?.isConnected &&
-          opener.getClientRects().length &&
-          (focused === cells.root.ownerDocument.body ||
-            (focused && cells.document.contains(focused))) &&
-          !cells.root.ownerDocument.querySelector(
-            "dialog[open], [data-dialog-content], [data-alert-dialog-content]",
-          )
+  /** The pane closed: the focus that was in it goes back to what opened it. After the draw, when that can take it. */
+  function returnFocus() {
+    const to = opener;
+    opener = null;
+    browser.enqueue(() => {
+      const doc = cells.root.ownerDocument,
+        focused = doc.activeElement;
+      if (
+        current() &&
+        to?.isConnected &&
+        to.getClientRects().length &&
+        (focused === doc.body ||
+          (focused && cells.document.contains(focused))) &&
+        !doc.querySelector(
+          "dialog[open], [data-dialog-content], [data-alert-dialog-content]",
         )
-          opener.focus({ preventScroll: true });
-        opener = null;
-      }
-    };
-    run();
+      )
+        to.focus({ preventScroll: true });
+    });
   }
   function releaseResize() {
     const old = resize;
@@ -268,39 +230,24 @@ export function createRoomGeometry(options: {
       value.mobile && value.sheet === "doc" && value.documentVisible;
     followColumn(value);
     if (!value.mobile) {
-      cancelMotion();
       releaseResize();
-      doc.suspend();
-      if (shown) present(false);
-      position = 0;
-      last = false;
-    } else if (shown && !value.documentVisible) {
-      // The pane closed under it: nothing left to fade.
-      cancelMotion();
-      doc.suspend();
-      position = 0;
-      last = false;
-      present(false);
+      opener = null;
     } else if (target !== last) {
-      last = target;
-      if (target) {
-        const focused = cells.root.ownerDocument.activeElement;
-        if (
-          !shown &&
-          focused instanceof HTMLElement &&
-          (focused instanceof HTMLButtonElement ||
-            focused instanceof HTMLAnchorElement) &&
-          !cells.document.contains(focused)
-        )
-          opener = focused;
-        settle(1);
-      } else if (shown) settle(0);
+      const focused = cells.root.ownerDocument.activeElement;
+      if (!target) returnFocus();
+      else if (
+        focused instanceof HTMLElement &&
+        (focused instanceof HTMLButtonElement ||
+          focused instanceof HTMLAnchorElement) &&
+        !cells.document.contains(focused)
+      )
+        opener = focused;
     }
+    last = target;
     const ticket = ++syncRevision;
     browser.enqueue(() => {
       if (current() && ticket === syncRevision) {
         measure();
-        if (shown && value.mobile && motion === null) place(position);
       }
     });
   }
@@ -317,7 +264,6 @@ export function createRoomGeometry(options: {
   const motionChanged = () => {
     if (!current() || !reduced.matches) return;
     const value = options.read();
-    if (shown) settle(value.sheet === "doc" ? 1 : 0);
     if (columnSliding) {
       columnOpen = null;
       followColumn(value);
@@ -437,7 +383,6 @@ export function createRoomGeometry(options: {
       if (!active) return;
       active = false;
       syncRevision++;
-      cancelMotion();
       stopColumnMotion();
       releaseResize();
       observer.disconnect();

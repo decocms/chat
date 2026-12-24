@@ -9993,3 +9993,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A second row (the slot shows one thing at a time). The error in the title (it hides where the text goes).
 - Risk: low. A long error ends with "…" on a small phone.
 - Undo: Revert the pull request.
+
+### 2026-12-24 · fix/room-tab-transition · A room's views on a phone fade as one surface
+
+- Agent: claude-opus-5-6
+- Context: Gimenes: from Chat to Threads in a room, the threads come after their background, and every switch must have the good transition. The list's box had a `duration-150` with no transition property, so the rows transitioned the `visibility` of their panel. Threads had no motion of its own, and Doc had one that a script moved on each frame.
+- Decision:
+  - All the views of the foot bar use the motion that Doc had (a fade and a rise of 12 px over the chat), in the time of the room switch (150 ms, before 360 ms to open and 260 ms to close). CSS transitions run it, so the script engine of the pane is gone.
+  - The view that you leave stays under the new one until that one covers it, so the chat does not show between two panels. A pane that takes another pane's place does the same.
+  - The motion starts two frames in, so the first frame after the tap already shows the new view.
+  - Only a switch in the room has the motion. A page that slides, and a Back gesture that the browser drew, change the view at once.
+  - A press on Apps or Arquivos starts to load its code, before the click.
+- Other options: A slide to the side, as between tabs of some Android apps (`motion.ts` says that a foot bar's tabs do not slide). The browser's view transition, as in the room switch (it takes a picture of the screen first, takes no touch while it runs, and looks the same). Build the threads list before the tap (the first open is faster, but each room that opens on a phone then builds it).
+- Risk: medium. No one tested it on a real iPhone.
+- Undo: revert the pull request.
+- Status: open
