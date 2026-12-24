@@ -935,7 +935,8 @@ export function createChatViewport(options: {
             lastTop = next.metrics().top;
             return;
           }
-          if (atBottom) pin();
+          // At its unread line a thread can be this near to its end: only a scroll of the reader takes it to the end.
+          if (atBottom && (pinned || value.top !== lastTop)) pin();
           else if (value.top < lastTop - 2) {
             // The reader scrolls up: the chat does not land on the unread line any more.
             unpin();
@@ -1023,7 +1024,7 @@ export function createChatViewport(options: {
           const value = ownedSurface.metrics();
           ownedSurface.top(value.top + offset - UNREAD_TOP);
           const after = ownedSurface.metrics();
-          if (after.height - after.top - after.client >= 80) {
+          if (after.height - after.top - after.client > 1) {
             unpin();
             // The ↓ button counts the unread messages under the fold (report).
             leftAt = (divider ?? 1) - 1;
