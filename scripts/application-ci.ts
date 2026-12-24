@@ -301,6 +301,13 @@ try {
             args: [],
             output: resolve(reportDirectory, "composer-slot"),
           },
+          // A thread with new messages: its first frame already has them, and nothing moves after it.
+          {
+            name: "thread first frame",
+            script: "scripts/thread-first-frame-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "thread-first-frame"),
+          },
         ]
       : suite === "application"
         ? [

@@ -117,3 +117,20 @@ describe("/api/me after pokes", () => {
     personal.dispose();
   });
 });
+
+test("the next answer: not the one in memory, and the one in memory when none comes", async () => {
+  const { personal, advance } = session();
+  await personal.refresh();
+  const seen: string[] = [];
+  void personal.nextAnswer(15_000).then(() => seen.push("answer"));
+  await advance(9_000);
+  expect(seen).toEqual([]);
+  // The read that a reconnect starts after a random 0-10 s.
+  personal.invalidate();
+  await advance(600);
+  expect(seen).toEqual(["answer"]);
+  const last = personal.nextAnswer(15_000);
+  await advance(15_000);
+  expect((await last)?.email).toBe("ana@example.test");
+  personal.dispose();
+});
