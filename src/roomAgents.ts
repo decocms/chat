@@ -204,8 +204,6 @@ export async function verifiedSession(
   }
   return null;
 }
-export const sessionOf = async (raw: string | null, agent: string) =>
-  (await verifiedSession(raw, agent))?.id ?? null;
 
 /** The agent that a runner gives the Claude it opens: DECO_CHAT_AGENT=<agent id>:<nonce>, sent as x-deco-chat-agent. An
  *  older runner gives DECO_CHAT_SEAT=<room row id>:<nonce> (x-deco-chat-seat): the same agent. */

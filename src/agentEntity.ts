@@ -352,7 +352,7 @@ export const ADOPT_WINDOW = 30 * 60_000;
 
 /** Whether adoptAgent would make the person's first agent of the room for this session. All of these hold:
  *  - it is a Claude Code, Codex or OpenCode session of the CLI (`session`: its id hashes to the connection's, src/roomAgents.ts
- *    sessionOf), never another MCP client (Claude.ai) or a plain terminal, which nothing would run as an agent;
+ *    verifiedSession), never another MCP client (Claude.ai) or a plain terminal, which nothing would run as an agent;
  *  - it is new: its connection row was made in the last ADOPT_WINDOW, has no launch token, and never ran an agent in any
  *    room (no agent row points at it, and it never read a room with an @name);
  *  - the person is a member of the room (their own members row);

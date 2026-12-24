@@ -28,22 +28,28 @@ const CLIENT_SCRIPT: readonly [RegExp, ClientKind][] = [
 const clientOf = (p: Proc): ClientKind | undefined =>
   (CLIENT.exec(p.exe)?.[2]?.toLowerCase() as ClientKind | undefined) ??
   CLIENT_SCRIPT.find(([script]) => script.test(p.command ?? ""))?.[1];
-/** Walk up from `start` to the first claude, codex or opencode, else undefined. `parent` returns null (or throws) when
- *  it can't read a pid: the walk stops there. */
-export function agentAncestor(
-  start: number,
-  parent: (pid: number) => Proc | null,
-): { pid: number; kind: ClientKind } | undefined {
+/** The processes from `start` up, nearest first, at most 8. `parent` returns null (or throws) when it can't read a pid:
+ *  the walk stops there. */
+function* ancestors(start: number, parent: (pid: number) => Proc | null): Generator<Proc & { pid: number }> {
   let pid = start;
   try {
     for (let i = 0; i < 8 && pid > 1; i++) {
       const p = parent(pid);
-      if (!p) break;
-      const kind = clientOf(p);
-      if (kind) return { pid, kind };
+      if (!p) return;
+      yield { ...p, pid };
       pid = p.ppid;
     }
   } catch {}
+}
+/** Walk up from `start` to the first claude, codex or opencode, else undefined. */
+export function agentAncestor(
+  start: number,
+  parent: (pid: number) => Proc | null,
+): { pid: number; kind: ClientKind } | undefined {
+  for (const p of ancestors(start, parent)) {
+    const kind = clientOf(p);
+    if (kind) return { pid: p.pid, kind };
+  }
   return undefined;
 }
 
@@ -79,14 +85,15 @@ export function winProcesses(run = (): string =>
   }
 }
 
-/** The real system's process table as `parent` reads it: Windows reads CIM once, macOS/Linux ask `ps` per pid. */
-function systemParent(): (pid: number) => Proc | null {
+/** The real system's process table as `parent` reads it: Windows reads CIM once, macOS/Linux ask `ps` per pid.
+ *  `column`: what `ps` gives as `exe`, the executable or the whole command line. */
+function systemParent(column: "comm" | "command" = "comm"): (pid: number) => Proc | null {
   if (process.platform === "win32") {
     const table = winProcesses();
     return (pid) => table?.get(pid) ?? null;
   }
   return (pid) => {
-    const [ppid, ...exe] = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], {
+    const [ppid, ...exe] = execFileSync("ps", ["-o", `ppid=,${column}=`, "-p", String(pid)], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     })
@@ -102,29 +109,8 @@ export const ownAgentPid = (): number | undefined => agentPid(process.ppid, syst
 export const ownAgentKind = (): ClientKind | undefined => agentAncestor(process.ppid, systemParent())?.kind;
 
 /** The command lines of the processes above this one, nearest first. */
-export function ancestorCommands(): string[] {
-  const table = process.platform === "win32" ? winProcesses() : null;
-  const out: string[] = [];
-  let pid = process.ppid;
-  try {
-    for (let i = 0; i < 8 && pid > 1; i++) {
-      if (process.platform === "win32") {
-        const p = table?.get(pid);
-        if (!p) break;
-        out.push(p.command ?? p.exe);
-        pid = p.ppid;
-        continue;
-      }
-      const line = execFileSync("ps", ["-o", "ppid=,command=", "-p", String(pid)], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-      out.push(line.replace(/^\d+\s+/, ""));
-      pid = Number.parseInt(line, 10);
-    }
-  } catch {}
-  return out;
-}
+export const ancestorCommands = (): string[] =>
+  [...ancestors(process.ppid, systemParent("command"))].map((p) => p.command ?? p.exe);
 
 /** The transcript of Claude Code session `sid` (<config>/projects/<folder>/<sid>.jsonl), or undefined. */
 export function claudeTranscript(

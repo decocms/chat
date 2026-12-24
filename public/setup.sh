@@ -215,6 +215,11 @@ codex_setup() {
 # OpenCode: the CLI writes the deco-chat skill in its config folder. No login check: it has free models without one.
 opencode_setup() {
   echo "ok: OpenCode $(opencode --version </dev/null 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+  # A CLI before 1.10.202 reads --fix=opencode-skill as a plain --fix, which runs every fixer (it can install Claude Code).
+  if older "$(cli_version)" 1.10.202; then
+    echo "warning: deco-chat $(cli_version) can't set up OpenCode (it needs 1.10.202 or newer). Update deco-chat, then run this line again."
+    return 0
+  fi
   "$(vb)" doctor --fix=opencode-skill --json </dev/null >/dev/null 2>&1 || true
   if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills/deco-chat/SKILL.md" ]; then echo "ok: deco-chat in OpenCode"
   else echo "warning: couldn't write the deco-chat skill for OpenCode. Run: deco-chat doctor --fix=opencode-skill"; fi

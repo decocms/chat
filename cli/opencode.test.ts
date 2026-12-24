@@ -2,7 +2,7 @@
 // OpenCode in the CLI: which session runs a command, the wake, a subagent's session, the listener, and the runner's
 // view of its terminal. OpenCode itself is a fake `run`: the real one was checked by hand (cli/opencodeWake.ts).
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentCallEnv } from "./agentEnv";
@@ -18,6 +18,7 @@ import {
   opencodeDelegate,
   opencodeEnv,
   opencodeGone,
+  opencodeBinary,
   opencodeId,
   opencodeInterrupt,
   opencodeListenerArgs,
@@ -156,6 +157,19 @@ describe("the wake", () => {
       CLAUDECODE: "1",
     });
     expect(env).toEqual({ PATH: "/bin", XDG_CONFIG_HOME: "/c", DECO_CHAT_HOME: "/h" });
+  });
+});
+
+describe("the program behind npm's Windows shim", () => {
+  test("an opencode.cmd becomes the .exe it starts, when that file is there", () => {
+    const npm = mkdtempSync(join(dir, "npm-"));
+    const shim = join(npm, "opencode.cmd");
+    expect(opencodeBinary(shim)).toBe(shim);
+    const bin = join(npm, "node_modules", "@opencode", "cli", "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "opencode.exe"), "");
+    expect(opencodeBinary(shim)).toBe(join(bin, "opencode.exe"));
+    expect(opencodeBinary(join(npm, "opencode"))).toBe(join(npm, "opencode"));
   });
 });
 

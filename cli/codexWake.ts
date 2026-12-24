@@ -45,18 +45,24 @@ export function listenerPresencePid(
  * /codex-listen (a foreground listen inside Codex asked for it) and for the runner, which starts it itself for a
  * Codex it runs. A resumed Codex often took "listen to the room" as already done and never ran listen: no listener,
  * no presence, and the next desired list without it closed its terminal. */
-export function codexListenerArgs(
-  thread: string,
-  opts: { room?: unknown; model?: unknown; role?: unknown; take?: unknown },
-  codexPid?: unknown,
+export const codexListenerArgs = (thread: string, opts: ListenerOpts, codexPid?: unknown) =>
+  wakeListenerArgs("codex", thread, opts, codexPid);
+
+export type ListenerOpts = { room?: unknown; model?: unknown; role?: unknown; take?: unknown };
+/** The arguments of a detached listener, of a Codex thread or an OpenCode session. */
+export function wakeListenerArgs(
+  kind: "codex" | "opencode",
+  session: string,
+  opts: ListenerOpts,
+  pid?: unknown,
 ): string[] {
-  const args = ["listen", "--codex-wake", thread];
+  const args = ["listen", `--${kind}-wake`, session];
   for (const [key, value] of Object.entries(opts))
     if (typeof value === "string") args.push("--" + key + "=" + value);
-  // The Codex process the listener belongs to: the listener registers it with the hub, so the session lives as long
-  // as the Codex, not as long as one listener process.
-  if (Number.isSafeInteger(codexPid) && (codexPid as number) > 1)
-    args.push("--codex-pid=" + codexPid);
+  // The Codex or OpenCode process the listener belongs to: the listener registers it with the hub, so the session lives
+  // as long as that process, not as long as one listener process.
+  if (Number.isSafeInteger(pid) && (pid as number) > 1)
+    args.push(`--${kind}-pid=${pid}`);
   return args;
 }
 

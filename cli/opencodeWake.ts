@@ -11,10 +11,11 @@
 /// <reference path="../src/md.d.ts" />
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { SESSION_ENV } from "./clientSession";
+import { type ListenerOpts, wakeListenerArgs } from "./codexWake";
 import { agentCmd } from "./winShim";
 import SKILL from "../claude-plugin/skills/deco-chat/SKILL.md" with { type: "text" };
 
@@ -37,12 +38,19 @@ export function opencodeEnv(base: Record<string, string | undefined>) {
   return env;
 }
 
+/** The program to run for `bin`: in the place of npm's `opencode.cmd` shim on Windows, the .exe it starts. The JSON of
+ *  `api -d` can't go through cmd.exe (cli/winShim.ts), and Node refuses a .cmd without it (EINVAL). */
+export function opencodeBinary(bin: string): string {
+  const exe = join(dirname(bin), "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+  return /\.cmd$/i.test(bin) && existsSync(exe) ? exe : bin;
+}
+
 /** Runs `opencode <args>` and returns its stdout. Throws on a failure, with the output of both streams in the message. */
 export type OpencodeExec = (args: string[]) => string;
 export const opencodeExec =
   (bin: string, env: Record<string, string | undefined> = process.env, timeout = 15_000): OpencodeExec =>
   (args) => {
-    const a = agentCmd(bin, args);
+    const a = agentCmd(opencodeBinary(bin), args);
     try {
       return execFileSync(a.file, a.args, {
         encoding: "utf8",
@@ -93,9 +101,13 @@ export function opencodeInterrupt(run: OpencodeExec, session: string): void {
 
 export type OpencodeSession = { parent: string | null; directory: string | null };
 /** The session as OpenCode knows it; null when there is none with this id, undefined when OpenCode did not answer or its
- *  service is stopped. */
-export function opencodeSession(run: OpencodeExec, session: string): OpencodeSession | null | undefined {
-  if (!opencodeUp(run)) return undefined;
+ *  service is stopped. `up`: true when the caller just checked opencodeUp. */
+export function opencodeSession(
+  run: OpencodeExec,
+  session: string,
+  up = opencodeUp(run),
+): OpencodeSession | null | undefined {
+  if (!up) return undefined;
   try {
     const { data } = JSON.parse(run(api("session.get", session))) as {
       data?: { parentID?: unknown; location?: { directory?: unknown } };
@@ -131,17 +143,8 @@ export function opencodeDelegate(session: string, cache: string, run: OpencodeEx
 
 /** The arguments of the detached listener of an OpenCode session (as codexListenerArgs, cli/codexWake.ts). `pid`: the
  *  OpenCode window that the runner opened. */
-export function opencodeListenerArgs(
-  session: string,
-  opts: { room?: unknown; model?: unknown; role?: unknown; take?: unknown },
-  pid?: unknown,
-): string[] {
-  const args = ["listen", "--opencode-wake", session];
-  for (const [key, value] of Object.entries(opts))
-    if (typeof value === "string") args.push(`--${key}=${value}`);
-  if (Number.isSafeInteger(pid) && (pid as number) > 1) args.push(`--opencode-pid=${pid}`);
-  return args;
-}
+export const opencodeListenerArgs = (session: string, opts: ListenerOpts, pid?: unknown) =>
+  wakeListenerArgs("opencode", session, opts, pid);
 
 /** OpenCode's program, from a path or a process name. */
 export const OPENCODE_PROGRAM = /(^|[\\/])opencode2?(\.exe)?$/i;

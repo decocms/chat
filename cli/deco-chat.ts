@@ -3210,13 +3210,14 @@ function ensureOpencodeListener(
   if (Date.now() - (e.listener_checked_at ?? 0) < 30_000)
     return !!e.listener_live;
   e.listener_live = wakeListenerLive("opencode", session, d.room_id);
-  const pid = e.listener_live
-    ? undefined
-    : terminalClientPid(t.address, OPENCODE_PROGRAM);
+  if (e.listener_live) {
+    e.listener_checked_at = Date.now();
+    return true;
+  }
+  const pid = terminalClientPid(t.address, OPENCODE_PROGRAM);
   // Not started yet: look again at the next pass.
-  if (!e.listener_live && !pid) return false;
+  if (!pid) return false;
   e.listener_checked_at = Date.now();
-  if (e.listener_live) return true;
   e.listener_live = true;
   const child = spawnWakeListener(
     "opencode",
@@ -5104,6 +5105,8 @@ async function main() {
       // The durable root thread, not the ephemeral per-turn fork CODEX_THREAD_ID holds: a fork unloads and its
       // `codex queue` then fails forever (-32600), so we register and wake the root, which stays loaded.
       const tid = codexRootThread();
+      // OpenCode is as Codex: `opencode api session.prompt` puts the news in the session (cli/opencodeWake.ts).
+      const ses = sessionOfKind("opencode");
       const wakeFlag = flag("codex-wake");
       // The runner can hand a fork id (a spawned sub-agent thread that unloads, whose `codex queue` then fails -32600)
       // as --codex-wake. Arm the wake when the flag resolves to the same durable root as this listener, not only on an
@@ -5114,12 +5117,10 @@ async function main() {
         codexRootOf(wakeFlag, codexSessionMeta(codexRollout(wakeFlag) ?? "")) ===
           tid
           ? tid
-          : flag("opencode-wake") && flag("opencode-wake") === sessionOfKind("opencode")
-            ? sessionOfKind("opencode")
+          : flag("opencode-wake") === ses
+            ? ses
             : undefined;
       const wakeKind = tid ? "codex" : "opencode";
-      // OpenCode is as Codex: `opencode api session.prompt` puts the news in the session (cli/opencodeWake.ts).
-      const ses = sessionOfKind("opencode");
       if (ses && !wake && opencodeSubagent(ses))
         return die(
           "this OpenCode session is a subagent: only the main session listens to the room. End your task and give the result to it. / esta sessão do OpenCode é um subagent: só a sessão principal ouve a sala. Termine a tarefa e entregue o resultado a ela.",
@@ -5130,7 +5131,7 @@ async function main() {
         if (
           opencodePrivate(ancestorCommands()) ||
           !opencodeUp(run) ||
-          opencodeSession(run, ses) === null
+          opencodeSession(run, ses, true) === null
         )
           process.stderr.write(
             "deco.chat listen: este OpenCode usa um servidor próprio (--standalone), então este comando espera a novidade e termina. Rode ele com `background: true`, e de novo depois de cada novidade. / this OpenCode has its own server: run this command with `background: true`, and again after each wake.\n",

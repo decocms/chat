@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { baseName } from "../shared/agentNames";
 import { desiredFromRows, OPENCODE_CLI, opensKind } from "../src/desiredState";
-import { sessionOf, verifiedSession } from "../src/roomAgents";
+import { verifiedSession } from "../src/roomAgents";
 import { RELEASE } from "../shared/release";
 import { olderVersion } from "../cli/versionOrder";
 
@@ -17,7 +17,6 @@ describe("verifiedSession", () => {
     const agent = agentOf("opencode", id);
     for (let i = 0; i < 2; i++) {
       expect(await verifiedSession(`opencode:${id}`, agent)).toEqual({ id, client: "opencode" });
-      expect(await sessionOf(`opencode:${id}`, agent)).toBe(id);
     }
   });
   test("Claude Code and Codex send the bare id, as before", async () => {
@@ -27,11 +26,11 @@ describe("verifiedSession", () => {
   });
   test("the prefix does not turn another client's session into an OpenCode", async () => {
     const agent = agentOf("claude-code", id);
-    expect(await sessionOf(id, agent)).toBe(id);
-    expect(await sessionOf(`opencode:${id}`, agent)).toBeNull();
-    expect(await sessionOf(`opencode:${id}`, agentOf("opencode", "ses_of_another"))).toBeNull();
-    expect(await sessionOf(`codex:${id}`, agentOf("codex", id))).toBeNull();
-    expect(await sessionOf("opencode:", agentOf("opencode", ""))).toBeNull();
+    expect(await verifiedSession(id, agent)).toEqual({ id, client: "claude-code" });
+    expect(await verifiedSession(`opencode:${id}`, agent)).toBeNull();
+    expect(await verifiedSession(`opencode:${id}`, agentOf("opencode", "ses_of_another"))).toBeNull();
+    expect(await verifiedSession(`codex:${id}`, agentOf("codex", id))).toBeNull();
+    expect(await verifiedSession("opencode:", agentOf("opencode", ""))).toBeNull();
   });
 });
 
