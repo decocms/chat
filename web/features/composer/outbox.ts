@@ -152,6 +152,7 @@ export function outboxMessage(
     files: item.files.length ? item.files : undefined,
     reply_to: item.replyId ?? null,
     client_id: item.clientId,
+    sent_via: "web",
     outgoing: {
       clientId: item.clientId,
       status: item.status,
