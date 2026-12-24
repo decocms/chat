@@ -430,21 +430,28 @@
       ? t("{tag} consegue dar uma olhada aqui?", { tag: remindTag(row.who) })
       : "";
   async function remind(row: BriefRow) {
-    if (row.group !== "stuck" || !row.who || sending) return;
+    if (row.group !== "stuck" || !row.who || sending || !canAct(row.key))
+      return;
+    const { key, title, who } = row;
+    saving = [...saving, key];
     sending = true;
     error = null;
-    const ok = await port.remind(row, remindText(row)).catch(() => false);
-    sending = false;
-    asking = null;
-    if (!ok) {
-      error = t("Não deu para enviar.");
-      return;
+    try {
+      if (await port.remind(row, remindText(row))) {
+        Object.assign(
+          local,
+          settleLocal(local, { key, title, did: "reminded", who: who.name }),
+        );
+        return;
+      }
+    } catch {
+      // A request that throws uses the same error as a refused reminder.
+    } finally {
+      saving = saving.filter((k) => k !== key);
+      sending = false;
+      asking = null;
     }
-    local.gone = [...local.gone, row.key];
-    local.receipts = [
-      ...local.receipts,
-      { key: row.key, title: row.title, did: "reminded", who: row.who.name },
-    ];
+    error = t("Não deu para enviar.");
   }
 
   // ---- the triage: a focus mode over the frame (TriageFocus); each action goes to the server at once, as a reply does.
@@ -1187,6 +1194,7 @@
                         variant="outline"
                         size="xs"
                         data-brief-remind={s.key}
+                        disabled={!canAct(s.key)}
                         onclick={() => {
                           error = null;
                           asking = s.key;
@@ -1211,7 +1219,7 @@
                       onclick={() => (asking = null)}>{t("Cancelar")}</Button
                     ><Button
                       size="sm"
-                      disabled={sending}
+                      disabled={sending || !canAct(s.key)}
                       data-brief-remind-send
                       onclick={() => void remind({ group: "stuck", ...s })}
                       >{t("Enviar")}</Button
