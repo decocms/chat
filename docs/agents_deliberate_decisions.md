@@ -9940,7 +9940,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - After a gap that the log does not have, at most 5 saved rooms with unread messages are read again, the newest first, one at a time. The list is the `/api/me` answer that comes after the gap (0 to 10 seconds after a reconnect), or the last one after 15 seconds.
   - At most 4 closed rooms are read at the same time.
   - A read saves nothing if the room opened since it started, if the account changed, or after the session ended.
-  - The background read asks for main, and the server then leaves main out of `unread`. The copy keeps main unread, or makes it unread when new messages came there, until the room opens.
+  - The background read asks for a thread id that no room has. The server leaves the asked thread out of `unread`, so it now says also if main is unread. A read with no answer after 15 seconds gives its place to the next room.
   - A room that was never open on this device is not read. It needs the whole room (hundreds of KB for a large room).
   - A state change of a closed room (a task, a title) reads nothing. The room reads it when it opens.
 - Other options: Read each room of the account at the start. Read the room for each state change (many more requests for a busy room). Send the message's text in the notice (fewer requests, but the server must filter it for each person and keep it in the log).

@@ -44,6 +44,8 @@ function device(unread: string[] = []) {
       account: ME as string | null,
       slow: false,
       state: {} as object | null,
+      unread: null as string[] | null,
+      thread: null as string | null,
       busy: 0,
       most: 0,
     };
@@ -58,12 +60,14 @@ function device(unread: string[] = []) {
         reads.push({ room: id, ids: [...ids] });
         await answered();
         return {
-          messages: ids.map((one) => message(one, one > 50 ? "t2" : "t1")),
+          messages: ids.map((one) =>
+            message(one, world.thread ?? (one > 50 ? "t2" : "t1")),
+          ),
           acks: [],
           missing: [],
         };
       },
-      async room(id: string, _thread: string, resume: unknown) {
+      async room(id: string, thread: string, resume: unknown) {
         states.push({ room: id, resume });
         await answered();
         if (!world.state) return null;
@@ -77,6 +81,9 @@ function device(unread: string[] = []) {
           t: "state",
           resume: true,
           messages: [message(9)],
+          ...(world.unread && {
+            unread: world.unread.filter((one) => one !== thread),
+          }),
           ...world.state,
         };
       },
@@ -149,23 +156,65 @@ test("the log lost the gap: at most 5 saved rooms with unread messages are read 
 
 const wait = () => Bun.sleep(130);
 
-test("the server leaves main out of the unread threads that a background read gets: the copy keeps it unread", async () => {
-  const one = async (unread: string[], state: object) => {
+test("a background read asks for no thread of the room, so the server says if main is unread", async () => {
+  const one = async (saved: string[], server: string[]) => {
     const { cache, hub, world } = device([roomId(1)]);
-    world.state = { unread: [], ...state };
-    cache.save(ME, { ...room(roomId(1), [1, 2]), unread } as Room);
+    // As Book.unreadThreads: never the thread that the read asks for.
+    world.unread = server;
+    cache.save(ME, { ...room(roomId(1), [1, 2]), unread: saved } as Room);
     hub.resync(900);
     await Bun.sleep(20);
     return (await cache.load(ME, roomId(1)))!.unread;
   };
-  expect(await one(["main"], {})).toEqual(["main"]);
+  expect(await one(["main"], ["main"])).toEqual(["main"]);
   // What this device missed made it unread.
-  expect(await one([], { messages: [message(9, "main")] })).toEqual(["main"]);
-  // Nothing new there, or your own message.
-  expect(await one([], {})).toEqual([]);
-  expect(
-    await one([], { messages: [{ ...message(9, "main"), author: ME }] }),
-  ).toEqual([]);
+  expect(await one([], ["main"])).toEqual(["main"]);
+  // You read it on another device.
+  expect(await one(["main"], [])).toEqual([]);
+});
+
+test("a whole state in the background does not cut main, also when it is read", async () => {
+  const id = roomId(1),
+    { cache, hub, world } = device([id]);
+  world.thread = "main";
+  const main = Array.from({ length: 60 }, (_, at) => message(at + 1, "main"));
+  const have = { counts: { main: 60 }, countsAt: 60 };
+  cache.save(ME, { ...room(id, []), ...have, messages: main } as Room);
+  world.state = { ...have, resume: undefined, messages: main.slice(-5) };
+  hub.resync(900);
+  await Bun.sleep(20);
+  expect((await cache.load(ME, id))!.messages).toHaveLength(60);
+});
+
+test("reads that never answer give their place to the next rooms, and save nothing when they answer late", async () => {
+  const real = globalThis.setTimeout;
+  // 15 s (STEP_MS) are 50 ms here.
+  globalThis.setTimeout = ((fn: () => void, ms = 0) =>
+    real(fn, ms === 15_000 ? 50 : ms)) as typeof setTimeout;
+  try {
+    const { cache, hub, world, reads, ids, release } = device();
+    const rooms = Array.from({ length: 6 }, (_, index) => roomId(index + 1));
+    for (const id of rooms) cache.save(ME, room(id, [1, 2]));
+    world.slow = true;
+    for (const [at, id] of rooms.slice(0, 4).entries())
+      hub.receive({ book: id, ids: [3], change: "new", seq: at + 1 });
+    await wait();
+    world.slow = false;
+    for (const [at, id] of rooms.slice(4).entries())
+      hub.receive({ book: id, ids: [3], change: "new", seq: at + 5 });
+    // The same room goes on too.
+    hub.receive({ book: rooms[0]!, ids: [4], change: "new", seq: 7 });
+    await wait();
+    await wait();
+    for (const id of rooms.slice(4)) expect(await ids(id)).toEqual([1, 2, 3]);
+    expect(await ids(rooms[0]!)).toEqual([1, 2, 4]);
+    await release();
+    await wait();
+    expect(await ids(rooms[0]!)).toEqual([1, 2, 4]);
+    expect(reads).toHaveLength(7);
+  } finally {
+    globalThis.setTimeout = real;
+  }
 });
 
 test("a room that opened and closed during its background read keeps what the open saved", async () => {

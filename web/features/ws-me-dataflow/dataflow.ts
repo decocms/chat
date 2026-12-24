@@ -13,7 +13,7 @@ import {
   type ContentRpcClient,
 } from "../../../shared/contentRpc";
 import type { RoomConnectionOptions } from "../../app/roomConnection";
-import { countsAsUnread, reduceRoom } from "../../../shared/replica/reduce";
+import { reduceRoom } from "../../../shared/replica/reduce";
 import {
   batchEvents,
   checkKept,
@@ -207,6 +207,11 @@ const PREFETCH_WAIT_MS = 100;
 const RESYNC_ROOMS = 5;
 /** How many closed rooms are read at the same time: a catch-up at the app's start can have news of each room. */
 const PREFETCH_ROOMS = 4;
+/** A closed room's read that has no answer after this long gives its place to the next one, and saves nothing. */
+const STEP_MS = 15_000;
+/** The server takes the thread that a room read asks for as the one on screen, so it leaves it out of `unread`. No
+ *  thread has this id: nobody sees a room that is read in the background. */
+const NO_THREAD = "-";
 type RoomListener = {
   notice(notice: RoomNotice): void;
   live(event: RoomEvent): void;
@@ -265,15 +270,26 @@ export function createDataflowHub(options: {
     free = PREFETCH_ROOMS;
   const turns: (() => void)[] = [];
   /** One step of a closed room: after the room's step before it, and at most PREFETCH_ROOMS at a time. */
-  function chain(book: string, step: () => Promise<void>, wait = 0) {
+  function chain(
+    book: string,
+    step: (alive: () => boolean) => Promise<void>,
+    wait = 0,
+  ) {
     const next = (chains.get(book) ?? Promise.resolve())
       .then(async () => {
         if (wait) await new Promise((done) => setTimeout(done, wait));
         if (free) free--;
         else await new Promise<void>((turn) => turns.push(turn));
+        let alive = true,
+          timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          await step();
+          await Promise.race([
+            step(() => alive),
+            new Promise<void>((done) => (timer = setTimeout(done, STEP_MS))),
+          ]);
         } finally {
+          alive = false;
+          clearTimeout(timer);
           const turn = turns.shift();
           if (turn) turn();
           else free++;
@@ -288,10 +304,11 @@ export function createDataflowHub(options: {
   }
   const isOpen = (book: string) => !!listeners.get(book)?.size;
   /** Asks if what a read brings can still be saved: the room did not open since now (its session owns the saved copy,
-   *  and has newer state), and the account is the same and signed in. */
-  function lease(account: string, book: string) {
+   *  and has newer state), the account is the same and signed in, and the step still has its place. */
+  function lease(account: string, book: string, alive: () => boolean) {
     const before = opens.get(book);
     return () =>
+      alive() &&
       !closed &&
       options.account() === account &&
       !isOpen(book) &&
@@ -300,22 +317,11 @@ export function createDataflowHub(options: {
   /** The saved room reads what changed since it was saved, as it does when it opens (resumed from its change log).
    *  False: it did not. */
   async function refresh(saved: Room, mine: () => boolean) {
-    const state = await options.api.room(saved.id, "main", resumeOf(saved));
+    const state = await options.api.room(saved.id, NO_THREAD, resumeOf(saved));
     if (!state || state === "refused" || !mine()) return false;
-    let room = reduceState(saved, state, saved.id);
+    // Main keeps what it has, read or not: the room opens on it.
+    let room = reduceState(saved, state, saved.id, "main");
     if (!room) return false;
-    // The server takes the thread that you ask for as the one on screen, so it is never in `unread`. Nobody sees it.
-    const last = saved.messages.at(-1)?.id ?? 0;
-    if (
-      !room.unread?.includes("main") &&
-      !room.dismissedThreads?.includes("main") &&
-      (saved.unread?.includes("main") ||
-        state.messages.some(
-          (m) =>
-            m.thread === "main" && m.id > last && countsAsUnread(m, saved.me),
-        ))
-    )
-      room = { ...room, unread: [...(room.unread ?? []), "main"] };
     // As the open room does (root-room/session.ts verifyKept). A read that failed: the room's next state asks again.
     const read = room.kept && (await options.api.byIds(room.id, room.kept));
     if (!mine()) return false;
@@ -328,17 +334,21 @@ export function createDataflowHub(options: {
     options.cache!.save(saved.me, room);
     return true;
   }
-  async function prefetch(book: string, ids: number[]): Promise<void> {
+  async function prefetch(
+    book: string,
+    ids: number[],
+    alive: () => boolean,
+  ): Promise<void> {
     const account = options.account();
     if (!account || !options.cache) return;
-    const mine = lease(account, book);
+    const mine = lease(account, book, alive);
     const saved = await options.cache.load(account, book);
     // Only rooms already saved: a room never opened here is read whole when it opens.
     if (!saved || !mine()) return;
     const read = await options.api.byIds(book, ids);
-    if (!read || closed || isOpen(book)) return;
+    if (!read || closed || !alive() || isOpen(book)) return;
     // It opened and closed during the read: the copy is another one now.
-    if (!mine()) return prefetch(book, ids);
+    if (!mine()) return prefetch(book, ids, alive);
     let room: Room | null = saved;
     for (const event of batchEvents(read))
       room = room && reduceRoom(room, event, book);
@@ -360,10 +370,10 @@ export function createDataflowHub(options: {
     let left = RESYNC_ROOMS;
     for (const book of rooms) {
       if (!left || closed) return;
-      await chain(book, async () => {
+      await chain(book, async (alive) => {
         const account = options.account();
         if (!account || !options.cache || isOpen(book)) return;
-        const mine = lease(account, book);
+        const mine = lease(account, book, alive);
         const saved = await options.cache.load(account, book);
         if (!saved || !mine()) return;
         left--;
@@ -402,10 +412,10 @@ export function createDataflowHub(options: {
       waiting.set(notice.book, new Set(notice.ids));
       void chain(
         notice.book,
-        async () => {
+        async (alive) => {
           const ids = [...(waiting.get(notice.book) ?? [])];
           waiting.delete(notice.book);
-          await prefetch(notice.book, ids);
+          await prefetch(notice.book, ids, alive);
         },
         PREFETCH_WAIT_MS,
       );
