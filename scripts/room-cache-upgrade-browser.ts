@@ -197,7 +197,7 @@ try {
     page.on("pageerror", (error) =>
       errors.push(`${step}: ${error.stack || error.message}`),
     );
-    await page.goto(`${base}/${room}/${thread}`);
+    await page.goto(`${base}/b/${room}?t=${thread}`);
     return page;
   };
   const rowOf = (page: Page, text: string) =>
