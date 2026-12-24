@@ -10,7 +10,7 @@ import {
   REPLICA_MAX_AGE_MS,
   REPLICA_SAVE_DELAY_MS,
 } from "../../../shared/replica/storage";
-import { ACCOUNT_STORE, openCacheDb } from "../room-cache/store";
+import { ACCOUNT_STORE, cacheDb } from "../room-cache/store";
 import { readAccountHint } from "../../../shared/accountHint";
 
 /** The copy's shape. A new shape is a new version: a row of another version is deleted, never read. */
@@ -85,12 +85,12 @@ export function createAccountCache(
 ): AccountCache {
   const now = options.now ?? Date.now;
   const schedule = options.schedule ?? setTimeout;
-  let opening: Promise<IDBDatabase | null> | null = null;
+  const open = cacheDb(idb);
   const run = (
     mode: IDBTransactionMode,
     fn: (store: IDBObjectStore) => IDBRequest | void,
   ) =>
-    (opening ??= openCacheDb(idb)).then(
+    open().then(
       (db) =>
         new Promise<unknown>((resolve) => {
           if (!db) return resolve(undefined);

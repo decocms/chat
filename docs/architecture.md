@@ -133,19 +133,20 @@ Rules:
 - The app saves each room that you open in IndexedDB (`web/features/room-cache/store.ts`): the newest 400 messages and the rest of the room, without typing and edit history. It writes one time for each quiet second, and only on durable events.
 - A room that is not in memory (after a reload, or a 13th room) draws from IndexedDB first. Then its socket resumes from it (see "A reconnect resumes"). The socket waits at most 300 ms for the read, then it starts anyway. A saved room that comes later still draws, if the server's state is not here yet.
 - A saved room draws only for the account that saved it, when that account is known (`/api/me`, or a `state`). DMs are saved too. A saved room is deleted after 7 days, when you leave or are removed from the room, and when `/api/me` does not list it. A sign-out, a refused session or another account deletes all saved rooms.
+- Version 3 of the database deletes the saved rooms one time for each device. A room saved before it can hold one old message alone, and the messages after that message could not be read. The account's copy stays. Drafts and unsent messages are in `localStorage`, not in this database.
 - If the browser blocks IndexedDB (a private window), rooms stay in memory only.
 - Memory keeps only the open room. Another room that you open again comes from IndexedDB. Without IndexedDB, memory keeps the 12 newest rooms.
 
 ### The account copy on the device
 
-The account's copy is saved too, in the rooms' database (`deco-room-cache` version 2, store `account`, one row: `web/features/state/accountCache.ts`), so a reload draws the lists and the badges at once:
+The account's copy is saved too, in the rooms' database (`deco-room-cache`, store `account`, one row: `web/features/state/accountCache.ts`), so a reload draws the lists and the badges at once:
 
 - The row is the server's copies only, never an intent: `/api/me` as it came (the rooms and their rows, counts and waits) and the global Inbox's threads in its pages' order (the thread map's rows and the Inbox's list). It is written one quiet second after each `/api/me` answer and each Inbox page.
 - Whose it is: the Worker sets the cookie `vb_acct` with the app's page (`src/index.ts` `shell`), a hash of the account's email (`shared/accountHint.ts`), never the email. The row keeps the hint it was saved with. A reload reads the row only when the hints match and the row has this copy's version (`ACCOUNT_COPY_VERSION`) and is younger than 7 days; else the row is deleted.
 - The read starts in `web/main.ts`, while the app's code loads, and the first frame waits for it (at most 600 ms, with the home's code when there is a copy). The personal session draws the saved `/api/me` (`seed`) and the state module gets its threads; the global Inbox takes them as its first page, `loaded`, and holds that order while its first page is on its way (ThreadInbox `holding`, #1516). So the first frame is the list in its order, with no skeleton (#1520: a skeleton only when nothing is saved), and the network's answers replace the copy: a row moves only when the server changed it.
 - The copy draws the lists, the rows and the badges only. A saved room still waits for an `/api/me` answer to know whose it is (`whenAccount`), and the unread line takes no read point from the copy (`openedReadPoint`): a saved `/api/me` has an older read point than the room.
 - An `/api/me` answer for another account replaces the identity (`acceptIdentity`), and the copy is deleted. A sign-out and a refused session delete it too.
-- Without IndexedDB, or while another tab holds version 1, the account is in memory only, as before.
+- Without IndexedDB, or while another tab holds version 1 of the database, the account is in memory only.
 
 ### The phone's pages
 
