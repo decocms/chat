@@ -28,6 +28,7 @@ import { cliTooOld } from "./minCli";
 import { LIVE_SEAT } from "./liveSeat";
 import { parseUsage, type SubscriptionUsage } from "../shared/subscriptionUsage";
 import { BOOT_HOLD, RELAUNCH_MAX, relaunchDelaySql } from "../shared/agentStage";
+import { type MachineKinds, machineKinds } from "../shared/agentKinds";
 import { track } from "./track";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
@@ -51,7 +52,25 @@ export const KILL_WINDOW = 10 * 60_000;
 /** How long an agent whose kill failed stays in the kill list (the runner retries) and in the app (its error shows). */
 export const KILL_RETRY = 24 * 3600_000;
 /** The kinds a runner opens. */
-export const RUNNER_KINDS = ["claude", "codex"] as const;
+export const RUNNER_KINDS = ["claude", "codex", "opencode"] as const;
+/** The first runner that opens an OpenCode. An older one would open it with Claude Code's arguments. */
+export const OPENCODE_CLI = "1.10.203";
+/** Whether a runner of version `v` opens agents of `kind`. */
+export const opensKind = (kind: string | null | undefined, v: string | null | undefined) =>
+  reconciles(v) && (kind !== "opencode" || !cliTooOld(v, OPENCODE_CLI));
+
+/** What a machine offers in "Adicionar agent": the kinds it reported (machines.kinds, JSON), without an OpenCode that its
+ *  runner does not open. A CLI from before OpenCode's support also reports it: added there, no terminal would open.
+ *  Null when an older CLI sent none. */
+export function offeredKinds(raw: unknown, runner: string | null | undefined): MachineKinds | null {
+  try {
+    const kinds = typeof raw === "string" ? machineKinds(JSON.parse(raw)) : null;
+    if (kinds && !opensKind("opencode", runner)) delete kinds.opencode;
+    return kinds;
+  } catch {
+    return null;
+  }
+}
 
 /** One agent that must run on a machine. */
 export type DesiredAgent = {
@@ -68,7 +87,7 @@ export type DesiredAgent = {
   token: string;
   /** The launch epoch: a terminal opened with an older one is reopened. */
   epoch: number;
-  /** The agent's last Claude session, to resume (`claude --resume`). */
+  /** The agent's last session, to resume (`claude --resume`, `codex resume`, `opencode --session`). */
   session: string | null;
   /** Its own session waits on its room now: a free Claude that does not is asked to listen again. */
   listening: boolean;
@@ -85,6 +104,7 @@ type Row = {
   epoch: number | null;
   session: string | null;
   listening: number | null;
+  runner_v: string | null;
 };
 
 /** How recent a listener's call must be to count (src/person.ts LISTEN_FRESH; that file needs the Workers runtime). */
@@ -94,18 +114,20 @@ const LISTEN_FRESH = 12 * 60_000;
  *  everyone (books.archived_at): the runner closes their agents. */
 export const DESIRED_SQL = `SELECT e.id AS agent_id, ra.book_id AS room_id, b.title, ra.name, coalesce(e.kind, ra.kind) AS kind,
     coalesce(e.machine_id, ra.machine_id) AS machine, e.nonce, coalesce(e.launch_epoch, 0) AS epoch, e.claude_session_id AS session,
-    ${agentListens("e", "ra.book_id", "?3")} AS listening
+    ${agentListens("e", "ra.book_id", "?3")} AS listening, (SELECT mc.runner_v FROM machines mc WHERE mc.id = ?2) AS runner_v
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id AND ${LIVE_SEAT("ra")} JOIN books b ON b.id = ra.book_id
     JOIN members m ON m.book_id = ra.book_id AND m.email = ra.email
   WHERE ra.email = ?1 AND coalesce(e.machine_id, ra.machine_id) = ?2 AND ra.on_ = 1 AND e.managed = 1
     AND coalesce(ra.switched_at, 0) <= ?4 AND coalesce(ra.retries, 0) <= ${RELAUNCH_MAX}
-    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND b.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN ('claude', 'codex')
+    AND coalesce(e.state, '') != 'removed' AND m.archived_at IS NULL AND b.archived_at IS NULL AND coalesce(e.kind, ra.kind) IN (${RUNNER_KINDS.map((k) => `'${k}'`).join(", ")})
   ORDER BY ra.book_id, e.id`;
 
-/** The rows as the runner gets them: only runner kinds, only this machine, only with a token. Pure (tested). */
+/** The rows as the runner gets them: only runner kinds, only this machine, only with a token, and an OpenCode only for a
+ *  runner that opens it. Pure (tested). */
 export function desiredFromRows(rows: Row[], machine: string): DesiredAgent[] {
   return rows.flatMap((r) => {
     if (r.machine !== machine || !r.nonce || !(RUNNER_KINDS as readonly string[]).includes(r.kind ?? "")) return [];
+    if (r.kind === "opencode" && !opensKind(r.kind, r.runner_v)) return [];
     return [
       {
         agent_id: r.agent_id,

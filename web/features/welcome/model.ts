@@ -1,5 +1,5 @@
 // The welcome conversation (Rafael, thread 346655ee, msgs 229 and 265): after the sign-in, a guide in the chat asks to
-// connect your agent (Claude Code or Codex, or skip), then shows your rooms, how the chat works and makes a room. The
+// connect your agent (Claude Code, Codex or OpenCode, or skip), then shows your rooms, how the chat works and makes a room. The
 // onboarding of a new person (welcomeEligible). The guide is a script, not a model: its lines follow from what you did (`WelcomeProgress`) and
 // from what the server says now (`WelcomeLive`). Pure: the screen reads these rules (scripts/welcome-browser.ts walks the flow).
 import { isSmartInboxId } from "../../../shared/dm";
@@ -76,18 +76,24 @@ export const welcomeEligible = (
   onboardingDone: boolean,
 ) => flag.on || (!flag.off && onboardingEligible(me, onboardingDone));
 
-/** The agents the guide offers: the two the runner opens today. */
-export type WelcomeAgent = "claude" | "codex";
-export const WELCOME_AGENTS: readonly WelcomeAgent[] = ["claude", "codex"];
+/** The agents the guide offers: the ones the runner opens today. */
+export type WelcomeAgent = "claude" | "codex" | "opencode";
+export const WELCOME_AGENTS: readonly WelcomeAgent[] = [
+  "claude",
+  "codex",
+  "opencode",
+];
 export const AGENT_NAME: Record<WelcomeAgent, string> = {
   claude: "Claude Code",
   codex: "Codex",
+  opencode: "OpenCode",
 };
 /** What the guide asks is the AI you use (Pamela, Dec 2026: "Qual IA você usa?"), not the tool: Claude opens Claude
- *  Code, ChatGPT opens Codex. Its button and your answer in the conversation say this name. */
+ *  Code, ChatGPT opens Codex, OpenCode (any model) opens OpenCode. Its button and your answer in the conversation say this name. */
 export const AI_NAME: Record<WelcomeAgent, string> = {
   claude: "Claude",
   codex: "ChatGPT",
+  opencode: "OpenCode",
 };
 
 /** What you did in the conversation, kept in this browser per person. */
@@ -118,7 +124,7 @@ export function readProgress(raw: string | null): WelcomeProgress {
     if (!value || typeof value !== "object") return EMPTY_PROGRESS;
     const v = value as Partial<WelcomeProgress>;
     return {
-      pick: v.pick === "claude" || v.pick === "codex" ? v.pick : null,
+      pick: WELCOME_AGENTS.find((agent) => agent === v.pick) ?? null,
       pickedAt: typeof v.pickedAt === "number" ? v.pickedAt : 0,
       skipped: v.skipped === true,
       created:

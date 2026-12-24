@@ -5,7 +5,7 @@
 # (decocms/chat-desktop, docs/app.md; it ships herdr-core, runs `deco-chat watch`, and starts at login). The runner opens each agent
 # in a herdr-core terminal with no window (owner, Dec 2026: herdr-core only; the old herdr plugin is removed).
 # DECO_CHAT_NO_TRAY=1 skips the app.
-# No sudo anywhere. Claude Code or Codex: when neither is here, step 2 installs Claude Code with Anthropic's own installer
+# No sudo anywhere. Claude Code, Codex or OpenCode: when none is here, step 2 installs Claude Code with Anthropic's own installer
 # (https://claude.ai/install.sh, into ~/.local/bin); DECO_CHAT_NO_CLAUDE=1 skips that. The plugin's hooks need Node.js
 # 18+: install.sh puts one in ~/.deco-chat/node when there is none (DECO_CHAT_NO_NODE=1 skips that). The agent's own
 # login stays with the person: step 2 only says the command. `deco-chat doctor` checks all of it later.
@@ -172,7 +172,7 @@ elif [ -n "$(vb)" ]; then
   echo "ok: $(vb) $V"
 else step "1/6 deco-chat CLI"; curl -fsSL "$ORIGIN/install.sh" | sh; fi
 
-step "2/6 Your agent (Claude Code or Codex) and deco-chat in it"
+step "2/6 Your agent (Claude Code, Codex or OpenCode) and deco-chat in it"
 CLI_HOME="${DECO_CHAT_HOME:-$HOME/.deco-chat}"
 claude_plugin() {
   claude plugin marketplace add decocms/chat >/dev/null 2>&1 || true
@@ -212,6 +212,24 @@ codex_setup() {
   if codex login status </dev/null >/dev/null 2>&1; then echo "ok: Codex is logged in"
   else echo "Codex is not logged in. Run this once in a terminal: codex login"; fi
 }
+# OpenCode: the CLI writes the deco-chat skill in its config folder. No login check: it has free models without one.
+opencode_setup() {
+  OV=$(opencode --version </dev/null 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+  # The same version as MIN_OPENCODE (cli/doctor.ts).
+  if older "${OV:-0.0.0}" 2.6.6; then echo "warning: OpenCode ${OV:-(unknown version)} is too old: deco.chat needs 2.6.6 or newer. Run: opencode upgrade"
+  else echo "ok: OpenCode $OV"; fi
+  # A CLI before 1.10.203 reads --fix=opencode-skill as a plain --fix, which runs every fixer (it can install Claude Code).
+  if older "$(cli_version)" 1.10.203; then
+    echo "warning: deco-chat $(cli_version) can't set up OpenCode (it needs 1.10.203 or newer). Update deco-chat, then run this line again."
+    return 0
+  fi
+  # The doctor compares the file with this CLI's skill: a file that is there can be an older one. It exits 1 when another
+  # check fails, so its report is read, not its exit code.
+  case "$("$(vb)" doctor --fix=opencode-skill --json </dev/null 2>/dev/null | tr -d ' \n')" in
+    *'"id":"opencode-skill","status":"ok"'*) echo "ok: deco-chat in OpenCode";;
+    *) echo "warning: couldn't write the deco-chat skill for OpenCode. Run: deco-chat doctor --fix=opencode-skill";;
+  esac
+}
 # Claude Code and Codex download the plugin's marketplace from GitHub with git. On a Mac without the Command Line Tools,
 # /usr/bin/git only opens the "install the tools" dialog.
 git_ok() {
@@ -228,11 +246,11 @@ node_ok() {
   done
   return 1
 }
-if ! command -v claude >/dev/null 2>&1 && ! command -v codex >/dev/null 2>&1; then
-  if [ -n "${DECO_CHAT_NO_CLAUDE:-}" ]; then echo "skipped: no Claude Code or Codex here, and DECO_CHAT_NO_CLAUDE is set. Install one, then run this line again."
-  elif ! command -v bash >/dev/null 2>&1; then echo "warning: no Claude Code or Codex here, and Claude Code's installer needs bash. Install Claude Code (https://code.claude.com/docs/en/setup), then run this line again."
+if ! command -v claude >/dev/null 2>&1 && ! command -v codex >/dev/null 2>&1 && ! command -v opencode >/dev/null 2>&1; then
+  if [ -n "${DECO_CHAT_NO_CLAUDE:-}" ]; then echo "skipped: no Claude Code, Codex or OpenCode here, and DECO_CHAT_NO_CLAUDE is set. Install one, then run this line again."
+  elif ! command -v bash >/dev/null 2>&1; then echo "warning: no Claude Code, Codex or OpenCode here, and Claude Code's installer needs bash. Install Claude Code (https://code.claude.com/docs/en/setup), then run this line again."
   else
-    echo "No Claude Code or Codex here: installing Claude Code with Anthropic's installer (https://claude.ai/install.sh, into ~/.local/bin, no sudo)"
+    echo "No Claude Code, Codex or OpenCode here: installing Claude Code with Anthropic's installer (https://claude.ai/install.sh, into ~/.local/bin, no sudo)"
     curl -fsSL https://claude.ai/install.sh | bash || true
     hash -r 2>/dev/null || true
     command -v claude >/dev/null 2>&1 || echo "warning: Claude Code didn't install. Run: curl -fsSL https://claude.ai/install.sh | bash"
@@ -243,6 +261,7 @@ if command -v claude >/dev/null 2>&1; then echo "ok: Claude Code $(claude --vers
   claude_login
 fi
 if command -v codex >/dev/null 2>&1; then codex_setup; fi
+if command -v opencode >/dev/null 2>&1; then opencode_setup; fi
 if command -v claude >/dev/null 2>&1 || command -v codex >/dev/null 2>&1; then
   if N=$(node_ok); then echo "ok: Node.js $("$N" --version) for the plugin's hooks ($N)"
   elif [ -n "${DECO_CHAT_NO_NODE:-}" ]; then echo "warning: no Node.js 18+ for the plugin's hooks, and DECO_CHAT_NO_NODE is set. Install Node.js (https://nodejs.org)."

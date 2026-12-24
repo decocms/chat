@@ -19,9 +19,10 @@ const pt = {
   connectTitle: "Qual IA você usa?",
   viaClaude: "Claude Code ou app do Claude",
   viaCodex: "Codex ou app do ChatGPT",
+  viaOpencode: "Terminal ou app do OpenCode",
   skip: "Conectar depois",
   skipped:
-    "Sem problema: o deco.chat funciona só com o seu time. Quando quiser, conecte o Claude ou o ChatGPT aqui mesmo.",
+    "Sem problema: o deco.chat funciona só com o seu time. Quando quiser, conecte o Claude, o ChatGPT ou o OpenCode aqui mesmo.",
   webCopy:
     "Boa. Copie o prompt e cole numa conversa nova do {client}. Ele faz tudo por você e explica cada passo, sem terminal:",
   copyPrompt: "Copiar prompt",
@@ -122,6 +123,8 @@ const pt = {
   stepOnline: "Seu agent aparece online",
   helpCopy: "Clique em Copiar prompt, acima.",
   helpFolder:
+    "Cole o prompt numa conversa nova do {client} no computador. Se ele não conseguir rodar nada ali, ele mesmo te leva pro lugar certo.",
+  helpFolderClaude:
     "Cole o prompt numa conversa nova do {client} no computador (no app do Claude, na aba Code). Se ele não conseguir rodar nada ali, ele mesmo te leva pro lugar certo.",
   helpLogin: "Confira se você está logado no {client}.",
   helpDesktop:
@@ -152,9 +155,10 @@ const en: Record<WelcomeCopyKey, string> = {
   connectTitle: "Which AI do you use?",
   viaClaude: "Claude Code or the Claude app",
   viaCodex: "Codex or the ChatGPT app",
+  viaOpencode: "Terminal or the OpenCode app",
   skip: "Connect later",
   skipped:
-    "No problem: deco.chat works with just your team. Whenever you want, connect Claude or ChatGPT right here.",
+    "No problem: deco.chat works with just your team. Whenever you want, connect Claude, ChatGPT or OpenCode right here.",
   webCopy:
     "Good. Copy the prompt and paste it into a new {client} conversation. It does everything for you and explains each step, no terminal:",
   copyPrompt: "Copy prompt",
@@ -253,6 +257,8 @@ const en: Record<WelcomeCopyKey, string> = {
   stepOnline: "Your agent shows online",
   helpCopy: "Click Copy prompt, above.",
   helpFolder:
+    "Paste the prompt into a new {client} conversation on your computer. If it can't run anything there, it takes you to the right place itself.",
+  helpFolderClaude:
     "Paste the prompt into a new {client} conversation on your computer (in the Claude app, the Code tab). If it can't run anything there, it takes you to the right place itself.",
   helpLogin: "Check that you are logged in to {client}.",
   helpDesktop:

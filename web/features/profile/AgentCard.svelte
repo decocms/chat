@@ -75,8 +75,8 @@
   const kindLabel = $derived(
     live?.sandbox
       ? profileText(lang, "agentSandbox")
-      : agentProvider(via) === "codex"
-        ? "Codex"
+      : agentProvider(via) === "opencode"
+        ? "OpenCode"
         : agentProvider(via)[0].toUpperCase() + agentProvider(via).slice(1),
   );
   const percent = $derived(

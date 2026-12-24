@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { Message } from "../../../shared/room";
+  import { AGENT_NAMES } from "../../lib/components/agent";
   import Avatar from "../../lib/components/Avatar.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import CardInset from "../../lib/studio/CardInset.svelte";
@@ -134,10 +135,6 @@
           at,
           after: text.slice(index + at.length),
         };
-  };
-  const MENTION = {
-    claude: "text-agent-claude-text",
-    codex: "text-agent-codex-text",
   };
   // Skipped, in a room you made: a short start for its doc, once.
   onMount(() => {
@@ -297,7 +294,7 @@
           <Avatar subject={{ kind: "agent", via: agent.kind }} size="sm" />
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
             <p class="m-0 font-medium">
-              {line.before}<span class={MENTION[agent.kind]}>{line.at}</span
+              {line.before}<span class={AGENT_NAMES[agent.kind]}>{line.at}</span
               >{line.after}
             </p>
             <p class="m-0 text-xs text-muted-foreground">{say(note)}</p>
