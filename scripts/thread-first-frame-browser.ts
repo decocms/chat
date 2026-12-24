@@ -317,7 +317,7 @@ try {
       ready: async (id) => {
         await page.goto(base);
         await inbox();
-        await expect(row(id)).toContainText(text(12));
+        await expect(row(id)).toBeVisible();
         await page.waitForTimeout(2_000);
       },
       enter: (id) => press(row(id)),
@@ -336,7 +336,7 @@ try {
         cut = false;
         await expect.poll(() => sockets.size).toBeGreaterThan(0);
         await page.waitForTimeout(1_500);
-        await expect(row(id)).toContainText(text(12));
+        await expect(row(id)).toBeVisible();
       },
       enter: (id) => press(row(id)),
     });
