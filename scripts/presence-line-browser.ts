@@ -118,7 +118,7 @@ try {
   }
   const say = (text: string, email = ANA) =>
     post(`/api/books/${room}/post`, { text, thread: "main" }, email);
-  for (let i = 0; i < 12; i++)
+  for (let i = 0; i < 30; i++)
     await say(
       i % 2
         ? "Combinado, olho isso depois do almoço."
@@ -171,6 +171,8 @@ try {
     page: await open(`/b/${room}`, ANA, 1440),
   };
   const all = [...views, scrolled];
+  for (const view of all)
+    await view.page.screenshot({ path: `${output}/start-${view.name}.png` });
   for (const { page } of all) {
     await page.waitForTimeout(1_000);
     const close = page
