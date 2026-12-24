@@ -9903,4 +9903,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Move only the line for a reader who used the page (the rows near it move). Wait for all the messages before the first draw (a slower open). Send more messages of each thread with the room (a larger room for each open).
 - Risk: low to medium. The scroll position of each room and thread goes through this code.
 - Undo: revert the commit.
+
+### 2026-12-24 · fix/inbox-thread-gone · Unknown thread: loading screen, then retry after 10 seconds
+
+- Agent: claude-opus-5-6
+- Context: A thread that is newer than the saved copy of its room opened with "Esta thread não existe mais." and went to main. The saved copy cannot say that a thread is gone.
+- Decision: The room is not drawn until the server's state comes. The room's loading screen shows. After 10 seconds with no state, the page says "Não deu para abrir a thread." with "Tentar de novo", and the client continues to ask. An open room that does not have the thread opens again, which is one more `room.get`.
+- Other options: Read the room for each `state` notice of a closed room (many more requests). Show main while the thread loads (the wrong conversation, and it would mark main as read). Keep the loading screen with no limit (it hangs offline).
+- Risk: low
+- Undo: Revert the commit.
 - Status: open

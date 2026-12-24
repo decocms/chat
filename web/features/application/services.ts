@@ -30,6 +30,7 @@ import {
 } from "../app-navigation/router";
 import {
   createRootRoomSession,
+  lacksThread,
   type RootRoomSnapshot,
 } from "../root-room/session";
 import { createAppsAuthority } from "../apps/authority";
@@ -356,6 +357,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   let rootLook = false;
   /** The thread that a computer reopened by itself (roomHome, the rail's cube) for the navigation under way. */
   let resumed: RoomTarget | null = null;
+  /** You did not ask for this target's thread: if the room here does not have it, nothing waits for it. */
+  const reopens = (target: RoomTarget) =>
+    resumed?.roomId === target.roomId && resumed.thread === target.thread;
   const root = createRootRoomSession({
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
@@ -604,6 +608,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         snapshot.roomId !== target.roomId ||
         !snapshot.room ||
         !snapshot.connection ||
+        // A thread that the room here does not have (the Inbox can list it first): the room opens again, so a state
+        // read from now on says if it exists.
+        (!reopens(target) &&
+          lacksThread(snapshot.room, target.thread || "main")) ||
         // Into or out of the Home's list: the room opens again, as a look or as the room (who reads what differs).
         look !== rootLook ||
         // The deprecated room socket does not move a look to another thread (Book thread.open): it opens again.
@@ -1089,7 +1097,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       // brings the new /api/me; a second fetch here was a duplicate on each room change.
       personal.ensure();
       rootLook = route.target.inbox === true;
-      root.open(route.target.roomId, route.target.thread || "main");
+      root.open(
+        route.target.roomId,
+        route.target.thread || "main",
+        !reopens(route.target),
+      );
     }
   }
   function navigate(

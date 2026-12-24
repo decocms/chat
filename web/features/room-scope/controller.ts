@@ -633,6 +633,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current() || defer(() => richNavigate(target))) return;
     const thread = target.id ?? selected();
     if (!roomHasThread(room()!, thread)) {
+      // The saved room, before the server's state: only that state says that the thread is gone.
+      if (services.rootRoom.read().phase === "cached") {
+        services.actions.navigate(
+          {
+            roomId: scope.roomId,
+            thread,
+            ...(target.kind === "document" ? { document: true } : {}),
+          },
+          leaveSheet(),
+        );
+        return;
+      }
       showNotice(t("Esta thread não existe mais."));
       return;
     }
@@ -833,7 +845,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   function openAgentDocument(epic: string) {
     if (!current() || defer(() => openAgentDocument(epic))) return;
     if (epic && !room()!.epics.some((entry) => entry.id === epic)) {
-      showNotice(t("Esta thread não existe mais."));
+      // The server checked the thread before it sent this (Book.agentOpenDoc), so the room here is behind it, also when
+      // it is live: the room is read again, and that state says if the thread is gone.
+      services.actions.navigate(
+        { roomId: scope.roomId, thread: epic, document: true },
+        leaveSheet(),
+      );
       return;
     }
     if (epic && selected() !== epic) pickThread(epic);
