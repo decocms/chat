@@ -5,7 +5,7 @@
   import Progress from "../../lib/studio/Progress.svelte";
   import { profileText, type ProfileLang } from "./copy";
   import { holo } from "./holo";
-  import { HOLO_SHEET } from "./sheet";
+  import { HOLO_SHEET, SHEET_HEIGHT } from "./sheet";
 
   /** A person's card, opened by clicking their avatar (Valls/Gui #3556): a holographic trading card ported from
    *  holocard (#3579) with the headline title, one badge per axis (tier and number) and a link to the profile. The
@@ -35,7 +35,7 @@
     data-profile-card
     use:holo
     class={sheet
-      ? HOLO_SHEET
+      ? [HOLO_SHEET, SHEET_HEIGHT]
       : "relative isolate flex aspect-[5/7] flex-col overflow-hidden rounded-3xl bg-[linear-gradient(160deg,var(--color-holo-from),var(--color-holo-to))] p-4 text-holo-foreground shadow-[0_30px_60px_-24px_var(--color-holo-shadow)] ring-1 ring-holo-line [--active:0] [--mx:50%] [--my:50%] [--posx:50%] [--posy:50%] [--rx:0deg] [--ry:0deg] [transform-style:preserve-3d] [transform:rotateX(var(--rx))_rotateY(var(--ry))] motion-reduce:[transform:none]"}
   >
     <!-- Holocard's layers: foil masked around the light, fine lines, glare, sparkles. -->

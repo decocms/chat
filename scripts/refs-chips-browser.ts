@@ -726,6 +726,7 @@ try {
     await expect(card.locator(`[data-card-dm="${email}"]`)).toBeVisible();
     expect(await avatar.boundingBox()).toEqual(box);
     await expect(bia).not.toHaveURL(/\/b\/dm[0-9a-f]{20}/);
+    await bia.waitForTimeout(500);
     await bia.screenshot({ path: `${output}/n-card.png` });
     await bia.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
@@ -744,6 +745,7 @@ try {
     await expect(bia.locator("[data-card-content] [data-card-dm]")).toHaveCount(
       0,
     );
+    await bia.waitForTimeout(500);
     await bia.screenshot({ path: `${output}/n-agent-card.png` });
     // A click outside closes it.
     await bia.mouse.click(5, 5);

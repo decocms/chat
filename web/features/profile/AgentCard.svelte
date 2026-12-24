@@ -98,7 +98,7 @@
       use:holo
       class={[
         sheet
-          ? HOLO_SHEET
+          ? [HOLO_SHEET, "min-h-52"]
           : "relative isolate flex aspect-[5/7] flex-col overflow-clip rounded-3xl bg-[linear-gradient(160deg,var(--color-holo-from),var(--color-holo-to))] p-4 text-holo-foreground shadow-[0_30px_60px_-24px_var(--color-holo-shadow)] ring-1 ring-holo-line [--active:0] [--mx:50%] [--my:50%] [--posx:50%] [--posy:50%] [--rx:0deg] [--ry:0deg] [transform-style:preserve-3d] [transform:rotateX(var(--rx))_rotateY(var(--ry))] motion-reduce:[transform:none]",
         large && "p-6",
       ]}

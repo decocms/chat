@@ -8,8 +8,9 @@ export const SHEET_SURFACE =
 /** Its sides: 16px, and on a wide screen a column in the middle. */
 export const SHEET_SIDES = "px-[max(1rem,calc((100%-28rem)/2))]";
 
-/** Its height while it loads and after: the drawer does not jump. */
-export const SHEET_HEIGHT = "min-h-84";
+/** A person's: the same height while it loads and after, so the drawer does not jump. An agent's has what the room
+ *  knows from the start and follows its content. */
+export const SHEET_HEIGHT = "min-h-90";
 
 /** The card's own box. Not `relative` (nor `isolate`): its foil is placed on the drawer's surface and blends with it. */
-export const HOLO_SHEET = `flex w-full shrink-0 flex-col gap-4 pb-2 text-holo-foreground [--active:0] [--mx:50%] [--my:50%] [--posx:50%] [--posy:50%] ${SHEET_HEIGHT} ${SHEET_SIDES}`;
+export const HOLO_SHEET = `flex w-full shrink-0 flex-col gap-4 pb-2 text-holo-foreground [--active:0] [--mx:50%] [--my:50%] [--posx:50%] [--posy:50%] ${SHEET_SIDES}`;
