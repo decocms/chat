@@ -79,7 +79,10 @@ try {
   for (let index = 1; index <= 70; index++)
     await post(
       `/api/books/${room}/post`,
-      { text: `Item ${index} fechado.`, thread },
+      {
+        text: `Item ${index} fechado.\n\nRevisei o texto e deixei dois comentários na página.\n\nVeja quando puder.\n\nObrigada!`,
+        thread,
+      },
       ANA,
     );
 
@@ -148,13 +151,12 @@ try {
     step = `the room is saved · ${width}`;
     await page.goto(`${base}/b/${room}?t=${thread}`);
     await expect(row("Item 70 fechado.")).toBeVisible();
-    // The message is in the rows that the thread draws, far above its end.
-    const link = await chat.evaluate((node) => {
-      const rows = [
-        ...node.querySelectorAll<HTMLElement>("[data-chat-message]"),
-      ];
-      return Number(rows[Math.max(0, rows.length - 40)]!.dataset.chatMessage);
-    });
+    // The message is in the rows that the thread draws first (8 on a phone, 20 on a computer), above the screen.
+    const target = chat
+      .locator("[data-chat-row]")
+      .nth(width === 390 ? -7 : -15);
+    await expect(target).toContainText("fechado.");
+    const link = Number(await target.getAttribute("data-chat-row"));
     await page.waitForTimeout(3_000);
     for (delay of DELAYS) {
       const name = `answer ${delay} ms after the scroll starts · ${width}`;
