@@ -1408,6 +1408,50 @@ try {
         await expect(page.locator("[data-room-layout]")).toBeVisible();
       },
     );
+    await step(
+      "a thread newer than the saved room opens, and is never called gone",
+      async () => {
+        const id = token.slice(0, 8);
+        const gone = page.getByText(
+          /This thread no longer exists\.|Esta thread não existe mais\./,
+        );
+        await go(`/b/${room}?t=main`);
+        await expect(page.locator("[data-room-layout]")).toBeVisible();
+        await page.waitForTimeout(1_500); // The saved copy is written.
+        await go("/");
+        await expect(page.locator("[data-room-layout]")).toHaveCount(0);
+        const made = await owner.context.request.post(`${base}/api/rpc`, {
+          headers: { origin: base },
+          data: {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "room.command",
+            params: {
+              room,
+              command: { t: "epic", id, title: `New thread ${token}` },
+            },
+          },
+        });
+        assert(made.ok());
+        assert(!("error" in ((await made.json()) as object)));
+        await page.route("**/api/rpc", (route) => route.abort());
+        await go(`/b/${room}?t=${id}&inbox=1`);
+        await expect(status("loading")).toBeVisible();
+        await expect(gone).toHaveCount(0);
+        await expect(status("stalled")).toBeVisible({ timeout: 15_000 });
+        await expect(gone).toHaveCount(0);
+        await page.unroute("**/api/rpc");
+        await status("stalled")
+          .getByRole("button", { name: /^(Try again|Tentar de novo)$/ })
+          .click();
+        await expect(page.locator("[data-room-layout]")).toContainText(
+          `New thread ${token}`,
+        );
+        await expect(gone).toHaveCount(0);
+        await go(`/b/${room}?t=00000000`);
+        await expect(gone.first()).toBeVisible();
+      },
+    );
     await page.close();
   });
   await independentAudit("page-errors", async () => {

@@ -9867,3 +9867,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. It changes what is under each message in every room.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-24 · fix/inbox-thread-gone · Unknown thread: loading screen, then retry after 10 seconds
+
+- Agent: claude-opus-5-6
+- Context: A thread that is newer than the saved copy of its room opened with "Esta thread não existe mais." and went to main. The saved copy cannot say that a thread is gone.
+- Decision: The room is not drawn until the server's state comes. The room's loading screen shows. After 10 seconds with no state, the page says "Não deu para abrir a thread." with "Tentar de novo", and the client continues to ask. An open room that does not have the thread opens again, which is one more `room.get`.
+- Other options: Read the room for each `state` notice of a closed room (many more requests). Show main while the thread loads (the wrong conversation, and it would mark main as read). Keep the loading screen with no limit (it hangs offline).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open

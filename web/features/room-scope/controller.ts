@@ -633,6 +633,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current() || defer(() => richNavigate(target))) return;
     const thread = target.id ?? selected();
     if (!roomHasThread(room()!, thread)) {
+      // The saved room, before the server's state: only that state says that the thread is gone.
+      if (services.rootRoom.read().phase === "cached") {
+        services.actions.navigate(
+          {
+            roomId: scope.roomId,
+            thread,
+            ...(target.kind === "document" ? { document: true } : {}),
+          },
+          leaveSheet(),
+        );
+        return;
+      }
       showNotice(t("Esta thread não existe mais."));
       return;
     }
