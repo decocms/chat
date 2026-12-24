@@ -439,6 +439,17 @@ async function run(width: number, scheme: "light" | "dark") {
       await expect(note).toHaveAttribute("role", "alert");
       await expect(title).toHaveText(DENY);
       assert.deepEqual(await row.boundingBox(), box, "the row moved");
+      // A message that comes updates the room, and that does not end the error.
+      await post(
+        `/api/books/${room}/post`,
+        { text: "Chegou agora.", thread: "main" },
+        CAIO,
+      );
+      await expect(page.getByText("Chegou agora.").last()).toBeVisible();
+      await page.waitForTimeout(100);
+      await expect(note).toHaveText("Arquivo grande demais.", {
+        timeout: 1_000,
+      });
       await shot("28-field-error");
       // Its time ends: the detail comes back, and the error is nowhere.
       await expect(note).toHaveCount(0);
@@ -467,10 +478,17 @@ async function run(width: number, scheme: "light" | "dark") {
       await page.keyboard.press("Tab");
       await button("result").focus();
       await drop(false);
+      // The app connects again after a random time. Without its socket, the page does not have the second request yet.
+      await expect.poll(() => sockets.size).toBeGreaterThan(0);
       const second = await permission("enviar");
       await expect(slot).toHaveAttribute("data-slot-waiting", "1");
       await page.waitForTimeout(2_000);
       await press(button("result"));
+      // The two requests have the same title. The first one's row can still be there, and a press in the first 400 ms of
+      // the second one's does nothing.
+      await expect(slot.locator("[data-slot-detail]")).toHaveText(
+        "Bash · enviar",
+      );
       await expect(title).toHaveText(ONE);
       await press(button("open"));
       await expect(page.locator(`[data-ask="${second}"]`)).toBeVisible();
