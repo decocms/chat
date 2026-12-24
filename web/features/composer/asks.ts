@@ -141,7 +141,7 @@ export const askShort = (kind: AskKind) =>
     ? "Tem um plano"
     : kind === "permission"
       ? "Pede permissão"
-      : undefined;
+      : "Pergunta";
 
 /** The request on one line, for its row: the tool or the question's header, then what it asks, as plain text. */
 export function askSummary(message: Message): string {

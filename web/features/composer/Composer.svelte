@@ -260,7 +260,7 @@
         title: t(
           kind === "question" ? askTitle(kind) : "O texto conta como Negar",
         ),
-        ...(kind === "question" ? {} : { short: t("Conta como Negar") }),
+        short: t(kind === "question" ? short : "Conta como Negar"),
         detail: askSummary(first),
         actions: [
           { key: "back", label: t("Voltar"), run: () => entry.clearReply() },
@@ -271,7 +271,7 @@
       title: one
         ? t(askTitle(kind))
         : t("{n} pedidos do seu Claude", { n: asks.length }),
-      ...(one && short ? { short: t(short) } : {}),
+      short: one ? t(short) : t("{n} pedidos", { n: asks.length }),
       detail: askSummary(first),
       ...(one ? { openDetail: askView(first).header } : {}),
       actions: [],

@@ -184,6 +184,7 @@ async function run(width: number, scheme: "light" | "dark") {
   };
 
   // A phone's row has a short title, so what the message says fits under it.
+  const ASKS = phone ? "Pergunta" : "Seu Claude pergunta";
   const FOR_YOU = phone ? "Pra você" : "Uma mensagem pra você";
   const composer = page.locator("[data-room-composer] [data-composer]"),
     field = composer.locator("textarea").first(),
@@ -366,7 +367,7 @@ async function run(width: number, scheme: "light" | "dark") {
     ["Início", "Preços", "Contato"],
     true,
   );
-  await expect(title).toHaveText("Seu Claude pergunta");
+  await expect(title).toHaveText(ASKS);
   await expect(card).toHaveCount(0);
   await expect(field).toHaveValue("rascunho");
   await shot("11-question");
@@ -394,7 +395,7 @@ async function run(width: number, scheme: "light" | "dark") {
   await expect(card).toHaveCount(0);
   await expect(title).toHaveText("Sem conexão");
   await drop(false);
-  await expect(title).toHaveText("Seu Claude pergunta");
+  await expect(title).toHaveText(ASKS);
   await press(button("open"));
   await expect(page.locator('[data-ask-option="0"]')).toHaveAttribute(
     "aria-checked",
@@ -414,7 +415,7 @@ async function run(width: number, scheme: "light" | "dark") {
   await drop(false);
   await page.waitForTimeout(1_500);
   await press(close);
-  await expect(title).toHaveText("Seu Claude pergunta");
+  await expect(title).toHaveText(ASKS);
   await press(button("open"));
   await expect(page.locator('[data-ask-option="2"]')).toHaveAttribute(
     "aria-checked",
@@ -438,7 +439,9 @@ async function run(width: number, scheme: "light" | "dark") {
       "Amanhã",
     ]),
   ];
-  await expect(title).toHaveText("2 pedidos do seu Claude");
+  await expect(title).toHaveText(
+    phone ? "2 pedidos" : "2 pedidos do seu Claude",
+  );
   await shot("15-two");
   await press(button("open"));
   await shot("16-two-open");
