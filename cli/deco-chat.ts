@@ -3610,15 +3610,20 @@ const agentDirs = () => {
     "/usr/bin",
   ].filter(Boolean);
 };
+/** Where the login shell finds `cmd`, for a CLI that no terminal started; "" else. Asked once: a shell with a long rc file
+ *  takes seconds, and an app user with no hc asks at each start. */
+const shellFound = new Map<string, string>();
+function inLoginShell(cmd: string): string {
+  if (process.stdin.isTTY) return "";
+  if (!shellFound.has(cmd)) shellFound.set(cmd, loginShellFinds(cmd, process.env.SHELL || "/bin/sh"));
+  return shellFound.get(cmd)!;
+}
 /** The hc on the person's PATH (DECO_CHAT_HC names another one), or "". A CLI that no terminal started (the app opened from
  *  Finder, a service) has a short PATH: it also looks where CLIs install (agentDirs), then asks the login shell. */
 function installedHc(): string {
   if (process.env.DECO_CHAT_HC) return process.env.DECO_CHAT_HC;
   if (process.platform === "win32") return findAgent("hc") ?? "";
-  return (
-    executables("hc", agentDirs())[0] ??
-    (process.stdin.isTTY ? "" : loginShellFinds("hc", process.env.SHELL || "/bin/sh"))
-  );
+  return executables("hc", agentDirs())[0] ?? inLoginShell("hc");
 }
 /** The hc that the deco.chat app ships: in $DECO_CHAT_HERDR_DIR, else beside the app's deco-chat. "" when there is none. */
 function shippedHc(): string {
@@ -3632,8 +3637,7 @@ function nativeRuntime(self = false): { bin: string } | { why: string } {
   const why = nativeUnsupported();
   if (!why) return { bin: process.execPath };
   if (self || process.platform === "win32") return { why };
-  const inShell = () => (process.stdin.isTTY ? "" : loginShellFinds("bun", process.env.SHELL || "/bin/sh"));
-  const bin = executables("bun", agentDirs()).find(bunSupportsPty) ?? [inShell()].find((b) => b && bunSupportsPty(b));
+  const bin = executables("bun", agentDirs()).find(bunSupportsPty) ?? [inLoginShell("bun")].find((b) => b && bunSupportsPty(b));
   return bin ? { bin } : { why: "native terminals need Bun 1.3.5 or newer, which was not found" };
 }
 /** herdr on this computer now (cli/terminalHost.ts herdrState). `readable`: false when the process table was not. */
