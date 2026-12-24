@@ -305,27 +305,21 @@ try {
   });
 
   await run("g-sent-row-keeps-its-source", async () => {
-    // The page's `msg` commands wait here until the test lets them go.
-    let hold = true;
-    const held: (() => void)[] = [];
-    await page.context().routeWebSocket(/\/ws\//, (socket) => {
-      const server = socket.connectToServer();
-      socket.onMessage((frame) => {
-        let method: unknown;
-        try {
-          method = (JSON.parse(String(frame)) as { method?: unknown }).method;
-        } catch {}
-        if (hold && method === "msg") held.push(() => server.send(frame));
-        else server.send(frame);
-      });
-      server.onMessage((frame) => socket.send(frame));
+    // The page's sends (`room.command` over the content API) wait until the test lets them go.
+    let release = () => {};
+    let gate = Promise.resolve();
+    await page.route("**/api/rpc", async (route) => {
+      const body = route.request().postData() ?? "";
+      if (body.includes('"room.command"') && body.includes("source at "))
+        await gate;
+      await route.continue();
     });
     const seen: unknown[] = [];
     for (const [id, width, height] of [
       [room, 1440, 900],
       [dm, 390, 844],
     ] as const) {
-      hold = true;
+      gate = new Promise((done) => (release = done));
       await page.setViewportSize({ width, height });
       await open(page, id);
       const text = `source at ${width}`;
@@ -353,8 +347,7 @@ try {
       await pending.evaluate((node) => node.setAttribute("data-test-row", ""));
       const before = await measure(pending);
       await page.screenshot({ path: `${output}/g-${width}-sending.png` });
-      hold = false;
-      for (const go of held.splice(0)) go();
+      release();
       // The same element, now the room's copy.
       const sent = page.locator("[data-test-row][data-chat-message]", {
         hasText: text,
@@ -367,6 +360,7 @@ try {
       assert.deepEqual(after, before, `the row moved at ${width} px`);
       seen.push({ width, before });
     }
+    await page.unroute("**/api/rpc");
     return seen;
   });
 } finally {
