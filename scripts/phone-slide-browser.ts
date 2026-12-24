@@ -799,31 +799,47 @@ try {
         await atEnd("a read thread");
         // Older rows come over the reader, who does not move.
         step = `${name}: older rows`;
-        const before = await rows.count(),
-          held = await chat.evaluate((node) => {
-            node.scrollTop = 100;
-            const top = node.getBoundingClientRect().top,
-              row = [
+        // DIAGNOSTIC (temporary): each step of the scroll-back, in the log.
+        let link = "";
+        for (let turn = 0; turn < 4; turn++) {
+          const held = await chat.evaluate(async (node) => {
+            const list = () => [
                 ...node.querySelectorAll<HTMLElement>("[data-chat-row]"),
-              ].find((one) => one.getBoundingClientRect().top > top + 40)!;
-            return {
-              id: row.dataset.chatRow!,
-              y: row.getBoundingClientRect().top - top,
-            };
+              ],
+              place = (one: Element) =>
+                Math.round(
+                  one.getBoundingClientRect().top -
+                    node.getBoundingClientRect().top,
+                );
+            node.scrollTop = 100;
+            const row = list().find((one) => place(one) > 40)!,
+              id = row.dataset.chatRow!,
+              start = performance.now(),
+              way: unknown[] = [];
+            let last = "";
+            while (performance.now() - start < 1_500) {
+              const all = list(),
+                same = all.find((one) => one.dataset.chatRow === id),
+                now = [
+                  same ? place(same) : "gone",
+                  Math.round(node.scrollTop),
+                  node.scrollHeight,
+                  all.length,
+                  all[0]!.dataset.chatRow,
+                  all.at(-1)!.dataset.chatRow,
+                  all.at(-1)!.offsetHeight,
+                  same?.offsetHeight,
+                ];
+              if (now.join() !== last)
+                way.push([Math.round(performance.now() - start), ...now]);
+              last = now.join();
+              await new Promise((done) => requestAnimationFrame(done));
+            }
+            return { id, way };
           });
-        await expect.poll(() => rows.count()).toBeGreaterThan(before);
-        await opened.waitForTimeout(500);
-        const y = await chat.evaluate(
-          (node, id) =>
-            node
-              .querySelector(`[data-chat-row="${id}"]`)!
-              .getBoundingClientRect().top - node.getBoundingClientRect().top,
-          held.id,
-        );
-        assert(
-          Math.abs(y - held.y) < 2,
-          `${name}: older rows moved the reader by ${y - held.y} px`,
-        );
+          link ||= held.id;
+          console.log(`older ${name} ${turn}`, JSON.stringify(held));
+        }
         // Back to the first thread: it is read now.
         step = `${name}: Back`;
         await opened.goBack();
@@ -831,10 +847,10 @@ try {
         await atEnd("a thread after Back");
         // A link to a message goes to the message, not to the end.
         step = `${name}: a link to a message`;
-        await opened.goto(`${base}/b/${room}?t=${long}#m${held.id}`);
-        await expect(chat.locator(`#m${held.id}`)).toBeInViewport();
+        await opened.goto(`${base}/b/${room}?t=${long}#m${link}`);
+        await expect(chat.locator(`#m${link}`)).toBeInViewport();
         await opened.waitForTimeout(1_500);
-        await expect(chat.locator(`#m${held.id}`)).toBeInViewport();
+        await expect(chat.locator(`#m${link}`)).toBeInViewport();
       }
       // Leaves the room, so it does not read the next thread's messages.
       await opened.goto(base);

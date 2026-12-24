@@ -10,6 +10,7 @@ import {
   type ChatSurface,
   type KeepChat,
 } from "../web/features/chat-viewport/controller";
+import { createChatSurface } from "../web/features/chat-viewport/surface";
 import { createChatPresentation } from "../web/features/chat-viewport/presentation";
 
 const ME = "ana@example.test",
@@ -281,6 +282,41 @@ test("messages in the middle that the saved copy lacked do not move a reader who
   const at = chat.place(36);
   chat.state(lines(1, 40), true, true);
   expect(chat.place(36)).toBe(at);
+});
+
+test("the line's place does not have the slide of a page that takes the place of its picture", () => {
+  const drawn = (slide: number) => {
+    const rect = (top: number) => () => ({ top });
+    const element = {
+      isConnected: true,
+      clientHeight: 600,
+      getClientRects: () => [{}],
+      getBoundingClientRect: rect(100),
+      firstElementChild: {},
+      querySelector: () => ({ getBoundingClientRect: rect(148 + slide) }),
+      ownerDocument: {
+        defaultView: {
+          getComputedStyle: () => ({
+            transform: slide ? `matrix(1, 0, 0, 1, 0, ${slide})` : "none",
+          }),
+        },
+      },
+    } as unknown as HTMLElement;
+    return createChatSurface(element).divider!();
+  };
+  const kept = globalThis.DOMMatrixReadOnly;
+  globalThis.DOMMatrixReadOnly = class {
+    m42: number;
+    constructor(text: string) {
+      this.m42 = Number(text.slice(7, -1).split(",")[5]);
+    }
+  } as unknown as typeof DOMMatrixReadOnly;
+  try {
+    expect(drawn(0)).toBe(48);
+    expect(drawn(50)).toBe(48);
+  } finally {
+    globalThis.DOMMatrixReadOnly = kept;
+  }
 });
 
 test("nothing unread: the thread is at its end before and after the older messages", () => {
