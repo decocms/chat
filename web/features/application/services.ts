@@ -313,6 +313,19 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         account: () => get(personal.state).me?.email ?? null,
         followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
+        // The answer in memory can be from before the gap. Each connect reads /api/me again, a reconnect after a
+        // random 0-10 s (personal-channel.ts).
+        unreadRooms: async () => {
+          const me = await personal.nextAnswer(15_000);
+          if (!me) return [];
+          return me.books
+            .filter(
+              (book) =>
+                Math.max(book.last_human_id, book.last_agent_id) > book.read_id,
+            )
+            .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
+            .map((book) => book.id);
+        },
       })
     : null;
   // The app's call follows its room over the data flow (web/features/call/hub.ts), not over /ws/:id?call=1.
@@ -361,6 +374,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   const reopens = (target: RoomTarget) =>
     resumed?.roomId === target.roomId && resumed.thread === target.thread;
   const root = createRootRoomSession({
+    // The server answers messages.getMany only with the data flow on.
+    get byIds() {
+      return dataflowApi && dataflowOn() ? dataflowApi.byIds : undefined;
+    },
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
         `/ws/${id}?t=${encodeURIComponent(thread)}&ed=1&fp=1${rootLook ? "&peek=1&reads=1" : ""}${lite ? "&lite=1" : ""}${code ? `&rc=${encodeURIComponent(code)}` : ""}${
@@ -661,7 +678,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       readFrom:
         open.roomId === roomId
           ? currentLease()?.adapter.opensAfter?.(thread)
-          : stateModule.pointNow(roomId),
+          : stateModule.pointNow(roomId, thread),
     });
     return saved && { roomId, thread, saved };
   }
@@ -869,6 +886,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       browserDrafts().clear();
       browserOutbox().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
+      dataflow?.close();
       options.roomCache?.clear();
       options.dropThreadWindows?.();
       clearCopy();
@@ -1247,6 +1265,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   function denySession() {
     if (!active || sessionDenied) return;
     sessionDenied = true;
+    dataflow?.close();
     options.roomCache?.clear();
     options.dropThreadWindows?.();
     clearCopy();

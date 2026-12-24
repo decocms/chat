@@ -81,24 +81,32 @@ export function createRoomCache(
         }),
     );
   // Batched saves: the newest room for each id waits one quiet second, so a burst of events is one write.
+  // `unwritten`: those rooms, for a read in that second. The stored row lacks what came in it.
+  const unwritten = new Map<string, ReplicaRow>();
   const pending = createSaveBatcher((rows) => {
+    unwritten.clear();
     void run("readwrite", (store) => {
       for (const row of rows) store.put(row);
     });
   }, schedule);
   return {
     async load(account, roomId) {
-      const row = (await run("readonly", (store) => store.get(roomId))) as
-        ReplicaRow | undefined;
+      const row =
+        unwritten.get(roomId) ??
+        ((await run("readonly", (store) => store.get(roomId))) as
+          ReplicaRow | undefined);
       const found = readRow(row, account, now());
       if (found === "expire") this.drop(roomId);
       return found === "use" ? row!.room : null;
     },
     save(account, room) {
       const row = replicaRow(account, room, now());
-      if (row) pending.add(row);
+      if (!row) return;
+      unwritten.set(row.id, row);
+      pending.add(row);
     },
     drop(roomId) {
+      unwritten.delete(roomId);
       pending.forget(roomId);
       void run("readwrite", (store) => store.delete(roomId));
     },
@@ -118,6 +126,7 @@ export function createRoomCache(
       });
     },
     clear() {
+      unwritten.clear();
       pending.clear();
       void run("readwrite", (store) => store.clear());
     },

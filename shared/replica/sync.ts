@@ -4,6 +4,7 @@
 import type { ContentRpcClient } from "../contentRpc";
 import { isRoomEventValue, type RoomStateEvent } from "../events";
 import type { Ack, Message, Room, RoomEvent } from "../room";
+import { reduceRoom } from "./reduce";
 
 /** room.get's resume: the room a client has (its newest message id, the clock and epics hash of its state, and its
  *  change-log position). */
@@ -94,4 +95,91 @@ export function batchEvents(read: MessagesByIds): RoomEvent[] {
     ...(read.acks.length ? [{ t: "ackRows" as const, acks: read.acks }] : []),
     ...read.messages.flatMap(messageEvents),
   ];
+}
+
+/** The most messages that a copy keeps through a whole state: they are read again in one request. */
+const KEPT_MAX = 1000;
+/** A whole state has the newest messages of each thread only. The older ones that this device has of an unread thread,
+ *  and of the one on screen (`shown`), stay in `next`, when the counts say that none is missing between: the thread
+ *  got as many messages since the copy's own counts as the copy and the state have. If not, only the server's stay,
+ *  and the thread reads the rest a page at a time, as any thread. */
+function keepHeld(current: Room, next: Room, shown?: string): Room {
+  const from = current.countsAt,
+    upto = next.countsAt;
+  if (from === undefined || upto === undefined) return next;
+  const first = new Map<string, number>(),
+    news = new Map<string, Set<number>>();
+  for (const m of next.messages)
+    first.set(m.thread, Math.min(first.get(m.thread) ?? m.id, m.id));
+  for (const m of [...current.messages, ...next.messages])
+    if (m.id > from && m.id <= upto)
+      news.set(m.thread, (news.get(m.thread) ?? new Set()).add(m.id));
+  const whole = new Set(
+    [...(current.unread ?? []), ...(next.unread ?? []), shown].filter(
+      (thread) => {
+        const now = thread && next.counts?.[thread];
+        // The counts name each thread that has a message: one that is not there had none.
+        return (
+          !!current.counts &&
+          !!now &&
+          now - (current.counts[thread] ?? 0) === (news.get(thread)?.size ?? 0)
+        );
+      },
+    ),
+  );
+  const held = current.messages
+    .filter(
+      (m) => whole.has(m.thread) && m.id < (first.get(m.thread) ?? -Infinity),
+    )
+    .sort((a, b) => a.id - b.id)
+    .slice(-KEPT_MAX);
+  if (!held.length) return next;
+  return {
+    ...next,
+    messages: [...held, ...next.messages].sort((a, b) => a.id - b.id),
+    kept: held.map((m) => m.id),
+  };
+}
+/** reduceRoom for a client that reads its kept messages again (`Room.kept`, then checkKept). `shown`: the thread on
+ *  screen. */
+export function reduceState(
+  current: Room | null,
+  event: RoomEvent,
+  id: string,
+  shown?: string,
+): Room | null {
+  const next = reduceRoom(current, event, id);
+  return next && event.t === "state" && !event.resume && current?.id === id
+    ? keepHeld(current, next, shown)
+    : next;
+}
+/** The kept messages of `asked` as the server has them now (`read`). One that changed here during the read stays kept,
+ *  so it is read again. One that is gone, or in another thread, makes the counts worth nothing: the kept messages of
+ *  its thread go. */
+export function checkKept(
+  room: Room,
+  asked: Room,
+  read: Pick<MessagesByIds, "messages">,
+): Room {
+  const asks = new Set(asked.kept),
+    before = new Map(asked.messages.map((m) => [m.id, m])),
+    now = new Map(read.messages.map((m) => [m.id, m])),
+    kept = new Set(room.kept);
+  /** This answer is about it: it is still kept, and nothing changed it here since the question. */
+  const answered = (m: Message) =>
+    kept.has(m.id) && asks.has(m.id) && before.get(m.id) === m;
+  const wrong = new Set(
+    room.messages
+      .filter((m) => answered(m) && now.get(m.id)?.thread !== m.thread)
+      .map((m) => m.thread),
+  );
+  const rows = room.messages.filter(
+      (m) => !kept.has(m.id) || !wrong.has(m.thread),
+    ),
+    left = rows.filter((m) => kept.has(m.id) && !answered(m)).map((m) => m.id);
+  return {
+    ...room,
+    messages: rows.map((m) => (answered(m) ? now.get(m.id)! : m)),
+    kept: left.length ? left : undefined,
+  };
 }

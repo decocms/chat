@@ -9736,16 +9736,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The whole refresh has one time limit, 20 s, as when it was one read. A page that fails, or the limit, fails the refresh: the list says so, with "Tentar de novo". The rows stay, and no row goes. The phone's `/?inbox` page now shows the rows under that notice, as the computer's list does.
   - One read at a time, and only closing the list cancels it. Before, a refresh and a next page cancelled each other, and each repair of that made another defect.
 
-    | The list is | A refresh is due | The foot is in view | A click on "Mostrar mais" or "Tentar de novo" |
-    |---|---|---|---|
-    | at rest | it runs | the next page | - |
-    | in a refresh | once more, 2 s after the end | nothing; it looks again at the end | the page, right after the refresh and before another one |
-    | in a next page | right after the page | nothing | - |
-    | stopped (10 pages with no new row) | it runs; the stop stays | nothing | the next page |
-    | failed at a page | it runs; the failure stays | nothing | that page |
-    | failed at a refresh | it runs | nothing | the refresh only; a page that failed before still waits for its own click |
+    | The list is                        | A refresh is due             | The foot is in view                | A click on "Mostrar mais" or "Tentar de novo"                             |
+    | ---------------------------------- | ---------------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
+    | at rest                            | it runs                      | the next page                      | -                                                                         |
+    | in a refresh                       | once more, 2 s after the end | nothing; it looks again at the end | the page, right after the refresh and before another one                  |
+    | in a next page                     | right after the page         | nothing                            | -                                                                         |
+    | stopped (10 pages with no new row) | it runs; the stop stays      | nothing                            | the next page                                                             |
+    | failed at a page                   | it runs; the failure stays   | nothing                            | that page                                                                 |
+    | failed at a refresh                | it runs                      | nothing                            | the refresh only; a page that failed before still waits for its own click |
 
     Another pill changes only the stop. Another account closes the list.
+
   - New data shows as each page of a refresh comes. The order of the rows, and the next page, wait for its end.
   - The saved copy that a reload draws first is still replaced by the first page.
 - Other options: read all the pages on each refresh (a list of 500 rows makes 10 reads each time something waits on you); one page of the far rows in turn on each refresh (built first: it needed a rule to join the two parts, and that rule had gaps); start the search again after a refresh (the row goes and comes back).
@@ -9956,4 +9957,36 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep the request open on arrival (it takes the field from a person who types). Two pull requests (production would show two concepts between them). A flag (two paths to keep).
 - Risk: medium. Each notice of the web app goes through this code. iOS, Android and desktop keep the old behavior.
 - Undo: Revert the pull request. No data or API changes.
+
+### 2026-12-24 · fix/thread-first-frame · Cache first: a thread opens from what the device has
+
+- Agent: claude-opus-5-6
+- Context: The owner asked that a thread opens with its new messages in the first frame, as in WhatsApp, at the oldest unread one. When some are missing, it shows the ones that are here, and the rest does not push the page. The CI browser showed that messages that came in the same second were lost from the saved copy of a closed room, and that late messages moved the page.
+- Decision:
+  - Messages that come after the first frame join the ones on screen, which keep their place. The page does not go to the unread line later, also when nobody used it. This replaces the move of #1689. The ↓ button counts the ones below. Older unread messages go above, so a person at the end must scroll up to them.
+  - The ↓ button shows from the open when unread messages are under the fold. Its number is the messages under the fold, and it goes down while you read.
+  - A saved room keeps up to 200 messages of each unread thread, and 800 in all, over its newest 400. A whole state from the server does not drop the older messages that the device has of an unread thread or of the thread on screen, if the counts prove that no message is missing between. The browser then reads those messages one time by id (at most 1000, one request), so an edit or a delete that it missed applies. The CLI does not keep them.
+  - After a reload, a saved room still draws when it is read after 300 ms, if the server's state is not here. It still waits for `/api/me` to know whose room it is.
+  - The unread line also uses the thread's own read point. A computer's Inbox reads a thread and not its room.
+- Other options: Go to the oldest unread message in one step when nobody used the page (the reader loses the place). Loading rows until all the messages come (the owner refused them). Draw a saved room for the account of the saved `/api/me` (faster after a reload, but on a shared device it can show the rooms of the account before).
+- Risk: medium. A message that was deleted while the device was away can show until the server answers, as in any saved copy. If that read fails, it shows until the next state of the room.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-24 · fix/thread-prewarm · The app's socket keeps the saved rooms ready
+
+- Agent: claude-opus-5-6
+- Context: The owner asked that new messages are on the device before the person taps, as in WhatsApp, while the app's socket is up. The app already read each new message of a saved room, one request for each notice. It did not learn of new threads, and it did nothing after a gap that the server's log (200 events) does not have.
+- Decision:
+  - The notices of a closed room wait 100 ms, and a burst is one read.
+  - A message of a thread that the saved room does not have reads the room again (`room.get`, resumed), one time for each thread.
+  - After a gap that the log does not have, at most 5 saved rooms with unread messages are read again, the newest first, one at a time. The list is the `/api/me` answer that comes after the gap (0 to 10 seconds after a reconnect), or the last one after 15 seconds.
+  - At most 4 closed rooms are read at the same time.
+  - A read saves nothing if the room opened since it started, if the account changed, or after the session ended.
+  - The background read asks for a thread id that no room has. The server leaves the asked thread out of `unread`, so it now says also if main is unread. A read with no answer after 15 seconds gives its place to the next room.
+  - A room that was never open on this device is not read. It needs the whole room (hundreds of KB for a large room).
+  - A state change of a closed room (a task, a title) reads nothing. The room reads it when it opens.
+- Other options: Read each room of the account at the start. Read the room for each state change (many more requests for a busy room). Send the message's text in the notice (fewer requests, but the server must filter it for each person and keep it in the log).
+- Risk: low
+- Undo: revert the commit.
 - Status: open
