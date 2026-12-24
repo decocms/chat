@@ -17,36 +17,45 @@ export type RoomCache = ReplicaStorage;
 
 const DB = "deco-room-cache",
   STORE = "rooms",
-  /** Version 2 adds the account's copy (web/features/state/accountCache.ts). */
-  VERSION = 2;
+  /** Version 2 adds the account's copy (web/features/state/accountCache.ts). Version 3 empties the saved rooms once:
+   *  a room saved before #1693 can hold one old message alone, and the app does not read the messages after it.
+   *  Never a lower number: a browser refuses to open a database with an older version than the one that it has. */
+  VERSION = 3;
 export const ACCOUNT_STORE = "account";
 
-/** The database of the saved rooms and the account's copy, opened once per caller. Null without IndexedDB, or while
- *  another tab keeps an older version open (memory only, as before). It closes itself for a newer version. */
-export function openCacheDb(
+/** The database of the saved rooms and the account's copy. The caller keeps the function that this returns: it opens
+ *  the database once, at its first call. Null without IndexedDB, or while another tab keeps an older version open
+ *  (memory only). When that tab lets go, the next call gets the database. It closes itself for a newer version. */
+export function cacheDb(
   idb: IDBFactory | undefined,
-): Promise<IDBDatabase | null> {
-  return new Promise<IDBDatabase | null>((resolve) => {
-    try {
-      if (!idb) return resolve(null);
-      const request = idb.open(DB, VERSION);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(STORE))
-          db.createObjectStore(STORE, { keyPath: "id" });
-        if (!db.objectStoreNames.contains(ACCOUNT_STORE))
-          db.createObjectStore(ACCOUNT_STORE, { keyPath: "id" });
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        db.onversionchange = () => db.close();
-        resolve(db);
-      };
-      request.onerror = request.onblocked = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+): () => Promise<IDBDatabase | null> {
+  let opening: Promise<IDBDatabase | null> | null = null;
+  return () =>
+    (opening ??= new Promise<IDBDatabase | null>((resolve) => {
+      try {
+        if (!idb) return resolve(null);
+        const request = idb.open(DB, VERSION);
+        request.onupgradeneeded = (event) => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(STORE))
+            db.createObjectStore(STORE, { keyPath: "id" });
+          else if (event.oldVersion < 3)
+            request.transaction!.objectStore(STORE).clear();
+          if (!db.objectStoreNames.contains(ACCOUNT_STORE))
+            db.createObjectStore(ACCOUNT_STORE, { keyPath: "id" });
+        };
+        request.onsuccess = () => {
+          const db = request.result;
+          db.onversionchange = () => db.close();
+          // After `blocked` the first answer was null: the next calls get this one.
+          opening = Promise.resolve(db);
+          resolve(db);
+        };
+        request.onerror = request.onblocked = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    }));
 }
 
 export function createRoomCache(
@@ -60,8 +69,7 @@ export function createRoomCache(
 ): RoomCache {
   const now = options.now ?? Date.now;
   const schedule = options.schedule ?? setTimeout;
-  let opening: Promise<IDBDatabase | null> | null = null;
-  const open = () => (opening ??= openCacheDb(idb));
+  const open = cacheDb(idb);
   const run = (
     mode: IDBTransactionMode,
     fn: (store: IDBObjectStore) => IDBRequest | void,

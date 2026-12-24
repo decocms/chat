@@ -9968,6 +9968,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-24 · fix/room-cache-clean-start · The rooms saved before version 3 go once
+
+- Agent: claude-opus-5-6
+- Context: Before #1693, an edit or a reaction in a closed room could save one old message alone. The app reads older messages from the first message that it has, so it never read the messages between. #1693 prevents a new one, but it does not find one in a room that is already saved.
+- Decision:
+  - The device's database goes to version 3. The upgrade deletes the saved rooms. The account's copy stays. Drafts and unsent messages are in `localStorage`, and the upgrade does not touch them.
+  - An open tab with version 2 closes its connection. It cannot write its rooms again, and it keeps them in memory only until it loads the new app.
+  - An open tab with version 1 (an app from before 2026-12-21) does not close its connection. The new tab works in memory. When the old tab closes, the new tab uses the database, with no reload. Before, it stayed in memory only until a reload.
+- Other options: A mark on each saved room, and a room without it is not used. An old tab then keeps its cache, and a revert is simple. But an old tab can write its rooms over the new ones for as long as it is open, and each reader of the rows must know the mark. Find the old message in each saved room: the saved room does not have the data for that.
+- Risk: low. The first open of each room after the update reads it from the server.
+- Undo: revert the change of the upgrade, but keep `VERSION` at 3 or higher. A browser refuses a lower version, and each device then has no saved rooms.
+- Status: open
+
 ### 2026-12-24 · feat/slot-field-errors · An error of the field shows while you write an answer
 
 - Agent: claude-opus-5-6

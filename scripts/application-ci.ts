@@ -339,6 +339,13 @@ try {
               args: [],
               output: resolve(reportDirectory, "thread-first-frame"),
             },
+            // The rooms saved before version 3 of the device's database go once, and nothing else goes.
+            {
+              name: "saved rooms start clean",
+              script: "scripts/room-cache-upgrade-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "room-cache-upgrade"),
+            },
           ];
   let failed = false;
   for (const check of checks) {
