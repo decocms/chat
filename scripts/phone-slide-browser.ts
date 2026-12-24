@@ -696,15 +696,75 @@ try {
         opened.locator("[data-room-chat] [data-chat-row]").first(),
       ).toBeVisible();
       await opened.waitForTimeout(1_200);
-      await opened.evaluate((to) => {
-        history.pushState(null, "", to);
-        dispatchEvent(new PopStateEvent("popstate", { state: null }));
-      }, `/b/${room}?t=${id}`);
+      const go = (to: string) =>
+        opened.evaluate((to) => {
+          history.pushState(null, "", to);
+          dispatchEvent(new PopStateEvent("popstate", { state: null }));
+        }, `/b/${room}?t=${to}`);
+      await go(id);
       await atLine(opened, name, 30);
       // Still there when everything has come.
       await opened.waitForTimeout(1_500);
       await atLine(opened, name, 30);
       await opened.screenshot({ path: `${output}/${name}.png` });
+      if (colorScheme === "light") {
+        const chat = opened.locator("[data-room-chat]"),
+          rows = chat.locator("[data-chat-row]"),
+          atEnd = async (what: string) => {
+            await opened.waitForTimeout(1_500);
+            await expect(chat.locator("[data-unread-divider]")).toHaveCount(0);
+            assert(
+              await chat.evaluate(
+                (node) =>
+                  node.scrollHeight - node.scrollTop - node.clientHeight < 2,
+              ),
+              `${name}: ${what} is at its end`,
+            );
+          };
+        // A read thread of 128 messages: at its end, also when its older messages have come.
+        step = `${name}: a read thread`;
+        const long = unread[120]![1]!;
+        await go(long);
+        await atEnd("a read thread");
+        // Older rows come over the reader, who does not move.
+        step = `${name}: older rows`;
+        const before = await rows.count(),
+          held = await chat.evaluate((node) => {
+            node.scrollTop = 100;
+            const top = node.getBoundingClientRect().top,
+              row = [
+                ...node.querySelectorAll<HTMLElement>("[data-chat-row]"),
+              ].find((one) => one.getBoundingClientRect().top > top + 40)!;
+            return {
+              id: row.dataset.chatRow!,
+              y: row.getBoundingClientRect().top - top,
+            };
+          });
+        await expect.poll(() => rows.count()).toBeGreaterThan(before);
+        await opened.waitForTimeout(500);
+        const y = await chat.evaluate(
+          (node, id) =>
+            node
+              .querySelector(`[data-chat-row="${id}"]`)!
+              .getBoundingClientRect().top - node.getBoundingClientRect().top,
+          held.id,
+        );
+        assert(
+          Math.abs(y - held.y) < 2,
+          `${name}: older rows moved the reader by ${y - held.y} px`,
+        );
+        // Back to the first thread: it is read now.
+        step = `${name}: Back`;
+        await opened.goBack();
+        await expect(opened).toHaveURL(new RegExp(`t=${id}`));
+        await atEnd("a thread after Back");
+        // A link to a message goes to the message, not to the end.
+        step = `${name}: a link to a message`;
+        await opened.goto(`${base}/b/${room}?t=${long}#m${held.id}`);
+        await expect(chat.locator(`#m${held.id}`)).toBeInViewport();
+        await opened.waitForTimeout(1_500);
+        await expect(chat.locator(`#m${held.id}`)).toBeInViewport();
+      }
       await view.close();
     }
   // What waits for you in the thread: a mention goes as the thread opens, an agent that is stuck keeps its row over the
