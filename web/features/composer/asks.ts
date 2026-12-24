@@ -135,6 +135,14 @@ export const askTitle = (kind: AskKind) =>
       ? "Seu Claude pede permissão"
       : "Seu Claude pergunta";
 
+/** The same on a phone's row, where the full title takes the detail's place. */
+export const askShort = (kind: AskKind) =>
+  kind === "plan"
+    ? "Tem um plano"
+    : kind === "permission"
+      ? "Pede permissão"
+      : undefined;
+
 /** The request on one line, for its row: the tool or the question's header, then what it asks, as plain text. */
 export function askSummary(message: Message): string {
   const { kind, header, body } = askView(message);

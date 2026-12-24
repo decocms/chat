@@ -131,9 +131,13 @@
     const waits = (me?.waits ?? []).filter(
       (wait) => wait.book_id === roomId && wait.thread === thread,
     );
-    const stuck = waits.some((wait) => wait.ref.startsWith("b")),
+    const stuck = waits.find((wait) => wait.ref.startsWith("b")),
       jumps = reviewJumps(waits);
-    return stuck ? stoppedRow(t) : jumps.length ? reviewRow(jumps, 0, t) : null;
+    return stuck
+      ? stoppedRow(t, { note: stuck.text, done: () => {} })
+      : jumps.length
+        ? reviewRow(jumps, 0, t)
+        : null;
   });
   const browser = typeof window === "undefined" ? undefined : window;
   // The pane as the room will open it (Gimenes #3938). The smart Inbox only has its doc.

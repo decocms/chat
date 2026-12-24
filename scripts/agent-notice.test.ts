@@ -11,6 +11,7 @@ import {
 import {
   agentStopped,
   noticeStopped,
+  ownStopped,
   stoppedAgents,
   stoppedAsWork,
 } from "../web/features/chat/stopped";
@@ -69,12 +70,14 @@ const drawn = (room: Room, last: number) => {
     last,
     threadWorkers(stoppedAsWork(room, stopped, NOW), "main", NOW),
     stopped,
+    room.me,
   );
   return {
     working: working.map((w) => w.name),
     lines: [...footers].flatMap(([id, f]) =>
-      f.statuses.map((s) => [id, s.ack.name, s.kind, s.ask?.id]),
+      f.statuses.map((s) => [id, s.ack.name, s.kind]),
     ),
+    slot: ownStopped(room, "main", NOW).map((at) => [at.ack.name, at.ask?.id]),
   };
 };
 
@@ -90,11 +93,23 @@ test("the reason goes to the agent's person only", () => {
 });
 
 describe("the notice's line", () => {
-  test("on the last line, once, and the agent is not at work", () => {
+  test("another person's: on the last line, once, and the agent is not at work", () => {
+    const room = roomOf([msg(1), msg(2), msg(3)], {
+      acks: [ack(1)],
+      me: BRUNO,
+    });
+    expect(drawn(room, 3)).toEqual({
+      working: [],
+      lines: [[3, "claude", "blocked"]],
+      slot: [],
+    });
+  });
+  test("yours: only in the composer's slot", () => {
     const room = roomOf([msg(1), msg(2), msg(3)], { acks: [ack(1)] });
     expect(drawn(room, 3)).toEqual({
       working: [],
-      lines: [[3, "claude", "blocked", undefined]],
+      lines: [],
+      slot: [["claude", undefined]],
     });
   });
   test("two agents of one person: only the stopped one", () => {
@@ -112,7 +127,8 @@ describe("the notice's line", () => {
     });
     expect(drawn(room, 3)).toEqual({
       working: ["claude"],
-      lines: [[3, "claude", "doing", undefined]],
+      lines: [[3, "claude", "doing"]],
+      slot: [],
     });
   });
   test("its question in the room comes first, also while it reads as at work", () => {
@@ -120,8 +136,15 @@ describe("the notice's line", () => {
       const room = roomOf([msg(1), ask(4, { thread: "t" })], {
         acks: [ack(1, { status })],
       });
-      expect(drawn(room, 1).lines).toEqual([[1, "claude", "blocked", 4]]);
+      expect(drawn(room, 1)).toMatchObject({
+        lines: [],
+        slot: [["claude", 4]],
+      });
     }
+  });
+  test("its question in this thread is in the slot itself: no second row", () => {
+    const room = roomOf([msg(1), ask(4)], { acks: [ack(1)] });
+    expect(drawn(room, 1)).toMatchObject({ lines: [], slot: [] });
   });
 });
 

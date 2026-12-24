@@ -344,9 +344,7 @@ try {
                 ? "title"
                 : part.dataset.slotRow !== undefined
                   ? "wait"
-                  : part.dataset.reviewChip !== undefined
-                    ? "review"
-                    : "composer"),
+                  : "composer"),
             part.getBoundingClientRect(),
           ]),
       );
@@ -717,9 +715,9 @@ try {
     });
     assert.equal(samples[name]![0]!.preview, !draft);
   }
-  // What waits for you in the thread: a mention goes as the thread opens, a task in review keeps its chip over the
-  // composer, and an agent that is stuck has no row there (chat/stopped.ts). The picture is as the page in each.
-  const asks = async (name: string, chip: number) => {
+  // What waits for you in the thread: a mention goes as the thread opens, an agent of yours that
+  // stopped and a task in review are the row of the composer's slot. The picture is as the page in each.
+  const asks = async (name: string, rows: number) => {
     step = name;
     await page.goto(`${base}/b/${room}?threads=1`);
     await panel();
@@ -728,7 +726,7 @@ try {
     await measure(name, () => inPanel(asked).tap());
     await expect(
       page.locator("[data-room-root] [data-composer-slot]"),
-    ).toHaveCount(pill);
+    ).toHaveCount(rows);
     assert(samples[name]![0]!.preview, `${name}: it slides as its picture`);
   };
   await json(other, `/api/books/${room}/post`, {
@@ -757,7 +755,7 @@ try {
     ];
     await route.fulfill({ response, json: value });
   });
-  await asks("threads list > thread, an agent is stuck", 0);
+  await asks("threads list > thread, an agent is stuck", 1);
   waiting = {
     ref: "t1",
     text: "Publicar a versão nova",

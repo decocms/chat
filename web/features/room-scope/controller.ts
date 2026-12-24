@@ -1961,8 +1961,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                       : undefined,
                   };
                 },
-                navigate: (id) => {
-                  if (owned()) navigateMessage(id, writesTo);
+                navigate: (id, target = writesTo) => {
+                  if (owned()) navigateMessage(id, target);
                 },
               },
           suggestion: pre

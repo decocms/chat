@@ -321,6 +321,9 @@ const EN: Readonly<Record<string, string>> = {
   "Seu agent te fez uma pergunta": "Your agent asked you a question",
   "Seu agent te fez {n} perguntas": "Your agent asked you {n} questions",
   "Uma mensagem pra você": "A message for you",
+  "Pede permissão": "Asks permission",
+  "Tem um plano": "Has a plan",
+  "Conta como Negar": "Counts as Deny",
   "{n} mensagens pra você": "{n} messages for you",
   "Uma tarefa sua em revisão": "A task of yours in review",
   "{n} tarefas suas em revisão": "{n} tasks of yours in review",
@@ -1651,10 +1654,6 @@ const EN: Readonly<Record<string, string>> = {
   desconectar: "disconnect",
   "{who} está em pausa": "{who} is paused",
   "em pausa": "paused",
-  "Seu agent @{agent} precisa de você na tela dele, em {machine}":
-    "Your agent @{agent} needs you on its screen, on {machine}",
-  "Seu agent @{agent} precisa de você na tela dele":
-    "Your agent @{agent} needs you on its screen",
   "Seu agent fez uma pergunta pra você": "Your agent asked you a question",
   "Fecha e abre o agent de novo": "Closes the agent and opens it again",
   "Na nuvem": "In the cloud",

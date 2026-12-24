@@ -2358,6 +2358,7 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
   - The room's notifications strip and the `NotifyOffer` strip variant are removed. The Chats list no longer draws `Requests variant="list"`. A phone with no conversation yet (the desk home) keeps the install card and the notifications card: it has no Chats list.
   - On a touch screen (`hover:none`), the × of the notifications, install and request rows is always visible. This also changes a desktop with a touch screen and no mouse.
   - The count includes the install offer.
+  - An agent of yours that stopped is in the slot and not on the presence line. This replaces the owner's part of feat/agent-needs-you-notice (2026-12-24). Other people keep the quiet line.
   - There is no `track()` event: the browser app has no event path (see the entries above). The actions in the rows are the existing ones.
 - Other options: the count on your face in the drawer and in a DM's bar, with a tap that opens Chats in place of Settings (two meanings for one face). Your face added to a room's bar (no space next to the people). A new card component for the phone (the desktop box can do it).
 - Risk: low.

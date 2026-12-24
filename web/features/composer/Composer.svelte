@@ -7,6 +7,7 @@
   import ComposerForm from "./ComposerForm.svelte";
   import { askMarkKey, askMarks } from "./askMarks";
   import {
+    askShort,
     askSummary,
     askTitle,
     askView,
@@ -19,7 +20,7 @@
     waitRow,
     type SlotNeedView,
   } from "./slotRows";
-  import { ownStopped } from "../chat/stopped";
+  import { ownStopped, stoppedAgents } from "../chat/stopped";
   import { SNACK_COPY } from "../snackbar/model";
   import { snackbar } from "../snackbar/store";
   import { firstDone, reviewJumps, type DoneWait } from "../waits/doneAction";
@@ -201,25 +202,36 @@
   // "Desfazer" goes: its time ended, ✕, a second ✓ Feito, or you left the thread.
   const UNDO_MS = 5_000;
   let undo: number | undefined;
+  let cleared = $state<string[]>([]);
   const settleUndo = () => {
     if (undo !== undefined) snackbar.dismiss({ id: undo });
     undo = undefined;
   };
-  function finish(wait: DoneWait) {
+  /** `done`: what else shows it (an agent that stopped, from the room's acks) leaves with it. */
+  function finish(wait: DoneWait, done?: string) {
     settleUndo();
+    if (done) cleared = [...cleared, done];
+    const back = () => (cleared = cleared.filter((key) => key !== done));
     const hold = props.hideWait?.(wait.ref),
       // This room's resolve: the composer may show another room when Desfazer's time is up.
       resolveWait = props.resolveWait;
     undo = snackbar.notice(
       t("Feito"),
       UNDO_MS,
-      { label: t("Desfazer"), run: () => hold?.settle("refused") },
+      {
+        label: t("Desfazer"),
+        run: () => {
+          back();
+          hold?.settle("refused");
+        },
+      },
       {
         tone: "done",
         onend: () =>
-          void Promise.resolve(resolveWait?.(wait.ref)).then((ok) =>
-            hold?.settle(ok ? "ok" : "refused"),
-          ),
+          void Promise.resolve(resolveWait?.(wait.ref)).then((ok) => {
+            if (!ok) back();
+            hold?.settle(ok ? "ok" : "refused");
+          }),
       },
     );
   }
@@ -255,6 +267,7 @@
     const first = answering ?? asks[0];
     if (!first) return null;
     const { kind } = askView(first),
+      short = askShort(kind),
       one = asks.length === 1;
     const base = { id: "ask", kind: "ask" as const, icon: "clock" as const };
     // You are writing its answer. A text to a permission is a deny: permission_wait reads only the options as a yes.
@@ -264,7 +277,8 @@
         title: t(
           kind === "question" ? askTitle(kind) : "O texto conta como Negar",
         ),
-        ...(kind === "question" ? { detail: askSummary(first) } : {}),
+        ...(kind === "question" ? {} : { short: t("Conta como Negar") }),
+        detail: askSummary(first),
         actions: [
           { key: "back", label: t("Voltar"), run: () => entry.clearReply() },
         ],
@@ -274,6 +288,7 @@
       title: one
         ? t(askTitle(kind))
         : t("{n} pedidos do seu Claude", { n: asks.length }),
+      ...(one && short ? { short: t(short) } : {}),
       detail: askSummary(first),
       ...(one ? { openDetail: askView(first).header } : {}),
       actions: [],
@@ -290,8 +305,23 @@
   const stopped = $derived.by((): SlotNeedView[] => {
     if (props.hidden) return [];
     const wait = waits.find((one) => one.ref.startsWith("b"));
+    // The wait can come before the room's ack: the picture of the thread (RoomSkeleton) has only the wait.
+    if (
+      wait &&
+      ![...stoppedAgents(props.room, now).values()].some(
+        (at) => at.ask || at.ack?.email === props.room.me,
+      )
+    )
+      return [
+        {
+          ...stoppedRow(t, { note: wait.text, done: () => finish(wait) }),
+          id: wait.ref,
+          kind: "stuck",
+        },
+      ];
     return ownStopped(props.room, props.thread, now).flatMap(({ ack, ask }) => {
-      if (!ask && hidden.includes(ack.msg_id)) return [];
+      const key = `stopped:${ack.agent_id ?? ack.name ?? ack.who}:${ack.ts}`;
+      if (cleared.includes(key)) return [];
       const { machine, retry } = props.stoppedAgent?.(ack) ?? {};
       return [
         {
@@ -301,9 +331,9 @@
             note: ack.note,
             ...(ask
               ? { answer: () => props.navigate(ask.id, ask.thread) }
-              : { retry, done: wait && (() => finish(wait)) }),
+              : { retry, done: wait && (() => finish(wait, key)) }),
           }),
-          id: `stopped:${ack.agent_id ?? ack.name ?? ack.who}`,
+          id: key,
           kind: "stuck" as const,
         },
       ];
@@ -363,5 +393,6 @@
       {...props}
       {needs}
       {card}
+      answering={!!answering}
       sendTyping={answering ? undefined : props.sendTyping}
     />{/key}{/key}

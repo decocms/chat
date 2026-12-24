@@ -34,7 +34,8 @@
   >
   <div class="flex max-h-10 min-w-0 flex-1 flex-col overflow-hidden">
     <p data-slot-title class="m-0 line-clamp-2 shrink-0 font-medium leading-5">
-      {row.title}
+      <span class={row.short ? "max-md:hidden" : ""}>{row.title}</span
+      >{#if row.short}<span class="md:hidden">{row.short}</span>{/if}
     </p>
     {#if row.detail}<p
         data-slot-detail

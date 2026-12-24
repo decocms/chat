@@ -217,6 +217,8 @@ try {
     run: () => Promise<unknown>,
     /** What must be on screen before the measure, in every page. */
     shows?: (page: Page) => Promise<unknown>,
+    /** The composer's slot opens or shuts its row here: what lasts moves the conversation once. */
+    slot = false,
   ) => {
     await run();
     if (shows && !measureOnly) for (const { page } of all) await shows(page);
@@ -225,7 +227,7 @@ try {
     for (const view of all) {
       const now = await places(view.page);
       px[view.name] = Math.round(moved(known.get(view)!, now) * 10) / 10;
-      if (px[view.name] > 1)
+      if (px[view.name] > (slot ? 61 : 1))
         problems.push(`${name} ${view.name}: ${px[view.name]}px`);
       known.set(view, now);
     }
@@ -352,8 +354,24 @@ try {
     await expect(layout).not.toHaveAttribute("data-sheet", "doc");
     await page.waitForTimeout(500);
   };
-  const quiet = (page: Page) =>
-    expect(page.locator("[data-agent-notice]")).toHaveCount(0);
+  /** Your own agent: the composer's slot says it, and only the slot. */
+  const stuck = '[data-composer-slot="stuck"]:visible';
+  const mine =
+    (full: string, short: string, detail: string) => async (page: Page) => {
+      const phone = page.viewportSize()!.width < 500;
+      await expect(page.locator(stuck)).toHaveCount(1);
+      await expect(
+        page.locator(`${stuck} [data-slot-title] span:visible`),
+      ).toHaveText(phone ? short : full);
+      await expect(page.locator(`${stuck} [data-slot-detail]`)).toContainText(
+        detail,
+      );
+      await expect(page.locator("[data-agent-notice]")).toHaveCount(0);
+    };
+  const quiet = async (page: Page) => {
+    await expect(page.locator("[data-agent-notice]")).toHaveCount(0);
+    await expect(page.locator(stuck)).toHaveCount(0);
+  };
   // Another person's agent: it is paused, and nothing says why, on the screen or in what the server sends.
   const WHY = "posso apagar o título antigo dos três idiomas?";
   await step(
@@ -432,17 +450,22 @@ try {
   await settle();
   known = new Map();
   for (const view of all) known.set(view, await places(view.page));
-  const NEEDS = "Seu agent @claude precisa de você na tela dele";
+  const needs = mine(
+    "Seu agent precisa de você na tela dele",
+    "Precisa de você",
+    "@claude · servidor-loja",
+  );
   await step(
     "notice-3-needs-you",
     // As the runner sends it: no reason.
     () => ack(own, request, "blocked"),
     async (page) => {
-      await notice("needs", `${NEEDS}, em servidor-loja`)(page);
+      await needs(page);
       await expect(
-        page.locator("[data-agent-notice-retry]:visible"),
+        page.locator(`${stuck} [data-slot-action="again"]`),
       ).toHaveCount(1);
     },
+    true,
   );
   /** "Seus agents" with its row, on each page; closed after. */
   const list = async (name: string, says: string) => {
@@ -514,17 +537,29 @@ try {
       await ack(own, request, "blocked", WHY);
     },
     async (page) => {
-      await notice("asked", "Seu agent fez uma pergunta pra você")(page);
+      await mine(
+        "Seu agent fez uma pergunta pra você",
+        "Seu agent pergunta",
+        "@claude",
+      )(page);
       await expect(
-        page.locator("[data-agent-notice-answer]:visible"),
+        page.locator(`${stuck} [data-slot-action="reply"]`),
       ).toHaveCount(1);
     },
+    true,
   );
   if (!measureOnly) {
     await list("notice-list-asked", "fez uma pergunta pra você na sala");
     for (const { name, page } of [views[0], views[2]]) {
-      await page.locator("[data-agent-notice-answer]:visible").click();
-      await expect(page.locator("[data-composer-ask]:visible")).toContainText(
+      await page.locator(`${stuck} [data-slot-action="reply"]`).click();
+      const open = page.locator(
+        '[data-composer-slot="ask"] [data-slot-action="open"]:visible',
+      );
+      await open.waitFor();
+      // A row that just came takes no press for 400 ms.
+      await page.waitForTimeout(450);
+      await open.click();
+      await expect(page.locator("[data-ask-card]:visible")).toContainText(
         "A de ontem",
       );
       await page.waitForTimeout(500);
@@ -544,12 +579,15 @@ try {
     await step(
       "notice-5-again",
       () => ack(own, request, "blocked"),
-      notice("needs", NEEDS),
+      needs,
+      true,
     );
     await step(
       "notice-6-retry",
-      () => views[0].page.locator("[data-agent-notice-retry]:visible").click(),
+      () =>
+        views[0].page.locator(`${stuck} [data-slot-action="again"]`).click(),
       quiet,
+      true,
     );
     const again = (await checkIn()).desired?.find(
       (d) => d.agent_id === launch.agent_id,

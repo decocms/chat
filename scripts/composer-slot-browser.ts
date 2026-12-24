@@ -183,11 +183,13 @@ async function run(width: number, scheme: "light" | "dark") {
     sockets.clear();
   };
 
+  // A phone's row has a short title, so what the message says fits under it.
+  const FOR_YOU = phone ? "Pra você" : "Uma mensagem pra você";
   const composer = page.locator("[data-room-composer] [data-composer]"),
     field = composer.locator("textarea").first(),
     slot = composer.locator("[data-composer-slot]"),
     row = slot.locator("[data-slot-row]"),
-    title = slot.locator("[data-slot-title]"),
+    title = slot.locator("[data-slot-title] span:visible"),
     button = (key: string) => slot.locator(`[data-slot-action="${key}"]`),
     close = slot.locator("[data-slot-close]"),
     card = slot.locator("[data-ask-card]"),
@@ -211,8 +213,13 @@ async function run(width: number, scheme: "light" | "dark") {
         rows: rows.map((node) => {
           const box = node.getBoundingClientRect();
           const parts = [...node.querySelectorAll("button, [data-slot-title]")];
+          const detail = node.querySelector("[data-slot-detail]");
           return {
             height: box.height,
+            hidden:
+              !!detail &&
+              detail.getBoundingClientRect().bottom >
+                detail.parentElement!.getBoundingClientRect().bottom + 1,
             overflow: node.scrollWidth - node.clientWidth,
             out: parts.filter((part) => {
               const one = part.getBoundingClientRect();
@@ -233,6 +240,7 @@ async function run(width: number, scheme: "light" | "dark") {
       assert.equal(one.height, phone ? 60 : 52, `${tag} ${step}: row height`);
       assert.equal(one.out, 0, `${tag} ${step}: a button is out of the row`);
       assert(one.overflow <= 0, `${tag} ${step}: the row scrolls sideways`);
+      assert(!one.hidden, `${tag} ${step}: the title hides the detail`);
       assert(one.title >= 80, `${tag} ${step}: the title has ${one.title}px`);
     }
   };
@@ -310,7 +318,7 @@ async function run(width: number, scheme: "light" | "dark") {
   await drop(false);
   await expect(title).toHaveText("Conectado");
   await shot("06-back");
-  await expect(title).toHaveText("Uma mensagem pra você");
+  await expect(title).toHaveText(FOR_YOU);
   await expect(field).toHaveValue("Reviso agora");
   await expect(field).toBeFocused();
   await field.fill("");
@@ -321,7 +329,7 @@ async function run(width: number, scheme: "light" | "dark") {
   await expect(title).toHaveText("Feito");
   await shot("07-done");
   await press(button("result"));
-  await expect(title).toHaveText("Uma mensagem pra você");
+  await expect(title).toHaveText(FOR_YOU);
   const resolved = page.waitForRequest(/\/api\/waits\/resolve/);
   await press(button("done"));
   await expect(title).toHaveText("Feito");
@@ -414,7 +422,7 @@ async function run(width: number, scheme: "light" | "dark") {
   );
   await page.locator("[data-ask-confirm]").click();
   // Answered: what waited comes back.
-  await expect(title).toHaveText("Uma mensagem pra você");
+  await expect(title).toHaveText(FOR_YOU);
   assert.equal(await answer(question), "Início · Contato");
 
   // Two requests: a slider. One alone answers from the keyboard, also through the field.
@@ -453,13 +461,18 @@ async function run(width: number, scheme: "light" | "dark") {
     "⏸ Seu Claude pede permissão: **Bash** · Publica a página de preços\n`bun run publicar --pagina precos`\n\nSó vale a resposta da sua conta logada aqui.",
     ["Aprovar", "Negar"],
   );
-  await expect(title).toHaveText("Seu Claude pede permissão");
+  await expect(title).toHaveText(
+    phone ? "Pede permissão" : "Seu Claude pede permissão",
+  );
   await shot("18-permission");
   await press(button("open"));
   await shot("19-permission-open");
   await page.locator('[data-ask-option="2"]').click();
   await expect(field).toBeFocused();
-  await expect(title).toHaveText("O texto conta como Negar");
+  await expect(title).toHaveText(
+    phone ? "Conta como Negar" : "O texto conta como Negar",
+  );
+  await expect(page.locator("[data-composer-reply]")).toHaveCount(0);
   await shot("20-permission-typing");
   await press(button("back"));
   await press(button("open"));

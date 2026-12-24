@@ -155,10 +155,9 @@ Nothing moves when a person reads, an agent works or a reaction comes (`chat/pre
 4. Reactions are on the left. Statuses and faces are on the right. A face that comes fades in, and does not fade in with reduced motion.
 5. A person who read only the first messages of the row has a dimmed face, and the list says it ("leu só a 1ª").
 6. An agent at work is one line, cut with "…". "Pedir de novo" and its text are never cut.
-7. An agent that stopped at a question is one line too (`chat/stopped.ts`), at the end of the chat. Its text can be cut; its button is never cut.
-   - Its person reads "⏸ Seu agent @claude precisa de você na tela dele, em servidor-loja", with "Tentar de novo". The machine shows only when the app knows it. A phone draws "Tentar de novo" as its icon.
-   - If the question is in the room, its person reads "❓ Seu agent fez uma pergunta pra você", with "Responder", which goes to the question.
-   - Everyone else reads "⏸ claude de Ana está em pausa". The server does not send them the reason (`acksFor`, `src/privateAsk.ts`) or the machine.
+7. An agent that stopped at a question (`chat/stopped.ts`):
+   - Its person reads it only in the composer's slot: "Seu agent precisa de você na tela dele", with the agent, its machine when the app knows it, and the reason. "Tentar de novo" is there when its machine's runner can open it. "Feito" takes the notice away. If its question is in another thread, "Responder" goes there. If its question is in this thread, the question is in the slot.
+   - Everyone else reads one line at the end of the chat: "⏸ claude de Ana está em pausa". The server does not send them the reason (`acksFor`, `src/privateAsk.ts`) or the machine.
    - "Seus agents" says the same in the agent's row, not "trabalhando" (`shared/agentStatus.ts`: `needs`, `asked`). It also says it after 3 failed starts.
 8. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
 
@@ -358,7 +357,7 @@ One component (`web/features/composer/ComposerSlot.svelte`) shows everything tha
 | 1   | The result of what you just did: a failure, "Feito · Desfazer", "Copiado", a file, the microphone | The newest shows. It ends after 2.5 to 8 seconds                       |
 | 2   | "Sem conexão", then "Conectado"                                                                   | It stays until the connection is back. "Conectado" stays for 2 seconds |
 | 3   | A question, a permission or a plan of your Claude                                                 | It waits, and comes back                                               |
-| 4   | Your agent stuck in the terminal (`b`)                                                            | It waits, and comes back                                               |
+| 4   | Your agent that stopped at a question on its own screen | It waits, and comes back                                               |
 | 5   | A message for you (`m`)                                                                           | It waits, and comes back                                               |
 | 6   | A review that asks for your ok (`t`)                                                              | It waits, and comes back                                               |
 | 7   | A failure with no end of its own ("Recarregar"), after its 8 seconds at 1                         | It stays until it is solved                                            |
@@ -368,7 +367,7 @@ One component (`web/features/composer/ComposerSlot.svelte`) shows everything tha
 1. Do not add a chip, a toast, a banner or a second row near the composer. Add a state to the slot, or call `snackbar.fail` or `snackbar.notice` (`web/features/snackbar/store.ts`) for a result.
 2. Nothing changes under the finger. The row stays while the request is open, for 1 second after the pointer was on it, and while the keyboard is on it. A press in the first 400 ms after a change does nothing.
 3. The time of a result with a button runs only while it is on screen. The time of a result without a button always runs.
-4. Each row has the same height: 60 px on a phone, 52 px on a computer. It has an icon, a title, a detail and at most two buttons. On a phone, "Feito" is only its icon.
+4. Each row has the same height: 60 px on a phone, 52 px on a computer. It has an icon, a title, a detail and at most two buttons. On a phone, "Feito" is only its icon, and a long title has a short form, so that the detail fits.
 5. A short result alone covers the end of the conversation: no message moves. A state that lasts moves the conversation up one time, in 180 ms.
 6. The × is only on a result (it goes) and on a request of your Claude ("Fechar sem responder").
 7. When no composer is on screen (the home, a phone's sheet, a room that you can only read), the same row is at the foot of the app, with results and the connection only. In the full screen of a call, or with its chat hidden, the row is over the call's controls.
@@ -381,7 +380,7 @@ One component (`web/features/composer/ComposerSlot.svelte`) shows everything tha
 - In a multi-select request, a click, 1–9 and Enter toggle an option. A button ("Enviar", or "Próxima" in a slider) sends the picked options.
 - "Recolher" or Esc folds the request. What you marked stays (`composer/askMarks.ts`), also when you go to another thread. Only an answer that the room took, or "Fechar sem responder", removes it. If the send fails, the slot says "Resposta não enviada." and then the request comes back with its marks.
 - "Fechar sem responder" (the ×) closes every request of the row as "dismissed" (`ask.dismiss`), so it does not come back on reload or on another device. The thread shows "Fechado sem resposta".
-- The last option, "Outra coisa…", gives the turn to the field: the draft replies to the request, so what you type and send answers it. On a permission or a plan, free text goes as a deny ("Negar: <text>"), and the row says "O texto conta como Negar". A text that is exactly one of the request's options, or that already starts with "Negar", goes as it is. "Voltar", or Esc in the field, goes back.
+- The last option, "Outra coisa…", gives the turn to the field: the draft replies to the request, so what you type and send answers it. On a permission or a plan, free text goes as a deny ("Negar: <text>"), and the row says "O texto conta como Negar". The row replaces the quote of the reply. A text that is exactly one of the request's options, or that already starts with "Negar", goes as it is. "Voltar", or Esc in the field, goes back.
 - A request older than `ASK_LIFE_MS` (15 minutes, `shared/room.ts`) leaves by itself and shows as "foi pro terminal": its hook ended at 630 seconds, so nobody reads an answer after that.
 - Two or more requests are one row ("2 pedidos do seu Claude"). Open, they are a slider: a tab for each request, ←/→ to move, "Revisar", then "Enviar tudo".
 - The thread body does not show a request that waits. An answered request is one compact line (`AskLine`: "Aprovado · Bash · 15:36").

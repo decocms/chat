@@ -25,6 +25,8 @@ export type SlotRowView = {
   /** The icon pulses: it is trying now. */
   pulse?: boolean;
   title: string;
+  /** The title on a phone, where the buttons leave little room: with the full one, the detail would not fit. */
+  short?: string;
   detail?: string;
   actions: readonly SlotAction[];
   close?: { label: string; disabled?: boolean; run: () => void };
@@ -84,6 +86,7 @@ export const waitRow = (
   icon: BADGE_ICON.m,
   tone: "you",
   title: t(doneTitle(wait)),
+  short: t("Pra você"),
   detail: [from, wait.text].filter(Boolean).join(": "),
   actions: [
     { key: "reply", label: t("Responder"), run: reply },
@@ -110,6 +113,7 @@ export const stoppedRow = (
       ? "Seu agent fez uma pergunta pra você"
       : "Seu agent precisa de você na tela dele",
   ),
+  short: t(at.answer ? "Seu agent pergunta" : "Precisa de você"),
   detail: [at.agent && `@${at.agent}`, at.machine, !at.answer && at.note]
     .filter(Boolean)
     .join(" · "),

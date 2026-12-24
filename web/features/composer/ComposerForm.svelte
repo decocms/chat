@@ -76,6 +76,7 @@
     suggestions = "field",
     needs = [],
     card,
+    answering = false,
     covered = false,
   }: ComposerProps = $props();
   const entry = untrack(() =>
@@ -692,7 +693,7 @@
   >
     {#snippet above()}
       <ComposerSlot t={vb.t} {needs} {card} {covered} />
-      {#if $draft.replyId}<div
+      {#if $draft.replyId && !answering}<div
           data-composer-reply
           class="flex items-center gap-2 border-b border-border py-1 pr-1.5 pl-3.5 text-xs text-muted-foreground transition-[opacity,translate] duration-150 ease-[var(--vb-ease-out-cubic)] starting:translate-y-1 starting:opacity-0"
         >

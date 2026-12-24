@@ -48,7 +48,7 @@ export type ComposerProps = {
   drafts: ComposerDrafts;
   request: RequestRoomCommand;
   upload: ComposerUpload;
-  navigate: (id: number) => void;
+  navigate: (id: number, thread?: string) => void;
   agents?: readonly ComposerAgent[];
   /** The room's agents by full form (shared/refs agentFullForms, from the roster): `@<handle>-<agent>` and the old
    *  order are tinted as the chat's chips are. */
@@ -88,6 +88,8 @@ export type ComposerProps = {
   /** What waits for you here, for the slot over the field (Composer.svelte makes it), and the open request. */
   needs?: readonly SlotNeedView[];
   card?: Snippet<[() => void]>;
+  /** The draft answers your Claude's request: the slot's row says so, in place of the reply's quote. */
+  answering?: boolean;
   /** A phone's sheet is over the composer: its results show at the foot of the screen. */
   covered?: boolean;
 };

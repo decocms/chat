@@ -6,7 +6,7 @@
  *  1. the result of what you just did, the newest first (a failure, "Feito · Desfazer", "Copiado")
  *  2. "Sem conexão", then "Conectado"
  *  3. a question, a permission or a plan of your Claude
- *  4. your agent stuck in the terminal
+ *  4. your agent that stopped
  *  5. a message for you
  *  6. a review that asks for your ok
  *  7. a result with no end of its own ("Recarregar"), once it had its time at 1
