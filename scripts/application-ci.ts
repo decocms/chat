@@ -294,13 +294,6 @@ try {
             args: [],
             output: resolve(reportDirectory, "presence-line"),
           },
-          // One thing at a time over the field: each state, two at once, a request while the connection drops.
-          {
-            name: "composer slot",
-            script: "scripts/composer-slot-browser.ts",
-            args: [],
-            output: resolve(reportDirectory, "composer-slot"),
-          },
           // A thread with new messages: its first frame already has them, and nothing moves after it.
           {
             name: "thread first frame",
@@ -338,6 +331,14 @@ try {
               args: ["--inbox-only"],
               output: resolve(reportDirectory, "inbox"),
             },
+            // One thing at a time over the field: each state, two at once, a request while the connection drops.
+            // It is here and not with the composer's checks because their job has no time left for its 10 minutes.
+            {
+              name: "composer slot",
+              script: "scripts/composer-slot-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "composer-slot"),
+            },
           ];
   let failed = false;
   for (const check of checks) {
@@ -360,7 +361,7 @@ try {
           childExited: test.exited,
           workerExited: worker.exited,
           stop,
-          deadlineMs: 12 * 60_000,
+          deadlineMs: 15 * 60_000,
         });
         assert.equal(result, 0, "Browser gate failed");
       });
