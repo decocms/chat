@@ -61,6 +61,7 @@ declare global {
   }
 }
 
+let step = "start";
 const browser = await chromium.launch({
   headless: true,
   args: ["--no-sandbox", "--disable-gpu"],
@@ -414,7 +415,6 @@ try {
   await context.addInitScript(watch);
   const page = await context.newPage();
   const errors: string[] = [];
-  let step = "start";
   page.on("pageerror", (error) =>
     errors.push(`${step}: ${error.stack || error.message}`),
   );
@@ -621,6 +621,7 @@ try {
       await measure("thread > Inbox (back)", back);
       await expect(inboxRow).toBeVisible();
     }
+  const account = /\/api\/me(\?|$)/;
   /** The thread is at its first unread message: the line says how many, and is near the top of the chat. */
   const atLine = async (on: Page, name: string, count: number) => {
     const line = on.locator("[data-room-chat] [data-unread-divider]");
@@ -691,16 +692,25 @@ try {
       opened.on("pageerror", (error) =>
         errors.push(`${name}: ${error.stack || error.message}`),
       );
-      await opened.goto(`${base}/b/${room}`);
+      // From the home, with the account loaded: a room that a reload opens can have no read point from before it opened,
+      // so it has no unread line.
+      const loaded = opened.waitForResponse(
+        (response) => account.test(response.url()) && response.ok(),
+      );
+      await opened.goto(base);
+      await loaded;
+      await opened.waitForTimeout(1_200);
+      const visit = (to: string) =>
+        opened.evaluate((to) => {
+          history.pushState(null, "", to);
+          dispatchEvent(new PopStateEvent("popstate", { state: null }));
+        }, `/b/${room}${to}`);
+      const go = (to: string) => visit(`?t=${to}`);
+      await visit("");
       await expect(
         opened.locator("[data-room-chat] [data-chat-row]").first(),
       ).toBeVisible();
       await opened.waitForTimeout(1_200);
-      const go = (to: string) =>
-        opened.evaluate((to) => {
-          history.pushState(null, "", to);
-          dispatchEvent(new PopStateEvent("popstate", { state: null }));
-        }, `/b/${room}?t=${to}`);
       await go(id);
       await atLine(opened, name, 30);
       // Still there when everything has come.
@@ -786,7 +796,6 @@ try {
     text: `@${me.email.split("@")[0]} pode ver?`,
   });
   await asks("threads list > thread, a mention", 0);
-  const account = /\/api\/me(\?|$)/;
   await page.route(account, async (route) => {
     // The whole answer, not "not modified".
     const { "if-none-match": _, ...headers } = route.request().headers(),
@@ -958,7 +967,7 @@ try {
   report.status = "passed";
 } catch (error) {
   report.status = "failed";
-  report.failure = error instanceof Error ? error.message : String(error);
+  report.failure = `${step}: ${error instanceof Error ? error.message : String(error)}`;
   console.log(report.failure);
   process.exitCode = 1;
   for (const [index, context] of browser.contexts().entries())
