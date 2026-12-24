@@ -86,6 +86,7 @@ test("the reason goes to the agent's person only", () => {
   expect(acksFor(rows, ANA)).toEqual(rows);
   expect(acksFor(rows, BRUNO)[0]).toEqual({ email: ANA, note: null, id: 1 });
   expect(acksFor(rows, "")[0]!.note).toBeNull();
+  expect(acksFor([{ email: ANA, note: "" }], ANA)[0]!.note).toBeNull();
 });
 
 describe("the notice's line", () => {

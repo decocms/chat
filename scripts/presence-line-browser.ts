@@ -100,22 +100,6 @@ const open = async (
     { name: "vb_lang", value: "pt", url: base },
   ]);
   const page = await context.newPage();
-  if (width < 500) {
-    page.on("console", (m) => {
-      if (m.text().startsWith("SHEET")) console.log(scheme, m.text());
-    });
-    await page.addInitScript(() => {
-      for (const kind of ["pushState", "replaceState"] as const) {
-        const real = history[kind].bind(history);
-        history[kind] = (state, title, url) => {
-          console.log(
-            `SHEET ${kind} ${JSON.stringify(state)} ${url} ${Error().stack}`,
-          );
-          real(state, title, url);
-        };
-      }
-    });
-  }
   await page.goto(`${base}${path}`);
   await expect(page.locator("[data-composer] textarea").first()).toBeVisible();
   return page;
@@ -443,14 +427,9 @@ try {
   await say(REQUEST);
   await start(REQUEST);
   const request = await idOf(REQUEST);
-  for (const { name, page } of views)
-    console.log(
-      "SHEET now",
-      name,
-      await page.locator("[data-room-layout]").getAttribute("data-sheet"),
-      page.url(),
-    );
+  // An agent that starts a thread opens its doc for its person: a phone then shows the doc.
   for (const { page } of [views[2], views[3]]) await toChat(page);
+  await settle();
   known = new Map();
   for (const view of all) known.set(view, await places(view.page));
   const NEEDS = "Seu agent @claude precisa de você na tela dele";
@@ -546,7 +525,7 @@ try {
     for (const { name, page } of [views[0], views[2]]) {
       await page.locator("[data-agent-notice-answer]:visible").click();
       await expect(page.locator("[data-composer-ask]:visible")).toContainText(
-        "qual versão eu publico",
+        "A de ontem",
       );
       await page.waitForTimeout(500);
       await page.screenshot({ path: `${output}/notice-answer-${name}.png` });
