@@ -20,7 +20,6 @@ assert(
 const output = process.env.TEST_OUTPUT_DIR ?? "/tmp/deco-chat-room-tabs";
 /** How many times a phone does each switch, for the median. */
 const TURNS = Number(process.env.TEST_TABS_TURNS ?? 1);
-/** Keep the pictures of every frame, not only of the light and dark phone's first switches. */
 const CPU = 4,
   PEER = "bruno-tabs@example.test";
 await mkdir(output, { recursive: true });
@@ -32,9 +31,13 @@ type Frame = {
   /** The threads surface is drawn, and how opaque it is. */
   shown: boolean;
   surface: number;
-  /** The rows drawn in it, and how opaque they are inside the surface (1: as the surface). */
+  /** The rows that show, in the surface or without it, and how opaque they are inside it (1: as the surface). */
   rows: number;
   inside: number;
+  /** The + is this far over the screen's foot (px). A phone. */
+  fab: number | null;
+  /** The transitions of `visibility` that hold a part of the surface back. */
+  late: string[];
 };
 type Sample = {
   /** First and last change of the pixels of the content, from the tap (ms). */
@@ -43,8 +46,12 @@ type Sample = {
   /** The frames the browser drew between the two, and the longest time between two frames (ms). */
   drawn: number;
   gap: number;
-  /** Frames with the threads surface but not all of its rows' ink. */
+  /** Frames with the threads' background without its rows, or the rows without it. */
   bare: Frame[];
+  /** Where the + was. */
+  fab: number[];
+  /** The parts that transition the visibility they take from their panel. */
+  late: string[];
 };
 declare global {
   interface Window {
@@ -110,19 +117,45 @@ function watch() {
         if (window.__tabs !== mine) return;
         const t = Math.round(now - mine.tap);
         mine.ticks.push(t);
-        const surface = document.querySelector("[data-room-sidebar]"),
+        const surface = document.querySelector(
+            "[data-room-sidebar], [data-room-threads-kept]",
+          ),
           shown =
             !!surface?.checkVisibility({ visibilityProperty: true }) &&
             surface.getBoundingClientRect().width > 0;
-        const rows = shown
-          ? [...surface!.querySelectorAll("[data-inbox-row]")]
-          : [];
+        const rows = [
+            ...(surface?.querySelectorAll("[data-inbox-row]") ?? []),
+          ].filter((row) => row.checkVisibility({ visibilityProperty: true })),
+          fab = surface?.querySelector("[data-room-fab]");
         mine.frames.push({
           t,
           shown,
           surface: shown ? opacity(surface, surface!.parentElement) : 0,
           rows: rows.length,
           inside: rows[0] ? opacity(rows[0], surface) : 0,
+          fab:
+            shown && fab
+              ? Math.round(innerHeight - fab.getBoundingClientRect().bottom)
+              : null,
+          late:
+            mine.frames.length < 3
+              ? document
+                  .getAnimations()
+                  .filter(
+                    (one): one is CSSTransition =>
+                      one instanceof CSSTransition &&
+                      one.transitionProperty === "visibility" &&
+                      !!surface?.contains(
+                        (one.effect as KeyframeEffect).target,
+                      ) &&
+                      (one.effect as KeyframeEffect).target !== surface,
+                  )
+                  .slice(0, 4)
+                  .map(
+                    (one) =>
+                      (one.effect as KeyframeEffect).target!.className || "?",
+                  )
+              : [],
         });
         if (t < 900) requestAnimationFrame(frame);
       };
@@ -316,17 +349,26 @@ try {
                 0,
                 ...during.slice(1).map((t, index) => t - during[index]!),
               ),
-              bare: got.frames.filter(
-                (one) =>
-                  one.shown &&
-                  one.surface > 0 &&
-                  (!one.rows || one.inside < 0.99),
+              // Not while it rises with its panel.
+              fab: got.frames
+                .filter((one) => one.shown && one.surface === 1)
+                .flatMap((one) => one.fab ?? []),
+              late: [...new Set(got.frames.flatMap((one) => one.late))],
+              bare: got.frames.filter((one) =>
+                // The background without its rows, or the rows without it.
+                one.shown
+                  ? one.surface > 0 && (!one.rows || one.inside < 0.99)
+                  : one.rows > 0,
               ),
             };
           (samples[`${look} ${name}`] ??= []).push(sample);
           console.log(
             step,
-            JSON.stringify({ ...sample, bare: sample.bare.length }),
+            JSON.stringify({
+              ...sample,
+              bare: sample.bare.length,
+              fab: undefined,
+            }),
           );
           if (turn) return;
           const folder = `${output}/${look}/${name.replace(/[^\w]+/g, "-")}`;
@@ -380,6 +422,85 @@ try {
             await chat.tap();
           await go("chat", "threads", ", main");
           await go("threads", "chat", ", main");
+          if (turn || colorScheme === "dark") {
+            await context.close();
+            continue;
+          }
+          // What the motion must not break: the list's place, Back, a second tap in the middle, the focus, Esc.
+          step = `${look} the list's place`;
+          await view.goto(`${base}/b/${room}?t=${open}`);
+          const panel = view.locator("[data-room-threads-panel]"),
+            list = panel.locator("[data-inbox-scroll]"),
+            marked = (name: string) =>
+              expect(
+                view.locator(`[data-phone-thread-item="${name}"]`),
+              ).toHaveAttribute("aria-current", "page");
+          await expect(chat).toBeVisible();
+          await view.waitForTimeout(1_000);
+          await tab("threads");
+          await expect(panel).toBeVisible();
+          await list.evaluate((node) => (node.scrollTop = 240));
+          await view.waitForTimeout(300);
+          await tab("chat");
+          await marked("chat");
+          await view.waitForTimeout(400);
+          await tab("threads");
+          await view.waitForTimeout(400);
+          assert.equal(await list.evaluate((node) => node.scrollTop), 240);
+          step = `${look} Back`;
+          await view.evaluate(() => history.back());
+          await marked("chat");
+          await expect(panel).toHaveCount(0);
+          await expect(view.locator("[data-room-threads-kept]")).toBeHidden();
+          step = `${look} a second tap in the middle`;
+          await view.evaluate(() => {
+            const tap = (name: string) =>
+              document
+                .querySelector<HTMLElement>(
+                  `[data-phone-thread-item="${name}"]`,
+                )!
+                .click();
+            tap("threads");
+            setTimeout(() => tap("doc"), 60);
+            setTimeout(() => tap("threads"), 120);
+            setTimeout(() => tap("files"), 180);
+          });
+          await marked("files");
+          await view.waitForTimeout(900);
+          await expect(panel).toHaveCount(0);
+          await expect(view.locator("[data-room-document]")).toHaveCSS(
+            "opacity",
+            "1",
+          );
+          step = `${look} the focus`;
+          await tab("chat");
+          await marked("chat");
+          await view.waitForTimeout(400);
+          await view.locator('[data-phone-thread-item="doc"]').focus();
+          await view.keyboard.press("Enter");
+          await marked("doc");
+          await view
+            .locator("[data-room-document] button:visible")
+            .first()
+            .focus();
+          await view.keyboard.press("Escape");
+          await marked("chat");
+          await expect(
+            view.locator('[data-phone-thread-item="doc"]'),
+          ).toBeFocused();
+          step = `${look} reduced motion`;
+          await view.emulateMedia({ reducedMotion: "reduce" });
+          await tab("threads");
+          await expect(panel).toBeVisible();
+          await view.waitForTimeout(300);
+          assert.deepEqual(
+            await view.evaluate(() =>
+              window.__tabs.frames.filter(
+                (one) => one.shown && one.surface !== 1,
+              ),
+            ),
+            [],
+          );
         } else {
           const toggle = view.locator("[data-threads-toggle]");
           await measure("threads bar closes", () => toggle.click());
@@ -406,10 +527,18 @@ try {
       .filter(([, bare]) => bare.length),
   );
   assert.deepEqual(errors, []);
+  report.fab = [
+    ...new Set(
+      Object.values(samples)
+        .flat()
+        .flatMap((one) => one.fab),
+    ),
+  ];
+  assert.deepEqual(report.fab, [72], "The + keeps its place");
   assert.deepEqual(
     Object.keys(report.bare as object),
     [],
-    "No frame has the threads' background without its rows",
+    "The threads and their background come and go together",
   );
   report.status = "passed";
 } catch (error) {

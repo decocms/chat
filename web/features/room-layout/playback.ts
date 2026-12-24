@@ -1,6 +1,5 @@
 import { createSeekPlayback } from "../../lib/studio/seekPlayback";
 export type RoomAnimation =
-  | "vb-room-pane"
   | "vb-room-document-width"
   | "vb-room-document-width-closed"
   | "vb-room-viewport";

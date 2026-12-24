@@ -532,10 +532,11 @@
     bind:this={scroller}
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 max-md:pb-24 [overflow-anchor:none] [--sidebar-sticky-top:0px]"
   >
-    <!-- Results ↔ list: one short fade (CSS), not a cut. -->
+    <!-- No duration here: with no property of its own it transitions all of them, also the visibility that the rows
+         take from their panel, and the rows then come after the panel's background (and go after it). -->
     {#key searching}<div
         class={cn(
-          "flex min-w-0 flex-col animate-in duration-150 fade-in motion-reduce:animate-none",
+          "flex min-w-0 flex-col",
           // The empty "Pra você" sits in the middle of the list's area.
           !searching && !loading && open && "flex-1",
         )}

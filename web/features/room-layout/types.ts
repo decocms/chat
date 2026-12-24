@@ -13,8 +13,11 @@ export type RoomLayoutState = {
   sidebarPeek: boolean;
   mobile: boolean;
   closingUnconfirmed: boolean;
-  /** The phone doc pane while it is shown or fading out (the threads drawer is a Drawer, not here). */
-  presentedSheet: "doc" | null;
+  /** Phone: the view on screen came by a switch among the room's views (the foot bar, ←, Back), so it fades in or out
+   *  (viewMotion.ts). A page that slides, and a gesture that the browser drew, change it at once. */
+  switched: boolean;
+  /** Phone: the pane that another pane is taking the place of, still drawn under it. */
+  leavingPane: DocumentPane | null;
   /** Desktop: the column shutting (◫); it stays drawn until its transition ends. */
   columnSliding: "close" | null;
   documentWidth: number;
@@ -64,6 +67,8 @@ export type RoomLayoutController = {
   /** The room's threads list as the page's own view (its address says `?threads=1`), with no history entry of its own,
    *  so Back leaves it as it leaves the page. A phone draws it as its threads panel; a computer's sidebar is the list. */
   showThreads(): void;
+  /** Runs a route change that is a switch among the room's views (the main chat and its threads list), not a page. */
+  switchView(run: () => void): void;
   /** Before the first draw, on a phone: the frame draws the phone's cells at once. Without it, the frame draws the
    *  computer's cells first and builds the phone's after the geometry reads the screen. */
   startAsPhone(): void;
@@ -71,8 +76,8 @@ export type RoomLayoutController = {
   /** Close without Back; true requires the caller's route write to replace. */
   takeSheetEntry(): boolean;
   beforeNavigation(): void;
-  /** Sheet-only: FileViewer pop/restore MUST run first. */
-  consumePop(): boolean;
+  /** Sheet-only: FileViewer pop/restore MUST run first. `drawn`: the browser already animated the gesture. */
+  consumePop(drawn?: boolean): boolean;
   /** FileViewer pending navigation MUST be checked before this queue. */
   deferNavigation(callback: () => void): boolean;
   retryHistory(): void;

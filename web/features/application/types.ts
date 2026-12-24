@@ -29,7 +29,8 @@ export type ApplicationRoomIntent = {
 export type ApplicationRoomAdapter = {
   beforeNavigation(): void;
   reset(reason: "identity" | "navigation" | "terminal" | "dispose"): void;
-  consumePop(): boolean;
+  /** `drawn`: the browser already animated the gesture. */
+  consumePop(drawn?: boolean): boolean;
   deferNavigation(callback: () => void): boolean;
   onTarget(intent: ApplicationRoomIntent): void;
   /** The read point that a thread of this room would open after now (chat-viewport `opensAfter`). */

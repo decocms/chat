@@ -1821,11 +1821,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               if (!current()) return;
               if (selected() !== "main") layout.openSheet("side");
               else
-                services.actions.navigate(
-                  open
-                    ? { roomId: scope.roomId, threads: true }
-                    : { roomId: scope.roomId, thread: "main" },
-                  true,
+                layout.switchView(() =>
+                  services.actions.navigate(
+                    open
+                      ? { roomId: scope.roomId, threads: true }
+                      : { roomId: scope.roomId, thread: "main" },
+                    true,
+                  ),
                 );
             },
             onrenameroom: () => {
@@ -2337,13 +2339,13 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       layout.beforeNavigation();
     },
     reset: dispose,
-    consumePop: () =>
+    consumePop: (drawn) =>
       consumeFileViewerPop(
         viewer,
         current()
           ? { roomId: scope.roomId, account: scope.account, thread: selected() }
           : null,
-        () => layout.consumePop(),
+        () => layout.consumePop(drawn),
         browser.href(),
       ),
     deferNavigation: (callback) => defer(callback),
