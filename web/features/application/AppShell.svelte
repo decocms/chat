@@ -1396,10 +1396,11 @@
       api={broadcastApi}
       onsent={openSentBroadcast}
     />{/if}
-  <!-- No composer on screen (the home, a phone's sheet, a room you only read): the slot at the foot, over the foot bar. -->
+  <!-- No composer on screen (the home, a phone's sheet, a room you only read): the slot at the foot, over the foot bar. On
+       a computer it leaves the composer's place free: what stands there ("Ligue seu agent") has a button. -->
   <ComposerSlot
     t={services.t}
     place="foot"
-    class="fixed bottom-4 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]"
+    class="fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]"
   />
 </div>

@@ -29,6 +29,8 @@ export type SlotRowView = {
   /** The icon pulses: it is trying now. */
   pulse?: boolean;
   title: string;
+  /** The title on a phone, where the buttons leave little room: with the full one, the detail would not fit. */
+  short?: string;
   detail?: string;
   actions: readonly SlotAction[];
   close?: { label: string; disabled?: boolean; run: () => void };
@@ -90,6 +92,7 @@ export function waitRow(
     icon: stuck ? BADGE_ICON.b : BADGE_ICON.m,
     tone: stuck ? "failed" : "you",
     title: t(doneTitle(wait)),
+    short: t(stuck ? "Precisa de você" : "Pra você"),
     detail: [from, wait.text].filter(Boolean).join(": "),
     actions: [
       { key: "reply", label: t("Responder"), run: reply },

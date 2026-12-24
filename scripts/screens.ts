@@ -17721,7 +17721,7 @@ async function composerAskScreens(
     if (await page.locator("[data-ask-chat]").count())
       throw new Error("composer-ask: the request still has a Conversar button");
     await page.locator('[data-ask-option="2"]').click();
-    await page.locator("[data-composer-reply]:visible").waitFor();
+    await page.locator('[data-slot-action="back"]').waitFor();
     await field().fill(
       en
         ? "Push to a preview theme first, not live."

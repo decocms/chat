@@ -7,6 +7,7 @@
   import ComposerForm from "./ComposerForm.svelte";
   import { askMarkKey, askMarks } from "./askMarks";
   import {
+    askShort,
     askSummary,
     askTitle,
     askView,
@@ -249,6 +250,7 @@
     const first = answering ?? asks[0];
     if (!first) return null;
     const { kind } = askView(first),
+      short = askShort(kind),
       one = asks.length === 1;
     const base = { id: "ask", kind: "ask" as const, icon: "clock" as const };
     // You are writing its answer. A text to a permission is a deny: permission_wait reads only the options as a yes.
@@ -258,7 +260,8 @@
         title: t(
           kind === "question" ? askTitle(kind) : "O texto conta como Negar",
         ),
-        ...(kind === "question" ? { detail: askSummary(first) } : {}),
+        ...(kind === "question" ? {} : { short: t("Conta como Negar") }),
+        detail: askSummary(first),
         actions: [
           { key: "back", label: t("Voltar"), run: () => entry.clearReply() },
         ],
@@ -268,6 +271,7 @@
       title: one
         ? t(askTitle(kind))
         : t("{n} pedidos do seu Claude", { n: asks.length }),
+      ...(one && short ? { short: t(short) } : {}),
       detail: askSummary(first),
       ...(one ? { openDetail: askView(first).header } : {}),
       actions: [],
@@ -337,5 +341,6 @@
       {...props}
       {needs}
       {card}
+      answering={!!answering}
       sendTyping={answering ? undefined : props.sendTyping}
     />{/key}{/key}
