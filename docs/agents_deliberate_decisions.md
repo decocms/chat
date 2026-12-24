@@ -9850,3 +9850,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. There is no way now to see the whole screen of a native terminal, or to type into it. With herdr-core, `hc attach <terminal>` still does it. A person who still has the retired herdr plugin and a new CLI sees "That room has no Claude on" when they Ctrl+click a room link in Herdr, also when an agent runs there. To stop it, they remove the plugin.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-23 · feat/presence-reserved-line · The last message keeps a line for presence
+
+- Agent: claude-opus-5-6
+- Context: The chat moved each time a face, a status or the orange "está trabalhando nisso" block came or went. The owner compared four mocks and selected option A, "espaço reservado", with one line per run. The points below are the ones that the mock did not show.
+- Decision:
+  - The owner's choice replaces parts of these entries: "2026-11-26 · feat/reactions-in-hover-bar" (no row under the last message when it is empty), "2026-11-26 · fix/hover-no-cls" (statuses stay on their message), the entry that hung "enviando…" in the gap, and "2026-12-22" for the task in doing (the working block). The 24px row of "2026-12-08 · fix/presence-react-spacing" stays.
+  - `chat/presenceLine.ts` says which messages have the line: the last one, one with something on it, and an open request to an agent. An open request is a message whose `refs` address an agent that did not ack it and did not post after it, for 5 minutes (`RESUME_WAIT`). The text is not read.
+  - An empty line closes only when a new message comes. If the reader is further up, it stays until they are at the end.
+  - The working block is gone. The last line has its text, the thread that the agent went to (a link) and the task with its place ("· 3 de 5"). An agent that works on a message further up is on the last line too.
+  - "está fazendo" and "aguardando" are one line, cut with "…". "espera você no terminal", "parou" and "Pedir de novo" are never cut: on a phone they can take a second line, so the chat can move there.
+  - Two or more agents at work are "2 agentes estão fazendo isso". Their faces are on the line, and the list says who does which message.
+  - "enviando…" and "Não enviada" are on the line.
+- Other options: the line under every message (rejected before, #443: too much space); cut the blocked text too (it hides what the agent asks); keep the block at the end (it moves the chat by about 72px).
+- Risk: medium. It changes what is under each message in every room.
+- Undo: revert the commit.
+- Status: open

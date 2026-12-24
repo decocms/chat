@@ -153,6 +153,9 @@ export type ChatProps = {
   onloadolder: () => void;
   /** The room is live (its socket's state), not the copy from IndexedDB: only then do new rows pop in. Default: true. */
   live?: boolean;
+  /** The chat is at its end and follows new messages. False: the reader is further up, so an empty line under a message
+   *  stays (chat/presenceLine.ts). Default: true. */
+  following?: boolean;
   /** Your unsent messages of this thread, drawn at its end. None in a read-only chat. */
   outbox?: ChatOutbox;
   /** Browser RUM times this chat's switches (web/features/rum/nav.ts). Default: true. */

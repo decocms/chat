@@ -28,13 +28,51 @@
     vb,
     onresume,
     agentSwitch,
+    onopen,
+    fresh,
   }: {
     footer: MessageFooter;
     vb: ChatBridge;
     /** "Pedir de novo": replies to the message with "@<agent> retoma isto?" (Message). Resolves false when it did not go. */
     onresume?: (status: MessageStatus) => Promise<boolean>;
     agentSwitch?: ChatActions["agentSwitch"];
+    /** Opens the thread that an agent took a message to. */
+    onopen?: (thread: string) => void;
+    /** The faces (`agent|email`) that came after the first draw: they fade in. */
+    fresh?: (face: string) => boolean;
   } = $props();
+  const doing = $derived(footer.statuses.filter((s) => s.kind === "doing"));
+  const others = $derived(footer.statuses.filter((s) => s.kind !== "doing"));
+  // What the working line says, on one line: one agent by its name; more are a number, their names are in the list.
+  const work = $derived.by(() => {
+    const [one] = doing;
+    if (!one) return null;
+    const alone = doing.length === 1,
+      epic = doing.every((s) => s.work?.epic?.id === one.work?.epic?.id)
+        ? one.work?.epic
+        : undefined,
+      task = epic ? undefined : one.work?.task,
+      nth = alone ? one.on?.nth : undefined;
+    const says = epic
+      ? vb.t(alone ? "está trabalhando em" : "estão trabalhando em")
+      : nth
+        ? `${vb.t("está fazendo a {n}ª mensagem", { n: nth })}${task ? ":" : ""}`
+        : task
+          ? vb.t(alone ? "está fazendo:" : "estão fazendo:")
+          : doing.every((s) => s.work?.elsewhere)
+            ? vb.t(alone ? "está trabalhando nisso" : "estão trabalhando nisso")
+            : alone
+              ? vb.t("está fazendo isso")
+              : vb.t("estão fazendo isso");
+    return {
+      who: alone ? who(one.ack) : vb.t("{n} agentes", { n: doing.length }),
+      mark: agentMark(one.ack.kind || one.ack.who),
+      says,
+      epic,
+      task,
+      ts: alone && !epic && !task ? one.ack.ts : 0,
+    };
+  });
   // One try at a time: the button waits for the room's answer; the room's copy of the reply then turns the line to
   // "está fazendo isso" (model.ts resumeStatuses).
   let asking = $state(false);
@@ -97,10 +135,20 @@
   });
   // The popover's two groups, people first; their labels show only when both are there.
   const people = $derived(footer.readers.filter((r) => r.receipt.person));
+  // An agent at work on a message of this run has its own row.
   const agentReaders = $derived(
-    footer.readers.filter((r) => !r.receipt.person),
+    footer.readers.filter(
+      ({ receipt }) =>
+        !receipt.person &&
+        !doing.some(
+          ({ ack }) =>
+            agentOf(ack) === agentOf(receipt) && ack.email === receipt.email,
+        ),
+    ),
   );
-  const agentCount = $derived(agentReaders.length + footer.passed.length);
+  const agentCount = $derived(
+    agentReaders.length + footer.passed.length + doing.length,
+  );
   type AgentRow = {
     name?: string | null;
     who: string;
@@ -120,7 +168,8 @@
   };
   const read = $derived(footer.readers.filter((r) => r.read).length);
   // Readers and the agents that looked and passed, one face each.
-  const faces = $derived(footerFaces(footer));
+  // Two or more at work: their faces too, so the list that names them opens.
+  const faces = $derived(footerFaces(footer, doing.length > 1));
   const STACK = 3;
   const stack = $derived(faces.slice(0, STACK));
   const more = $derived(Math.max(0, faces.length - STACK));
@@ -152,11 +201,28 @@
     }
     return vb.t("Visto por {names}", { names: list });
   });
-  const label = $derived(
-    seenBy && read < footer.readers.length
-      ? `${seenBy} · ${count}`
-      : seenBy || count,
+  const partial = $derived(
+    footer.readers
+      .filter((r) => r.upTo)
+      .map((r) => `${readerName(r)} ${readState(r)}`),
   );
+  const label = $derived(
+    [
+      seenBy && read < footer.readers.length
+        ? `${seenBy} · ${count}`
+        : seenBy || count,
+      ...partial,
+    ].join(" · "),
+  );
+  /** Whether a reader read it, or how far in the run. */
+  function readState(reader: MessageFooter["readers"][number]) {
+    if (reader.read) return vb.t("leu");
+    if (reader.upTo)
+      return reader.upTo === 1
+        ? vb.t("leu só a 1ª")
+        : vb.t("leu até a {n}ª", { n: reader.upTo });
+    return vb.t(reader.receipt.person ? "leu em parte" : "recebeu");
+  }
 </script>
 
 <!-- A row's face in the popover, 20px: a person's own avatar, or an agent's ✻ tile with its person in the corner, as
@@ -213,15 +279,7 @@
     )}{@render rowName(
       reader.receipt.email,
       reader.receipt.person ? undefined : reader.receipt,
-    )}<span
-      >{vb.t(
-        reader.read
-          ? "leu"
-          : reader.receipt.person
-            ? "leu em parte"
-            : "recebeu",
-      )}</span
-    >
+    )}<span>{readState(reader)}</span>
   </div>{/snippet}
 
 <!-- Esc closes it also when only the pointer opened it (the stack has no focus then). -->
@@ -238,7 +296,43 @@
 {#snippet oneFace(face: (typeof faces)[number])}<ReaderFace
     {face}
     {vb}
+    fresh={fresh?.(`${face.who}|${face.email}`)}
   />{/snippet}
+
+<!-- The agents at work: always one line, cut with "…", so it never makes the row taller. The task's place stays whole. -->
+{#snippet doingLine()}{#if work}<span
+      data-ack-state="doing"
+      class="flex min-w-0 items-center gap-1"
+      title={[work.who, work.says, work.epic?.title ?? work.task?.title]
+        .filter(Boolean)
+        .join(" ")}
+      ><span
+        aria-hidden="true"
+        data-ack-mark
+        class="inline-block shrink-0 animate-spin motion-reduce:animate-none"
+        >{work.mark}</span
+      ><span
+        class={[
+          "min-w-8 truncate",
+          // On a narrow screen the name is cut before what it does ("está fazendo a 1ª mensagem").
+          !work.epic && !work.task && "shrink-[999]",
+        ]}>{work.who}</span
+      ><span class="min-w-0 truncate"
+        >{work.says}{#if work.epic}{@const epic = work.epic}{" "}<button
+            type="button"
+            data-working-epic={epic.id}
+            class="cursor-pointer border-0 bg-transparent p-0 font-sans font-medium text-inherit underline decoration-current/40 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            onclick={() => onopen?.(epic.id)}>{epic.title}</button
+          >{:else if work.task}{" "}<span data-working-task class="font-medium"
+            >{work.task.title}</span
+          >{/if}{#if work.ts}<span class="max-md:hidden"
+            >{" "}·
+            <time title={vb.dateTime?.(work.ts)}>{vb.ago(work.ts)}</time></span
+          >{/if}</span
+      >{#if work.task}<span class="shrink-0"
+          >· {vb.t("{i} de {n}", { i: work.task.k, n: work.task.n })}</span
+        >{/if}</span
+    >{/if}{/snippet}
 
 {#snippet check()}<span
     aria-hidden="true"
@@ -249,36 +343,39 @@
 
 <div
   data-message-footer
-  class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+  class={[
+    "flex items-center justify-end gap-2 text-xs text-muted-foreground",
+    // What asks something of you (a question in the terminal, "Pedir de novo") is never cut: it may take a second line.
+    others.length > 0 && "flex-wrap",
+  ]}
 >
-  {#each footer.statuses as status (`${agentOf(status.ack)}|${status.ack.email}`)}
+  {#if doing.length}{@render doingLine()}{/if}
+  {#each others as status (`${agentOf(status.ack)}|${status.ack.email}|${status.on?.id ?? 0}`)}
     <span
       data-ack-state={status.kind}
       class={status.kind === "blocked"
         ? "whitespace-pre-wrap break-words text-warning"
-        : "whitespace-pre-wrap break-words"}
+        : status.kind === "waiting"
+          ? "min-w-0 truncate"
+          : "whitespace-pre-wrap break-words"}
+      title={status.kind === "waiting"
+        ? vb.t("aguardando {who}", {
+            who: status.owners.map(vb.name).join(", "),
+          })
+        : undefined}
     >
       {#if status.kind === "blocked"}⏸ {vb.t("{who} espera você no terminal", {
           who: who(status.ack),
         })}{status.ack.note ? `: ${status.ack.note}` : ""}
-      {:else if status.kind === "doing"}<span
-          aria-hidden="true"
-          data-ack-mark
-          class="inline-block animate-spin motion-reduce:animate-none"
-          >{agentMark(status.ack.kind || status.ack.who)}</span
-        >
-        {vb.t("{who} está fazendo isso", {
-          who: who(status.ack),
-        })}
       {:else if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
           who: status.owners.map(vb.name).join(", "),
         })}
       {:else}– {vb.t("{who} parou", {
           who: who(status.ack),
-        })}{/if}
+        })}{/if}{#if status.on}{` · ${vb.t("{n}ª mensagem", { n: status.on.nth })}`}{/if}
       {#if status.resume && status.resume.tries >= RESUME_TRIES}
         · <span data-resume-unanswered>{vb.t("sem resposta")}</span
-        >{:else if ["blocked", "doing", "idle"].includes(status.kind)}
+        >{:else if status.kind !== "waiting"}
         · <time title={vb.dateTime?.(status.ack.ts)}
           >{vb.ago(status.ack.ts)}</time
         >{/if}
@@ -307,7 +404,7 @@
     <div
       role="group"
       aria-label={label}
-      class="relative"
+      class="relative shrink-0"
       bind:this={group}
       onpointerenter={() => {
         stay();
@@ -418,7 +515,23 @@
                         vb.t("Agents"),
                       )}{/if}{#each agentReaders as reader (`${agentOf(reader.receipt)}|${reader.receipt.email}`)}{@render readerRow(
                         reader,
-                      )}{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
+                      )}{/each}{#each doing as status, i (i)}<div
+                        data-ack-state="doing"
+                        data-reader-row="agent"
+                        class="flex items-center gap-2"
+                      >
+                        {@render rowAvatar(
+                          status.ack.email,
+                          status.ack,
+                        )}{@render rowName(status.ack.email, status.ack)}<span
+                          >{status.on
+                            ? vb.t("fazendo a {n}ª", { n: status.on.nth })
+                            : vb.t("fazendo")}{#if status.ack.ts}{" "}·
+                            <time title={vb.dateTime?.(status.ack.ts)}
+                              >{vb.ago(status.ack.ts)}</time
+                            >{/if}</span
+                        >
+                      </div>{/each}{#each footer.passed as status (`${agentOf(status.ack)}|${status.ack.email}`)}<div
                         data-ack-state={status.kind}
                         data-reader-row="agent"
                         class="flex items-center gap-2"
