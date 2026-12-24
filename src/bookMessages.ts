@@ -112,7 +112,7 @@ export function storedAttachments(
     return [];
   });
 }
-const Ref = z.pick(AttachmentSchema, { id: true, name: true });
+const Ref = z.pick(AttachmentSchema, { id: true, name: true, embed: true });
 export function storedFileRefs(raw: unknown, issue: StoredIssue = ignore) {
   const value = json(raw, "file-refs-json", issue);
   if (value == null) return [];

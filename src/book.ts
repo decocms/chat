@@ -373,6 +373,7 @@ import {
   type ActionRoom,
 } from "./routerActions";
 import { track } from "./track";
+import { appMarkerText } from "../shared/appMarker";
 import {
   APPROVE_RULES_MAX,
   matchingRule,
@@ -584,7 +585,8 @@ const DOC_QUIET_MS = 10_000,
   DOC_FORCE_MS = 900_000,
   DOC_VERSIONS_MAX = 200;
 const CLASSIFY_MIN_NEW_MSGS = 3; // after the first classification
-/** A message's first line for the list of rooms: its text, else its card's title, else its first file's name. */
+/** A message's first line for the list of rooms and its push: its text (an app line as "App: <tool>"), else its card's
+ *  title, else its first file's name ("App" for an html embed, not "embed.html"). */
 const parseCard = (json: string): Card | undefined => {
   try {
     return JSON.parse(json) as Card;
@@ -593,14 +595,14 @@ const parseCard = (json: string): Card | undefined => {
 export const previewText = (
   text: string,
   card?: Card,
-  files: readonly Pick<FileMeta, "name">[] = [],
+  files: readonly Pick<FileMeta, "name" | "embed">[] = [],
 ) => {
   const root = card?.elements[card.root]?.props;
   const title = root && "title" in root ? root.title : undefined;
   const line =
-    text.trim() ||
+    appMarkerText(text).trim() ||
     (typeof title === "string" ? title : "") ||
-    files[0]?.name ||
+    (files[0]?.embed ? "App" : files[0]?.name) ||
     "";
   return line.replace(/\s+/g, " ").slice(0, 160);
 };
@@ -1309,7 +1311,11 @@ export class Book extends DurableObject<Env> {
   }
   /** The ask of a task that an agent puts in review (src/reviewAskRules.ts askOnReview): the message it names, else its
    *  newest open ask in the thread. Not in main (busy, and its room tasks are unrelated to most posts there). */
-  reviewAskFor(id: string, agent: string, named?: number): number | null | Refused {
+  reviewAskFor(
+    id: string,
+    agent: string,
+    named?: number,
+  ): number | null | Refused {
     const row = this.sql
       .exec<{ epic_id: string; owner: string | null }>(
         `SELECT epic_id, owner FROM tasks WHERE id = ?`,
@@ -1334,7 +1340,12 @@ export class Book extends DurableObject<Env> {
     }
     const owner = row.owner?.toLowerCase() ?? "";
     const asks = this.sql
-      .exec<{ id: number; text: string; choices: string | null; tag: string | null }>(
+      .exec<{
+        id: number;
+        text: string;
+        choices: string | null;
+        tag: string | null;
+      }>(
         `SELECT id, text, choices, tag FROM messages
           WHERE thread = ? AND author = ? AND kind = 'agent' AND COALESCE(deleted, 0) = 0 AND private_to IS NULL
             AND (choices IS NOT NULL OR tag = 'done')
@@ -1382,7 +1393,13 @@ export class Book extends DurableObject<Env> {
   }
   /** An agent's ask in a thread (choices, or a delivery): it becomes the ask of the task it is about (askTarget), and a
    *  newer ask about the same task replaces the older one. Asks about other tasks stay. */
-  reviewAskBind(thread: string, email: string, msgId: number, text: string, task?: string) {
+  reviewAskBind(
+    thread: string,
+    email: string,
+    msgId: number,
+    text: string,
+    task?: string,
+  ) {
     if (thread === "main") return;
     const target = askTarget(this.reviewRows(thread, email), { text, task });
     if (
@@ -1547,7 +1564,11 @@ export class Book extends DurableObject<Env> {
     // A task that an agent put in review waits only with an ask (src/reviewAskRules.ts): until then, no request shows.
     const asking = new Map(
       this.sql
-        .exec<{ id: string; review_by: string | null; review_msg: number | null }>(
+        .exec<{
+          id: string;
+          review_by: string | null;
+          review_msg: number | null;
+        }>(
           `SELECT id, review_by, review_msg FROM tasks WHERE status = 'review'`,
         )
         .toArray()
@@ -3855,7 +3876,10 @@ export class Book extends DurableObject<Env> {
         this.set(receiptKey, String(revision));
       } else {
         // A regular system line for every reader. The at sign is an instruction to the reader.
-        const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
+        const who = (names[email] || email.split("@")[0]!).replaceAll(
+          "@",
+          "＠",
+        );
         const text = this.en
           ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
           : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
@@ -4019,27 +4043,38 @@ export class Book extends DurableObject<Env> {
       const db = this.env.DB;
       try {
         await db.batch(
-          rows.flatMap(({ email, thread, marker, dismissed, revision, back, back_at }) => [
-            db
-              .prepare(
-                `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
+          rows.flatMap(
+            ({ email, thread, marker, dismissed, revision, back, back_at }) => [
+              db
+                .prepare(
+                  `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
                ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker,
                  dismissed = excluded.dismissed, revision = excluded.revision, back = excluded.back,
                  back_at = excluded.back_at
                WHERE coalesce(thread_dismissals.revision, thread_dismissals.marker) <= excluded.revision`,
-              )
-              .bind(book, thread, email, marker, dismissed, revision, back, back_at),
-            ...(dismissed
-              ? [
-                  db
-                    .prepare(
-                      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
-                    )
-                    .bind(book, email, unreadWaitRef(thread), revision),
-                ]
-              : []),
-          ]),
+                )
+                .bind(
+                  book,
+                  thread,
+                  email,
+                  marker,
+                  dismissed,
+                  revision,
+                  back,
+                  back_at,
+                ),
+              ...(dismissed
+                ? [
+                    db
+                      .prepare(
+                        `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
+                      )
+                      .bind(book, email, unreadWaitRef(thread), revision),
+                  ]
+                : []),
+            ],
+          ),
         );
       } catch (error) {
         await this.wakeAt(Date.now() + 5_000);
@@ -6324,6 +6359,17 @@ export class Book extends DurableObject<Env> {
     if (privateTo) this.sendTo(this.socketsOf(privateTo), event);
     else this.broadcast(event);
     this.roomEvent("new", id, privateTo);
+    // An MCP app in the message (a doc marker on its own line): the chat draws it inline.
+    if (appMarkerText(text) !== text)
+      this.ctx.waitUntil(
+        track(this.env, "message_app", {
+          user: author,
+          dims: {
+            book: this.get("book_id") ?? undefined,
+            by: extra.kind ?? "person",
+          },
+        }),
+      );
     // The D1 index keeps the newest id so the agent inbox is one query, not one DO call per room, and which kind
     // spoke last (people vs agents/@vibe) for the switcher's dots. People here now have seen it.
     const byPerson = !extra.kind && author !== "ai";
@@ -10525,8 +10571,12 @@ export class Book extends DurableObject<Env> {
           .toArray()[0];
     if (!epic) return;
     const self = this.sql
-      .exec<{ card: string | null; agent_kind: string | null }>(
-        `SELECT card, agent_kind FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL`,
+      .exec<{
+        card: string | null;
+        agent_kind: string | null;
+        files: string | null;
+      }>(
+        `SELECT card, agent_kind, files FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL`,
         m.id,
       )
       .toArray()[0];
@@ -10591,9 +10641,13 @@ export class Book extends DurableObject<Env> {
           room: null,
           en,
         }),
-      // raw-text: flattened here. A webhook's card with no text pushes its title.
+      // raw-text: flattened here. A webhook's card with no text pushes its title; an app alone, "App: <tool>" or "App".
       body: flatText(
-        m.text || (self.card ? previewText("", parseCard(self.card)) : ""),
+        previewText(
+          m.text ?? "",
+          self.card ? parseCard(self.card) : undefined,
+          storedFileRefs(self.files),
+        ),
       ).replace(/\s+/g, " "),
       msg: m.id,
     };

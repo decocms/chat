@@ -9867,3 +9867,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. It changes what is under each message in every room.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-24 · feat/message-app-embed · App in a message: the open details
+
+- Agent: claude-opus-5-5
+- Context: Gui selected option A in deco.chat thread c8755d21: a doc marker `[[app:…]]` alone on a line of a message draws the doc's app there, at most 3 open by themselves. The points below are the ones that the spec did not give.
+- Decision:
+  - A new small component, `web/features/chat/MessageApp.svelte`, picks between the doc's `DeferredDocumentApp` and the "Carregar app" placeholder. `DocumentApp.svelte` has no Tamanho select and a rounded border when it gets no `resize` (in a message, the size changes by an edit).
+  - A marker is a line of its own (not a markdown paragraph, as in the doc), outside a ``` fence. Two lines of text and a marker with no empty line between them still give an app.
+  - "The 3 newest" counts the apps of the rows that the chat draws, from the end (`messageApps.ts liveMessageApps`). It does not look at what is on screen: the newest rows are at the end, where the chat opens. An app that opened stays open when newer apps come, so a frame is never closed under the reader.
+  - A message with an app does not fold ("ver mais"): the fold cap (428 px) is smaller than an M or G app.
+  - The preview and the push say `App: <tool>` for a marker line, and `App` for an html embed with no text (the same word in Portuguese and English, as they are stored once for all readers). A file-only push now has the file's name, not an empty body.
+  - The server counts a posted message with a marker (`track` `message_app`, dim `by`).
+- Other options: an IntersectionObserver that opens only the apps on screen (more code; the 3-app cap already stops the burst); close the older app when a 4th comes (the reader loses what they use).
+- Risk: low. A message without `[[app:` takes the same path as before.
+- Undo: revert the commit.
+- Status: open
