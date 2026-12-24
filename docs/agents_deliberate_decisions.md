@@ -9899,7 +9899,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision:
   - The signal is the `ack` status `blocked` that exists. No new table, route or event. Old CLIs and the native apps read the same rows.
   - The server hides `acks.note` from everyone but the agent's person, in each read and in `ackRows`. Before, the room got it. An app that shows the note to other people now gets null.
-  - The notice is on the last line of the chat, not under the request. That line always has its 24px, so nothing moves. The text is cut on a narrow screen (before, this text took a second line).
+  - The notice is on the last line of the chat, not under the request. That line always has its 24px, so nothing moves. On a phone the text has two short lines inside those 24px, and is cut after them.
+  - The bar over the composer does not show this wait (`b`) any more. It said the same thing again, its "Responder" had no meaning for a question on a screen, and its row moved the chat 36px. The Inbox still lists the wait. A reply in the thread, "Tentar de novo" and the agent's next move clear it.
   - A question of the agent in the room wins over the screen notice, in any thread. The runner's `blocked` sends no second push when the agent is already blocked or its question is open.
   - `ack` has one new field, `unblock: true`. With `status: "doing"` the server could open a thread for a message that the agent never took.
   - When a person turns an agent off (also "Tentar de novo"), the room takes the notice back, because an agent that is off cannot ack.

@@ -379,7 +379,11 @@
           : "paused"}
       class="flex min-w-0 items-center gap-2"
       ><span
-        class={["min-w-0 truncate", (ask || retry) && "text-warning"]}
+        class={[
+          // A phone has room for the words only in two short lines: both fit in the line's 24 px.
+          "min-w-0 max-md:line-clamp-2 max-md:text-[11px] max-md:leading-3 md:truncate",
+          (ask || retry) && "text-warning",
+        ]}
         title={[paused.says, paused.status.ack.note].filter(Boolean).join(": ")}
         >{ask ? "❓" : "⏸"} {paused.says}</span
       >{#if paused.more}<span class="shrink-0">+{paused.more}</span

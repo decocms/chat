@@ -103,10 +103,8 @@
     active = false;
   });
   const open = $derived(asks);
-  /** The thread's highest wait on you, with no question of your Claude waiting (b › m). */
-  const waitNow = $derived(
-    open.length ? undefined : firstDone(waits, ["b", "m"]),
-  );
+  /** The thread's highest wait on you, with no question of your Claude waiting (m; b is on the presence line). */
+  const waitNow = $derived(open.length ? undefined : firstDone(waits, ["m"]));
   /** Its actions; "Outra coisa…" last when none of them hands over to the composer. */
   const waitActions = $derived.by((): DoneAction[] => {
     if (!waitNow) return [];
@@ -642,9 +640,7 @@
             aria-hidden="true"
             class={cn(
               "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-background",
-              waitNow.ref.startsWith("b")
-                ? "text-destructive-text"
-                : "text-brand-purple-text",
+              "text-brand-purple-text",
             )}><Icon icon={BADGE_ICON_OF(waitNow.ref)} size={14} /></span
           >
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">

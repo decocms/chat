@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, expect as baseExpect, type Page } from "@playwright/test";
 import type { Ack } from "../shared/room";
+import { openRoomPane } from "./browser-fixtures";
 import { connectTestAgent } from "./test-agent";
 
 const expect = baseExpect.configure({ timeout: 30_000 });
@@ -99,6 +100,22 @@ const open = async (
     { name: "vb_lang", value: "pt", url: base },
   ]);
   const page = await context.newPage();
+  if (width < 500) {
+    page.on("console", (m) => {
+      if (m.text().startsWith("SHEET")) console.log(scheme, m.text());
+    });
+    await page.addInitScript(() => {
+      for (const kind of ["pushState", "replaceState"] as const) {
+        const real = history[kind].bind(history);
+        history[kind] = (state, title, url) => {
+          console.log(
+            `SHEET ${kind} ${JSON.stringify(state)} ${url} ${Error().stack}`,
+          );
+          real(state, title, url);
+        };
+      }
+    });
+  }
   await page.goto(`${base}${path}`);
   await expect(page.locator("[data-composer] textarea").first()).toBeVisible();
   return page;
@@ -343,6 +360,14 @@ try {
     await expect(on).toHaveAttribute("data-agent-notice", kind);
     await expect(on).toContainText(says);
   };
+  /** A phone shows one pane at a time: back to the chat. */
+  const toChat = async (page: Page) => {
+    const layout = page.locator("[data-room-layout]");
+    if ((await layout.getAttribute("data-sheet")) !== "doc") return;
+    await page.goBack();
+    await expect(layout).not.toHaveAttribute("data-sheet", "doc");
+    await page.waitForTimeout(500);
+  };
   const quiet = (page: Page) =>
     expect(page.locator("[data-agent-notice]")).toHaveCount(0);
   // Another person's agent: it is paused, and nothing says why, on the screen or in what the server sends.
@@ -418,6 +443,16 @@ try {
   await say(REQUEST);
   await start(REQUEST);
   const request = await idOf(REQUEST);
+  for (const { name, page } of views)
+    console.log(
+      "SHEET now",
+      name,
+      await page.locator("[data-room-layout]").getAttribute("data-sheet"),
+      page.url(),
+    );
+  for (const { page } of [views[2], views[3]]) await toChat(page);
+  known = new Map();
+  for (const view of all) known.set(view, await places(view.page));
   const NEEDS = "Seu agent @claude precisa de você na tela dele";
   await step(
     "notice-3-needs-you",
@@ -434,17 +469,24 @@ try {
   const list = async (name: string, says: string) => {
     for (const { name: view, page } of views) {
       const phone = view.endsWith("390");
-      if (phone)
-        await page.locator('[data-room-pane-button="people"]:visible').click();
-      else await page.locator("[data-agent-summary]:visible").first().click();
+      if (phone) {
+        // Equipe, then your own row: your agents are in its sheet.
+        await openRoomPane(page, "people");
+        await page
+          .locator('[data-pane-people] [data-self-agents="chevron"]')
+          .click();
+      } else await page.locator("[data-agent-summary]:visible").first().click();
       await expect(
-        page.locator("[data-agent-status]:visible", { hasText: says }).first(),
+        page
+          .locator("[data-agent]:visible", { hasText: "@claude" })
+          .getByText(says)
+          .first(),
       ).toBeVisible();
       await page.waitForTimeout(500);
       await page.screenshot({ path: `${output}/${name}-${view}.png` });
-      if (phone) await page.goBack();
-      else await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
       await page.waitForTimeout(500);
+      if (phone) await toChat(page);
     }
   };
   if (!measureOnly) {
