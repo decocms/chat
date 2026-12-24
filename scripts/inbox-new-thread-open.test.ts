@@ -341,9 +341,8 @@ for (const persist of [undefined, false] as const)
     await a.visited();
     await a.newThread();
     if (persist !== false) {
-      // The saved copy took the message and skipped the thread: this is what the Inbox's row opens on.
+      // The background read waits 100 ms for the rest of a burst: the person was faster, so the copy has no such thread.
       const copy = a.saved.get(ROOM)!;
-      expect(copy.messages.map((m) => m.id)).toContain(3);
       expect(copy.epics.map((e) => e.id)).toEqual([OLD]);
     }
     await a.go({ roomId: ROOM, thread: NEW, inbox: true });
@@ -356,6 +355,26 @@ for (const persist of [undefined, false] as const)
     expect(a.reads[0]).toMatchObject({ thread: NEW, resume: { rev: 1 } });
     a.end();
   });
+
+test("a new thread that the background read brought draws from the saved room", async () => {
+  const a = await app();
+  await a.visited();
+  await a.newThread();
+  // PREFETCH_WAIT_MS (ws-me-dataflow/dataflow.ts), in real time.
+  await new Promise((done) => realTimeout(done, 130));
+  // The room's view does this when it goes (services.ts appsAuthority); there is no view here.
+  a.services.rootRoom.cache.delete(ROOM);
+  const copy = a.saved.get(ROOM)!;
+  expect(copy.messages.map((m) => m.id)).toContain(3);
+  expect(copy.epics.map((e) => e.id)).toContain(NEW);
+  // No answer comes: what is on screen is the copy.
+  a.network(false);
+  await a.go({ roomId: ROOM, thread: NEW, inbox: true });
+  expect(a.room().phase).toBe("cached");
+  expect(a.room().thread).toBe(NEW);
+  expect(gone(a.intents)).toEqual([]);
+  a.end();
+});
 
 test("a link to a message in a new thread keeps its message", async () => {
   const a = await app();

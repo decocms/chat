@@ -12,7 +12,9 @@ import {
   expect as baseExpect,
   type BrowserContext,
   type Page,
+  type WebSocketRoute,
 } from "@playwright/test";
+import { encodeCall } from "../shared/jsonRpc";
 
 const expect = baseExpect.configure({ timeout: 30_000 });
 const base = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8797";
@@ -188,16 +190,20 @@ try {
         email,
       );
   };
-  const newThread = async (title: string) => {
+  const newThread = async (title: string, email = ANA) => {
     const id = crypto.randomUUID().slice(0, 8);
-    await post("/api/rpc", [
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "room.command",
-        params: { room, command: { t: "epic", id, title } },
-      },
-    ]);
+    await post(
+      "/api/rpc",
+      [
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "room.command",
+          params: { room, command: { t: "epic", id, title } },
+        },
+      ],
+      email,
+    );
     return id;
   };
   await say("main", 14, ANA);
@@ -218,6 +224,29 @@ try {
     await context.route(/\/api\/(rpc|books\/\w+\/messages)/, async (route) => {
       if (late) await Bun.sleep(LATE);
       await route.continue().catch(() => {});
+    });
+    // The app's socket, to cut it.
+    const sockets = new Set<WebSocketRoute>();
+    let cut = false,
+      lost = false;
+    await context.routeWebSocket(/\/realtime/, async (socket) => {
+      if (cut) return socket.close();
+      const server = socket.connectToServer();
+      sockets.add(socket);
+      if (!lost) return;
+      // The server's log does not have what this socket missed: it says `resync`, not the events (src/person.ts).
+      lost = false;
+      let seq: number | null = 0;
+      server.onMessage((frame) => {
+        const at = (JSON.parse(String(frame)) as { params?: { seq?: number } })
+          .params?.seq;
+        if (seq === null || at === undefined) socket.send(frame);
+        else seq = Math.max(seq, at);
+      });
+      setTimeout(() => {
+        socket.send(encodeCall({ t: "resync", seq: seq ?? 0 }));
+        seq = null;
+      }, 500);
     });
     const page: Page = await context.newPage();
     page.on("pageerror", (error) =>
@@ -256,6 +285,8 @@ try {
       never?: boolean;
       /** This device lacks the messages: it draws what it has, and they join it. */
       lacks?: boolean;
+      /** The thread is made while Ana is away. */
+      newborn?: boolean;
       /** Ana goes in before this device could read the messages. */
       soon?: boolean;
     }[] = [];
@@ -293,6 +324,66 @@ try {
         await expect(row(id)).toBeVisible();
       },
       enter: (id) => press(row(id)),
+    });
+    // The log that the server keeps ended before this device came back: the rooms with unread messages are read again.
+    cases.push({
+      entry: "inbox, app started after a long time",
+      unread: 12,
+      away: async () => {
+        await page.evaluate(
+          (key) => localStorage.setItem(key, "999999999"),
+          `deco-realtime-seq:${ANA}`,
+        );
+        await page.goto("about:blank");
+      },
+      ready: async (id) => {
+        await page.goto(base);
+        await inbox();
+        await expect(row(id)).toBeVisible();
+        await page.waitForTimeout(2_000);
+      },
+      enter: (id) => press(row(id)),
+    });
+    // The socket was down while the messages came.
+    const offline = async () => {
+      await inbox();
+      cut = true;
+      for (const socket of sockets) await socket.close();
+      sockets.clear();
+    };
+    // The app stayed open, and the log does not have the gap. It reads the account again 0 to 10 s after a reconnect.
+    cases.push({
+      entry: "inbox, after a long time offline",
+      unread: 12,
+      away: offline,
+      ready: async (id) => {
+        lost = true;
+        cut = false;
+        await expect.poll(() => sockets.size).toBeGreaterThan(0);
+        await page.waitForTimeout(13_000);
+        await expect(row(id)).toBeVisible();
+      },
+      enter: (id) => press(row(id)),
+    });
+    cases.push({
+      entry: "inbox, after a reconnect",
+      unread: 12,
+      away: offline,
+      ready: async (id) => {
+        cut = false;
+        await expect.poll(() => sockets.size).toBeGreaterThan(0);
+        await page.waitForTimeout(1_500);
+        await expect(row(id)).toBeVisible();
+      },
+      enter: (id) => press(row(id)),
+    });
+    // Someone makes the thread while Ana is in the Inbox: this device never had it.
+    cases.push({
+      entry: "new thread",
+      unread: 3,
+      newborn: true,
+      away: inbox,
+      enter: (id) => visit(`/b/${room}?t=${id}`),
     });
     // The room is open on its threads (its main chat on a computer) while the messages come.
     cases.push({
@@ -354,7 +445,8 @@ try {
     for (const [index, one] of cases.entries()) {
       const name = `${one.entry} · ${one.unread} unread · ${width}`;
       step = name;
-      const id = await newThread(`Entrega ${width}-${index + 1}`);
+      const title = `Entrega ${width}-${index + 1}`;
+      let id = await newThread(one.newborn ? `${title}, antes` : title);
       // Not the texts of the unread ones: the room takes the same line of the same person one time.
       await say(id, 6, ANA, 200);
       await say(id, 4, BRUNO, 300);
@@ -368,6 +460,7 @@ try {
       await page.waitForTimeout(1_800);
       await one.away(id);
       await page.waitForTimeout(1_800);
+      if (one.newborn) id = await newThread(title, BRUNO);
       late = !!one.soon;
       await say(id, one.unread);
       const answer = (await (

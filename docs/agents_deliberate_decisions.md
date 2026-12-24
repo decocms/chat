@@ -9929,3 +9929,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A message that was deleted while the device was away can show until the server answers, as in any saved copy. If that read fails, it shows until the next state of the room.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-24 · fix/thread-prewarm · The app's socket keeps the saved rooms ready
+
+- Agent: claude-opus-5-6
+- Context: The owner asked that new messages are on the device before the person taps, as in WhatsApp, while the app's socket is up. The app already read each new message of a saved room, one request for each notice. It did not learn of new threads, and it did nothing after a gap that the server's log (200 events) does not have.
+- Decision:
+  - The notices of a closed room wait 100 ms, and a burst is one read.
+  - A message of a thread that the saved room does not have reads the room again (`room.get`, resumed), one time for each thread.
+  - After a gap that the log does not have, at most 5 saved rooms with unread messages are read again, the newest first, one at a time. The list is the `/api/me` answer that comes after the gap (0 to 10 seconds after a reconnect), or the last one after 15 seconds.
+  - At most 4 closed rooms are read at the same time.
+  - A read saves nothing if the room opened since it started, if the account changed, or after the session ended.
+  - The background read asks for a thread id that no room has. The server leaves the asked thread out of `unread`, so it now says also if main is unread. A read with no answer after 15 seconds gives its place to the next room.
+  - A room that was never open on this device is not read. It needs the whole room (hundreds of KB for a large room).
+  - A state change of a closed room (a task, a title) reads nothing. The room reads it when it opens.
+- Other options: Read each room of the account at the start. Read the room for each state change (many more requests for a busy room). Send the message's text in the notice (fewer requests, but the server must filter it for each person and keep it in the log).
+- Risk: low
+- Undo: revert the commit.
+- Status: open
