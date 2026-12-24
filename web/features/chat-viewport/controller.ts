@@ -91,8 +91,14 @@ export type ChatSurface = {
     /** Whether the message is already in the middle (or as close as the scroll can bring it). */
     centered(): boolean;
   } | null;
-  /** `older`: the "Carregando…" line came into view (or is still in view after a render). */
-  listen(scroll: () => void, growth: () => void, older: () => void): () => void;
+  /** `older`: the "Carregando…" line came into view (or is still in view after a render). `touched`: the person used
+   *  the page (a pointer, the wheel, a key). */
+  listen(
+    scroll: () => void,
+    growth: () => void,
+    older: () => void,
+    touched: () => void,
+  ): () => void;
 };
 export function createChatViewport(options: {
   current(): boolean;
@@ -138,6 +144,9 @@ export function createChatViewport(options: {
     divider: number | null = null,
     // The thread opened at its divider and has not put it on screen yet.
     toDivider = false,
+    // Nobody scrolled or used the page since the thread opened: messages that this copy of the room lacked can still
+    // move the thread to its unread line.
+    untouched = false,
     // The thread opened and its live snapshot has not come yet: the unread line may still be found.
     opening = false,
     hiddenAt: number | null = null,
@@ -443,6 +452,11 @@ export function createChatViewport(options: {
         ?.id ?? null
     );
   }
+  /** Your read point in a thread: the room's as it opened, or what you saw of the thread since. */
+  const readUpTo = (target: string) =>
+    readFrom === undefined
+      ? undefined
+      : Math.max(readFrom, seen.get(target) ?? 0);
   /** The thread opens at its first unread message: the window draws from a little before it. */
   function openAtDivider() {
     if (divider === null) return;
@@ -452,6 +466,24 @@ export function createChatViewport(options: {
     count = Math.min(MAX_DRAWN, Math.max(count, all.length - index + 3));
     toDivider = true;
   }
+  /** Older messages came to a thread that is still as it opened: its first unread message can be one of them (a room
+   *  has only the newest messages of a thread that is not open). False when the thread does not go back to its unread
+   *  line: the reader moved, or the line is farther up than the chat draws. */
+  function returnToDivider() {
+    if (!untouched || divider === null) return false;
+    const first = firstUnread(readUpTo(thread)) ?? divider,
+      all = visibleMessages(),
+      index = all.findIndex((message) => message.id === first);
+    if (index < 0 || all.length - index + 3 > MAX_DRAWN) return false;
+    divider = first;
+    openAtDivider();
+    return true;
+  }
+  /** How many messages are over the unread line. */
+  const overDivider = () =>
+    divider === null
+      ? 0
+      : visibleMessages().findIndex((message) => message.id === divider);
   /** The unread line: its first message and how many messages from there are not yours. */
   function unreadLine(all: Message[]): ChatUnread | null {
     if (divider === null) return null;
@@ -532,6 +564,7 @@ export function createChatViewport(options: {
     if (!element) return false;
     unpin();
     toDivider = false;
+    untouched = false;
     freezeWindow();
     endJump();
     const landing = { id, timer: null as unknown };
@@ -558,6 +591,7 @@ export function createChatViewport(options: {
     if (!current() || !room || !Number.isSafeInteger(id) || id <= 0) return;
     // The chat goes to this message: it does not land on the unread line, which stays drawn.
     toDivider = false;
+    untouched = false;
     const identity = [room.id, room.me, connectionGeneration] as const;
     const loaded = room.messages.find((message) => message.id === id);
     const message =
@@ -730,6 +764,7 @@ export function createChatViewport(options: {
           jumped = false;
           divider = null;
           toDivider = false;
+          untouched = true;
           hiddenAt = null;
           opening = true;
           mentionFrom = null;
@@ -739,6 +774,12 @@ export function createChatViewport(options: {
       }
       if (changed || fresh) clearReads(keepRead);
       if (newConnection) startedHistory = false;
+      // A reader above the end keeps the first row: messages that come after the window's rows would push it out.
+      if (!changed && !pinned && windowEnd === null) {
+        const all = visibleMessages();
+        historyStart ??= all[range(all).start]?.id;
+      }
+      const over = changed || fresh || !untouched ? null : overDivider();
       if (newConnection || fresh) {
         done.clear();
         filled.clear();
@@ -748,7 +789,7 @@ export function createChatViewport(options: {
       thread = selected;
       projection = null;
       // A late page can fill gaps inside the window. Keep its first row without counting the whole page again.
-      if (historyStart !== undefined && !changed && !fresh) {
+      if (historyStart !== undefined && !changed) {
         const all = visibleMessages();
         const { start } = range(all);
         const index = all.findIndex((message) => message.id === historyStart);
@@ -764,6 +805,8 @@ export function createChatViewport(options: {
           extendOlder(added, keepId);
         }
       }
+      // Also a page that `older` does not take (asked with a cursor from before the room was read again).
+      if (over !== null && overDivider() > over) returnToDivider();
       if (keepRead) {
         // Only adopt a GET the new snapshot would ask for. Its response then
         // follows the same viewport policy as the live initial history fill.
@@ -781,19 +824,16 @@ export function createChatViewport(options: {
         jumped = false;
       }
       // Where the unread line goes: found on the first snapshot of the thread that has its messages (the copy from
-      // IndexedDB may not have them yet; the live one does), and kept while the thread is open.
+      // IndexedDB may not have them yet; the live one does), and kept while the thread is open. The live one can have
+      // unread messages that the copy lacked: a thread that is still as it opened goes to its line again.
       if (
         opening &&
         (changed || fresh) &&
-        divider === null &&
-        pinned &&
+        (divider === null ? pinned : untouched) &&
         !jump &&
         !pending
       ) {
-        const point =
-          readFrom === undefined
-            ? undefined
-            : Math.max(readFrom, seen.get(selected) ?? 0);
+        const point = readUpTo(selected);
         divider = firstUnread(point);
         openAtDivider();
         mentionFrom = point ?? messages().at(-1)?.id ?? 0;
@@ -855,8 +895,12 @@ export function createChatViewport(options: {
         search = pending;
       // A search for a message draws nothing while it pages back: once found, the jump draws the window around it.
       if (!search) {
-        const sliding = extendOlder(event.messages.length);
-        options.render(read?.fill ? false : sliding ? "anchor" : true);
+        const sliding =
+          !returnToDivider() && extendOlder(event.messages.length);
+        // The first fill keeps a reader at the end there, and does not take one who is above it to the end.
+        options.render(
+          read?.fill && pinned ? false : sliding ? "anchor" : true,
+        );
         return;
       }
       if (
@@ -897,6 +941,9 @@ export function createChatViewport(options: {
           }
           const wasPinned = pinned,
             atBottom = value.height - value.top - value.client < 80;
+          // Not the chat's own scroll: that one ends at `lastTop`, or follows the end.
+          if (Math.abs(value.top - lastTop) > 2 && !(pinned && atBottom))
+            untouched = false;
           if (atBottom && jumped && windowEnd !== null && newer()) {
             lastTop = next.metrics().top;
             return;
@@ -930,6 +977,9 @@ export function createChatViewport(options: {
         () => {
           if (owns(ticket) && surface === next && next.connected() && !jump)
             loadOlder(true);
+        },
+        () => {
+          if (owns(ticket) && surface === next) untouched = false;
         },
       );
     },
@@ -982,7 +1032,7 @@ export function createChatViewport(options: {
         bottom();
       }
       // A thread with unread messages opens with its unread line near the top, not at the newest message.
-      if (toDivider && !jump && keep !== "anchor") {
+      if (toDivider && !jump) {
         const offset = ownedSurface.divider?.();
         if (offset !== undefined) {
           toDivider = false;
@@ -1006,10 +1056,7 @@ export function createChatViewport(options: {
     },
     pinned: () => pinned,
     /** The read point that `target` would open after now: its unread line goes over the first message after it. */
-    opensAfter: (target: string) =>
-      readFrom === undefined
-        ? undefined
-        : Math.max(readFrom, seen.get(target) ?? 0),
+    opensAfter: readUpTo,
     /** The number that the "N mensagens não lidas" line of `thread` shows if it opens now: its messages after your read
      *  point (the room's as it opened, or what you saw of the thread since), not yours. 0 when the room does not say
      *  that the thread has news for you (`Room.unread`) or the read point is not known. A thread card's "N novas". */
@@ -1059,6 +1106,7 @@ export function createChatViewport(options: {
       windowEnd = null;
       jumped = false;
       toDivider = false;
+      untouched = false;
       pin();
       // The newest rows draw where the reader is, then the chat scrolls down to them: the glide starts once that
       // render has landed (afterRender). Started here, the render's own scrollTop write cut it into one jump
@@ -1096,6 +1144,7 @@ export function createChatViewport(options: {
       hiddenAt = null;
       if (since === null || divider !== null) return;
       divider = firstUnread(since);
+      untouched = false;
       if (divider !== null) options.render("stay");
     },
     defer: later,
@@ -1117,6 +1166,7 @@ export function createChatViewport(options: {
       pin();
       divider = null;
       toDivider = false;
+      untouched = false;
       readRoom = null;
       seen.clear();
     },

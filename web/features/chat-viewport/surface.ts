@@ -20,6 +20,8 @@ function hoverOnly(record: MutationRecord) {
     )
   );
 }
+/** A person uses the page. */
+const USES = ["pointerdown", "wheel", "keydown"] as const;
 /** How far from the chat's middle a revealed message may sit and still count as centered (px). */
 const CENTER_SLACK = 24;
 // The author header can disappear when the previous page ends with a message from the same author.
@@ -41,6 +43,17 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
     element.isConnected &&
     element.clientHeight > 0 &&
     element.getClientRects().length > 0;
+  // How far the messages are drawn from their place now: a phone's page that takes the place of its picture slides them
+  // there for a moment (KeptThread.svelte `settle`). A scroll position that has the slide in it is wrong when it ends.
+  const slide = () => {
+    const timeline = element.firstElementChild,
+      transform =
+        timeline &&
+        element.ownerDocument.defaultView?.getComputedStyle(timeline).transform;
+    return transform && transform !== "none"
+      ? new DOMMatrixReadOnly(transform).m42
+      : 0;
+  };
   return {
     connected: visible,
     metrics: () => ({
@@ -61,7 +74,7 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         if (box.bottom <= frame.top || box.top >= frame.bottom) continue;
         const id = Number(row.dataset.chatMessage);
         if (Number.isSafeInteger(id) && id > 0)
-          return { id, offset: readingTop(row) - frame.top };
+          return { id, offset: readingTop(row) - frame.top - slide() };
       }
       return undefined;
     },
@@ -70,13 +83,15 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         `[data-chat-message="${id}"]`,
       );
       return visible() && row
-        ? readingTop(row) - element.getBoundingClientRect().top
+        ? readingTop(row) - element.getBoundingClientRect().top - slide()
         : undefined;
     },
     divider() {
       const line = element.querySelector<HTMLElement>("[data-unread-divider]");
       return visible() && line
-        ? line.getBoundingClientRect().top - element.getBoundingClientRect().top
+        ? line.getBoundingClientRect().top -
+            element.getBoundingClientRect().top -
+            slide()
         : undefined;
     },
     end(near = false) {
@@ -135,7 +150,7 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
           }
         : null;
     },
-    listen(scroll, growth, older) {
+    listen(scroll, growth, older, touched) {
       let active = true;
       // The "Carregando…" line at the top loads older messages when it comes within 150px of view (Gimenes #6078).
       // It is observed again after each change, so a window that does not fill the chat keeps loading by itself.
@@ -213,6 +228,10 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
       rearmOlder();
       mutation.observe(element, { childList: true, subtree: true });
       element.addEventListener("scroll", scroll);
+      // On the whole page: a person who writes, or opens a menu, is also not moved by messages that come late.
+      const use = { capture: true, passive: true };
+      for (const name of USES)
+        element.ownerDocument.addEventListener(name, touched, use);
       element.ownerDocument.fonts?.addEventListener("loadingdone", resized);
       return () => {
         if (!active) return;
@@ -221,6 +240,8 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         near?.disconnect();
         mutation.disconnect();
         element.removeEventListener("scroll", scroll);
+        for (const name of USES)
+          element.ownerDocument.removeEventListener(name, touched, use);
         element.ownerDocument.fonts?.removeEventListener(
           "loadingdone",
           resized,
