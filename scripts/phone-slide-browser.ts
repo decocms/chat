@@ -344,7 +344,9 @@ try {
                 ? "title"
                 : part.dataset.slotRow !== undefined
                   ? "wait"
-                  : "composer"),
+                  : part.dataset.reviewChip !== undefined
+                    ? "review"
+                    : "composer"),
             part.getBoundingClientRect(),
           ]),
       );
@@ -715,9 +717,9 @@ try {
     });
     assert.equal(samples[name]![0]!.preview, !draft);
   }
-  // What waits for you in the thread: a mention goes as the thread opens, an agent that is stuck keeps its row over the
-  // composer. The picture is as the page in both.
-  const asks = async (name: string, pill: number) => {
+  // What waits for you in the thread: a mention goes as the thread opens, a task in review keeps its chip over the
+  // composer, and an agent that is stuck has no row there (chat/stopped.ts). The picture is as the page in each.
+  const asks = async (name: string, chip: number) => {
     step = name;
     await page.goto(`${base}/b/${room}?threads=1`);
     await panel();
@@ -734,6 +736,7 @@ try {
     text: `@${me.email.split("@")[0]} pode ver?`,
   });
   await asks("threads list > thread, a mention", 0);
+  let waiting = { ref: "b1", text: "O agent parou", about: "" };
   await page.route(account, async (route) => {
     // The whole answer, not "not modified".
     const { "if-none-match": _, ...headers } = route.request().headers(),
@@ -742,20 +745,25 @@ try {
     value.waits = [
       ...value.waits,
       {
-        ref: "b1",
+        ...waiting,
         book_id: room,
         room: "Sala do slide",
         thread: asked,
         topic: null,
         author_name: null,
-        text: "O agent parou",
         author: me.email,
         ts: Date.now(),
       },
     ];
     await route.fulfill({ response, json: value });
   });
-  await asks("threads list > thread, an agent is stuck", 1);
+  await asks("threads list > thread, an agent is stuck", 0);
+  waiting = {
+    ref: "t1",
+    text: "Publicar a versão nova",
+    about: JSON.stringify({ agent: "claude", msg: 1 }),
+  };
+  await asks("threads list > thread, a task in review", 1);
   await page.unroute(account);
   // The home stays built under another page. For a person with no agent it asks for them every 15 seconds, only on
   // screen. Not in a room: there the room asks too.

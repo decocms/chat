@@ -13,13 +13,19 @@
     composerAsks,
     type ApproveRuleKey,
   } from "./asks";
-  import { reviewRow, waitRow, type SlotNeedView } from "./slotRows";
+  import {
+    reviewRow,
+    stoppedRow,
+    waitRow,
+    type SlotNeedView,
+  } from "./slotRows";
+  import { ownStopped } from "../chat/stopped";
   import { SNACK_COPY } from "../snackbar/model";
   import { snackbar } from "../snackbar/store";
   import { firstDone, reviewJumps, type DoneWait } from "../waits/doneAction";
   /**
    * The composer of a thread: the field, and what waits for you here as one row over it (ComposerSlot): your Claude's
-   * questions, your agent stuck in the terminal, a message for you, a review. A question opens under its row (AskCard).
+   * questions, your agent that stopped, a message for you, a review. A question opens under its row (AskCard).
    * Its last option, "Outra coisa…", hands over to the field: what you type there is a reply to the question, so it
    * answers it. An answer or a close the room took drops its question at once; the room's update confirms it.
    */
@@ -278,31 +284,51 @@
       },
     };
   });
-  const needs = $derived.by((): SlotNeedView[] => {
-    const wait = (kind: "b" | "m"): SlotNeedView[] => {
-      const one = firstDone(waits, [kind]);
-      if (!one) return [];
-      // The agent's own line, or who wrote the message.
-      const from =
-        kind === "m" ? one.author_name || props.vb.name(one.author) : "";
+  // An agent of yours that stopped (chat/stopped.ts): "Tentar de novo" opens it again. ✓ Feito resolves its wait (b),
+  // which takes the notice from the room too: the way out for an agent opened by hand. Its question may be in another
+  // thread: "Responder" goes there.
+  const stopped = $derived.by((): SlotNeedView[] => {
+    if (props.hidden) return [];
+    const wait = waits.find((one) => one.ref.startsWith("b"));
+    return ownStopped(props.room, props.thread, now).flatMap(({ ack, ask }) => {
+      if (!ask && hidden.includes(ack.msg_id)) return [];
+      const { machine, retry } = props.stoppedAgent?.(ack) ?? {};
       return [
         {
-          ...waitRow(
-            one,
-            t,
-            from,
-            () => reply(one),
-            () => finish(one),
-          ),
-          id: one.ref,
-          kind: kind === "b" ? "stuck" : "message",
+          ...stoppedRow(t, {
+            agent: ack.name || ack.who,
+            machine,
+            note: ack.note,
+            ...(ask
+              ? { answer: () => props.navigate(ask.id, ask.thread) }
+              : { retry, done: wait && (() => finish(wait)) }),
+          }),
+          id: `stopped:${ack.agent_id ?? ack.name ?? ack.who}`,
+          kind: "stuck" as const,
         },
       ];
-    };
+    });
+  });
+  const needs = $derived.by((): SlotNeedView[] => {
+    const message = firstDone(waits, ["m"]);
     return [
       ...(askNeed ? [askNeed] : []),
-      ...wait("b"),
-      ...wait("m"),
+      ...stopped,
+      ...(message
+        ? [
+            {
+              ...waitRow(
+                message,
+                t,
+                message.author_name || props.vb.name(message.author),
+                () => reply(message),
+                () => finish(message),
+              ),
+              id: message.ref,
+              kind: "message" as const,
+            },
+          ]
+        : []),
       ...(jumps.length
         ? [
             {

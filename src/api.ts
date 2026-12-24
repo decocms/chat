@@ -285,6 +285,10 @@ export interface ApiServices {
   callLeave(roomId: string, session: string): Promise<void>;
   /** A DM's call rings me: I say no (the ring stops; the caller stays in the call). */
   callDecline(roomId: string): Promise<void>;
+  /** Your agent (or all of yours) was turned off here: its "precisa de você" leaves the room. */
+  agentStopped(roomId: string, agent?: string): Promise<void>;
+  /** ✓ on your stopped agent's wait (ref b<message>): its notice leaves the room. */
+  noticeSeen(roomId: string, msgId: number): Promise<void>;
   humanPost(
     roomId: string,
     text: string,
@@ -916,6 +920,16 @@ const readResolved = (
       svc.threadRead(book_id, thread),
     ),
   );
+/** A ✓ on a stopped agent's wait (b<message>) also takes its notice from the room. */
+const noticesSeen = (
+  svc: ApiServices,
+  items: readonly { book_id: string; ref: string }[],
+) =>
+  Promise.all(
+    items
+      .filter((item) => /^b\d+$/.test(item.ref))
+      .map((item) => svc.noticeSeen(item.book_id, Number(item.ref.slice(1)))),
+  );
 const sfuDown = (error: unknown) =>
   ({
     error: (error instanceof Error ? error.message : String(error)).slice(
@@ -1130,6 +1144,7 @@ export const api = roomPosts
       svc = c.get("svc");
     await svc.sqlEach(resolveStatements(c.get("email"), item));
     await readResolved(svc, [item]);
+    await noticesSeen(svc, [item]);
     await reviewsDismissed(svc, [item]);
     await broadcastsChecked(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
@@ -1145,6 +1160,7 @@ export const api = roomPosts
       email = c.get("email");
     await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
     await readResolved(svc, items);
+    await noticesSeen(svc, items);
     await reviewsDismissed(svc, items);
     await broadcastsChecked(svc, items);
     await svc.pokeMe();
@@ -1861,6 +1877,20 @@ export const roomApi = accountApi
         { error: "say which: machine, agent or all" } satisfies ErrorBody,
         400,
       );
+    // Off: an off agent cannot ack, so the room takes its "precisa de você" back here.
+    if (!on)
+      for (const one of all
+        ? [undefined]
+        : agent
+          ? [agent]
+          : (
+              await svc.sqlAll(
+                `SELECT id FROM agents WHERE machine_id = ? AND email = ?`,
+                machine ?? "",
+                email,
+              )
+            ).map((r) => (r as { id: string }).id))
+        await svc.agentStopped(id, one);
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
     await svc.pokeMe(); // agent_on on your rail (src/railActivity.ts)

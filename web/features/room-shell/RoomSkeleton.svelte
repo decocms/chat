@@ -30,8 +30,8 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import KeptThread from "./KeptThread.svelte";
   import SlotRow from "../composer/SlotRow.svelte";
-  import { reviewRow, waitRow } from "../composer/slotRows";
-  import { firstDone, reviewJumps } from "../waits/doneAction";
+  import { reviewRow, stoppedRow } from "../composer/slotRows";
+  import { reviewJumps } from "../waits/doneAction";
   import type { KeptThread as KeptThreadData } from "./keptThread";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
@@ -131,13 +131,9 @@
     const waits = (me?.waits ?? []).filter(
       (wait) => wait.book_id === roomId && wait.thread === thread,
     );
-    const stuck = firstDone(waits, ["b"]),
+    const stuck = waits.some((wait) => wait.ref.startsWith("b")),
       jumps = reviewJumps(waits);
-    return stuck
-      ? waitRow(stuck, t)
-      : jumps.length
-        ? reviewRow(jumps, 0, t)
-        : null;
+    return stuck ? stoppedRow(t) : jumps.length ? reviewRow(jumps, 0, t) : null;
   });
   const browser = typeof window === "undefined" ? undefined : window;
   // The pane as the room will open it (Gimenes #3938). The smart Inbox only has its doc.

@@ -104,6 +104,7 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
+import { machineLabel } from "../agents/wizard";
 import {
   agentOfPerson,
   isBotOwner,
@@ -1944,6 +1945,22 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     ? services.rooms.resolve(scope.roomId, ref)
                     : undefined,
                 hideWait: (ref) => services.rooms.hide(scope.roomId, ref),
+                stoppedAgent: (ack) => {
+                  const row = ownAgentRow(ack);
+                  const mine =
+                    agent &&
+                    get(agent.state).data?.mine?.find((p) => p.id === row?.id);
+                  return {
+                    machine: mine?.machine_name
+                      ? machineLabel(mine.machine_name, lang)
+                      : undefined,
+                    retry: mine?.managed
+                      ? () => {
+                          if (owned()) void agent?.restart(mine.id);
+                        }
+                      : undefined,
+                  };
+                },
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, writesTo);
                 },

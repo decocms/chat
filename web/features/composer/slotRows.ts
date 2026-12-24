@@ -2,12 +2,7 @@ import type { IconName } from "../../lib/studio/icons";
 import type { ConnectionPhase } from "../snackbar/connection";
 import { snackIcon, snackText } from "../snackbar/model";
 import type { Snack } from "../snackbar/store";
-import {
-  doneKind,
-  doneTitle,
-  reviewTitle,
-  type DoneWait,
-} from "../waits/doneAction";
+import { doneTitle, reviewTitle, type DoneWait } from "../waits/doneAction";
 import { BADGE_ICON } from "../waits/badge";
 import type { SlotNeedKind } from "./slotMachine";
 
@@ -16,8 +11,9 @@ import type { SlotNeedKind } from "./slotMachine";
 export type SlotAction = {
   key: string;
   label: string;
-  /** A ✓: on a phone it is the whole button. */
-  check?: boolean;
+  /** On a phone the icon is the whole button. */
+  icon?: IconName;
+  hint?: string;
   /** It opens (or folds) the request under the row. */
   expanded?: boolean;
   disabled?: boolean;
@@ -77,26 +73,72 @@ export const linkRow = (
       : [],
 });
 
-/** Your agent stuck in the terminal (b), or a message for you (m). */
-export function waitRow(
+/** A message for you (m). */
+export const waitRow = (
   wait: DoneWait,
   t: T,
-  from = "",
-  reply?: () => void,
-  done?: () => void,
-): SlotRowView {
-  const stuck = doneKind(wait) === "b";
-  return {
-    icon: stuck ? BADGE_ICON.b : BADGE_ICON.m,
-    tone: stuck ? "failed" : "you",
-    title: t(doneTitle(wait)),
-    detail: [from, wait.text].filter(Boolean).join(": "),
-    actions: [
-      { key: "reply", label: t("Responder"), run: reply },
-      { key: "done", label: t("Feito"), check: true, run: done },
-    ],
-  };
-}
+  from: string,
+  reply: () => void,
+  done: () => void,
+): SlotRowView => ({
+  icon: BADGE_ICON.m,
+  tone: "you",
+  title: t(doneTitle(wait)),
+  detail: [from, wait.text].filter(Boolean).join(": "),
+  actions: [
+    { key: "reply", label: t("Responder"), run: reply },
+    { key: "done", label: t("Feito"), icon: "check", run: done },
+  ],
+});
+
+/** An agent of yours that stopped at a question: on its own screen, or (`answer`) in another thread of the room. */
+export const stoppedRow = (
+  t: T,
+  at: {
+    agent?: string;
+    machine?: string;
+    note?: string | null;
+    retry?: () => void;
+    done?: () => void;
+    answer?: () => void;
+  } = {},
+): SlotRowView => ({
+  icon: BADGE_ICON.b,
+  tone: "failed",
+  title: t(
+    at.answer
+      ? "Seu agent fez uma pergunta pra você"
+      : "Seu agent precisa de você na tela dele",
+  ),
+  detail: [at.agent && `@${at.agent}`, at.machine, !at.answer && at.note]
+    .filter(Boolean)
+    .join(" · "),
+  actions: at.answer
+    ? [{ key: "reply", label: t("Responder"), run: at.answer }]
+    : [
+        ...(at.retry
+          ? [
+              {
+                key: "again",
+                label: t("Tentar de novo"),
+                hint: t("Fecha e abre o agent de novo"),
+                icon: "refresh-cw-01" as const,
+                run: at.retry,
+              },
+            ]
+          : []),
+        ...(at.done
+          ? [
+              {
+                key: "done",
+                label: t("Feito"),
+                icon: "check" as const,
+                run: at.done,
+              },
+            ]
+          : []),
+      ],
+});
 
 /** The tasks of yours in review: "Ver" goes to the message that asks for the ok, the next one at each press (`at`). */
 export function reviewRow(

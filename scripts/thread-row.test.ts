@@ -276,8 +276,8 @@ describe("what waits on you, in a room as in the Inbox", () => {
   });
   test("the most urgent one, with how many more", () => {
     expect(view([wait({ ts: 9 }), wait({ ref: "b13" })])).toMatchObject({
-      reason: "Seu agent está parado no terminal",
-      next: "Responder ao agent no terminal · e mais 1",
+      reason: "Seu agent precisa de você na tela dele",
+      next: "Responder ao agent na tela dele · e mais 1",
     });
   });
   test("with no ask: why it is for you, never an old need; not for you: no line", () => {

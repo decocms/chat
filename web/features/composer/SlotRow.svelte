@@ -48,12 +48,12 @@
           type="button"
           data-slot-action={action.key}
           aria-expanded={action.expanded}
-          title={action.check ? action.label : undefined}
+          title={action.hint ?? (action.icon ? action.label : undefined)}
           disabled={action.disabled}
           class="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-background px-2.5 py-2 font-sans text-sm text-foreground transition-colors hover:border-border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none md:min-h-9 md:px-3"
           onclick={() => action.run?.()}
-          >{#if action.check}<Icon icon="check" size={16} />{/if}<span
-            class={action.check ? "max-md:sr-only" : ""}>{action.label}</span
+          >{#if action.icon}<Icon icon={action.icon} size={16} />{/if}<span
+            class={action.icon ? "max-md:sr-only" : ""}>{action.label}</span
           ></button
         >{/each}
     </div>{/if}

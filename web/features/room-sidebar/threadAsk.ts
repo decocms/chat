@@ -38,7 +38,7 @@ export const PRIORITY_RANK: Record<InboxPriority, number> = {
   medium: 1,
   low: 2,
 };
-/** An agent's opener before its question ("⏸ Seu agent espera você no terminal: …"): the row says it already. */
+/** An agent's opener before its question ("⏸ Seu agent precisa de você na tela dele: …"): the row says it already. */
 const AGENT_OPENER = /^(?:Seu|Your) (?:agent|Claude)[^:]{0,60}:\s*/u; // raw-text: waits.text, flattened when written
 
 /** One wait as an ask, or null when it asks nothing of you (u: unread only; e: an open thread that is not urgent). */
@@ -133,8 +133,8 @@ export function askView(
     switch (ask.kind) {
       case "blocked":
         return [
-          t("Seu agent está parado no terminal"),
-          t("Responder ao agent no terminal"),
+          t("Seu agent precisa de você na tela dele"),
+          t("Responder ao agent na tela dele"),
         ];
       case "question":
         return [t("Seu agent pergunta"), t("Responder ao agent")];

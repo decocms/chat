@@ -42,7 +42,13 @@
     fresh?: (face: string) => boolean;
   } = $props();
   const doing = $derived(footer.statuses.filter((s) => s.kind === "doing"));
-  const others = $derived(footer.statuses.filter((s) => s.kind !== "doing"));
+  const others = $derived(
+    footer.statuses.filter((s) => s.kind !== "doing" && s.kind !== "blocked"),
+  );
+  // Another person's agent that stopped (stopped.ts): one line; more are a number. Yours is in the composer's slot.
+  const paused = $derived(
+    footer.statuses.filter((status) => status.kind === "blocked"),
+  );
   // What the working line says, on one line: one agent by its name; more are a number, their names are in the list.
   const work = $derived.by(() => {
     const [one] = doing;
@@ -334,6 +340,21 @@
         >{/if}</span
     >{/if}{/snippet}
 
+<!-- One line too, cut with "…". -->
+{#snippet pausedLine()}{#if paused[0]}{@const says = vb.t(
+      "{who} está em pausa",
+      {
+        who: who(paused[0].ack),
+      },
+    )}<span
+      data-ack-state="blocked"
+      data-agent-notice="paused"
+      class="flex min-w-0 items-center gap-2"
+      ><span class="min-w-0 truncate" title={says}>⏸ {says}</span
+      >{#if paused.length > 1}<span class="shrink-0">+{paused.length - 1}</span
+        >{/if}</span
+    >{/if}{/snippet}
+
 {#snippet check()}<span
     aria-hidden="true"
     data-readers-check
@@ -345,29 +366,24 @@
   data-message-footer
   class={[
     "flex items-center justify-end gap-2 text-xs text-muted-foreground",
-    // What asks something of you (a question in the terminal, "Pedir de novo") is never cut: it may take a second line.
+    // "Pedir de novo" is never cut: it may take a second line.
     others.length > 0 && "flex-wrap",
   ]}
 >
-  {#if doing.length}{@render doingLine()}{/if}
+  {#if doing.length}{@render doingLine()}{/if}{@render pausedLine()}
   {#each others as status (`${agentOf(status.ack)}|${status.ack.email}|${status.on?.id ?? 0}`)}
     <span
       data-ack-state={status.kind}
-      class={status.kind === "blocked"
-        ? "whitespace-pre-wrap break-words text-warning"
-        : status.kind === "waiting"
-          ? "min-w-0 truncate"
-          : "whitespace-pre-wrap break-words"}
+      class={status.kind === "waiting"
+        ? "min-w-0 truncate"
+        : "whitespace-pre-wrap break-words"}
       title={status.kind === "waiting"
         ? vb.t("aguardando {who}", {
             who: status.owners.map(vb.name).join(", "),
           })
         : undefined}
     >
-      {#if status.kind === "blocked"}⏸ {vb.t("{who} espera você no terminal", {
-          who: who(status.ack),
-        })}{status.ack.note ? `: ${status.ack.note}` : ""}
-      {:else if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
+      {#if status.kind === "waiting"}⏳ {vb.t("aguardando {who}", {
           who: status.owners.map(vb.name).join(", "),
         })}
       {:else}– {vb.t("{who} parou", {
