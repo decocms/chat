@@ -257,8 +257,19 @@ async function run(width: number, scheme: "light" | "dark") {
     if (!phone) await page.mouse.move(5, 5);
     await page.waitForTimeout(350);
     await check();
-    await page.screenshot({ path: `${output}/${name}-${tag}.png` });
-    report.push(`${name}-${tag}`);
+    const picture = async (colors: "light" | "dark") => {
+      const file = `${name}-${colors}-${width}`;
+      await page.screenshot({ path: `${output}/${file}.png` });
+      report.push(file);
+    };
+    await picture(scheme);
+    if (width === 360) return;
+    // The other colors move nothing, so they need a picture and not one more run.
+    const other = scheme === "light" ? "dark" : "light";
+    await page.emulateMedia({ colorScheme: other });
+    await page.waitForTimeout(200);
+    await picture(other);
+    await page.emulateMedia({ colorScheme: scheme });
   };
   const open = async (next: Wait[]) => {
     waits = next;
@@ -802,8 +813,6 @@ try {
     [1440, "light"],
     [390, "dark"],
     [360, "light"],
-    [1440, "dark"],
-    [390, "light"],
   ] as const) {
     await run(width, scheme);
     console.log(`composer slot ${scheme}-${width}: done`);

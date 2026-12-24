@@ -1,5 +1,5 @@
 // What a thread with new messages draws first, frame by frame, in real Chromium against a real loopback Worker. CI runs
-// it with the composer-paste suite. Every way into a thread, on a phone (390) and a computer (1440), with 1 unread
+// it with the design-system suite. Every way into a thread, on a phone (390) and a computer (1440), with 1 unread
 // message, 12, and more than a room's first window (90), while the API answers 700 ms late. The first frame that has
 // messages must already have the unread ones that this device got, with the unread line in its place. The messages that
 // it lacks join them later, and what is on screen does not move.
@@ -352,6 +352,7 @@ try {
       sockets.clear();
     };
     // The app stayed open, and the log does not have the gap. It reads the account again 0 to 10 s after a reconnect.
+    // An answer that came before `resync` does not count: then it waits 15 s for one more (services.ts unreadRooms).
     cases.push({
       entry: "inbox, after a long time offline",
       unread: 12,
@@ -360,7 +361,7 @@ try {
         lost = true;
         cut = false;
         await expect.poll(() => sockets.size).toBeGreaterThan(0);
-        await page.waitForTimeout(13_000);
+        await page.waitForTimeout(17_500);
         await expect(row(id)).toBeVisible();
       },
       enter: (id) => press(row(id)),
