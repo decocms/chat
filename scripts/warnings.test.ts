@@ -32,6 +32,7 @@ function fakeClock() {
     next = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
   return {
+    now: () => now,
     schedule(fn: () => void, ms: number) {
       timers.set(++next, { at: now + ms, fn });
       return next;

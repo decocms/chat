@@ -14,6 +14,7 @@ import {
   ownStopped,
   stoppedAgents,
   stoppedAsWork,
+  stoppedWait,
 } from "../web/features/chat/stopped";
 
 const NOW = new Date(2026, 0, 15, 12).getTime();
@@ -179,4 +180,24 @@ describe("the question in the room", () => {
       undefined,
     );
   });
+});
+
+test("two of your agents stopped: Feito is for the one on the row, whatever the order of the waits", () => {
+  const room = roomOf([msg(1), msg(3)], {
+    acks: [
+      ack(1, { ts: NOW - 5_000 }),
+      ack(3, { who: "codex", name: "codex", agent_id: "a_2" }),
+    ],
+  });
+  const own = ownStopped(room, "main", NOW);
+  expect(own).toHaveLength(2);
+  for (const waits of [
+    [{ ref: "b1" }, { ref: "b3" }],
+    [{ ref: "m1" }, { ref: "b3" }, { ref: "b1" }],
+  ])
+    for (const { ack } of own)
+      expect(stoppedWait(waits, ack)?.ref).toBe(`b${ack.msg_id}`);
+  expect(stoppedWait([{ ref: "b3" }], own[0]!.ack)?.ref).toBe(
+    own[0]!.ack.msg_id === 3 ? "b3" : undefined,
+  );
 });

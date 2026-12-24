@@ -11,6 +11,7 @@
   import { permissionParts } from "../chat-interactive/permissionInput";
   import AskInput from "./AskInput.svelte";
   import { askMarkKey, askMarks, NO_MARK } from "./askMarks";
+  import { pressKey } from "./slotMachine";
   import {
     alwaysLabel,
     answerText,
@@ -39,6 +40,9 @@
     onalways,
     ontype,
     onfold,
+    onleft,
+    onchanged,
+    early,
   }: {
     asks: readonly Message[];
     room: Room;
@@ -53,24 +57,31 @@
      *     *  picked in a multi-select. */
     ontype: (ask: Message, prefill?: string) => void;
     onfold: () => void;
+    /** The question on screen was closed elsewhere. */
+    onleft: () => void;
+    /** Another question is on screen, or "Revisar". */
+    onchanged: () => void;
+    /** What is on screen changed a moment ago: a press now was for what was there before. */
+    early: () => boolean;
   } = $props();
   const uid = $props.id();
   let root = $state<HTMLElement | null>(null);
-  let currentId = $state<number | "review" | null>(null),
-    focusAt = $state(0);
+  let focusAt = $state(0);
   const marks = askMarks.state;
   const keyOf = (ask: Message) => askMarkKey(room.me, room.id, ask.id);
   const markOf = (ask: Message) => $marks[keyOf(ask)] ?? NO_MARK;
   const answerOf = (ask: Message) => markOf(ask).answer;
   const slider = $derived(asks.length > 1);
-  const reviewing = $derived(slider && currentId === "review");
-  const current = $derived(
-    reviewing
-      ? undefined
-      : (asks.find((ask) => ask.id === currentId) ??
-          asks.find((ask) => slider && answerOf(ask) === undefined) ??
-          asks[0]),
+  // Only you change the question on screen: one that comes, or one that goes, never puts another one in its place.
+  let currentId = $state<number | "review" | undefined>(
+    untrack(
+      () =>
+        (asks.find((ask) => slider && answerOf(ask) === undefined) ?? asks[0])
+          ?.id,
+    ),
   );
+  const reviewing = $derived(slider && currentId === "review");
+  const current = $derived(asks.find((ask) => ask.id === currentId));
   const view = $derived(current ? askView(current) : undefined);
   const choices = $derived(current ? askChoices(current) : undefined);
   /** "Aprovar sempre para <host>": the rule that this permission makes (its tool and the host of its URLs), or none. */
@@ -100,14 +111,13 @@
   const someAnswered = $derived(
     asks.some((ask) => answerOf(ask) !== undefined),
   );
-  // A question answered elsewhere (the terminal, the user center) leaves the slider.
+  // The question on screen was answered or closed elsewhere (the terminal, the user center): the card folds.
   $effect(() => {
-    const ids = asks.map((ask) => ask.id);
-    untrack(() => {
-      if (typeof currentId === "number" && !ids.includes(currentId))
-        currentId = null;
-      if (currentId === "review" && ids.length < 2) currentId = null;
-    });
+    if (!current && !reviewing) untrack(onleft);
+  });
+  $effect(() => {
+    void currentId;
+    untrack(onchanged);
   });
 
   const tabOf = (ask: Message) => {
@@ -268,6 +278,11 @@
     if (key === "Escape") {
       event.preventDefault();
       onfold();
+      return;
+    }
+    // As the slot does for a key pressed inside it (ComposerSlot): this one had the focus nowhere.
+    if (pressKey(key) && (event.repeat || early())) {
+      event.preventDefault();
       return;
     }
     if (slider && (key === "ArrowLeft" || key === "ArrowRight")) {

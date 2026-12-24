@@ -8,7 +8,7 @@ import type { FireCaptureFactory } from "./fireAudio";
 import type { SpeechFactory } from "./speech";
 import type { ComposerDrafts } from "./drafts";
 import type { Snippet } from "svelte";
-import type { SlotNeedView } from "./slotRows";
+import type { SlotCard, SlotNeedView } from "./slotRows";
 import type { DoneWait } from "../waits/doneAction";
 export type ComposerUpload = (
   input: { name: string; type: string; body: File },
@@ -87,7 +87,7 @@ export type ComposerProps = {
   stoppedAgent?: (ack: Ack) => { machine?: string; retry?: () => void };
   /** What waits for you here, for the slot over the field (Composer.svelte makes it), and the open request. */
   needs?: readonly SlotNeedView[];
-  card?: Snippet<[() => void]>;
+  card?: Snippet<[SlotCard]>;
   /** The draft answers your Claude's request: the slot's row says so, in place of the reply's quote. */
   answering?: boolean;
   /** A phone's sheet is over the composer: its results show at the foot of the screen. */

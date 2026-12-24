@@ -4,7 +4,7 @@ import { snackIcon, snackText } from "../snackbar/model";
 import type { Snack } from "../snackbar/store";
 import { doneTitle, reviewTitle, type DoneWait } from "../waits/doneAction";
 import { BADGE_ICON } from "../waits/badge";
-import type { SlotNeedKind } from "./slotMachine";
+import type { SlotNeed } from "./slotMachine";
 
 /** What one row of the slot shows (SlotRow.svelte): an icon, a title, a detail, at most two buttons. The same for the
  *  loaded composer and for the picture of a thread that opens (RoomSkeleton). */
@@ -32,11 +32,23 @@ export type SlotRowView = {
   close?: { label: string; disabled?: boolean; run: () => void };
 };
 /** A request that waits for you, for ComposerSlot. */
-export type SlotNeedView = SlotRowView & {
-  id: string;
-  kind: SlotNeedKind;
-  /** The detail while the request is open under its row: the card says the rest. */
-  openDetail?: string;
+export type SlotNeedView = SlotRowView &
+  SlotNeed & {
+    /** The detail while the request is open under its row: the card says the rest. */
+    openDetail?: string;
+    /** What a press on the row is about (the requests' ids). It changes: a press meant for the one before does nothing. */
+    about?: string;
+  };
+/** What the slot gives to the open request. */
+export type SlotCard = {
+  /** You folded it, or a send failed: what waits can show at once. */
+  fold: () => void;
+  /** The request on screen went away: the card folds, so the next one is not under the finger. */
+  left: () => void;
+  /** What the card shows changed. */
+  changed: () => void;
+  /** A press now was for what showed before. */
+  early: () => boolean;
 };
 type T = (pt: string, vars?: Record<string, string | number>) => string;
 

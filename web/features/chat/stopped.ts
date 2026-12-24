@@ -171,3 +171,10 @@ export function agentStopped(
       return at.ask ? "room" : "screen";
   return undefined;
 }
+
+/** The wait (b) of one stopped agent: that of the message it stopped on. Two agents can be stopped at once, so ✓ Feito
+ *  on one must not resolve the other's. */
+export const stoppedWait = <W extends { ref: string }>(
+  waits: readonly W[],
+  ack: Pick<Ack, "msg_id">,
+): W | undefined => waits.find((wait) => wait.ref === `b${ack.msg_id}`);

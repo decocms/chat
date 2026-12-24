@@ -9946,7 +9946,9 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - A question arrives as one row. It does not take the focus. Before, it opened by itself and hid the field.
   - Esc in an open request folds it. Before, Esc closed it without an answer (Valls, Dec 2026). Now only the × does that, because the marks are kept and a key press must not lose them.
   - Results are a list, not one. The one before comes back with the time that it had. A failure removes an older line that said that something was done ("Thread deletada" that was not).
-  - "✓ Feito" goes to the server when its line goes. Under another result or under the finger, that is later than 5 seconds. Leaving the thread sends it at once.
+  - "✓ Feito" goes to the server when its line goes. Under another result or under the finger, that is later than 5 seconds. Leaving the thread or closing the page sends it at once.
+  - A press can approve a command. Thus the 400 ms without presses start again when a request opens, folds or changes, for the keys too, and the repeats of a held key do nothing. A person who answers two requests very quickly from the keyboard must wait 400 ms between them.
+  - While you write the answer of a request, its row stays over all others, a failure too. The failures wait and keep their time.
   - The connection shows on the home too. Before, it showed only in a room.
   - The icon of a result comes from the punctuation of the catalogue (`noticeTone`): a failure ends with a period. The callers did not change.
   - The call's notices and "Thread criada em …" are results in the slot. In the full screen of a call, or with its chat hidden, the stage draws the slot over its controls: a page in full screen shows only the stage.

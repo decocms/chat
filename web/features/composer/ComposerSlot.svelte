@@ -7,6 +7,7 @@
   import {
     decide,
     linkKey,
+    pressKey,
     resultKey,
     SLOT_EMPTY,
     SLOT_GUARD_MS,
@@ -16,6 +17,7 @@
   import {
     linkRow,
     resultRow,
+    type SlotCard,
     type SlotNeedView,
     type SlotRowView,
   } from "./slotRows";
@@ -41,7 +43,7 @@
     /** What waits for you here (Composer.svelte). */
     needs?: readonly SlotNeedView[];
     /** The open request, under its row. */
-    card?: Snippet<[() => void]>;
+    card?: Snippet<[SlotCard]>;
     /** A phone's sheet is over the composer: the results go to the foot. */
     covered?: boolean;
     /** The stage: only while no composer is on screen with it. */
@@ -109,7 +111,6 @@
       last,
       open || touched(),
     );
-    if (next.shown !== last.shown && mounted) swappedAt = performance.now();
     if (next.shown !== null) pushedBefore = next.pushed;
     last = next;
     return next;
@@ -132,13 +133,25 @@
     run?.();
     release();
   }
-  const fold = () => ownPress(() => (open = false));
-  /** The row changed under the finger a moment ago: this press was for what was there before. */
-  function guard(event: MouseEvent) {
-    if (event.detail === 0 || performance.now() - swappedAt >= SLOT_GUARD_MS)
-      return;
+  const changed = () => void (swappedAt = performance.now());
+  /** What is under the finger changed a moment ago: a press now was for what was there before. */
+  const early = () => performance.now() - swappedAt < SLOT_GUARD_MS;
+  const slotCard: SlotCard = {
+    fold: () => ownPress(() => (open = false)),
+    left: () => (open = false),
+    changed,
+    early,
+  };
+  function stop(event: Event) {
     event.preventDefault();
     event.stopPropagation();
+  }
+  const guard = (event: MouseEvent) => {
+    if (early()) stop(event);
+  };
+  /** The same for the keys that press. A key that is held is one press: its repeats would answer what it opened. */
+  function guardKey(event: KeyboardEvent) {
+    if (pressKey(event.key) && (event.repeat || early())) stop(event);
   }
 
   const result = $derived(
@@ -151,6 +164,12 @@
   $effect(() => {
     if (open && need?.kind !== "ask") open = false;
   });
+  // Another row, another request in it, or the card open or shut: the buttons under the finger are not the same.
+  const under = $derived(`${view.shown} ${need?.about ?? ""} ${opened}`);
+  $effect.pre(() => {
+    void under;
+    if (mounted) changed();
+  });
   const wrap = (row: SlotRowView): SlotRowView => ({
     ...row,
     actions: row.actions.map((action) => ({
@@ -158,7 +177,17 @@
       run: () => ownPress(action.run),
     })),
     ...(row.close
-      ? { close: { ...row.close, run: () => ownPress(row.close?.run) } }
+      ? {
+          close: {
+            ...row.close,
+            // The card folds with it, so if the close fails the slot can say so.
+            run: () =>
+              ownPress(() => {
+                open = false;
+                row.close?.run();
+              }),
+          },
+        }
       : {}),
   });
   const row = $derived.by((): SlotRowView | null => {
@@ -266,6 +295,7 @@
       role={failed ? "alert" : need ? "group" : undefined}
       aria-label={need ? drawn.title : undefined}
       onclickcapture={guard}
+      onkeydowncapture={guardKey}
       onpointerdown={touch}
       onpointermove={touch}
       onfocusin={() => (pressed = false)}
@@ -285,7 +315,7 @@
         >
           <div class="min-h-0 overflow-hidden">
             <div class="max-h-[60dvh] overflow-y-auto px-3 pb-3">
-              {@render card(fold)}
+              {@render card(slotCard)}
             </div>
           </div>
         </div>{/if}

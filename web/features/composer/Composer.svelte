@@ -18,9 +18,10 @@
     reviewRow,
     stoppedRow,
     waitRow,
+    type SlotCard,
     type SlotNeedView,
   } from "./slotRows";
-  import { ownStopped, stoppedAgents } from "../chat/stopped";
+  import { ownStopped, stoppedAgents, stoppedWait } from "../chat/stopped";
   import { SNACK_COPY } from "../snackbar/model";
   import { snackbar } from "../snackbar/store";
   import { firstDone, reviewJumps, type DoneWait } from "../waits/doneAction";
@@ -82,10 +83,32 @@
   };
   // One client id per question until the room takes its answer: a retry after an unclear failure is the same send.
   const sendIds = new Map<number, string>();
-  /** The results of this composer: they go with it. */
-  const results = new Set<number>();
-  const failed = (error: string, action: string, retry: () => void) =>
-    void results.add(snackbar.fail(error, action, retry));
+  /** The failures of this composer, each with the questions that failed. They go with it, and with their questions. */
+  const results = new Map<number, readonly number[]>();
+  const stillWaiting = (ids: readonly number[]) =>
+    ids.filter((id) => waiting.some((ask) => ask.id === id));
+  /** "Tentar de novo" is for `ids`, those of them that still wait then, and never for a question that came later. */
+  function failed(
+    error: string,
+    action: string,
+    ids: readonly number[],
+    retry: (ids: readonly number[]) => void,
+  ) {
+    if (!stillWaiting(ids).length) return;
+    const id = snackbar.fail(error, action, () => {
+      const left = stillWaiting(ids);
+      if (left.length) retry(left);
+    });
+    results.set(id, ids);
+  }
+  $effect(() => {
+    void waiting;
+    for (const [id, ids] of results)
+      if (!stillWaiting(ids).length) {
+        results.delete(id);
+        snackbar.dismiss({ id });
+      }
+  });
   const outcome = (run: Promise<CommandOutcome>) =>
     run.catch((error: unknown) => ({
       ok: false as const,
@@ -133,10 +156,16 @@
     if (done.length) gone(done);
     if (error === null) return;
     fold();
+    const rest = list.slice(done.length);
     failed(
       error,
       SNACK_COPY.answer,
-      () => void send(list.slice(done.length), fold),
+      rest.map(({ ask }) => ask.id),
+      (ids) =>
+        void send(
+          rest.filter(({ ask }) => ids.includes(ask.id)),
+          fold,
+        ),
     );
   }
   /** "Aprovar sempre para <host>": the room keeps the rule (yours, for your agents in this room), then this ask is
@@ -160,15 +189,15 @@
     failed(
       result.error,
       "Não deu para criar a regra.",
+      [ask.id],
       () => void always(ask, rule, fold),
     );
   }
   /** "Fechar sem responder": the room marks every question of the row closed "dismissed" (ask.dismiss), so they do not
    *  come back on reload or on another device. */
-  async function dismiss() {
+  async function dismiss(ids: readonly number[]) {
     if (sending) return;
     const current = here(),
-      ids = asks.map((ask) => ask.id),
       done: number[] = [];
     sending = true;
     for (const id of ids) {
@@ -179,7 +208,12 @@
     sending = false;
     if (done.length) gone(done);
     if (done.length < ids.length)
-      failed("failed", "Não deu para fechar.", () => void dismiss());
+      failed(
+        "failed",
+        "Não deu para fechar.",
+        ids.filter((id) => !done.includes(id)),
+        (left) => void dismiss(left),
+      );
   }
   async function type(ask: Message | undefined, prefill?: string) {
     const into = entry;
@@ -236,12 +270,14 @@
     );
   }
   onDestroy(() => (active = false));
+  // The page goes away: "Feito" goes to the server now.
+  const onpagehide = () => settleUndo();
   // You left the thread: "Desfazer" goes, and so does a "Tentar de novo" of its questions.
   $effect(() => {
     void scope;
     return () => {
       settleUndo();
-      for (const id of results) snackbar.dismiss({ id });
+      for (const id of results.keys()) snackbar.dismiss({ id });
       results.clear();
       sending = false;
     };
@@ -269,11 +305,17 @@
     const { kind } = askView(first),
       short = askShort(kind),
       one = asks.length === 1;
-    const base = { id: "ask", kind: "ask" as const, icon: "clock" as const };
+    const base = {
+      id: "ask",
+      kind: "ask" as const,
+      icon: "clock" as const,
+      about: asks.map((ask) => ask.id).join(),
+    };
     // You are writing its answer. A text to a permission is a deny: permission_wait reads only the options as a yes.
     if (answering)
       return {
         ...base,
+        pinned: true,
         title: t(
           kind === "question" ? askTitle(kind) : "O texto conta como Negar",
         ),
@@ -295,7 +337,7 @@
       close: {
         label: t("Fechar sem responder"),
         disabled: sending,
-        run: () => void dismiss(),
+        run: () => void dismiss(asks.map((ask) => ask.id)),
       },
     };
   });
@@ -322,7 +364,8 @@
     return ownStopped(props.room, props.thread, now).flatMap(({ ack, ask }) => {
       const key = `stopped:${ack.agent_id ?? ack.name ?? ack.who}:${ack.ts}`;
       if (cleared.includes(key)) return [];
-      const { machine, retry } = props.stoppedAgent?.(ack) ?? {};
+      const { machine, retry } = props.stoppedAgent?.(ack) ?? {},
+        own = stoppedWait(waits, ack);
       return [
         {
           ...stoppedRow(t, {
@@ -331,7 +374,7 @@
             note: ack.note,
             ...(ask
               ? { answer: () => props.navigate(ask.id, ask.thread) }
-              : { retry, done: wait && (() => finish(wait, key)) }),
+              : { retry, done: own && (() => finish(own, key)) }),
           }),
           id: key,
           kind: "stuck" as const,
@@ -372,7 +415,8 @@
   });
 </script>
 
-{#snippet card(fold: () => void)}<AskCard
+<svelte:window {onpagehide} />
+{#snippet card({ fold, left, changed, early }: SlotCard)}<AskCard
     {asks}
     room={props.room}
     vb={props.vb}
@@ -388,6 +432,9 @@
       fold();
       entry.focus();
     }}
+    onleft={left}
+    onchanged={changed}
+    {early}
   />{/snippet}
 {#key props.drafts}{#key scope}<ComposerForm
       {...props}
