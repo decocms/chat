@@ -352,6 +352,7 @@ try {
       sockets.clear();
     };
     // The app stayed open, and the log does not have the gap. It reads the account again 0 to 10 s after a reconnect.
+    // An answer that came before `resync` does not count: then it waits 15 s for one more (services.ts unreadRooms).
     cases.push({
       entry: "inbox, after a long time offline",
       unread: 12,
@@ -360,7 +361,7 @@ try {
         lost = true;
         cut = false;
         await expect.poll(() => sockets.size).toBeGreaterThan(0);
-        await page.waitForTimeout(13_000);
+        await page.waitForTimeout(17_500);
         await expect(row(id)).toBeVisible();
       },
       enter: (id) => press(row(id)),
