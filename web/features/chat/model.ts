@@ -422,6 +422,8 @@ export type MessageStatus = {
   /** The message it is about, when the line is not under it: a run has one line, at its end (messageFooters). `nth` is
    *  the message's place in the run. */
   on?: { id: number; nth: number };
+  /** Blocked: its question waits for you in the room (stopped.ts). */
+  ask?: { id: number; thread: string };
   /** On the last line: what the agent does (presenceLine.ts withWorkers). */
   work?: Work;
 };

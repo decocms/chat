@@ -304,7 +304,7 @@ export const homeInboxSaid = (card: HomeInboxCard) =>
   card.kind === "claude"
     ? card.text
         .replace(
-          /^(⏸|❓) (Seu Claude|Seu agent|Your agent)( (pede permissão|quer seguir com este plano|espera você no terminal|is waiting for you in the terminal):| pergunta( · \*\*[^*\n]*\*\*)?:?)\s*/,
+          /^(⏸|❓) (Seu Claude|Seu agent|Your agent)( (pede permissão|quer seguir com este plano|precisa de você na tela dele|needs you on its screen|espera você no terminal|is waiting for you in the terminal):| pergunta( · \*\*[^*\n]*\*\*)?:?)\s*/,
           "",
         )
         .trim() || card.text

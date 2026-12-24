@@ -49,7 +49,7 @@ export const doneKind = (wait: Pick<DoneWait, "ref">): DoneKind | null =>
 export function doneTitle(wait: Pick<DoneWait, "ref">): string {
   switch (doneKind(wait)) {
     case "b":
-      return "Seu agent espera você no terminal";
+      return "Seu agent precisa de você na tela dele";
     case "a":
       return "Seu Claude pergunta";
     case "m":

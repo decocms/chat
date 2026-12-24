@@ -285,6 +285,8 @@ export interface ApiServices {
   callLeave(roomId: string, session: string): Promise<void>;
   /** A DM's call rings me: I say no (the ring stops; the caller stays in the call). */
   callDecline(roomId: string): Promise<void>;
+  /** Your agent (or all of yours) was turned off here: its "precisa de você" leaves the room. */
+  agentStopped(roomId: string, agent?: string): Promise<void>;
   humanPost(
     roomId: string,
     text: string,
@@ -1861,6 +1863,8 @@ export const roomApi = accountApi
         { error: "say which: machine, agent or all" } satisfies ErrorBody,
         400,
       );
+    if (!on && (all || agent))
+      await svc.agentStopped(id, all ? undefined : agent);
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
     await svc.pokeMe(); // agent_on on your rail (src/railActivity.ts)

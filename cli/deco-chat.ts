@@ -146,8 +146,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.202" */
-const VERSION = "1.10.202";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.204" */
+const VERSION = "1.10.204";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -2002,15 +2002,21 @@ type Tended = {
   codex_pid?: number;
   /** The question that this terminal's menu put in the room (screenAsk), and how to close it there. */
   ask?: { id: number; sig: string; options: string[]; close?: () => void };
+  /** The room says that this agent needs its person on its screen (screenNotice): on which message, and how to take it
+   *  back when the terminal closes. */
+  notice?: { id: number; close: () => void };
+  /** When screenNotice last tried. */
+  noticed_at?: number;
 };
 const tended = new Map<string, Tended>();
 /** Forget a terminal. Its question in the room closes first: once forgotten nobody answers it, and it held the
  *  person's composer until it was closed (Valls, Dec 2026). A runner that restarts forgets with no close; the app drops
  *  such a question after ASK_LIFE_MS (shared/room.ts). */
 function forget(address: string) {
-  const ask = tended.get(address)?.ask;
+  const e = tended.get(address);
   try {
-    ask?.close?.();
+    e?.ask?.close?.();
+    e?.notice?.close();
   } catch {}
   tended.delete(address);
 }
@@ -2173,17 +2179,17 @@ const asking = (e: Tended | undefined) =>
 /** Menus the plugin's hooks already bring to the room (PermissionRequest, AskUserQuestion, a plan): not asked twice. */
 const HOOKED_MENU =
   /Do you want to (proceed|make this edit|create|allow|run|fetch)|Would you like to proceed|Submit answers|☐ |☒ /;
-/** One pass of the room-question fallback for a runner terminal; true when `e` changed. */
-function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
+/** The room's tools as the agent of a terminal calls them, or null while no session is bound: the CLI call would then
+ *  bind to the runner's identity. */
+function agentCalls(e: Tended, d: DesiredAgent) {
   const session = agentCallSession(
     d.kind,
     e.session,
     d.session,
     !!d.session && heldElsewhere.has(d.session),
   );
-  // Wait until this terminal has a bound session; otherwise the CLI call would bind to the runner's identity.
-  if (!session) return false;
-  const call = (tool: string, args: Record<string, unknown>) => {
+  if (!session) return null;
+  return (tool: string, args: Record<string, unknown>) => {
     try {
       const env = agentCallEnv(process.env, {
         kind: d.kind,
@@ -2213,6 +2219,43 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
       return {};
     }
   };
+}
+/** A terminal stopped for ASK_AFTER with no question of the runner in the room (a menu that it cannot post, a post that
+ *  failed, a menu that the hooks bring): the room tells its person that the agent needs them on its screen (`ack` with
+ *  `blocked` and no reason; the server does not tell them twice). Taken back when the terminal goes on, when the
+ *  question gets to the room, or when the terminal closes (forget). */
+function screenNotice(e: Tended, d: DesiredAgent) {
+  const stopped =
+    !!e.blocked_since && !e.ask && Date.now() - e.blocked_since >= ASK_AFTER;
+  if (stopped === !!e.notice) return;
+  // A call that failed is tried again after a minute, not at each pass.
+  if (stopped && Date.now() - (e.noticed_at ?? 0) < 60_000) return;
+  const call = agentCalls(e, d);
+  if (!call) return;
+  if (!stopped) {
+    call("ack", { message_id: e.notice!.id, status: "doing", unblock: true });
+    delete e.notice;
+    delete e.noticed_at;
+    return;
+  }
+  e.noticed_at = Date.now();
+  const id = Number(call("ack", { status: "blocked" }).message_id);
+  if (!id) return;
+  e.notice = {
+    id,
+    close: () => call("ack", { message_id: id, status: "idle" }),
+  };
+  log(
+    "info",
+    "claude",
+    `${agentLabel(d.name)}: stopped at a question on its screen, told the room`,
+    { room: d.room_id },
+  );
+}
+/** One pass of the room-question fallback for a runner terminal; true when `e` changed. */
+function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
+  const call = agentCalls(e, d);
+  if (!call) return false;
   const menu = e.blocked_since
     ? menuOf(terms.read(address, 30)) // raw-text: a tool or terminal result, not a message
     : null;
@@ -2246,6 +2289,8 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
       { room: d.room_id },
     );
     delete e.ask;
+    // What it shows after the answer is a new stop.
+    e.blocked_since = Date.now();
     return true;
   }
   if (
@@ -3140,13 +3185,17 @@ function tend(d: DesiredAgent, t: CoreTerminal & LiveTerminal) {
         }
         // Not trusted now: Codex keeps an existing decision for the user; Claude (its folder already trusted, and it
         // still asks) goes to the 2-minute end below, with the reason in the log.
-        if (d.kind === "codex") return;
+        if (d.kind === "codex") {
+          e.blocked_since ??= Date.now();
+          screenNotice(e, d);
+          return;
+        }
       }
       if (d.kind === "codex") {
         const atMenu = !!menuOf(screen);
         if (atMenu) e.blocked_since ??= Date.now();
         else delete e.blocked_since;
-        screenAsk(e, t.address, d);
+        if (!screenAsk(e, t.address, d)) screenNotice(e, d);
         if (atMenu) return;
         // A new Codex that herdr does not know yet: its thread and listener as below; while its process runs it boots.
         ensureCodexListener(d, t, e, label);
@@ -3187,8 +3236,10 @@ function tend(d: DesiredAgent, t: CoreTerminal & LiveTerminal) {
       e.blocked_since ??= Date.now();
       const screen = terms.read(t.address, 25); // raw-text: a tool or terminal result, not a message
       if (TRUST_QUESTION.test(screen)) {
-        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind, e.profile))
+        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind, e.profile)) {
+          screenNotice(e, d);
           return;
+        }
         terms.kill(t.address);
         forget(t.address);
         log(
@@ -3200,7 +3251,7 @@ function tend(d: DesiredAgent, t: CoreTerminal & LiveTerminal) {
         return;
       }
     } else delete e.blocked_since;
-    screenAsk(e, t.address, d);
+    if (!screenAsk(e, t.address, d)) screenNotice(e, d);
     const sid = e.session ?? d.session ?? undefined;
     // Context nearly full: /compact while it is free, at most every 15 min.
     const cx0 = sid && d.kind === "claude" ? sessionContext(sid, e.profile) : undefined;

@@ -104,6 +104,7 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
+import { machineLabel } from "../agents/wizard";
 import {
   agentOfPerson,
   isBotOwner,
@@ -1563,6 +1564,24 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   : { agent: row.id },
                 true,
               );
+            },
+            stopped: (ack) => {
+              if (ack.email !== value.me) return undefined;
+              const row = ownAgentRow(ack);
+              const mine =
+                agent &&
+                get(agent.state).data?.mine?.find((p) => p.id === row?.id);
+              if (!mine) return {};
+              return {
+                machine: mine.machine_name
+                  ? machineLabel(mine.machine_name, lang)
+                  : undefined,
+                retry: mine.managed
+                  ? () => {
+                      if (owned()) void agent?.restart(mine.id);
+                    }
+                  : undefined,
+              };
             },
           },
           forward: thread.startsWith("pre:") ? undefined : forwardPort,

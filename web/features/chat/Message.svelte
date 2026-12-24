@@ -973,7 +973,9 @@
             >{/if}
           {#if footer && !origin}<div
               class={footer.statuses.length &&
-              footer.statuses.every((status) => status.kind === "doing")
+              footer.statuses.every(
+                (status) => status.kind === "doing" || status.kind === "blocked",
+              )
                 ? // Beside the chips and "enviando…" it takes what is left: its text is cut, the row stays one line.
                   "min-w-24 flex-1"
                 : outgoing
@@ -988,6 +990,7 @@
                   actions.navigateRich?.({ kind: "thread", id: thread })}
                 onresume={askAgain}
                 agentSwitch={actions.agentSwitch}
+                onanswer={(ask) => actions.navigate(ask.id, ask.thread)}
               />
             </div>{/if}
         </div>{/if}

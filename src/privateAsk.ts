@@ -60,6 +60,11 @@ export const BACKFILL_SQL = [
   `UPDATE messages SET private_to = author WHERE private_to IS NULL AND kind IS NULL AND reply_to IN (SELECT q.id FROM messages q WHERE ${ASK_SQL("q")} AND q.author = messages.author)`,
 ];
 
+/** Acks as one viewer reads them: what a blocked agent stopped at (its note: a command, a path) is its person's alone.
+ *  Everyone else sees only that it is paused. An empty viewer reads no note. */
+export const acksFor = <A extends { email: string; note: string | null }>(acks: readonly A[], viewer: string): A[] =>
+  acks.map((a) => (a.note && a.email !== viewer ? { ...a, note: null } : a));
+
 /** The sockets a message goes to: everyone's for the room's own, only its owner's for a private one. */
 export const recipients = <S>(sockets: readonly S[], emailOf: (s: S) => string, privateTo: string | null) =>
   privateTo ? sockets.filter((s) => emailOf(s) === privateTo) : [...sockets];

@@ -28,6 +28,8 @@ const LINE: Record<AgentStageLang, Record<AgentStatusKind, string>> = {
     stuck: "não conseguiu reconectar",
     update: "deco.chat desatualizado",
     install: "{agent} não instalado",
+    needs: "precisa de você na tela dele",
+    asked: "fez uma pergunta pra você na sala",
     closed: "sessão fechada · reabra no terminal",
     off: "desligado",
   },
@@ -41,6 +43,8 @@ const LINE: Record<AgentStageLang, Record<AgentStatusKind, string>> = {
     stuck: "couldn't reconnect",
     update: "deco.chat out of date",
     install: "{agent} not installed",
+    needs: "needs you on its screen",
+    asked: "asked you a question in the room",
     closed: "session closed · reopen it in its terminal",
     off: "off",
   },
@@ -53,11 +57,13 @@ const ON_MACHINE: Partial<
     asleep: "{machine} dormindo · volta sozinho",
     update: "deco.chat desatualizado em {machine}",
     install: "{agent} não instalado em {machine}",
+    needs: "precisa de você na tela dele, em {machine}",
   },
   en: {
     asleep: "{machine} asleep · comes back on its own",
     update: "deco.chat out of date on {machine}",
     install: "{agent} not installed on {machine}",
+    needs: "needs you on its screen, on {machine}",
   },
 };
 
