@@ -9836,3 +9836,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The popover and the pages with a card do not change.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-23 · chore/remove-terminal-focus · What goes with the terminal button and `deco-chat attach`
+
+- Agent: claude-opus-5-6
+- Context: The product owner decided that the button that opened an agent's terminal does not come back, and that the CLI has fewer commands, so `deco-chat attach` goes too. This replaces the choice of #1567. The web lost its last caller of the route on 2026-12-17 (#1356). A human asked to remove what only served the two.
+- Decision:
+  - Remove `POST /api/books/:id/focus`, the `{t:"focus"}` event, the hub's handler, the runner's `/focus` and the web code for it. The runner's `/ping`, `/where` and `/folder` stay.
+  - Remove `deco-chat attach`, its socket, and what only it used in `cli/nativeTerminals.ts` (follow, raw keys, resize) with the package `@xterm/addon-serialize`. Native terminals stay (opt-in), and an agent's question with options still goes to the room. The runner deletes an old `attach.sock` at its start.
+  - Remove the action `open-room` and the link handler of the retired herdr plugin. They only called the runner's `/focus`.
+  - No transition code. An older hub that gets no poke does nothing. A newer hub ignores a poke that it does not know.
+- Other options: Keep the follow and resize code for a later viewer (code with no caller). Keep `/focus` in the runner for the herdr plugin (its README says to remove the plugin).
+- Risk: medium. There is no way now to see the whole screen of a native terminal, or to type into it. With herdr-core, `hc attach <terminal>` still does it. A person who still has the retired herdr plugin and a new CLI sees "That room has no Claude on" when they Ctrl+click a room link in Herdr, also when an agent runs there. To stop it, they remove the plugin.
+- Undo: Revert the pull request.
+- Status: open

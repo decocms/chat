@@ -1065,8 +1065,6 @@ export function services(
       ),
     pokeListeners: (roomId) =>
       ctx.waitUntil(poke(env, [email], { t: "me", book: roomId })),
-    pokeFocus: (roomId) =>
-      ctx.waitUntil(poke(env, [email], { t: "focus", book: roomId })),
     requestAccess: (roomId) =>
       requestAccess(
         {
