@@ -20,7 +20,6 @@ const OWN_ROUTES = new Set([
   "archive",
   "favorite",
   "tint",
-  "focus",
   "forwarded",
   "file-source",
 ]);
