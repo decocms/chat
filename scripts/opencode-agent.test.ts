@@ -2,11 +2,12 @@
 // kind, and only a runner that knows it gets it in its list (src/desiredState.ts).
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { baseName } from "../shared/agentNames";
-import { desiredFromRows, OPENCODE_CLI, opensKind } from "../src/desiredState";
+import { desiredFromRows, offeredKinds, OPENCODE_CLI, opensKind } from "../src/desiredState";
 import { verifiedSession } from "../src/roomAgents";
 import { RELEASE } from "../shared/release";
-import { olderVersion } from "../cli/versionOrder";
 
 const agentOf = (client: string, id: string) =>
   `s_${createHash("sha256").update(`${client}:${id}`).digest("hex").slice(0, 32)}`;
@@ -68,7 +69,17 @@ describe("the desired list", () => {
     expect(opensKind("codex", "1.10.201")).toBe(true);
     expect(opensKind("claude", null)).toBe(false);
   });
-  test("this release opens an OpenCode", () => {
-    expect(olderVersion(RELEASE, OPENCODE_CLI)).toBe(false);
+  // The gate must name the release that ships OpenCode. The first release after it changes this to `RELEASE` is not older.
+  test("the gate is this release, the first one that opens an OpenCode", () => {
+    expect(OPENCODE_CLI).toBe(RELEASE);
+    const setup = readFileSync(join(import.meta.dir, "../public/setup.sh"), "utf8");
+    expect(setup).toContain(`if older "$(cli_version)" ${OPENCODE_CLI}; then`);
+  });
+  test("a computer offers OpenCode only when its runner opens it", () => {
+    const kinds = JSON.stringify({ claude: "2.1.0", opencode: "2.6.6" });
+    expect(offeredKinds(kinds, OPENCODE_CLI)).toEqual({ claude: "2.1.0", opencode: "2.6.6" });
+    for (const runner of ["1.10.201", null]) expect(offeredKinds(kinds, runner)).toEqual({ claude: "2.1.0" });
+    expect(offeredKinds(null, OPENCODE_CLI)).toBeNull();
+    expect(offeredKinds("{", OPENCODE_CLI)).toBeNull();
   });
 });

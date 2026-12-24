@@ -56,6 +56,11 @@ const pt = (
     : agent === "opencode"
       ? `   - Skill do deco.chat no OpenCode: \`deco-chat doctor --fix=opencode-skill\`. Se falhar, siga sem ela e me avise no fim.`
       : `   - Plugin do deco.chat no Codex: \`codex plugin marketplace add decocms/chat\` e \`codex plugin add deco-chat@deco-chat\`. Se falhar, siga sem ele e me avise no fim.`;
+  // Only the plugin comes from GitHub; OpenCode has the skill that the CLI writes.
+  const git =
+    agent === "opencode"
+      ? ""
+      : `   - git (o plugin vem do GitHub por ele): no macOS sem git, rode \`xcode-select --install\` e me diga pra clicar em "Instalar" na janela que abrir e esperar terminar; no Windows, \`winget install -e --id Git.Git\`.\n`;
   const sandbox =
     agent !== "codex"
       ? ""
@@ -75,8 +80,7 @@ Passos:
 2. Instale o que faltar, sem me pedir comandos:
    - macOS ou Linux: \`curl -fsSL ${origin}/install.sh | sh\` (instala o deco-chat e, se faltar, o Node.js, sem sudo).
    - Windows (PowerShell): veja se há Node.js 18 ou mais novo (\`node --version\`). Se não houver, instale com \`winget install -e --id OpenJS.NodeJS.LTS\` (se o Windows perguntar, me diga pra clicar em "Sim"); sem winget, baixe o .zip do Node.js LTS de https://nodejs.org para %LOCALAPPDATA%\\deco-chat\\node e ponha essa pasta no PATH do usuário. Depois: \`npm i -g @decocms/chat\`. Se o comando não for encontrado, abra um shell novo.
-   - git (o plugin vem do GitHub por ele): no macOS sem git, rode \`xcode-select --install\` e me diga pra clicar em "Instalar" na janela que abrir e esperar terminar; no Windows, \`winget install -e --id Git.Git\`.
-${agentSteps}
+${git}${agentSteps}
 3. Entrar no deco.chat: me avise antes ("vai abrir o deco.chat no navegador: ${signIn} e clique em Permitir"), e então rode você mesmo \`deco-chat login\`, com tempo de espera longo (até 10 minutos) ou em segundo plano. Confirme com \`deco-chat status\` ("logged_in": true) e, logo em seguida, rode \`deco-chat call inbox\`: é isso que faz você aparecer online pra mim no deco.chat, então eu já vejo você chegar.
 4. Rode \`deco-chat doctor\` e resolva o que não estiver ok (\`deco-chat doctor --fix\` ou os comandos que ele mostrar), menos as entradas em contas, que são minhas: nesse caso me diga onde clicar.
 5. Fique ouvindo${listenIn}: deixe \`deco-chat listen${roomFlag} --model "<o nome do seu modelo>"\` rodando em segundo plano, como o llms.txt explica. Quando chegar mensagem, leia e responda lá.${unlinked}
@@ -120,6 +124,11 @@ const en = (
     : agent === "opencode"
       ? `   - The deco.chat skill in OpenCode: \`deco-chat doctor --fix=opencode-skill\`. If it fails, go on without it and tell me at the end.`
       : `   - The deco.chat plugin in Codex: \`codex plugin marketplace add decocms/chat\` and \`codex plugin add deco-chat@deco-chat\`. If it fails, go on without it and tell me at the end.`;
+  // Only the plugin comes from GitHub; OpenCode has the skill that the CLI writes.
+  const git =
+    agent === "opencode"
+      ? ""
+      : `   - git (the plugin comes from GitHub through it): on macOS without git, run \`xcode-select --install\` and tell me to click "Install" in the window that opens and wait for it; on Windows, \`winget install -e --id Git.Git\`.\n`;
   const sandbox =
     agent !== "codex"
       ? ""
@@ -139,8 +148,7 @@ Steps:
 2. Install what is missing, without asking me for commands:
    - macOS or Linux: \`curl -fsSL ${origin}/install.sh | sh\` (installs deco-chat and, if missing, Node.js, without sudo).
    - Windows (PowerShell): check for Node.js 18 or newer (\`node --version\`). If there is none, install it with \`winget install -e --id OpenJS.NodeJS.LTS\` (if Windows asks, tell me to click "Yes"); without winget, download the Node.js LTS .zip from https://nodejs.org to %LOCALAPPDATA%\\deco-chat\\node and put that folder on the user PATH. Then: \`npm i -g @decocms/chat\`. If the command is not found, open a new shell.
-   - git (the plugin comes from GitHub through it): on macOS without git, run \`xcode-select --install\` and tell me to click "Install" in the window that opens and wait for it; on Windows, \`winget install -e --id Git.Git\`.
-${agentSteps}
+${git}${agentSteps}
 3. Sign in to deco.chat: tell me first ("deco.chat will open in the browser: ${signIn} and click Allow"), then run \`deco-chat login\` yourself, with a long timeout (up to 10 minutes) or in the background. Confirm with \`deco-chat status\` ("logged_in": true) and, right after, run \`deco-chat call inbox\`: that is what makes you show online for me on deco.chat, so I see you arrive right away.
 4. Run \`deco-chat doctor\` and fix what is not ok (\`deco-chat doctor --fix\` or the commands it shows), except account sign-ins, which are mine: then tell me where to click.
 5. Keep listening${listenIn}: leave \`deco-chat listen${roomFlag} --model "<your model name>"\` running in the background, as llms.txt explains. When a message comes, read it and answer there.${unlinked}

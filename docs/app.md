@@ -68,7 +68,10 @@ The agent starts through the login shell (`$SHELL -ilc`), so it gets the person'
 Before the app, `setup.sh` checks what the agents need. It does not use sudo, and a step that fails gives a warning and does not stop the script:
 
 - Step 1 (no app): `install.sh` installs the CLI. Without Node.js 18+, it first puts Node.js in `~/.deco-chat/node`. It takes the newest LTS line from nodejs.org that runs on the computer, and checks the SHA-256 against `SHASUMS256.txt`. Set `DECO_CHAT_NO_NODE=1` to skip it.
-- Step 2: Claude Code, Codex or OpenCode. If none is there, it installs Claude Code with Anthropic's installer (`https://claude.ai/install.sh`). Set `DECO_CHAT_NO_CLAUDE=1` to skip it. Then it installs the plugin (this needs git) and gives the login command if the agent is not logged in. In OpenCode it writes the `deco-chat` skill (`deco-chat doctor --fix=opencode-skill`). The plugin's hooks need Node.js: without it, `install.sh --node-only` puts it in `~/.deco-chat/node`.
+- Step 2: Claude Code, Codex or OpenCode. If none is there, it installs Claude Code with Anthropic's installer (`https://claude.ai/install.sh`). Set `DECO_CHAT_NO_CLAUDE=1` to skip it.
+  - Claude Code and Codex: it installs the plugin (this needs git) and gives the login command if the agent is not logged in.
+  - OpenCode: it only writes the `deco-chat` skill (`deco-chat doctor --fix=opencode-skill`). It installs no plugin and does not check a login. For an OpenCode older than 2.6.6 it gives a warning.
+  - The plugin's hooks need Node.js: without it, `install.sh --node-only` puts it in `~/.deco-chat/node`.
 - Step 3: herdr is optional. If herdr.dev fails, the login and the app still install.
 
 `deco-chat doctor` shows the same checks later, one line for each, with the fix. `--fix` installs Node.js, Claude Code, the plugin and the OpenCode skill.

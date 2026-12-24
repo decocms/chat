@@ -9,7 +9,7 @@
 //   (`parentID`) and a session after a restart of the service get the service's environment.
 // - A private server (`--standalone`, `serve --port`) is not the one that `opencode api` reaches.
 /// <reference path="../src/md.d.ts" />
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -123,8 +123,9 @@ export function opencodeSession(
 }
 
 /** Whether a subagent runs in this session. A session's parent never changes, so `cache` (a JSON file) keeps the answer:
- *  each `deco-chat` command asks. Not known: false, and it asks again the next time. */
-export function opencodeDelegate(session: string, cache: string, run: OpencodeExec): boolean {
+ *  each `deco-chat` command asks. Undefined when it is not known (OpenCode did not answer, or a private server has the
+ *  session): not kept, so it asks again the next time. */
+export function opencodeDelegate(session: string, cache: string, run: OpencodeExec): boolean | undefined {
   let known: Record<string, boolean> = {};
   try {
     const raw: unknown = JSON.parse(readFileSync(cache, "utf8"));
@@ -132,7 +133,7 @@ export function opencodeDelegate(session: string, cache: string, run: OpencodeEx
   } catch {}
   if (typeof known[session] === "boolean") return known[session];
   const found = opencodeSession(run, session);
-  if (!found) return false;
+  if (!found) return undefined;
   const next = { ...Object.fromEntries(Object.entries(known).slice(-499)), [session]: !!found.parent };
   try {
     mkdirSync(dirname(cache), { recursive: true });
@@ -141,8 +142,18 @@ export function opencodeDelegate(session: string, cache: string, run: OpencodeEx
   return !!found.parent;
 }
 
+/** The headers that tie a command to its agent. `own`: the launch token and the folder. A subagent sends neither. When it
+ *  is not known whether it is one, and the runner did not open this session (`opened`), it sends neither too: with the
+ *  folder, a subagent would take the main session's agent. The main session still has its agent by its own id. */
+export const bindingOf = (
+  delegate: boolean | undefined,
+  opened: boolean,
+  own: () => Record<string, string>,
+): Record<string, string> =>
+  delegate ? { "x-deco-chat-delegate": "1" } : delegate === undefined && !opened ? {} : own();
+
 /** The arguments of the detached listener of an OpenCode session (as codexListenerArgs, cli/codexWake.ts). `pid`: the
- *  OpenCode window that the runner opened. */
+ *  OpenCode window of the session. */
 export const opencodeListenerArgs = (session: string, opts: ListenerOpts, pid?: unknown) =>
   wakeListenerArgs("opencode", session, opts, pid);
 
@@ -160,6 +171,38 @@ export const opencodeOpenIn = (commands: readonly string[]): boolean =>
     const at = words.slice(0, 2).findIndex((word) => OPENCODE_PROGRAM.test(word));
     return at >= 0 && !BACKGROUND.test(words[at + 1] ?? "");
   });
+
+/** The window that shows `session`, from the person's processes: the one that names it (`--session`), else the only one
+ *  that names no session. A command of OpenCode runs under the service, not under its window, so the processes above it do not say it.
+ *  Undefined when it is not clear: a wrong window would end the session when that window closes. */
+export function opencodeWindowPid(
+  rows: readonly { pid: number; ppid: number; command: string }[],
+  session: string,
+): number | undefined {
+  const open = rows.filter((r) => opencodeOpenIn([r.command]));
+  const pids = new Set(open.map((r) => r.pid));
+  // npm's script and the program that it starts are one window: the script.
+  const windows = open
+    .filter((r) => !pids.has(r.ppid))
+    .map((r) => ({ pid: r.pid, session: /\s(?:--session|-s)[=\s]+(ses[\w-]+)/.exec(r.command)?.[1] }));
+  const named = windows.filter((w) => w.session === session);
+  const found = named.length ? named : windows.filter((w) => !w.session);
+  return found.length === 1 ? found[0]!.pid : undefined;
+}
+
+/** Runs OpenCode's window in this terminal, with the variables of `file` added to the environment. Returns its exit code.
+ *  For Windows: herdr-core gives a program no environment there, and OpenCode has no setting for it (Claude Code has
+ *  `--settings`, Codex its shell config). */
+export function opencodeWindow(bin: string, file: string, args: string[]): Promise<number> {
+  const vars = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
+  // Ctrl+C reaches this process too: only OpenCode decides what it does.
+  process.on("SIGINT", () => {});
+  return new Promise((done, fail) => {
+    const child = spawn(opencodeBinary(bin), args, { stdio: "inherit", env: { ...process.env, ...vars } });
+    child.once("error", fail);
+    child.once("exit", (code) => done(code ?? 1));
+  });
+}
 
 /** Whether a private server runs the command, from the command lines of the processes above it. After a restart of the
  *  service only the daemon of its shell commands is above: not private. */

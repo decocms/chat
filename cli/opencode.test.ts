@@ -6,13 +6,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentCallEnv } from "./agentEnv";
-import { agentAncestor, type Proc } from "./clientPid";
+import { agentAncestor, type Proc, winTable } from "./clientPid";
 import { type ClientKind, clientSession, sessionAgent, sessionHeader, TOKEN_SESSION_ENV } from "./clientSession";
 import { codexPidIn, listenerPresencePid } from "./codexWake";
 import { agentProgram, killTree, orphanRoots, type ProcessRow } from "./killTree";
 import { menuOf } from "./menu";
 import { screenStatus } from "./nativeTerminals";
 import {
+  bindingOf,
   ensureOpencodeSkill,
   OPENCODE_PROGRAM,
   opencodeDelegate,
@@ -28,6 +29,8 @@ import {
   opencodeSkill,
   opencodeSkillFile,
   opencodeWake,
+  opencodeWindow,
+  opencodeWindowPid,
 } from "./opencodeWake";
 
 const dir = mkdtempSync(join(tmpdir(), "dc-opencode-"));
@@ -83,6 +86,20 @@ describe("agentAncestor: the nearest client above a command", () => {
     const parent = table({ 60: { ppid: 55, exe: "zsh" }, 55: { ppid: 50, exe: "claude" }, 50: { ppid: 1, exe: "opencode" } });
     expect(agentAncestor(60, parent)).toEqual({ pid: 55, kind: "claude" });
   });
+  test("`opencode2` is OpenCode; no other client has that name", () => {
+    const kind = (exe: string) => agentAncestor(9, table({ 9: { ppid: 1, exe } }))?.kind;
+    expect(kind("/x/opencode2")).toBe("opencode");
+    expect(kind("opencode2.exe")).toBe("opencode");
+    expect(kind("claude2")).toBeUndefined();
+  });
+  test("Windows' table is read once for the calls of 10 s", () => {
+    let reads = 0;
+    const read = () => (reads++, new Map([[5, { ppid: 1, exe: "opencode.exe" }]]));
+    for (const at of [0, 9_999]) expect(winTable(1e15 + at, read)?.get(5)?.exe).toBe("opencode.exe");
+    expect(reads).toBe(1);
+    winTable(1e15 + 10_000, read);
+    expect(reads).toBe(2);
+  });
   test("the npm script, and no client", () => {
     const script = table({ 9: { ppid: 1, exe: "node.exe", command: "node.exe C:\\npm\\node_modules\\@opencode\\cli\\bin.js" } });
     expect(agentAncestor(9, script)?.kind).toBe("opencode");
@@ -112,7 +129,7 @@ describe("the wake", () => {
     expect(() => opencodeWake(run, SES, "news", "msg_1")).toThrow("stopped");
     opencodeInterrupt(run, SES);
     expect(opencodeSession(run, SES)).toBeUndefined();
-    expect(opencodeDelegate(SES, join(dir, "stopped.json"), run)).toBe(false);
+    expect(opencodeDelegate(SES, join(dir, "stopped.json"), run)).toBeUndefined();
     expect(calls.every((c) => c[0] === "service")).toBe(true);
   });
   test("a deleted session is for good, another error is not", () => {
@@ -191,11 +208,33 @@ describe("a subagent's session", () => {
     }
     expect(asked).toBe(2);
   });
-  test("no answer: not a delegate now, and it asks again", () => {
+  test("no answer: not known, not kept, and it asks again", () => {
     const cache = join(dir, "none.json");
-    expect(opencodeDelegate(SES, cache, up(() => ""))).toBe(false);
+    expect(opencodeDelegate(SES, cache, up(() => ""))).toBeUndefined();
     expect(existsSync(cache)).toBe(false);
     expect(opencodeDelegate(SES, cache, up(() => get("ses_parent_00")))).toBe(true);
+  });
+  test("not known: no folder and no launch token, except in the session that the runner opened", () => {
+    const own = () => ({ "x-deco-chat-agent": "a:b", "x-deco-chat-folder": "f" });
+    const cache = join(dir, "closed.json");
+    const failing: Record<string, (args: string[]) => string> = {
+      "service status prints no URL": () => "stopped\n",
+      "session.get fails or times out": up(() => {
+        throw new Error("spawnSync opencode ETIMEDOUT");
+      }),
+      "a private server has the session": up(() => {
+        throw new Error("SessionNotFoundError");
+      }),
+    };
+    for (const run of Object.values(failing)) {
+      const delegate = opencodeDelegate("ses_child_000", cache, run);
+      expect(delegate).toBeUndefined();
+      expect(bindingOf(delegate, false, own)).toEqual({});
+      expect(bindingOf(delegate, true, own)).toEqual(own());
+      expect(existsSync(cache)).toBe(false);
+    }
+    expect(bindingOf(true, true, own)).toEqual({ "x-deco-chat-delegate": "1" });
+    expect(bindingOf(false, false, own)).toEqual(own());
   });
   test("a broken cache file is replaced", () => {
     const cache = join(dir, "broken.json");
@@ -237,6 +276,27 @@ describe("the detached listener", () => {
     ];
     expect(codexPidIn(rows, [10], OPENCODE_PROGRAM)).toBe(11);
     expect(codexPidIn(rows, [10])).toBeUndefined();
+    // Windows: the runner's wrapper is the terminal's program.
+    const win = [
+      { pid: 20, ppid: 1, comm: "node.exe" },
+      { pid: 21, ppid: 20, comm: "opencode.exe" },
+      { pid: 22, ppid: 20, comm: "codex.exe" },
+    ];
+    expect(codexPidIn(win, [20], OPENCODE_PROGRAM)).toBe(21);
+    expect(codexPidIn(win, [20])).toBe(22);
+  });
+  test("the window of a session that a person opened", () => {
+    const service = { pid: 1, ppid: 0, command: "/x/opencode.exe serve --service" };
+    const mine = { pid: 10, ppid: 5, command: "node /x/bin/opencode" };
+    const program = { pid: 11, ppid: 10, command: "/x/opencode.exe" };
+    const other = { pid: 20, ppid: 5, command: "/x/opencode --auto --session ses_other_00 --prompt hi" };
+    expect(opencodeWindowPid([service, mine, program], SES)).toBe(10);
+    expect(opencodeWindowPid([service, mine, program, other], SES)).toBe(10);
+    expect(opencodeWindowPid([mine, other], "ses_other_00")).toBe(20);
+    // Not clear: two windows, only another session's, or none (the service is never one).
+    expect(opencodeWindowPid([mine, { ...mine, pid: 30 }], SES)).toBeUndefined();
+    expect(opencodeWindowPid([service, other], SES)).toBeUndefined();
+    expect(opencodeWindowPid([service], SES)).toBeUndefined();
   });
 });
 
@@ -254,6 +314,15 @@ describe("the runner", () => {
       DECO_CHAT_ROOM: "r",
       DECO_CHAT_AGENT_ID: "a:b",
     });
+  });
+
+  test("Windows: the window gets the agent's variables from a file, and its exit code goes back", async () => {
+    const vars = join(dir, "vars.json"),
+      out = join(dir, "vars.out");
+    writeFileSync(vars, JSON.stringify({ DECO_CHAT_ROOM: "r", DECO_CHAT_AGENT_ID: "a:b", [TOKEN_SESSION_ENV]: SES }));
+    const script = `const e = process.env; require("fs").writeFileSync(process.argv.at(-1), [e.DECO_CHAT_ROOM, e.DECO_CHAT_AGENT_ID, e.${TOKEN_SESSION_ENV}, !!e.PATH].join()); process.exit(7)`;
+    expect(await opencodeWindow(process.execPath, vars, ["-e", script, out])).toBe(7);
+    expect(readFileSync(out, "utf8")).toBe(`r,a:b,${SES},true`);
   });
 
   // The first window starts the shared service as its child.
@@ -283,6 +352,8 @@ describe("the runner", () => {
     const marked = new Map([102, 103, 104, 200].map((pid) => [pid, agent]));
     expect(orphanRoots(stray, marked, [101], { running: new Set([agent]) }).map((o) => o.pid)).toEqual([200]);
     expect(agentProgram("/u/.bun/bin/opencode --auto")).toBe(true);
+    expect(agentProgram("/x/opencode2 --auto")).toBe(true);
+    expect(agentProgram("node /x/bin/opencode2")).toBe(true);
     expect(agentProgram("vim opencode.md")).toBe(false);
   });
 
@@ -302,6 +373,17 @@ describe("the runner", () => {
   test("the question box is a menu that waits for an answer", () => {
     expect(menuOf(box)).toEqual({ question: "Which color do you want?", options: ["Alpha", "Beta"], selected: 0 });
     expect(screenStatus(box)).toBe("blocked");
+  });
+  test("a box that the room can't ask is no menu, but the agent still waits", () => {
+    const ask = (labels: string[]) =>
+      ["  ┃  Questions", "  ┃  Which one?", ...labels.map((l, i) => `  ┃  ${i + 1}. ${l}`), "  ┃  ↑↓ select  enter submit  esc dismiss"].join("\n");
+    const long = "x".repeat(130);
+    expect(menuOf(ask(["Alpha", long]))?.options).toEqual(["Alpha", `${"x".repeat(119)}…`]);
+    expect(menuOf(ask(["1", "2", "3", "4", "5", "6", "7", "8"]))?.options).toHaveLength(8);
+    for (const labels of [["Alpha", "Type your own answer"], ["1", "2", "3", "4", "5", "6", "7", "8", "9"], [`${long}a`, `${long}b`]]) {
+      expect(menuOf(ask(labels))).toBeNull();
+      expect(screenStatus(ask(labels))).toBe("blocked");
+    }
   });
   test("a list in a message is not a box; `esc interrupt` is working", () => {
     expect(menuOf("  ┃  Questions\n  ┃  1. Alpha\n\n  done")).toBeNull();

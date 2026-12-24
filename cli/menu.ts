@@ -1,9 +1,13 @@
 /** An option row of a menu: `1. …`, with the cursor of Claude Code (`❯`) or of Codex (`›`) on the selected one. */
 const OPTION = /^\s*([❯›]\s*)?\d\.\s+\S/;
 export type Menu = { question: string; options: string[]; selected: number };
+/** The server's limits on a question's choices (src/agent.ts choicesOf). */
+const CHOICES = { min: 2, max: 8, length: 120 };
 const OPTION_PREFIX = /^\s*([❯›]\s*)?\d\.\s+/;
 /** OpenCode's question box: `┃` at the left, a description under each option, and its keys in the last line. Its cursor
- *  is a color, so no row shows it; a digit picks its option. "Type your own answer" needs text: it is left out. */
+ *  is a color, so no row shows it; a digit picks its option. "Type your own answer" needs text: it is left out.
+ *  Null when the room can't ask it (CHOICES): its person answers in the terminal. A long label is cut, since the answer
+ *  finds its option by the label; two labels that are the same after the cut are refused. */
 function opencodeMenu(screen: string): Menu | null {
   const lines = screen.split("\n").map((l) => l.replace(/^\s*┃/, "").trimEnd());
   const foot = lines.map((l) => /↑↓ select\s+enter submit\s+esc dismiss/.test(l)).lastIndexOf(true);
@@ -16,9 +20,11 @@ function opencodeMenu(screen: string): Menu | null {
     .slice(first)
     .filter((l) => /^\s*\d\.\s+\S/.test(l))
     .map((l) => l.replace(OPTION_PREFIX, "").trim())
-    .filter((o) => o !== "Type your own answer");
+    .filter((o) => o !== "Type your own answer")
+    .map((o) => (o.length > CHOICES.length ? `${o.slice(0, CHOICES.length - 1)}…` : o));
   const question = box.slice(0, first).join(" ").replace(/\s+/g, " ").trim().slice(0, 400);
-  return question && options.length ? { question, options, selected: 0 } : null;
+  const fits = options.length >= CHOICES.min && options.length <= CHOICES.max && new Set(options).size === options.length;
+  return question && fits ? { question, options, selected: 0 } : null;
 }
 /** A menu at the foot of an agent's screen (Claude Code, Codex or OpenCode): the question above the options, the options, and the
  *  index of the option that the cursor is on (0 when no row shows the cursor). */

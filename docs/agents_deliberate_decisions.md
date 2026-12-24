@@ -9858,7 +9858,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: A runner of an older CLI does not know OpenCode and would open a Claude for it. OpenCode has no marketplace for the plugin.
 - Decision:
   - The server gives OpenCode agents only to a runner of CLI 1.10.202 or newer (`opensKind`). For an older one, the app shows "CLI too old".
-  - The CLI contains the `deco-chat` skill and writes it in OpenCode's config folder: the runner, `doctor --fix` and `setup.sh` do it. A CLI of another version writes its own copy again. No other command makes the file.
+  - The CLI contains the `deco-chat` skill and writes it in OpenCode's config folder: the runner, `doctor --fix` and `setup.sh` make the file. When the file is there and is of another version, each `deco-chat` command that is not `doctor`, `hook` or `statusline` replaces it at its start with its own copy.
   - `doctor --fix=<fixer>` runs only one fix, so `setup.sh` can write the skill and nothing more.
   - The room answers a question box of OpenCode with the digit of the option. "Type your own answer" is not in the list. The question is a usual message with choices, as for Codex: the people of the room see it.
   - The runner sends `question: true` in `permission_wait` when it relays a menu of a terminal. Before, "Aprovar tudo" (on by default) answered "Aprovar", which is not an option of the menu, and the agent waited forever. This also corrects the menus of Codex. Permission asks do not change.
@@ -9867,4 +9867,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: An OpenCode plugin with session hooks (it runs code in each session of the person). Copy the skill from the Claude Code plugin (it is not there when only OpenCode is installed).
 - Risk: low.
 - Undo: Revert the pull request. The skill file in `~/.config/opencode/skills/deco-chat` can stay or be deleted.
+- Status: open
+
+### 2026-12-23 · feat/opencode-support · Review fixes: unknown subagents, windows and computers
+
+- Agent: claude-opus-5-6
+- Context: The review of #1681 found cases where the CLI does not know something about OpenCode and acted as if it did.
+- Decision:
+  - A session that OpenCode does not describe sends no folder and no launch token, and no delegate mark. With the mark, the main session of a private server (`--standalone`) could not get its first agent.
+  - A session that the service does not have (404) is also not known: a private server has it, and it can be a subagent's.
+  - The window of a session is the one that names it in `--session`, else the only one that names no session. With two such windows, the CLI gives none: a wrong one ends the session when it closes.
+  - `GET /agents` and "Adicionar agent" leave out the OpenCode of a computer whose runner is older than 1.10.202 (`offeredKinds`). The rule is on the server, so the native clients have it with no change. The card then says "não instalado", not "CLI too old".
+  - A question box with fewer than 2 or more than 8 options does not go to the room, because `post` refuses it. Its agent stays blocked, and its person answers in the terminal. A label of more than 120 characters is cut, not refused.
+  - On Windows, a small process of the CLI stays above OpenCode's window to give it the variables.
+- Other options: Send the delegate mark when not known (above). Send the runner's version to the app and compare it there (a new field, and each client needs the rule). Put the variables on the command line on Windows (the token is then in the process list).
+- Risk: low. A session that a person opens in a private server does not come back as the agent of its folder after `/new`: it needs `--take`.
+- Undo: Revert the commit.
 - Status: open

@@ -183,6 +183,26 @@ describe("adoptAgent (bindAgent with adopt)", () => {
     }
   });
 
+  test("a @codex that is added during the adoption stops a Codex opened by hand", async () => {
+    const { raw, db } = seeded();
+    const codex: Conn = { ...session(raw, "s_cx", 60_000), client: "codex" };
+    let added = false;
+    // The app adds the agent after canAdopt passed: right before the check that goes with the insert.
+    const racing: AgentDb = {
+      ...db,
+      prepare: (sql) => {
+        if (!added && sql.includes("ORDER BY e.conn_id IS NOT")) {
+          added = true;
+          own(raw, "codex", "codex");
+        }
+        return db.prepare(sql);
+      },
+    };
+    expect(await bindAgent(racing, codex, "R", NOW, { adopt: true })).toBeNull();
+    expect(added).toBe(true);
+    expect(names(raw)).toEqual(["codex"]);
+  });
+
   test("another person's agent in the room does not count, and is not touched", async () => {
     const { raw, db } = seeded();
     raw.run(`INSERT INTO agents (id, email, machine_id, kind, conn_id, state, epoch) VALUES ('a_bia', 'bia@x.com', 'N', 'claude', 's_bia', 'live', 1)`);

@@ -123,6 +123,8 @@ const pt = {
   stepOnline: "Seu agent aparece online",
   helpCopy: "Clique em Copiar prompt, acima.",
   helpFolder:
+    "Cole o prompt numa conversa nova do {client} no computador. Se ele não conseguir rodar nada ali, ele mesmo te leva pro lugar certo.",
+  helpFolderClaude:
     "Cole o prompt numa conversa nova do {client} no computador (no app do Claude, na aba Code). Se ele não conseguir rodar nada ali, ele mesmo te leva pro lugar certo.",
   helpLogin: "Confira se você está logado no {client}.",
   helpDesktop:
@@ -255,6 +257,8 @@ const en: Record<WelcomeCopyKey, string> = {
   stepOnline: "Your agent shows online",
   helpCopy: "Click Copy prompt, above.",
   helpFolder:
+    "Paste the prompt into a new {client} conversation on your computer. If it can't run anything there, it takes you to the right place itself.",
+  helpFolderClaude:
     "Paste the prompt into a new {client} conversation on your computer (in the Claude app, the Code tab). If it can't run anything there, it takes you to the right place itself.",
   helpLogin: "Check that you are logged in to {client}.",
   helpDesktop:

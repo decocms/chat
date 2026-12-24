@@ -56,7 +56,7 @@ export const AGENT_RULES = {
     "- Codex and other clients without subagents: start each long command in the background (`nohup <command> > <log file> 2>&1 &`) and end the turn. Read the log in your next turn.",
     "- When the subagent finishes, review its result. Then post the result in the thread, with `done: true` when it delivers the work.",
     "- Never block on a wait. Run waits for CI, builds, publishes and deploys in the background. In Claude Code, Bash `run_in_background` tells you when they end.",
-    "- Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex and OpenCode, `listen` keeps running: only end the turn.",
+    "- Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex and OpenCode, `listen` keeps running: only end the turn. Exception: in an OpenCode with its own server (`--standalone`), `listen` ends at each wake: run it again with `background: true`.",
   ),
 
   "brief-requests": lines(

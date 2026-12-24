@@ -28,6 +28,7 @@ import { cliTooOld } from "./minCli";
 import { LIVE_SEAT } from "./liveSeat";
 import { parseUsage, type SubscriptionUsage } from "../shared/subscriptionUsage";
 import { BOOT_HOLD, RELAUNCH_MAX, relaunchDelaySql } from "../shared/agentStage";
+import { type MachineKinds, machineKinds } from "../shared/agentKinds";
 import { track } from "./track";
 
 /** The part of D1 this file uses (it is also type-checked without the Workers types, for its tests). */
@@ -57,6 +58,19 @@ export const OPENCODE_CLI = "1.10.202";
 /** Whether a runner of version `v` opens agents of `kind`. */
 export const opensKind = (kind: string | null | undefined, v: string | null | undefined) =>
   reconciles(v) && (kind !== "opencode" || !cliTooOld(v, OPENCODE_CLI));
+
+/** What a machine offers in "Adicionar agent": the kinds it reported (machines.kinds, JSON), without an OpenCode that its
+ *  runner does not open. A CLI from before OpenCode's support also reports it: added there, no terminal would open.
+ *  Null when an older CLI sent none. */
+export function offeredKinds(raw: unknown, runner: string | null | undefined): MachineKinds | null {
+  try {
+    const kinds = typeof raw === "string" ? machineKinds(JSON.parse(raw)) : null;
+    if (kinds && !opensKind("opencode", runner)) delete kinds.opencode;
+    return kinds;
+  } catch {
+    return null;
+  }
+}
 
 /** One agent that must run on a machine. */
 export type DesiredAgent = {

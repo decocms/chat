@@ -347,6 +347,10 @@ export async function bindAgent(db: AgentDb, c: Conn, book: string, now = Date.n
 /** The kind that seat `ra` counts as for adoptAgent. */
 const SEAT_KIND = `CASE coalesce(ra.kind, '') WHEN '' THEN 'claude' WHEN 'sandbox' THEN 'claude' ELSE ra.kind END`;
 
+/** The kinds of seat that stop adoptAgent for this session: its own, and `codex` for a Codex opened by hand (its kind is
+ *  claude). Two values, for `SEAT_KIND IN (?, ?)`. */
+const seatKinds = (c: Pick<Conn, "kind" | "client">) => [c.kind, c.client === "codex" ? "codex" : c.kind] as const;
+
 /** How new a session must be for adoptAgent: its connection row was made this recently. */
 export const ADOPT_WINDOW = 30 * 60_000;
 
@@ -371,7 +375,7 @@ export async function canAdopt(db: AgentDb, c: Pick<Conn, "email" | "conn" | "se
          AND NOT EXISTS (SELECT 1 FROM agents WHERE conn_id = ?3)
          AND NOT EXISTS (SELECT 1 FROM agent_reads WHERE agent = ?3 AND name_seen IS NOT NULL)`,
     )
-    .bind(book, c.email, c.conn, now - ADOPT_WINDOW, c.kind, c.client === "codex" ? "codex" : c.kind)
+    .bind(book, c.email, c.conn, now - ADOPT_WINDOW, ...seatKinds(c))
     .first<{ ok: number }>());
 }
 
@@ -384,7 +388,7 @@ export async function adoptAgent(db: AgentDb, c: Conn, book: string, now = Date.
   if (!(await canAdopt(db, c, book, now))) return null;
   // Before each try: an agent of the person that a race made here meanwhile. Its own one is the answer; another
   // session's stops the adoption (the room is no longer without an agent of this kind).
-  const existing = () => rowWhere(db, `ra.email = ? AND ra.book_id = ? AND ${SEAT_KIND} = ? ORDER BY e.conn_id IS NOT ? LIMIT 1`, c.email, book, c.kind, c.conn);
+  const existing = () => rowWhere(db, `ra.email = ? AND ra.book_id = ? AND ${SEAT_KIND} IN (?, ?) ORDER BY e.conn_id IS NOT ? LIMIT 1`, c.email, book, ...seatKinds(c), c.conn);
   const made = await createRoomAgent(
     db,
     {

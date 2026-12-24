@@ -51,7 +51,8 @@ function world() {
   raw.run(`INSERT INTO users (email, handle, created_at) VALUES (?, 'ana', 1)`, [ANA]);
   raw.run(`INSERT INTO books (id, title, owner, created_at, updated_at) VALUES (?, 'Room', ?, 1, 1)`, [ROOM, ANA]);
   raw.run(`INSERT INTO members (book_id, email) VALUES (?, ?)`, [ROOM, ANA]);
-  const stub = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : async () => (k === "fetch" ? Response.json({}) : [])) });
+  // The person answered no question (Book.answerTo).
+  const stub = new Proxy({}, { get: (_, k) => (k === "then" ? undefined : async () => (k === "fetch" ? Response.json({}) : k === "answerTo" ? null : [])) });
   const space = { idFromName: (n: string) => n, get: () => stub };
   const env = { DB, BOOK: space, PEOPLE: space, MCP_LIMIT: { limit: async () => ({ success: true }) } };
   const call = async (sid: string, name: string, args: object, headers: Record<string, string>) => {
@@ -164,7 +165,11 @@ test("an OpenCode subagent does not become an agent and does not move the main s
   const main = opencode("ses_main_0000000"),
     child = opencode("ses_child_000000");
   const mine = await call(main.sid, "wait_for_messages", listen, main.headers);
-  await call(child.sid, "read_room", { room_id: ROOM }, { ...child.headers, "x-deco-chat-delegate": "1" });
+  // As the CLI sends a subagent: with no folder.
+  const { "x-deco-chat-folder": _, ...rest } = child.headers;
+  const out = await call(child.sid, "wait_for_messages", listen, { ...rest, "x-deco-chat-delegate": "1" });
+  expect(out.unlinked).toBe(true);
+  expect(out.agent_id).toBeUndefined();
   expect(seats()).toHaveLength(1);
   expect((await call(main.sid, "wait_for_messages", listen, main.headers)).agent_id).toBe(mine.agent_id);
 });
@@ -182,5 +187,5 @@ test("a menu of the terminal waits for its person, also with Aprovar tudo on (th
   await call(sid, "wait_for_messages", listen, headers);
   const wait = { room_id: ROOM, message_id: 1, timeout_seconds: 1 };
   expect((await call(sid, "permission_wait", wait, headers)).auto).toBe(true);
-  expect((await call(sid, "permission_wait", { ...wait, question: true }, headers)).auto).toBeUndefined();
+  expect(await call(sid, "permission_wait", { ...wait, question: true }, headers)).toEqual({ decision: null });
 });

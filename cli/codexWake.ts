@@ -71,7 +71,7 @@ export function wakeListenerArgs(
 export function codexPidIn(
   rows: readonly { pid: number; ppid: number; comm: string }[],
   roots: readonly number[],
-  program = /(^|\/)codex$/i,
+  program = /(^|[\\/])codex(\.exe)?$/i,
 ): number | undefined {
   const seen = new Set<number>();
   const queue = roots.filter((pid) => Number.isSafeInteger(pid) && pid > 1);

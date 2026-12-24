@@ -53,8 +53,8 @@ export function nativeUnsupported(): string | null {
 }
 
 /** A question on the screen with no numbered options: Claude Code's "Trust this folder?" (`❯ No, exit` / `Yes, I trust
- *  this folder`, "enter to confirm · esc to cancel"). */
-const CONFIRM = /enter to confirm|Yes, I trust this folder|Do you trust the (files|contents) (in|of) this/i;
+ *  this folder`, "enter to confirm · esc to cancel"), and OpenCode's question box when the room can't ask it (cli/menu.ts). */
+const CONFIRM = /enter to confirm|enter submit\s+esc dismiss|Yes, I trust this folder|Do you trust the (files|contents) (in|of) this/i;
 
 /** The agent's state from its screen: a menu or a question waits for an answer (`blocked`), "esc to interrupt" (OpenCode:
  *  "esc interrupt") is on while the agent works (`working`), else `idle`. */

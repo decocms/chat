@@ -214,15 +214,21 @@ codex_setup() {
 }
 # OpenCode: the CLI writes the deco-chat skill in its config folder. No login check: it has free models without one.
 opencode_setup() {
-  echo "ok: OpenCode $(opencode --version </dev/null 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+  OV=$(opencode --version </dev/null 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+  # The same version as MIN_OPENCODE (cli/doctor.ts).
+  if older "${OV:-0.0.0}" 2.6.6; then echo "warning: OpenCode ${OV:-(unknown version)} is too old: deco.chat needs 2.6.6 or newer. Run: opencode upgrade"
+  else echo "ok: OpenCode $OV"; fi
   # A CLI before 1.10.202 reads --fix=opencode-skill as a plain --fix, which runs every fixer (it can install Claude Code).
   if older "$(cli_version)" 1.10.202; then
     echo "warning: deco-chat $(cli_version) can't set up OpenCode (it needs 1.10.202 or newer). Update deco-chat, then run this line again."
     return 0
   fi
-  "$(vb)" doctor --fix=opencode-skill --json </dev/null >/dev/null 2>&1 || true
-  if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills/deco-chat/SKILL.md" ]; then echo "ok: deco-chat in OpenCode"
-  else echo "warning: couldn't write the deco-chat skill for OpenCode. Run: deco-chat doctor --fix=opencode-skill"; fi
+  # The doctor compares the file with this CLI's skill: a file that is there can be an older one. It exits 1 when another
+  # check fails, so its report is read, not its exit code.
+  case "$("$(vb)" doctor --fix=opencode-skill --json </dev/null 2>/dev/null | tr -d ' \n')" in
+    *'"id":"opencode-skill","status":"ok"'*) echo "ok: deco-chat in OpenCode";;
+    *) echo "warning: couldn't write the deco-chat skill for OpenCode. Run: deco-chat doctor --fix=opencode-skill";;
+  esac
 }
 # Claude Code and Codex download the plugin's marketplace from GitHub with git. On a Mac without the Command Line Tools,
 # /usr/bin/git only opens the "install the tools" dialog.

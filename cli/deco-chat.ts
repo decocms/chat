@@ -55,7 +55,7 @@ import { inApp, linkCli, ownerApp, PKG } from "./cliUpdate";
 import { listeningRoom as listeningRoomIn } from "./listeningRoom";
 import { codexListenPrompt, launchPrompt, listenPrompt, opencodeListenPrompt } from "./listenPrompt";
 import { hubWake } from "./hubWake";
-import { ancestorCommands, claudeTranscript, type Listener, listenerAlive, ownAgentKind, ownAgentPid } from "./clientPid";
+import { ancestorCommands, claudeTranscript, type Listener, listenerAlive, ownAgentKind, ownAgentPid, winTable } from "./clientPid";
 import { clientSession, type ClientSession, SESSION_ENV, sessionAgent, sessionHeader, TOKEN_SESSION_ENV } from "./clientSession";
 import {
   codexNewsKey,
@@ -73,6 +73,7 @@ import {
   listenerPresencePid,
 } from "./codexWake";
 import {
+  bindingOf,
   ensureOpencodeSkill,
   OPENCODE_PROGRAM,
   opencodeDelegate,
@@ -88,6 +89,8 @@ import {
   opencodeSkill,
   opencodeUp,
   opencodeWake,
+  opencodeWindow,
+  opencodeWindowPid,
 } from "./opencodeWake";
 import { claudeCodePresent, claudeHasPluginCache, decoChatBin, ensureDecoChatAllowed, ensureStatusLine } from "./statusline";
 import { BOOT_HOLD } from "../shared/agentStage";
@@ -1040,7 +1043,7 @@ function sessionHeaders(): Record<string, string> {
 // or folder.
 // Cache the decision for this CLI process, including the tools/list and tools/call pair.
 let delegated: boolean | undefined;
-/** Whether an OpenCode subagent runs in this session. */
+/** Whether an OpenCode subagent runs in this session; undefined when OpenCode does not say. */
 const opencodeSubagent = (session: string) =>
   opencodeDelegate(session, join(HOME, "opencode-sessions.json"), opencodeRun());
 function bindingHeaders(): Record<string, string> {
@@ -1051,9 +1054,11 @@ function bindingHeaders(): Record<string, string> {
   }
   const ses = sessionOfKind("opencode");
   if (ses && delegated === undefined) delegated = opencodeSubagent(ses);
-  return delegated
-    ? { "x-deco-chat-delegate": "1" }
-    : { ...seatHeaders(), ...folderHeaders() };
+  return bindingOf(
+    delegated,
+    !ses || process.env[TOKEN_SESSION_ENV] === ses,
+    () => ({ ...seatHeaders(), ...folderHeaders() }),
+  );
 }
 
 /** The agent that the runner opened this Claude for (DECO_CHAT_AGENT_ID=<agent id>:<nonce>, x-deco-chat-agent; a runner
@@ -2168,6 +2173,8 @@ const typesExit = (t: CoreTerminal) =>
   t.agent === "claude-code" || t.agent === "codex" || t.agent === "opencode";
 const coreFree = (t?: CoreTerminal) =>
   !!t && (t.status === "idle" || t.status === "done");
+/** The command that opens OpenCode's window on Windows (cli/opencodeWake.ts opencodeWindow): only the runner uses it. */
+const OPENCODE_WINDOW = "opencode-window";
 /** The argv of an agent's terminal, with its launch token and room in its env. An app opened from Finder has a short
  *  PATH, so on macOS and Linux the agent starts through the person's login shell (their PATH, as in a terminal). */
 function coreArgv(
@@ -2196,7 +2203,13 @@ function coreArgv(
     ],
     profile,
   );
-  if (process.platform === "win32") return argv;
+  if (process.platform === "win32") {
+    if (d.kind !== "opencode") return argv;
+    // In a private file, as Claude's (agentSettings): the token is never on a command line.
+    const file = join(HOME, "agent-settings", `${d.agent_id}.opencode.json`);
+    writePrivate(file, vars);
+    return [process.execPath, ...SELF, OPENCODE_WINDOW, file, ...argv.slice(1)];
+  }
   const shell = process.env.SHELL || "/bin/zsh";
   // fish has no "$0"/"$@": the POSIX form ran `exec ""` (exit 127) (Viktor #6423). fish passes the extra arguments in $argv.
   const exec = /(^|\/)fish$/.test(shell) ? "exec $argv" : 'exec "$0" "$@"';
@@ -3065,13 +3078,45 @@ function wakeListenerLive(
     return (
       pid > 1 &&
       /(deco-chat|cli\.mjs).*listen.*--(codex|opencode)-wake/.test(
-        execFileSync("ps", ["-p", String(pid), "-o", "command="], {
-          encoding: "utf8",
-        }),
+        process.platform === "win32"
+          ? (winTable()?.get(pid)?.command ?? "")
+          : execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+              encoding: "utf8",
+            }),
       )
     );
   } catch {
     return false; // no lock, or its process ended (ps exits 1)
+  }
+}
+/** The processes of `ps` (macOS, Linux): `-A` all, `-x` only the person's own. */
+const psRows = (which: "-A" | "-x", column: "comm" | "command") =>
+  execFileSync("ps", [which, "-ww", "-o", `pid=,ppid=,${column}=`], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 64 << 20,
+  })
+    .split("\n")
+    .flatMap((line) => {
+      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+      return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), text: m[3] }] : [];
+    });
+/** The OpenCode window of this command's session (cli/opencodeWake.ts opencodeWindowPid), when it is clear which one. */
+function ownWindowPid(session: string): number | undefined {
+  try {
+    return opencodeWindowPid(
+      process.platform === "win32"
+        ? [...(winTable() ?? [])].map(([pid, p]) => ({
+            pid,
+            ppid: p.ppid,
+            // The program's name in the place of its quoted path, which can have spaces.
+            command: `${p.exe} ${(p.command ?? "").replace(/^("[^"]*"|\S+)\s*/, "")}`,
+          }))
+        : psRows("-x", "command").map(({ pid, ppid, text }) => ({ pid, ppid, command: text })),
+      session,
+    );
+  } catch {
+    return undefined;
   }
 }
 /** The Codex (or OpenCode) process of a runner terminal: its program, its foreground, or a child of theirs with that name. */
@@ -3083,14 +3128,10 @@ function terminalClientPid(
     pid?: unknown;
     foreground?: { pid?: unknown } | null;
   };
-  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,comm="], {
-    encoding: "utf8",
-  })
-    .split("\n")
-    .flatMap((line) => {
-      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
-      return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] }] : [];
-    });
+  const rows =
+    process.platform === "win32"
+      ? [...(winTable() ?? [])].map(([pid, p]) => ({ pid, ppid: p.ppid, comm: p.exe }))
+      : psRows("-A", "comm").map(({ pid, ppid, text }) => ({ pid, ppid, comm: text }));
   return codexPidIn(
     rows,
     [Number(info.foreground?.pid), Number(info.pid)],
@@ -4273,8 +4314,9 @@ const registerListener = async (
   kind: "codex" | "opencode",
   thread: string,
   room: string | undefined,
-) =>
-  hubFetch(await hubOrDie(), `/${kind}-listen`, {
+) => {
+  const pid = kind === "codex" ? ownAgentPid() : ownWindowPid(thread);
+  return hubFetch(await hubOrDie(), `/${kind}-listen`, {
     method: "POST",
     body: JSON.stringify({
       thread,
@@ -4283,13 +4325,16 @@ const registerListener = async (
       model: flag("model"),
       role: flag("role"),
       take: flag("take"),
-      codex_pid: kind === "codex" ? ownAgentPid() : undefined,
+      client_pid: pid,
+      // A hub before 1.10.202 reads this one.
+      codex_pid: kind === "codex" ? pid : undefined,
       env: Object.fromEntries(
         LISTENER_ENV.map((key) => [key, process.env[key]]),
       ),
     }),
     signal: AbortSignal.timeout(10_000),
   });
+};
 
 async function hub() {
   if (hubPort()) return; // one per machine
@@ -4467,6 +4512,7 @@ async function hub() {
             take,
             env,
             codex_pid: codexPid,
+            client_pid: pid = codexPid,
           } = JSON.parse(b.toString("utf8"));
           if (
             typeof thread !== "string" ||
@@ -4480,8 +4526,8 @@ async function hub() {
           const listener = { room, model, role, take };
           const args =
             listens === "codex"
-              ? codexListenerArgs(thread, listener, codexPid)
-              : opencodeListenerArgs(thread, listener);
+              ? codexListenerArgs(thread, listener, pid)
+              : opencodeListenerArgs(thread, listener, pid);
           const childEnv: NodeJS.ProcessEnv = { ...process.env };
           for (const key of LISTENER_ENV) {
             delete childEnv[key];
@@ -4989,6 +5035,9 @@ function watchApp(): Promise<void> {
 }
 
 async function main() {
+  // Before the flags are read: the rest of the line is OpenCode's.
+  if (process.argv[2] === OPENCODE_WINDOW)
+    process.exit(await opencodeWindow(findAgent("opencode") || "opencode", process.argv[3] ?? "", process.argv.slice(4)));
   // `--help` / `-h` on any command (or `deco-chat help [cmd]`): print the help and exit 0, before anything starts.
   const topic = helpTopic({ flags, pos });
   if (topic !== undefined) {

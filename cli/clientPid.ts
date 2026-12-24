@@ -17,8 +17,8 @@ import type { ClientKind } from "./clientSession";
 /** A process: its parent, and its executable (macOS/Linux: `ps -o comm=`; Windows: Name and CommandLine). */
 export type Proc = { ppid: number; exe: string; command?: string };
 
-/** `opencode-pty`: the daemon that runs OpenCode's shell commands. */
-const CLIENT = /(^|[\\/])(claude|codex|opencode)(-pty)?(\.exe)?$/i;
+/** `opencode2`: the other name of OpenCode's program. `opencode-pty`: the daemon that runs its shell commands. */
+const CLIENT = /(^|[\\/])(claude|codex|opencode)((?<=opencode)2)?(-pty)?(\.exe)?$/i;
 /** A client run as a script (npm install: node.exe …\@anthropic-ai\claude-code\cli.js). */
 const CLIENT_SCRIPT: readonly [RegExp, ClientKind][] = [
   [/@anthropic-ai[\\/]claude-code[\\/]/i, "claude"],
@@ -85,11 +85,18 @@ export function winProcesses(run = (): string =>
   }
 }
 
+/** Windows' process table, read again after 10 s: the runner asks for it several times in a pass, and PowerShell is slow. */
+let winSeen: { at: number; table: Map<number, Proc> | null } | undefined;
+export function winTable(now = Date.now(), read = winProcesses): Map<number, Proc> | null {
+  if (!winSeen || now - winSeen.at >= 10_000) winSeen = { at: now, table: read() };
+  return winSeen.table;
+}
+
 /** The real system's process table as `parent` reads it: Windows reads CIM once, macOS/Linux ask `ps` per pid.
  *  `column`: what `ps` gives as `exe`, the executable or the whole command line. */
 function systemParent(column: "comm" | "command" = "comm"): (pid: number) => Proc | null {
   if (process.platform === "win32") {
-    const table = winProcesses();
+    const table = winTable();
     return (pid) => table?.get(pid) ?? null;
   }
   return (pid) => {

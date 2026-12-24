@@ -27,8 +27,13 @@ describe.each(["pt", "en"] as const)("inAppPrompt %s", (lang) => {
     expect(of("opencode")).not.toMatch(/codex|claude plugin|ChatGPT/i);
     expect(of("codex")).toContain("codex plugin add");
     expect(of("codex")).toContain("sandbox");
+    expect(of("codex")).not.toMatch(/claude plugin|claude\.ai\/install|opencode/i);
     expect(of("claude")).toContain("claude plugin install");
-    expect(of("claude")).not.toContain("opencode");
+    expect(of("claude")).not.toMatch(/codex|opencode/i);
+    // Only the plugin comes from GitHub.
+    expect(of("opencode")).not.toMatch(/\bgit\b/);
+    for (const agent of ["claude", "codex"] as const)
+      expect(of(agent)).toContain("Git.Git");
   });
 });
 

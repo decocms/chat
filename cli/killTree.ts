@@ -76,7 +76,7 @@ const HERDR = /(^|\/)(hc|herdr[\w-]*)(\s|$)/;
 export type Orphan = { pid: number; agent_id: string; command: string };
 
 /** An agent's own program (Claude Code, Codex, OpenCode), as ps shows its command. */
-const AGENT_PROGRAM = /^(?:\S*\/)?(?:claude|codex|opencode)(?:\.exe)?(?:\s|$)|^(?:\S*\/)?(?:node|bun)\s+\S*\/(?:claude|codex|opencode)(?:\.m?js)?(?:\s|$)/;
+const AGENT_PROGRAM = /^(?:\S*\/)?(?:claude|codex|opencode2?)(?:\.exe)?(?:\s|$)|^(?:\S*\/)?(?:node|bun)\s+\S*\/(?:claude|codex|opencode2?)(?:\.m?js)?(?:\s|$)/;
 export const agentProgram = (command: string) => AGENT_PROGRAM.test(command);
 
 /** OpenCode's background service and the daemon of its shell commands. */
