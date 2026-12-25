@@ -844,8 +844,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     setPane("apps", { open: true });
     if (current()) apps.open(captured, { requireOpeningConsent });
   }
-  function openAgentDocument(epic: string) {
-    if (!current() || defer(() => openAgentDocument(epic))) return;
+  function openAgentDocument(epic: string, pane: "doc" | "canvas" = "doc") {
+    if (!current() || defer(() => openAgentDocument(epic, pane))) return;
     if (epic && !room()!.epics.some((entry) => entry.id === epic)) {
       // The server checked the thread before it sent this (Book.agentOpenDoc), so the room here is behind it, also when
       // it is live: the room is read again, and that state says if the thread is gone.
@@ -859,7 +859,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current() || (epic && selected() !== epic)) return;
     // The room doc can open alongside the current epic's conversation.
     document.chooseRoom(!epic);
-    if (current()) setPane("doc", { open: true });
+    if (current()) setPane(pane, { open: true });
   }
   function openAgentApp(target: AppTarget) {
     const captured = { ...target };
@@ -2134,7 +2134,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       )
         return;
     } else if (event.t === "openSide") openSideFile(event.file);
-    else if (event.t === "openDoc") openAgentDocument(event.epic);
+    else if (event.t === "openDoc")
+      openAgentDocument(event.epic, event.pane ?? "doc");
     // auto = a room app the agent just uploaded: the doc that embeds it redraws by itself; never switch to Apps (#2720).
     else if (event.t === "openApp" && !event.auto) {
       const target = appRouteTarget("#app:" + event.ref);

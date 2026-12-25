@@ -2,15 +2,23 @@ import { YDurableObjects } from "y-durableobjects";
 import type { Env } from "./index";
 import { bookStub } from "./rooms";
 import { registerDocSocket } from "./docroom-socket";
+import {
+  canvasElements,
+  deleteIds,
+  drawElements,
+  type CanvasElement,
+} from "../shared/canvas";
 
 /**
  * One live co-editing relay per doc (the room's, or an epic's): a Yjs CRDT on a Durable Object, speaking the
  * y-websocket protocol (y-durableobjects owns the protocol, hibernation and update storage). Same pattern as
- * decocms/rituals. The doc is markdown in a Y.Text ("md").
+ * decocms/rituals. The doc is markdown in a Y.Text ("md"); its canvas (chat-ux chat.doc-canvas) is a Y.Map ("canvas")
+ * in the same Y.Doc, one key per element id, the whole element as JSON (shared/canvas.ts).
  *
  * Authority: the Y.Doc is live truth while people edit; the Book keeps the markdown mirror (doc / doc:<epic>)
  * that @vibe, agents, read_room and the preview use. Edits here flow to the Book (debounced alarm);
- * @vibe/agent writes flow back in through setText.
+ * @vibe/agent writes flow back in through setText. The canvas works the same way: the Book keeps its JSON copy
+ * (canvas:<epic>) from the alarm, and agents write it here (canvasDraw / canvasDelete).
  */
 export class DocRoom extends YDurableObjects<{ Bindings: Env }> {
   protected registerWebSocket(ws: WebSocket) {
@@ -45,6 +53,37 @@ export class DocRoom extends YDurableObjects<{ Bindings: Env }> {
 
   private ytext() {
     return this.doc.getText("md");
+  }
+  private ycanvas() {
+    return this.doc.getMap<unknown>("canvas");
+  }
+  canvasRead(): CanvasElement[] {
+    return canvasElements(this.ycanvas().values());
+  }
+  /** canvas_draw: validated and laid out by shared/canvas.ts, written in one transaction (all or none). */
+  async canvasDraw(
+    elements: unknown,
+    layout: unknown,
+    by: string,
+    agent?: string,
+  ): Promise<{ ok: true; ids: string[] } | { ok: false; error: string }> {
+    const r = drawElements(this.canvasRead(), elements, layout, by, Date.now(), agent);
+    if ("error" in r) return { ok: false, error: r.error };
+    const map = this.ycanvas();
+    this.doc.transact(() => {
+      for (const e of r.elements) map.set(e.id, e);
+    }, "server");
+    return { ok: true, ids: r.elements.map((e) => e.id) };
+  }
+  /** canvas_delete: these ids and the arrows bound to them. */
+  async canvasDelete(ids: readonly string[]): Promise<string[]> {
+    const gone = deleteIds(this.canvasRead(), ids),
+      map = this.ycanvas();
+    if (gone.length)
+      this.doc.transact(() => {
+        for (const id of gone) map.delete(id);
+      }, "server");
+    return gone;
   }
 
   /** Called by the Worker before each upgrade: remember which doc this is and seed it once, server-side. */
@@ -86,11 +125,15 @@ export class DocRoom extends YDurableObjects<{ Bindings: Env }> {
     this.doc.on("update", (_u: Uint8Array, origin: unknown) => {
       if (origin !== "server") void this.state.storage.setAlarm(Date.now() + 1500);
     });
+    // The canvas's copy in the Book follows every change, an agent's too (nothing else writes it there).
+    this.ycanvas().observe(() => void this.state.storage.setAlarm(Date.now() + 1500));
   }
 
   async alarm() {
     const bind = await this.state.storage.get<{ bookId: string; epic: string }>("bind");
     if (!bind) return;
-    await bookStub(this.env, bind.bookId).docFromYjs(bind.bookId, this.ytext().toString(), bind.epic || undefined);
+    const book = bookStub(this.env, bind.bookId);
+    await book.docFromYjs(bind.bookId, this.ytext().toString(), bind.epic || undefined);
+    await book.canvasFromYjs(bind.bookId, this.canvasRead(), bind.epic || undefined);
   }
 }

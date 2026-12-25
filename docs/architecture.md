@@ -25,7 +25,7 @@ A room has these parts:
 | ------------------------ | --------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Worker                   | `src/index.ts` (Hono) | Serves pages, the API, OAuth and `/mcp`. Sends WebSockets to the correct Durable Object.                        |
 | `Book` Durable Object    | `src/book.ts`         | One for each room. Keeps the room data in SQLite. Sends real-time events. Runs the room alarm.                  |
-| `DocRoom` Durable Object | `src/docroom.ts`      | One for each document. Keeps the live Yjs text for co-editing. Copies the text back to the `Book`.              |
+| `DocRoom` Durable Object | `src/docroom.ts`      | One for each document. Keeps the live Yjs text for co-editing and its canvas (`Y.Map("canvas")`, `shared/canvas.ts`). Copies the text and the canvas JSON back to the `Book`.              |
 | `Person` Durable Object  | `src/person.ts`       | One for each person. Holds the app WebSocket of that person. Tells open tabs to fetch again. Sends DM presence. |
 
 ## Storage

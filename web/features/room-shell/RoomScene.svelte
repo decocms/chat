@@ -30,6 +30,7 @@
   import ComposerSlot from "../composer/ComposerSlot.svelte";
   import SmartComposer from "../smart-inbox/SmartComposer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
+  import CanvasPane from "../canvas/CanvasPane.svelte";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
   import RoomSearch from "../chat/RoomSearch.svelte";
   import { searchPlaceholder } from "../chat/roomSearch";
@@ -1439,6 +1440,16 @@
                   selfOpen = true;
                 }
               : undefined}
+          />
+        </div>{/if}
+      <!-- The doc's canvas (chat-ux chat.doc-canvas): a tab next to Doc and Equipe, on the same live doc. -->
+      {#if $geometry.pane === "canvas"}<div class="h-full min-h-0">
+          <CanvasPane
+            owner={$view.document.owner}
+            room={$view.document.props.room}
+            thread={$view.document.props.thread}
+            en={services.language === "en"}
+            phone={$geometry.mobile}
           />
         </div>{/if}
       {#if $geometry.pane === "search"}<RoomSearch

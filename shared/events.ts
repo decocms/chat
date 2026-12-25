@@ -150,7 +150,11 @@ export const RoomEventSchemas = {
   // auto = a room app the agent just uploaded (never switches the screen to Apps; only redraws/scrolls a doc that embeds it).
   openApp: event("openApp", { ref: str, auto: z.optional(z.boolean()) }),
   // An agent opened a doc beside the chat for its human (MCP open_doc): epic = its id, or "" for the room's doc.
-  openDoc: event("openDoc", { epic: str }),
+  // pane "canvas" (MCP open_canvas): the panel's Canvas tab instead of the Doc (chat-ux chat.doc-canvas).
+  openDoc: event("openDoc", {
+    epic: str,
+    pane: z.optional(z.literal("canvas")),
+  }),
   reminders: event("reminders", { reminders: z.array(ReminderSchema) }),
   decisions: event("decisions", { decisions: z.array(DecisionSchema) }),
   pins: event("pins", { pins: z.array(PinSchema) }),

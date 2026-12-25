@@ -991,6 +991,7 @@ const EN: Readonly<Record<string, string>> = {
   "Painel da sala": "Room panel",
   "Abrir nesta sala": "Open in this room",
   "Documento da sala": "Room document",
+  "Canvas do documento": "Document canvas",
   "Arquivos da sala": "Room files",
   "Apps da sala": "Room apps",
   "Decisões da sala": "Room decisions",

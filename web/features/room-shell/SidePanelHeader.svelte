@@ -48,6 +48,8 @@
     switch (pane) {
       case "doc":
         return t("Documento da sala");
+      case "canvas":
+        return t("Canvas do documento");
       case "files":
         return t("Arquivos da sala");
       case "apps":
