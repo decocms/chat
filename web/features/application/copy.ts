@@ -2218,6 +2218,10 @@ const EN: Readonly<Record<string, string>> = {
   "Reconectando…": "Reconnecting…",
   "Sem conexão": "No connection",
   Conectado: "Connected",
+  Subtítulo: "Subtitle",
+  Citação: "Quote",
+  Diagrama: "Diagram",
+  "Inserir bloco": "Insert block",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

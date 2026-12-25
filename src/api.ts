@@ -182,6 +182,7 @@ import {
   ThreadReadBody,
   ForwardedBody,
   FileSourceBody,
+  DocSlashBody,
   ShareBody,
   ShareResult,
   ShareState,
@@ -1266,6 +1267,14 @@ export const api = roomPosts
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     svc.track("file_source_mode", { book: id, mode: c.req.valid("json").mode });
+    return c.json(ok, 200);
+  })
+  // "/": a person opened the Doc slash menu. The body is empty, for the event.
+  .post("/api/books/:id/doc-slash", body(DocSlashBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    svc.track("doc_slash", { book: id });
     return c.json(ok, 200);
   })
   // "Compartilhar" on a room app's card (src/share.ts): a public, read-only link to the app. Not under

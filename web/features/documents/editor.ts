@@ -8,6 +8,8 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { safeAwareness } from "./model";
 import type { Editor, EditorOptions } from "./types";
+import { closeSlash, slashMenu } from "./slash";
+import { slashAria, slashExtension } from "./slashView";
 export function mountEditor(
   element: HTMLElement,
   options: EditorOptions,
@@ -34,12 +36,19 @@ export function mountEditor(
   );
   const text = doc.getText("md"),
     undoManager = new Y.UndoManager(text),
-    editing = new Compartment();
+    editing = new Compartment(),
+    attrs = new Compartment();
   let active = true,
     suspended = false,
     view: EditorView | undefined,
     position = { anchor: 0, head: 0 },
-    scroll = 0;
+    scroll = 0,
+    stopSlash = () => {};
+  const contentAttrs = () => ({
+    "aria-label": options.label,
+    spellcheck: "true",
+    ...slashAria(),
+  });
   const status = ({
     status,
   }: {
@@ -74,15 +83,30 @@ export function mountEditor(
         minimalSetup,
         markdown(),
         EditorView.lineWrapping,
-        EditorView.contentAttributes.of({
-          "aria-label": options.label,
-          spellcheck: "true",
-        }),
+        attrs.of(EditorView.contentAttributes.of(contentAttrs())),
+        slashExtension(options.target.roomId),
         yCollab(text, provider.awareness, { undoManager }),
       ],
     });
+    let lastAria = "";
+    stopSlash = slashMenu.subscribe((menu) => {
+      const key = menu.open ? `${menu.ids[menu.index] ?? ""}` : "";
+      if (!view || key === lastAria) return;
+      lastAria = key;
+      queueMicrotask(() => {
+        if (view)
+          view.dispatch({
+            effects: attrs.reconfigure(
+              EditorView.contentAttributes.of(contentAttrs()),
+            ),
+          });
+      });
+    });
   }
   function removeView() {
+    stopSlash();
+    stopSlash = () => {};
+    closeSlash();
     if (view) {
       position = {
         anchor: view.state.selection.main.anchor,
@@ -118,6 +142,7 @@ export function mountEditor(
     pause() {
       if (!active || suspended) return;
       suspended = true;
+      closeSlash();
       if (view) {
         position = {
           anchor: view.state.selection.main.anchor,
