@@ -9993,3 +9993,34 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A second row (the slot shows one thing at a time). The error in the title (it hides where the text goes).
 - Risk: low. A long error ends with "…" on a small phone.
 - Undo: Revert the pull request.
+
+### 2026-12-25 · feat/doc-slash · Slash menu on the Markdown editor
+
+- Agent: grok-4.7
+- Context: The Doc keeps the Markdown editor. The `/` menu needed an icon, a track route, and a store that `DocumentPanel` can read.
+- Decision: Use the `left-indent-01` icon for Quote. Use `POST /api/books/:id/doc-slash` and the `doc_slash` event. Keep the slash menu state in `slash.ts`, so `DocumentPanel` does not import `editor.ts`. Match slash filter text in Portuguese and English. Insert the diagram `graph TD` with `A-->B`.
+- Other options: Add a quote icon (none is in the sprite). Put the slash store in `editor.ts` (that would pull CodeMirror into the panel bundle). Filter only Portuguese keys (English queries would miss).
+- Risk: low
+- Undo: Change the icon, the route, the event, or the store file.
+- Status: open
+
+### 2026-12-25 · feat/doc-slash · Prefix match in the slash filter
+
+- Agent: grok-4.7
+- Context: A substring match made `/titulo` show both Título and Subtítulo, because `subtitulo` contains `titulo`.
+- Decision: Keep a command when the query is a prefix of its id, its Portuguese key or its English label, after accent fold.
+- Other options: Keep substring match. Match any word start inside the label.
+- Risk: low
+- Undo: Change `filterSlash` in `web/features/documents/slash.ts`.
+- Status: open
+
+### 2026-12-25 · feat/doc-slash · Selection bar on the Markdown editor
+
+- Agent: grok-4.7
+- Context: A person asked to select text in the Doc and change a title into a subtitle, and the other blocks.
+- Decision: Show a bar of icon buttons when the selection is not empty. Transform each selected line: Texto, Título, Subtítulo, Lista, Citação. Código wraps the selection in a fence. Keep the bar state in `block.ts`, so `DocumentPanel` does not import `editor.ts`. Track `POST /api/books/:id/doc-select` as `doc_select`. Skip the bar in code. Leave Tabela and Diagrama to the `/` menu.
+- Other options: Reuse the `/` menu on a selection (the `/` menu inserts a new block). A native Markdown toolbar above the editor (it stays on screen with no selection). Include Tabela and Diagrama (a selection is not a new empty block).
+- Risk: low
+- Undo: Remove the bar, the route and the event.
+- Status: open
+
