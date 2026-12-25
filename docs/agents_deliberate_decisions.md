@@ -9993,3 +9993,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A second row (the slot shows one thing at a time). The error in the title (it hides where the text goes).
 - Risk: low. A long error ends with "…" on a small phone.
 - Undo: Revert the pull request.
+
+### 2026-12-25 · feat/readable-terminal-names · A terminal's name starts with the room's name
+
+- Agent: claude-opus-5-6
+- Context: A phone client for herdr-core shows only the terminal's name, and `dc-<agent>-<launch>` does not say which room it is. Gui approved a name that starts with the room's name. The runner also uses the name to know its own terminals when it cannot read their labels.
+- Decision:
+  - The name is `<room>-<launch>-dc<10 hex of the agent id>`. The runner knows its terminals by the full form of the end of the name, not by the start. The room's part is never compared, so a renamed room does not restart its agent.
+  - The old forms stay known, but only in full: `dc-<20 hex>-<launch>` and `vb-<room id>`, with 8 more hex for a second agent. Before, each name that started with `dc-` or `vb-` was the runner's, also one that a person gave (`dc-notes`).
+  - A room's name with no letter from a to z and no digit (only emoji, or Japanese) gives `room`.
+- Other options: Keep `dc-` first and put the room after it (an older CLI then also knows the terminal, but the name does not start with the room). Release the CLI that knows the new form first, and the new names later (safer for a downgrade, but two releases). Use the title or a label (the phone client does not show them).
+- Risk: medium. A CLI from before this change does not know the new names. If a computer goes back to one, that runner opens each agent a second time and does not close the first terminal.
+- Undo: Make `terminalName` write the old form again, but keep `keyOf`, so the runner still knows the terminals with new names. Do not revert the full commit.
+- Status: open

@@ -104,6 +104,7 @@ import {
   type RoomFolder,
 } from "./roomFolder";
 import {
+  legacyRoom,
   ownTerminal,
   reconcile,
   terminalName,
@@ -146,8 +147,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.203" */
-const VERSION = "1.10.203";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.204" */
+const VERSION = "1.10.204";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -2295,8 +2296,7 @@ function liveTerminals(): {
       epoch: Number.isInteger(epoch) ? epoch : null,
       room:
         labels["deco-chat.room"] ??
-        t.name?.match(/^vb-([a-z0-9]+)/)?.[1] ??
-        null,
+        legacyRoom(t.name),
       profile: labels["deco-chat.profile"] || null,
       space: labels["herdr.space"] || null,
     };
@@ -2699,7 +2699,7 @@ async function openAgent(
       ? placement(d.title, realFolder(folder), null, spaces, newSpaceId)
       : null;
     const { address } = terms.run({
-      name: terminalName(d.agent_id, d.epoch),
+      name: terminalName(d.title, d.agent_id, d.epoch),
       cwd: folder,
       labels: {
         "deco-chat.agent": d.agent_id,

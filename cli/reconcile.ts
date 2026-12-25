@@ -1,8 +1,8 @@
 // The runner's reconcile (owner, Dec 2026: "the server asks the CLI, and the CLI only accepts what the server asks"). The
 // server sends the machine's desired list (src/desiredState.ts); this pure function compares it with the live terminals
 // of herdr-core and says what to do. Nothing local decides what runs: no cached seat, no adopted terminal, no room
-// list. A terminal is the runner's when it is on this machine (no host in its address) and its name starts with `dc-`
-// (this runner, labels deco-chat.agent and deco-chat.epoch) or `vb-` (an older runner, no agent id). Every other
+// list. A terminal is the runner's when it is on this machine (no host in its address) and its name has a form that only
+// a runner writes (ownTerminal; its labels are deco-chat.agent and deco-chat.epoch, a `vb-` one has no agent id). Every other
 // terminal (a Claude the person opened by hand, a terminal of another machine) is never touched. An agent of the server's kill list (its person removed it) has its terminal killed at once, not
 // closed with /exit as an agent switched off.
 
@@ -50,14 +50,45 @@ export type Action =
   /** It runs as desired. */
   | { do: "keep"; agent: DesiredAgent; terminal: LiveTerminal };
 
-/** The runner's own terminals: this runner's (`dc-`) and an older runner's (`vb-`), on this machine only. A Herdr that
- *  is connected to another machine (herdr-core over ssh) lists that machine's terminals too, with the host in the
- *  address (`bugmachine/t6v3`) and the same `dc-` names: they belong to that machine's runner. If this runner closed
- *  them, that runner opened them again, without end. */
-export const ownTerminal = (t: Pick<LiveTerminal, "name" | "address">) => !t.address.includes("/") && /^(dc|vb)-/.test(t.name ?? "");
+/** The end of a terminal's name: the launch epoch, then 10 of the 32 random hex characters of the agent's id (40 bits:
+ *  for 100 agents on one machine, about 1 chance in 200 million that two have the same). The hex is last and has a
+ *  fixed length, so a name that something cut or added to does not match. */
+const nameKey = (agent: string, epoch: number) => `${epoch}-dc${agent.replace(/^a_/, "").slice(0, 10)}`;
 
-/** The name of an agent's terminal: unique among live terminals (≤ 32 characters), per agent and launch. */
-export const terminalName = (agent: string, epoch: number) => `dc-${agent.replace(/^a_/, "").slice(0, 20)}-${epoch}`.slice(0, 32);
+/** The nameKey in a live terminal's name, or null when this runner did not write the name. It does not use the room's
+ *  part, because a person can rename the room. An older CLI (from 1.10.10) wrote `dc-<20 hex of the agent id>-<epoch>`. */
+const keyOf = (name: string): string | null => {
+  const old = /^dc-([a-f0-9]{10})[a-f0-9]{10}-(\d+)$/.exec(name);
+  return old ? `${old[2]}-dc${old[1]}` : (/^[a-z0-9][a-z0-9-]*-(\d+-dc[a-f0-9]{10})$/.exec(name)?.[1] ?? null);
+};
+
+/** The room in the name that a runner before 1.10.10 wrote (`vb-<room id>`, with 8 hex for a second agent), else null. */
+export const legacyRoom = (name: string | null | undefined): string | null =>
+  /^vb-([a-f0-9]{12})(?:-[a-f0-9]{8})?$/.exec(name ?? "")?.[1] ?? null;
+
+/** The runner's own terminals, known by the full form of the name (labels can be unreadable), on this machine only. The
+ *  start of the name is not enough: it is the room's name, and a person can give any name to a terminal. A Herdr that
+ *  is connected to another machine (herdr-core over ssh) lists that machine's terminals too, with the host in the
+ *  address (`bugmachine/t6v3`) and names of the same form: they belong to that machine's runner. If this runner closed
+ *  them, that runner opened them again, without end. */
+export const ownTerminal = (t: Pick<LiveTerminal, "name" | "address">) =>
+  !t.address.includes("/") && (!!keyOf(t.name ?? "") || !!legacyRoom(t.name));
+
+/** The name of an agent's terminal: `<room>-<epoch>-dc<10 hex of the agent id>`, unique per agent and launch. herdr-core
+ *  accepts 1-32 of `a-z 0-9 - _ .`, with a letter or digit first. A person writes the room's name, so only a-z and 0-9
+ *  of it stay (`ã` is `a`, all others are `-`), cut to the space that is left. `room`: nothing of it stays. */
+export const terminalName = (title: string, agent: string, epoch: number) => {
+  const end = `-${nameKey(agent, epoch)}`;
+  const room = title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-/, "")
+    .slice(0, 32 - end.length)
+    .replace(/-$/, "");
+  return `${room || "room"}${end}`;
+};
 
 /** A removed agent that the runner must kill (src/desiredState.ts killFor). */
 export type KillAgent = { agent_id: string; epoch: number };
@@ -76,11 +107,11 @@ export function reconcile(
 ): Action[] {
   const want = new Map<string, DesiredAgent>();
   for (const d of desired) if (d.machine === machine && !want.has(d.agent_id)) want.set(d.agent_id, d);
-  const desiredByName = new Map([...want.values()].map((d) => [terminalName(d.agent_id, d.epoch), d]));
+  const desiredByName = new Map([...want.values()].map((d) => [nameKey(d.agent_id, d.epoch), d]));
   const mine = terminals.filter(ownTerminal).map((t) => {
     if (t.agent_id || !t.name) return t;
     // A failed label read can leave a live terminal with only its generated name.
-    const d = desiredByName.get(t.name);
+    const d = desiredByName.get(keyOf(t.name) ?? "");
     if (!d || (t.epoch != null && t.epoch !== d.epoch) || (t.room && t.room !== d.room_id)) return t;
     return { ...t, agent_id: d.agent_id, epoch: d.epoch, room: d.room_id };
   });
