@@ -9993,3 +9993,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A second row (the slot shows one thing at a time). The error in the title (it hides where the text goes).
 - Risk: low. A long error ends with "…" on a small phone.
 - Undo: Revert the pull request.
+
+### 2026-12-25 · feat/short-read-room · Limits and fields of the short read_room
+
+- Agent: claude-opus-5-6
+- Context: Each `read_room` returned the document and the tasks of all the threads: 326,767 characters for a room with 157 threads and no new message. A client that clips a long output hid the new message. Gui approved a short read: new messages, the threads with news, and one line for the other recent threads. He did not give all the limits.
+- Decision:
+  - The new messages of one read have a limit of 20,000 characters, together with the limit of 60 that was there. The first message always comes whole. Before, the messages after the first 60 were marked as read and never came.
+  - The threads with news have a limit of 40,000 characters together. The threads with a message for this agent come first. A thread that does not fit is one line with `new_messages`.
+  - A context message is cut at 700 characters (`cut: true`), or at 4,000 with `epic_id`. It has `by_your_human`, not `from_your_human`, so an agent does not do an old request again.
+  - "Recently active" is the last 7 days, at most 30 threads. A thread always has a line when `unacked`, `due_reminders` or `brief_requests` names it, or when its question waits for an answer.
+  - `all: true` returns no thread whole, because it has no news. With `epic_id` it returns the latest messages of that thread, not of the room.
+  - The room document comes in each read, cut at 8,000 characters (before: 20,000). A read of a different thread leaves it out.
+  - `full: true` is the explicit way to get all the threads. An older CLI gets the short read too, because the server makes it.
+- Other options: Keep the long read as the default and add `short: true` (the installed agents do not know it, so nothing changes for them). A new tool (two tools with one job).
+- Risk: medium. An agent that looked for a task of a different thread in `epics` must now use `epic_id` or `full: true`. `threads_note` says so in each read.
+- Undo: revert the pull request. No data changes.
+- Status: open

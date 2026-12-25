@@ -323,7 +323,8 @@ try {
   async function readDoc(epicId?: string) {
     const value = z
       .object({
-        doc: z.string(),
+        // A read of one thread has no room doc.
+        doc: z.optional(z.string()),
         epics: z.array(
           z.object({ id: z.string(), doc: z.optional(z.string()) }),
         ),
@@ -337,7 +338,7 @@ try {
       );
     return epicId
       ? (value.epics.find((item) => item.id === epicId)?.doc ?? "")
-      : value.doc;
+      : (value.doc ?? "");
   }
   const rootSeed = "# Real document\n\nRoot αβ 日本語 👩🏽‍💻\n";
   await setDoc(rootSeed);
