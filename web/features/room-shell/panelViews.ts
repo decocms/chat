@@ -14,6 +14,7 @@ export function isPanelToggleKey(event: KeyboardEvent, mac: boolean) {
  * (decisionsInDoc.ts), as in the desktop app. */
 const roomPanes = [
   "doc",
+  "canvas",
   "files",
   "apps",
   "reminders",
@@ -27,7 +28,9 @@ const roomPanes = [
  */
 export function phonePanes(dm: boolean): readonly DocumentPane[] {
   return dm
-    ? roomPanes.filter((pane) => pane !== "doc" && pane !== "people")
+    ? roomPanes.filter(
+        (pane) => pane !== "doc" && pane !== "canvas" && pane !== "people",
+      )
     : roomPanes;
 }
 

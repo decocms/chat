@@ -52,6 +52,16 @@ The ID is the date and the branch, not a number. Thus, two agents on different b
 
 ## Entries
 
+### 2026-12-25 · feat/doc-canvas · The doc canvas: an own SVG editor
+
+- Agent: Claude Opus 5.5
+- Context: Gui selected option B of the canvas proposal (a small editor of our own, in the same Yjs doc as the doc text). Canvas is a tab next to Doc and Equipe (Gui's correction). Some details were not given.
+- Decision: A new framework-free editor (`web/features/canvas/editor.ts`), because no existing component draws or edits shapes; the Svelte pane (`CanvasPane.svelte`) draws only the tools. The same file is bundled for the native WebViews (`bun run build:canvas-editor`, `dist/canvas-editor.js`). Each element is a whole JSON value in `Y.Map("canvas")` (last writer wins for each element), not a nested Y.Map. Without a `layout`, `canvas_draw` uses `flow-lr` when the new elements have arrows between them, else `grid`. An element without a color takes its Claude's color (#607). No resize handles and no free drawing in this version.
+- Other options: Excalidraw (large bundle, its own look and format); nested Y.Maps for each field (merges two edits of the same element, but more code for no need seen yet).
+- Risk: low
+- Undo: Remove `web/features/canvas/`, `shared/canvas.ts`, the `canvas` pane and the canvas tools in `src/agent.ts`; the Y.Map stays unused in the DocRooms.
+- Status: open
+
 ### 2026-12-20 · fix/open-thread-stays-in-list · Recency in every list; the open thread stays in the room's list
 
 - Agent: claude-opus-5-5

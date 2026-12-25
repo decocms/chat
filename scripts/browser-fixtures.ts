@@ -83,6 +83,7 @@ export async function openRoomPane(
   if (pane === "doc" && (await back.isVisible())) await back.click();
   const content: Record<Exclude<DocumentPane, "view">, string> = {
     doc: "[data-document]",
+    canvas: "[data-canvas-pane]",
     files: '[data-view="files"]',
     apps: "[data-apps]",
     decisions: "[data-decisions-panel]",

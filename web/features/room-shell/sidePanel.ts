@@ -15,6 +15,7 @@ export type SidePanelItem = {
 /** The panes of the right panel, in this order. Decisões is inside the Doc (chat-desktop #156). */
 const PANEL_PANES = [
   "doc",
+  "canvas",
   "files",
   "apps",
   "reminders",
@@ -61,7 +62,10 @@ export function sidePanelItems(input: {
 }): SidePanelItem[] {
   const panes: DocumentPane[] = PANEL_PANES.filter(
     (pane) =>
-      !(input.conversation && (pane === "doc" || pane === "people")) &&
+      !(
+        input.conversation &&
+        (pane === "doc" || pane === "canvas" || pane === "people")
+      ) &&
       !(input.solo && pane === "people") &&
       !(input.channel && (pane === "apps" || pane === "reminders")),
   );
@@ -88,6 +92,7 @@ function itemCount(
         : "";
     case "reminders":
       return input.reminders ? String(input.reminders) : "";
+    case "canvas":
     case "files":
     case "apps":
     case "people":
@@ -192,6 +197,7 @@ export function launcherTint(pane: DocumentPane): string {
   switch (pane) {
     case "doc":
     case "decisions":
+    case "canvas":
       return "bg-project-purple/15 text-project-purple";
     case "files":
     case "view":

@@ -501,6 +501,9 @@ export function createDocumentSession(options: Options) {
   }
   const owner = {
     state,
+    /** Your name and cursor color in this room's live editors: the doc's and its canvas's (web/features/canvas). */
+    who: () =>
+      room ? { name: options.name(room), color: options.color(room) } : null,
     authorized: () =>
       !!(
         active &&

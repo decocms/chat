@@ -329,6 +329,7 @@ import {
   unsubscribeUrl,
 } from "./mentionmail";
 import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
+import { canvasKey } from "../shared/canvas";
 import {
   broadcastFanout,
   broadcastTrack,
@@ -7769,6 +7770,7 @@ export class Book extends DurableObject<Env> {
     );
     if (top) this.ctx.waitUntil(this.relast(top));
     this.sql.exec(`DELETE FROM meta WHERE k = ?`, `doc:${id}`);
+    this.sql.exec(`DELETE FROM meta WHERE k = ?`, canvasKey(id));
     // The deleted relay is no longer among the epics that membership changes kick.
     if (bookId)
       this.ctx.waitUntil(
@@ -8571,6 +8573,63 @@ export class Book extends DurableObject<Env> {
     this.docPush(key, "yjs", epic);
     this.docToTasks(epic ?? "main", this.get(key) ?? "");
     if (!epic) this.ctx.waitUntil(this.wakeAt(Date.now() + CLASSIFY_DELAY_MS));
+  }
+  /** The canvas's JSON copy (shared/canvas.ts canvasKey), mirrored from the DocRoom after each change: read_room's
+   *  count and a reader without the live socket use it. The DocRoom is the truth. */
+  canvasFromYjs(
+    bookId: string,
+    elements: readonly import("../shared/canvas").CanvasElement[],
+    epic?: string,
+  ) {
+    if (epic && !this.epics().some((item) => item.id === epic)) return;
+    this.bind(bookId);
+    const key = canvasKey(epic),
+      json = JSON.stringify(elements);
+    if ((this.get(key) ?? "[]") !== json) this.set(key, json);
+  }
+  /** canvas_read / canvas_draw / canvas_delete (src/agent.ts): checked here (member, archived room, thread, secrets),
+   *  written on the doc's DocRoom, where people see it live. */
+  async agentCanvas(
+    bookId: string,
+    email: string,
+    op: "read" | "draw" | "delete",
+    epic: string,
+    args: { elements?: unknown; layout?: unknown; ids?: unknown },
+    agent?: string,
+  ): Promise<{
+    ok: boolean;
+    error?: string;
+    elements?: import("../shared/canvas").CanvasElement[];
+    ids?: string[];
+    deleted?: string[];
+  }> {
+    this.bind(bookId);
+    if (!(await this.members()).includes(email))
+      return { ok: false, error: "forbidden" };
+    if (op !== "read" && this.archived) throw new Error(ROOM_ARCHIVED);
+    if (
+      epic &&
+      !this.sql.exec(`SELECT 1 FROM epics WHERE id = ?`, epic).toArray().length
+    )
+      return {
+        ok: false,
+        error:
+          "no such thread in this room (epic_id from start_thread / read_room)",
+      };
+    const seed = this.docSeed(bookId, epic || undefined);
+    const room = docRoomStub(this.env, bookId, epic || undefined);
+    await room.prepare(bookId, epic, seed ?? "");
+    if (op === "read") return { ok: true, elements: await room.canvasRead() };
+    if (op === "delete") {
+      if (!Array.isArray(args.ids) || !args.ids.every((id) => typeof id === "string"))
+        return { ok: false, error: "ids: an array of element ids" };
+      return { ok: true, deleted: await room.canvasDelete(args.ids) };
+    }
+    const found = findSecret(JSON.stringify(args.elements ?? null));
+    if (found)
+      return { ok: false, error: `blocked: looks like a secret (${found})` };
+    const drawn = await room.canvasDraw(args.elements, args.layout, email, agent);
+    return drawn.ok ? { ok: true, ids: drawn.ids } : { ok: false, error: drawn.error };
   }
   /** Doc versions (Gui #2666): the LIVE doc stays in meta; a version is cut once its edits go quiet. The quiet window
    *  starts at 10s and doubles with every edit that lands inside it (≤5 min), so a burst of typing settles into one
@@ -13512,13 +13571,22 @@ export class Book extends DurableObject<Env> {
   }
   /** open_doc: the agent's human sees this doc (an epic's, or the room's) beside the chat in their open tabs of this room,
    * so an answer written into it with update_doc shows up as it's written (Gui #2589). */
-  async agentOpenDoc(bookId: string, email: string, epic: string) {
+  async agentOpenDoc(
+    bookId: string,
+    email: string,
+    epic: string,
+    pane?: "canvas",
+  ) {
     this.bind(bookId);
     // The caller's cached D1 check predates RPC dispatch. Retained tabs do not
     // grant a revoked member authority to read targets or emit new UI actions.
     if (!(await this.members()).includes(email))
       return { ok: false, error: "forbidden" };
-    const event = RoomEventSchemas.openDoc.safeParse({ t: "openDoc", epic });
+    const event = RoomEventSchemas.openDoc.safeParse({
+      t: "openDoc",
+      epic,
+      ...(pane ? { pane } : {}),
+    });
     if (!event.success) return { ok: false, error: "invalid doc target" };
     if (
       event.data.epic &&
@@ -13536,7 +13604,9 @@ export class Book extends DurableObject<Env> {
       ? {
           ok: true,
           opened_in_tabs: tabs,
-          note: "your human sees this doc beside the chat now; every update_doc shows there live",
+          note: pane
+            ? "your human sees this doc's canvas beside the chat now; every canvas_draw shows there live"
+            : "your human sees this doc beside the chat now; every update_doc shows there live",
         }
       : {
           ok: true,

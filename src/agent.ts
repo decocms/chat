@@ -1130,6 +1130,91 @@ export const TOOLS = [
     },
   },
   {
+    name: "open_canvas",
+    description:
+      "Open a doc's canvas (the panel's Canvas tab, next to Doc) for your human, in the room tabs they have open: a thread's (epic_id) or the room's (no epic_id). Then draw on it with canvas_draw; it shows up live. In a call or a meeting, open the thread's canvas and keep a map of the conversation there; the doc stays the text summary.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        room_id: { type: "string" },
+        epic_id: {
+          type: "string",
+          description: "the thread whose canvas to open; omit for the room's",
+        },
+      },
+      required: ["room_id"],
+    },
+  },
+  {
+    name: "canvas_read",
+    description:
+      "Read a doc's canvas: every element (rect, ellipse, text, arrow) with its id, x, y, w, h, text, from/to (arrows), color and z. A thread's (epic_id) or the room's (no epic_id).",
+    inputSchema: {
+      type: "object",
+      properties: { room_id: { type: "string" }, epic_id: { type: "string" } },
+      required: ["room_id"],
+    },
+  },
+  {
+    name: "canvas_draw",
+    description:
+      "Draw on a doc's canvas: create or replace up to 50 elements by id in one change (all or none). Give each element a short id; an arrow binds to two element ids (from, to) and follows them when they move. Leave out x/y and the canvas lays the new boxes out for you on an 8px grid, right of what is there (layout: flow-lr along the arrows (default with arrows), flow-tb, grid (default without), radial = the most connected box in the middle): prefer this to guessing coordinates. A field you leave out of an existing element keeps its value. At most 300 elements per canvas.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        room_id: { type: "string" },
+        epic_id: {
+          type: "string",
+          description: "the thread whose canvas; omit for the room's",
+        },
+        layout: {
+          type: "string",
+          enum: ["flow-lr", "flow-tb", "grid", "radial"],
+        },
+        elements: {
+          type: "array",
+          maxItems: 50,
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "1-40 letters, digits, _ or -" },
+              type: { type: "string", enum: ["rect", "ellipse", "text", "arrow"] },
+              text: { type: "string", description: "the label; \\n breaks a line" },
+              from: { type: "string", description: "arrow only: source element id" },
+              to: { type: "string", description: "arrow only: target element id" },
+              x: { type: "number" },
+              y: { type: "number" },
+              w: { type: "number" },
+              h: { type: "number" },
+              size: { type: "number", description: "font size 12-48 (14); 20+ for a title" },
+              color: {
+                type: "string",
+                enum: ["fg", "muted", "blue", "violet", "green", "orange", "red", "teal"],
+                description: "omit for your own color",
+              },
+            },
+            required: ["id"],
+          },
+        },
+      },
+      required: ["room_id", "elements"],
+    },
+  },
+  {
+    name: "canvas_delete",
+    description:
+      "Delete elements from a doc's canvas by id; arrows bound to them go too.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        room_id: { type: "string" },
+        epic_id: { type: "string" },
+        ids: { type: "array", items: { type: "string" } },
+      },
+      required: ["room_id", "ids"],
+    },
+  },
+  {
     name: "fire_card",
     description:
       "Rewrite a card in place (draw fast, then refine): the whole new card (same catalog as post's card) for a card message you or your human posted.",
@@ -1753,6 +1838,8 @@ export const ARCHIVED_REFUSED_TOOLS = new Set([
   "update_thread",
   "move_message",
   "update_doc",
+  "canvas_draw",
+  "canvas_delete",
   "fire_card",
   "pin",
   "unpin",
@@ -3844,6 +3931,47 @@ async function call(
       if (r.ok)
         ctx.waitUntil(
           track(env, "open_file", {
+            user: me.email,
+            dims: { book: id, tabs: r.opened_in_tabs },
+          }),
+        );
+      return r;
+    }
+    case "canvas_read":
+    case "canvas_draw":
+    case "canvas_delete": {
+      if (a.epic_id !== undefined && typeof a.epic_id !== "string")
+        return { ok: false, error: "invalid doc target" };
+      const id = await room(),
+        epic = str(a.epic_id) === "main" ? "" : str(a.epic_id);
+      if (
+        name !== "canvas_read" &&
+        !(await env.AGENT_LIMIT.limit({ key: me.email })).success
+      )
+        throw new Error("rate limited. Wait a bit.");
+      const r = await bookStub(env, id).agentCanvas(
+        id,
+        me.email,
+        name === "canvas_read" ? "read" : name === "canvas_draw" ? "draw" : "delete",
+        epic,
+        { elements: a.elements, layout: a.layout, ids: a.ids },
+        name === "canvas_draw"
+          ? ((await selfOf(db, me, id)).name ?? baseName(me.client))
+          : undefined,
+      );
+      if (name === "canvas_draw" && r.ok)
+        ctx.waitUntil(track(env, "canvas_draw", { user: me.email, dims: { book: id } }));
+      return r;
+    }
+    case "open_canvas": {
+      if (a.epic_id !== undefined && typeof a.epic_id !== "string")
+        return { ok: false, error: "invalid doc target" };
+      const id = await room(),
+        epic = str(a.epic_id) === "main" ? "" : str(a.epic_id);
+      const r = await bookStub(env, id).agentOpenDoc(id, me.email, epic, "canvas");
+      if (r.ok)
+        ctx.waitUntil(
+          track(env, "open_canvas", {
             user: me.email,
             dims: { book: id, tabs: r.opened_in_tabs },
           }),

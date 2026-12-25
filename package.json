@@ -115,6 +115,8 @@
     "check:agent-prompts": "bun scripts/agent-prompts.ts --check",
     "check:versions": "bun scripts/versions.ts --check",
     "check:release": "bun scripts/release-gate.ts",
-    "bump": "bun scripts/versions.ts"
+    "bump": "bun scripts/versions.ts",
+    "build:canvas-editor": "bun build web/features/canvas/bundle.ts --outfile dist/canvas-editor.js --minify --target browser --format iife",
+    "test:canvas:browser": "bun scripts/canvas-browser.ts"
   }
 }
