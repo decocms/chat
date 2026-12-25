@@ -6,7 +6,7 @@
   import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   import {
     chooseSlash,
-    closeSlash,
+    dismissSlash,
     slashCommand,
     slashMenu,
     type SlashId,
@@ -46,7 +46,7 @@
   bind:open={
     () => $slashMenu.open,
     (next) => {
-      if (!next) closeSlash();
+      if (!next) dismissSlash();
     }
   }
   >{#if $slashMenu.open}<PopoverContent

@@ -10183,7 +10183,8 @@ async function docSlashScreens(
       await menu.waitFor({ state: "hidden" });
       const text = await editor.innerText();
       check(
-        text.includes("#") && !text.includes("/ti"),
+        text.split("\n").some((line) => /^#\s*$/.test(line.trim())) &&
+          !text.includes("/ti"),
         `${scheme} ${width}: Enter inserts a title (${JSON.stringify(text)})`,
       );
       await shot(page, `doc-slash-title-${scheme}-${width}.png`);

@@ -8,7 +8,7 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { safeAwareness } from "./model";
 import type { Editor, EditorOptions } from "./types";
-import { closeSlash, slashMenu } from "./slash";
+import { dismissSlash, slashMenu } from "./slash";
 import { slashAria, slashExtension } from "./slashView";
 export function mountEditor(
   element: HTMLElement,
@@ -106,7 +106,7 @@ export function mountEditor(
   function removeView() {
     stopSlash();
     stopSlash = () => {};
-    closeSlash();
+    dismissSlash();
     if (view) {
       position = {
         anchor: view.state.selection.main.anchor,
@@ -142,7 +142,7 @@ export function mountEditor(
     pause() {
       if (!active || suspended) return;
       suspended = true;
-      closeSlash();
+      dismissSlash();
       if (view) {
         position = {
           anchor: view.state.selection.main.anchor,

@@ -81,12 +81,26 @@ export function closeSlash() {
 }
 
 let apply: ((id: SlashId) => void) | undefined;
+let dismiss: (() => void) | undefined;
 
 export function bindSlashApply(fn: (id: SlashId) => void) {
   apply = fn;
   return () => {
     if (apply === fn) apply = undefined;
   };
+}
+
+export function bindSlashDismiss(fn: () => void) {
+  dismiss = fn;
+  return () => {
+    if (dismiss === fn) dismiss = undefined;
+  };
+}
+
+/** Close the menu and end the `/` session, so a later caret move does not reopen it. */
+export function dismissSlash() {
+  dismiss?.();
+  closeSlash();
 }
 
 export function chooseSlash(id: SlashId) {

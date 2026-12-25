@@ -22,6 +22,7 @@ describe("slash", () => {
     expect(filterSlash("ti")).toEqual(["title"]);
     expect(filterSlash("sub")).toEqual(["subtitle"]);
     expect(filterSlash("codigo")).toEqual(["code"]);
+    expect(filterSlash("title")).toEqual(["title"]);
     expect(filterSlash("zzz")).toEqual([]);
   });
   test("inserts the block and puts the cursor at the writing place", () => {

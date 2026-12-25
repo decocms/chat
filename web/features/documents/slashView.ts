@@ -11,6 +11,7 @@ import { get } from "svelte/store";
 import { reportDocSlash } from "./api";
 import {
   bindSlashApply,
+  bindSlashDismiss,
   closeSlash,
   filterSlash,
   slashInsert,
@@ -48,8 +49,13 @@ function typedSlash(update: ViewUpdate) {
 export function slashExtension(roomId: string) {
   let view: EditorView | undefined;
   let live = false;
+  let liveAt: number | null = null;
+  const stop = () => {
+    live = false;
+    liveAt = null;
+  };
   const pick = (id?: SlashId) => {
-    if (!view) return false;
+    if (!view || !view.hasFocus) return false;
     const menu = get(slashMenu);
     const chosen = id ?? menu.ids[menu.index];
     if (!menu.open || !chosen) return false;
@@ -64,7 +70,7 @@ export function slashExtension(roomId: string) {
       selection: { anchor: from + block.cursor },
       userEvent: "input",
     });
-    live = false;
+    stop();
     closeSlash();
     view.focus();
     return true;
@@ -79,23 +85,26 @@ export function slashExtension(roomId: string) {
   const sync = (editor: EditorView, typed: boolean) => {
     const menu = get(slashMenu);
     const sel = editor.state.selection.main;
-    if (!sel.empty) {
-      live = false;
+    if (!editor.hasFocus || !sel.empty) {
+      stop();
       if (menu.open) closeSlash();
       return;
     }
     const line = editor.state.doc.lineAt(sel.head);
     const found = slashRange(line.text, sel.head - line.from);
     if (!found || inCode(editor.state, sel.head)) {
-      live = false;
+      stop();
       if (menu.open) closeSlash();
       return;
     }
+    const slashAt = line.from + found.from;
     if (typed) {
       if (!live) reportDocSlash(roomId);
       live = true;
+      liveAt = slashAt;
     }
-    if (!live) {
+    if (!live || liveAt !== slashAt) {
+      stop();
       if (menu.open) closeSlash();
       return;
     }
@@ -152,7 +161,7 @@ export function slashExtension(roomId: string) {
           key: "Escape",
           run: () => {
             if (!get(slashMenu).open) return false;
-            live = false;
+            stop();
             closeSlash();
             return true;
           },
@@ -169,15 +178,30 @@ export function slashExtension(roomId: string) {
       )
         sync(update.view, typedSlash(update));
     }),
+    EditorView.domEventHandlers({
+      blur(event) {
+        const next = event.relatedTarget;
+        if (
+          next instanceof Node &&
+          document.getElementById("doc-slash-menu")?.contains(next)
+        )
+          return false;
+        stop();
+        closeSlash();
+        return false;
+      },
+    }),
     ViewPlugin.define((editor) => {
       view = editor;
       const unbind = bindSlashApply((id) => {
         pick(id);
       });
+      const unbindDismiss = bindSlashDismiss(stop);
       return {
         destroy() {
-          live = false;
+          stop();
           unbind();
+          unbindDismiss();
           closeSlash();
         },
       };

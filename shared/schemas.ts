@@ -191,7 +191,7 @@ export const FileSourceBody = z.object({ mode: z.enum(["rendered", "code"]) });
 
 /** The `/` menu in the Doc editor (web/features/documents). The Worker writes it as the `doc_slash` event of the
  *  room. The body is empty: never the document text. */
-export const DocSlashBody = z.object({});
+export const DocSlashBody = z.strictObject({});
 
 /** "Compartilhar" on a room app's card (src/share.ts): a public, read-only link to that app's HTML. */
 export const ShareBody = z.object({
