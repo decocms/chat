@@ -330,6 +330,24 @@ test("the fields that ask for work stay, also for a thread with no line of its o
   expect(r.epics_left_out?.with_vibe_notes).toEqual(["flagged"]);
 });
 
+test("a thread is found by the message it started from, also in a look back and past the limit of lines", async () => {
+  const { say, thread, read } = await world();
+  const old = NOW - 30 * DAY;
+  // Quiet for a month, but its message is one of the latest 40: it has a line.
+  const quiet = thread("quiet", { ts: old });
+  const from = new Map<string, number>();
+  for (let i = 0; i < READ_INDEX_MAX + 5; i++) from.set(`t${i}`, thread(`t${i}`, { ts: NOW - i }));
+  const back = await read({ all: true });
+  for (const [id, message] of [...from, ["quiet", quiet] as const])
+    expect(back.epics.find((e) => e.from_message_id === message)?.id).toBe(id);
+  await read();
+  // No message of theirs in the read: the recent lines still say where they started.
+  say("t0", "news");
+  const lines = (await read()).epics;
+  expect(lines).toHaveLength(READ_INDEX_MAX + 1);
+  expect(lines.every((e) => e.from_message_id === from.get(e.id))).toBe(true);
+});
+
 test("news in many threads: your human's thread comes whole first, the others say what they have", async () => {
   const { say, thread, read } = await world();
   for (let i = 0; i < 12; i++) thread(`t${i}`, { doc: "d".repeat(20_000) });

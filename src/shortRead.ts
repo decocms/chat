@@ -50,7 +50,7 @@ type IndexThread = {
 };
 
 /** One line for each thread that did not come whole, and the count of the rest. Always a line: a thread that this read
- *  names (`named`), an answer thread of a message it names (`messages`), and one whose question waits for its answer.
+ *  names (`named`), one that starts from a message it names (`messages`), and one whose question waits for its answer.
  *  `recent: false` (a read of one thread) leaves out the ones that are only recent. */
 export function threadIndex(
   threads: readonly IndexThread[],
@@ -65,7 +65,7 @@ export function threadIndex(
 ) {
   const must = (e: IndexThread) =>
     o.named.has(e.id) ||
-    (!!e.answer && !!e.from_msg && o.messages.has(e.from_msg)) ||
+    (!!e.from_msg && o.messages.has(e.from_msg)) ||
     (!e.done && o.unanswered(e.id));
   const recent = new Set(
     o.recent
@@ -94,9 +94,9 @@ export function threadIndex(
         status: e.status,
         // A thread with news whose doc did not fit: how many of its messages are in this read.
         new_messages: o.news.get(e.id),
-        ...(e.answer
-          ? { answer: true, from_message_id: e.from_msg ?? undefined }
-          : {}),
+        // An agent finds the thread of a message (the one its `ack` opened) by this.
+        from_message_id: e.from_msg ?? undefined,
+        answer: e.answer || undefined,
         unanswered: o.unanswered(e.id) || undefined,
         vibe_notes: e.flags,
         task_notes: tasks.length

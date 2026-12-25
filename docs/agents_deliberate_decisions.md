@@ -10002,7 +10002,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The new messages of one read have a limit of 20,000 characters, together with the limit of 60 that was there. The first message always comes whole. Before, the messages after the first 60 were marked as read and never came.
   - The threads with news have a limit of 40,000 characters together. The threads with a message for this agent come first. A thread that does not fit is one line with `new_messages`.
   - A context message is cut at 700 characters (`cut: true`), or at 4,000 with `epic_id`. It has `by_your_human`, not `from_your_human`, so an agent does not do an old request again.
-  - "Recently active" is the last 7 days, at most 30 threads. A thread always has a line when `unacked`, `due_reminders` or `brief_requests` names it, or when its question waits for an answer.
+  - "Recently active" is the last 7 days, at most 30 threads. A thread always has a line when `unacked`, `due_reminders` or `brief_requests` names it, when it starts from a message of this read, or when its question waits for an answer. Each line has `from_message_id`, because agents find the thread of a message by it.
   - `all: true` returns no thread whole, because it has no news. With `epic_id` it returns the latest messages of that thread, not of the room.
   - The room document comes in each read, cut at 8,000 characters (before: 20,000). A read of a different thread leaves it out.
   - `full: true` is the explicit way to get all the threads. An older CLI gets the short read too, because the server makes it.
