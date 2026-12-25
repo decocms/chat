@@ -30,7 +30,9 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { paneIcons } from "./paneIcons";
   import { paneFocus } from "../room-layout/focus";
-  import { OWN_ACTION, clickOffset } from "./caret";
+  import { OWN_ACTION, quotedText } from "./caret";
+  import Popover from "../../lib/studio/Popover.svelte";
+  import PopoverContent from "../../lib/studio/PopoverContent.svelte";
   let {
     text,
     epic,
@@ -149,45 +151,43 @@
     if ("node" in block) collect(block.node);
     return keys.length ? "apps:" + JSON.stringify(keys) : "block:" + index;
   }
-  // Click the text to edit it, the caret where the click was (Pamela, deco.chat thread 831557c7). Not while its
-  // Claude writes the answer, and not for someone who only reads the room. A link, a task, a card or an app keeps
-  // its own click; a drag only selects.
-  const clickEdits = $derived(
-    !!text.trim() && !writer && props.room.members.includes(props.room.me),
-  );
   let root = $state<HTMLElement>(),
     content = $state<HTMLElement>(),
     width = $state(0);
   // Under 600 px (a phone, a narrow pane) a table of 3+ columns reads as cards (Pamela, deco.chat thread f1559c1d).
   const tableCards = $derived(width > 0 && width < 600);
-  function clickToEdit(event: MouseEvent) {
-    const target = event.target;
-    if (
-      !clickEdits ||
-      !root ||
-      !content ||
-      event.button !== 0 ||
-      event.defaultPrevented ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey ||
-      !(target instanceof Element) ||
-      target.closest(OWN_ACTION) ||
-      !(content.contains(target) || target === root)
-    )
-      return;
+  // A click on the text only selects (Gui, deco.chat msg 8757); "Editar" in the doc bar edits. Text selected in the
+  // doc: "Citar na resposta" over it puts the passage in the composer as a quote chip (the apps' compose: quotes
+  // go before the typed text, then the composer takes the focus).
+  let pick = $state<{ text: string; rect: DOMRect } | null>(null);
+  const pickAnchor = $derived(
+    pick ? { getBoundingClientRect: () => pick!.rect } : null,
+  );
+  function pickSelection() {
     const selection = getSelection();
-    if (
-      selection &&
-      !selection.isCollapsed &&
-      root.contains(selection.anchorNode)
-    )
-      return;
-    owner.editAt(
-      clickOffset(content, text, event.clientX, event.clientY),
-      event.clientY - root.getBoundingClientRect().top,
-    );
+    const range =
+      selection && !selection.isCollapsed && selection.rangeCount
+        ? selection.getRangeAt(0)
+        : null;
+    const text = range ? selection!.toString().trim() : "";
+    pick =
+      content &&
+      range &&
+      text &&
+      props.apps?.compose &&
+      content.contains(range.commonAncestorContainer)
+        ? { text, rect: range.getBoundingClientRect() }
+        : null;
+  }
+  function quote() {
+    const text = pick?.text;
+    pick = null;
+    if (!text || !current()) return;
+    props.apps?.compose?.({
+      text: "",
+      quotes: [{ label: text.replace(/\s+/g, " "), text: quotedText(text) }],
+    });
+    getSelection()?.removeAllRanges();
   }
   // ⌘A / Ctrl+A with the preview focused selects only the doc, not the page.
   function selectAll(event: KeyboardEvent) {
@@ -320,9 +320,11 @@
     // In Expand the composer floats over the doc's foot: the end scrolls clear of it.
     $paneFocus && "pb-32",
   ]}
-  onclick={clickToEdit}
   onkeydown={selectAll}
+  onkeyup={pickSelection}
+  onpointerup={pickSelection}
   onpointerdown={(event) => {
+    pick = null;
     if (
       event.button === 0 &&
       event.pointerType === "mouse" &&
@@ -381,16 +383,8 @@
         ? "Preview shown as plain text. The full document remains available to read, copy and edit."
         : "Prévia em texto simples. O documento completo continua disponível para ler, copiar e editar."}
     </p>{/if}
-  <!-- The doc's text: a click here edits (cursor and a light outline say so), unless it lands on its own action. -->
-  <div
-    bind:this={content}
-    data-document-text
-    class={[
-      "-mx-2 rounded-control px-2 outline-1 outline-transparent transition-colors",
-      clickEdits &&
-        "cursor-text hover:bg-muted/35 hover:outline-border [&:has(a:hover,button:hover,input:hover,label:hover,[data-document-app]:hover,[data-document-card]:hover,[data-document-diagram]:hover,[data-document-tasks]:hover)]:bg-transparent [&:has(a:hover,button:hover,input:hover,label:hover,[data-document-app]:hover,[data-document-card]:hover,[data-document-diagram]:hover,[data-document-tasks]:hover)]:outline-transparent [&_[data-document-tasks]]:cursor-auto",
-    ]}
-  >
+  <!-- The doc's text: a click selects, as text anywhere else; "Editar" in the doc bar edits. -->
+  <div bind:this={content} data-document-text>
     {#each blocks as block, index (blockKey(block, index))}
       {#if "tasks" in block}{@render writing()}
         <section data-document-tasks class="my-3">
@@ -421,3 +415,27 @@
   </div>
   {#if writer && !blocks.some((block) => "tasks" in block)}{@render writing()}{/if}
 </div>
+{#if pickAnchor}<Popover
+    open
+    onOpenChange={(open) => {
+      if (!open) pick = null;
+    }}
+    ><PopoverContent
+      customAnchor={pickAnchor}
+      side="top"
+      sideOffset={6}
+      class="w-auto p-1"
+      data-doc-quote
+      onOpenAutoFocus={(event) => event.preventDefault()}
+      onCloseAutoFocus={(event) => event.preventDefault()}
+      ><Button
+        variant="ghost"
+        size="sm"
+        onpointerdown={(event: PointerEvent) => event.preventDefault()}
+        onclick={quote}
+        ><Icon icon="align-left" size={16} />{props.lang === "en"
+          ? "Quote in reply"
+          : "Citar na resposta"}</Button
+      ></PopoverContent
+    ></Popover
+  >{/if}

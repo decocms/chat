@@ -9949,10 +9949,11 @@ async function killThreadScreens(
 }
 
 /**
- * Click the doc to edit it, and copy it (--doc-click, Pamela, deco.chat thread 831557c7). At 1440 px in light and
- * dark: the doc with the pointer on its text (the copy button next to the pencil, the text's outline), after a click on
- * copy ("Copiado", the doc's Markdown on the clipboard), and the editor after a click on a word (the caret at that word).
- * A click on a link opens it and does not edit. The run fails if one of these is not so.
+ * Select and copy the doc (--doc-click; copy: Pamela, deco.chat thread 831557c7; a click selects: Gui, msg 8757). At
+ * 1440 px in light and dark: the doc with the pointer on its text (the copy button next to the pencil), after a click
+ * on copy ("Copiado", the doc's Markdown on the clipboard), a line selected with "Citar na resposta" over it, and the
+ * composer with that line as a quote. A click on a link or on the text does not edit. The run fails if one of these
+ * is not so.
  */
 async function docClickScreens(
   browser: import("playwright").Browser,
@@ -9973,7 +9974,7 @@ async function docClickScreens(
     "",
     "## Escopo",
     "",
-    "- Clicar no texto do doc abre a edição no ponto clicado",
+    "- Clicar no texto do doc seleciona; Editar abre a edição",
     "- O botão de copiar copia o doc em `Markdown`",
     "",
   ].join("\n");
@@ -10050,46 +10051,50 @@ async function docClickScreens(
         .getAttribute("aria-pressed")) === "false",
       `${scheme}: a click on a link does not edit`,
     );
-    // Click inside "lojas": the caret goes there in the editor.
-    const point = await word.evaluate((node) => {
-      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-      let text = walker.nextNode();
-      while (text && !text.textContent!.includes("lojas"))
-        text = walker.nextNode();
-      if (!text) throw new Error("no text with lojas");
-      const range = document.createRange();
-      const offset = text.textContent!.indexOf("lojas") + 2;
-      range.setStart(text, offset);
-      range.setEnd(text, offset + 1);
-      const rect = range.getBoundingClientRect();
-      return { x: rect.left + 1, y: rect.top + rect.height / 2 };
-    });
-    await desk.mouse.click(point.x, point.y);
-    const editor = desk.locator("[data-document-editor] .cm-content");
-    await editor.waitFor();
-    await desk.waitForFunction(() =>
-      (
-        document.querySelector("[data-document-editor] .cm-content")
-          ?.textContent ?? ""
-      ).includes("Pôr a 1.11"),
-    );
+    // A click inside "lojas" only selects (Gui, deco.chat msg 8757): no editor.
+    const line = await word.boundingBox();
+    if (!line) throw new Error("doc-click: no line box");
+    // the paragraph's first line (it wraps at 1440 px)
+    const middle = line.y + 10;
+    await desk.mouse.click(line.x + line.width / 2, middle);
     await desk.waitForTimeout(500);
-    const caret = await desk.evaluate(() => {
-      const selection = getSelection();
-      if (!selection?.rangeCount) return "";
-      const range = selection.getRangeAt(0);
-      const text = range.startContainer.textContent ?? "";
-      return text.slice(range.startOffset - 4, range.startOffset + 3);
-    });
-    await desk.screenshot({
-      path: join(out, `doc-click-edit-${scheme}-1440.png`),
-    });
-    shots.push(`doc-click-edit-${scheme}-1440.png`);
     check(
-      caret === "s lojas",
-      `${scheme}: the caret is in the clicked word (${JSON.stringify(caret)})`,
+      (await desk.locator("[data-document-editor]:visible").count()) === 0 &&
+        (await desk
+          .locator("[data-document-edit]")
+          .getAttribute("aria-pressed")) === "false",
+      `${scheme}: a click on the text does not edit`,
     );
-
+    // A drag selects the line: "Citar na resposta" over it puts it in the composer as a quote.
+    await desk.mouse.move(line.x + 1, middle);
+    await desk.mouse.down();
+    await desk.mouse.move(line.x + line.width - 1, middle, { steps: 8 });
+    await desk.mouse.up();
+    const quote = desk.locator("[data-doc-quote] button");
+    await quote.waitFor({ timeout: 3000 });
+    await desk.waitForTimeout(400);
+    await desk.screenshot({
+      path: join(out, `doc-click-select-${scheme}-1440.png`),
+    });
+    shots.push(`doc-click-select-${scheme}-1440.png`);
+    await quote.click();
+    const chip = desk.locator("[data-composer-quote]");
+    await chip.waitFor({ timeout: 3000 });
+    check(
+      (await chip.getAttribute("title"))?.startsWith("> Pôr a 1.11") === true,
+      `${scheme}: the composer has the passage as a quote`,
+    );
+    check(
+      await desk.evaluate(
+        () => document.activeElement?.closest("[data-composer]") !== null,
+      ),
+      `${scheme}: the composer has the focus`,
+    );
+    await desk.waitForTimeout(400);
+    await desk.screenshot({
+      path: join(out, `doc-click-quoted-${scheme}-1440.png`),
+    });
+    shots.push(`doc-click-quoted-${scheme}-1440.png`);
     await context.close();
   }
 }
