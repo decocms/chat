@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--doc-slash] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--doc-slash] [--doc-select] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4289,6 +4289,7 @@ try {
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("doc-slash")) await docSlashScreens(browser, shots);
+  if (flag("doc-select")) await docSelectScreens(browser, shots);
   if (flag("doc-table") || flag("doc-table-before"))
     await docTableScreens(browser, shots);
   if (flag("webhooks")) await webhookScreens(browser, shots);
@@ -10188,6 +10189,94 @@ async function docSlashScreens(
         `${scheme} ${width}: Enter inserts a title (${JSON.stringify(text)})`,
       );
       await shot(page, `doc-slash-title-${scheme}-${width}.png`);
+      await context.close();
+    }
+  }
+}
+
+/**
+ * The selection bar in the Doc editor (--doc-select). At 1440 px and 390 px, light and dark, it opens the Doc, selects
+ * a title, saves the bar, and turns the title into a subtitle. The run fails if the bar does not show, if Subtítulo
+ * does not insert `## `, or if the bar stays after the selection ends.
+ */
+async function docSelectScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`doc-select: ${text}`);
+    console.log(`doc-select: ok: ${text}`);
+  };
+  const doc = ["# Título da sala", "", "Um parágrafo."].join("\n");
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390] as const) {
+      const phone = width === 390;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 844 : 900 },
+        isMobile: phone,
+        hasTouch: phone,
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      const made = await fetch(`${base}/api/books`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ title: `Doc com seleção (${scheme} ${width})` }),
+      });
+      if (!made.ok) throw new Error(`doc-select: create room: ${made.status}`);
+      const { id } = (await made.json()) as { id: string };
+      await page.goto(`${base}/b/${id}`, {
+        waitUntil: "networkidle",
+        timeout: 90_000,
+      });
+      await commands(page, id, [{ t: "doc", text: doc }]);
+      const preview = page.locator(
+        "[data-document] [data-document-preview]:visible",
+      );
+      if (!(await preview.count())) {
+        const button = page.locator('[data-room-pane-button="doc"]:visible');
+        if (phone) await button.first().tap();
+        else await button.first().click();
+      }
+      await preview.getByText("Título da sala").waitFor();
+      if (phone) await preview.getByText("Título da sala").tap();
+      else await preview.getByText("Título da sala").click();
+      const editor = page.locator("[data-document-editor] .cm-content");
+      await editor.waitFor();
+      await editor.locator(".cm-line").first().click();
+      await page.keyboard.press("Home");
+      await page.keyboard.down("Shift");
+      await page.keyboard.press("End");
+      await page.keyboard.up("Shift");
+      const bar = page.locator("#doc-select-bar");
+      await bar.waitFor();
+      check(
+        (await bar.getByRole("button").count()) === 6,
+        `${scheme} ${width}: the bar lists six blocks`,
+      );
+      await shot(page, `doc-select-bar-${scheme}-${width}.png`);
+      const subtitle = bar.getByRole("button", { name: "Subtítulo" });
+      if (phone) await subtitle.tap();
+      else await subtitle.click();
+      await page.waitForTimeout(200);
+      const text = await editor.innerText();
+      check(
+        text.split("\n").some((line) => line.trim() === "## Título da sala"),
+        `${scheme} ${width}: Subtítulo turns the title (${JSON.stringify(text)})`,
+      );
+      await shot(page, `doc-select-subtitle-${scheme}-${width}.png`);
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(200);
+      check(
+        (await page.locator("#doc-select-bar").count()) === 0,
+        `${scheme} ${width}: the bar closes when the selection ends`,
+      );
       await context.close();
     }
   }

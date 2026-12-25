@@ -8,7 +8,9 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { safeAwareness } from "./model";
 import type { Editor, EditorOptions } from "./types";
+import { closeSelect } from "./block";
 import { dismissSlash, slashMenu } from "./slash";
+import { selectExtension } from "./selectView";
 import { slashAria, slashExtension } from "./slashView";
 export function mountEditor(
   element: HTMLElement,
@@ -85,6 +87,7 @@ export function mountEditor(
         EditorView.lineWrapping,
         attrs.of(EditorView.contentAttributes.of(contentAttrs())),
         slashExtension(options.target.roomId),
+        selectExtension(options.target.roomId),
         yCollab(text, provider.awareness, { undoManager }),
       ],
     });
@@ -107,6 +110,7 @@ export function mountEditor(
     stopSlash();
     stopSlash = () => {};
     dismissSlash();
+    closeSelect();
     if (view) {
       position = {
         anchor: view.state.selection.main.anchor,
@@ -143,6 +147,7 @@ export function mountEditor(
       if (!active || suspended) return;
       suspended = true;
       dismissSlash();
+      closeSelect();
       if (view) {
         position = {
           anchor: view.state.selection.main.anchor,

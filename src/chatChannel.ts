@@ -23,6 +23,7 @@ const OWN_ROUTES = new Set([
   "forwarded",
   "file-source",
   "doc-slash",
+  "doc-select",
 ]);
 /** A request that would write in a chat channel: every changing /api/books/:id route but the ones above, and the doc's
  *  co-editing socket. One check for all routes, so a new route is closed until somebody opens it here. */

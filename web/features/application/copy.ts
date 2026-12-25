@@ -2222,6 +2222,8 @@ const EN: Readonly<Record<string, string>> = {
   Citação: "Quote",
   Diagrama: "Diagram",
   "Inserir bloco": "Insert block",
+  Texto: "Text",
+  "Editar bloco": "Edit block",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

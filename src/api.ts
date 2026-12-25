@@ -183,6 +183,7 @@ import {
   ForwardedBody,
   FileSourceBody,
   DocSlashBody,
+  DocSelectBody,
   ShareBody,
   ShareResult,
   ShareState,
@@ -1275,6 +1276,14 @@ export const api = roomPosts
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     svc.track("doc_slash", { book: id });
+    return c.json(ok, 200);
+  })
+  // A person selected text in the Doc editor. The body is empty, for the event.
+  .post("/api/books/:id/doc-select", body(DocSelectBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    svc.track("doc_select", { book: id });
     return c.json(ok, 200);
   })
   // "Compartilhar" on a room app's card (src/share.ts): a public, read-only link to the app. Not under

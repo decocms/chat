@@ -193,6 +193,10 @@ export const FileSourceBody = z.object({ mode: z.enum(["rendered", "code"]) });
  *  room. The body is empty: never the document text. */
 export const DocSlashBody = z.strictObject({});
 
+/** The selection bar in the Doc editor (web/features/documents). The Worker writes it as the `doc_select` event of the
+ *  room. The body is empty: never the document text. */
+export const DocSelectBody = z.strictObject({});
+
 /** "Compartilhar" on a room app's card (src/share.ts): a public, read-only link to that app's HTML. */
 export const ShareBody = z.object({
   book: z.string().check(z.regex(/^[a-z0-9]{6,40}$/)),

@@ -24,7 +24,9 @@
   import { paneIcons } from "./paneIcons";
   import { paneFocus } from "../room-layout/focus";
   import { copyChatText } from "../chat/clipboard";
+  import DocSelectBar from "./DocSelectBar.svelte";
   import DocSlashMenu from "./DocSlashMenu.svelte";
+  import { closeSelect } from "./block";
   import { dismissSlash } from "./slash";
   let {
     owner,
@@ -152,8 +154,10 @@
       $view.denied ||
       $view.mode !== "edit" ||
       $view.status === "fallback"
-    )
+    ) {
       dismissSlash();
+      closeSelect();
+    }
   });
 </script>
 
@@ -430,7 +434,7 @@
     ></div>
     {#if props.pane === "doc" && !$view.denied && $view.mode === "edit" && $view.status !== "fallback"}<DocSlashMenu
         {t}
-      />{/if}
+      /><DocSelectBar {t} />{/if}
     {#if !$view.denied}{#if $view.mode === "edit" && $view.status === "fallback"}<div
           class="flex min-h-0 flex-1 flex-col p-3"
         >

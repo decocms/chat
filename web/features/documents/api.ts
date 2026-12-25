@@ -9,3 +9,13 @@ export function reportDocSlash(roomId: string) {
     })
     .catch(() => {});
 }
+
+/** The `doc_select` event. It never blocks the bar: a failure is ignored. */
+export function reportDocSelect(roomId: string) {
+  void client("/")
+    .api.books[":id"]["doc-select"].$post({
+      param: { id: encodeURIComponent(roomId) },
+      json: {},
+    })
+    .catch(() => {});
+}

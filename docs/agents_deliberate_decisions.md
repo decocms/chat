@@ -10014,3 +10014,13 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Change `filterSlash` in `web/features/documents/slash.ts`.
 - Status: open
 
+### 2026-12-25 · feat/doc-slash · Selection bar on the Markdown editor
+
+- Agent: grok-4.7
+- Context: A person asked to select text in the Doc and change a title into a subtitle, and the other blocks.
+- Decision: Show a bar of icon buttons when the selection is not empty. Transform each selected line: Texto, Título, Subtítulo, Lista, Citação. Código wraps the selection in a fence. Keep the bar state in `block.ts`, so `DocumentPanel` does not import `editor.ts`. Track `POST /api/books/:id/doc-select` as `doc_select`. Skip the bar in code. Leave Tabela and Diagrama to the `/` menu.
+- Other options: Reuse the `/` menu on a selection (the `/` menu inserts a new block). A native Markdown toolbar above the editor (it stays on screen with no selection). Include Tabela and Diagrama (a selection is not a new empty block).
+- Risk: low
+- Undo: Remove the bar, the route and the event.
+- Status: open
+
