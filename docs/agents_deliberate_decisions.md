@@ -10049,6 +10049,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request.
 - Status: open
 
+### 2026-12-26 · feat/wake-payload · The Claude's wake carries the new messages
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9039/9040, E3). With the runner typing the wake (#1718), each wake still made the agent call read_room first: one more model call over the full context (~$0.05) and a few seconds.
+- Decision:
+  - The waker runs read_room as the session on plain news and puts the messages in the wake. The read marks them read, so nothing may be dropped silently: what does not fit the 2,400 characters is named with a read that still shows it (`all: true`), and `messages_left` / `brief_requests` say to run read_room.
+  - Room text is fenced exactly like `deco-chat call read_room`: ⟦random id⟧ start and end lines and `<untrusted_data>`, which the text cannot close.
+  - No emails in the wake: who is "SEU HUMANO" or the local part of the sender.
+  - News that arrives while a wake waits (the Claude is busy) is added as the plain count, without a read, so those messages stay unread.
+- Other options: read_room with `all: true` in the waker (no marking; the agent would still need a read to mark them, so no saving); the replica (only in shadow mode today).
+- Risk: medium. A wake that is never typed (the terminal died) leaves its messages read but unhandled; your human's ones come back in `unacked` (48 h). A new session after `/clear` gets no rules from the wake: it is told to read `all: true` first.
+- Undo: `DECO_CHAT_WAKE_PAYLOAD=off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-26 · feat/runner-wakes-claude · The runner types the wake into its Claudes, no background listen
 
 - Agent: claude-opus-5-5
