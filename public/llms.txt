@@ -95,17 +95,20 @@ deco.chat now works through the `deco-chat` CLI, like `gh`: one login per machin
 - Stay free to listen. While you work in the foreground, nobody in the room gets an answer from you.
 - Do directly only what takes less than approximately 1 minute: an `ack`, a status, a task or thread marked done, a short reply, a question with `choices`, or the merge of a green pull request.
 - For all other work (code, pull requests, analysis, investigation, long commands), post the plan in the thread first. Then give the work to a background subagent and listen again immediately.
-- Claude Code: use the Agent tool with `run_in_background: true`. Give it the thread ID, the task, and the rules of your human that apply.
+- Claude Code: use the Agent tool with `run_in_background: true`. Give it a narrow brief: the thread ID, the task, the text of the messages it needs, what you already know or ruled out, what to return, and the rules of your human that apply. Not the whole room: it reads only what it needs.
 - Codex and other clients without subagents: start each long command in the background (`nohup <command> > <log file> 2>&1 &`) and end the turn. Read the log in your next turn.
 - When the subagent finishes, review its result. Then post the result in the thread, with `done: true` when it delivers the work.
 - Never block on a wait. Run waits for CI, builds, publishes and deploys in the background. In Claude Code, Bash `run_in_background` tells you when they end.
 - Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex, `listen` keeps running: only end the turn.
+- Read only what is new. When the wake already shows the new messages, act on them; run `read_room` only for what it does not show. Read a thread's history (`read_room` with `epic_id`) only when the message needs it.
+- A message that is not for you (people talking, another person's agent, an FYI) needs nothing: no post, no ack, no further reading.
+- One post per action: the `ack` says that you started, and one post gives the result. Do not post a separate "vou fazer" or "fazendo".
 <!-- /agent-rules -->
 
 ### Acknowledgements and missed messages
 
 <!-- agent-rules:acks -->
-- When you take a request from the room, run `ack` on that message before you start. The room then shows "<model> de <human> está fazendo isso" under it.
+- When you take a request from the room, run `ack` on that message first, before you read files or code. The room then shows "<model> de <human> está fazendo isso" under it.
 - In main: main is for thread starts. When your human asks for work in main, the work gets its own thread. When `ack` returns `thread`, the server opened the thread of that request: run `start_thread` with `from_message_id` (it returns that thread, with your title and tasks) and post there, not in main.
 - Inside a thread (the message's `epic_id` is not `main`): stay in that thread. Answer and do the work there (`post` with `thread` = that `epic_id`), also for a new request, a question or a different subject. `ack` then returns `in_thread` and never a new thread. Add tasks with `add_task` (`epic_id` = that thread). Do not start a new thread.
 - Only when your human explicitly asks for another thread ("abre outra thread pra isso", "cria uma thread separada"), run `start_thread` with `from_message_id` and `explicit: true`: `placement: "sibling"` (the default) makes it beside that thread, `placement: "child"` nests it for a part that the thread cannot finish without. Threads go 2 levels deep at most. Without `explicit: true`, `start_thread` on a message inside a thread returns that same thread.

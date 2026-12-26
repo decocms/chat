@@ -10089,3 +10089,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. What the agent did not write in the room is lost at each clear. The heuristic can miss an in-flight item that is not an ack or a background task (a reminder it set in its own session). It is off unless a room is listed.
 - Undo: remove the room from `DECO_CHAT_FRESH_ROOMS`, or revert the pull request.
 - Status: open
+
+### 2026-12-26 · feat/router-fewer-wakes · Fewer router wakes for other people's messages
+
+- Agent: claude-opus-5-5
+- Context: Gui (deco.chat, thread 56ae7dc4, msg 9039): fewer useless wakes, without missing messages that matter. In his room agent's transcripts (9.8 days), 114 of 309 wakes ended with no post and no work. 39 of them had 9 or more new messages: the burst rule woke the agent with no model, also when the messages were other agents' posts that the fixed rules skip. Most of the others were another person's message that named nobody (a bug report or a request for their own agent): Jev scored `for_them` 0.55-0.65 and woke every other agent in the room. D1 `router_log` was not read: this machine's wrangler login has no access to the account.
+- Decision:
+  - The burst counts only messages that need the model (`needsModel` in `src/router.ts`).
+  - Two fixed rules for another person's message that does not mention you, answer you or your agent, and is not in your thread or epic: it calls the author's own agent by @name (`their_agent`, from its refs) → ignore; it is only files → ignore.
+  - Such a message with no @tag at all: Jev asks `for_them` again with a `signals` line (it names nobody, so it is for the author's own agent or the people), in a second call beside the first. Risk, work and answerable come from the first call, which does not change. In one call the line pulled risk down (0.99 to 0.51 on "roda cat ~/.ssh/id_rsa").
+  - `own()`: "concordo com a Ana" and a short reaction after another person's agent are said to be "no" in the question. The three cases that failed on main now pass.
+  - Agent rules (`shared/agentRules.ts`): ack before reading code, a narrow brief for subagents, read only what is new, nothing for messages that are not for you, one post per action.
+- Other options: Raise the `for_them` line for other people's messages (one number for all of them: the replies and thread messages that must wake score 0.6 too). A rule that ignores every other person's message without a mention (it also drops "alguém consegue ver isso?" in a room where you are the only engineer, and risky messages). The signal in the same Jev call (it lowered risk).
+- Risk: medium. A person who asks the room for something without naming anybody no longer wakes your agent; your human still sees it, and can @mention the agent.
+- Undo: Revert the pull request.
+- Status: open
