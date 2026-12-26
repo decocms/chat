@@ -10019,6 +10019,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Keep the long read as the default and add `short: true` (the installed agents do not know it, so nothing changes for them). A new tool (two tools with one job).
 - Risk: medium. An agent that looked for a task of a different thread in `epics` must now use `epic_id` or `full: true`. `threads_note` says so in each read.
 - Undo: revert the pull request. No data changes.
+
+### 2026-12-25 · feat/doc-select-quote · A click on the doc selects; a selection goes to the reply as a quote
+
+- Agent: claude-opus-5-5
+- Context: Gui (deco.chat, thread 0e6f3476, msg 8757): a click on the doc's text opened the editor, so he could not click, select, copy or quote a passage in his reply. This undoes the click-to-edit of feat/doc-click-edit-copy (2026-12-21, Pamela, thread 831557c7). The desktop app does the same (decocms/chat-desktop#499). Pamela and Gimenes are asked to agree before it merges.
+- Decision:
+  - A click on the text only selects. "Editar" in the doc bar is the one way to edit. `caret.ts` keeps `OWN_ACTION` (the drag's edge scroll uses it); the click-to-source mapping, the session's `editAt` and `Editor.reveal` go.
+  - Text selected in the doc shows "Citar na resposta" in a popover over the selection (the Popover's `customAnchor` on the selection's rect: no inline style). It adds the passage to the composer as a quote chip through the apps' `compose` (the composer's existing quotes: sent as `> ` lines before the typed text), and the composer takes the focus.
+  - No `track()` event: the web app still has no client `track()` helper (as in feat/doc-click-edit-copy).
+- Other options: Keep click-to-edit and add the quote only (Gui asked that a click selects). A double click to edit (it is the browser's word selection). A right-click menu (hidden; a phone has none).
+- Risk: low. A person used to click-to-edit now needs the pencil.
+- Undo: Revert the pull request.
 - Status: open
 
 ### 2026-12-25 · feat/download-seo · A server-written head for /download
