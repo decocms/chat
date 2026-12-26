@@ -10088,6 +10088,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: a server-side read of the agent's open acks (a new tool or a desired-list field: a server change for an experiment); clearing when a message arrives (it already woke the old conversation); finding the new session from the newest transcript in the folder (another Claude in the same folder can be newer).
 - Risk: medium. What the agent did not write in the room is lost at each clear. The heuristic can miss an in-flight item that is not an ack or a background task (a reminder it set in its own session). It is off unless a room is listed.
 - Undo: remove the room from `DECO_CHAT_FRESH_ROOMS`, or revert the pull request.
+- Status: open
 
 ### 2026-12-26 · feat/router-fewer-wakes · Fewer router wakes for other people's messages
 
