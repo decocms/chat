@@ -1014,6 +1014,22 @@ const EN: Readonly<Record<string, string>> = {
   "ou Cmd+V": "or Cmd+V",
   "Mencionar alguém": "Mention someone",
   "Mencionar sala": "Mention a room",
+  Comandos: "Commands",
+  "Resumir a conversa": "Summarize the conversation",
+  "Listar pendências": "List pending items",
+  "Resuma esta thread: o que foi pedido, o que já foi feito e o que falta.":
+    "Summarize this thread: what was asked, what is done and what is left.",
+  "Liste o que está pendente nesta thread e quem está com cada coisa.":
+    "List what is pending in this thread and who has each item.",
+  "Resuma esta conversa: o que foi pedido, o que já foi feito e o que falta.":
+    "Summarize this conversation: what was asked, what is done and what is left.",
+  "Liste o que está pendente nesta conversa e quem está com cada coisa.":
+    "List what is pending in this conversation and who has each item.",
+  "Thread em A fazer": "Thread moved to To do",
+  "Thread em Fazendo": "Thread moved to Doing",
+  "Thread em revisão": "Thread moved to In review",
+  "Não deu para mudar o status da thread.":
+    "Couldn't change the thread status.",
   "Criar votação": "Create poll",
   "Mensagem…": "Message…",
   "Redimensionar documento": "Resize doc",

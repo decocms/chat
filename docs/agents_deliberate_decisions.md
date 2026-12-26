@@ -10048,3 +10048,41 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A local or preview Worker writes the production URLs in its head, so its og image is the production one.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-25 · feat/composer-slash · Recipe rows share the stars-01 icon
+
+- Agent: Grok 4.7
+- Context: The `/` menu will grow to many commands. The person asked for one icon for each kind of command, and for an AI icon on the two recipes (`/resumir` and `/pendencias`). The sprite has `stars-01` and `cpu-chip-01`.
+- Decision: Both recipe rows use `stars-01`. The app already uses `stars-01` for Agents and for AI. `cpu-chip-01` is the phone button of "Seus agents".
+- Other options: `cpu-chip-01` (already the agents button on a phone). A distinct icon for each recipe (`align-left` and `list`).
+- Risk: low. Only the `/` menu rows change.
+- Undo: Revert the icon on the slash rows.
+- Status: open
+
+### 2026-12-25 · feat/composer-slash · Slash menu writes a request, never sends it
+
+- Agent: Grok 4.7
+- Context: A `/` at the start of the room composer opens two commands. The request is for the person's agent. The other lists of the composer pick on pointerdown.
+- Decision:
+  - A pick writes the request in the field. It never sends. The person reads, edits and presses Enter again.
+  - The slash rows pick on click, with mousedown to keep the focus. The other lists still pick on pointerdown, which on a phone can pick a row while the person scrolls.
+  - No `track()` event: the browser app has no event path (the same as the earlier entries). Pull request 1710 is still open, so this change does not follow its event route.
+- Other options: Send the request at once (the person cannot edit it). Pick on pointerdown, as the other lists (a scroll on a phone can pick a row). Add a browser event route, as pull request 1710 does for the Doc menu.
+- Risk: low. Only the room composer in the browser changes.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-25 · feat/composer-slash · Thread slash commands change status
+
+- Agent: Grok 4.7
+- Context: The person asked for manual `/` commands, only in threads, to mark a thread done, move it to A fazer and move it to revisão. A thread also has Fazendo. The status menu already lists the four states.
+- Decision:
+  - In a thread, `/` also lists `/afazer`, `/fazendo`, `/revisao` and `/feita` (`/todo`, `/doing`, `/review`, `/done` in English). The main chat keeps only the recipes.
+  - A pick clears the whole draft and sends `epic.status` with `via: "menu"`. It does not send a message. The server `epic_status` event then says `via: "menu"`, as the thread menu does.
+  - The command of the status the thread already has stays out of the list.
+  - The four action rows share `flag-01`. Recipes keep `stars-01`.
+  - The done row says "Marcar como feita". The other rows use the status names.
+- Other options: Only the three statuses the person named (Fazendo stays only on the pill). Show the current status as a checked row. Distinct icons for each status. Write the command name in the field and wait for Enter.
+- Risk: low. Only the room composer in the browser changes. The write path is the existing `epic.status`.
+- Undo: Remove the action commands from `commands.ts`.
+- Status: open

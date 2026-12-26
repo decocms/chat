@@ -87,6 +87,8 @@ export type ComposerProps = {
   card?: Snippet<[SlotCard]>;
   /** The draft answers your Claude's request: the slot's row says so, in place of the reply's quote. */
   answering?: boolean;
+  /** The / menu (commands.ts). Off by default: only the room's own composer has it. */
+  commands?: boolean;
   /** A phone's sheet is over the composer: its results show at the foot of the screen. */
   covered?: boolean;
 };
