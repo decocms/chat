@@ -40,6 +40,7 @@ import {
 import { afterRefresh, refreshAllowed, refreshBackoffLeft, refreshOutcome, type RefreshGate } from "./refreshGate";
 import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
+import { freshDecision, freshRooms, sessionWork } from "./freshSession";
 import {
   codexDaemonArgs,
   codexResumeHelp,
@@ -146,8 +147,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.206" */
-const VERSION = "1.10.206";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.207" */
+const VERSION = "1.10.207";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -648,6 +649,15 @@ function transcriptDir(sid: string, profile?: string): string | undefined {
       existsSync(join(root, d, `${sid}.jsonl`)),
     );
   } catch {}
+}
+/** When a session's transcript last changed (ms), else 0. */
+function transcriptMtime(sid: string, profile?: string): number {
+  const dir = transcriptDir(sid, profile);
+  try {
+    return dir ? statSync(join(claudeFiles(homedir(), profile).projects, dir, `${sid}.jsonl`)).mtimeMs : 0;
+  } catch {
+    return 0;
+  }
 }
 function transcriptTail(
   sid: string,
@@ -1269,6 +1279,8 @@ function readData(): Record<string, unknown> {
   }
 }
 
+/** Rooms whose Claude starts a new conversation after each answer (DECO_CHAT_FRESH_ROOMS, cli/freshSession.ts). */
+const FRESH_ROOMS = freshRooms(process.env.DECO_CHAT_FRESH_ROOMS);
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
 const COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
 // The deco-chat plugin that Claude Code has installed (deco-chat@deco-chat). A Claude opened before an update
@@ -2002,6 +2014,11 @@ type Tended = {
   codex_pid?: number;
   /** The question that this terminal's menu put in the room (screenAsk), and how to close it there. */
   ask?: { id: number; sig: string; options: string[]; close?: () => void };
+  /** DECO_CHAT_FRESH_ROOMS: the session it cleared last (until the server reports the new one), when, and whether the
+   *  listen words still wait to be typed into the new conversation. */
+  cleared_from?: string;
+  cleared_at?: number;
+  relisten?: boolean;
 };
 const tended = new Map<string, Tended>();
 /** Forget a terminal. Its question in the room closes first: once forgotten nobody answers it, and it held the
@@ -3202,8 +3219,42 @@ function tend(d: DesiredAgent, t: CoreTerminal & LiveTerminal) {
     } else delete e.blocked_since;
     screenAsk(e, t.address, d);
     const sid = e.session ?? d.session ?? undefined;
-    // Context nearly full: /compact while it is free, at most every 15 min.
-    const cx0 = sid && d.kind === "claude" ? sessionContext(sid, e.profile) : undefined;
+    // DECO_CHAT_FRESH_ROOMS: the listen words go into the new conversation once /clear is done.
+    if (e.relisten && coreFree(t) && Date.now() - (e.cleared_at ?? 0) > 5_000) {
+      terms.send(t.address, listenWords(d.kind));
+      e.relisten = false;
+      e.prompted_at = Date.now();
+      log("info", "claude", `${label}: new conversation asked to listen to the room`, { room: d.room_id });
+      return;
+    }
+    // DECO_CHAT_FRESH_ROOMS: after its answer, free, nothing in flight: a new conversation (cli/freshSession.ts).
+    if (FRESH_ROOMS.has(d.room_id) && !e.relisten) {
+      const fresh = freshDecision({
+        optedIn: true,
+        kind: d.kind,
+        free: coreFree(t),
+        listening: d.listening ?? false,
+        session: sid,
+        clearedFrom: e.cleared_from,
+        quietMs: sid ? Date.now() - transcriptMtime(sid, e.profile) : 0,
+        work: () => {
+          const lines = sid ? transcriptTail(sid, e.profile) : undefined;
+          return lines && sessionWork(lines);
+        },
+      });
+      if (fresh.clear && sid) {
+        terms.send(t.address, "/clear");
+        Object.assign(e, { cleared_from: sid, cleared_at: Date.now(), relisten: true, session: undefined });
+        log("info", "claude", `${label}: answered and free, sent /clear (a new conversation; DECO_CHAT_FRESH_ROOMS)`, {
+          room: d.room_id,
+          session: short(sid, 8),
+        });
+        return;
+      }
+    }
+    // Context nearly full: /compact while it is free, at most every 15 min. Not the session it just cleared.
+    const cx0 =
+      sid && sid !== e.cleared_from && d.kind === "claude" ? sessionContext(sid, e.profile) : undefined;
     const cx =
       cx0 && sid
         ? { ...cx0, window: sessionStatus(sid)?.window ?? cx0.window }
