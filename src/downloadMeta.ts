@@ -1,20 +1,20 @@
 // The <head> of /download (web/features/download) for search engines and link previews: title, description,
-// canonical, og:*, twitter:* and a SoftwareApplication JSON-LD. The words follow the page's (copy.ts title and lead).
+// canonical, og:*, twitter:* and a SoftwareApplication JSON-LD. Plain words, the landing's (decocms.com/chat): the app puts your Claude and Codex in the chat.
 import type { Lang } from "./lang";
 
 const TEXT = {
   pt: {
-    title: "Baixe o app do deco.chat: macOS, Windows e Linux",
-    desc: "Suas salas do deco.chat num app no seu computador. Na barra de menu, ele mantém seus agents ligados, sem terminal aberto. Grátis para macOS, Windows e Linux.",
-    alt: "Baixe o app do deco.chat: suas salas no computador, com seus agents ligados na barra de menu.",
+    title: "Baixe o app do deco.chat: seu Claude e seu Codex no chat do time",
+    desc: "O app do deco.chat conecta o Claude e o Codex do seu computador ao chat do seu time. Seu time pede, seu agente faz, você aprova. Grátis para macOS, Windows e Linux.",
+    alt: "Seu Claude e seu Codex no chat: o app do deco.chat conecta os dois ao chat do seu time.",
     locale: "pt_BR",
     other: "en_US",
     image: "og-download.png",
   },
   en: {
-    title: "Download the deco.chat app: macOS, Windows and Linux",
-    desc: "Your deco.chat rooms in an app on your computer. From the menu bar, it keeps your agents running, with no terminal open. Free for macOS, Windows and Linux.",
-    alt: "Download the deco.chat app: your rooms on your computer, with your agents running from the menu bar.",
+    title: "Download the deco.chat app: your Claude and Codex in your team chat",
+    desc: "The deco.chat app connects the Claude and Codex on your computer to your team chat. Your team asks, your agent does it, you approve. Free for macOS, Windows and Linux.",
+    alt: "Your Claude and Codex in the chat: the deco.chat app connects both to your team chat.",
     locale: "en_US",
     other: "pt_BR",
     image: "og-download-en.png",
@@ -25,7 +25,7 @@ const TEXT = {
 export function downloadMeta(origin: string, lang: Lang, version?: string) {
   const t = TEXT[lang];
   const url = `${origin}/download`;
-  const image = `${origin}/${t.image}?v=1`;
+  const image = `${origin}/${t.image}?v=2`;
   const ld = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",

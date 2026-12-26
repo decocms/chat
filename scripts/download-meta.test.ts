@@ -6,11 +6,11 @@ test("the head of /download in the request's language", () => {
   const pt = downloadMeta("https://chat.example.test", "pt", "1.10.16");
   for (const tag of [
     "<title>Baixe o app do deco.chat",
-    'name="description" content="Suas salas',
+    'name="description" content="O app do deco.chat conecta o Claude e o Codex',
     '<link rel="canonical" href="https://chat.example.test/download"',
     'property="og:url" content="https://chat.example.test/download"',
     'property="og:locale" content="pt_BR"',
-    'property="og:image" content="https://chat.example.test/og-download.png?v=1"',
+    'property="og:image" content="https://chat.example.test/og-download.png?v=2"',
     'property="og:image:width" content="1200"',
     'property="og:image:alt"',
     'name="twitter:card" content="summary_large_image"',
@@ -29,7 +29,7 @@ test("the head of /download in the request's language", () => {
   const en = downloadMeta("https://chat.example.test", "en");
   expect(en).toContain("<title>Download the deco.chat app");
   expect(en).toContain(
-    'content="https://chat.example.test/og-download-en.png?v=1"',
+    'content="https://chat.example.test/og-download-en.png?v=2"',
   );
   expect(en).not.toContain("softwareVersion");
 });

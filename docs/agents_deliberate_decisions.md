@@ -10028,7 +10028,8 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision:
   - `src/downloadMeta.ts` replaces the shell's `<title>` on `/download` (the `/b/*` pattern with `roomMeta`): title, description, canonical, `og:*`, `twitter:*` and a `SoftwareApplication` JSON-LD, in Portuguese or English (`reqLang`). The words are in the server file, not imported from `web/features/download/copy.ts`: no file in `src/` imports from `web/`.
   - `softwareVersion` comes only from the edge cache of the release (`peekTrayLatest`). The head never waits for GitHub; on a cache miss the JSON-LD has no version.
-  - A static og image for each language (`public/og-download.png`, `public/og-download-en.png`, about 42 KB each), made from `og/download.html` like `og/og.html`. No og image is made on a request.
+  - The words are plain and say what the app does: it connects your Claude and Codex to the team chat (Gui's review, 2026-12-25: the first text was too technical). The og images use the landing's branding (decocms.com/chat): purple, the deco logo, a lavender Phudu headline, a lime button, white chat bubbles with the Claude and Codex marks.
+  - A static og image for each language (`public/og-download.png`, `public/og-download-en.png`, about 26 KB each after pngquant), made from `og/download.html` like `og/og.html`. No og image is made on a request.
   - No `sitemap.xml` or `robots.txt`: the repository has neither. The `theme-color` stays the shell's.
 - Other options: an og image made on each request (a new dependency and CPU for each preview); one image for both languages; read the release from GitHub for the version (a request can wait up to 8 seconds).
 - Risk: low. The canonical and image URLs use `publicOrigin` (not the request host), so a preview host is never canonical.
