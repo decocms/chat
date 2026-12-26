@@ -19,6 +19,14 @@ export type RuleMsg = {
   tags_people?: boolean;
   /** An agent's message in a loop of agents (src/agentRun.ts agentLoop): it wakes no agent. */
   looped?: boolean;
+  /** Another person's message that calls their own agent by its @name (its refs address it, src/book.ts addrInput
+   *  at_ids). */
+  their_agent?: boolean;
+  /** It replies to one of your agents' messages, or your agent owns its thread (src/book.ts addrInput reply_agent,
+   *  thread_owner): it is for your agent even without a mention. */
+  yours?: boolean;
+  /** The text as the router reads it (src/book.ts routerInput). Empty = files only. */
+  text?: string;
 };
 /** Decisions that need no model: whose message it is, and what it answers. null = ask the arm. */
 export function rule(
@@ -68,6 +76,15 @@ export function rule(
       };
     if (m.epic_owner && m.epic_owner !== email)
       return { arm: "rule", decision: "ignore", why: "épico de outra pessoa" };
+    // Gui, 26/12 (thread 56ae7dc4): fewer useless wakes. The transcripts of his room agent showed both of these waking
+    // it for nothing: "@gimenes-codex arruma os checks" is for Gimenes's agent, and images posted with no text in
+    // someone else's thread wait for a person to say what they are for.
+    if (!m.yours && m.epic_owner !== email) {
+      if (m.their_agent)
+        return { arm: "rule", decision: "ignore", why: "pro agent de quem escreveu" };
+      if (m.text !== undefined && !m.text.trim()) // raw-text: RuleMsg text comes flat from Book.routerInput
+        return { arm: "rule", decision: "ignore", why: "só arquivo, sem texto" };
+    }
   }
   return null;
 }

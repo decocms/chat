@@ -91,6 +91,8 @@ type Case = {
   agent?: string;
   /** The agent posts right before it in the thread, back to the last message of a person (the loop limit). */
   looped?: boolean;
+  /** Another person's message that calls their own agent by its @name (its refs address it). */
+  their_agent?: boolean;
 };
 const args = process.argv.slice(2),
   min = Number(args[args.indexOf("--min") + 1]) || 0;
@@ -232,6 +234,10 @@ for (const c of cases) {
   );
   const to_own_agent =
     c.own && addressHandles(c.text).some((h) => ownNames.has(h));
+  const mentions_you =
+    /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text);
+  // As src/router.ts ruleInput: it answers one of your agents or sits in its thread.
+  const yours = !!(c.reply_agent || c.thread_owner);
   const fixed = rule(
     {
       author,
@@ -239,8 +245,10 @@ for (const c of cases) {
       looped: !!c.looped,
       tag: null,
       for_who: null,
-      mentions_you:
-        /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text),
+      mentions_you,
+      their_agent: !c.own && !!c.their_agent,
+      yours,
+      text: c.text,
       reply_author: null,
       epic_owner: null,
       to_own_agent,
@@ -257,6 +265,8 @@ for (const c of cases) {
     recent: c.recent ?? "",
     from: c.sender,
     text: c.text,
+    // As src/router.ts route: another person's message that is not said to you or your agent.
+    unaddressed: !c.own && !addressHandles(c.text).length && !yours,
   };
   const memory =
     c.memory ??

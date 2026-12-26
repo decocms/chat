@@ -36,6 +36,16 @@ const cases: [string, ReturnType<typeof rule>, string][] = [
   ["Gui's agent mentions Gimenes, in a loop", rule({ ...base, author: G, agent: true, mentions_you: true, looped: true }, M), "ignore"],
   ["your agent @names another, no loop", rule({ ...own, to_own_agent: true, looped: false }, M), "wake"],
   ["your message is never in a loop", rule({ ...base, author: M, to_own_agent: true, looped: true }, M), "wake"],
+  // Gui, 26/12: another person calling their own agent, or posting only files, is not for you (no model).
+  ["Gui calls his own agent by @name, for Gimenes", rule({ ...base, author: G, their_agent: true }, M), "ignore"],
+  ["Gui calls his agent and mentions Gimenes", rule({ ...base, author: G, their_agent: true, mentions_you: true }, M), "model"],
+  ["Gui calls his agent, in Gimenes's agent's thread", rule({ ...base, author: G, their_agent: true, yours: true }, M), "model"],
+  ["Gui calls his agent, in Gimenes's epic", rule({ ...base, author: G, their_agent: true, epic_owner: M }, M), "model"],
+  ["Gui posts only files", rule({ ...base, author: G, text: "" }, M), "ignore"],
+  ["Gui posts only files in Gimenes's agent's thread", rule({ ...base, author: G, text: "", yours: true }, M), "model"],
+  ["Gui posts only files and mentions Gimenes", rule({ ...base, author: G, text: "", mentions_you: true }, M), "model"],
+  ["your own files-only message: Jev decides", rule({ ...base, author: M, text: "" }, M), "model"],
+  ["Gui's text, no files: Jev decides", rule({ ...base, author: G, text: "o embed não funciona" }, M), "model"],
 ];
 
 let bad = 0;
