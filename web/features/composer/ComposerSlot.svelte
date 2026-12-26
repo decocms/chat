@@ -67,8 +67,11 @@
     observer.observe(box);
     return () => observer.disconnect();
   });
+  // One value: the composer gets its props again at each update of the room, and that alone must not detach the slot,
+  // which ends the field's error.
+  const hosts = $derived(place !== "foot" && wide && !covered && active);
   $effect(() => {
-    if (place === "foot" || !wide || covered || !active) return;
+    if (!hosts) return;
     const { id, detach } = attachSlotHost();
     host = id;
     return () => {

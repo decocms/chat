@@ -439,6 +439,17 @@ async function run(width: number, scheme: "light" | "dark") {
       await expect(note).toHaveAttribute("role", "alert");
       await expect(title).toHaveText(DENY);
       assert.deepEqual(await row.boundingBox(), box, "the row moved");
+      // A message that comes updates the room, and that does not end the error.
+      await post(
+        `/api/books/${room}/post`,
+        { text: "Chegou agora.", thread: "main" },
+        CAIO,
+      );
+      await expect(page.getByText("Chegou agora.").last()).toBeVisible();
+      await page.waitForTimeout(100);
+      await expect(note).toHaveText("Arquivo grande demais.", {
+        timeout: 1_000,
+      });
       await shot("28-field-error");
       // Its time ends: the detail comes back, and the error is nowhere.
       await expect(note).toHaveCount(0);

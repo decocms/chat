@@ -4,6 +4,7 @@ import RoomLayoutFixture from "./RoomLayoutFixture.svelte";
 import CallFixture from "./CallFixture.svelte";
 import AgentFootFixture from "./AgentFootFixture.svelte";
 import SystemLinesFixture from "./SystemLinesFixture.svelte";
+import ComposerPropsFixture from "./ComposerPropsFixture.svelte";
 import ComposerSlotFixture from "./ComposerSlotFixture.svelte";
 import TaskDoingFixture from "./TaskDoingFixture.svelte";
 import ResumeFixture from "./ResumeFixture.svelte";
@@ -24,17 +25,19 @@ export function mountGallery(target: Element) {
             ? SystemLinesFixture
             : probe === "composer-slot"
               ? ComposerSlotFixture
-              : probe === "task-doing"
-                ? TaskDoingFixture
-                : probe === "resume"
-                  ? ResumeFixture
-                  : probe === "row-end"
-                    ? RowEndFixture
-                    : probe === "inbox-pages"
-                      ? InboxPagesFixture
-                      : probe === "triage"
-                        ? TriageFixture
-                        : Gallery,
+              : probe === "composer-props"
+                ? ComposerPropsFixture
+                : probe === "task-doing"
+                  ? TaskDoingFixture
+                  : probe === "resume"
+                    ? ResumeFixture
+                    : probe === "row-end"
+                      ? RowEndFixture
+                      : probe === "inbox-pages"
+                        ? InboxPagesFixture
+                        : probe === "triage"
+                          ? TriageFixture
+                          : Gallery,
     { target },
   );
   return () => unmount(instance);
