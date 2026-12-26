@@ -115,7 +115,9 @@ import { AGENTS_CONN_INDEX, AGENTS_NONCE_INDEX, AGENT_ENTITY_ALTERS } from "./ag
 import { USERS_DOMAIN_INDEX } from "./orgDomains";
 import { AGENTS_KILLING_INDEX } from "./desiredState";
 import { RELEASE } from "../shared/release";
-import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
+import { cachedTrayLatest, peekTrayLatest, type TrayLatest } from "./trayLatest";
+import { downloadMeta } from "./downloadMeta";
+import { publicOrigin } from "./host";
 import guideMd from "../docs/guide.md";
 import { ACCOUNT_HINT_COOKIE, accountHint } from "../shared/accountHint";
 import { guideRoom, parseGuide } from "./guide";
@@ -927,13 +929,27 @@ app.get("/u/:handle/avatar", async (c) => {
     : c.notFound();
 });
 // The download page of the deco.chat app (web/features/download): public, the newest release from /auth/app.
-app.get("/download", async (c) =>
-  pageview(
-    c,
-    await authPage(c.env, c.req.raw, "download"),
-    (await identify(c)) ?? undefined,
-  ),
-);
+// Its head (title, description, og:*, JSON-LD) is written here for search engines and link previews (src/downloadMeta.ts):
+// canonical and image URLs on the public origin (a preview host is never canonical); the version only from the edge cache.
+app.get("/download", async (c) => {
+  const page = await authPage(c.env, c.req.raw, "download");
+  const head = downloadMeta(
+    publicOrigin(c.env),
+    reqLang(c.req.raw),
+    (await peekTrayLatest(new URL(c.req.url).origin))?.version,
+  );
+  const res =
+    page.status === 503
+      ? page
+      : new HTMLRewriter()
+          .on("title", {
+            element: (el) => {
+              el.replace(head, { html: true });
+            },
+          })
+          .transform(page);
+  return pageview(c, res, (await identify(c)) ?? undefined);
+});
 // /u/<uid> (a mention link, shared/inline/urls.ts) goes to the one profile page, /u/<handle>, when the viewer may see
 // it; 404 otherwise, the same as a missing one. A handle is never 26 hex (HANDLE_RE allows 24 characters).
 app.get("/u/:handle", async (c) => {

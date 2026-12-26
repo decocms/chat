@@ -1,0 +1,427 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      body {
+        background: #d0ec1a;
+        color: #0b3b1e;
+        font-family: Inter, sans-serif;
+        display: grid;
+        grid-template-columns: 520px 1fr;
+        gap: 40px;
+        padding: 72px 0 0 68px;
+        position: relative;
+      }
+      body::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+            circle at 1px 1px,
+            rgb(11 59 30/0.13) 1.4px,
+            transparent 0
+          )
+          0 0/22px 22px;
+        mask: linear-gradient(100deg, transparent 30%, #000 75%);
+      }
+      body::after {
+        content: "";
+        position: absolute;
+        right: -120px;
+        top: -160px;
+        width: 760px;
+        height: 760px;
+        border-radius: 50%;
+        background: radial-gradient(
+          closest-side,
+          rgb(255 255 255/0.55),
+          transparent
+        );
+      }
+      .logo {
+        font-weight: 800;
+        font-size: 34px;
+        letter-spacing: -0.03em;
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        position: relative;
+        z-index: 1;
+      }
+      .logo img {
+        border-radius: 11px;
+        box-shadow: 0 0 0 2px #0b3b1e;
+      }
+      h1 {
+        font-weight: 800;
+        font-size: 62px;
+        line-height: 1.06;
+        letter-spacing: -0.045em;
+        margin: 44px 0 0;
+        position: relative;
+        z-index: 1;
+      }
+      h1 em {
+        font-style: normal;
+        background: #0b3b1e;
+        color: #d0ec1a;
+        padding: 0 12px;
+        border-radius: 12px;
+        box-decoration-break: clone;
+        -webkit-box-decoration-break: clone;
+      }
+      p {
+        font-size: 23px;
+        line-height: 1.4;
+        font-weight: 500;
+        margin: 24px 0 0;
+        color: #1e4d2c;
+        max-width: 450px;
+        position: relative;
+        z-index: 1;
+      }
+      .os {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        gap: 10px;
+        margin-top: 34px;
+      }
+      .url {
+        position: relative;
+        z-index: 1;
+        margin-top: 26px;
+        font-size: 19px;
+        font-weight: 600;
+        color: #1e4d2c;
+        opacity: 0.8;
+      }
+      .os span {
+        font-size: 18px;
+        font-weight: 700;
+        padding: 9px 16px;
+        border-radius: 999px;
+        background: #0b3b1e;
+        color: #d0ec1a;
+      }
+      .os span + span {
+        background: rgb(255 255 255/0.5);
+        color: #0b3b1e;
+        box-shadow: inset 0 0 0 1.5px rgb(11 59 30/0.25);
+      }
+      .win {
+        position: relative;
+        z-index: 1;
+        margin-top: -8px;
+        background: #fefdfb;
+        border: 1px solid rgb(11 59 30/0.18);
+        border-radius: 20px 20px 0 0;
+        transform: perspective(1600px) rotateY(-11deg) rotateX(5deg);
+        transform-origin: 0 50%;
+        box-shadow:
+          0 50px 90px -30px rgb(11 59 30/0.55),
+          0 0 0 6px rgb(255 255 255/0.35);
+        height: 640px;
+        color: #1c1917;
+        display: grid;
+        grid-template-rows: 40px 1fr;
+        overflow: hidden;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 16px;
+        background: #f6f4ef;
+        border-bottom: 1px solid #ece9e2;
+      }
+      .bar i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+      }
+      .bar b {
+        margin-left: 14px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #78716c;
+      }
+      .body {
+        display: grid;
+        grid-template-columns: 64px 190px 1fr;
+      }
+      .rail {
+        border-right: 1px solid #ece9e2;
+        background: #f6f4ef;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 0;
+      }
+      .t {
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+        display: grid;
+        place-items: center;
+        font:
+          700 13px Inter,
+          sans-serif;
+        color: #fff;
+        position: relative;
+      }
+      .t.cur {
+        box-shadow:
+          0 0 0 2px #f6f4ef,
+          0 0 0 4px #0b3b1e;
+      }
+      .t sup {
+        position: absolute;
+        right: -5px;
+        top: -5px;
+        min-width: 17px;
+        height: 17px;
+        border-radius: 9px;
+        background: #dc2626;
+        color: #fff;
+        font: 700 10px/17px Inter;
+        text-align: center;
+        border: 2px solid #f6f4ef;
+      }
+      .side {
+        border-right: 1px solid #ece9e2;
+        padding: 16px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .side h4 {
+        margin: 0 0 4px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .th {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 8px;
+        border-radius: 9px;
+        font-size: 13px;
+        color: #57534e;
+      }
+      .th.on {
+        background: #eff6cc;
+        color: #1c1917;
+        font-weight: 600;
+      }
+      .th s {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        flex: none;
+        border: 2px solid #a8a29e;
+      }
+      .th s.d {
+        border-color: #5aa02c;
+        background: #5aa02c;
+      }
+      .th s.w {
+        border-color: #d97706;
+      }
+      .main {
+        padding: 18px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 13px;
+      }
+      .m {
+        display: flex;
+        gap: 10px;
+      }
+      .av {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .l {
+        height: 11px;
+        border-radius: 6px;
+        background: #ece9e2;
+        margin-top: 7px;
+      }
+      .n {
+        height: 9px;
+        width: 70px;
+        border-radius: 5px;
+        background: #d6d3d1;
+      }
+      .x {
+        background: #fbf3ec;
+        border: 1px solid #f1e2d4;
+        border-radius: 4px 14px 14px 14px;
+        padding: 9px 13px 11px;
+        flex: 1;
+      }
+      .x.ok {
+        background: #effbe0;
+        border-color: #cfeaa6;
+      }
+      .x .l {
+        background: rgb(120 113 108/0.18);
+      }
+      .comp {
+        margin-top: auto;
+        border: 1px solid #e7e5e4;
+        border-radius: 14px;
+        height: 46px;
+        display: flex;
+        align-items: center;
+        padding: 0 14px;
+        gap: 10px;
+      }
+      .comp .l {
+        margin: 0;
+        flex: 1;
+        max-width: 160px;
+      }
+      .comp em {
+        margin-left: auto;
+        width: 28px;
+        height: 28px;
+        border-radius: 9px;
+        background: #0b3b1e;
+      }
+    </style>
+  </head>
+  <body>
+    <div>
+      <div class="logo">
+        <img
+          src="../public/favicon.svg"
+          width="40"
+          height="40"
+          alt=""
+        />deco.chat
+      </div>
+      <h1 data-t="h1"></h1>
+      <p data-t="p"></p>
+      <div class="os">
+        <span data-t="free"></span><span>macOS</span><span>Windows</span
+        ><span>Linux</span>
+      </div>
+      <div class="url">chat.decocms.com/download</div>
+    </div>
+    <div class="win">
+      <div class="bar">
+        <i style="background: #ff5f57"></i><i style="background: #febc2e"></i
+        ><i style="background: #28c840"></i><b>deco.chat</b>
+      </div>
+      <div class="body">
+        <div class="rail">
+          <span class="t"
+            ><img
+              src="../public/favicon.svg"
+              width="38"
+              height="38"
+              style="border-radius: 11px"
+              alt="" /></span
+          ><span class="t cur" style="background: oklch(0.47 0.15 315)">LA</span
+          ><span class="t" style="background: oklch(0.45 0.1 145)"
+            >PA<sup>2</sup></span
+          ><span class="t" style="background: oklch(0.36 0.06 255)">CS</span
+          ><span class="t" style="background: oklch(0.6 0.13 75)">AL</span
+          ><span class="t" style="background: oklch(0.52 0.11 175)">DB</span>
+        </div>
+        <div class="side">
+          <h4 data-t="room"></h4>
+          <div class="th on"><s class="w"></s><span data-t="t1"></span></div>
+          <div class="th"><s class="d"></s><span data-t="t2"></span></div>
+          <div class="th"><s></s><span data-t="t3"></span></div>
+          <div class="th"><s class="d"></s><span data-t="t4"></span></div>
+        </div>
+        <div class="main">
+          <div class="m">
+            <span class="av" style="background: #fde7d6"></span>
+            <div class="x">
+              <div class="n"></div>
+              <div class="l" style="width: 88%"></div>
+              <div class="l" style="width: 60%"></div>
+            </div>
+          </div>
+          <div class="m">
+            <span class="av" style="background: #ede9fe"></span>
+            <div class="x">
+              <div class="n"></div>
+              <div class="l" style="width: 72%"></div>
+            </div>
+          </div>
+          <div class="m">
+            <span class="av" style="background: #fde7d6"></span>
+            <div class="x ok">
+              <div class="n"></div>
+              <div class="l" style="width: 80%"></div>
+              <div class="l" style="width: 45%"></div>
+            </div>
+          </div>
+          <div class="comp">
+            <div class="l"></div>
+            <em></em>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Render with ?lang=en for og-download-en.png; default pt for og-download.png (src/downloadMeta.ts). Test data only.
+      const T = {
+        pt: {
+          h1: "Baixe o app do<br><em>deco.chat</em>",
+          p: "Suas salas no computador. Na barra de menu, seus agents ficam ligados, sem terminal aberto.",
+          free: "Grátis",
+          room: "Página da Aurora",
+          t1: "Checkout",
+          t2: "Texto do hero",
+          t3: "Arte do hero",
+          t4: "Pix",
+        },
+        en: {
+          h1: "Download the<br><em>deco.chat</em> app",
+          p: "Your rooms on your computer. From the menu bar, your agents stay on, with no terminal open.",
+          free: "Free",
+          room: "Aurora page",
+          t1: "Checkout",
+          t2: "Hero copy",
+          t3: "Hero art",
+          t4: "Pix",
+        },
+      };
+      const t =
+        T[
+          new URLSearchParams(location.search).get("lang") === "en"
+            ? "en"
+            : "pt"
+        ];
+      document.documentElement.lang = t === T.en ? "en" : "pt-BR";
+      document
+        .querySelectorAll("[data-t]")
+        .forEach((el) => (el.innerHTML = t[el.dataset.t]));
+    </script>
+  </body>
+</html>
