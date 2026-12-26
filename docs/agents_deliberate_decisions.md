@@ -10078,7 +10078,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Context: The person asked for manual `/` commands, only in threads, to mark a thread done, move it to A fazer and move it to revisão. A thread also has Fazendo. The status menu already lists the four states.
 - Decision:
   - In a thread, `/` also lists `/afazer`, `/fazendo`, `/revisao` and `/feita` (`/todo`, `/doing`, `/review`, `/done` in English). The main chat keeps only the recipes.
-  - A pick clears the typed command and sends `epic.status`. It does not send a message.
+  - A pick clears the whole draft and sends `epic.status` with `via: "menu"`. It does not send a message. The server `epic_status` event then says `via: "menu"`, as the thread menu does.
   - The command of the status the thread already has stays out of the list.
   - The four action rows share `flag-01`. Recipes keep `stars-01`.
   - The done row says "Marcar como feita". The other rows use the status names.

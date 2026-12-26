@@ -25146,6 +25146,7 @@ async function composerCommandsScreens(
       viewport: { width, height: width === 390 ? 844 : 900 },
       locale: "pt-BR",
       colorScheme: scheme,
+      ...(width === 390 ? { isMobile: true, hasTouch: true } : {}),
     });
     await context.addCookies([
       { name: "dev_as", value: as, url: base },
@@ -25260,6 +25261,7 @@ async function composerCommandsScreens(
     if (
       !listed.includes("Marcar como feita") ||
       !listed.includes("Em revisão") ||
+      !listed.includes("Fazendo") ||
       listed.includes("A fazer")
     )
       throw new Error(

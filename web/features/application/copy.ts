@@ -1025,9 +1025,9 @@ const EN: Readonly<Record<string, string>> = {
     "Summarize this conversation: what was asked, what is done and what is left.",
   "Liste o que está pendente nesta conversa e quem está com cada coisa.":
     "List what is pending in this conversation and who has each item.",
-  "Thread em A fazer": "Thread is to do",
-  "Thread em Fazendo": "Thread is doing",
-  "Thread em revisão": "Thread is in review",
+  "Thread em A fazer": "Thread moved to To do",
+  "Thread em Fazendo": "Thread moved to Doing",
+  "Thread em revisão": "Thread moved to In review",
   "Não deu para mudar o status da thread.":
     "Couldn't change the thread status.",
   "Criar votação": "Create poll",

@@ -317,7 +317,7 @@
   async function setThreadStatus(status: ThreadStatus) {
     if (thread === "main" || !threadEpic) return;
     const id = thread;
-    const send = () => request({ t: "epic.status", id, status });
+    const send = () => request({ t: "epic.status", id, status, via: "menu" });
     const result = await send();
     if (result.ok) {
       snackbar.notice(
@@ -345,13 +345,16 @@
       if (!pick) return;
       // Read the open / list before the caret moves: it is derived from the caret.
       const end = slash.end;
-      selectionEnd = end;
-      caret = 0;
       if (pick.kind === "action") {
+        // Clear the whole draft: leftover text after the caret must not stay.
+        caret = 0;
+        selectionEnd = $draft.text.length;
         field?.insert("");
         void setThreadStatus(pick.status);
         return;
       }
+      selectionEnd = end;
+      caret = 0;
       field?.insert(commandPrompt(pick.id));
       return;
     }
