@@ -4328,6 +4328,7 @@ try {
   if (flag("receipts")) await receiptsScreens(browser, shots);
   if (flag("system-lines")) await systemLineScreens(browser, shots);
   if (flag("typing")) await typingScreens(browser, shots);
+  if (flag("reward")) await rewardScreens(browser, shots);
   if (flag("agentchip")) await agentChipScreens(browser, shots);
   if (flag("footer")) await footerScreens(browser, shots);
   if (flag("spacing")) await spacingScreens(browser, shots);
@@ -10797,6 +10798,127 @@ async function reviewAskScreens(
       }
       await page.close();
     }
+}
+
+/** The inbox-zero reward (web/features/reward), light and dark: two test colleagues open a thread each in a new room and
+ *  you write in both, so both are for you. At 1440 px you mark them done one by one; the room's "Pra você" shows the
+ *  compact reward only after the last one. Then Conversas (`/?inbox`) at 1440 px shows the compact one, and the phone's
+ *  Inbox at 390 px the large one. The run fails if a reward does not show, or shows while a thread is still for you. */
+async function rewardScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const people = [
+    ["bia", "Bia de Teste"],
+    ["caio", "Caio de Teste"],
+  ].map(([user, name]) => ({ email: `${user}@${domain}`, name: name! }));
+  for (const person of people)
+    await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO users (email, name) VALUES ('${person.email}', '${person.name}')`}`.quiet();
+  for (const scheme of ["light", "dark"] as const) {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: `Lançamento · ${scheme}` }),
+    });
+    if (!made.ok) throw new Error(`--reward: create room ${made.status}`);
+    const { id: room } = (await made.json()) as { id: string };
+    const threads = [
+      [crypto.randomUUID().slice(0, 8), "Revisar o fluxo de cadastro"],
+      [crypto.randomUUID().slice(0, 8), "Aprovar a página de preços"],
+    ] as const;
+    for (const [index, person] of people.entries()) {
+      await $`bunx wrangler d1 execute chat --local --command ${`INSERT OR IGNORE INTO members (book_id, email) VALUES ('${room}', '${person.email}')`}`.quiet();
+      const page = await browser.newPage();
+      await page.goto(
+        `${base}/api/dev/as?email=${encodeURIComponent(person.email)}`,
+      );
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      const [thread, title] = threads[index]!;
+      await commands(page, room, [
+        { t: "epic", title, id: thread },
+        {
+          t: "msg",
+          thread,
+          text: "Pode revisar até amanhã?",
+          client_id: crypto.randomUUID(),
+        },
+      ]);
+      await page.close();
+    }
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    const desk = await context.newPage();
+    await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await commands(
+      desk,
+      room,
+      threads.map(([thread]) => ({
+        t: "msg",
+        thread,
+        text: "Revisei, está ok.",
+        client_id: crypto.randomUUID(),
+      })),
+    );
+    const reward = desk.locator(
+      "[data-room-sidebar] [data-inbox-zero-reward=compact]",
+    );
+    await desk
+      .locator('[data-room-sidebar] [data-list-pill="you"]')
+      .first()
+      .waitFor();
+    await desk.waitForTimeout(1500);
+    await commands(desk, room, [
+      { t: "epic.done", id: threads[0][0], done: true },
+    ]);
+    await desk.waitForTimeout(1500);
+    if (await reward.count())
+      throw new Error("--reward: it shows while a thread is still for you");
+    await commands(desk, room, [
+      { t: "epic.done", id: threads[1][0], done: true },
+    ]);
+    await reward.waitFor({ timeout: 10000 });
+    await reward
+      .locator("img")
+      .waitFor({ timeout: 15000 })
+      .catch(() => {});
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(1500);
+    for (const [name, target] of [
+      [`reward-room-${scheme}-1440.png`, desk],
+      [`reward-room-${scheme}-card.png`, reward],
+    ] as const) {
+      await target.screenshot({ path: join(out, name) });
+      shots.push(name);
+    }
+    await desk.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
+    const nav = desk.locator(
+      "[data-inbox-nav] [data-inbox-zero-reward=compact]",
+    );
+    await nav.waitFor({ timeout: 10000 });
+    await desk.waitForTimeout(2000);
+    await desk.screenshot({
+      path: join(out, `reward-inbox-${scheme}-1440.png`),
+    });
+    shots.push(`reward-inbox-${scheme}-1440.png`);
+    await desk.setViewportSize({ width: 390, height: 844 });
+    await desk.goto(`${base}/?inbox`, { waitUntil: "networkidle" });
+    await desk
+      .locator("[data-inbox-zero-reward=large]")
+      .waitFor({ timeout: 10000 });
+    await desk.waitForTimeout(2000);
+    await desk.screenshot({
+      path: join(out, `reward-phone-${scheme}-390.png`),
+    });
+    shots.push(`reward-phone-${scheme}-390.png`);
+    await context.close();
+  }
 }
 
 async function forYouEmptyScreens(

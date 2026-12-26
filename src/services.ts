@@ -11,6 +11,7 @@ import {
 } from "./speechToText";
 import { readTweet } from "./tweets";
 import { readRecords } from "./records";
+import { photoDay, photoFor } from "./dayPhoto";
 // The services the typed routes (src/api.ts) get, built per request from the Worker's bindings for the signed-in
 // person. This is the one place that knows both Env and ApiServices; the routes and their browser-facing types don't.
 import type { ApiServices } from "./api";
@@ -891,6 +892,17 @@ export function services(
       return out;
     },
     records: () => readRecords(),
+    dayPhoto: async (city, size) => {
+      const photo = await photoFor(city, photoDay(Date.now()), env.OAUTH_KV);
+      // Not the city: the reward's size and whether a city photo was found.
+      ctx.waitUntil(
+        track(env, "inbox_zero", {
+          user: email,
+          dims: { size, photo: photo.city ? "city" : "landscape" },
+        }),
+      );
+      return photo;
+    },
     inbox: () => inbox(env, email),
     inboxThreads: (page) => inboxThreads(env, email, ctx, page),
     threadDone: (roomId, epicId) =>

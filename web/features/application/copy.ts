@@ -281,6 +281,18 @@ const EN: Readonly<Record<string, string>> = {
   "Nas suas salas": "In your rooms",
   "Pra você": "For you",
   "você foi mencionado": "you were mentioned",
+  "mais 1 pessoa": "1 more person",
+  "mais {n} pessoas": "{n} more people",
+  "1 agent": "1 agent",
+  "{n} agents": "{n} agents",
+  "1 thread fechada": "1 thread closed",
+  "{n} threads fechadas": "{n} threads closed",
+  "{n} dias seguidos": "{n} days in a row",
+  "Inbox zerado": "Inbox zero",
+  "Pra você zerado": "For you: zero",
+  "Você destravou {who}.": "You unblocked {who}.",
+  "Foto: {author} / Wikimedia Commons, {license}":
+    "Photo: {author} / Wikimedia Commons, {license}",
   "Nada pra você agora.": "Nothing for you now.",
   // The sidebar's top bar and pills (version B, list-pills).
   Abertas: "Open",
