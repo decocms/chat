@@ -10020,3 +10020,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. An agent that looked for a task of a different thread in `epics` must now use `epic_id` or `full: true`. `threads_note` says so in each read.
 - Undo: revert the pull request. No data changes.
 - Status: open
+
+### 2026-12-25 · feat/download-seo · A server-written head for /download
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) asked for better SEO on `/download`, with a good og image. Production still had the shell's head on 2026-12-25: title "deco.chat", no description, no canonical, no og tags. First written on 2026-12-01 (#757), re-applied onto main.
+- Decision:
+  - `src/downloadMeta.ts` replaces the shell's `<title>` on `/download` (the `/b/*` pattern with `roomMeta`): title, description, canonical, `og:*`, `twitter:*` and a `SoftwareApplication` JSON-LD, in Portuguese or English (`reqLang`). The words are in the server file, not imported from `web/features/download/copy.ts`: no file in `src/` imports from `web/`.
+  - `softwareVersion` comes only from the edge cache of the release (`peekTrayLatest`). The head never waits for GitHub; on a cache miss the JSON-LD has no version.
+  - The words are plain and say what the app does: it connects your Claude and Codex to the team chat (Gui's review, 2026-12-25: the first text was too technical). The og images use the landing's branding (decocms.com/chat): purple, the deco logo, a lavender Phudu headline, a lime button, white chat bubbles with the Claude and Codex marks.
+  - A static og image for each language (`public/og-download.png`, `public/og-download-en.png`, about 26 KB each after pngquant), made from `og/download.html` like `og/og.html`. No og image is made on a request.
+  - The canonical, `og:url` and image URLs use `publicOrigin` (the configured public host), not the request's origin, so a preview or workers.dev host is never canonical.
+  - No `sitemap.xml` or `robots.txt`: the repository has neither. The `theme-color` stays the shell's.
+- Other options: the request's origin for the canonical and image URLs (the `roomMeta` pattern of `/b/*`; a preview host would be canonical); an og image made on each request (a new dependency and CPU for each preview); one image for both languages; read the release from GitHub for the version (a request can wait up to 8 seconds).
+- Risk: low. A local or preview Worker writes the production URLs in its head, so its og image is the production one.
+- Undo: revert the pull request.
+- Status: open
