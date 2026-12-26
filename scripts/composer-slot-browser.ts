@@ -754,7 +754,7 @@ async function run(width: number, scheme: "light" | "dark") {
   step = "the button's states";
   {
     const see = button("see"),
-      style = (name: "backgroundColor" | "outline" | "transitionDuration") =>
+      style = (name: "backgroundColor" | "outline" | "transitionProperty") =>
         see.evaluate((node, name) => getComputedStyle(node)[name], name);
     if (!phone) {
       await page.mouse.move(5, 5);
@@ -779,7 +779,7 @@ async function run(width: number, scheme: "light" | "dark") {
       await field.focus();
     }
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-    assert.match(await style("transitionDuration"), /^0s/, `${tag}: motion`);
+    assert.equal(await style("transitionProperty"), "none", `${tag}: motion`);
     await page.emulateMedia({
       colorScheme: scheme,
       reducedMotion: "no-preference",
