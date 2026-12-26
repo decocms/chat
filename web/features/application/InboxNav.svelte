@@ -6,11 +6,12 @@
   // HomeDesk). No header of its own (SmartSidebar's). A right-click,
   // a long press or Shift+F10 on a row opens the room's thread menu (ThreadMenu, as in a room's sidebar; Gimenes
   // #12622): copy its link, mark it done (POST /api/books/:id/threads/:epic/done, then the row leaves the list).
-  import { onMount, untrack } from "svelte";
+  import { onMount, untrack, type Snippet } from "svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import { homeText } from "../home/copy";
   import { personVersion, roomIconById } from "../home/model";
   import ThreadInbox from "./ThreadInbox.svelte";
+  import InboxZeroReward from "../reward/InboxZeroReward.svelte";
   import { roomRows } from "../../../shared/state/select";
   import ConversationRow from "../app-navigation/ConversationRow.svelte";
   import { conversationEntries } from "../home/model";
@@ -145,6 +146,16 @@
   }
 </script>
 
+{#snippet reward(fallback: Snippet)}<InboxZeroReward
+    size="compact"
+    me={$personal.me?.email ?? ""}
+    open={0}
+    {t}
+    avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+    class="mx-2 mt-1"
+    children={fallback}
+  />{/snippet}
+
 <nav
   aria-label={homeText(lang, "inbox")}
   data-inbox-nav
@@ -195,6 +206,7 @@
           drafts={unsent}
           menuOwner={owner}
           onstatus={markDone}
+          zero={filter === "all" ? reward : undefined}
           >{#snippet conversation(key, shortcut)}{@const item =
               conversationByKey.get(key)}{#if item}<div
                 data-inbox-conversation={key.slice(3)}

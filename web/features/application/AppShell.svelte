@@ -115,6 +115,14 @@
   import { pillMemory } from "../list-pills/memory";
   import { inboxCounts, inboxThreadRows, threadKey } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
+  import {
+    closedSince,
+    localDay,
+    openThreads,
+    updateLog,
+    withClosed,
+    type Closed,
+  } from "../reward/model";
   import ComposerSlot from "../composer/ComposerSlot.svelte";
   let {
     services,
@@ -149,6 +157,30 @@
   );
   $effect(() => {
     if ($personal.me) appBadge(badge($facts, "all"));
+  });
+  // The inbox-zero reward's log (web/features/reward): a thread of your Inbox that was open and is done or dismissed
+  // now, wherever you closed it, is one you closed today. Per person; a new account starts over.
+  let openBefore: { me: string; open: Map<string, Closed> } | null = null;
+  $effect(() => {
+    const me = $personal.me?.email ?? "",
+      now = $facts;
+    untrack(() => {
+      if (!me) return;
+      if (openBefore?.me === me) {
+        const closed = closedSince(openBefore.open, now);
+        if (closed.length) {
+          const day = localDay(Date.now());
+          updateLog(me, day, (log) => withClosed(log, day, closed));
+        }
+      }
+      openBefore = {
+        me,
+        open: openThreads(now, me, (email) => {
+          const name = personName($personal.me ?? null, email);
+          return name === email ? null : name;
+        }),
+      };
+    });
   });
   // The panel takes me to the call's room with the stage open (the room's view takes the ask: hub.openStage).
   function openLiveCall(camera: boolean) {

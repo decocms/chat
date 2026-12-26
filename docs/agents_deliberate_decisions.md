@@ -10020,3 +10020,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. An agent that looked for a task of a different thread in `epics` must now use `epic_id` or `full: true`. `threads_note` says so in each read.
 - Undo: revert the pull request. No data changes.
 - Status: open
+
+### 2026-12-26 · feat/inbox-zero-reward · The inbox-zero reward on the new Inbox: a photo of your time zone's city and who you unblocked
+
+- Agent: claude-opus-5-5
+- Context: Gui chose option C in thread fd290244 (a photo of the day behind who you unblocked today, the threads you closed and the streak at zero) and Wikimedia Commons (no key) for the photo. The first version (2026-12-09) was built on the Inbox with triage and waits. The Inbox is now the threads that are for you (#1379, #1674), so the reward was made again on it. Gui asked to keep the idea and to take the city from data the app already has.
+- Human decisions (Gui, not agent decisions): option C; Wikimedia Commons with its license and author; a landscape when there is no city; the city from existing data, with no new call on each view without a cache.
+- Decision (agent):
+  - The city is the one of the browser's IANA time zone (`Intl`, `America/Sao_Paulo` gives "Sao Paulo"), sent as `tz` to `GET /api/day-photo`. It replaces Cloudflare's `request.cf.city` (IP geo). Only a zone that the runtime knows passes (`zoneCity`), so there are about 400 cache keys. UTC and `Etc/*` give the landscape. The server does not store or log it.
+  - The answer stays in the existing `OAUTH_KV` (`dayphoto:v1:<UTC day>:<city>`, 2 days), also "nothing usable", so Commons gets one call per city per day. A failed call stays 10 minutes, and Commons' "too busy" answer (HTTP 200 with `error`) is a failed call, not "nothing usable". One call per request at most, 5 s timeout. Worst case per view: 1 KV read and 0 or 1 Commons call. The browser asks once per page.
+  - What you closed: AppShell keeps the Inbox's open threads (the state module's thread rows) and records each one that is done or dismissed later, wherever you closed it. A room's sidebar also records a thread of its "Pra você" that is done now (a thread can be for you before the Inbox's page has it). The log is per person in this browser (`localStorage`, `vb:reward:<email>`); each thread counts once. Who you unblocked: who opened the thread and who wrote last, not you.
+  - Where it shows: in place of the empty state of a room's "Pra você" (compact, that room's threads), of Conversas on a computer (compact, every room) and of the phone's Inbox (large). Only when you closed at least one thread there today. The large-once-a-day rule and the tasks and asks counts are gone: the new Inbox has threads only.
+  - `track()`: `GET /api/day-photo` sends `inbox_zero` (`size`, and `city` or `landscape`, never the city's name).
+  - Theme tokens `photo-scrim`, `photo-foreground`, `photo-muted-foreground` (the same in light and dark) and the component `InboxZeroReward`: no existing component draws text over a photo.
+  - Web only. The desktop, iOS and Android apps need their own follow-up.
+- Other options: `request.cf.city` (IP geo; Gui asked for existing data); a city field on the account (none exists, and it is a new setting); a `done_at` column on `epics` (a core and protocol change); the Unsplash API (needs a key).
+- Risk: low. The time zone's city can be another city than where you are (Rio de Janeiro uses `America/Sao_Paulo`). A Commons photo can be a poor match; the credit links to its page.
+- Undo: Revert the commit. The `dayphoto:v1:*` keys expire in 2 days.
+- Status: open

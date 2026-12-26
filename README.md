@@ -103,6 +103,8 @@ Short version: **your Claude calls deco.chat. deco.chat does not call your Claud
 
 **Hold music in a call.** When you are alone in a call, your browser plays a song from deco.records. It loads the song and its cover from www.decocms.com, deco's own site, so that site sees your IP address. The music plays in your tab only and never goes into the call. To get the list of songs, the server reads the public records page. You can turn the music off from the card in the call. The code is in `src/records.ts` and `web/features/call/holdMusic.ts`.
 
+**The photo of the inbox-zero reward.** When you empty your Inbox or a room's "Pra você", the app shows a photo of the day. Your browser sends its time zone (for example `America/Sao_Paulo`), and the server takes the city from the zone's name. It does not use your IP address for this, and it does not store or log the zone. It sends only the city's name to Wikimedia Commons, to find a freely licensed photo, and keeps the answer for that city and day. Your browser loads the photo from Wikimedia's servers (upload.wikimedia.org, thumb.wikimedia.org), so Wikimedia sees your IP address. Without a city, the photo is a landscape from Commons. The list of what you closed today and who you unblocked stays in your browser (`localStorage`). The code is in `src/dayPhoto.ts` and `web/features/reward/`.
+
 Send security reports to gui@deco.cx.
 
 ## Run it

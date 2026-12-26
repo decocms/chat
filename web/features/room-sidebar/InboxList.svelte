@@ -28,6 +28,14 @@
   import { macKeys } from "../app-navigation/shortcut";
   import type { OpenRoomMenu } from "../app-navigation/roomMenuTrigger";
   import InboxSkeleton from "./InboxSkeleton.svelte";
+  import InboxZeroReward from "../reward/InboxZeroReward.svelte";
+  import {
+    localDay,
+    threadWho,
+    updateLog,
+    withClosed,
+    type Closed,
+  } from "../reward/model";
   import { tick, untrack, type Snippet } from "svelte";
   import { windowStyle } from "./windowStyle";
   import { createFlipList } from "../../lib/components/flipList";
@@ -174,6 +182,61 @@
       return forYou === row.forYou ? row : { ...row, forYou };
     });
     return { rows, counts: { ...all.counts, you } };
+  });
+  // The inbox-zero reward's log (web/features/reward): a thread that was for you here and is done or dismissed now is
+  // one you closed today. AppShell records the Inbox's threads; this also catches a thread that became yours after the
+  // Inbox's page loaded (the log keeps each thread once).
+  let openHere: { room: string; open: Map<string, Closed> } | null = null;
+  $effect(() => {
+    const rows = whole.rows,
+      id = room.id,
+      me = room.me ?? "",
+      wait = loading;
+    untrack(() => {
+      if (!me || wait) return;
+      if (openHere?.room === id) {
+        const before = openHere.open;
+        const closed = rows
+          .filter(
+            (row) => (row.done || row.dismissed) && before.has(row.epic.id),
+          )
+          .map((row) => before.get(row.epic.id)!);
+        if (closed.length) {
+          const day = localDay(Date.now());
+          updateLog(me, day, (log) => withClosed(log, day, closed));
+        }
+      }
+      const open = new Map<string, Closed>();
+      for (const row of rows)
+        if (row.forYou && !row.done && !row.dismissed)
+          open.set(row.epic.id, {
+            key: `${id}/${row.epic.id}`,
+            room: id,
+            who: threadWho(
+              {
+                creator: row.creator.author,
+                creator_agent: row.creator.agent
+                  ? {
+                      via:
+                        row.creator.agent.agent_kind ??
+                        row.creator.agent.via ??
+                        null,
+                    }
+                  : null,
+                last: row.last && {
+                  author: row.last.author ?? "",
+                  author_name: null,
+                  kind: row.last.kind ?? null,
+                  name: row.last.agent_name ?? null,
+                  via: row.last.agent_kind ?? row.last.via ?? null,
+                },
+              },
+              me,
+              vb.name,
+            ),
+          });
+      openHere = { room: id, open };
+    });
   });
   let missingPreview = "";
   $effect(() => {
@@ -564,11 +627,20 @@
             data-inbox-empty="you"
             class="flex flex-1 flex-col items-center justify-center gap-2.5 px-3 py-6"
           >
-            <p
-              class="m-0 text-center text-[13px] leading-5 text-muted-foreground"
+            <InboxZeroReward
+              size="compact"
+              me={room.me ?? ""}
+              open={0}
+              room={room.id}
+              t={vb.t}
+              avatarVersion={vb.avatarVersion}
+              class="w-full"
+              ><p
+                class="m-0 text-center text-[13px] leading-5 text-muted-foreground"
+              >
+                {vb.t("Nada esperando você")}
+              </p></InboxZeroReward
             >
-              {vb.t("Nada esperando você")}
-            </p>
             {#if open.count}{@const openLabel =
                 open.count === 1
                   ? vb.t("1 thread aberta")

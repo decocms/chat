@@ -155,6 +155,7 @@ import {
   type RoomSearchResult,
   type TweetResult,
   type RecordSong,
+  type DayPhoto,
   type RecordsResult,
   RoomSearchQuery,
   type InboxResult,
@@ -238,6 +239,7 @@ import { LOGINS_SQL } from "./eventTotals";
 import { parseSince } from "../shared/internalPeople";
 import { RUM_BODY_MAX, RumReportBody } from "../shared/rum";
 import { LIVE_SEAT } from "./liveSeat";
+import { zoneCity } from "./dayPhoto";
 
 export type Bind = string | number | null;
 /** Why a broadcast cannot be previewed or sent (src/broadcasts.ts): `items` names the domains or rooms refused. */
@@ -371,6 +373,8 @@ export interface ApiServices {
   /** The songs of deco.records for the music of a call where the person is alone (src/records.ts). Empty: the site
    *  did not answer. */
   records(): Promise<RecordSong[]>;
+  /** The photo of the day for the city of the person's time zone (src/dayPhoto.ts). Never fails: a curated landscape at worst. */
+  dayPhoto(city: string | null, size: "compact" | "large"): Promise<DayPhoto>;
   /** The cross-room Inbox: waits, held-back mentions, the person's open tasks and open threads. */
   inbox(): Promise<InboxResult>;
   /** The Inbox's threads: every thread that is for the person, across their rooms (src/forYou.ts). */
@@ -1639,6 +1643,22 @@ export const accountApi = api
     if (songs.length) c.header("cache-control", "private, max-age=3600");
     return c.json({ songs } satisfies RecordsResult, 200);
   })
+  // The inbox-zero reward's photo (web/features/reward): the city of the browser's time zone (`tz`), nothing else.
+  // The browser asks for it only when the reward shows, so this is also the reward's track() (inbox_zero).
+  .get(
+    "/api/day-photo",
+    validator("query", (value) => ({
+      size: (value.size === "large" ? "large" : "compact") as
+        "compact" | "large",
+      tz: typeof value.tz === "string" ? value.tz : "",
+    })),
+    async (c) => {
+      const query = c.req.valid("query");
+      const photo = await c.get("svc").dayPhoto(zoneCity(query.tz), query.size);
+      c.header("cache-control", "private, max-age=3600");
+      return c.json(photo satisfies DayPhoto, 200);
+    },
+  )
   .get("/api/inbox", async (c) =>
     c.json((await c.get("svc").inbox()) satisfies InboxResult, 200),
   )
