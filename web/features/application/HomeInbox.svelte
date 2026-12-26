@@ -122,7 +122,7 @@
     {/if}
   {:else if zero}<section
       data-home-inbox-zero
-      class="flex min-h-0 flex-1 animate-in flex-col items-center justify-center overflow-auto px-8 pt-8 pb-[12vh] duration-500 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.97] motion-reduce:animate-none"
+      class="relative flex min-h-0 flex-1 animate-in flex-col items-center justify-center overflow-auto px-8 pt-8 pb-[12vh] duration-500 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.97] motion-reduce:animate-none"
     >
       <InboxZeroReward
         size="large"
@@ -130,7 +130,7 @@
         open={0}
         {t}
         avatarVersion={(email) => personVersion($personal.me ?? null, email)}
-        class="w-full max-w-xl"
+        class="absolute inset-0 pb-24"
         ><canvas
           bind:this={cube}
           width="512"

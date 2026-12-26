@@ -421,7 +421,7 @@ A list of items to act on follows these rules. The Inbox is not one of them: it 
 
 ## The inbox-zero reward
 
-When you empty a list of threads for you today, the empty list shows a photo of the day with who you unblocked, how many threads you closed and your days at zero in a row (`InboxZeroReward`). It is compact in a room's "Pra você" and in Conversas on a computer, and large in the phone's Inbox. A list that was already empty shows its usual empty state. The photo is of the city of your time zone (`GET /api/day-photo`), with its author, license and link. Text over the photo uses the `photo-*` tokens, the same in light and dark.
+When you empty a list of threads for you today, the empty list shows a photo of the day with who you unblocked, how many threads you closed and your days at zero in a row (`InboxZeroReward`). The photo fills the whole panel of the empty list (Gui, thread 4cdc181a msg 8906), and the text and the photo's credit sit over a scrim at its foot: compact in a room's "Pra você" and in Conversas on a computer, large in the phone's Inbox. A list that was already empty shows its usual empty state. The photo is of the city of your time zone (`GET /api/day-photo`), with its author, license and link. Text over the photo uses the `photo-*` tokens, the same in light and dark.
 
 ## Feedback
 

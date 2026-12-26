@@ -1,7 +1,9 @@
 <script lang="ts">
   // The inbox-zero reward (Gui, thread fd290244, option C): the photo of the day (the city of your time zone, else a
   // landscape) with your network on top: who you unblocked today, how many threads you closed, and your days at zero
-  // in a row. It takes the place of an empty list (`children`, drawn when there is no reward) only when you emptied it
+  // in a row. The photo fills the whole panel (the caller places it, `absolute inset-0`; Gui, thread 4cdc181a msg 8906),
+  // with the text over a scrim at its foot. It takes the place of an empty list (`children`, drawn when there is no
+  // reward, then `footer`) only when you emptied it
   // today (model.ts rewardShows). `compact`: a room's empty "Pra você" and Conversas on a computer. `large`: the
   // phone's Inbox at zero.
   import { untrack, type Snippet } from "svelte";
@@ -30,6 +32,7 @@
     avatarVersion,
     class: className,
     children,
+    footer,
   }: {
     size: "compact" | "large";
     /** Your email: the log is per person. */
@@ -43,6 +46,8 @@
     class?: string;
     /** The list's own empty state, when there is no reward. */
     children?: Snippet;
+    /** What stays under the list's empty state, and goes over the photo's foot with the reward (a room's open-threads pill). */
+    footer?: Snippet;
   } = $props();
 
   const today = localDay(Date.now());
@@ -103,14 +108,14 @@
   );
 </script>
 
-{#if !shows}{@render children?.()}{:else}<section
+{#if !shows}{@render children?.()}{@render footer?.()}{:else}<section
     data-inbox-zero-reward={size}
     aria-label={t("Tudo em dia")}
     class={cn(
       "relative isolate flex flex-col justify-end overflow-hidden bg-photo-scrim font-sans text-photo-foreground",
       large
-        ? "min-h-80 gap-4 rounded-2xl p-8 max-md:p-5"
-        : "min-h-52 gap-2.5 rounded-xl p-3.5",
+        ? "min-h-80 gap-4 px-8 pt-8 pb-10 max-md:px-6"
+        : "min-h-52 gap-2.5 p-4",
       className,
     )}
   >
@@ -128,7 +133,7 @@
     <!-- The scrim: the text stays legible on any photo, in light and dark (the photo's tokens do not change). -->
     <div
       aria-hidden="true"
-      class="absolute inset-0 -z-10 bg-linear-to-t from-photo-scrim/90 via-photo-scrim/55 to-photo-scrim/30"
+      class="absolute inset-0 -z-10 bg-linear-to-t from-photo-scrim/95 via-photo-scrim/45 to-photo-scrim/5"
     ></div>
 
     <div class="flex items-center gap-1.5 text-photo-muted-foreground">
@@ -191,7 +196,7 @@
     {#if photo}<p
         data-reward-credit
         class={cn(
-          "m-0 truncate text-photo-muted-foreground/80",
+          "m-0 text-pretty break-words text-photo-muted-foreground",
           large ? "text-xs" : "text-[10.5px]",
         )}
       >
@@ -206,4 +211,5 @@
           })}</a
         >
       </p>{/if}
+    {#if footer}<div class="mt-1">{@render footer()}</div>{/if}
   </section>{/if}

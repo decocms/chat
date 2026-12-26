@@ -152,7 +152,7 @@
     open={0}
     {t}
     avatarVersion={(email) => personVersion($personal.me ?? null, email)}
-    class="mx-2 mt-1"
+    class="absolute inset-0"
     children={fallback}
   />{/snippet}
 
@@ -164,7 +164,7 @@
   <!-- One list per binding: a new account's Inbox draws new rows, and an old row's click does nothing. -->
   {#key $inbox.binding}<div
       data-inbox-scroll
-      class="-mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      class="relative -mx-2 min-h-0 flex-1 overflow-y-auto overscroll-contain"
     >
       {#if $inbox.error}<ErrorState
           title={t("Não deu para carregar a caixa de entrada.")}

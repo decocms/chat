@@ -625,7 +625,7 @@
           </p>
         {:else if open && !shown.length}<div
             data-inbox-empty="you"
-            class="flex flex-1 flex-col items-center justify-center gap-2.5 px-3 py-6"
+            class="relative flex flex-1 flex-col items-center justify-center gap-2.5 px-3 py-6"
           >
             <InboxZeroReward
               size="compact"
@@ -634,29 +634,31 @@
               room={room.id}
               t={vb.t}
               avatarVersion={vb.avatarVersion}
-              class="w-full"
+              class="absolute inset-0"
               ><p
                 class="m-0 text-center text-[13px] leading-5 text-muted-foreground"
               >
                 {vb.t("Nada esperando você")}
-              </p></InboxZeroReward
+              </p>
+              {#snippet footer()}{#if open.count}{@const openLabel =
+                    open.count === 1
+                      ? vb.t("1 thread aberta")
+                      : vb.t("{n} threads abertas", { n: open.count })}<button
+                    type="button"
+                    data-inbox-open-threads
+                    aria-label={vb.t("Ver {label} em Todas", {
+                      label: openLabel,
+                    })}
+                    class="inline-flex h-7 cursor-pointer items-center gap-2 rounded-full border-0 bg-sidebar-accent/70 pr-2.5 pl-1.5 font-sans text-xs leading-4 text-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                    onclick={() => pick("all")}
+                    >{#if open.faces.length}<AvatarStack
+                        size="pill"
+                        items={open.faces}
+                        key={(face) => face.key}
+                        face={openFace}
+                      />{/if}<span>{openLabel}</span></button
+                  >{/if}{/snippet}</InboxZeroReward
             >
-            {#if open.count}{@const openLabel =
-                open.count === 1
-                  ? vb.t("1 thread aberta")
-                  : vb.t("{n} threads abertas", { n: open.count })}<button
-                type="button"
-                data-inbox-open-threads
-                aria-label={vb.t("Ver {label} em Todas", { label: openLabel })}
-                class="inline-flex h-7 cursor-pointer items-center gap-2 rounded-full border-0 bg-sidebar-accent/70 pr-2.5 pl-1.5 font-sans text-xs leading-4 text-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-                onclick={() => pick("all")}
-                >{#if open.faces.length}<AvatarStack
-                    size="pill"
-                    items={open.faces}
-                    key={(face) => face.key}
-                    face={openFace}
-                  />{/if}<span>{openLabel}</span></button
-              >{/if}
           </div>{:else if !shown.length}<p
             data-inbox-empty
             class="px-3 py-6 text-center text-[13px] text-muted-foreground"
