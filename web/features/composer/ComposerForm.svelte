@@ -50,7 +50,13 @@
   import ComposerMenuItems from "./ComposerMenuItems.svelte";
   import MentionOptions from "./MentionOptions.svelte";
   import ComposerSuggestion from "../../lib/studio/ComposerSuggestion.svelte";
-  import { commandPicks, type Command } from "./commands";
+  import {
+    commandPicks,
+    commandTitle,
+    COMMAND_KIND_ICON,
+    threadCommandStatus,
+    type ThreadStatus,
+  } from "./commands";
   import AttachmentCards from "./AttachmentCards.svelte";
   import { createTypingSender, typingLine } from "./typing";
   import TypingLine from "./TypingLine.svelte";
@@ -212,11 +218,15 @@
       ? emojiTyped($draft.text, caret)
       : null,
   );
-  // The / menu: only the room's own composer, and only when you have an agent here (the request is for it).
+  // The / menu: only a composer that passes `commands`. It opens with or without an agent.
   const lang = $derived(vb.locale?.startsWith("en") ? "en" : "pt");
+  const threadEpic = $derived(room.epics.find((epic) => epic.id === thread));
   const slash = $derived(
-    commands && !answering && agents.length > 0 && !hidden && !mentionClosed
-      ? commandPicks($draft.text, caret, lang)
+    commands && !answering && !hidden && !mentionClosed
+      ? commandPicks($draft.text, caret, lang, {
+          thread,
+          status: threadCommandStatus(threadEpic),
+        })
       : null,
   );
   const items = $derived(
@@ -287,7 +297,7 @@
           event.currentTarget.isConnected))
     );
   }
-  function commandPrompt(id: Command["id"]) {
+  function commandPrompt(id: "summary" | "pending") {
     if (thread !== "main")
       return id === "summary"
         ? vb.t(
@@ -304,6 +314,30 @@
           "Liste o que está pendente nesta conversa e quem está com cada coisa.",
         );
   }
+  async function setThreadStatus(status: ThreadStatus) {
+    if (thread === "main" || !threadEpic) return;
+    const id = thread;
+    const send = () => request({ t: "epic.status", id, status });
+    const result = await send();
+    if (result.ok) {
+      snackbar.notice(
+        vb.t(
+          status === "todo"
+            ? "Thread em A fazer"
+            : status === "doing"
+              ? "Thread em Fazendo"
+              : status === "review"
+                ? "Thread em revisão"
+                : "Thread marcada como feita",
+        ),
+      );
+      return;
+    }
+    snackbar.notice(vb.t("Não deu para mudar o status da thread."), undefined, {
+      label: vb.t("Tentar de novo"),
+      run: () => void setThreadStatus(status),
+    });
+  }
   function choose(index: number) {
     if (!active || !allowed) return;
     if (slash) {
@@ -313,6 +347,11 @@
       const end = slash.end;
       selectionEnd = end;
       caret = 0;
+      if (pick.kind === "action") {
+        field?.insert("");
+        void setThreadStatus(pick.status);
+        return;
+      }
       field?.insert(commandPrompt(pick.id));
       return;
     }
@@ -572,16 +611,12 @@
       {#if slash}{#each slash.items as item, index (item.id)}<ComposerSuggestion
             id={`${uid}-mention-${index}`}
             active={selected === index}
-            title={vb.t(
-              item.id === "summary"
-                ? "Resumir a conversa"
-                : "Listar pendências",
-            )}
+            title={vb.t(commandTitle(item))}
             meta={`/${item[lang]}`}
             onmousedown={(event) => event.preventDefault()}
             onclick={() => choose(index)}
             >{#snippet icon()}<Icon
-                icon={item.id === "summary" ? "align-left" : "list"}
+                icon={COMMAND_KIND_ICON[item.kind]}
               />{/snippet}</ComposerSuggestion
           >{/each}{:else if emojis}{#each emojis.items as item, index}<button
             id={`${uid}-mention-${index}`}

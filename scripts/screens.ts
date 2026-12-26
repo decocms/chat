@@ -4352,8 +4352,7 @@ try {
   if (flag("opened-rooms")) await openedRoomsScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
-  if (flag("composer-commands"))
-    await composerCommandsScreens(browser, shots);
+  if (flag("composer-commands")) await composerCommandsScreens(browser, shots);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("broadcast")) await broadcastScreens(browser, shots);
@@ -25108,11 +25107,12 @@ async function desktopAskScreens(
   }
 }
 
-/** --composer-commands: a `/` at the start of the room composer opens two commands. A test agent is on in a new room.
- *  At 1440 px and 390 px, light and dark, it saves the menu with `/`, the menu filtered with `/re`, and the request
- *  in the field. The run fails if `/` does not open the menu, if `src/book.ts` opens it, if Enter with the menu open
- *  sends a message, if Esc clears the text, if a pick leaves the typed command or the focus, or if the menu opens
- *  for a person with no agent. */
+/** --composer-commands: a `/` at the start of the room composer opens the recipes. A test agent is on in a new room.
+ *  At 1440 px and 390 px, light and dark, it saves the `/` menu, the `/re` filter and the request in the field. In a
+ *  thread it also saves the status commands and marks the thread done with `/feita`. The run fails if `/` does not
+ *  open the menu, if `src/book.ts` opens it, if Enter with the menu open sends a message, if Esc clears the text, if a
+ *  pick leaves the typed command or the focus, if the menu stays closed for a person with no agent, if the main chat
+ *  lists a status command, or if a thread does not list them or does not change status. */
 async function composerCommandsScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -25167,11 +25167,17 @@ async function composerCommandsScreens(
     const { context, page } = await openRoom(1440, "light");
     await type(page, "/");
     await menuOf(page).waitFor({ timeout: 15_000 });
+    if ((await menuOf(page).innerText()).includes("Marcar como feita"))
+      throw new Error(
+        "composer-commands: the main chat listed a thread status command",
+      );
     const before = await page.locator("[data-chat-message]").count();
     await page.keyboard.press("Enter");
     await page.waitForTimeout(400);
     if ((await page.locator("[data-chat-message]").count()) !== before)
-      throw new Error("composer-commands: Enter with the menu open sent a message");
+      throw new Error(
+        "composer-commands: Enter with the menu open sent a message",
+      );
     if ((await fieldOf(page).inputValue()) !== prompt)
       throw new Error(
         "composer-commands: Enter with the menu open did not put the request in the field",
@@ -25200,7 +25206,9 @@ async function composerCommandsScreens(
     if (
       !(await fieldOf(page).evaluate((node) => node === document.activeElement))
     )
-      throw new Error("composer-commands: the focus left the field after a pick");
+      throw new Error(
+        "composer-commands: the focus left the field after a pick",
+      );
     await context.close();
   }
 
@@ -25223,10 +25231,75 @@ async function composerCommandsScreens(
     const { id } = await post("/api/books", { title: "Sala sem agent" });
     const { context, page } = await openRoom(1440, "light", none, id);
     await type(page, "/");
-    await page.waitForTimeout(600);
-    if (await menuOf(page).count())
-      throw new Error("composer-commands: the menu opened with no agent");
+    await menuOf(page).waitFor({ timeout: 15_000 });
+    if (!(await menuOf(page).count()))
+      throw new Error(
+        "composer-commands: the menu stayed closed with no agent",
+      );
     await context.close();
+  }
+
+  {
+    const { epic_id } = (await tool("start_thread", {
+      room_id,
+      title: "Status da thread",
+      why: "Os comandos / mudam o status desta thread.",
+    })) as { epic_id: string };
+    const openThread = async (width: number, scheme: "light" | "dark") => {
+      const opened = await openRoom(width, scheme);
+      await opened.page.goto(`${base}/b/${room_id}?t=${epic_id}`, {
+        waitUntil: "networkidle",
+      });
+      await fieldOf(opened.page).waitFor();
+      return opened;
+    };
+    const { context, page } = await openThread(1440, "light");
+    await type(page, "/");
+    await menuOf(page).waitFor({ timeout: 15_000 });
+    const listed = await menuOf(page).innerText();
+    if (
+      !listed.includes("Marcar como feita") ||
+      !listed.includes("Em revisão") ||
+      listed.includes("A fazer")
+    )
+      throw new Error(
+        "composer-commands: a thread in A fazer did not list the other status commands",
+      );
+    await shot(page, "composer-commands-thread-menu-light-1440.png");
+    await type(page, "/feita");
+    await menuOf(page).waitFor();
+    const before = await page.locator("[data-chat-message]").count();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    if ((await page.locator("[data-chat-message]").count()) !== before)
+      throw new Error("composer-commands: /feita sent a message");
+    if ((await fieldOf(page).inputValue()) !== "")
+      throw new Error("composer-commands: /feita left text in the field");
+    await page
+      .locator('[data-epic-status="done"]')
+      .waitFor({ timeout: 10_000 });
+    await shot(page, "composer-commands-thread-done-light-1440.png");
+    await type(page, "/");
+    await menuOf(page).waitFor();
+    const afterDone = await menuOf(page).innerText();
+    if (
+      afterDone.includes("Marcar como feita") ||
+      !afterDone.includes("A fazer")
+    )
+      throw new Error(
+        "composer-commands: a done thread still listed Marcar como feita",
+      );
+    await context.close();
+
+    const phone = await openThread(390, "light");
+    await type(phone.page, "/");
+    await menuOf(phone.page).waitFor({ timeout: 15_000 });
+    if (!(await menuOf(phone.page).innerText()).includes("A fazer"))
+      throw new Error(
+        "composer-commands: the phone thread menu did not list A fazer",
+      );
+    await shot(phone.page, "composer-commands-thread-menu-light-390.png");
+    await phone.context.close();
   }
 
   for (const scheme of ["light", "dark"] as const)
