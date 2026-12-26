@@ -41,18 +41,21 @@ import { afterRefresh, refreshAllowed, refreshBackoffLeft, refreshOutcome, type 
 import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import { freshDecision, freshRooms, sessionWork } from "./freshSession";
-import { localJevOn, shadowJev } from "./localJev";
 import {
-  claudeWakePayload,
   claudeWakeText,
+  IN_CLAUDE_LISTEN,
   runnerWakesNote,
   tokenAgent,
-  type RoomRead,
+  transcriptHas,
   type Wake,
+  WAKE_FAILED_MS,
   WAKE_MAX_AGE_MS,
+  wakeFailedFile,
   wakeFile,
   wakerPidFile,
   WAKES,
+  wakeStep,
+  wakeTyped,
 } from "./claudeWake";
 import {
   codexDaemonArgs,
@@ -160,8 +163,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.211" */
-const VERSION = "1.10.211";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.212" */
+const VERSION = "1.10.212";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1298,9 +1301,6 @@ const freshRoom = freshRooms(process.env.DECO_CHAT_FRESH_ROOMS);
 /** The runner wakes its Claudes itself (cli/claudeWake.ts), with no listen inside them. DECO_CHAT_CLAUDE_WAKE=off: the
  *  Claudes run their own background listen, as before 1.10.208. */
 const CLAUDE_WAKE = !/^(off|0|false|no)$/i.test(process.env.DECO_CHAT_CLAUDE_WAKE?.trim() ?? "");
-/** The Claude waker puts the new messages in the wake (claudeWakePayload). DECO_CHAT_WAKE_PAYLOAD=off: only the count, and
- *  the Claude runs read_room. */
-const WAKE_PAYLOAD = !/^(off|0|false|no)$/i.test(process.env.DECO_CHAT_WAKE_PAYLOAD?.trim() ?? "");
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
 const COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
 // The deco-chat plugin that Claude Code has installed (deco-chat@deco-chat). A Claude opened before an update
@@ -3115,6 +3115,27 @@ function claudeWakerLive(agent: string): boolean {
     return false;
   }
 }
+/** Ends an agent's Claude waker, if one runs. */
+function stopClaudeWaker(agent: string) {
+  try {
+    const pid = Number(readFileSync(wakerPidFile(HOME, agent), "utf8"));
+    if (claudeWakerLive(agent)) process.kill(pid, "SIGTERM");
+  } catch {}
+}
+/** Whether a listen of the Claude's own runs under its pid (cli/claudeWake.ts IN_CLAUDE_LISTEN). */
+function inClaudeListen(claudePid: number): boolean {
+  try {
+    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split("\n")
+      .flatMap((line) => {
+        const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+        return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] }] : [];
+      });
+    return codexPidIn(rows, [claudePid], IN_CLAUDE_LISTEN) !== undefined;
+  } catch {
+    return false;
+  }
+}
 /** A runner's Claude gets a detached waker (`listen --claude-wake <terminal>`, cli/claudeWake.ts) instead of a listen of
  *  its own, as a Codex gets its listener (ensureCodexListener): checked at most every 30 s, started when missing. Its
  *  session is the server's (after /clear the new one, once it called). The waker takes the session's listen lock, so a
@@ -3124,10 +3145,21 @@ function ensureClaudeWaker(d: DesiredAgent, t: CoreTerminal, e: Tended, label: s
   if (!session || !/^[\w-]{8,80}$/.test(session) || !/^a_[a-f0-9]{32}$/.test(d.agent_id)) return false;
   if (Date.now() - (e.listener_checked_at ?? 0) < 30_000) return !!e.listener_live;
   e.listener_checked_at = Date.now();
+  // Its wakes did not reach it lately (deliverWakes gave up): it listens by itself for a while, with no waker.
+  let failed = 0;
+  try {
+    failed = statSync(wakeFailedFile(HOME, d.agent_id)).mtimeMs;
+  } catch {}
+  if (Date.now() - failed < WAKE_FAILED_MS) {
+    stopClaudeWaker(d.agent_id);
+    return (e.listener_live = false);
+  }
   e.listener_live = claudeWakerLive(d.agent_id);
   if (e.listener_live) return true;
   const pid = terminalCodexPid(t.address, "claude");
   if (!pid) return false;
+  // Its own listen runs (any CLI version): that one listens; a waker would only fight it.
+  if (inClaudeListen(pid)) return false;
   const env = { ...agentCallEnv(process.env, { kind: "claude", session, room: d.room_id, token: d.token }), DECO_CHAT_HOME: HOME };
   const out = runnerLog("claude-wake");
   try {
@@ -3151,8 +3183,11 @@ function ensureClaudeWaker(d: DesiredAgent, t: CoreTerminal, e: Tended, label: s
   }
   return true;
 }
-/** Type each pending wake (written by a Claude waker) into its Claude once herdr shows it free: one line, so the Claude
- *  reads the room and acts, with no listen to start again. The newest news replaces an older wake that still waits. */
+/** Type each pending wake (written by a Claude waker) into its Claude, and make sure it got there. Free (herdr): at once;
+ *  busy: after WAKE_BUSY_MS anyway (Claude Code queues typed text; herdr counts background agents as busy, so a Claude
+ *  that delegates was never free and its wakes waited forever, 26/12). Typed with a nonce, the wake stays until the
+ *  nonce is in a transcript; not there after WAKE_CONFIRM_MS: typed again; after WAKE_TRIES: the Claude listens by
+ *  itself (ensureClaudeWaker). The waker never reads the room, so nothing here can lose a message: they stay unread. */
 function deliverWakes() {
   const dir = join(HOME, WAKES);
   let names: string[];
@@ -3174,24 +3209,39 @@ function deliverWakes() {
     const t = w && rows.find((r) => r.address === w.address && r.state === "live");
     if (!w || !t || typeof w.line !== "string" || Date.now() - w.at > WAKE_MAX_AGE_MS) {
       rmSync(f, { force: true });
+      log("info", "claude", `dropped a wake for terminal ${w?.address ?? "?"} (${!t ? "terminal gone" : "stale"}): its messages stay unread in the room`);
       continue;
-    }
-    if (!coreFree(t)) continue;
-    // Claimed by a rename first: a waker that writes newer news now makes a new file, not lost under this one.
-    const sending = `${f}.sending`;
-    let line: string;
-    try {
-      renameSync(f, sending);
-      line = readJson<Wake | null>(sending, null)?.line ?? w.line;
-      terms.send(t.address, line);
-    } catch {
-      continue;
-    } finally {
-      rmSync(sending, { force: true });
     }
     const e = tended.get(t.address);
-    if (e) e.prompted_at = Date.now();
-    log("info", "claude", `typed a wake into the Claude of terminal ${t.address} (${line.length} chars, ${Math.round((Date.now() - w.at) / 1000)} s after the news)`);
+    const projects = claudeFiles(homedir(), e?.profile).projects;
+    const now = Date.now();
+    const step = wakeStep(w, { free: coreFree(t), seen: !!w.nonce && !!w.sent_at && transcriptHas(projects, w.nonce, w.sent_at), now });
+    if (step === "wait") continue;
+    if (step === "done" || step === "give up") {
+      // Only when the file still holds this wake: a newer news written meanwhile waits for its own typing.
+      if (readJson<Wake | null>(f, null)?.nonce === w.nonce) rmSync(f, { force: true });
+      if (step === "done") {
+        log("info", "claude", `the Claude of terminal ${t.address} got its wake (${Math.round((now - w.at) / 1000)} s after the news, ${w.tries} typing(s))`);
+        continue;
+      }
+      const agent = n.slice(0, -".json".length);
+      try {
+        writeFileSync(wakeFailedFile(HOME, agent), String(now));
+      } catch {}
+      if (e) e.listener_checked_at = 0;
+      log("warn", "claude", `typed a wake into the Claude of terminal ${t.address} ${w.tries} times and it never reached its transcript: it listens by itself for the next hour (its messages stay unread)`);
+      continue;
+    }
+    const sent: Wake = { ...w, nonce: w.nonce ?? randomBytes(6).toString("hex"), sent_at: now, tries: (w.tries ?? 0) + 1 };
+    try {
+      terms.send(t.address, wakeTyped(sent));
+    } catch {
+      continue;
+    }
+    // Kept until confirmed. A waker that wrote newer news meanwhile: that file wins and is typed (and confirmed) next.
+    if (readJson<Wake | null>(f, null)?.at === w.at) writePrivate(f, sent);
+    if (e) e.prompted_at = now;
+    log("info", "claude", `typed a wake into the Claude of terminal ${t.address} (try ${sent.tries}, ${coreFree(t) ? "free" : "busy"}, ${Math.round((now - w.at) / 1000)} s after the news)`);
   }
 }
 /** Why a Codex terminal stopped running its program, for the log: its exit code/signal when herdr-core reports them,
@@ -5101,6 +5151,12 @@ async function main() {
         } catch {}
         if (running) {
           ended = "runner wakes";
+          // The waker in this session's listen lock: a Stop hook of an older plugin (Claude Code keeps the hooks it
+          // started with) then sees a live listen and stops asking for one. Before, it asked again on every turn, and
+          // this listen returned at once: a model turn every ~6 s (Dex, 26/12).
+          try {
+            writeFileSync(join(HOME, `listen-${agent}-${room ?? "all"}.pid`), String(pid));
+          } catch {}
           process.stdout.write(runnerWakesNote(CLI_NAME()));
           return;
         }
@@ -5196,17 +5252,22 @@ async function main() {
       const lock = join(HOME, `listen-${agent}-${room ?? "all"}.pid`);
       try {
         const old = Number(readFileSync(lock, "utf8"));
-        if (
-          old > 1 &&
-          old !== process.pid &&
-          /deco-chat.*listen|cli\.mjs.*listen/.test(
-            execFileSync("ps", ["-p", String(old), "-o", "command="], {
-              encoding: "utf8",
-              stdio: ["ignore", "pipe", "ignore"],
-            }),
-          )
-        )
+        const cmd =
+          old > 1 && old !== process.pid
+            ? execFileSync("ps", ["-p", String(old), "-o", "command="], {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "ignore"],
+              })
+            : "";
+        if (/deco-chat.*listen|cli\.mjs.*listen/.test(cmd)) {
+          // A Claude waker never takes the room from the Claude's own listen: an old one would just be started again
+          // and take it back (the 30 s flapping, 26/12). It leaves; the runner starts none while that listen runs.
+          if (claudeWake && !/--claude-wake/.test(cmd)) {
+            ended = "yields to the Claude's listen";
+            process.exit(0);
+          }
           process.kill(old, "SIGUSR2");
+        }
       } catch {} // the ps check: a pid reused by another program is left alone
       try {
         mkdirSync(HOME, { recursive: true });
@@ -5277,9 +5338,7 @@ async function main() {
       // One server check: prints what woke us and says so (true), else false.
       let lines: string[] = [],
         newsKey = "",
-        retryWake = false,
-        // The room of plain news (messages, not a brief or a rename): the Claude waker reads it into the wake (E3).
-        payloadRoom = "";
+        retryWake = false;
       const say = (l: string) =>
         waker ? lines.push(l) : process.stdout.write(`${l}\n`);
       // Off in this room (src/delivery.ts): say it once, then keep waiting quietly (it wakes when its human switches it on).
@@ -5289,7 +5348,6 @@ async function main() {
         lines = [];
         newsKey = "";
         retryWake = false;
-        payloadRoom = "";
         const res = await callTool(
           "wait_for_messages",
           { timeout_seconds: timeout, ...(room ? { room_id: room } : {}) },
@@ -5398,7 +5456,6 @@ async function main() {
               .trim()
               .slice(0, 60);
           newsKey = codexNewsKey(out.new, randomUUID);
-          if (out.new.length === 1 && !out.new[0].brief && !out.new[0].renamed_from) payloadRoom = out.new[0].room_id;
           ended = out.new.some((r) => r.brief) ? "news (brief)" : out.new.some((r) => r.renamed_from) ? "news (renamed)" : "news";
           // An agent's @name: only its own characters (the server sends `@<name>`).
           const at = (n: string | undefined) =>
@@ -5423,48 +5480,16 @@ async function main() {
         if (!waker) return true;
         ended = "error"; // the waker goes on after news: a later end is not that news
         if (claudeWake && wakeAgent) {
-          // The Claude waker: the wake file for the runner (one per agent; newer news replaces it). The same news again
-          // within 10 minutes is the Claude still reading it.
+          // The Claude waker: the wake file for the runner (one per agent). The same news again within 10 minutes is the
+          // Claude still reading it.
           const key = newsKey || lines.join("\n");
           if (key !== sent || Date.now() - sentAt > 10 * 60_000) {
             try {
-              const f = wakeFile(HOME, wakeAgent);
-              const pending = readJson<Wake | null>(f, null);
-              let line = claudeWakeText(lines, room, CLI_NAME(), flag("model"));
-              let shadowOf: RoomRead | undefined;
-              if (pending?.line) {
-                // Not typed yet (the Claude is busy): keep it and add the plain news, which its own read_room shows.
-                // ponytail: if the runner types the old line while this one is written, it comes twice (rare).
-                if (pending.line.includes(" Depois disso: ")) line = pending.line;
-                else line = `${pending.line} Depois disso: ${line}`;
-              } else if (payloadRoom && WAKE_PAYLOAD) {
-                // E3: the new messages go in the wake, so the Claude acts without a read_room of its own. This read marks
-                // them read; a failed read leaves them unread for the plain wake.
-                try {
-                  const res = await callTool("read_room", { room_id: payloadRoom }, agent, tools);
-                  if (!res.isError) {
-                    shadowOf = JSON.parse(res.content[0]?.text ?? "{}"); // raw-text: a tool result, fenced in the wake
-                    line = claudeWakePayload(shadowOf!, payloadRoom, CLI_NAME(), randomBytes(6).toString("hex")) ?? line;
-                  }
-                } catch {}
-              }
-              const w: Wake = { address: claudeWake, line, at: Date.now() };
-              writePrivate(f, w);
-              // E4: the local Jev in shadow, after the wake is written (it never delays or changes it).
-              if (shadowOf && localJevOn(process.env)) {
-                const read = shadowOf,
-                  at = payloadRoom;
-                void shadowJev(read, process.env).then((rows) => {
-                  try {
-                    for (const r of rows)
-                      appendFileSync(
-                        join(HOME, "jev-shadow.log"),
-                        `${JSON.stringify({ at: new Date().toISOString(), room: at, message_id: r.id, server: "wake", local: r.local, agree: r.local === "wake", why: r.why, cost: r.cost })}\n`,
-                        { mode: 0o600 },
-                      );
-                  } catch {}
-                });
-              }
+              // Never a read_room here: it marks the messages read, and a wake can still fail to reach the Claude (26/12).
+              // The plain line says how many and where; the Claude's own read_room reads them. Newer news replaces a
+              // pending wake: it loses nothing, the room keeps them unread.
+              const w: Wake = { address: claudeWake, line: claudeWakeText(lines, room, CLI_NAME(), flag("model")), at: Date.now() };
+              writePrivate(wakeFile(HOME, wakeAgent), w);
               sent = key;
               sentAt = Date.now();
               process.stdout.write(`${new Date().toISOString()} wake for ${claudeWake}: ${lines.length} line(s)\n`);

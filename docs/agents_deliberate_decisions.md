@@ -10049,6 +10049,21 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request.
 - Status: open
 
+### 2026-12-26 · fix/claude-wake-no-lost-messages · A wake never marks messages read, and is confirmed
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9080, 9083, 9085): "não pode perder msg, tem que ser eficiente sem perder msg". His messages of 12:38 and 12:44 UTC never reached his coordinator Claude, and read_room no longer showed them. Measured on his Mac: herdr reported the Claude `working` the whole time (its terminal's records were its background agents, turn 0), so the runner never typed the wakes (no "typed a wake" in runner.log since 09:41), while the waker's read_room (E3) had already marked the messages read. In room a34f58d11bdf a listen inside the Claude and the waker took the lock from each other every ~30 s; after 1.10.211 that Claude's old Stop hook asked for a listen on every turn and the listen returned at once ("runner wakes" every ~6 s, a model turn each).
+- Decision:
+  - The waker never reads the room: the wake says how many and where; the Claude's own read_room marks them read. The payload (E3) is removed, and with it the input of the local Jev shadow (E4).
+  - The runner types a wake when herdr shows the Claude free, or after 30 s anyway (Claude Code queues text typed while it works). Each typing carries a nonce; the wake stays until the nonce is in a transcript, is typed again after 20 s, and after 3 typings the Claude listens by itself for 1 h (`wakes/<agent>.failed`).
+  - No flapping, by role instead of a version number: the runner starts no waker while a listen of the Claude's own runs under its pid (any version), and a waker leaves rather than take the lock from one. A listen that yields to a waker writes the waker's pid into its own lock, so Stop hooks of older plugins see a live listen.
+  - #1714 review (Sacci's agent): a post with `done: true` closes only its own ack (its `reply_to`, else the newest open one), not all of them. A session where a person typed in the terminal (not the runner's wake, listen words or slash commands) is never cleared: rules given only there would be lost. A post whose JSON is in a file or variable still leaves its ack open (the safe side).
+- Verified: on a real herdr pane with a real Claude Code (haiku, a scratch folder, tag test), a wake typed while free was in the transcript in 2 s; one while the Claude ran a 45 s command was typed at 30 s, queued, confirmed 2 s later and answered.
+- Other options: a read_room that does not mark (a server change; the payload could come back with it); typing only when free (a Claude with a background agent is never free for herdr); a version handshake in the lock file (older hooks parse it as a number and would break).
+- Risk: medium. Text typed into a busy Claude lands in its queue, beside anything a person was typing in that terminal. Each wake costs the agent one read_room call again (~$0.05). Sessions where someone typed by hand are never cleared by E1.
+- Undo: revert the pull request; `DECO_CHAT_CLAUDE_WAKE=off` goes back to the listen inside each Claude.
+- Status: open
+
 ### 2026-12-26 · feat/local-jev-shadow · A local Jev in shadow on the person's OpenRouter key
 
 - Agent: claude-opus-5-5
@@ -10073,7 +10088,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: read_room with `all: true` in the waker (no marking; the agent would still need a read to mark them, so no saving); the replica (only in shadow mode today).
 - Risk: medium. A wake that is never typed (the terminal died) leaves its messages read but unhandled; your human's ones come back in `unacked` (48 h). A new session after `/clear` gets no rules from the wake: it is told to read `all: true` first.
 - Undo: `DECO_CHAT_WAKE_PAYLOAD=off`, or revert the pull request.
-- Status: open
+- Status: replaced 2026-12-26 by fix/claude-wake-no-lost-messages (its read lost messages whose wake never arrived)
 
 ### 2026-12-26 · feat/runner-wakes-claude · The runner types the wake into its Claudes, no background listen
 
@@ -10098,7 +10113,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - On by default in every room. `DECO_CHAT_FRESH_ROOMS=off` turns it off; a list of room ids limits it to those rooms.
   - Each listen writes why it ended to `~/.deco-chat/listen-exits.log`, to measure the re-arm cost before the runner takes over the wake.
 - Other options: 60 s (more expensive in a busy room), opt-in only (no saving until each person sets it).
-- Risk: medium. What the agent did not write in the room is lost at the clear, now after 55 quiet minutes instead of never.
+- Risk: medium. What the agent did not write in the room is lost at the clear, now after 55 quiet minutes instead of never. Standing rules a person gave only inside the session (approving a role, "no customer names in reviews") are lost too: put them in the room doc, AGENTS.md or CLAUDE.md. Since fix/claude-wake-no-lost-messages a session where a person typed in the terminal is never cleared; rules given in the room are in the room. On by default, `DECO_CHAT_FRESH_ROOMS=off` opts out.
 - Undo: `DECO_CHAT_FRESH_ROOMS=off`, or revert the pull request.
 - Status: open
 

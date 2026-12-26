@@ -39,7 +39,7 @@ describe("sessionWork", () => {
       bash(`deco-chat call ack '{"room_id":"r","message_id":5,"status":"doing"}'`),
       bash(`deco-chat call post '{"room_id":"r","reply_to":5,"text":"feito"}'`),
     ]);
-    expect(w).toEqual({ posted: true, doing: [], background: [] });
+    expect(w).toEqual({ posted: true, doing: [], background: [], typed: false });
   });
 
   test("an ack doing with no reply stays open; escaped quotes and shell variables parse", () => {
@@ -51,20 +51,42 @@ describe("sessionWork", () => {
     expect(w.posted).toBe(true);
   });
 
-  test("ack done or idle closes it, and so does a post with done: true", () => {
+  test("ack done or idle closes it; a post with done: true closes only its own ack, not the others", () => {
     expect(work([bash(`deco-chat call ack '{"message_id":7}'`), bash(`deco-chat call ack '{"message_id":7,"status":"idle"}'`)]).doing).toEqual([]);
+    // A still waits on a question in its thread; B is delivered with done: true. Before, A was closed too (#1714 review).
     expect(
       work([
         bash(`deco-chat call ack '{"message_id":7}'`),
         bash(`deco-chat call ack '{"message_id":8}'`),
         bash(`deco-chat call post '{"text":"entregue","done":true}'`),
       ]).doing,
-    ).toEqual([]);
+    ).toEqual(["7"]);
+    expect(
+      work([
+        bash(`deco-chat call ack '{"message_id":7}'`),
+        bash(`deco-chat call ack '{"message_id":8}'`),
+        bash(`deco-chat call post '{"reply_to":7,"text":"entregue","done":true}'`),
+      ]).doing,
+    ).toEqual(["8"]);
+  });
+
+  test("a person who typed in the terminal keeps the session; the runner's own words do not", () => {
+    const user = (content: unknown) => JSON.stringify({ type: "user", message: { content } });
+    const runner = [
+      user("Ouça a sala do deco.chat desta pasta: rode ..."),
+      user('deco-chat: 1 nova(s) em "Sala" room_id=r [wake ab12]'),
+      user([{ type: "tool_result", tool_use_id: "t", content: "ok" }]),
+      JSON.stringify({ type: "user", isMeta: true, message: { content: "Caveat: x" } }),
+      JSON.stringify({ type: "queue-operation", operation: "enqueue", content: "<task-notification>\n<tool-use-id>t</tool-use-id>" }),
+    ];
+    expect(work(runner).typed).toBe(false);
+    expect(work([...runner, user([{ type: "text", text: "nunca cite clientes nos reviews" }])]).typed).toBe(true);
+    expect(work([JSON.stringify({ type: "queue-operation", operation: "enqueue", content: "vc esta recebendo msgs?" })]).typed).toBe(true);
   });
 
   test("two calls in one command, in order", () => {
     const w = work([bash(`deco-chat call ack '{"message_id":3}'; deco-chat call post '{"reply_to":3,"text":"ok"}'`)]);
-    expect(w).toEqual({ posted: true, doing: [], background: [] });
+    expect(w).toEqual({ posted: true, doing: [], background: [], typed: false });
   });
 
   test("MCP tools count like the CLI", () => {
@@ -91,17 +113,17 @@ describe("sessionWork", () => {
       bash("sleep 999", { run_in_background: true }, old),
       bash(`deco-chat call post '{"text":"x"}'`),
     ]);
-    expect(w).toEqual({ posted: true, doing: [], background: [] });
+    expect(w).toEqual({ posted: true, doing: [], background: [], typed: false });
   });
 
   test("a new session has not answered; cut and foreign lines are skipped", () => {
-    const w = work(['{"type":"assistant","mess', JSON.stringify({ type: "user", message: { content: "hi" } }), bash("ls")]);
-    expect(w).toEqual({ posted: false, doing: [], background: [] });
+    const w = work(['{"type":"assistant","mess', JSON.stringify({ type: "user", message: { content: "<command-name>/clear</command-name>" } }), bash("ls")]);
+    expect(w).toEqual({ posted: false, doing: [], background: [], typed: false });
   });
 });
 
 describe("freshDecision", () => {
-  const idle: SessionWork = { posted: true, doing: [], background: [] };
+  const idle: SessionWork = { posted: true, doing: [], background: [], typed: false };
   const base = {
     optedIn: true,
     kind: "claude" as const,
@@ -129,6 +151,7 @@ describe("freshDecision", () => {
     ["has not answered yet", { work: () => ({ ...idle, posted: false }) }],
     ["ack doing on 12", { work: () => ({ ...idle, doing: ["12"] }) }],
     ["1 background task(s) running", { work: () => ({ ...idle, background: ["toolu_x"] }) }],
+    ["a person typed in its terminal (rules that may live only there)", { work: () => ({ ...idle, typed: true }) }],
   ])("no clear: %s", (why, change) => {
     expect(freshDecision({ ...base, ...change })).toEqual({ clear: false, why });
   });
