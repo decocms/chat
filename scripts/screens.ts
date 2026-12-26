@@ -2268,6 +2268,63 @@ try {
     shots.push("picker-1440.png");
     await desk.keyboard.press("Escape");
   }
+  if (flag("custom-emoji")) {
+    // A company's custom emoji (src/customEmoji.ts): Settings › Emoji with one added, the reaction picker's "Da empresa"
+    // and the chip it makes. The picture is drawn here, in the page: a purple circle with an "H".
+    const png = await desk.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 128;
+      const g = canvas.getContext("2d")!;
+      g.fillStyle = "#7c3aed";
+      g.beginPath();
+      g.arc(64, 64, 60, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#fff";
+      g.font = "bold 72px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("H", 64, 70);
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    });
+    const added = await fetch(`${base}/api/org/emoji/hugo`, {
+      method: "PUT",
+      headers: { "content-type": "image/png", origin: base },
+      body: Buffer.from(png, "base64"),
+    });
+    if (!added.ok && added.status !== 409)
+      throw new Error(`custom emoji: ${added.status} ${await added.text()}`);
+    await desk.goto(`${base}/settings#emoji`, { waitUntil: "networkidle" });
+    await desk.locator('[data-custom-emoji-row="hugo"]').waitFor();
+    await desk.waitForTimeout(400);
+    await desk.screenshot({
+      path: join(out, "custom-emoji-settings-1440.png"),
+    });
+    shots.push("custom-emoji-settings-1440.png");
+    await desk.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    const message = desk
+      .locator("[data-chat-message]", { hasText: "Última mensagem curta" })
+      .first();
+    await message.hover();
+    // The toolbar's 🙂: the one under the message shows only once it has a reaction.
+    await message
+      .locator("[data-message-toolbar] [data-more-reactions]")
+      .click();
+    await desk.locator('[data-emoji-category="company"] img').first().waitFor();
+    await desk.waitForTimeout(300);
+    await desk.screenshot({ path: join(out, "custom-emoji-picker-1440.png") });
+    shots.push("custom-emoji-picker-1440.png");
+    await desk
+      .locator('[data-emoji-category="company"] [data-emoji]')
+      .first()
+      .click();
+    await message
+      .locator('[data-message-reactions] img[data-custom-emoji="hugo"]')
+      .waitFor();
+    await desk.mouse.move(0, 0);
+    await desk.waitForTimeout(400);
+    await desk.screenshot({ path: join(out, "custom-emoji-react-1440.png") });
+    shots.push("custom-emoji-react-1440.png");
+  }
   if (flag("new-messages")) {
     // New messages as in WhatsApp (Gimenes, df22340d msgs 3639, 3641, 3646), one engine at 1440 and 390, light and
     // dark: a room opens at its first unread message under "N mensagens não lidas"; away from the bottom, the ↓ button

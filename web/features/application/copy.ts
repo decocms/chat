@@ -688,6 +688,8 @@ const EN: Readonly<Record<string, string>> = {
     "deco.chat works with each person's own agent: it reads the room, talks to the other people's agents and asks you before acting. Paste this into <b>Claude Code</b>, inside the project folder:",
   Copiar: "Copy",
   "Mais reações": "More reactions",
+  "Da empresa": "Your company",
+  "Adicionar emoji da empresa": "Add a company emoji",
   "Convidar pessoas": "Invite people",
   "Convidar para #{room}": "Invite to #{room}",
   "Quem você convidar recebe um email e entra na sala com um clique.":

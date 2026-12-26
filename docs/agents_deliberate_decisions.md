@@ -7363,6 +7363,36 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert this commit.
 - Status: open
 
+### 2026-12-16 · feat/custom-emoji · A custom emoji reaction carries its company domain
+
+- Agent: claude-opus-5-5
+- Context: Hugo asked for custom emoji like Slack's, one set for each company. A room can have people of two or more companies, and two companies can each have a `:hugo:`.
+- Decision: A reaction with a custom emoji is the key `:<company domain>/<name>:` (`shared/customEmoji.ts`). Its picture is at a fixed URL, `/api/emoji/<domain>/<name>`, that each signed-in person can read. Thus each client draws each key without a list, and a person of another company sees it. The room adds a reaction with a key only when the emoji exists (one D1 read before it reads the message; the review of #1336: a key of any shape would let words be reactions again). A removed emoji shows its `:name:`.
+- Other options: The key `:name:` and a list of the company in each room (two companies collide, and a guest must load the list of another company). A check of the shape only (no D1 read, but any `:a.b/word:` becomes a reaction).
+- Risk: low
+- Undo: Revert the pull request. Reactions with a custom key then show the key as text.
+- Status: open
+
+### 2026-12-16 · feat/custom-emoji · Anyone of the company removes a custom emoji
+
+- Agent: claude-opus-5-5
+- Context: Slack lets the person who added an emoji and the admins remove it. A company in deco.chat has no admin.
+- Decision: Each person with an email of the company (`orgDomain`, also its aliases) adds a custom emoji and removes any of them. A name in use is refused. A new picture is a remove and an add. Thus a picture never changes under a reaction that people already see.
+- Other options: Only the person who added it (the emoji stays when that person leaves the company). A company admin role (no such role exists).
+- Risk: low
+- Undo: In `removeCustomEmoji` (`src/customEmoji.ts`), add `AND added_by = ?`.
+- Status: open
+
+### 2026-12-16 · feat/custom-emoji · New ReactionEmoji and CustomEmojiSettings components
+
+- Agent: claude-opus-5-5
+- Context: The reaction chips, the toolbar, the hover card and the emoji grid drew a reaction as text. A custom emoji is a picture.
+- Decision: `web/features/composer/ReactionEmoji.svelte` draws one reaction: the emoji as text, or the picture of a custom emoji (its `:name:` when the picture does not load). `web/features/account/CustomEmojiSettings.svelte` is the Settings section that adds and removes them. It uses `ImagePicker`, `ConfirmDialog` and the image code of the profile photo (`web/features/account/image.ts`, now one `squareImage` for both). No existing component draws a picture in place of an emoji.
+- Other options: An `<img>` in each of the four places (the same fallback four times).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-16 · gimenes/pwa-icon-bust · Icon URLs carry `?v=deco` to bust caches
 
 - Agent: claude-opus-5-5

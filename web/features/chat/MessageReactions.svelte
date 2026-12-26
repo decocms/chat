@@ -9,6 +9,8 @@
   } from "../../app/chatTypes";
   import Icon from "../../lib/studio/Icon.svelte";
   import EmojiPicker from "../composer/EmojiPicker.svelte";
+  import ReactionEmoji from "../composer/ReactionEmoji.svelte";
+  import { reactionLabel } from "../../../shared/customEmoji";
   import Tooltip from "../../lib/studio/Tooltip.svelte";
   import TooltipContent from "../../lib/studio/TooltipContent.svelte";
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
@@ -170,7 +172,7 @@
             {#snippet child({ props })}<button
                 {...props}
                 type="button"
-                aria-label={`${emoji} ${who(list)}`}
+                aria-label={`${reactionLabel(emoji)} ${who(list)}`}
                 aria-pressed={own}
                 data-reaction-arrive={move?.pop || undefined}
                 data-reaction-count={move && move.from !== undefined
@@ -196,7 +198,8 @@
                 }}
                 >{#key move?.seq}<span
                     data-reaction-emoji
-                    class={["inline-block", emojiClass(move)]}>{emoji}</span
+                    class={["inline-block", emojiClass(move)]}
+                    ><ReactionEmoji {emoji} /></span
                   >{/key}<b
                   data-reaction-number
                   class={[
@@ -230,7 +233,7 @@
             data-reaction-who={emoji}
             class="flex max-w-64 items-center gap-2.5 py-2 text-left"
             ><span aria-hidden="true" class="text-2xl leading-none"
-              >{emoji}</span
+              ><ReactionEmoji {emoji} class="size-8" /></span
             ><span class="min-w-0 font-normal leading-4">{reacted(list)}</span
             ></TooltipContent
           >
@@ -243,6 +246,7 @@
     t={vb.t}
     bind:open
     account={me}
+    company
     onpick={react}
     side="top"
     align="start"

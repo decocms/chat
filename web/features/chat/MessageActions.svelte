@@ -26,6 +26,8 @@
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import type { MessageVersion } from "../../../shared/room";
   import { OWN_REACTION, QUICK_REACTIONS, toolbarReactions } from "./reactions";
+  import ReactionEmoji from "../composer/ReactionEmoji.svelte";
+  import { reactionLabel } from "../../../shared/customEmoji";
   import { startEditing } from "./editing";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
@@ -300,8 +302,10 @@
            pressed when it is yours (a click takes it back), then 🙂 for every emoji. Inline: the quick eight. -->
       {#if canReact}{#each floating ? toolbarReactions(message.reactions, me) : QUICK_REACTIONS as emoji (emoji)}<IconButton
             label={mine(emoji)
-              ? vb.t("Tirar sua reação {emoji}", { emoji })
-              : vb.t("Reagir com {emoji}", { emoji })}
+              ? vb.t("Tirar sua reação {emoji}", {
+                  emoji: reactionLabel(emoji),
+                })
+              : vb.t("Reagir com {emoji}", { emoji: reactionLabel(emoji) })}
             data-quick-react={emoji}
             aria-pressed={mine(emoji)}
             class={cn(
@@ -311,12 +315,13 @@
                 : mine(emoji) && "bg-accent",
               floating && mine(emoji) && OWN_REACTION,
             )}
-            onclick={() => react(emoji)}>{emoji}</IconButton
+            onclick={() => react(emoji)}><ReactionEmoji {emoji} /></IconButton
           >{/each}
         {#if floating}<EmojiPicker
             t={vb.t}
             bind:open={picking}
             account={me}
+            company
             onpick={(emoji) => react(emoji)}
             side="top"
             align="end"
