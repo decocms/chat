@@ -341,7 +341,9 @@
           class="grid min-h-0 grid-rows-[1fr] transition-[grid-template-rows] duration-180 ease-(--vb-ease-out-cubic) motion-reduce:transition-none starting:grid-rows-[0fr]"
         >
           <div class="min-h-0 overflow-hidden">
-            <div class="max-h-[60dvh] overflow-y-auto px-3 pb-3">
+            <div
+              class="max-h-[60dvh] overflow-y-auto px-3 pb-3 md:px-2 md:pb-2"
+            >
               {@render card(slotCard)}
             </div>
           </div>

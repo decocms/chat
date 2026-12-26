@@ -10153,3 +10153,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision: `ownListenUnder` looks at the Claude's descendants only, and `IN_CLAUDE_LISTEN` wants `deco-chat`/`cli.mjs` as the program word followed by `listen`.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-26 · fix/slot-row-icon-button · The open request follows the slot row's side space
+
+- Agent: claude-opus-5-6
+- Context: The owner approved the mock of the slot's row (room b1e9be13fb69, thread a42b173d, msg 9214): a larger icon, the design system's outline button, and 8 px of side space on a computer in place of 12 px. The mock did not show an open request, which is under the same row.
+- Decision:
+  - On a computer, the open request (`ComposerSlot`) has 8 px of side space too, so its options start at the row's icon and end at its button.
+  - The 44 px touch area of a button applies at each width, not only on a phone, because a tablet gets the computer's row.
+- Other options: Keep 12 px for the open request (its options start 4 px after the icon). Limit the touch area to a phone (a tablet's button is then 32 px).
+- Risk: low.
+- Undo: Revert the pull request.
+- Status: open
