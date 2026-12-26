@@ -27,6 +27,55 @@ If you add, move or delete a top-level folder, update this file in the same comm
 | `web/service-worker/`                | Web push code. Builds to `dist/sw.js`.                                                                                                                                                                                                                                            |
 | `mcp-app/`                           | The admin MCP app UI. Builds to `dist-mcp/`.                                                                                                                                                                                                                                      |
 
+### Browser features
+
+| Folder | Contents |
+|---|---|
+| `web/features/account/` | Manages account preferences, sign-out, and device locks. |
+| `web/features/agents/` | Shows agent status and provides room controls for setup, permissions, and agent selection. |
+| `web/features/app-navigation/` | Draws the room rail, Inbox links, search dialog, and account menu. |
+| `web/features/application/` | Runs the app shell and coordinates rooms, the Inbox, and personal updates. |
+| `web/features/apps/` | Lists room apps, hosts their frames, and connects app tools to the browser. |
+| `web/features/auth/` | Shows sign-in, access, and consent pages and handles their navigation. |
+| `web/features/call/` | Starts and joins calls, manages media, and shows call controls. |
+| `web/features/chat/` | Draws messages, attachments, reactions, and call notices and handles message edits. |
+| `web/features/chat-interactive/` | Draws interactive message cards, charts, choices, and permission requests. |
+| `web/features/chat-viewport/` | Controls the visible message window, scroll position, and jumps to messages. |
+| `web/features/composer/` | Edits and sends messages with drafts, attachments, emoji, polls, and dictation. |
+| `web/features/decisions/` | Shows the decisions recorded in a room. |
+| `web/features/deferred-view/` | Loads views on demand and handles load failures after an app update. |
+| `web/features/documents/` | Shows room documents, diagrams, and embedded apps and manages document sessions. |
+| `web/features/download/` | Detects the device platform and shows the installer options. |
+| `web/features/file-viewer/` | Opens room files and provides version, source, and zoom controls. |
+| `web/features/files/` | Lists room files and filters them by type and folder. |
+| `web/features/forward/` | Lets people select messages and send them to another conversation. |
+| `web/features/home/` | Shows conversations and room previews and tracks live updates for the home view. |
+| `web/features/hooks/` | Lists room bots, manages incoming webhooks, and shows bot labels and images. |
+| `web/features/link-preview/` | Loads and shows previews for posts from X. |
+| `web/features/navigation/` | Saves recent rooms and threads for the sidebar and search dialog. |
+| `web/features/notifications/` | Manages device alerts, sounds, and unread indicators on the app badge and tab. |
+| `web/features/onboarding/` | Guides new users through profile setup, room selection, and the app tour. |
+| `web/features/optimistic/` | Classifies command results and tracks local changes until the server confirms them. |
+| `web/features/people/` | Lists room members and manages invitations and company access. |
+| `web/features/pins/` | Shows pinned room items and opens their previews. |
+| `web/features/profile/` | Shows people and agent profiles, with profile settings and agent status cards. |
+| `web/features/pwa/` | Registers the service worker and manages app installation and device notification setup. |
+| `web/features/reminders/` | Lists room reminders and manages their schedules and enabled state. |
+| `web/features/rich-text/` | Renders Markdown, code, links, mentions, and room file references. |
+| `web/features/room-cache/` | Stores room snapshots in IndexedDB so a room can open from local data. |
+| `web/features/room-layout/` | Positions room panes and manages resizing, focus, and layout history. |
+| `web/features/room-scope/` | Creates feature sessions for one room connection and closes them when the room changes. |
+| `web/features/room-shell/` | Assembles the room header, conversation, side panes, and phone navigation. |
+| `web/features/room-sidebar/` | Shows the thread list, room actions, and agent presence beside the conversation. |
+| `web/features/rooms/` | Manages room list updates, avatars, and badges for unread items and calls. |
+| `web/features/root-room/` | Opens and resumes room sessions, fetches message pages, and tracks typing indicators. |
+| `web/features/rum/` | Collects browser errors, Web Vitals, navigation timings, and signs of unclean exits. |
+| `web/features/sandboxes/` | Manages cloud agents, setup logs, credentials, and terminal sessions. |
+| `web/features/tasks/` | Shows room and thread tasks and provides controls to change their status. |
+| `web/features/user-center/` | Shows agent requests and account notices and lets people answer permission requests. |
+| `web/features/waits/` | Calculates unread and action badges and tracks local changes when people mark items done. |
+| `web/features/ws-me-dataflow/` | Selects the personal WebSocket data path and handles fallback to the room connection. |
+
 ## Public files
 
 | Folder                                                | Contents                                                                            |
