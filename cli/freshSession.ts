@@ -21,8 +21,13 @@ export function freshRooms(raw: string | undefined): (room: string) => boolean {
 export type SessionWork = {
   /** It posted in the room at least once (a new session after /clear has not, until it answers). */
   posted: boolean;
-  /** Messages it acked `doing` and did not close: no later ack done/idle, no post with done: true or reply_to it. */
+  /** Messages it acked `doing` and did not close: no later ack done/idle, no post with reply_to it; a post with
+   *  done: true and no reply_to closes only the newest open ack (Sacci's review of #1714: not all of them). A post whose
+   *  JSON is in a file or a variable shows nothing here: its ack stays open (the safe side: no clear for 6 h). */
   doing: string[];
+  /** Words a person typed into this session's terminal, not the runner's (a wake, the listen words, /clear): rules
+   *  given only there would be lost at a clear, so such a session is never cleared. */
+  typed: boolean;
   /** Ids of the tool calls it started in the background (run_in_background) with no task-notification yet. Its own
    *  `deco-chat listen` is not work. */
   background: string[];
@@ -44,12 +49,22 @@ function roomCall(w: SessionWork, open: Map<string, true>, tool: string, args: s
     return;
   }
   w.posted = true;
-  if (/"done"\s*:\s*true/.test(args)) open.clear();
-  else {
-    const to = num(args, "reply_to");
-    if (to) open.delete(to);
-    open.delete("latest");
-  }
+  const to = num(args, "reply_to");
+  if (to) open.delete(to);
+  else if (/"done"\s*:\s*true/.test(args)) open.delete([...open.keys()].at(-1) ?? "");
+  open.delete("latest");
+}
+
+/** What the runner types into a Claude, and what Claude Code writes as a user turn on its own. */
+const NOT_TYPED = /^(deco-chat|deco\.chat|Ouça a sala|\/(clear|compact|deco-chat)|<(task-notification|command-|local-command|system-reminder|user-memory)|Caveat:|\[Request interrupted|This session is being continued)/;
+/** A user line's text, when a person may have typed it (not a tool result, not Claude Code's own). */
+function typedText(j: { type?: string; isMeta?: boolean; isCompactSummary?: boolean; operation?: string; content?: unknown; message?: { content?: unknown } }): string {
+  if (j.type === "queue-operation") return j.operation === "enqueue" && typeof j.content === "string" ? j.content : "";
+  if (j.type !== "user" || j.isMeta || j.isCompactSummary) return "";
+  const c = j.message?.content;
+  if (typeof c === "string") return c;
+  if (!Array.isArray(c)) return "";
+  return c.map((p: { type?: string; text?: string }) => (p?.type === "text" ? (p.text ?? "") : "")).join(" "); // raw-text: a transcript line, only tested for being typed
 }
 
 /** How old an open ack or a background start can be and still count. A resumed or restarted Claude left the older ones
@@ -60,12 +75,17 @@ export const WORK_MAX_AGE_MS = 6 * 3600_000;
 /** Read a session's transcript lines (the whole file of a session after /clear, else its tail). A line that does not
  *  parse (the tail's first one is cut) is skipped. */
 export function sessionWork(lines: string[], now = Date.now()): SessionWork {
-  const w: SessionWork = { posted: false, doing: [], background: [] };
+  const w: SessionWork = { posted: false, doing: [], background: [], typed: false };
   const open = new Map<string, true>();
   const bg = new Set<string>();
   for (const line of lines) {
     if (line.includes("<task-notification>"))
       for (const m of line.matchAll(/<tool-use-id>(\w+)<\/tool-use-id>/g)) bg.delete(m[1]);
+    if (!w.typed && (line.includes('"type":"user"') || line.includes('"queue-operation"')))
+      try {
+        const t = typedText(JSON.parse(line)).trim();
+        if (t && !NOT_TYPED.test(t)) w.typed = true;
+      } catch {}
     if (!line.includes('"tool_use"')) continue;
     let content: unknown;
     let recent = true;
@@ -131,5 +151,6 @@ export function freshDecision(a: {
   if (!w.posted) return { clear: false, why: "has not answered yet" };
   if (w.doing.length) return { clear: false, why: `ack doing on ${w.doing.join(", ")}` };
   if (w.background.length) return { clear: false, why: `${w.background.length} background task(s) running` };
+  if (w.typed) return { clear: false, why: "a person typed in its terminal (rules that may live only there)" };
   return { clear: true };
 }
