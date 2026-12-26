@@ -31,6 +31,7 @@ import { scanTranscripts } from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
 import { connectHubSocket, readHubSession } from "./hubReconnect";
+import { loginState } from "./loginState";
 import {
   hubErrorExit,
   NEEDS_LOGIN,
@@ -146,8 +147,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.206" */
-const VERSION = "1.10.206";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.208" */
+const VERSION = "1.10.208";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -172,8 +173,9 @@ const OWNER_APP = COMPILED
 /** The command name to show and type. */
 const CLI_NAME = () => "deco-chat";
 const SESSION = join(HOME, "session.json");
-/** Written by `watch` when its runner stops on a refused login (NEEDS_LOGIN), deleted by a login: the deco.chat app reads
- *  it to ask its person to log in again (docs/machine-hub.md). Never a token. */
+/** Written when deco.chat refuses the refresh token, or when `watch` sees its runner stop on NEEDS_LOGIN. Deleted by a
+ *  login or by a refresh that works. The deco.chat app reads it to ask its person to log in again
+ *  (docs/machine-hub.md). Never a token. */
 const NEEDS_LOGIN_FILE = join(HOME, "needs-login.json");
 /** May a process spend the refresh token now (cli/refreshGate.ts): refused for good, or backing off. */
 const REFRESH_GATE = join(HOME, "refresh-gate.json");
@@ -518,6 +520,12 @@ async function exchange(
 // Several deco-chat processes share one session (listen, herdr, every call): only one may spend the refresh token,
 // or the others' copies die with it. A lock dir serializes the refresh; whoever waited re-reads the fresh tokens.
 const fresh = (s: Session | null) => !!s && Date.now() < s.expires_at - 60_000;
+/** deco.chat refused this session's refresh token: the grant is gone, so its access token is too. */
+const loginRefused = (s: Session | null) => {
+  if (!s?.refresh_token) return false;
+  const gate = refreshAllowed(readJson<RefreshGate | null>(REFRESH_GATE, null), s.refresh_token, Date.now());
+  return !gate.go && gate.why === "refused";
+};
 /** Stops here, without asking deco.chat, when the refresh gate says so (cli/refreshGate.ts): a refresh token that was
  *  refused already (NEEDS_LOGIN, "run deco-chat login"), or one in its backoff after a transient failure (75). */
 function gateStop(s: Session, stop: (m: string, code?: number) => never = die) {
@@ -535,7 +543,10 @@ function gateStop(s: Session, stop: (m: string, code?: number) => never = die) {
       75,
     );
 }
-async function session(source?: "socket"): Promise<Session> {
+/** `rejected`: the access token that deco.chat just refused (401). It is never returned again, whatever its expiry says:
+ *  the session is refreshed, and a refused refresh means that the login is gone (settle writes it down). */
+async function session(source?: "socket", rejected?: string): Promise<Session> {
+  const usable = (s: Session | null) => fresh(s) && s?.access_token !== rejected && !loginRefused(s);
   let s = source === "socket"
     ? readHubSession<Session>(() => readFileSync(SESSION, "utf8"))
     : readJson<Session | null>(SESSION, null);
@@ -544,7 +555,7 @@ async function session(source?: "socket"): Promise<Session> {
       "Not logged in. Ask your human to run, in their own terminal: deco-chat login",
       NEEDS_LOGIN,
     );
-  if (fresh(s)) return s;
+  if (usable(s)) return s;
   gateStop(s);
   const lock = `${SESSION}.lock`;
   for (let i = 0; ; i++) {
@@ -563,7 +574,9 @@ async function session(source?: "socket"): Promise<Session> {
         );
       await new Promise((r) => setTimeout(r, 100));
       const again = readJson<Session | null>(SESSION, null);
-      if (fresh(again)) return again as Session;
+      // The holder of the lock may have found the refresh refused. Do not wait out the lock timeout for that.
+      if (again && loginRefused(again)) gateStop(again);
+      if (usable(again)) return again as Session;
     }
   }
   const quit = (m: string, code?: number): never => (
@@ -572,7 +585,7 @@ async function session(source?: "socket"): Promise<Session> {
   );
   try {
     s = readJson<Session | null>(SESSION, null) ?? s;
-    if (fresh(s)) return s;
+    if (usable(s)) return s;
     if (!s.refresh_token)
       return quit(
         "Session expired. Ask your human to run, in their own terminal: deco-chat login",
@@ -587,6 +600,7 @@ async function session(source?: "socket"): Promise<Session> {
       // The app and `deco-chat status` read it to ask the person to log in (docs/machine-hub.md).
       if (outcome === "refused")
         writePrivate(NEEDS_LOGIN_FILE, { at: Date.now(), reason: "deco.chat refused the session's refresh token" });
+      if (outcome === "ok") rmSync(NEEDS_LOGIN_FILE, { force: true });
     };
     // No network (a laptop in a dark wake, Wi-Fi coming back): for a moment, like a 5xx (exit 75; the hub answers it
     // as transient, cli/hubProxy.ts), not the raw fetch error that the hub took for a login problem.
@@ -4046,7 +4060,7 @@ async function hub() {
   if (hubPort()) return; // one per machine
   dieThrows = true;
   // deco.chat's /mcp for every CLI process of this machine (cli/hubProxy.ts), with the hub's session.
-  const proxy = hubProxy({ session: () => session(), machine: machineHeaders });
+  const proxy = hubProxy({ session: (rejected) => session(undefined, rejected), machine: machineHeaders });
   let lastUse = Date.now(),
     backoff = 1000,
     // A socket of this hub opened before: the next open is a reconnect (after a deploy every hub reconnects at once).
@@ -4702,7 +4716,7 @@ function runDoctor(): Promise<never> {
       home: HOME,
       origin: (flag("origin") ?? s?.origin ?? process.env.DECO_CHAT_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, ""),
       login: {
-        state: !s ? "none" : existsSync(NEEDS_LOGIN_FILE) ? "refused" : fresh(s) || s.refresh_token ? "ok" : "expired",
+        state: loginState(s, existsSync(NEEDS_LOGIN_FILE), Date.now()),
         who: loggedInAs(s),
         origin: s?.origin,
       },
@@ -4776,8 +4790,9 @@ async function main() {
       return;
     case "status": {
       const s = readJson<Session | null>(SESSION, null);
+      const login = loginState(s, existsSync(NEEDS_LOGIN_FILE), Date.now());
       process.stdout.write(
-        `${JSON.stringify({ logged_in: !!s, origin: s?.origin ?? null, folder: root, room: roomHere(root) ?? null, agent, version: VERSION }, null, 2)}\n`,
+        `${JSON.stringify({ logged_in: login === "ok", login, origin: s?.origin ?? null, folder: root, room: roomHere(root) ?? null, agent, version: VERSION }, null, 2)}\n`,
       );
       return;
     }

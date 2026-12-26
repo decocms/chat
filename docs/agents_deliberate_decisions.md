@@ -10048,3 +10048,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A local or preview Worker writes the production URLs in its head, so its og image is the production one.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-25 · fix/cli-refused-login · A refused refresh marks the login gone
+
+- Agent: Grok 4.7
+- Context: After the person removes the CLI connection, `/mcp` answers 401. `deco-chat status` still showed `"logged_in": true`, and `deco-chat doctor` still showed a login.
+- Decision:
+  - A 401 makes the CLI refresh the session once. Only a refused refresh writes `needs-login.json`. A refresh that works deletes that file.
+  - `status` and `doctor` use one rule, `loginState`. `status` adds `login`: `none`, `ok`, `expired` or `refused`. `logged_in` is true only when `login` is `ok`. `status` makes no request.
+- Other options: Mark the login refused on the first 401 (rejected, because a late clock also causes 401). Let `status` ask the server (rejected, because `status` must be fast and work with no network).
+- Risk: low. A caller that treated any saved `session.json` as logged in now sees `"logged_in": false` after a refused refresh.
+- Undo: Revert the pull request.
+- Status: open

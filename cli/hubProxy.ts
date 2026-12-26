@@ -58,8 +58,9 @@ export type ProxyAnswer = {
 };
 
 export function hubProxy(deps: {
-  /** The hub's session: throws with a message a person can act on (not logged in, refresh refused). */
-  session: () => Promise<{ origin: string; access_token: string }>;
+  /** The hub's session: throws with a message a person can act on (not logged in, refresh refused). `rejected`: the
+   *  access token that deco.chat just answered 401 to; the session comes back with another one, or it throws. */
+  session: (rejected?: string) => Promise<{ origin: string; access_token: string }>;
   machine: () => Record<string, string>;
   fetch?: typeof fetch;
   now?: () => number;
@@ -67,6 +68,10 @@ export function hubProxy(deps: {
   const doFetch = deps.fetch ?? fetch;
   const now = deps.now ?? Date.now;
   const tools = new Map<string, { at: number; body: string }>();
+  /** The access token whose 401 already spent its one refresh, and whose retry was also 401. A later 401 of that
+   *  same token does not refresh again. Cleared when deco.chat accepts a token. A retry that never reached
+   *  deco.chat does not set this, so a later 401 of that token can still refresh. */
+  let renewed: string | undefined;
   const own = (
     status: number,
     error: HubError,
@@ -122,9 +127,8 @@ export function hubProxy(deps: {
       } catch (e) {
         return sessionError(e);
       }
-      let r: Response;
-      try {
-        r = await doFetch(`${s.origin}/mcp`, {
+      const send = () =>
+        doFetch(`${s.origin}/mcp`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -134,6 +138,23 @@ export function hubProxy(deps: {
           },
           body,
         });
+      let r: Response;
+      try {
+        r = await send();
+        // 401: the access token is not good any more (the person removed the connection, or this clock is behind). Only
+        // the refresh says which one. deco.chat refused the request before it ran, so sending it again is safe.
+        if (r.status === 401 && s.access_token !== renewed) {
+          await r.body?.cancel();
+          try {
+            s = await deps.session(s.access_token);
+          } catch (e) {
+            return sessionError(e);
+          }
+          r = await send();
+          // The new token already had its one refresh only when deco.chat answered the retry. A retry that threw
+          // never reached deco.chat: a later 401 of this token must still refresh.
+          renewed = r.status === 401 ? s.access_token : undefined;
+        } else if (r.status !== 401) renewed = undefined;
       } catch (e) {
         return own(
           503,
