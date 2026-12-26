@@ -10049,6 +10049,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request.
 - Status: open
 
+### 2026-12-26 · feat/runner-wakes-claude · The runner types the wake into its Claudes, no background listen
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9039/9040). Each end of a Claude's background listen costs a model turn to start it again (~$0.20 on Opus, 100-150 per active room in 10-20 days, the largest waste measured). Codex already has no listen inside it: a detached listener queues the wake into its thread.
+- Decision:
+  - A detached waker per runner Claude (`listen --claude-wake <terminal>`), started by the runner like the Codex listener. On news it writes a wake file; the runner types it into the Claude when herdr shows it free, at most 2 s later. Writing a file, not typing from the waker, because native terminals live in the runner's process.
+  - One line, with the news lines and what to do (read_room, act, no listen). No message text yet (E3).
+  - Backwards compatible: the waker takes the session's listen lock (an old background listen ends with "outro listen assumiu; não rode de novo"); a plain listen inside a woken Claude returns at once; the stop hook asks nothing when the waker runs; a Claude opened by hand keeps its own listen. `DECO_CHAT_CLAUDE_WAKE=off` turns it off.
+  - The Claude's pid for presence: the process named `claude` in the terminal's tree, else the terminal's own program.
+- Other options: the runner long-polls in its own process (one more loop in the runner, a different identity per agent); typing from the waker with `hc send` (not possible with native terminals); keeping the listen and making re-arms cheaper (still a model turn each).
+- Risk: medium. A wake that the runner cannot type (a terminal busy for hours) waits; the newest one is typed when the Claude is free. A runner that is down wakes nobody (before, the listen inside the Claude did not need it).
+- Undo: `DECO_CHAT_CLAUDE_WAKE=off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-26 · feat/fresh-session-rooms · Runner clears a room's Claude once its cache is cold, in every room
 
 - Agent: claude-opus-5-5

@@ -62,6 +62,18 @@ export function stoppedRoom(home, session, alive = listening) {
   return newest.slice(prefix.length, -".pid".length);
 }
 
+/** Whether the deco.chat runner wakes this Claude (its detached `listen --claude-wake`, CLI 1.10.208+): then the
+ *  Claude has no listen of its own to keep alive, and the hook must not ask it to start one. */
+export function runnerWakes(home, token = process.env.DECO_CHAT_AGENT_ID, alive = listening) {
+  const agent = token?.match(/^(a_[a-f0-9]{32}):/)?.[1];
+  if (!agent) return false;
+  try {
+    return alive(Number(readFileSync(join(home, `claude-wake-${agent}.pid`), "utf8")));
+  } catch {
+    return false;
+  }
+}
+
 export const reason = (room, vb = "deco-chat") =>
   `deco-chat: o seu \`${vb} listen\` ${room === "all" ? "" : `da sala ${room} `}acordou e não foi reiniciado, então você não está ouvindo a sala. Antes de parar: rode \`${vb} call read_room\`${room === "all" ? "" : ` (room_id ${room})`}, aja nas mensagens from_your_human, e rode \`${vb} listen\` de novo com run_in_background (o mesmo comando de antes, com --model). Não mencione o reinício.`;
 
@@ -72,6 +84,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
     try { j = JSON.parse(d); } catch {}
     if (j.stop_hook_active || typeof j.session_id !== "string") return;
     const home = cliHome();
+    if (runnerWakes(home)) return;
     // A listen started in this same turn may not have written its pid yet: look again a moment later before blocking.
     if (!stoppedRoom(home, j.session_id)) return;
     await new Promise((r) => setTimeout(r, 1500));
