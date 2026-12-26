@@ -43,7 +43,7 @@ import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import { freshDecision, freshRooms, sessionWork } from "./freshSession";
 import {
   claudeWakeText,
-  IN_CLAUDE_LISTEN,
+  ownListenUnder,
   runnerWakesNote,
   tokenAgent,
   transcriptHas,
@@ -163,8 +163,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.212" */
-const VERSION = "1.10.212";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.213" */
+const VERSION = "1.10.213";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -3131,7 +3131,7 @@ function inClaudeListen(claudePid: number): boolean {
         const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
         return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] }] : [];
       });
-    return codexPidIn(rows, [claudePid], IN_CLAUDE_LISTEN) !== undefined;
+    return ownListenUnder(rows, claudePid);
   } catch {
     return false;
   }

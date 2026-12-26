@@ -10145,3 +10145,11 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. A person who asks the room for something without naming anybody no longer wakes your agent; your human still sees it, and can @mention the agent.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-26 · fix/claude-waker-own-cmdline · The Claude's own command line is not its listen
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9105, 9106): "mandei uma msg agora e ela nao foi recebida, ja to na ultima versao" (room 11c0c034a091, 14:29 UTC). The 1.10.212 update restarted the runner at 14:24 UTC, which ended every Claude waker; the new runner started none, because `inClaudeListen` tested the Claude process itself and its command line (`--settings ~/.deco-chat/agent-settings/…` plus a prompt saying `deco-chat listen`) matched `IN_CLAUDE_LISTEN`. No Claude on the Mac listened until the server's presence ran out and the runner typed listen words (14:31 UTC); two Claudes cleared earlier with a waker got nothing and were prompted by hand.
+- Decision: `ownListenUnder` looks at the Claude's descendants only, and `IN_CLAUDE_LISTEN` wants `deco-chat`/`cli.mjs` as the program word followed by `listen`.
+- Undo: revert the pull request.
+- Status: open

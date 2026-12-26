@@ -98,5 +98,25 @@ export function transcriptHas(projects: string, nonce: string, since: number): b
 }
 
 /** A listen of the Claude's own (its background task, any CLI version) runs under it: the runner leaves it alone and
- *  starts no waker, so an old listen and a waker never take turns killing each other (the 30 s flapping of 26/12). */
-export const IN_CLAUDE_LISTEN = /(deco-chat|cli\.mjs)(?!.*--(claude|codex)-wake)\S*\s.*\blisten\b/;
+ *  starts no waker, so an old listen and a waker never take turns killing each other (the 30 s flapping of 26/12).
+ *  `deco-chat` (or cli.mjs) must be the program, as a word: the runner's Claude has `~/.deco-chat/agent-settings/…`
+ *  and a prompt saying `deco-chat listen` on its own command line. */
+export const IN_CLAUDE_LISTEN = /(^|[\s/'"])(deco-chat|cli\.mjs)\s+listen\b(?!.*--(claude|codex)-wake)/;
+
+/** Whether a listen of the Claude's own runs under `claudePid`: its descendants only, never the Claude itself, whose
+ *  command line matched IN_CLAUDE_LISTEN, so after the 1.10.212 update no Claude got a waker and none listened until
+ *  the server's presence ran out (26/12, Gui's message waited ~2 min). */
+export function ownListenUnder(rows: readonly { pid: number; ppid: number; comm: string }[], claudePid: number): boolean {
+  const seen = new Set([claudePid]);
+  const queue = [claudePid];
+  while (queue.length) {
+    const pid = queue.shift()!;
+    for (const r of rows) {
+      if (r.ppid !== pid || seen.has(r.pid)) continue;
+      if (IN_CLAUDE_LISTEN.test(r.comm)) return true;
+      seen.add(r.pid);
+      queue.push(r.pid);
+    }
+  }
+  return false;
+}

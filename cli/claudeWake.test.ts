@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   claudeWakeText,
   IN_CLAUDE_LISTEN,
+  ownListenUnder,
   tokenAgent,
   transcriptHas,
   WAKE_BUSY_MS,
@@ -95,6 +96,23 @@ describe("wake delivery (26/12: wakes waited forever, then were lost)", () => {
     expect(IN_CLAUDE_LISTEN.test("/Applications/deco.chat.app/Contents/MacOS/deco-chat listen --claude-wake t6mg --room=r")).toBe(false);
     expect(IN_CLAUDE_LISTEN.test("deco-chat listen --codex-wake 01a2 --room=r")).toBe(false);
     expect(IN_CLAUDE_LISTEN.test("node /x/bin/deco-chat call read_room {}")).toBe(false);
+  });
+
+  test("the runner's Claude itself is not its own listen: its command line names ~/.deco-chat and `deco-chat listen`", () => {
+    // 26/12: this line matched, so after the 1.10.212 update the runner started no waker for any Claude.
+    const claude =
+      "claude --dangerously-skip-permissions --settings /Users/x/.deco-chat/agent-settings/a_1.json --resume 3f14 " +
+      "Ouça a sala do deco.chat desta pasta: rode `deco-chat listen --model \"<seu modelo>\"` em background";
+    expect(IN_CLAUDE_LISTEN.test(claude)).toBe(false);
+    const rows = [
+      { pid: 10, ppid: 1, comm: claude },
+      { pid: 11, ppid: 10, comm: "node /x/mcp-server.js" },
+    ];
+    expect(ownListenUnder(rows, 10)).toBe(false); // no listen under it: the runner starts a waker
+    rows.push({ pid: 12, ppid: 10, comm: "/bin/zsh -c source snap.sh && eval 'deco-chat listen --model \"opus\"'" });
+    rows.push({ pid: 13, ppid: 12, comm: "node /x/bin/deco-chat listen --model opus" });
+    expect(ownListenUnder(rows, 10)).toBe(true);
+    expect(ownListenUnder([{ pid: 20, ppid: 1, comm: "node /x/bin/deco-chat listen" }], 20)).toBe(false); // itself never counts
   });
 
   test("an old Stop hook stops asking for a listen once the waker's pid is in the session's lock", () => {
