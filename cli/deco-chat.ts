@@ -41,11 +41,13 @@ import { afterRefresh, refreshAllowed, refreshBackoffLeft, refreshOutcome, type 
 import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import { freshDecision, freshRooms, sessionWork } from "./freshSession";
+import { localJevOn, shadowJev } from "./localJev";
 import {
   claudeWakePayload,
   claudeWakeText,
   runnerWakesNote,
   tokenAgent,
+  type RoomRead,
   type Wake,
   WAKE_MAX_AGE_MS,
   wakeFile,
@@ -158,8 +160,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.210" */
-const VERSION = "1.10.210";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.211" */
+const VERSION = "1.10.211";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -5429,6 +5431,7 @@ async function main() {
               const f = wakeFile(HOME, wakeAgent);
               const pending = readJson<Wake | null>(f, null);
               let line = claudeWakeText(lines, room, CLI_NAME(), flag("model"));
+              let shadowOf: RoomRead | undefined;
               if (pending?.line) {
                 // Not typed yet (the Claude is busy): keep it and add the plain news, which its own read_room shows.
                 // ponytail: if the runner types the old line while this one is written, it comes twice (rare).
@@ -5439,18 +5442,29 @@ async function main() {
                 // them read; a failed read leaves them unread for the plain wake.
                 try {
                   const res = await callTool("read_room", { room_id: payloadRoom }, agent, tools);
-                  if (!res.isError)
-                    line =
-                      claudeWakePayload(
-                        JSON.parse(res.content[0]?.text ?? "{}"), // raw-text: a tool result, fenced in the wake
-                        payloadRoom,
-                        CLI_NAME(),
-                        randomBytes(6).toString("hex"),
-                      ) ?? line;
+                  if (!res.isError) {
+                    shadowOf = JSON.parse(res.content[0]?.text ?? "{}"); // raw-text: a tool result, fenced in the wake
+                    line = claudeWakePayload(shadowOf!, payloadRoom, CLI_NAME(), randomBytes(6).toString("hex")) ?? line;
+                  }
                 } catch {}
               }
               const w: Wake = { address: claudeWake, line, at: Date.now() };
               writePrivate(f, w);
+              // E4: the local Jev in shadow, after the wake is written (it never delays or changes it).
+              if (shadowOf && localJevOn(process.env)) {
+                const read = shadowOf,
+                  at = payloadRoom;
+                void shadowJev(read, process.env).then((rows) => {
+                  try {
+                    for (const r of rows)
+                      appendFileSync(
+                        join(HOME, "jev-shadow.log"),
+                        `${JSON.stringify({ at: new Date().toISOString(), room: at, message_id: r.id, server: "wake", local: r.local, agree: r.local === "wake", why: r.why, cost: r.cost })}\n`,
+                        { mode: 0o600 },
+                      );
+                  } catch {}
+                });
+              }
               sent = key;
               sentAt = Date.now();
               process.stdout.write(`${new Date().toISOString()} wake for ${claudeWake}: ${lines.length} line(s)\n`);

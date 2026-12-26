@@ -10049,6 +10049,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request.
 - Status: open
 
+### 2026-12-26 · feat/local-jev-shadow · A local Jev in shadow on the person's OpenRouter key
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9033/9035/9039, E4): try a router on the person's machine, paid by their own OpenRouter key, next to the server's Jev, logging agreement only.
+- Decision:
+  - Opt-in with `DECO_CHAT_LOCAL_JEV=shadow` and `OPENROUTER_API_KEY` in the runner's environment (the key is sent only to OpenRouter, never printed or logged). No paste or OAuth flow yet: an environment variable is enough for a shadow test.
+  - The Claude waker asks the server's four questions (a copy) for each message of your human in a wake's payload, after the wake is written, and logs the decision and scores to `~/.deco-chat/jev-shadow.log`. Every such message was a "wake" on the server, so the log shows how often the local Jev would have said ignore or answer; joined with what the agent did, it says whether a local router would save wakes.
+- Other options: shadowing every message of the room (the waker sees only what woke it); sharing the questions with `src/router-jev.ts` (couples the CLI build to the Worker's; worth it only if the shadow agrees often).
+- Risk: low. Off unless set. Cost ~US$0.00001 per message (measured on 2 test messages).
+- Undo: unset `DECO_CHAT_LOCAL_JEV`, or revert the pull request.
+- Status: open
+
 ### 2026-12-26 · feat/wake-payload · The Claude's wake carries the new messages
 
 - Agent: claude-opus-5-5
