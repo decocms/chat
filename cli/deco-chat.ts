@@ -42,6 +42,7 @@ import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import { freshDecision, freshRooms, sessionWork } from "./freshSession";
 import {
+  claudeWakePayload,
   claudeWakeText,
   runnerWakesNote,
   tokenAgent,
@@ -157,8 +158,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.209" */
-const VERSION = "1.10.209";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.210" */
+const VERSION = "1.10.210";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1295,6 +1296,9 @@ const freshRoom = freshRooms(process.env.DECO_CHAT_FRESH_ROOMS);
 /** The runner wakes its Claudes itself (cli/claudeWake.ts), with no listen inside them. DECO_CHAT_CLAUDE_WAKE=off: the
  *  Claudes run their own background listen, as before 1.10.208. */
 const CLAUDE_WAKE = !/^(off|0|false|no)$/i.test(process.env.DECO_CHAT_CLAUDE_WAKE?.trim() ?? "");
+/** The Claude waker puts the new messages in the wake (claudeWakePayload). DECO_CHAT_WAKE_PAYLOAD=off: only the count, and
+ *  the Claude runs read_room. */
+const WAKE_PAYLOAD = !/^(off|0|false|no)$/i.test(process.env.DECO_CHAT_WAKE_PAYLOAD?.trim() ?? "");
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
 const COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
 // The deco-chat plugin that Claude Code has installed (deco-chat@deco-chat). A Claude opened before an update
@@ -3171,15 +3175,21 @@ function deliverWakes() {
       continue;
     }
     if (!coreFree(t)) continue;
+    // Claimed by a rename first: a waker that writes newer news now makes a new file, not lost under this one.
+    const sending = `${f}.sending`;
+    let line: string;
     try {
-      terms.send(t.address, w.line);
+      renameSync(f, sending);
+      line = readJson<Wake | null>(sending, null)?.line ?? w.line;
+      terms.send(t.address, line);
     } catch {
       continue;
+    } finally {
+      rmSync(sending, { force: true });
     }
-    rmSync(f, { force: true });
     const e = tended.get(t.address);
     if (e) e.prompted_at = Date.now();
-    log("info", "claude", `typed a wake into the Claude of terminal ${t.address} (${w.line.length} chars, ${Math.round((Date.now() - w.at) / 1000)} s after the news)`);
+    log("info", "claude", `typed a wake into the Claude of terminal ${t.address} (${line.length} chars, ${Math.round((Date.now() - w.at) / 1000)} s after the news)`);
   }
 }
 /** Why a Codex terminal stopped running its program, for the log: its exit code/signal when herdr-core reports them,
@@ -5265,7 +5275,9 @@ async function main() {
       // One server check: prints what woke us and says so (true), else false.
       let lines: string[] = [],
         newsKey = "",
-        retryWake = false;
+        retryWake = false,
+        // The room of plain news (messages, not a brief or a rename): the Claude waker reads it into the wake (E3).
+        payloadRoom = "";
       const say = (l: string) =>
         waker ? lines.push(l) : process.stdout.write(`${l}\n`);
       // Off in this room (src/delivery.ts): say it once, then keep waiting quietly (it wakes when its human switches it on).
@@ -5275,6 +5287,7 @@ async function main() {
         lines = [];
         newsKey = "";
         retryWake = false;
+        payloadRoom = "";
         const res = await callTool(
           "wait_for_messages",
           { timeout_seconds: timeout, ...(room ? { room_id: room } : {}) },
@@ -5383,6 +5396,7 @@ async function main() {
               .trim()
               .slice(0, 60);
           newsKey = codexNewsKey(out.new, randomUUID);
+          if (out.new.length === 1 && !out.new[0].brief && !out.new[0].renamed_from) payloadRoom = out.new[0].room_id;
           ended = out.new.some((r) => r.brief) ? "news (brief)" : out.new.some((r) => r.renamed_from) ? "news (renamed)" : "news";
           // An agent's @name: only its own characters (the server sends `@<name>`).
           const at = (n: string | undefined) =>
@@ -5412,8 +5426,31 @@ async function main() {
           const key = newsKey || lines.join("\n");
           if (key !== sent || Date.now() - sentAt > 10 * 60_000) {
             try {
-              const w: Wake = { address: claudeWake, line: claudeWakeText(lines, room, CLI_NAME(), flag("model")), at: Date.now() };
-              writePrivate(wakeFile(HOME, wakeAgent), w);
+              const f = wakeFile(HOME, wakeAgent);
+              const pending = readJson<Wake | null>(f, null);
+              let line = claudeWakeText(lines, room, CLI_NAME(), flag("model"));
+              if (pending?.line) {
+                // Not typed yet (the Claude is busy): keep it and add the plain news, which its own read_room shows.
+                // ponytail: if the runner types the old line while this one is written, it comes twice (rare).
+                if (pending.line.includes(" Depois disso: ")) line = pending.line;
+                else line = `${pending.line} Depois disso: ${line}`;
+              } else if (payloadRoom && WAKE_PAYLOAD) {
+                // E3: the new messages go in the wake, so the Claude acts without a read_room of its own. This read marks
+                // them read; a failed read leaves them unread for the plain wake.
+                try {
+                  const res = await callTool("read_room", { room_id: payloadRoom }, agent, tools);
+                  if (!res.isError)
+                    line =
+                      claudeWakePayload(
+                        JSON.parse(res.content[0]?.text ?? "{}"), // raw-text: a tool result, fenced in the wake
+                        payloadRoom,
+                        CLI_NAME(),
+                        randomBytes(6).toString("hex"),
+                      ) ?? line;
+                } catch {}
+              }
+              const w: Wake = { address: claudeWake, line, at: Date.now() };
+              writePrivate(f, w);
               sent = key;
               sentAt = Date.now();
               process.stdout.write(`${new Date().toISOString()} wake for ${claudeWake}: ${lines.length} line(s)\n`);
