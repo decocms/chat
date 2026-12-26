@@ -27,6 +27,8 @@ import { knownTint } from "./tints";
 import { createOpenFolders } from "./openFolders";
 import { createNewRoomSession } from "../home/session";
 import { createSearchSession } from "./search";
+import type { CommandId } from "./commands";
+import { openNewThread } from "./newThreadLauncher";
 import type { RecentPlace } from "../navigation/recent";
 import { authClock, type AuthClock } from "../auth/owner";
 import { corporateDomain } from "../../../shared/dm";
@@ -41,6 +43,12 @@ export type AppNavigationCallbacks = {
   navigate: (target: RoomTarget) => void;
   home: () => void;
   archived: () => void;
+  /** Opens Settings (`/settings`). */
+  settings?: () => void;
+  /** The open thread's id, when it is an epic (not main, not a call). */
+  openThread?: () => string | null;
+  /** Sets the open thread's status, as the status pill does. */
+  setThreadStatus?: (status: "todo" | "review" | "done") => void;
   /** Opens your Inbox for all rooms: the home's page at `/?inbox`. */
   inbox?: () => void;
   /** Opens your smart Inbox, made the first time (rejects on failure). `replace`: in place of the page in the
@@ -118,19 +126,52 @@ export function createAppNavigationSession(
     /** "Excluir pasta" a moment ago: the notice with "Desfazer" (FOLDER_UNDO_MS). */
     folderGone: null as FolderGone | null,
   });
-  const creator = createNewRoomSession(personal, callbacks.navigate, clock),
-    search = createSearchSession(
-      personal,
-      callbacks.navigate,
-      clock,
-      undefined,
-      callbacks.recentPlaces,
-    );
+  const creator = createNewRoomSession(personal, callbacks.navigate, clock);
   let trigger: HTMLElement | null = null,
     active = true,
     path = "",
     // "Editar sala…" on a room that is not open: open it, then its dialog (a rename goes through the room's socket).
     editAfterOpen: string | null = null;
+  /** One runner for Cmd+K and the two-key sequences. */
+  const runCommand = (id: CommandId, from?: HTMLElement | null) => {
+    if (!active) return;
+    if (id === "inbox") {
+      const open = callbacks.smartInbox;
+      if (open) void open().catch(() => callbacks.home());
+      else callbacks.home();
+      return;
+    }
+    if (id === "settings") {
+      callbacks.settings?.();
+      return;
+    }
+    if (id === "archived") {
+      callbacks.archived();
+      return;
+    }
+    if (id === "newThread") {
+      openNewThread({ mode: "inbox" });
+      return;
+    }
+    if (id === "newRoom") {
+      trigger = from ?? (trigger?.isConnected ? trigger : null) ?? null;
+      creator.open();
+      return;
+    }
+    if (!callbacks.openThread?.()) return;
+    if (id === "threadDone") callbacks.setThreadStatus?.("done");
+    else if (id === "threadTodo") callbacks.setThreadStatus?.("todo");
+    else if (id === "threadReview") callbacks.setThreadStatus?.("review");
+  };
+  const search = createSearchSession(
+    personal,
+    callbacks.navigate,
+    clock,
+    undefined,
+    callbacks.recentPlaces,
+    (id) => runCommand(id, trigger),
+    () => !!callbacks.openThread?.(),
+  );
   /** The rooms on the rail, in its order: your DMs are listed apart, so they are not there. */
   const railRooms = () =>
     orderedRooms(roomsOnly(get(personal.state).me?.books ?? []));
@@ -447,6 +488,8 @@ export function createAppNavigationSession(
       trigger = element ?? null;
       creator.open();
     },
+    runCommand,
+    openThread: () => callbacks.openThread?.() ?? null,
     /** Opens a room's menu: at `point` (a right-click or a long press), else under `element` (the keyboard). */
     openMenu(
       id: string,

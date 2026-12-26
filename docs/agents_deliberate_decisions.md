@@ -10153,3 +10153,34 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Decision: `ownListenUnder` looks at the Claude's descendants only, and `IN_CLAUDE_LISTEN` wants `deco-chat`/`cli.mjs` as the program word followed by `listen`.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-26 · feat/command-palette-actions · Cmd+K actions and two-key shortcuts
+
+- Agent: Grok 4.7
+- Context: Cmd+K listed rooms, conversations and messages only. The change adds five actions and two-key sequences. The request named the decisions below.
+- Decision:
+  - With the field empty, Ações comes after Recentes and before Salas. The first recent stays selected, so Cmd+K then Enter still returns to the last place. With text, Ações comes after rooms and DMs, before threads and messages, so an action never takes Enter from a room the person searches.
+  - Typing `gi` in Cmd+K filters and does not run Inbox. `gi` is also the start of names such as Giovana. A room with that name stays first.
+  - New room uses N then S (Nova Sala) in both languages. The letters stay the same when the person switches language.
+  - The sequence listener uses the capture phase on `window`. Inbox triage uses S to snooze. Capture plus `preventDefault` and `stopImmediatePropagation` keep G S and N S from snoozing, and keep the S of N S out of the new dialog.
+  - Other dialogs and menus ignore the sequences. The Inbox triage overlay is also `role="dialog"` (`data-triage-focus`). The listener still runs there: if it treated triage as a blocking dialog, S of G S would snooze.
+  - This keeps the 2026-12-21 rule "No single-key shortcut" (`feat/new-thread-launcher`). Each shortcut here is two keys in sequence, never one letter alone.
+  - No `track()` event: the web app has no client `track()` helper. Settings already records a visit when the person opens a section. These actions use the same navigation as the rail and the + button.
+- Other options: put Ações first (Cmd+K then Enter would leave the last place); run `gi` at once (a room named Giovana would lose Enter); use different letters in English; listen in the bubble phase (triage would see S first); add a client `track()` route for these five actions.
+- Risk: low. A person in a room types in the message field, so G I does not fire there. Cmd+K then `gi` then Enter is the path.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-26 · feat/command-palette-actions · Icons, left names, thread status keys
+
+- Agent: Grok 4.7
+- Context: The person asked for one icon per action class, names on the left, and thread status shortcuts. The keys of those shortcuts were not named.
+- Decision:
+  - Go to a page uses `arrow-right`. Create uses `plus`. Thread status uses `check-circle`.
+  - Thread status keys are T then F (feita), T then A (a fazer) and T then R (revisão), the same letters in both languages. They show only while a thread is open.
+  - The status write uses `epic.status` with `via: "shortcut"`, as ⌘⇧E does.
+- Other options: keep a different icon on each row; use English letters D, T and R; show the status actions on the main thread too.
+- Risk: low. On the main thread the three actions stay hidden. In the composer the letters stay text, as the other sequences.
+- Undo: revert the pull request.
+- Status: open
+

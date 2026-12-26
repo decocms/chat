@@ -15,6 +15,7 @@ import { authClock, createAuthOwner, type AuthClock } from "../auth/owner";
 import { APP_ORIGINS, appLink } from "../../../shared/inline/urls";
 import { applicationRoute } from "./router";
 import type { RecentPlace } from "../navigation/recent";
+import { commandPicks, withSearchCommands, type CommandId } from "./commands";
 /** How many recent places the dialog lists before anything is typed. */
 export const RECENT_PLACES = 3;
 /** A pasted link to a room of this app (on its origins or on the page's `origin`, with or without the scheme), as the
@@ -57,6 +58,10 @@ export function createSearchSession(
   origin: () => string = () => globalThis.location?.origin ?? APP_ORIGINS[0]!,
   /** The places you had on screen last, newest first, without the one on screen now. */
   recent: () => readonly RecentPlace[] = () => [],
+  /** Runs a Cmd+K action after the search has closed. */
+  command: (id: CommandId) => void = () => {},
+  /** True while a thread (not main) is open: Cmd+K then lists the thread status actions. */
+  thread: () => boolean = () => false,
 ) {
   const state = writable({
     open: false,
@@ -120,9 +125,54 @@ export function createSearchSession(
       ...(s.result?.messages ?? []).map(messageTarget),
     ];
   };
+  const showCommands = () => {
+    const s = get(state);
+    return s.open && !s.inline && !s.only && !link(s.query);
+  };
+  /** Groups of `targets()`, in the same order as searchRows (searchRows.ts). */
+  const placeGroups = (): string[] => {
+    const s = get(state),
+      me = get(personal.state).me;
+    if (link(s.query)) return ["link"];
+    if (s.only) return targets().map(() => "rooms");
+    const recent = s.query.trim() ? [] : s.recent;
+    return [
+      ...recent.map(() => "recent"),
+      ...searchRooms(me?.books ?? [], s.query).map((room) =>
+        room.dm ? "dms" : "rooms",
+      ),
+      ...(s.result?.epics ?? []).map(() => "epics"),
+      ...(s.result?.messages ?? []).map(() => "messages"),
+    ];
+  };
+  /** Search places plus the Cmd+K actions. `targets()` stays the places only. */
+  const entries = (): SearchEntry[] => {
+    const s = get(state),
+      places = targets();
+    if (!showCommands())
+      return places.map((target) => ({ kind: "target" as const, target }));
+    const picks = commandPicks(s.query, thread());
+    if (!picks.length)
+      return places.map((target) => ({ kind: "target" as const, target }));
+    const groups = placeGroups();
+    return withSearchCommands(
+      places.map((target, index) => ({
+        target,
+        group: groups[index] ?? "rooms",
+      })),
+      picks,
+      s.query,
+      (item) => item.group,
+    ).map((item) =>
+      "id" in item
+        ? { kind: "command" as const, id: item.id }
+        : { kind: "target" as const, target: item.target },
+    );
+  };
   return {
     state,
     targets,
+    entries,
     link,
     /** Opens Search: the Cmd+K dialog, or `inline` in the phone home's field (no dialog). */
     open(inline = false, only: readonly string[] | null = null) {
@@ -205,7 +255,7 @@ export function createSearchSession(
       }, 250);
     },
     move(delta: number) {
-      const count = targets().length;
+      const count = entries().length;
       if (count)
         state.update((s) => ({
           ...s,
@@ -213,8 +263,19 @@ export function createSearchSession(
         }));
     },
     select(index: number) {
-      if (index >= 0 && index < targets().length)
+      if (index >= 0 && index < entries().length)
         state.update((s) => ({ ...s, selected: index }));
+    },
+    /** Closes Search, then runs the action. */
+    activateCommand(id: CommandId) {
+      if (
+        !active ||
+        !get(state).open ||
+        !entries().some((entry) => entry.kind === "command" && entry.id === id)
+      )
+        return;
+      this.close();
+      command(id);
     },
     activateTarget(target: RoomTarget) {
       if (
@@ -228,8 +289,10 @@ export function createSearchSession(
       navigate(target);
     },
     activate(index = get(state).selected) {
-      const target = targets()[index];
-      if (target) this.activateTarget(target);
+      const entry = entries()[index];
+      if (!entry) return;
+      if (entry.kind === "command") this.activateCommand(entry.id);
+      else this.activateTarget(entry.target);
     },
     dispose() {
       stopIdentity();
@@ -239,4 +302,6 @@ export function createSearchSession(
     },
   };
 }
+export type SearchEntry =
+  { kind: "target"; target: RoomTarget } | { kind: "command"; id: CommandId };
 export type SearchSession = ReturnType<typeof createSearchSession>;

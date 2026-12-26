@@ -67,6 +67,8 @@
   import type { AppNavigationSession } from "./controller";
   import { railNamesShortcut, searchShortcut } from "./shortcut";
   import { isRailNamesShortcut, railNames } from "./railNames";
+  import { availableCommands, createKeySequence } from "./commands";
+  import { editable } from "../application/listKeys";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   let {
     controller,
@@ -183,9 +185,63 @@
       }
     };
     document.addEventListener("keydown", shortcut);
+    const sequence = createKeySequence(Date.now, 1000, () =>
+      availableCommands(!!controller.openThread()),
+    );
+    const keys = (event: KeyboardEvent) => {
+      const stop = () => sequence.reset();
+      if (
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.repeat ||
+        event.isComposing ||
+        event.defaultPrevented
+      ) {
+        stop();
+        return;
+      }
+      // Inbox triage is a dialog, and S there snoozes. Sequences still run
+      // on that overlay, so G S and N S do not snooze. Other dialogs and
+      // menus keep the keys.
+      const overlay = [
+        ...document.querySelectorAll('[role="dialog"], [role="menu"]'),
+      ].some(
+        (node) =>
+          !(
+            node instanceof HTMLElement &&
+            node.hasAttribute("data-triage-focus")
+          ),
+      );
+      if (
+        phone.current ||
+        away ||
+        !$personal.me ||
+        editable(event.target) ||
+        overlay
+      ) {
+        stop();
+        return;
+      }
+      const id = sequence(event.key);
+      if (!id) return;
+      // Inbox triage uses S to snooze. G S and N S must not snooze, and N S
+      // must not type s into the dialog that just opened.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      controller.runCommand(
+        id,
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
+      );
+    };
+    window.addEventListener("keydown", keys, true);
     return () => {
       controller.pageLeft();
       document.removeEventListener("keydown", shortcut);
+      window.removeEventListener("keydown", keys, true);
     };
   });
   const fallback = () =>

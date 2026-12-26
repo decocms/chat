@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--command-palette] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4280,6 +4280,7 @@ try {
   if (flag("search-empty")) await searchEmptyScreens(browser, shots);
   if (flag("searchlink")) await searchLinkScreens(browser, shots);
   if (flag("searchrecent")) await searchRecentScreens(browser, shots);
+  if (flag("command-palette")) await commandPaletteScreens(browser, shots);
   if (flag("threadmenu")) await threadMenuScreens(browser, shots);
   if (flag("thread-read")) await threadReadScreens(browser, shots);
   if (flag("thread-read-dm")) await threadReadDmScreens(browser, shots);
@@ -7432,6 +7433,122 @@ async function searchRecentScreens(
   await recent(phone, "Recent", [["Projeto Aurora", topic]], "at 390 px");
   await shot(phone, "searchrecent-390.png");
   await mobile.close();
+}
+
+/**
+ * Cmd+K actions (--command-palette). At 1440 px, light and dark, Portuguese and English: the dialog with the field
+ * empty, then with "config" / "settings", then the same dialog inside a thread. The run fails if Ações / Actions is
+ * missing, if a key hint is missing, if Recentes is not the first group when the field is empty, if the settings
+ * action is missing after the words, if a go-to name is not on the left, if a thread status action shows on main, or
+ * if a thread status action is missing inside the thread.
+ */
+async function commandPaletteScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const create = async (title: string) => {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    if (!made.ok) throw new Error(`create room: ${made.status}`);
+    return ((await made.json()) as { id: string }).id;
+  };
+  const room = await create("Projeto Aurora"),
+    other = await create("Sala de apoio"),
+    thread = crypto.randomUUID().slice(0, 8);
+  const seed = await browser.newPage();
+  await seed.goto(`${base}/b/${other}`, { waitUntil: "networkidle" });
+  await commands(seed, other, [
+    { t: "epic", title: "Thread da paleta", id: thread },
+  ]);
+  await seed.close();
+  const shot = async (page: Page, file: string) => {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  for (const lang of ["pt", "en"] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: lang === "pt" ? "pt-BR" : "en-US",
+        colorScheme: scheme,
+      });
+      await context.addCookies([{ name: "vb_lang", value: lang, url: base }]);
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await page.goto(`${base}/b/${other}`, { waitUntil: "networkidle" });
+      await page.keyboard.press("Control+KeyK");
+      await page.locator("[data-search] [role=combobox]").waitFor();
+      await page.waitForTimeout(400);
+      const actions = lang === "pt" ? "Ações" : "Actions";
+      const recent = lang === "pt" ? "Recentes" : "Recent";
+      const groups = page.locator("[data-search] [role=rowgroup]");
+      if ((await groups.first().getAttribute("aria-label")) !== recent)
+        throw new Error(
+          `${lang} ${scheme} empty: first group is "${await groups.first().getAttribute("aria-label")}"`,
+        );
+      if (
+        (await page
+          .locator(`[data-search] [aria-label="${actions}"]`)
+          .count()) !== 1
+      )
+        throw new Error(`${lang} ${scheme} empty: no ${actions} group`);
+      const inbox = lang === "pt" ? "Ir para o Inbox" : "Go to Inbox";
+      const inboxRow = page.locator("[data-search] button", { hasText: inbox });
+      if ((await inboxRow.count()) !== 1)
+        throw new Error(`${lang} ${scheme} empty: no ${inbox}`);
+      if (!(await inboxRow.locator("kbd").count()))
+        throw new Error(`${lang} ${scheme} empty: ${inbox} has no keys`);
+      const icon = await inboxRow.locator("span").first().boundingBox();
+      const title = await inboxRow.locator("span.truncate").boundingBox();
+      if (!icon || !title || title.x - (icon.x + icon.width) > 24)
+        throw new Error(
+          `${lang} ${scheme} empty: ${inbox} title is not on the left`,
+        );
+      const done = lang === "pt" ? "Marcar como feita" : "Mark as done";
+      if (
+        (await page
+          .locator("[data-search] button", { hasText: done })
+          .count()) !== 0
+      )
+        throw new Error(`${lang} ${scheme} empty: ${done} is on main`);
+      await shot(page, `command-palette-empty-${lang}-${scheme}-1440.png`);
+      const query = lang === "pt" ? "config" : "settings";
+      await page.locator("[data-search] [role=combobox]").fill(query);
+      await page.waitForTimeout(400);
+      const settings =
+        lang === "pt" ? "Ir para as configurações" : "Go to settings";
+      if (
+        (await page
+          .locator("[data-search] button", { hasText: settings })
+          .count()) !== 1
+      )
+        throw new Error(`${lang} ${scheme} ${query}: no ${settings}`);
+      await shot(page, `command-palette-${query}-${lang}-${scheme}-1440.png`);
+      await page.keyboard.press("Escape");
+      await page.goto(`${base}/b/${other}?t=${thread}`, {
+        waitUntil: "networkidle",
+      });
+      await page.keyboard.press("Control+KeyK");
+      await page.locator("[data-search] [role=combobox]").waitFor();
+      await page.waitForTimeout(400);
+      const todo = lang === "pt" ? "Marcar como a fazer" : "Mark as to do";
+      const review =
+        lang === "pt" ? "Marcar como em revisão" : "Mark as in review";
+      for (const name of [done, todo, review]) {
+        const row = page.locator("[data-search] button", { hasText: name });
+        if ((await row.count()) !== 1)
+          throw new Error(`${lang} ${scheme} thread: no ${name}`);
+        if (!(await row.locator("kbd").count()))
+          throw new Error(`${lang} ${scheme} thread: ${name} has no keys`);
+      }
+      await shot(page, `command-palette-thread-${lang}-${scheme}-1440.png`);
+      await context.close();
+    }
 }
 
 /**

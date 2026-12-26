@@ -15,11 +15,17 @@
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
   import type { MeResult } from "../../../shared/schemas";
   import { roomIcon, targetHref } from "../home/model";
-  import { searchGroups, searchRows } from "./searchRows";
+  import {
+    isCommandRow,
+    paletteGroups,
+    paletteRows,
+    type CommandRow,
+  } from "./searchRows";
   import type { SearchSession } from "./search";
   import type { AppNavigationSession } from "./controller";
   import FavoriteStar from "./FavoriteStar.svelte";
   import { createApplicationCopy } from "../application/copy";
+  import type { CommandId } from "./commands";
   /**
    * Cmd+K: one field, the results in groups (rooms, DMs, epics, what was said),
    * a hint row for the keys. The session owns the query, the highlighted row and
@@ -46,9 +52,9 @@
   const text = (key: Parameters<typeof homeText>[1]) => homeText(lang, key);
   const t = $derived(createApplicationCopy(lang));
   const link = $derived(search.link($view.query));
-  // The same rows, in the same order, as the session's targets (searchRows.ts, shared with the phone home's search).
+  // The same rows, in the same order, as the session's entries (paletteRows).
   const rows = $derived(
-    searchRows({
+    paletteRows({
       me,
       lang,
       query: $view.query,
@@ -56,14 +62,18 @@
       result: $view.result,
       link,
       only: $view.only,
+      inline: $view.inline,
+      thread: !!controller?.openThread(),
     }),
   );
   // "Outras salas (N)" (the rail's): one group, named like the chip.
   const groups = $derived(
-    searchGroups(rows, lang).map((group) =>
+    paletteGroups(rows, lang).map((group) =>
       $view.only
         ? { ...group, label: t("Outras salas ({n})", { n: rows.length }) }
-        : group,
+        : group.group === "actions"
+          ? { ...group, label: t("Ações") }
+          : group,
     ),
   );
   let input = $state<HTMLInputElement | null>(null),
@@ -105,6 +115,25 @@
     )
       search.edit($view.query);
   };
+  const commandTitle = (id: CommandId) =>
+    id === "inbox"
+      ? t("Ir para o Inbox")
+      : id === "settings"
+        ? t("Ir para as configurações")
+        : id === "archived"
+          ? t("Ir para as salas arquivadas")
+          : id === "newThread"
+            ? t("Nova thread")
+            : id === "newRoom"
+              ? t("Nova sala")
+              : id === "threadDone"
+                ? t("Marcar como feita")
+                : id === "threadTodo"
+                  ? t("Marcar como a fazer")
+                  : t("Marcar como em revisão");
+  const runAction = (row: CommandRow) => {
+    if (live()) search.activateCommand(row.command);
+  };
   /** Tab and Shift+Tab go round the field and the stars of the results and
    *  stay in the dialog. The focus trap of the dialog let Tab leave it from
    *  the last star (browser-app on main after #831). */
@@ -121,10 +150,17 @@
       (event.shiftKey ? last : input).focus();
     }
   }
+  const otherDialog = () =>
+    [...document.querySelectorAll('[role="dialog"]')].some(
+      (node) =>
+        node instanceof HTMLElement &&
+        !node.hasAttribute("data-search") &&
+        !node.closest("[data-search]"),
+    );
 </script>
 
 {#snippet kbd(label: string)}<kbd
-    class="inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border bg-background px-1 font-sans text-[0.6875rem] font-medium text-muted-foreground"
+    class="inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border bg-background px-1 font-sans text-[0.6875rem] font-medium text-muted-foreground in-data-selected:border-accent-foreground/40 in-data-selected:bg-transparent in-data-selected:text-accent-foreground"
     >{label}</kbd
   >{/snippet}
 
@@ -148,6 +184,13 @@
       }
     }}
     onCloseAutoFocus={(event) => {
+      if (
+        otherDialog() ||
+        document.querySelector("[data-new-thread-launcher]")
+      ) {
+        event.preventDefault();
+        return;
+      }
       const target = returnFocus();
       if (target?.isConnected) {
         event.preventDefault();
@@ -229,93 +272,134 @@
           {#each entries as { row, index } (row.key)}<div
               class="group/result relative"
               role="row"
-              data-search-row={row.room ? row.room.id : undefined}
+              data-search-row={!isCommandRow(row) && row.room
+                ? row.room.id
+                : undefined}
             >
               <div
                 role="gridcell"
                 id={`result-${index}`}
                 aria-selected={$view.selected === index}
               >
-                <a
-                  href={targetHref(row.target)}
-                  data-selected={$view.selected === index ? "" : undefined}
-                  tabindex="-1"
-                  class={cn(
-                    commandItemVariants({ size: "lg" }),
-                    "text-foreground no-underline",
-                  )}
-                  onpointermove={() => {
-                    if ($view.selected !== index) search.select(index);
-                  }}
-                  onclick={(event) => {
-                    if (!live() || !event.currentTarget.isConnected) {
-                      event.preventDefault();
-                      return;
-                    }
-                    if (
-                      event.ctrlKey ||
-                      event.metaKey ||
-                      event.shiftKey ||
-                      event.altKey ||
-                      event.button !== 0
-                    )
-                      return;
-                    event.preventDefault();
-                    search.activateTarget(row.target);
-                  }}
-                >
-                  {#if row.room}<RoomAvatar
-                      title={row.title}
-                      icon={roomIcon(row.room)}
-                      person={row.person}
-                      {lang}
-                      size="md"
-                      surface="background"
-                    />{:else}<span
-                      class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-                      ><Icon
-                        icon={row.group === "link"
-                          ? "link-01"
-                          : row.group === "epics"
-                            ? "target-04"
-                            : "message-circle-01"}
-                        class="size-4"
-                      /></span
-                    >{/if}
-                  <span class="flex min-w-0 flex-1 flex-col">
+                {#if isCommandRow(row)}<button
+                    type="button"
+                    data-selected={$view.selected === index ? "" : undefined}
+                    tabindex="-1"
+                    class={cn(
+                      commandItemVariants({ size: "lg" }),
+                      "w-full justify-start text-left text-foreground",
+                    )}
+                    onpointermove={() => {
+                      if ($view.selected !== index) search.select(index);
+                    }}
+                    onclick={() => runAction(row)}
+                  >
                     <span
-                      class={cn(
-                        "font-medium",
-                        row.group === "messages"
-                          ? "line-clamp-2 break-words"
-                          : "truncate",
-                      )}
-                      >{#each parts(row.title, $view.query) as piece}{#if piece.hit}<mark
-                            class="rounded-sm bg-brand/30 px-px text-inherit"
-                            >{piece.text}</mark
-                          >{:else}{piece.text}{/if}{/each}</span
+                      class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                      ><Icon icon={row.icon} class="size-4" /></span
                     >
-                    {#if row.detail}<!-- On the selected row's accent fill, muted-foreground is under 4.5:1 in dark (axe). -->
-                      <span
-                        class="truncate text-xs text-muted-foreground in-data-selected:text-accent-foreground/75"
-                        >{row.detail}</span
+                    <span class="flex min-w-0 flex-1 flex-col">
+                      <span class="truncate font-medium"
+                        >{#each parts(commandTitle(row.command), $view.query) as piece}{#if piece.hit}<mark
+                              class="rounded-sm bg-brand/30 px-px text-inherit"
+                              >{piece.text}</mark
+                            >{:else}{piece.text}{/if}{/each}</span
+                      >
+                    </span>
+                    <span
+                      class="ml-auto flex shrink-0 items-center gap-1 max-md:hidden"
+                    >
+                      {#if row.keys.kind === "sequence"}
+                        {@render kbd(row.keys.sequence[0].toUpperCase())}
+                        <span
+                          class="text-xs text-muted-foreground in-data-selected:text-accent-foreground/75"
+                          >{t("depois")}</span
+                        >
+                        {@render kbd(row.keys.sequence[1].toUpperCase())}
+                      {:else}
+                        {@render kbd(row.keys.chord)}
+                      {/if}
+                    </span>
+                  </button>{:else}<a
+                    href={targetHref(row.target)}
+                    data-selected={$view.selected === index ? "" : undefined}
+                    tabindex="-1"
+                    class={cn(
+                      commandItemVariants({ size: "lg" }),
+                      "text-foreground no-underline",
+                    )}
+                    onpointermove={() => {
+                      if ($view.selected !== index) search.select(index);
+                    }}
+                    onclick={(event) => {
+                      if (!live() || !event.currentTarget.isConnected) {
+                        event.preventDefault();
+                        return;
+                      }
+                      if (
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey ||
+                        event.altKey ||
+                        event.button !== 0
+                      )
+                        return;
+                      event.preventDefault();
+                      search.activateTarget(row.target);
+                    }}
+                  >
+                    {#if row.room}<RoomAvatar
+                        title={row.title}
+                        icon={roomIcon(row.room)}
+                        person={row.person}
+                        {lang}
+                        size="md"
+                        surface="background"
+                      />{:else}<span
+                        class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        ><Icon
+                          icon={row.group === "link"
+                            ? "link-01"
+                            : row.group === "epics"
+                              ? "target-04"
+                              : "message-circle-01"}
+                          class="size-4"
+                        /></span
                       >{/if}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    class="hidden text-muted-foreground in-data-selected:inline-flex"
-                    >↵</span
-                  >{#if controller && row.room && !row.room.dm}<!-- Room for the star (and "Ligar agent"), which sit over the row's end. -->
+                    <span class="flex min-w-0 flex-1 flex-col">
+                      <span
+                        class={cn(
+                          "font-medium",
+                          row.group === "messages"
+                            ? "line-clamp-2 break-words"
+                            : "truncate",
+                        )}
+                        >{#each parts(row.title, $view.query) as piece}{#if piece.hit}<mark
+                              class="rounded-sm bg-brand/30 px-px text-inherit"
+                              >{piece.text}</mark
+                            >{:else}{piece.text}{/if}{/each}</span
+                      >
+                      {#if row.detail}<!-- On the selected row's accent fill, muted-foreground is under 4.5:1 in dark (axe). -->
+                        <span
+                          class="truncate text-xs text-muted-foreground in-data-selected:text-accent-foreground/75"
+                          >{row.detail}</span
+                        >{/if}
+                    </span>
                     <span
                       aria-hidden="true"
-                      class={cn(
-                        "shrink-0",
-                        $view.only ? "w-36" : "w-6 max-md:hidden",
-                      )}
-                    ></span>{/if}
-                </a>
+                      class="hidden text-muted-foreground in-data-selected:inline-flex"
+                      >↵</span
+                    >{#if controller && row.room && !row.room.dm}<!-- Room for the star (and "Ligar agent"), which sit over the row's end. -->
+                      <span
+                        aria-hidden="true"
+                        class={cn(
+                          "shrink-0",
+                          $view.only ? "w-36" : "w-6 max-md:hidden",
+                        )}
+                      ></span>{/if}
+                  </a>{/if}
               </div>
-              {#if controller && row.room && !row.room.dm}<!-- Desktop: the star puts the room in your Favoritos (Pedro, #8225). -->
+              {#if controller && !isCommandRow(row) && row.room && !row.room.dm}<!-- Desktop: the star puts the room in your Favoritos (Pedro, #8225). -->
                 <div
                   role="gridcell"
                   class={cn(

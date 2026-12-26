@@ -508,6 +508,33 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       navigate: (value) => navigate(value),
       home: () => navigate("/"),
       archived: () => navigate("/archived"),
+      settings: () => navigate(settingsHref()),
+      openThread: () => {
+        const snapshot = root.read(),
+          thread = snapshot.thread;
+        if (
+          !thread ||
+          thread === "main" ||
+          thread === "call" ||
+          !snapshot.room?.epics.some((epic) => epic.id === thread)
+        )
+          return null;
+        return thread;
+      },
+      setThreadStatus: (status) => {
+        const snapshot = root.read(),
+          thread = snapshot.thread,
+          roomId = snapshot.room?.id;
+        if (!thread || !roomId || thread === "main" || thread === "call")
+          return;
+        const held =
+          status === "done"
+            ? stateModule.hold(intents.done(roomId, thread))
+            : null;
+        void root
+          .request({ t: "epic.status", id: thread, status, via: "shortcut" })
+          .then((outcome) => held?.settle(outcome.ok ? "ok" : "refused"));
+      },
       inbox: () => navigate("/?inbox"),
       smartInbox: openSmartInbox,
       cube: async () => {

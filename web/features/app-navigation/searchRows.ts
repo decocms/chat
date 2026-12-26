@@ -9,7 +9,15 @@ import {
   type RoomTarget,
 } from "../home/model";
 import type { RecentPlace } from "../navigation/recent";
+import type { IconName } from "../../lib/studio/icons";
 import { onlyRooms } from "./search";
+import {
+  commandById,
+  commandPicks,
+  withSearchCommands,
+  type CommandId,
+  type CommandKeys,
+} from "./commands";
 
 /** One result of Search, as Cmd+K (SearchPalette) and the phone home's search in place (HomeSearch) draw it. */
 export type SearchRow = {
@@ -149,6 +157,91 @@ export function searchRows(input: {
       ts: message.ts,
     })),
   ];
+}
+
+export type CommandRow = {
+  key: string;
+  group: "actions";
+  command: CommandId;
+  title: string;
+  icon: IconName;
+  keys: CommandKeys;
+};
+
+export type PaletteRow = SearchRow | CommandRow;
+
+export const isCommandRow = (row: PaletteRow): row is CommandRow =>
+  row.group === "actions";
+
+const commandRow = (id: CommandId): CommandRow => {
+  const command = commandById(id);
+  return {
+    key: "command:" + command.id,
+    group: "actions",
+    command: command.id,
+    title: command.label,
+    icon: command.icon,
+    keys: command.keys,
+  };
+};
+
+/** Cmd+K rows: searchRows plus the actions, in the session's entries() order.
+ *  HomeSearchResults keeps searchRows and does not use this. */
+export function paletteRows(input: {
+  me: MeResult | null;
+  lang: HomeLanguage;
+  query: string;
+  recent: readonly RecentPlace[];
+  result: SearchResult | null;
+  link: RoomTarget | null;
+  only?: readonly string[] | null;
+  inline?: boolean;
+  thread?: boolean;
+}): PaletteRow[] {
+  const rows = searchRows(input);
+  if (input.inline || input.only || input.link) return rows;
+  const picks = commandPicks(input.query, !!input.thread);
+  return withSearchCommands(rows, picks, input.query, (row) => row.group).map(
+    (row) => ("id" in row ? commandRow(row.id) : row),
+  );
+}
+
+/** Groups in the order they appear in `rows`. "Ações" is not in a fixed slot. */
+export function paletteGroups(rows: readonly PaletteRow[], lang: HomeLanguage) {
+  const groups: {
+    group: string;
+    label: string;
+    rows: { row: PaletteRow; index: number }[];
+  }[] = [];
+  for (const [index, row] of rows.entries()) {
+    const last = groups.at(-1);
+    if (!last || last.group !== row.group)
+      groups.push({
+        group: row.group,
+        label: paletteGroupLabel(row.group, lang),
+        rows: [{ row, index }],
+      });
+    else last.rows.push({ row, index });
+  }
+  return groups;
+}
+
+function paletteGroupLabel(group: string, lang: HomeLanguage) {
+  if (group === "actions") return "Ações";
+  return homeText(
+    lang,
+    group === "link"
+      ? "searchLink"
+      : group === "recent"
+        ? "searchRecent"
+        : group === "rooms"
+          ? "searchRooms"
+          : group === "dms"
+            ? "searchDms"
+            : group === "epics"
+              ? "epics"
+              : "conversations",
+  );
 }
 
 /** The rows by group, in the groups' order, each with its label and each row's index in `rows`. */
