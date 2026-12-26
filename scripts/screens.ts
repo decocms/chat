@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--composer-commands] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4352,6 +4352,8 @@ try {
   if (flag("opened-rooms")) await openedRoomsScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
+  if (flag("composer-commands"))
+    await composerCommandsScreens(browser, shots);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
   if (flag("broadcast")) await broadcastScreens(browser, shots);
@@ -25104,4 +25106,145 @@ async function desktopAskScreens(
     await shot(yes.page, `desktop-ask-settings-${scheme}.png`);
     await yes.context.close();
   }
+}
+
+/** --composer-commands: a `/` at the start of the room composer opens two commands. A test agent is on in a new room.
+ *  At 1440 px and 390 px, light and dark, it saves the menu with `/`, the menu filtered with `/re`, and the request
+ *  in the field. The run fails if `/` does not open the menu, if `src/book.ts` opens it, if Enter with the menu open
+ *  sends a message, if Esc clears the text, if a pick leaves the typed command or the focus, or if the menu opens
+ *  for a person with no agent. */
+async function composerCommandsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Comandos da sala",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const prompt =
+    "Resuma esta conversa: o que foi pedido, o que já foi feito e o que falta.";
+  const fieldOf = (page: Page) =>
+    page.locator("[data-composer] textarea:visible").first();
+  const menuOf = (page: Page) =>
+    page.locator('[data-composer-suggestions][aria-label="Comandos"]');
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const openRoom = async (
+    width: number,
+    scheme: "light" | "dark",
+    as = email,
+    room = room_id,
+  ) => {
+    const context = await browser.newContext({
+      viewport: { width, height: width === 390 ? 844 : 900 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    await context.addCookies([
+      { name: "dev_as", value: as, url: base },
+      { name: "vb_lang", value: "pt", url: base },
+    ]);
+    const page = await context.newPage();
+    await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+    await fieldOf(page).waitFor();
+    return { context, page };
+  };
+  const type = async (page: Page, text: string) => {
+    const field = fieldOf(page);
+    await field.click();
+    await field.fill(text);
+  };
+
+  // Checks once, at 1440 px in light: the pictures of the other sizes reuse the same room.
+  {
+    const { context, page } = await openRoom(1440, "light");
+    await type(page, "/");
+    await menuOf(page).waitFor({ timeout: 15_000 });
+    const before = await page.locator("[data-chat-message]").count();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    if ((await page.locator("[data-chat-message]").count()) !== before)
+      throw new Error("composer-commands: Enter with the menu open sent a message");
+    if ((await fieldOf(page).inputValue()) !== prompt)
+      throw new Error(
+        "composer-commands: Enter with the menu open did not put the request in the field",
+      );
+    await type(page, "src/book.ts");
+    await page.waitForTimeout(300);
+    if (await menuOf(page).count())
+      throw new Error("composer-commands: src/book.ts opened the menu");
+    await type(page, "/re");
+    await menuOf(page).waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    if ((await fieldOf(page).inputValue()) !== "/re")
+      throw new Error("composer-commands: Esc cleared the text");
+    if (await menuOf(page).count())
+      throw new Error("composer-commands: Esc left the menu open");
+    await type(page, "/re");
+    await menuOf(page).waitFor();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    const after = await fieldOf(page).inputValue();
+    if (after !== prompt)
+      throw new Error(
+        `composer-commands: after a pick the field reads ${JSON.stringify(after)}`,
+      );
+    if (
+      !(await fieldOf(page).evaluate((node) => node === document.activeElement))
+    )
+      throw new Error("composer-commands: the focus left the field after a pick");
+    await context.close();
+  }
+
+  {
+    const none = `slash-none-${crypto.randomUUID().slice(0, 8)}@example.test`;
+    const post = async (path: string, data: object) => {
+      const response = await fetch(base + path, {
+        method: "POST",
+        headers: {
+          origin: base,
+          "content-type": "application/json",
+          cookie: `dev_as=${encodeURIComponent(none)}`,
+        },
+        body: JSON.stringify(data),
+      });
+      assert(response.ok, `${path} returned ${response.status}`);
+      return response.json() as Promise<{ id: string }>;
+    };
+    await post("/api/me", { name: "Lia Sem Agent" });
+    const { id } = await post("/api/books", { title: "Sala sem agent" });
+    const { context, page } = await openRoom(1440, "light", none, id);
+    await type(page, "/");
+    await page.waitForTimeout(600);
+    if (await menuOf(page).count())
+      throw new Error("composer-commands: the menu opened with no agent");
+    await context.close();
+  }
+
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1440, 390] as const) {
+      const { context, page } = await openRoom(width, scheme);
+      await type(page, "/");
+      await menuOf(page).waitFor({ timeout: 15_000 });
+      await shot(page, `composer-commands-menu-${scheme}-${width}.png`);
+      await type(page, "/re");
+      await menuOf(page).waitFor();
+      await shot(page, `composer-commands-filter-${scheme}-${width}.png`);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+      if ((await fieldOf(page).inputValue()) !== prompt)
+        throw new Error(
+          `composer-commands: ${width} ${scheme}: the request is not in the field`,
+        );
+      await shot(page, `composer-commands-prompt-${scheme}-${width}.png`);
+      await context.close();
+    }
 }

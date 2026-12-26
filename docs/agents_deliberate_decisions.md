@@ -10048,3 +10048,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A local or preview Worker writes the production URLs in its head, so its og image is the production one.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-25 · feat/composer-slash · Slash menu writes a request, never sends it
+
+- Agent: Grok 4.7
+- Context: A `/` at the start of the room composer opens two commands. The request is for the person's agent. The other lists of the composer pick on pointerdown.
+- Decision:
+  - A pick writes the request in the field. It never sends. The person reads, edits and presses Enter again.
+  - The slash rows pick on click, with mousedown to keep the focus. The other lists still pick on pointerdown, which on a phone can pick a row while the person scrolls.
+  - The menu opens only when `agents.length > 0`, because the request is for an agent.
+  - No `track()` event: the browser app has no event path (the same as the earlier entries). Pull request 1710 is still open, so this change does not follow its event route.
+- Other options: Send the request at once (the person cannot edit it). Pick on pointerdown, as the other lists (a scroll on a phone can pick a row). Open the menu with no agent (the request has nobody to answer). Add a browser event route, as pull request 1710 does for the Doc menu.
+- Risk: low. Only the room composer in the browser changes.
+- Undo: Revert the pull request.
+- Status: open

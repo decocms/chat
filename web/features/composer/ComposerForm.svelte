@@ -49,6 +49,8 @@
   import PollCreateDialog from "./PollCreateDialog.svelte";
   import ComposerMenuItems from "./ComposerMenuItems.svelte";
   import MentionOptions from "./MentionOptions.svelte";
+  import ComposerSuggestion from "../../lib/studio/ComposerSuggestion.svelte";
+  import { commandPicks, type Command } from "./commands";
   import AttachmentCards from "./AttachmentCards.svelte";
   import { createTypingSender, typingLine } from "./typing";
   import TypingLine from "./TypingLine.svelte";
@@ -78,6 +80,7 @@
     card,
     answering = false,
     covered = false,
+    commands = false,
   }: ComposerProps = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
@@ -209,8 +212,15 @@
       ? emojiTyped($draft.text, caret)
       : null,
   );
+  // The / menu: only the room's own composer, and only when you have an agent here (the request is for it).
+  const lang = $derived(vb.locale?.startsWith("en") ? "en" : "pt");
+  const slash = $derived(
+    commands && !answering && agents.length > 0 && !hidden && !mentionClosed
+      ? commandPicks($draft.text, caret, lang)
+      : null,
+  );
   const items = $derived(
-    mentions?.items || places?.items || emojis?.items || [],
+    slash?.items || mentions?.items || places?.items || emojis?.items || [],
   );
   const selected = $derived(items.length ? pickAt % items.length : 0);
   $effect(() => {
@@ -277,8 +287,35 @@
           event.currentTarget.isConnected))
     );
   }
+  function commandPrompt(id: Command["id"]) {
+    if (thread !== "main")
+      return id === "summary"
+        ? vb.t(
+            "Resuma esta thread: o que foi pedido, o que já foi feito e o que falta.",
+          )
+        : vb.t(
+            "Liste o que está pendente nesta thread e quem está com cada coisa.",
+          );
+    return id === "summary"
+      ? vb.t(
+          "Resuma esta conversa: o que foi pedido, o que já foi feito e o que falta.",
+        )
+      : vb.t(
+          "Liste o que está pendente nesta conversa e quem está com cada coisa.",
+        );
+  }
   function choose(index: number) {
     if (!active || !allowed) return;
+    if (slash) {
+      const pick = slash.items[index];
+      if (!pick) return;
+      // Read the open / list before the caret moves: it is derived from the caret.
+      const end = slash.end;
+      selectionEnd = end;
+      caret = 0;
+      field?.insert(commandPrompt(pick.id));
+      return;
+    }
     if (emojis) {
       const pick = emojis.items[index];
       if (!pick) return;
@@ -518,11 +555,13 @@
   {#if items.length}<div
       id={`${uid}-mentions`}
       role="listbox"
-      aria-label={emojis
-        ? vb.t("Emoji")
-        : places
-          ? vb.t("Mencionar sala")
-          : vb.t("Mencionar")}
+      aria-label={slash
+        ? vb.t("Comandos")
+        : emojis
+          ? vb.t("Emoji")
+          : places
+            ? vb.t("Mencionar sala")
+            : vb.t("Mencionar")}
       data-composer-suggestions={suggestions}
       class={suggestions === "below"
         ? "order-last max-h-48 w-full overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
@@ -530,7 +569,21 @@
           ? "absolute bottom-full left-3 z-20 mb-2 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
           : "absolute bottom-full left-3 z-20 max-h-64 max-w-[calc(100%-1.5rem)] overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"}
     >
-      {#if emojis}{#each emojis.items as item, index}<button
+      {#if slash}{#each slash.items as item, index (item.id)}<ComposerSuggestion
+            id={`${uid}-mention-${index}`}
+            active={selected === index}
+            title={vb.t(
+              item.id === "summary"
+                ? "Resumir a conversa"
+                : "Listar pendências",
+            )}
+            meta={`/${item[lang]}`}
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => choose(index)}
+            >{#snippet icon()}<Icon
+                icon={item.id === "summary" ? "align-left" : "list"}
+              />{/snippet}</ComposerSuggestion
+          >{/each}{:else if emojis}{#each emojis.items as item, index}<button
             id={`${uid}-mention-${index}`}
             type="button"
             role="option"

@@ -1325,6 +1325,7 @@
               />{/if}{/snippet}</SmartComposer
         >{:else}<Composer
           {...$view.composer}
+          commands
           covered={composerCovered}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
