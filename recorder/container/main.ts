@@ -4,7 +4,7 @@
 // makes the mp4 that Grain takes, the file goes to Grain, and the chat gets the link for the room.
 // Plain Node 24 (it runs .ts by type stripping): only types that can be erased.
 import { spawn } from "node:child_process";
-import { appendFileSync, openAsBlob, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, openAsBlob, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { chromium, type Page } from "playwright-core";
 import { addMark, attribute, callLanguage, countWords, liveCut, liveLines, strayPart, UNKNOWN, type LiveTurn, type Piece, type Turn } from "./attribute.ts";
@@ -223,15 +223,33 @@ async function toGrain(title: string, started: Date, names: string[], lines: Lin
   // With our transcript, Grain shows each person's name. Without it, Grain transcribes and names nobody.
   const key = (name: string) => `p${[...new Set([...names, UNKNOWN])].indexOf(name)}`;
   const spoke = lines.some((line) => line.name === UNKNOWN) ? [...names, UNKNOWN] : names;
-  const made = (await grain("POST", "uploads/create", {
-    media_type: "video",
-    attributes: {
-      title,
-      start_datetime: started.toISOString(),
-      ...(spoke.length ? { participants: spoke.map((name) => ({ name: name === UNKNOWN ? "Desconhecido" : name, ...(lines.length ? { speaker_key: key(name) } : {}) })) } : {}),
-      ...(lines.length ? { transcript: { language, segments: lines.map((line) => ({ speaker_key: key(line.name), start: Math.round(line.start), end: Math.round(line.end), text: line.text })) } } : {}),
-    },
-  })) as { id: string; media: { upload: { url: string; headers?: Record<string, string> } } };
+  // Grain wants ordered segments that do not overlap, each with text and an end after its start (a 400 "Transcript
+  // segment..." lost a whole 1 hour call on 2026-12-02). So: fix the lines, and if Grain still refuses the
+  // transcript, send the file without it (Grain transcribes it itself, with no names). The recording matters more.
+  let last = 0;
+  const segments = [...lines]
+    .sort((x, y) => x.start - y.start)
+    .flatMap((line) => {
+      const start = Math.max(Math.round(line.start), last), end = Math.max(Math.round(line.end), start + 1), text = line.text.trim();
+      if (!text) return [];
+      last = end;
+      return [{ speaker_key: key(line.name), start, end, text }];
+    });
+  const create = (withTranscript: boolean) =>
+    grain("POST", "uploads/create", {
+      media_type: "video",
+      attributes: {
+        title,
+        start_datetime: started.toISOString(),
+        ...(spoke.length ? { participants: spoke.map((name) => ({ name: name === UNKNOWN ? "Desconhecido" : name, ...(withTranscript && segments.length ? { speaker_key: key(name) } : {}) })) } : {}),
+        ...(withTranscript && segments.length ? { transcript: { language, segments } } : {}),
+      },
+    }) as Promise<{ id: string; media: { upload: { url: string; headers?: Record<string, string> } } }>;
+  const made = await create(true).catch((error) => {
+    if (!segments.length || !String(error).includes(" 400 ")) throw error;
+    log("grain refused our transcript, sending without it:", String(error));
+    return create(false);
+  });
   const file = await openAsBlob(OUT);
   const put = await fetch(made.media.upload.url, { method: "PUT", headers: made.media.upload.headers ?? {}, body: file });
   if (!put.ok) throw new Error(`grain upload ${put.status}`);
@@ -368,10 +386,37 @@ async function toWorkspace(recording: string) {
   }
 }
 
+/** The container dies with its files. When the work fails after the call was recorded, the file goes to the
+ *  recorder Worker's bucket (POST /save, parts of 50 MB so that no request is large), with the transcript lines.
+ *  Answers the folder in the bucket, or "" when nothing was saved. Recover: docs/architecture.md, "The recorder". */
+const SAVE_PART = 50_000_000;
+async function saveFiles(job: Job, lines: Line[]): Promise<string> {
+  if (!job.recorder) return "";
+  const file = existsSync(OUT) ? OUT : existsSync(RAW) ? RAW : "";
+  if (!file) return "";
+  const folder = `call-recovery/${job.room}/${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  const send = async (name: string, body: Blob) => {
+    const res = await fetch(`${job.recorder}/save?key=${encodeURIComponent(`${folder}/${name}`)}`, { method: "POST", headers: { authorization: `Bearer ${process.env.RECORDER_SECRET}` }, body });
+    if (!res.ok) throw new Error(`save ${name} ${res.status}`);
+  };
+  try {
+    const blob = await openAsBlob(file);
+    const base = file === OUT ? "call.mp4" : "call.webm";
+    for (let i = 0; i * SAVE_PART < blob.size; i++) await send(`${base}.part${String(i).padStart(3, "0")}`, blob.slice(i * SAVE_PART, (i + 1) * SAVE_PART));
+    await send("lines.json", new Blob([JSON.stringify({ title: job.title, lines })]));
+    log("files saved in", folder);
+    return folder;
+  } catch (error) {
+    log("files not saved:", String(error));
+    return "";
+  }
+}
+
 async function record(job: Job) {
   const origin = new URL(job.joinUrl).origin;
   rmSync(RAW, { force: true });
   const live: Live = { pieces: [], language: "", words: {}, failed: false, queue: Promise.resolve() };
+  let kept: Line[] = [];
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || undefined,
     args: [
@@ -452,6 +497,7 @@ async function record(job: Job) {
     await run("ffmpeg", ["-v", "error", "-y", "-i", RAW, "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", OUT]);
     log("mp4", statSync(OUT).size, "bytes");
     const { lines, language } = await transcribe(job, marks, names, live);
+    kept = lines;
     log("transcript lines:", lines.length);
     // The title is where the call was (the room and the thread). Grain shows the date, and that it is a call.
     const { id: recording, url } = await toGrain(title, started, names, lines, language);
@@ -462,7 +508,8 @@ async function record(job: Job) {
   } catch (error) {
     // The room is told only when people could count on the recording: the recorder was in the call, or they are.
     log("failed:", String(error));
-    await tell(origin, { room: job.room, error: String(error).slice(0, 280) });
+    const saved = await saveFiles(job, kept);
+    await tell(origin, { room: job.room, error: `${saved ? `salvo em ${saved} · ` : ""}${String(error)}`.slice(0, 280) });
   } finally {
     await browser.close().catch(() => {});
   }
