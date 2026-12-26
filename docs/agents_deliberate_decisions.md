@@ -10048,3 +10048,30 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A local or preview Worker writes the production URLs in its head, so its og image is the production one.
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-26 · feat/fresh-session-rooms · Runner clears a room's Claude once its cache is cold, in every room
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msg 9039) approved the analysis of msg 9040: on Opus a warm wake reads ~180k cached tokens (~$0.15-0.18), a fresh session writes ~59k (~$0.47), and a wake after Claude Code's 1 h cache TTL rewrites ~180k (~$1.4). Clearing after 60 s idle costs more in a busy room; clearing once the cache is cold saves (estimated ~$16-45 per active room over 10-20 days).
+- Decision:
+  - The quiet time is 55 min, not 60 s. The other checks stay (posted, free, listening, no ack doing, no background work).
+  - On by default in every room. `DECO_CHAT_FRESH_ROOMS=off` turns it off; a list of room ids limits it to those rooms.
+  - Each listen writes why it ended to `~/.deco-chat/listen-exits.log`, to measure the re-arm cost before the runner takes over the wake.
+- Other options: 60 s (more expensive in a busy room), opt-in only (no saving until each person sets it).
+- Risk: medium. What the agent did not write in the room is lost at the clear, now after 55 quiet minutes instead of never.
+- Undo: `DECO_CHAT_FRESH_ROOMS=off`, or revert the pull request.
+- Status: open
+
+### 2026-12-25 · feat/fresh-session-rooms · Runner clears a room's Claude after each answer
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 8786 and 8920): the runner always resumes the same Claude session, so each answer sends 130-300k tokens of context on each of 4-8 model calls (0.5-2M input tokens per answer, 93-99% cached, measured on 2026-12-25). The thread asks for a new conversation after each answer, only in rooms that opt in, only when nothing is in flight.
+- Decision:
+  - The opt-in is an environment variable of the runner, `DECO_CHAT_FRESH_ROOMS` (room ids), like `DECO_CHAT_COMPACT_AT`. No server setting and no switch in the app while it is an experiment.
+  - "Nothing in flight" is read from the session's transcript, not from the server: an ack `doing` with no later ack done/idle, post `done: true` or post with `reply_to` that message; a tool call with `run_in_background` with no `<task-notification>` for its tool-use id (the agent's own `deco-chat listen` does not count). Entries older than 6 hours do not count (a restarted Claude leaves them with no notification). The server's ack table can close an ack differently (a reply to a message that became a thread does not close it there).
+  - After `/clear` the runner forgets its launch session and uses the server's `claude_session_id`. It does not clear or compact again until the server reports a session other than the one it cleared.
+  - The listen words are typed in a second pass, 5 s after `/clear`, when the Claude is free again.
+- Other options: a server-side read of the agent's open acks (a new tool or a desired-list field: a server change for an experiment); clearing when a message arrives (it already woke the old conversation); finding the new session from the newest transcript in the folder (another Claude in the same folder can be newer).
+- Risk: medium. What the agent did not write in the room is lost at each clear. The heuristic can miss an in-flight item that is not an ack or a background task (a reminder it set in its own session). It is off unless a room is listed.
+- Undo: remove the room from `DECO_CHAT_FRESH_ROOMS`, or revert the pull request.
+- Status: open

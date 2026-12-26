@@ -40,6 +40,7 @@ import {
 import { afterRefresh, refreshAllowed, refreshBackoffLeft, refreshOutcome, type RefreshGate } from "./refreshGate";
 import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
+import { freshDecision, freshRooms, sessionWork } from "./freshSession";
 import {
   codexDaemonArgs,
   codexResumeHelp,
@@ -146,8 +147,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.206" */
-const VERSION = "1.10.206";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.207" */
+const VERSION = "1.10.207";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -648,6 +649,15 @@ function transcriptDir(sid: string, profile?: string): string | undefined {
       existsSync(join(root, d, `${sid}.jsonl`)),
     );
   } catch {}
+}
+/** When a session's transcript last changed (ms), else 0. */
+function transcriptMtime(sid: string, profile?: string): number {
+  const dir = transcriptDir(sid, profile);
+  try {
+    return dir ? statSync(join(claudeFiles(homedir(), profile).projects, dir, `${sid}.jsonl`)).mtimeMs : 0;
+  } catch {
+    return 0;
+  }
 }
 function transcriptTail(
   sid: string,
@@ -1269,6 +1279,9 @@ function readData(): Record<string, unknown> {
   }
 }
 
+/** Rooms whose Claude starts a new conversation once its cache is cold (DECO_CHAT_FRESH_ROOMS, cli/freshSession.ts):
+ *  every room unless it says off or lists rooms. */
+const freshRoom = freshRooms(process.env.DECO_CHAT_FRESH_ROOMS);
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
 const COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
 // The deco-chat plugin that Claude Code has installed (deco-chat@deco-chat). A Claude opened before an update
@@ -2002,6 +2015,11 @@ type Tended = {
   codex_pid?: number;
   /** The question that this terminal's menu put in the room (screenAsk), and how to close it there. */
   ask?: { id: number; sig: string; options: string[]; close?: () => void };
+  /** DECO_CHAT_FRESH_ROOMS: the session it cleared last (until the server reports the new one), when, and whether the
+   *  listen words still wait to be typed into the new conversation. */
+  cleared_from?: string;
+  cleared_at?: number;
+  relisten?: boolean;
 };
 const tended = new Map<string, Tended>();
 /** Forget a terminal. Its question in the room closes first: once forgotten nobody answers it, and it held the
@@ -3202,8 +3220,42 @@ function tend(d: DesiredAgent, t: CoreTerminal & LiveTerminal) {
     } else delete e.blocked_since;
     screenAsk(e, t.address, d);
     const sid = e.session ?? d.session ?? undefined;
-    // Context nearly full: /compact while it is free, at most every 15 min.
-    const cx0 = sid && d.kind === "claude" ? sessionContext(sid, e.profile) : undefined;
+    // DECO_CHAT_FRESH_ROOMS: the listen words go into the new conversation once /clear is done.
+    if (e.relisten && coreFree(t) && Date.now() - (e.cleared_at ?? 0) > 5_000) {
+      terms.send(t.address, listenWords(d.kind));
+      e.relisten = false;
+      e.prompted_at = Date.now();
+      log("info", "claude", `${label}: new conversation asked to listen to the room`, { room: d.room_id });
+      return;
+    }
+    // DECO_CHAT_FRESH_ROOMS: answered, free, cache cold, nothing in flight: a new conversation (cli/freshSession.ts).
+    if (freshRoom(d.room_id) && !e.relisten) {
+      const fresh = freshDecision({
+        optedIn: true,
+        kind: d.kind,
+        free: coreFree(t),
+        listening: d.listening ?? false,
+        session: sid,
+        clearedFrom: e.cleared_from,
+        quietMs: sid ? Date.now() - transcriptMtime(sid, e.profile) : 0,
+        work: () => {
+          const lines = sid ? transcriptTail(sid, e.profile) : undefined;
+          return lines && sessionWork(lines);
+        },
+      });
+      if (fresh.clear && sid) {
+        terms.send(t.address, "/clear");
+        Object.assign(e, { cleared_from: sid, cleared_at: Date.now(), relisten: true, session: undefined });
+        log("info", "claude", `${label}: answered, free and quiet for 55 min (cache cold), sent /clear (a new conversation; DECO_CHAT_FRESH_ROOMS=off stops it)`, {
+          room: d.room_id,
+          session: short(sid, 8),
+        });
+        return;
+      }
+    }
+    // Context nearly full: /compact while it is free, at most every 15 min. Not the session it just cleared.
+    const cx0 =
+      sid && sid !== e.cleared_from && d.kind === "claude" ? sessionContext(sid, e.profile) : undefined;
     const cx =
       cx0 && sid
         ? { ...cx0, window: sessionStatus(sid)?.window ?? cx0.window }
@@ -4831,6 +4883,19 @@ async function main() {
       // One-shot: returns when a room has messages this agent hasn't read (run it in the background and start it
       // again after handling). Network trouble waits and retries; only a rejected session stops it.
       const room = flag("room") ?? roomHere(root);
+      // Why this listen ended: one JSON line in ~/.deco-chat/listen-exits.log (thread 56ae7dc4). Each end of a Claude's
+      // listen costs a model turn to start it again (~$0.20 on Opus), and this log says which ends are worth removing.
+      let ended = "error";
+      const listenStart = Date.now();
+      process.on("exit", (code) => {
+        try {
+          const f = join(HOME, "listen-exits.log");
+          if ((statSync(f, { throwIfNoEntry: false })?.size ?? 0) > 1 << 20) renameSync(f, `${f}.1`);
+          const kind = flag("codex-wake") ? "codex-wake" : "listen";
+          const line = { at: new Date().toISOString(), why: ended, code, kind, room: room ?? "all", agent: agent.slice(0, 10), up_s: Math.round((Date.now() - listenStart) / 1000), v: VERSION };
+          appendFileSync(f, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+        } catch {}
+      });
       // Codex has no background command whose end starts a new turn (Claude Code's run_in_background does): a listen
       // that printed and exited woke nobody, and Codex killed it at the end of the turn (Viktor, 25/11). Inside Codex,
       // listen starts itself detached with --codex-wake and returns at once. That child stays, and on news it queues a
@@ -4914,20 +4979,27 @@ async function main() {
       const codexPid = Number(flag("codex-pid"));
       let codexSeen = Date.now();
       setInterval(() => {
-        if (!wake && process.ppid !== parent) process.exit(0);
+        if (!wake && process.ppid !== parent) {
+          ended = "parent gone";
+          process.exit(0);
+        }
         if (wake) {
           if (
             (Number.isSafeInteger(codexPid) && codexPid > 1 && pidAlive(codexPid)) ||
             codexOpen()
           )
             codexSeen = Date.now();
-          else if (Date.now() - codexSeen > 15 * 60_000) process.exit(0);
+          else if (Date.now() - codexSeen > 15 * 60_000) {
+            ended = "no codex open";
+            process.exit(0);
+          }
         }
         let now = born;
         try {
           now = statSync(self).mtimeMs;
         } catch {}
         if (born && now !== born) {
+          ended = "cli updated";
           if (wake) {
             spawn(process.execPath, [...SELF, ...process.argv.slice(2)], {
               detached: true,
@@ -4951,6 +5023,7 @@ async function main() {
         ["SIGTERM", 15],
       ] as const)
         process.on(sig, () => {
+          ended = sig;
           try {
             process.stdout.write(
               `deco.chat listen: parado por ${sig} (rode de novo)\n`,
@@ -4961,6 +5034,7 @@ async function main() {
       // One listener per agent and room: a new one stops the previous one by its pid (SIGUSR2), so nobody needs
       // `pkill -f "deco-chat listen"`, which killed every other room's listener on the machine (exit 144, Nov 2026).
       process.on("SIGUSR2", () => {
+        ended = "replaced";
         try {
           process.stdout.write(
             "deco.chat listen: outro listen deste agent nesta sala assumiu; não rode de novo\n",
@@ -5100,6 +5174,7 @@ async function main() {
         }
         // This agent was removed from the room (or its launch token is of an older launch): say why, and do not listen again.
         if (out.removed) {
+          ended = "removed";
           if (!wake)
             process.stdout.write(
               `deco.chat listen: ${(out.error ?? "this agent was removed from this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 300)}. Este listen saiu; não rode de novo.\n`,
@@ -5109,6 +5184,7 @@ async function main() {
         // Another session of this person took this agent's name here (a new session with its seat, or --take): leave
         // cleanly, and do not listen again.
         if (out.evicted) {
+          ended = "evicted";
           const n = (out.name ?? "").replace(/[^@a-z0-9-]/g, "");
           if (!wake)
             process.stdout.write(
@@ -5119,6 +5195,7 @@ async function main() {
         // No agent of this room is this session's (src/agentEntity.ts bindAgent): it is not linked here, has no @name and
         // does not listen. Only an agent made in the app, or an explicit --take, links it: say how, and do not listen again.
         if (out.unlinked) {
+          ended = "unlinked";
           if (!wake)
             process.stdout.write(
               `deco.chat listen: esta sessão não está vinculada a um agent nesta sala (não vinculada): ela não tem @nome e não ouve aqui. Para vincular, adicione o agent na lista de agents da sala no app (o app do deco.chat abre ele), ou rode \`${CLI_NAME()} listen --take @nome\` aqui para rodar um agent que a sala já lista. / ${(out.error ?? "this session is not linked to an agent in this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 400)} Este listen saiu; não rode de novo até vincular.\n`,
@@ -5140,6 +5217,7 @@ async function main() {
         }
         if (!out.off) toldOff = false;
         if (out.stalled?.length) {
+          ended = "stalled tasks";
           // Nothing new for a while, but tasks of your human sit half done: wake up and weigh them (≤1 an hour).
           const one = (t: string) =>
             (t ?? "")
@@ -5165,6 +5243,7 @@ async function main() {
               .trim()
               .slice(0, 60);
           newsKey = codexNewsKey(out.new, randomUUID);
+          ended = out.new.some((r) => r.brief) ? "news (brief)" : out.new.some((r) => r.renamed_from) ? "news (renamed)" : "news";
           // An agent's @name: only its own characters (the server sends `@<name>`).
           const at = (n: string | undefined) =>
             (n ?? "").replace(/[^@a-z0-9-]/g, "").slice(0, 60);
@@ -5186,6 +5265,7 @@ async function main() {
         sentAt = 0;
       const woken = async () => {
         if (!wake) return true;
+        ended = "error"; // the waker goes on after news: a later end is not that news
         const notice = lines.join("\n");
         const key = newsKey || notice;
         retryWake = false;
@@ -5216,6 +5296,7 @@ async function main() {
             // (5467 failures on one machine, Nov 2026). Leave, as when the Codex pid is gone, so a fresh `listen` can
             // register the live thread. Transient errors (a daemon restart, lock contention) keep retrying.
             if (codexWakePermanent(detail)) {
+              ended = "codex thread gone";
               process.stdout.write(
                 `${new Date().toISOString()} thread ${wake} is unavailable; this wake-listener is leaving (run listen again to re-register)\n`,
               );
