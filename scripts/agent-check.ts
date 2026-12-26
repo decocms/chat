@@ -124,7 +124,7 @@ const inbox2 = await m.tool("inbox");
 check(inbox2.out?.rooms?.find((r: { room_id: string }) => r.room_id === room)?.new_messages === 0, "after read_room, inbox says 0 new");
 check((await m.tool("post", { room_id: room, text: "vou ver com ela 👀" })).out?.ok, "Marina's agent replies");
 check((await m.tool("log_decision", { room_id: room, text: "Aprovado: script e webhooks no Shopify" })).out?.ok, "Marina's agent logs her approval");
-const logged = (await g.tool("read_room", { room_id: room, all: true })).out?.decisions?.at(-1);
+const logged = (await g.tool("read_room", { room_id: room, all: true, full: true })).out?.decisions?.at(-1);
 check(logged?.kind === "approval" && logged.who.includes("via agent"), "Gui's agent sees the approval in the decision log");
 
 // Listen mode: Gui's agent waits; Marina's post wakes it; its own post doesn't.
@@ -162,7 +162,7 @@ check(old?.ok && old.epic_id && old.epic_id !== ep?.epic_id, "the old name start
 check((await g.tool("update_epic", { room_id: room, epic_id: old?.epic_id, title: "Nome antigo (renomeado)" })).out?.ok, "the old name update_epic still runs update_thread");
 check((await g.tool("start_thread", { room_id: room, title: "x", goal: "y" })).error?.includes("unknown argument goal"), "a misnamed argument is an error, not silently dropped");
 check(!!(await g.tool("start_thread", { room_id: room, title: "x" })).error, "start_thread needs why (the doc's goal)");
-let rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+let rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 const made = rr?.epics?.find((e: { id: string }) => e.id === ep.epic_id);
 check(made?.doc?.includes("Trazer as reservas antigas"), "the new epic's doc starts with its goal");
 check(!!made?.tasks?.[0]?.owner, "the agent's human owns the tasks it started (self-assign)");
@@ -187,17 +187,17 @@ check(ags3.agents?.some((x) => x.listening && x.all_rooms), "a session listening
 check(rr?.messages?.some((x: { thread: string; text: string }) => x.thread === "main" && x.text.includes("Importar as reservas")), "main thread gets one line pointing to the epic");
 check((await g.tool("post", { room_id: room, thread: ep.epic_id, text: "terminei o import" })).out?.ok, "the agent reports inside the epic");
 await g.tool("set_task_status", { room_id: room, task_id: ep.tasks[0].id, status: "done" });
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep.epic_id)?.status === "review", "all tasks done moves the thread to review, not done (Gimenes #4247)");
 // A screenshot alone is not proof; the delivery card (what was tested) is.
 await g.tool("upload_file", { room_id: room, thread: ep.epic_id, filename: "prova.png", content_type: "image/png", base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" });
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep.epic_id)?.done !== true, "a screenshot without a delivery doesn't close the epic");
 await g.tool("post", { room_id: room, thread: ep.epic_id, text: "entregue, testado", done: true });
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep.epic_id)?.done !== true, "a delivery does not mark the thread done: only a person does");
 await fetch(`${BASE}/api/books/${room}/post`, { method: "POST", headers: { "content-type": "application/json", cookie: `dev_as=${encodeURIComponent(gui)}` }, body: JSON.stringify({ text: "Mark as done", thread: ep.epic_id }) });
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep.epic_id)?.status === "done", "a person sending \"Mark as done\" in the thread marks it done (Gimenes #4249)");
 
 // upload_link: a one-time URL the agent PUTs a file to (bytes never go through the model), posted with its message.
@@ -208,7 +208,7 @@ const putOut = (await put.json()) as { ok?: boolean; file?: { name: string } };
 check(put.status === 200 && putOut.ok && putOut.file?.name === "antes.png", "a file PUT to an upload link lands in the room with its message");
 check((await fetch(ul.url, { method: "PUT", headers: { "content-type": "image/png" }, body: png })).status === 404, "an upload link works once");
 // get_file: the agent sees an attached image as an MCP image part.
-const att = (await g.tool("read_room", { room_id: room, all: true })).out?.messages?.flatMap((x: { files?: { id: string; name: string }[] }) => x.files ?? []).find((f: { name: string }) => f.name === "antes.png");
+const att = (await g.tool("read_room", { room_id: room, all: true, full: true })).out?.messages?.flatMap((x: { files?: { id: string; name: string }[] }) => x.files ?? []).find((f: { name: string }) => f.name === "antes.png");
 const gf = await g.rpc("tools/call", { name: "get_file", arguments: { room_id: room, file_id: att?.id } });
 check(gf.result?.content?.some((p: { type: string; mimeType?: string; data?: string }) => p.type === "image" && p.mimeType === "image/png" && p.data?.length > 10), "get_file returns the attached image as an image");
 // An audio file comes back as its bytes (Gui #6772: a Claude could not get an .m4a and tried curl with the token).
@@ -226,7 +226,7 @@ check((await gfOut.rpc("tools/call", { name: "get_file", arguments: { room_id: r
 // Asked by the person in the main thread: the epic hangs under that message as a thread, no pointer line.
 const ask = await (await fetch(`${BASE}/api/books/${room}/post`, { method: "POST", headers: { "content-type": "application/json", cookie: `dev_as=${encodeURIComponent(gui)}` }, body: JSON.stringify({ text: "dá pra trocar o domínio?" }) })).json();
 const ep2 = (await g.tool("start_thread", { room_id: room, title: "Trocar o domínio", why: "domínio próprio" })).out;
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep2?.epic_id)?.from_message_id === ask.id, "the epic is linked to the request's message");
 // Inside a thread the agent stays in it: ack returns in_thread (never a new thread), and start_thread without
 // explicit returns that same thread, even with placement sibling.
@@ -237,7 +237,7 @@ const stay = (await g.tool("start_thread", { room_id: room, title: "Certificado"
 check(stay?.epic_id === ep2.epic_id && stay.stayed_in_thread === true, "start_thread inside a thread without explicit stays in that thread");
 // Branching only when the human asked for it (explicit: true): an epic hanging under that message.
 const ep3 = (await g.tool("start_thread", { room_id: room, title: "Certificado", why: "https no domínio novo", from_message_id: inEpic.id, placement: "child", explicit: true })).out;
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 const pv = (await g.tool("preview_mention_email", { room_id: room, message_id: inEpic.id })).out;
 check(pv?.ok && pv.sent_to === gui, "preview_mention_email sends the email only to the agent's own human");
 check(inEpic.id && rr?.epics?.find((e: { id: string }) => e.id === ep3?.epic_id)?.from_message_id === inEpic.id, "with explicit: true, an epic can branch out of a message in another epic's thread");
@@ -251,21 +251,21 @@ check((await g.tool("update_task", { room_id: room, task_id: nt.task_id, title: 
 check((await g.tool("update_task", { room_id: room, task_id: nt.task_id, owner: "ninguem@x.dev" })).out?.ok === false, "update_task refuses an owner who isn't a member");
 check((await g.tool("update_task", { room_id: room, task_id: "nope", title: "x" })).out?.ok === false, "update_task on an unknown task is an error");
 check((await g.tool("update_thread", { room_id: room, epic_id: ep2.epic_id, title: "Domínio próprio" })).out?.ok, "update_thread renames");
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 let e2 = rr?.epics?.find((e: { id: string }) => e.id === ep2.epic_id);
 check(e2?.title === "Domínio próprio" && e2.tasks.some((t: { title: string; due: string | null }) => t.title === "Apontar o DNS" && !t.due), "the board shows the agent's edits");
 check(e2?.doc?.includes("- [ ] Apontar o DNS"), "the epic doc's checklist follows");
 check((await g.tool("update_doc", { room_id: room, epic_id: ep2.epic_id, markdown: e2.doc.replace("- [ ] Apontar o DNS", "- [x] Apontar o DNS") })).out?.ok, "update_doc rewrites an epic's doc");
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 e2 = rr?.epics?.find((e: { id: string }) => e.id === ep2.epic_id);
 check(e2?.tasks.find((t: { title: string }) => t.title === "Apontar o DNS")?.status === "done", "ticking the line in update_doc closes the task");
 check((await g.tool("delete_task", { room_id: room, task_id: nt.task_id })).out?.ok, "delete_task deletes");
 check((await g.tool("update_thread", { room_id: room, epic_id: ep2.epic_id, status: "done" })).out?.ok, "update_thread status done marks it done");
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep2.epic_id)?.done === true, "the epic is done");
 // `archived` is the old name: an agent with an older plugin still sends it, and it still opens the thread.
 await g.tool("update_thread", { room_id: room, epic_id: ep2.epic_id, archived: false });
-rr = (await g.tool("read_room", { room_id: room, all: true })).out;
+rr = (await g.tool("read_room", { room_id: room, all: true, full: true })).out;
 check(rr?.epics?.find((e: { id: string }) => e.id === ep2.epic_id)?.done !== true, "the old archived: false still opens it");
 // chat the housekeeper: a delivery with tasks still open gets a nudge to whoever delivered (4s in dev), once;
 // a task in doing with no news gets one to its owner (8s in dev).
@@ -273,10 +273,10 @@ const hk = (await g.tool("start_thread", { room_id: room, title: "Zelador", why:
 await g.tool("set_task_status", { room_id: room, task_id: hk.tasks[1].id, status: "doing" });
 await g.tool("post", { room_id: room, thread: hk.epic_id, text: "entreguei A", done: true });
 await new Promise((r) => setTimeout(r, 6000));
-let hkMsgs = (await g.tool("read_room", { room_id: room, all: true })).out?.messages?.filter((x: { thread: string; from: string }) => x.thread === "epic: Zelador" && x.from === "chat");
+let hkMsgs = (await g.tool("read_room", { room_id: room, all: true, full: true })).out?.messages?.filter((x: { thread: string; from: string }) => x.thread === "epic: Zelador" && x.from === "chat");
 check(hkMsgs?.length === 1 && hkMsgs[0].text.includes("teve entrega aqui") && hkMsgs[0].text.includes("A; B"), "a delivery with open tasks gets one nudge from chat");
 await new Promise((r) => setTimeout(r, 9000));
-hkMsgs = (await g.tool("read_room", { room_id: room, all: true })).out?.messages?.filter((x: { thread: string; from: string }) => x.thread === "epic: Zelador" && x.from === "chat");
+hkMsgs = (await g.tool("read_room", { room_id: room, all: true, full: true })).out?.messages?.filter((x: { thread: string; from: string }) => x.thread === "epic: Zelador" && x.from === "chat");
 check(hkMsgs?.length === 2 && hkMsgs[1].text.includes("B (fazendo)"), "a task in doing with no news gets a nudge to its owner");
 
 // Push mode: notify_url long-polls without the OAuth token; a post wakes it with one line, no content.

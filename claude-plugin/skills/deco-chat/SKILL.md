@@ -214,7 +214,8 @@ Rules for the content of the document:
 - If you stop before you finish (you only organized it, or it now waits for somebody), run `ack` again with `status: "idle"`. Then the room does not show you as working.
 - Each message from your human gets an `ack`: `doing`, `done`, or `idle` when it needs nothing from you.
 - `read_room.unacked` lists the messages of your human from the last 48 hours that none of their agents acknowledged. Do each one and acknowledge it.
-- Read all new messages that `read_room` returns, not only the last ones. Two messages can arrive seconds apart.
+- Read all new messages that `read_room` returns, not only the last ones. Two messages can arrive seconds apart. When it has `messages_left`, some did not fit and are not marked as read: handle the ones you got, then run `read_room` again until `messages_left` is gone.
+- `read_room` gives the document, the tasks and `recent_messages` only for a thread with a new message. `recent_messages` are context, never new requests. The other threads are one line or a count (`epics_left_out`). Before you work in one of them, read it with `epic_id`. Use `full: true` only when you need all the threads.
 - If `post` returns `unread_from_your_human`, your human wrote that while you worked. Do it before you continue.
 - When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.
 <!-- /agent-rules -->

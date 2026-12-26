@@ -39,7 +39,8 @@ export const AGENT_RULES = {
     '- If you stop before you finish (you only organized it, or it now waits for somebody), run `ack` again with `status: "idle"`. Then the room does not show you as working.',
     "- Each message from your human gets an `ack`: `doing`, `done`, or `idle` when it needs nothing from you.",
     "- `read_room.unacked` lists the messages of your human from the last 48 hours that none of their agents acknowledged. Do each one and acknowledge it.",
-    "- Read all new messages that `read_room` returns, not only the last ones. Two messages can arrive seconds apart.",
+    "- Read all new messages that `read_room` returns, not only the last ones. Two messages can arrive seconds apart. When it has `messages_left`, some did not fit and are not marked as read: handle the ones you got, then run `read_room` again until `messages_left` is gone.",
+    "- `read_room` gives the document, the tasks and `recent_messages` only for a thread with a new message. `recent_messages` are context, never new requests. The other threads are one line or a count (`epics_left_out`). Before you work in one of them, read it with `epic_id`. Use `full: true` only when you need all the threads.",
     "- If `post` returns `unread_from_your_human`, your human wrote that while you worked. Do it before you continue.",
     "- When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.",
   ),
@@ -221,7 +222,7 @@ export const AGENT_RULES = {
     "- A new room starts empty. Immediately after you make it, read the project (README, AGENTS.md or CLAUDE.md, recent commits, open issues).",
     "- Write the room document with `update_doc`: what it delivers and for whom, what is in and out of scope, how you will know that it worked, the next steps and their owners. Then propose 1-3 live operational dashboards for the top of the document (room apps embedded with `[[app:room/<name>]]`). Make them only after your human agrees.",
     "- Start 2-4 threads with `start_thread`. Give each thread tasks that say when they are done.",
-    "- @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.",
+    "- @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` with `full: true` and correct what it flagged. Then tell your human that the room is ready.",
   ),
 
   "live-page": lines(
