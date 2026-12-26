@@ -1,14 +1,20 @@
-// A new conversation after each answer, for the rooms in DECO_CHAT_FRESH_ROOMS (Gui, deco.chat b1e9be13fb69 thread
-// 56ae7dc4, msg 8920). The runner always resumes the same Claude session, so its context grows for days (130-300k
-// tokens on each model call, 0.5-2M per answer, measured 25/12). In an opted-in room, after the agent answered and is
-// free, the runner types /clear and then the listen words: the next message wakes a session that reads only the rules,
-// the thread's doc and its recent messages (read_room since #1708). Only when nothing is in flight: no ack still in
-// doing, no background task or subagent of the session still running. The decision reads the session's transcript
-// (~/.claude/projects/<folder>/<session>.jsonl); pure, so it is tested (cli/freshSession.test.ts).
+// A new conversation after the prompt cache went cold (Gui, deco.chat b1e9be13fb69 thread 56ae7dc4, msgs 8920 and
+// 9039). The runner always resumes the same Claude session, so its context grows for days (130-300k tokens on each model
+// call). Claude Code writes its prompt cache with a 1 h TTL: a warm wake reads ~180k cached tokens (~$0.15-0.18), a
+// fresh session writes ~59k (~$0.47), and a wake after the cache expired rewrites all ~180k (~$1.4). So the runner
+// clears only when the cache is cold anyway: the agent answered, it is free, and its transcript did not change for
+// 55 min. Only when nothing is in flight: no ack still in doing, no background task or subagent of the session still
+// running. The decision reads the session's transcript (~/.claude/projects/<folder>/<session>.jsonl); pure, so it is
+// tested (cli/freshSession.test.ts). On by default; DECO_CHAT_FRESH_ROOMS=off turns it off, a list of room ids limits it.
 
-/** The room ids of DECO_CHAT_FRESH_ROOMS (comma or space separated). Empty: off everywhere. */
-export function freshRooms(raw: string | undefined): Set<string> {
-  return new Set((raw ?? "").split(/[\s,]+/).filter((r) => /^[\w-]{6,40}$/.test(r)));
+/** Which rooms get the new conversation, from DECO_CHAT_FRESH_ROOMS: unset, empty, "on" or "all": every room; "off",
+ *  "0", "false" or "none": none; else only the room ids listed (comma or space separated). */
+export function freshRooms(raw: string | undefined): (room: string) => boolean {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (!v || v === "on" || v === "all") return () => true;
+  if (/^(off|0|false|none|no)$/.test(v)) return () => false;
+  const ids = new Set((raw ?? "").split(/[\s,]+/).filter((r) => /^[\w-]{6,40}$/.test(r)));
+  return (room) => ids.has(room);
 }
 
 /** What a session's transcript says about its work. */
@@ -93,12 +99,13 @@ export function sessionWork(lines: string[], now = Date.now()): SessionWork {
   return w;
 }
 
-/** How long a free agent stays quiet (its transcript unchanged) before its conversation is cleared. */
-export const FRESH_QUIET_MS = 60_000;
+/** How long a free agent stays quiet (its transcript unchanged) before its conversation is cleared: just under Claude
+ *  Code's 1 h cache TTL, so a clear never throws away a warm cache (60 s cost more than it saved in a busy room). */
+export const FRESH_QUIET_MS = 55 * 60_000;
 
 /** Whether to clear the agent's conversation now, and why not. */
 export function freshDecision(a: {
-  /** Its room is in DECO_CHAT_FRESH_ROOMS. */
+  /** DECO_CHAT_FRESH_ROOMS lets its room clear (freshRooms). */
   optedIn: boolean;
   kind: "claude" | "codex";
   /** herdr says the agent is free (idle or done). */
@@ -118,7 +125,7 @@ export function freshDecision(a: {
   if (!a.session || a.session === a.clearedFrom) return { clear: false, why: "new session not known yet" };
   if (!a.free) return { clear: false, why: "busy" };
   if (!a.listening) return { clear: false, why: "not listening" };
-  if (a.quietMs < FRESH_QUIET_MS) return { clear: false, why: "just acted" };
+  if (a.quietMs < FRESH_QUIET_MS) return { clear: false, why: "cache still warm" };
   const w = a.work();
   if (!w) return { clear: false, why: "no transcript" };
   if (!w.posted) return { clear: false, why: "has not answered yet" };

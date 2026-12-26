@@ -10049,6 +10049,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the pull request.
 - Status: open
 
+### 2026-12-26 · feat/fresh-session-rooms · Runner clears a room's Claude once its cache is cold, in every room
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msg 9039) approved the analysis of msg 9040: on Opus a warm wake reads ~180k cached tokens (~$0.15-0.18), a fresh session writes ~59k (~$0.47), and a wake after Claude Code's 1 h cache TTL rewrites ~180k (~$1.4). Clearing after 60 s idle costs more in a busy room; clearing once the cache is cold saves (estimated ~$16-45 per active room over 10-20 days).
+- Decision:
+  - The quiet time is 55 min, not 60 s. The other checks stay (posted, free, listening, no ack doing, no background work).
+  - On by default in every room. `DECO_CHAT_FRESH_ROOMS=off` turns it off; a list of room ids limits it to those rooms.
+  - Each listen writes why it ended to `~/.deco-chat/listen-exits.log`, to measure the re-arm cost before the runner takes over the wake.
+- Other options: 60 s (more expensive in a busy room), opt-in only (no saving until each person sets it).
+- Risk: medium. What the agent did not write in the room is lost at the clear, now after 55 quiet minutes instead of never.
+- Undo: `DECO_CHAT_FRESH_ROOMS=off`, or revert the pull request.
+- Status: open
+
 ### 2026-12-25 · feat/fresh-session-rooms · Runner clears a room's Claude after each answer
 
 - Agent: claude-opus-5-5

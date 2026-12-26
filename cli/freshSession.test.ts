@@ -1,7 +1,7 @@
 // A new conversation after each answer (cli/freshSession.ts): when the runner clears a room's Claude, and when not.
 //   bun test cli/freshSession.test.ts
 import { describe, expect, test } from "bun:test";
-import { freshDecision, freshRooms, sessionWork, WORK_MAX_AGE_MS, type SessionWork } from "./freshSession";
+import { FRESH_QUIET_MS, freshDecision, freshRooms, sessionWork, WORK_MAX_AGE_MS, type SessionWork } from "./freshSession";
 
 const NOW = Date.parse("2026-12-25T12:00:00Z");
 const at = (agoMs = 60_000) => new Date(NOW - agoMs).toISOString();
@@ -23,15 +23,13 @@ const done = (id: string) =>
 const work = (lines: string[]) => sessionWork(lines, NOW);
 
 describe("freshRooms", () => {
-  test("comma or space separated ids; empty is off", () => {
-    expect([...freshRooms("b1e9be13fb69, 593e85c1c57c si708af261240999b14e25")]).toEqual([
-      "b1e9be13fb69",
-      "593e85c1c57c",
-      "si708af261240999b14e25",
-    ]);
-    expect(freshRooms(undefined).size).toBe(0);
-    expect(freshRooms(" , ").size).toBe(0);
-    expect(freshRooms("a;rm -rf /").size).toBe(0);
+  test("on by default; off turns it off; a list limits it", () => {
+    for (const raw of [undefined, "", " ", "on", "ALL"]) expect(freshRooms(raw)("b1e9be13fb69")).toBe(true);
+    for (const raw of ["off", "0", "false", "none", "Off"]) expect(freshRooms(raw)("b1e9be13fb69")).toBe(false);
+    const only = freshRooms("b1e9be13fb69, 593e85c1c57c si708af261240999b14e25");
+    expect(["b1e9be13fb69", "593e85c1c57c", "si708af261240999b14e25"].every(only)).toBe(true);
+    expect(only("0153cd19e377")).toBe(false);
+    expect(freshRooms("a;rm -rf /")("a;rm")).toBe(false);
   });
 });
 
@@ -110,7 +108,7 @@ describe("freshDecision", () => {
     free: true,
     listening: true,
     session: "s-new-12345",
-    quietMs: 120_000,
+    quietMs: FRESH_QUIET_MS + 1,
     work: () => idle,
   };
 
@@ -125,7 +123,8 @@ describe("freshDecision", () => {
     ["new session not known yet", { session: undefined }],
     ["busy", { free: false }],
     ["not listening", { listening: false }],
-    ["just acted", { quietMs: 10_000 }],
+    ["cache still warm", { quietMs: 10_000 }],
+    ["cache still warm", { quietMs: 30 * 60_000 }],
     ["no transcript", { work: () => undefined }],
     ["has not answered yet", { work: () => ({ ...idle, posted: false }) }],
     ["ack doing on 12", { work: () => ({ ...idle, doing: ["12"] }) }],
