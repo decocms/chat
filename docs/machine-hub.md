@@ -49,7 +49,8 @@ Every CLI process talks only to its machine's hub; only the hub talks to deco.ch
   Other initial file read errors and network errors use the existing retry delay.
 - `~/.deco-chat/needs-login.json` tells the deco.chat app that the CLI needs a new login. The app reads it and asks its person to log in. It is the contract with decocms/chat-desktop:
   - `deco-chat watch` writes it when its runner exits 77 (`NEEDS_LOGIN`, `cli/runnerExit.ts`): `{"at": <ms>, "reason": "<short text>"}`. It never holds a token.
-  - A successful `deco-chat login` deletes it. `watch` deletes it when `session.json` changes, and then starts the runner again.
+  - The CLI also writes it when deco.chat refuses the refresh token after `/mcp` answers 401.
+  - A successful `deco-chat login` deletes it. A refresh that works also deletes it. `watch` deletes it when `session.json` changes, and then starts the runner again.
 - A Node without WebSocket (< 22) or `DECO_CHAT_NO_HUB`: the hub still carries every call, but opens no socket (`hub.json` `socket: false`), so listeners long-poll `wait_for_messages` through it.
 - Not in scope: clients that are not the CLI (an MCP-only client, a cloud sandbox) call deco.chat directly.
 
