@@ -80,12 +80,21 @@
     onmenu,
     menuThread,
     action,
+    mobileTitle,
+    mobileMain,
+    onmobileheader,
     most,
   }: {
     /** Draw at most this many rows: a picture of the list's first screen (room-shell/ThreadsPreview). */
     most?: number;
     /** The bar's + (Sidebar: Nova thread in this room), after the search; on a phone (`true`), the home's floating +. */
     action?: Snippet<[boolean?]>;
+    mobileTitle?: Snippet;
+    mobileMain?: Snippet;
+    onmobileheader?: (next: {
+      collapsed: boolean;
+      hideCreate: boolean;
+    }) => void;
     room: Room;
     scopedForYou?: ScopedForYou;
     thread: string;
@@ -365,6 +374,24 @@
     offset = top - list.getBoundingClientRect().top;
     viewport = bottom - top;
   }
+  let mobileTitleNode = $state<HTMLElement | null>(null);
+  let mobileScrollTop = 0;
+  let mobileCreateHidden = false;
+  function mobileScroll(event: Event) {
+    if (!phone.current || !onmobileheader || !mobileTitleNode) return;
+    const node = event.currentTarget;
+    if (!(node instanceof HTMLElement)) return;
+    const top = Math.max(node.scrollTop, 0);
+    if (top <= 0 || top < mobileScrollTop) mobileCreateHidden = false;
+    else if (top > 8 && top > mobileScrollTop) mobileCreateHidden = true;
+    mobileScrollTop = top;
+    onmobileheader({
+      collapsed:
+        mobileTitleNode.getBoundingClientRect().bottom <=
+        node.getBoundingClientRect().top,
+      hideCreate: mobileCreateHidden,
+    });
+  }
   let frame = 0;
   function schedule() {
     if (frame || typeof requestAnimationFrame !== "function") return;
@@ -493,21 +520,18 @@
       tint
       class="size-[18px] ring-2 ring-sidebar-accent"
     />{/if}{/snippet}
+{#snippet pillsBar(sticky = false)}
+  {#if !searching}<ListPills
+      pills={pillRow}
+      {active}
+      onpick={pick}
+      label={vb.t("Threads da sala")}
+      still={most !== undefined}
+      class={cn(ROOM_PILLS, sticky && "sticky top-0 z-10 bg-background")}
+    />{/if}
+{/snippet}
 <div data-sidebar-inbox class="-mx-2 flex min-h-0 min-w-0 flex-1 flex-col">
-  <!-- The top bar and the pills (version B, msg 4745). A phone draws the phone home's search field and floating +
-       (Gimenes, df22340d msg 5184): the same components, the field filtering this room's threads. -->
-  {#if phone.current}<div data-room-phone-search class="px-1 pt-2 pb-1">
-      <HomeSearch
-        room={{
-          value: searchValue.text,
-          onedit: (text) => (searchValue = { ...searchValue, text }),
-          label: vb.t("Buscar na sala"),
-          placeholder: vb.t("Buscar na sala"),
-          clear: vb.t("Limpar busca"),
-        }}
-      />
-    </div>
-    {@render action?.(true)}{:else}<ListTopBar
+  {#if !phone.current}<ListTopBar
       bind:value={searchValue}
       label={vb.t("Buscar na sala")}
       members={room.members}
@@ -515,23 +539,35 @@
       {vb}
       {action}
       class={ROOM_TOP_BAR}
-    />{/if}
-  {#if !searching}<ListPills
-      pills={pillRow}
-      {active}
-      onpick={pick}
-      label={vb.t("Threads da sala")}
-      still={most !== undefined}
-      class={ROOM_PILLS}
-    />{/if}
-  {@render beforeRows?.()}
-  <!-- The one part that scrolls (desktop and phone): the bar and the pills above stay in place. Its own scroller (#869):
-       under Fixados the pinned items' sticky parts hold at its top, 0px. -->
+    />
+    {@render pillsBar()}
+    {@render beforeRows?.()}
+  {/if}
   <div
     data-inbox-scroll
     bind:this={scroller}
-    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 max-md:pb-24 [overflow-anchor:none] [--sidebar-sticky-top:0px]"
+    onscroll={mobileScroll}
+    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-2 max-md:pb-[calc(env(safe-area-inset-bottom)+0.5rem)] [overflow-anchor:none] [--sidebar-sticky-top:0px]"
   >
+    {#if phone.current}
+      {#if mobileTitle}<div bind:this={mobileTitleNode} class="shrink-0">
+          {@render mobileTitle()}
+        </div>{/if}
+      <div data-room-phone-search class="shrink-0 px-3 pt-2 pb-1">
+        <HomeSearch
+          room={{
+            value: searchValue.text,
+            onedit: (text) => (searchValue = { ...searchValue, text }),
+            label: vb.t("Buscar na sala"),
+            placeholder: vb.t("Buscar na sala"),
+            clear: vb.t("Limpar busca"),
+          }}
+        />
+      </div>
+      {@render pillsBar(true)}
+      {@render beforeRows?.()}
+      {#if !searching}{@render mobileMain?.()}{/if}
+    {/if}
     <!-- Results ↔ list: one short fade (CSS), not a cut. -->
     {#key searching}<div
         class={cn(

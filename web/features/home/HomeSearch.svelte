@@ -21,12 +21,14 @@
     search,
     lang = "pt",
     away = false,
+    placeholder,
     room,
   }: {
     search?: SearchSession;
     lang?: HomeLanguage;
     /** The home stays built under the page it opened (HomePanel `away`): the search waits until it is back. */
     away?: boolean;
+    placeholder?: string;
     /** The room's search (InboxList): its words, what an edit does, and its labels. */
     room?: {
       value: string;
@@ -146,7 +148,7 @@
     spellcheck="false"
     enterkeyhint="search"
     data-1p-ignore
-    placeholder={room?.placeholder ?? text("searchPlaceholder")}
+    placeholder={room?.placeholder ?? placeholder ?? text("searchPlaceholder")}
     value={words}
     class="h-full min-w-0 flex-1 bg-transparent text-lg text-foreground outline-hidden placeholder:text-muted-foreground"
     oninput={(event) => edit(event.currentTarget.value)}

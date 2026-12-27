@@ -24,8 +24,6 @@
   import { buttonVariants } from "../../lib/studio/button";
   import type { IconName } from "../../lib/studio/icons";
   import Icon from "../../lib/studio/Icon.svelte";
-  import PhoneBar from "../app-navigation/PhoneBar.svelte";
-  import PhoneBarItem from "../app-navigation/PhoneBarItem.svelte";
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import KeptThread from "./KeptThread.svelte";
@@ -55,7 +53,6 @@
     HEADER_PANEL_TOGGLE_CARD,
     HEADER_PHONE_ICON,
     HEADER_STATUS_SLOT,
-    PHONE_THREAD_BAR_SPACE,
     ROOM_LAYOUT_CONTAINER,
     HEADER_TITLE_MIN,
     MESSAGE_AVATAR,
@@ -154,10 +151,6 @@
   const statusSlot = $derived(roomBar && thread !== "main");
   // Phone: a thread of a room (the smart Inbox's too): the room's name over the thread's title (RoomHeader's threadBar).
   const phoneThread = $derived(!dm && thread !== "main");
-  // Phone: the Escada foot bar, ‹ · Threads · Chat · Doc · Mais in a room's main chat and ‹ · Chat · Doc · Apps · Mais in
-  // its threads (RoomHeader's footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes
-  // leave the top bar.
-  const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
 </script>
 
 {#snippet composerIcon(icon: IconName)}<span
@@ -198,6 +191,18 @@
   <span data-bar-slot class={[HEADER_PHONE_ICON, "grid place-items-center"]}
     ><Icon {icon} size={20} class="size-4" /></span
   >
+{/snippet}
+{#snippet phonePane(pane: "doc" | "people")}
+  <span
+    aria-hidden="true"
+    class={[
+      HEADER_PHONE_ICON,
+      "flex flex-col items-center justify-center gap-0.5 text-muted-foreground",
+    ]}
+  >
+    <Icon icon={paneIcons[pane]} size={16} />
+    <span class="text-xs leading-3">{paneLabel(pane, en)}</span>
+  </span>
 {/snippet}
 
 {#snippet line(width: string, height = "h-3")}
@@ -367,75 +372,73 @@
           data-phone-title
           class="flex min-w-0 flex-1 basis-0 items-center justify-start gap-2 px-1.5 py-1"
         >
-          {#if peer && title}<RoomAvatar
-              {title}
-              {icon}
-              person={peer}
-              lang={en ? "en" : "pt"}
-              surface="background"
-            />{:else if !dm && title}<RoomAvatar
-              {title}
-              {icon}
-              lang={en ? "en" : "pt"}
-              surface="background"
-            />{:else}<!-- RoomAvatar's size (md, 36px): the bar does not grow when the name lands. --><Skeleton
-              class="size-9 shrink-0 rounded-[0.6875rem]"
-            />{/if}
-          <!-- Match the loaded phone title (RoomHeader). A thread: the room's name on a small line, the thread's title in
+          {#if panel}<span class="sr-only">{title}</span>{:else}
+            {#if peer && title}<RoomAvatar
+                {title}
+                {icon}
+                person={peer}
+                lang={en ? "en" : "pt"}
+                surface="background"
+              />{:else if !dm && title}<RoomAvatar
+                {title}
+                {icon}
+                lang={en ? "en" : "pt"}
+                surface="background"
+              />{:else}<!-- RoomAvatar's size (md, 36px): the bar does not grow when the name lands. --><Skeleton
+                class="size-9 shrink-0 rounded-[0.6875rem]"
+              />{/if}
+            <!-- Match the loaded phone title (RoomHeader). A thread: the room's name on a small line, the thread's title in
                bold under it. The thread name and task count arrive with the room. -->
-          {#if phoneThread}<span
-              class="flex min-w-0 flex-1 flex-col items-start"
-              ><span
-                class="flex h-4 max-w-full min-w-0 items-center text-xs leading-4 font-medium text-muted-foreground"
-                >{#if solo}<span class="truncate">chat</span
-                  >{:else if title}<span class="truncate">{title}</span
-                  >{:else}{@render line(
-                    "w-20",
-                    "h-2.5",
-                  )}{/if}{#if kept?.tasks}<Icon
-                    icon="chevron-right"
-                    size={12}
-                    class="shrink-0 text-subtle-foreground"
-                  /><span class="min-w-0 shrink-[2] truncate font-normal"
-                    >{t("{done} de {total} tarefas", kept.tasks)}</span
-                  >{/if}</span
-              ><span class="flex h-5 max-w-full min-w-0 items-center"
-                >{#if kept?.title}<b
-                    class="truncate text-base leading-5 font-semibold"
-                    >{kept.title}</b
-                  >{:else}{@render line("w-32 max-w-full")}{/if}</span
-              ></span
-            >{:else}<span class="flex min-w-0 flex-col items-start">
-              <span
-                class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
-                >{#if solo && thread === "main"}<span class="truncate"
-                    >chat</span
-                  >{:else if panel}<span class="min-w-0 truncate"
-                    >{t("Threads")}</span
-                  >{:else if title}<span class="truncate">{title}</span
-                  >{:else}<span class="flex h-5 min-w-0 items-center"
-                    >{@render line("w-32 max-w-full")}</span
-                  >{/if}</span
-              >
-              {#if solo && thread === "main"}<span
-                  class="max-w-full truncate text-xs leading-4 text-muted-foreground"
-                  >{t("Seu Inbox · resumo só seu")}</span
-                >{:else if panel}<span
-                  class="max-w-full truncate text-xs leading-4 text-muted-foreground"
-                  >{title}</span
-                >{:else if roomMain}<span class="flex h-4 items-center"
-                  >{@render line("w-24", "h-2.5")}</span
-                >{/if}
-            </span>{/if}
+            {#if phoneThread}<span
+                class="flex min-w-0 flex-1 flex-col items-start"
+                ><span
+                  class="flex h-4 max-w-full min-w-0 items-center text-xs leading-4 font-medium text-muted-foreground"
+                  >{#if solo}<span class="truncate">chat</span
+                    >{:else if title}<span class="truncate">{title}</span
+                    >{:else}{@render line(
+                      "w-20",
+                      "h-2.5",
+                    )}{/if}{#if kept?.tasks}<Icon
+                      icon="chevron-right"
+                      size={12}
+                      class="shrink-0 text-subtle-foreground"
+                    /><span class="min-w-0 shrink-[2] truncate font-normal"
+                      >{t("{done} de {total} tarefas", kept.tasks)}</span
+                    >{/if}</span
+                ><span class="flex h-5 max-w-full min-w-0 items-center"
+                  >{#if kept?.title}<b
+                      class="truncate text-base leading-5 font-semibold"
+                      >{kept.title}</b
+                    >{:else}{@render line("w-32 max-w-full")}{/if}</span
+                ></span
+              >{:else}<span class="flex min-w-0 flex-col items-start">
+                <span
+                  class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
+                  >{#if solo && thread === "main"}<span class="truncate"
+                      >chat</span
+                    >{:else if title}<span class="truncate">{title}</span
+                    >{:else}<span class="flex h-5 min-w-0 items-center"
+                      >{@render line("w-32 max-w-full")}</span
+                    >{/if}</span
+                >
+                {#if solo && thread === "main"}<span
+                    class="max-w-full truncate text-xs leading-4 text-muted-foreground"
+                    >{t("Seu Inbox · resumo só seu")}</span
+                  >{:else if roomMain}<span class="flex h-4 items-center"
+                    >{@render line("w-24", "h-2.5")}</span
+                  >{/if}
+              </span>{/if}
+          {/if}
         </div>
         <span aria-hidden="true" class="flex shrink-0 items-center gap-1">
-          <!-- With the foot bar the top bar is ← title · search · ⋮: the panes are in the foot bar and ⋮. -->
-          {#if solo && !phoneFoot}{@render phoneIcon("cpu-chip-01")}{/if}
-          {#if !dm && !phoneFoot}{@render phoneIcon(paneIcons.doc)}{/if}
-          {#if !dm && !solo && !phoneFoot}{@render phoneIcon(
-              paneIcons.people,
+          {#if solo && thread === "main"}{@render phoneIcon("cpu-chip-01")}{/if}
+          {#if !dm && !solo && !channel && thread === "main" && !panel}{@render phoneIcon(
+              "layers-two-01",
             )}{/if}
-          {@render phoneIcon("search-md")}
+          {#if !dm}{@render phonePane("doc")}{/if}
+          {#if !dm && !solo}{@render phonePane("people")}{/if}
+          {#if panel && member}{@render phoneIcon("plus")}
+          {:else if dm || solo || channel}{@render phoneIcon("search-md")}{/if}
           {@render phoneIcon("dots-vertical")}
         </span>
       </header>
@@ -490,11 +493,7 @@
       <!-- The composer, alone at the bottom on phones: it carries the home-bar inset. -->
       <div
         aria-hidden="true"
-        class={[
-          "shrink-0",
-          // The foot bar's place carries the home-bar inset (RoomLayoutFrame's composer cell with tabs).
-          !phoneFoot && "max-md:pb-[env(safe-area-inset-bottom)]",
-        ]}
+        class="shrink-0 max-md:pb-[env(safe-area-inset-bottom)]"
       >
         <!-- The composer's own shape (composer/shape.ts), so nothing moves when it loads. -->
         {#if !channel && !panel}<div class={["max-md:contents", COMPOSER_SLOT]}>
@@ -537,41 +536,6 @@
               </div>
             </div>
           </div>{/if}
-        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items. The back slot's
-          name comes with the room. -->
-        {#if phoneFoot}{#if !panel}<div
-              class={["md:hidden", PHONE_THREAD_BAR_SPACE]}
-            ></div>{/if}
-          <PhoneBar aria-hidden="true" inert
-            ><PhoneBarItem
-              label={"\u00a0"}
-              icon="chevron-left"
-              {t}
-              class="my-2 h-10 flex-[1.25] border-r border-border text-foreground"
-            />{#if thread === "main"}<PhoneBarItem
-                label={t("Threads")}
-                icon="layers-two-01"
-                active={!!panel}
-                {t}
-              />{/if}<PhoneBarItem
-              label={t("Chat")}
-              icon="message-dots-square"
-              active={!panel}
-              {t}
-            /><PhoneBarItem
-              label={paneLabel("doc", en)}
-              icon={paneIcons.doc}
-              {t}
-            />{#if thread !== "main"}<PhoneBarItem
-                label={paneLabel("apps", en)}
-                icon={paneIcons.apps}
-                {t}
-              />{/if}<PhoneBarItem
-              label={t("Mais")}
-              icon="dots-horizontal"
-              {t}
-            /></PhoneBar
-          >{/if}
       </div>
     </main>
 

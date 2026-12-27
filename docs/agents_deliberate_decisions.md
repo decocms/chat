@@ -10191,3 +10191,10 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. On a phone, your own plan usage is no longer in Equipe's card; it stays in "Seus agents" of the smart Inbox ("Uso e ritmo").
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-27 · uxp/mobile-web-navigation-9434 · Home tabs stay on the mobile lists
+
+- Context: Gimenes approved the mobile Web proposal in thread `4d776949`, message `9434`. The demo has two navigation options.
+- Decision: Use the proposal's recommended option B. Keep Inbox, Salas and Você on the home lists, and use the existing app history and edge gesture within rooms and threads. Keep Doc and Equipe in the room's top bar.
+- Why: The composer keeps its space in a conversation. The room and home routes still have known back destinations, and the same controls open their existing panes.
+- Verification: Check the list filters, full-height launcher, pinned Chat row and Back in the application browser suite. Check the same touch targets in light and dark.

@@ -8,7 +8,8 @@
   import { INBOX_PAGE } from "../application/inbox";
   import { roomAvatarVersion, roomName } from "../room-scope/model";
   import InboxList from "../room-sidebar/InboxList.svelte";
-  import RoomNewThread from "../room-sidebar/RoomNewThread.svelte";
+  import Avatar from "../../lib/components/Avatar.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import { rowAgo } from "../room-sidebar/inbox";
   /** A room's threads list as the phone's panel draws it first (RoomLayoutFrame, Sidebar), of a room that is on this
    *  phone: the picture that slides in while the room is still being built (services `pagePreview`). */
@@ -80,15 +81,40 @@
         onopen={none}
         most={ROWS}
       >
-        {#snippet action(fab = false)}<RoomNewThread
-            {fab}
-            room={room.id}
-            title={room.book.title}
-            request={() =>
-              Promise.resolve({ ok: false, error: "disconnected" })}
-            onopen={none}
-            t={vb.t}
-          />{/snippet}
+        {#snippet mobileTitle()}<div
+            class="flex items-center gap-3 px-3 pt-3 pb-1"
+          >
+            <Avatar
+              subject={{ kind: "room", title: room.book.title }}
+              size="lg"
+            />
+            <div class="min-w-0">
+              <h2
+                class="m-0 truncate text-2xl leading-8 font-semibold text-foreground"
+              >
+                {room.book.title}
+              </h2>
+              <p class="m-0 truncate text-sm text-muted-foreground">
+                {vb.t("{n} pessoas", { n: room.members.length })}
+              </p>
+            </div>
+          </div>{/snippet}
+        {#snippet mobileMain()}<div
+            class="mx-2 mb-1 flex min-h-12 shrink-0 items-center gap-3 rounded-lg px-3 text-left text-foreground"
+          >
+            <span
+              class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent"
+              ><Icon icon="message-dots-square" size={18} /></span
+            >
+            <span class="min-w-0 flex-1 truncate font-medium"
+              >{services.language === "en" ? "Room chat" : "Chat da sala"}</span
+            >
+            <Icon
+              icon="pin-02"
+              size={16}
+              class="shrink-0 text-muted-foreground"
+            />
+          </div>{/snippet}
       </InboxList>
     </div>
   </div>

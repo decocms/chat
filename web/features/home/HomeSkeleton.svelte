@@ -3,14 +3,17 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import { COMPOSER_BOX, COMPOSER_ROW } from "../composer/shape";
   import { homeText, type HomeLanguage } from "./copy";
-  import { HOME_BAR, HOME_FAB, HOME_FAB_OVER_TABS, HOME_SEARCH } from "./shape";
+  import {
+    HOME_BAR,
+    HOME_LIST_TITLE,
+    HOME_SEARCH,
+    HOME_TOP_NEW,
+  } from "./shape";
   // The home's one loading state: the headline and the ask box as bars. The
   // shell draws it with `page` while the home's own module loads (an empty
   // square where the cube goes), and the home keeps the same bars until your
   // account answers, so nothing moves between the two.
-  // A phone gets the list instead (`chats`, or `page` on a phone): only the search on top, rows, and the floating +
-  // over the foot bar, as HomePanel draws them (home/shape.ts); the foot bar is the shell's real PhoneTabs, drawn
-  // while your account loads too (Gimenes, df22340d msg 3437). No title: the loaded home has none.
+  // A phone gets the title, search and list at the same positions as the loaded home.
   let {
     label,
     lang,
@@ -36,23 +39,32 @@
     ></div>
   </div>{/snippet}
 
-<!-- HomePanel's phone list: the search, the rows and the floating +, at their places. -->
+<!-- HomePanel's phone list, with the + in its top bar. -->
 {#snippet list(only: string)}<main
     aria-busy="true"
     data-home-layout="chats"
     data-home-skeleton
     class={[
-      "min-h-full bg-background px-2 pb-[calc(9rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground",
+      "min-h-full bg-background px-2 pb-[calc(5rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground",
       only,
     ]}
   >
     <div role="status" aria-label={label}>
       <div aria-hidden="true" class={HOME_BAR}>
+        <Skeleton class={HOME_TOP_NEW} data-home-fab-skeleton />
+      </div>
+      <div aria-hidden="true" class="pb-2">
+        <div class={HOME_LIST_TITLE}><Skeleton class="h-9 w-28" /></div>
         <div data-home-search-skeleton class={HOME_SEARCH}>
           <Icon icon="search-md" class="size-5 shrink-0" /><span
             class="min-w-0 truncate">{homeText(lang, "searchPlaceholder")}</span
           >
         </div>
+      </div>
+      <div aria-hidden="true" class="flex items-center gap-2 px-2 py-1">
+        <Skeleton class="h-9 w-20 rounded-full" />
+        <Skeleton class="h-9 w-24 rounded-full" />
+        <Skeleton class="h-9 w-16 rounded-full" />
       </div>
       <!-- The rows of ThreadInbox / ChatList: 64px, a 44px face, two lines. -->
       <div class="px-2">
@@ -65,13 +77,6 @@
               <Skeleton class="h-3.5 w-48 max-w-full" />
             </div>
           </div>{/each}
-      </div>
-      <div
-        aria-hidden="true"
-        data-home-fab-skeleton
-        class={[HOME_FAB, HOME_FAB_OVER_TABS]}
-      >
-        <Skeleton class="size-14 rounded-full" />
       </div>
     </div>
   </main>{/snippet}

@@ -56,8 +56,7 @@ export type HomeBridge = {
   oncompanyopen?: () => void;
   /** Their dialog closed: nothing in it is new anymore. */
   oncompanyclose?: () => void;
-  /** A phone's foot bar tab (PhoneTabs, drawn by the shell). Threads (the bar's Inbox): the threads for you, under the
-   *  pinned "chat"; Salas: your rooms; DMs: your DMs and groups. No tab (no foot bar): every room, group and DM. */
+  /** The phone's Inbox or rooms and DMs. A previously saved DMs tab opens the rooms and DMs list with its DMs filter. */
   smartTab?: "threads" | "rooms" | "dms";
   /** The pinned "chat" on top of a phone's Inbox: opens the smart Inbox's room. */
   oninbox?: () => void;

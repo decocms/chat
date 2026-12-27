@@ -11,7 +11,7 @@
     type MenuPoint,
   } from "../app-navigation/roomMenuTrigger";
   import { homeText, type HomeLanguage } from "./copy";
-  import { roomRows } from "../../../shared/state/select";
+  import { roomRows, type RoomRow } from "../../../shared/state/select";
   import type { Facts } from "../../../shared/state/types";
   import {
     callText,
@@ -48,9 +48,11 @@
     onmenu,
     mentioned,
     kind = "all",
+    shown,
     only,
     label,
     hidden = false,
+    empty,
   }: {
     me: MeResult;
     /** The state module's facts: the rows, their order, bold and red number (`roomRows`). */
@@ -65,17 +67,22 @@
     mentioned?: ReadonlySet<string>;
     /** The foot bar's Salas (rooms) or DMs (DMs and groups); "all" with no foot bar. */
     kind?: ChatListKind;
+    /** The home has already selected the rooms for its active filter, in list order. */
+    shown?: readonly RoomRow[];
     /** Only these rooms and DMs, in the list's own order: the phone home's search in place (HomeSearchResults). */
     only?: readonly string[];
     /** The list's name for a screen reader, when it is not the home's list ("Conversas"). */
     label?: string;
     /** Out of sight but kept, with its rows and scroll: the home while its search shows results. */
     hidden?: boolean;
+    empty?: string;
   } = $props();
   const mentionsYou = (roomId: string) =>
     !!mentioned?.has(roomId) ||
     (byRoom.get(roomId) ?? []).some((wait) => asksYou(wait));
-  const rows = $derived(roomRows(facts, only ? { rooms: only } : kind));
+  const rows = $derived(
+    shown ?? roomRows(facts, only ? { rooms: only } : kind),
+  );
   // A DM's row shows its person, a group's two of its people's faces (a group's Avatar), not the room's.
   const conversations = $derived(conversationEntries(me));
   const byRoom = $derived(waitsByRoom(me.waits));
@@ -163,6 +170,10 @@
                 call={callText(room, lang) || null}
               />{/if}{/snippet}
         </InboxRow>
-      </li>{/each}
+      </li>{:else}{#if empty}<li
+          class="px-3 py-6 text-center text-sm text-muted-foreground"
+        >
+          {empty}
+        </li>{/if}{/each}
   </ul>
 </nav>

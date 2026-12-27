@@ -13,7 +13,9 @@
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
   import { navRow } from "../../lib/components/navRow";
   import { homeText, type HomeLanguage } from "../home/copy";
+  import { fold, roomIcon, switcherDms } from "../home/model";
   import { isEmail } from "../people/model";
+  import { isSmartInboxId } from "../../../shared/dm";
   import type { MeResult } from "../../../shared/schemas";
   import Badge from "../../lib/studio/Badge.svelte";
   import { contacts, matchContacts, type Contact } from "./contacts";
@@ -38,6 +40,7 @@
     onroom,
     onbroadcast,
     onthread,
+    onconversation,
     shortcut,
     side = "bottom",
     sheet = false,
@@ -52,6 +55,8 @@
     onbroadcast?: () => void;
     /** A "Nova thread" row first (NewThreadLauncher, approved mock v2): a thread in a room you pick. */
     onthread?: () => void;
+    /** A saved conversation picked from the phone's launcher. */
+    onconversation?: (roomId: string) => void;
     /** The keys that open Nova thread too, shown on its row (not in the phone's sheet). */
     shortcut?: string;
     side?: "bottom" | "top";
@@ -65,6 +70,31 @@
   } = $props();
   const text = (key: Parameters<typeof homeText>[1], vars = {}) =>
     homeText(lang, key, vars);
+  const mobileCopy = $derived(
+    lang === "en"
+      ? {
+          title: "New conversation",
+          search: "Search rooms or people",
+          recent: "Recent",
+          rooms: "Conversations",
+          people: "People",
+          thread: "In one of your rooms",
+          message: "A DM or a group conversation",
+          room: "With people and agents",
+          broadcast: "One message to many people",
+        }
+      : {
+          title: "Nova conversa",
+          search: "Buscar sala ou pessoa",
+          recent: "Recentes",
+          rooms: "Conversas",
+          people: "Pessoas",
+          thread: "Em uma das suas salas",
+          message: "Uma DM ou um grupo",
+          room: "Com pessoas e agents",
+          broadcast: "Uma mensagem para muitos",
+        },
+  );
   let open = $state(false),
     query = $state(""),
     draft = $state(""),
@@ -84,6 +114,32 @@
     ),
   );
   const typed = $derived(query.trim().toLowerCase());
+  const conversations = $derived.by(() => {
+    if (!open || !sheet || !onconversation || picked.length) return [];
+    const people = new Map(switcherDms(me).map((dm) => [dm.room.id, dm]));
+    const match = fold(typed);
+    return me.books
+      .filter((room) => !isSmartInboxId(room.id))
+      .map((room) => {
+        const dm = people.get(room.id);
+        return {
+          room,
+          dm,
+          title: dm?.self ? text("you") : (dm?.name ?? room.title ?? room.id),
+        };
+      })
+      .filter(({ room, dm, title }) =>
+        fold(`${title} ${dm?.email ?? ""} ${room.folder ?? ""}`).includes(
+          match,
+        ),
+      )
+      .sort(
+        (a, b) =>
+          (b.room.updated_at ?? b.room.opened_at ?? 0) -
+          (a.room.updated_at ?? a.room.opened_at ?? 0),
+      )
+      .slice(0, 6);
+  });
   // A message request goes to one email alone: not while you pick people for a conversation.
   const stranger = $derived(
     !picked.length &&
@@ -150,6 +206,10 @@
       busy = false;
     }
   }
+  function openConversation(roomId: string) {
+    open = false;
+    onconversation?.(roomId);
+  }
 </script>
 
 {#snippet button(props: Record<string, unknown>)}{#if trigger}{@render trigger({
@@ -161,56 +221,105 @@
       label={text("newMessage")}
       data-new-message><Icon icon="plus" /></IconButton
     >{/if}{/snippet}
+{#snippet contactField()}
+  <Input
+    bind:ref={field}
+    bind:value={query}
+    type="text"
+    inputmode="search"
+    autocomplete="off"
+    aria-label={sheet ? mobileCopy.search : text("newMessageHint")}
+    placeholder={picked.length
+      ? text("addPeople")
+      : sheet
+        ? mobileCopy.search
+        : text("newMessageHint")}
+    onkeydown={(event) => {
+      if (event.key === "Backspace" && !query && picked.length) {
+        unpick(picked[picked.length - 1]!.email);
+        return;
+      }
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      if (found[0]) void go(found[0].email);
+      else if (stranger) target = typed;
+      else if (!typed && picked.length > 1) void group();
+      else if (typed && conversations[0])
+        openConversation(conversations[0].room.id);
+    }}
+  />
+{/snippet}
+{#snippet actionLabel(label: string, description: string)}
+  <span class="min-w-0 flex-1">
+    <span class="block truncate">{label}</span>
+    {#if sheet}<span class="block text-xs text-muted-foreground"
+        >{description}</span
+      >{/if}
+  </span>
+{/snippet}
 {#snippet panel()}
-  {#if onthread}<button
-      type="button"
-      data-new-thread-row
-      class={row}
-      onclick={() => {
-        open = false;
-        onthread();
-      }}
-      >{#if sheet}<span
+  {#if sheet && !target}{@render contactField()}{/if}
+  {#if !sheet || (!typed && !target && !picked.length)}
+    {#if onthread}<button
+        type="button"
+        data-new-thread-row
+        class={row}
+        onclick={() => {
+          open = false;
+          onthread();
+        }}
+        >{#if sheet}<span
+            class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+            ><Icon icon="layers-two-01" class="size-5" /></span
+          >{:else}<Icon icon="layers-two-01" class="size-5 shrink-0" />{/if}
+        {@render actionLabel(text("newThread"), mobileCopy.thread)}
+        {#if shortcut && !sheet}<kbd class={KBD_CLASS}>{shortcut}</kbd
+          >{/if}</button
+      >{/if}
+    {#if sheet && onconnect}<button
+        type="button"
+        class={row}
+        onclick={() => field?.focus()}
+        ><span
           class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
-          ><Icon icon="layers-two-01" class="size-5" /></span
-        >{:else}<Icon icon="layers-two-01" class="size-5 shrink-0" />{/if}<span
-        class="min-w-0 flex-1 truncate">{text("newThread")}</span
-      >{#if shortcut && !sheet}<kbd class={KBD_CLASS}>{shortcut}</kbd
-        >{/if}</button
-    >{/if}
-  {#if onroom}<button
-      type="button"
-      data-new-room
-      class={row}
-      onclick={(event) => {
-        open = false;
-        onroom(event.currentTarget);
-      }}
-      >{#if sheet}<span
-          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
-          ><Icon icon="plus" class="size-5" /></span
-        >{:else}<Icon icon="plus" class="size-5 shrink-0" />{/if}<span
-        class="min-w-0 flex-1 truncate">{text("new")}</span
-      ></button
-    >{/if}
-  {#if onbroadcast}<button
-      type="button"
-      data-new-broadcast
-      class={row}
-      onclick={() => {
-        open = false;
-        onbroadcast();
-      }}
-      >{#if sheet}<span
-          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
-          ><Icon icon="bell-01" class="size-5" /></span
-        >{:else}<Icon icon="bell-01" class="size-5 shrink-0" />{/if}<span
-        class="min-w-0 flex-1 truncate">{text("newBroadcast")}</span
-      ></button
-    >{/if}
-  <p class="m-0 px-1 text-sm font-medium">
-    {text("newMessage")}
-  </p>
+          ><Icon icon="message-circle-01" class="size-5" /></span
+        >{@render actionLabel(text("newMessage"), mobileCopy.message)}</button
+      >{/if}
+    {#if onroom}<button
+        type="button"
+        data-new-room
+        class={row}
+        onclick={(event) => {
+          open = false;
+          onroom(event.currentTarget);
+        }}
+        >{#if sheet}<span
+            class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+            ><Icon icon="plus" class="size-5" /></span
+          >{:else}<Icon icon="plus" class="size-5 shrink-0" />{/if}
+        {@render actionLabel(text("new"), mobileCopy.room)}</button
+      >{/if}
+    {#if onbroadcast}<button
+        type="button"
+        data-new-broadcast
+        class={row}
+        onclick={() => {
+          open = false;
+          onbroadcast();
+        }}
+        >{#if sheet}<span
+            class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+            ><Icon icon="bell-01" class="size-5" /></span
+          >{:else}<Icon icon="bell-01" class="size-5 shrink-0" />{/if}
+        {@render actionLabel(
+          text("newBroadcast"),
+          mobileCopy.broadcast,
+        )}</button
+      >{/if}
+  {/if}
+  {#if !sheet || target}
+    <p class="m-0 px-1 text-sm font-medium">{text("newMessage")}</p>
+  {/if}
   {#if target}
     <form
       class="flex flex-col gap-2"
@@ -281,26 +390,7 @@
             >
           </li>{/each}
       </ul>{/if}
-    <Input
-      bind:ref={field}
-      bind:value={query}
-      type="text"
-      inputmode="search"
-      autocomplete="off"
-      aria-label={text("newMessageHint")}
-      placeholder={text(picked.length ? "addPeople" : "newMessageHint")}
-      onkeydown={(event) => {
-        if (event.key === "Backspace" && !query && picked.length) {
-          unpick(picked[picked.length - 1]!.email);
-          return;
-        }
-        if (event.key !== "Enter") return;
-        event.preventDefault();
-        if (found[0]) void go(found[0].email);
-        else if (stranger) target = typed;
-        else if (!typed && picked.length > 1) void group();
-      }}
-    />
+    {#if !sheet}{@render contactField()}{/if}
     {#if picked.length && ongroup}<div class="flex flex-col gap-1">
         {#if picked.length === 1}<p
             class="m-0 px-1 text-xs text-muted-foreground"
@@ -321,6 +411,33 @@
     {#if sent}<p role="status" class="m-0 px-1 text-xs text-muted-foreground">
         ✓ {text("requestSent")}
       </p>{/if}
+    {#if conversations.length}
+      <h3 class="m-0 px-1 pt-2 text-sm font-medium">
+        {typed ? mobileCopy.rooms : mobileCopy.recent}
+      </h3>
+      <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+        {#each conversations as { room, dm, title } (room.id)}
+          <li>
+            <button
+              type="button"
+              data-saved-conversation={room.id}
+              class={row}
+              disabled={busy}
+              onclick={() => openConversation(room.id)}
+              ><Avatar
+                size={avatar}
+                subject={dm
+                  ? { kind: "person", email: dm.email, version: dm.version }
+                  : { kind: "room", title, picture: roomIcon(room) }}
+              /><span class="min-w-0 flex-1 truncate">{title}</span></button
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if sheet && found.length}<h3 class="m-0 px-1 pt-2 text-sm font-medium">
+        {mobileCopy.people}
+      </h3>{/if}
     <ul
       class={[
         "m-0 flex list-none flex-col gap-0.5 p-0",
@@ -379,7 +496,7 @@
               >{text("writeTo", { email: typed })}</span
             ></button
           >
-        </li>{:else if typed && !found.length}<li
+        </li>{:else if typed && !found.length && !conversations.length}<li
           class="px-2 py-1 text-xs text-muted-foreground"
         >
           {text("noPeople")}
@@ -426,13 +543,27 @@
   <Drawer bind:open>
     <DrawerContent
       side="bottom"
+      fill="screen"
       closeLabel={text("close")}
       data-new-message-panel
       data-new-message-sheet
-      class="gap-2 overflow-y-auto px-3 font-sans"
+      class="font-sans"
     >
-      <SheetTitle class="sr-only">{text("newMessage")}</SheetTitle>
-      {@render panel()}
+      <div
+        class="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3 pb-3"
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          class="justify-self-start"
+          onclick={() => (open = false)}>{text("cancel")}</Button
+        >
+        <SheetTitle class="text-base">{mobileCopy.title}</SheetTitle>
+      </div>
+      <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pb-3">
+        {@render panel()}
+      </div>
     </DrawerContent>
   </Drawer>
 {:else}

@@ -537,22 +537,12 @@
     if (stepKey(event)) return;
     moveKey(event);
   }
-  // The smart Inbox on a phone (approved mock v5, from Pamela's "uma navegação", #1225): one bar at the foot of the home
-  // and of the smart Inbox, Inbox · Threads · Salas · DMs. Inbox is the smart Inbox's room; Threads, Salas (your rooms)
-  // and DMs (your DMs and groups: Dex, 05315d44; Gimenes, df22340d msg 3438) are the home's lists (HomePanel
-  // `smartTab`), the last one picked kept in this browser; Threads before any pick.
+  // The phone bar stays on the home lists. Keep the previous DMs choice so the Rooms list can restore that filter.
   let smartTab = $state<Exclude<PhoneTab, "inbox">>(untrack(keptPhoneTab));
-  // The smart Inbox's room, its main thread: in one of its threads the foot bar is the thread's (RoomHeader, A, Gimenes
-  // df22340d msg 2985), not the tabs.
-  const smartPhoneRoom = $derived(
-    $application.route.kind === "room" &&
-      isSmartInboxId($application.route.target.roomId) &&
-      ($application.route.target.thread ?? "main") === "main",
-  );
   const phoneTabs = $derived(
     phone.current &&
       !$application.sessionDenied &&
-      ($application.route.kind === "home" || smartPhoneRoom),
+      $application.route.kind === "home",
   );
   function pickPhone(tab: PhoneTab) {
     if (!current()) return;
@@ -563,7 +553,8 @@
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    if ($application.route.kind !== "home") services.actions.home();
+    if ($application.route.kind !== "home" || $application.route.inbox)
+      services.actions.home();
     else scrollTo({ top: 0 });
   }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
@@ -1029,8 +1020,7 @@
         class={[
           phoneWelcome && "max-md:hidden",
           settings || dmRoute ? "hidden md:flex" : "",
-          // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are the foot bar's DMs (smartTab), and under the list they
-          // jumped down when it loaded (Gimenes, df22340d msg 3296).
+          // Nor under the phone's Threads (HomeInbox, `/?inbox`): the phone's Rooms list already includes the DMs.
           "max-md:group-has-[[data-home-phone-inbox]]/shell:hidden",
           "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
           // The settings' sections scroll with the aside; the home's lists scroll themselves (SmartSidebar), one scroll
@@ -1194,8 +1184,6 @@
         ? [
             "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden",
             dmRoute ? "md:col-start-3" : "md:col-start-2",
-            // The smart Inbox's foot bar (PhoneTabs) under the room.
-            phoneTabs && "pb-[calc(3.625rem+env(safe-area-inset-bottom))]",
           ]
         : homeInbox && !phone.current
           ? // The Inbox's list and what it opened, full height: each draws its part of the home's frame (HomeDesk).
@@ -1336,10 +1324,9 @@
           onhome={() => {}}
         />{/key}
     </div>{/if}
-  <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
-    and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
+  <!-- The home's loading state uses the real bar while its counts and your face are loading. -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
-      current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
+      current={homeInbox || smartTab === "threads" ? "inbox" : "rooms"}
       facts={$personal.me ? $facts : undefined}
       t={services.t}
       onpick={pickPhone}

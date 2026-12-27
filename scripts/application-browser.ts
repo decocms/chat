@@ -168,6 +168,17 @@ async function step(name: string, run: () => Promise<void>) {
     item.ms = Date.now() - started;
   }
 }
+async function phoneThemes(page: Page, name: string) {
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((theme) => {
+      document.documentElement.dataset.theme = theme;
+    }, theme);
+    await page.screenshot({ path: `${output}/${name}-${theme}-390.png` });
+  }
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+}
 async function identity(
   email: string,
   profile: ApplicationProfile = {
@@ -477,20 +488,13 @@ export async function openIntegratedSidebar(page: Page) {
   const layout = page.locator("[data-room-layout]");
   await expect(layout).toBeVisible();
   if ((page.viewportSize()?.width ?? 1440) <= 900) {
-    // A room opened by itself lands on its threads list (`?threads=1`, Gimenes msg 4096), which a phone draws as its
-    // threads panel: the foot bar's Chat swaps it for the main chat in place, as a person does.
+    // A room opened by itself lands on its threads list. Its pinned Chat row opens the main chat in place.
     const list = page.locator("[data-room-threads-panel]");
     if (await list.isVisible()) {
-      await page
-        .locator('[data-phone-thread-bar] [data-phone-thread-item="chat"]')
-        .click();
+      await list.locator("[data-room-main-row]").click();
       await expect(list).toHaveCount(0);
     }
-    // Phones have no threads drawer (Gimenes, df22340d msg 3135): a tap on the title opens nothing.
-    const sheet = await layout.getAttribute("data-sheet");
-    await page.locator("[data-room-bar] [data-phone-title]").click();
-    await page.waitForTimeout(300);
-    await expect.poll(() => layout.getAttribute("data-sheet")).toBe(sheet);
+    await expect(page.locator("[data-phone-thread-bar]")).toHaveCount(0);
     await expect(page.locator("[data-room-sidebar]")).toHaveCount(0);
   } else {
     // The threads bar closed (◧, B): ◧ pins it open again.
@@ -1128,6 +1132,52 @@ try {
     await other.close();
     documentCheckpoint("passed");
   });
+  await step("mobile home and full-screen conversation launcher", async () => {
+    const phone = await a.context().newPage();
+    try {
+      await phone.setViewportSize({ width: 390, height: 844 });
+      await phone.goto(`${base}/`);
+      const tabs = phone.locator("[data-phone-tabs]");
+      await expect
+        .poll(() =>
+          tabs
+            .locator("[data-phone-tab]")
+            .evaluateAll((items) =>
+              items.map((item) => item.getAttribute("data-phone-tab")),
+            ),
+        )
+        .toEqual(["inbox", "rooms", "profile"]);
+      await tabs.locator('[data-phone-tab="rooms"]').click();
+      const home = phone.locator("[data-home-layout=chats]");
+      await expect(home.getByRole("heading", { level: 1 })).toBeVisible();
+      await phoneThemes(phone, "mobile-conversations");
+      const dms = home.locator('[data-list-pill="dms"]');
+      await dms.click();
+      await expect(dms).toHaveAttribute("aria-selected", "true");
+      await home.locator("[data-home-new]").click();
+      const launcher = phone.locator("[data-new-message-sheet]");
+      await expect(launcher).toBeVisible();
+      await expect(launcher.locator("[data-new-thread-row]")).toBeVisible();
+      await expect(launcher.locator("[data-new-room]")).toBeVisible();
+      await expect(launcher.locator("[data-new-broadcast]")).toBeVisible();
+      await phoneThemes(phone, "mobile-new-conversation");
+      const saved = launcher.locator(`[data-saved-conversation="${roomA}"]`);
+      if (!(await saved.isVisible())) {
+        await launcher.getByRole("textbox").first().fill(roomTitle);
+      }
+      await saved.click();
+      await expect(phone).toHaveURL(new RegExp(`/b/${roomA}.*threads=1`));
+      await expect(phone.locator("[data-room-threads-panel]")).toBeVisible();
+      await phoneThemes(phone, "mobile-room-threads");
+      await phone.goBack();
+      await expect(tabs.locator('[data-phone-tab="rooms"]')).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    } finally {
+      await phone.close();
+    }
+  });
   await step(
     "mobile real sidebar thread entry and Viewer/sheet navigation baseline",
     async () => {
@@ -1137,6 +1187,20 @@ try {
       await expectThread(a, roomA, epic);
       await expect(a.locator("[data-composer] #input")).toHaveValue(
         `Thread draft ${token}`,
+      );
+      await expect(
+        a.locator('[data-room-bar] [data-room-pane-button="doc"]'),
+      ).toBeVisible();
+      await expect(a.locator("[data-phone-thread-bar]")).toHaveCount(0);
+      await phoneThemes(a, "mobile-thread");
+      await a.locator("[data-phone-thread-details]").click();
+      await expect(
+        a.locator("[data-phone-thread-details-sheet]"),
+      ).toBeVisible();
+      await phoneThemes(a, "mobile-thread-details");
+      await a.keyboard.press("Escape");
+      await expect(a.locator("[data-phone-thread-details-sheet]")).toHaveCount(
+        0,
       );
       await a.goBack();
       await expect(a.locator("[data-room-layout]")).toBeVisible();

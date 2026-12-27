@@ -1,7 +1,6 @@
 <script lang="ts">
   import { errorText } from "../snackbar/errors";
   import FocusPeek from "./FocusPeek.svelte";
-  import { PHONE_THREAD_BAR_SPACE } from "./shape";
   import { onDestroy, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { provideRichFileIndex } from "../rich-text/fileContext";
@@ -23,6 +22,7 @@
   import { createRoomLayoutBrowser } from "../room-layout/browser";
   import RoomLayout from "../room-layout/RoomLayout.svelte";
   import Sidebar from "../room-sidebar/Sidebar.svelte";
+  import RoomNewThread from "../room-sidebar/RoomNewThread.svelte";
   import Chat from "../chat/Chat.svelte";
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
@@ -226,14 +226,20 @@
     }
   }
   scoped = owner;
-  // Phone, a room's thread: RoomHeader draws the thread's bar at the foot (A, Gimenes df22340d msg 2985); the layout's
-  // tab-bar row keeps its place, so the composer sits right on it (the row hides while the keyboard is open, watchKeyboard).
-  // A room's main chat has the bar too (Gimenes, df22340d msg 3328), not the smart Inbox's main or the chat channel's.
-  const threadBarSpace = $derived(
-    !!$view &&
-      !conversation &&
-      ($view.header.thread !== "main" || (!smartRoom && !channelRoom)),
-  );
+  let threadListHeader = $state({ collapsed: false, hideCreate: false });
+  // Closing a pane that opened on the room's threads page returns to its list.
+  $effect(() => {
+    const route = $application.route;
+    if (
+      $geometry.mobile &&
+      !$geometry.sheet &&
+      route.kind === "room" &&
+      route.target.roomId === captured.roomId &&
+      route.target.threads &&
+      current()
+    )
+      untrack(() => layout.showThreads());
+  });
   const beside = $derived(
     !!presentation.list && opened($application.route) && !$geometry.mobile,
   );
@@ -674,7 +680,7 @@
   const viewerWaiting = $derived($viewerState.open && !FileViewer);
   // A phone's sheet covers the composer; the doc's leaves it on screen when there is no foot bar (RoomLayoutFrame).
   const composerCovered = $derived(
-    !!$geometry.sheet && ($geometry.sheet !== "doc" || threadBarSpace),
+    !!$geometry.sheet && $geometry.sheet !== "doc",
   );
   // FileViewer not loaded yet: the room says "O arquivo não fechou." (catalogue C22) until it is solved.
   $effect(() => {
@@ -1073,11 +1079,6 @@
     }}
     t={services.t}
   />{/snippet}
-{#snippet threadBarRow()}<div
-    aria-hidden="true"
-    data-phone-thread-bar-space
-    class={PHONE_THREAD_BAR_SPACE}
-  ></div>{/snippet}
 <RoomLayout
   controller={layout}
   stage={staged ? callBeside : undefined}
@@ -1089,11 +1090,17 @@
   launcher={$view && showLauncher ? launcher : undefined}
   onChatSurface={owner.attachChat}
   onCells={edgeBack}
-  tabbar={threadBarSpace ? threadBarRow : undefined}
 >
   {#snippet sidebar()}{#if $view}<Sidebar
         {...$view.sidebar}
         {scopedForYou}
+        onmobileheader={(next) => (threadListHeader = next)}
+        onmobilemain={() => {
+          const latest = get(owner.state);
+          if (!current() || !latest) return;
+          if (latest.header.thread === "main") latest.header.onopenside(false);
+          else latest.sidebar.onopen("main");
+        }}
         search={(filter, signal) =>
           services.personal.api.roomSearch(
             $view!.sidebar.room.id,
@@ -1144,7 +1151,17 @@
               />
             </div>{:else}{@render rows?.()}{/if}{/snippet}
       </Sidebar>{/if}{/snippet}
-  {#snippet header()}{#if $view}<RoomHeader
+  {#snippet header()}{#if $view}
+      {#snippet roomCreateButton()}{#if $view}<RoomNewThread
+            header
+            room={$view.sidebar.room.id}
+            title={$view.sidebar.room.book.title}
+            known={$view.sidebar.room}
+            request={$view.sidebar.request}
+            onopen={$view.sidebar.onopen}
+            t={services.t}
+          />{/if}{/snippet}
+      <RoomHeader
         {presentation}
         header={$view.header}
         appNavigation={$view.sidebar.appNavigation}
@@ -1152,6 +1169,10 @@
         {layout}
         {current}
         {back}
+        {threadListHeader}
+        newThread={$view.sidebar.room.members.includes($view.sidebar.room.me)
+          ? roomCreateButton
+          : undefined}
         tabs={$view.toolbar}
         list={beside ? presentation.list : undefined}
         viewControls={callReady && !callIdle ? callControls : undefined}

@@ -35,7 +35,7 @@
     ...rest
   }: Omit<DrawerPrimitive.ContentProps, "child" | "children" | "forceMount"> & {
     side?: DrawerSide;
-    fill?: boolean;
+    fill?: boolean | "screen";
     closeLabel: string;
     surfaceClass?: string;
     /** Test hooks and a name for the scrim (`data-room-scrim`, `aria-label`). */

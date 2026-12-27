@@ -26,6 +26,7 @@
     personVersion,
     dmEntry,
     roomLabel,
+    isFavorite,
     waitKind,
     orderedRooms,
     roomsOnly,
@@ -50,11 +51,9 @@
   import HomeSearchResults from "./HomeSearchResults.svelte";
   import {
     HOME_BAR,
-    HOME_FAB,
-    HOME_FAB_ALONE,
-    HOME_FAB_BUTTON,
-    HOME_FAB_OVER_TABS,
+    HOME_LIST_TITLE,
     HOME_SEARCH,
+    HOME_TOP_NEW,
   } from "./shape";
   import { mountCube } from "./cube";
   import { byImportance, fanClasses, inFan } from "./deskHand";
@@ -114,11 +113,6 @@
     }),
   );
   const mobile = new MediaQuery(MOBILE_QUERY);
-  // The phone's announcements stay short (Gimenes, df22340d msg 3405): two cards at most, across your room invites,
-  // message requests and the rooms open to your company (flat there, msg 3404), in that order. Invites and requests
-  // past two show in place under "Ver todos (N)" (Requests `limit`); company rooms past the free cards are behind
-  // "Salas da empresa · Ver todas (N)", the sheet that was the top bar's 2×2 button.
-  const CARDS = 2;
   const companyOn = $derived(
     !!$account.me &&
       !!(
@@ -126,18 +120,8 @@
         (ORGS_PREVIEW && $orgs?.list.length)
       ),
   );
-  const companyCards = $derived.by(() => {
-    if (!companyOn) return [];
-    const taken =
-      ($account.me?.invites?.length ?? 0) + ($account.me?.requests.length ?? 0);
-    return [...($company ?? [])]
-      .sort((a, b) => Number(b.new) - Number(a.new))
-      .slice(0, Math.max(0, CARDS - taken));
-  });
   const companyShown = $derived(
-    companyOn &&
-      (($company?.length ?? 0) > companyCards.length ||
-        !!(ORGS_PREVIEW && $orgs?.list.length)),
+    companyOn && (!!$company?.length || !!(ORGS_PREVIEW && $orgs?.list.length)),
   );
   const text = (
     key: Parameters<typeof homeText>[1],
@@ -149,6 +133,61 @@
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
   const inboxView = untrack(() => inbox?.state);
   const listShown = $derived(smartTab === "threads" ? "foryou" : "all");
+  const phoneTitle = $derived(
+    listShown === "foryou" ? appText("Inbox") : appText("Salas"),
+  );
+  const roomList = $derived(roomRows($facts, "all"));
+  type RoomFilter =
+    "all" | "unread" | "rooms" | "dms" | "favorites" | `folder:${string}`;
+  let roomFilter = $state<RoomFilter>(
+    untrack(() => (smartTab === "dms" ? "dms" : "all")),
+  );
+  const roomPills = $derived<
+    {
+      id: RoomFilter;
+      label: string;
+      tooltip: string;
+      count?: number;
+    }[]
+  >([
+    { id: "all", label: text("roomFilterAll"), tooltip: text("roomFilterAll") },
+    {
+      id: "unread",
+      label: appText("Não lidas"),
+      tooltip: text("roomFilterUnread"),
+      count: roomList.filter((row) => row.unread).length,
+    },
+    { id: "rooms", label: appText("Salas"), tooltip: appText("Salas") },
+    { id: "dms", label: appText("DMs"), tooltip: text("dms") },
+    {
+      id: "favorites",
+      label: text("roomFilterFavorites"),
+      tooltip: text("roomFilterFavorites"),
+    },
+    ...$facts.folders.map((folder) => ({
+      id: `folder:${folder.id}` as const,
+      label: folder.name ?? appText("Pasta"),
+      tooltip: folder.name ?? appText("Pasta"),
+    })),
+  ]);
+  const activeRoomFilter = $derived(
+    roomPills.some(({ id }) => id === roomFilter) ? roomFilter : "all",
+  );
+  const filteredRooms = $derived.by(() => {
+    if (activeRoomFilter === "all") return roomList;
+    if (activeRoomFilter === "unread")
+      return roomList.filter((row) => row.unread);
+    if (activeRoomFilter === "favorites")
+      return roomList.filter((row) => isFavorite(row.room));
+    if (activeRoomFilter === "rooms" || activeRoomFilter === "dms")
+      return roomList.filter((row) => row.kind === activeRoomFilter);
+    const folder = activeRoomFilter.slice("folder:".length);
+    return roomList.filter((row) => row.room.rail_folder === folder);
+  });
+  let invitesOpen = $state(false);
+  const invitesCount = $derived(
+    ($account.me?.invites?.length ?? 0) + ($account.me?.requests.length ?? 0),
+  );
   // Threads waits for its first page (inbox.ts `loaded`) under the home's skeleton, so a load shows one skeleton and
   // the list draws in its final order (Gimenes, df22340d msgs 4040, 4121).
   const threadsLoading = $derived(
@@ -173,9 +212,7 @@
         )
       : [],
   );
-  // The Threads tab's pills (version B, msg 4745): Pra você and its filters, as the computer's Inbox. No DMs pill: the
-  // foot bar's DMs is that list on a phone (PhoneTabs, kept as is).
-  // The last one you clicked, the computer's too (list-pills/memory.ts); its DMs is Pra você here.
+  // The phone Inbox uses the same filters and saved choice as the desktop Inbox. DMs are part of Salas on a phone.
   const savedPill = pillMemory.inbox();
   let threadsPill = $state<Exclude<InboxPill, "dms">>(
     savedPill === "dms" ? "all" : savedPill,
@@ -285,6 +322,11 @@
     hand = $state<HTMLElement | null>(null),
     cube = $state<HTMLCanvasElement | null>(null),
     dealt = $state(false);
+  let phoneBar = $state<HTMLElement | null>(null),
+    largeTitle = $state<HTMLElement | null>(null),
+    smallTitle = $state(false),
+    hideNew = $state(false);
+  let previousPhoneScroll = 0;
   const reducedMotion = new MediaQuery("(prefers-reduced-motion: reduce)");
   const phone = new MediaQuery(MOBILE_QUERY);
   // Scrolling down deals the hand into a grid; back at the top it fans again.
@@ -301,7 +343,22 @@
     const box = scroller();
     return box ? box.scrollTop : scrollY;
   };
-  function onscroll() {
+  function onscroll(event: Event) {
+    if (mobile.current && phoneBar && largeTitle) {
+      if (away || event.target !== (scroller() ?? document)) return;
+      const top = Math.max(0, scrolled());
+      smallTitle =
+        largeTitle.getBoundingClientRect().bottom <=
+        phoneBar.getBoundingClientRect().bottom;
+      if (top === 0) {
+        hideNew = false;
+        previousPhoneScroll = 0;
+      } else if (Math.abs(top - previousPhoneScroll) >= 4) {
+        hideNew = top > previousPhoneScroll;
+        previousPhoneScroll = top;
+      }
+      return;
+    }
     const y = scrolled();
     const next = y > 4 ? true : y <= 0 ? false : dealt;
     if (next !== dealt) void deal(next);
@@ -453,40 +510,63 @@
   <!-- A phone while your account loads, and on Threads until the list's first page too: the search, rows and + where
        the home draws them (Gimenes msg 3437). The one skeleton of a load: the list draws no second one (msg 4121). -->
   <HomeSkeleton label={text("loading")} {lang} chats />
-{:else if mobile.current && $account.me && roomRows($facts, "all").length}
-  <!-- A phone: the home is the list of conversations, like a chat app (Gimenes #3800).
-       Someone with no conversation yet gets the desk below, with its way in.
-       Like WhatsApp's chats screen: its own bar ("Conversas" / "Chats" and you; no inbox, Gimenes #4144),
-       a search field and the list the foot bar picks (PhoneTabs). The bar's + makes a room or a message.
-       The shell hides the app's phone bar and the DM list under this layout. -->
+{:else if mobile.current && $account.me && (roomList.length || invitesCount || companyShown)}
   <main
+    bind:this={home}
     data-view="home"
     data-home-layout="chats"
     data-home-tab={smartTab}
-    class={[
-      "min-h-full bg-background px-2 font-sans text-base leading-6 text-foreground",
-      // The last row scrolls clear of the floating +.
-      smartTab
-        ? "pb-[calc(9rem+env(safe-area-inset-bottom))]"
-        : "pb-[calc(8rem+env(safe-area-inset-bottom))]",
-    ]}
+    class="min-h-full bg-background px-2 pb-[calc(5rem+env(safe-area-inset-bottom))] font-sans text-base leading-6 text-foreground"
   >
-    <!-- Only search on top (Gimenes, df22340d msg 3388): no title (the foot bar names the list; the h1 stays for
-      screen readers), no buttons. + is the floating button at the bottom right, you are the foot bar's last item
-      (PhoneTabs), and "Salas da empresa" is a row of the announcements under the search. -->
-    <header data-home-bar class={HOME_BAR}>
-      <h1 class="sr-only">
-        {smartTab
-          ? appText(
-              smartTab === "threads"
-                ? "Inbox"
-                : smartTab === "dms"
-                  ? "DMs"
-                  : "Salas",
-            )
-          : text("chatsTitle")}
-      </h1>
-      {#if search}<HomeSearch {search} {lang} {away} />{:else}<button
+    <header bind:this={phoneBar} data-home-bar class={HOME_BAR}>
+      {#if !smartTab}<div class="mr-auto">
+          <AccountRow me={$account.me} row={false} />
+        </div>{/if}
+      <span
+        aria-hidden="true"
+        data-home-title-compact
+        class={[
+          "pointer-events-none absolute inset-x-16 truncate text-center text-base font-semibold transition-opacity motion-reduce:transition-none",
+          smallTitle ? "opacity-100" : "opacity-0",
+        ]}>{phoneTitle}</span
+      >
+      <NewMessage
+        me={$account.me}
+        {lang}
+        sheet
+        {onconnect}
+        {ondismiss}
+        {ongroup}
+        onconversation={(roomId) => onnavigate({ roomId })}
+        onbroadcast={openBroadcastComposer}
+        onthread={() => openNewThread({ mode: "inbox" })}
+        onroom={(trigger) => {
+          if (trigger?.isConnected) onnew(trigger);
+          else onnew();
+        }}
+        >{#snippet trigger({ props })}<Button
+            {...props}
+            data-home-new
+            data-home-fab
+            aria-label={text("newConversation")}
+            aria-hidden={hideNew || undefined}
+            tabindex={hideNew ? -1 : undefined}
+            class={[HOME_TOP_NEW, hideNew && "pointer-events-none opacity-0"]
+              .filter(Boolean)
+              .join(" ")}><Icon icon="plus" class="size-5" /></Button
+          >{/snippet}</NewMessage
+      >
+    </header>
+    <h1 bind:this={largeTitle} class={HOME_LIST_TITLE}>{phoneTitle}</h1>
+    <div class="pb-2">
+      {#if search}<HomeSearch
+          {search}
+          {lang}
+          {away}
+          placeholder={text(
+            listShown === "foryou" ? "searchPhoneInbox" : "searchPhoneRooms",
+          )}
+        />{:else}<button
           type="button"
           data-home-search
           class={[
@@ -495,47 +575,41 @@
           ]}
           onclick={() => onsearch()}
           ><Icon icon="search-md" class="size-5 shrink-0" /><span
-            class="min-w-0 truncate">{text("searchPlaceholder")}</span
+            class="min-w-0 truncate"
+            >{text(
+              listShown === "foryou" ? "searchPhoneInbox" : "searchPhoneRooms",
+            )}</span
           ></button
         >{/if}
-      <!-- The pills are in the sticky bar: they stay on top with the search while the list scrolls (Gimenes,
-        df22340d msg 4928). -->
-      {#if listShown === "foryou"}<ListPills
-          pills={threadsPills}
-          active={threadsPill}
-          onpick={(pill) => {
-            threadsPill = pill;
-            pillMemory.saveInbox(pill);
-          }}
-          label={appText("Lista da barra lateral")}
-          class={found ? "hidden" : "-mx-4 mt-1 px-4"}
-        />{/if}
-    </header>
-    <!-- The announcements (the phone's user center, Gimenes step 4): the desktop sidebar's rows, in its order, under
-      the search, then "Salas da empresa" (rooms open to your company: the old 2×2 button of the top bar). Room invites
-      and message requests are cards with their two answers. Each notice goes when it is done; inside a room only
-      their count shows, on ← (RoomHeader). This list draws only on a phone. -->
-    {#if centerCount || companyCards.length || companyShown}<div
-        hidden={found}
-        class="mb-2 px-2"
-      >
+    </div>
+    {#if !found}<div class="sticky top-14 z-30 -mx-2 bg-background px-4 pb-1">
+        {#if listShown === "foryou"}<ListPills
+            pills={threadsPills}
+            active={threadsPill}
+            onpick={(pill) => {
+              threadsPill = pill;
+              pillMemory.saveInbox(pill);
+            }}
+            label={appText("Lista da barra lateral")}
+            class="-mx-4 px-4"
+          />{:else}<ListPills
+            pills={roomPills}
+            active={activeRoomFilter}
+            onpick={(pill) => (roomFilter = pill)}
+            label={text("roomFilterLabel")}
+            class="-mx-4 px-4"
+          />{/if}
+      </div>{/if}
+    {#if centerCount || companyShown}<div hidden={found} class="mb-2 px-2">
         <UserCenter phone
           ><UpdateRow show={!!$account.updateAvailable} {lang} /><InstallCard
             owner={pwa}
             {lang}
             row
-          /><NotifyOffer owner={pwa} {lang} row /><Requests
-            center
-            cards
-            variant="list"
-            limit={CARDS}
-            company={companyCards}
-            {oncompany}
-            invites={$account.me.invites ?? []}
-            requests={$account.me.requests}
+          /><NotifyOffer
+            owner={pwa}
             {lang}
-            {onjoin}
-            {onanswer}
+            row
           />{#if companyShown}<CompanyRooms
               phone
               row
@@ -547,38 +621,40 @@
               onopenorg={onorg}
               onopen={oncompanyopen}
               onclose={oncompanyclose}
-            />{/if}<!-- No "N precisam de você · Abrir Inbox" here: the foot bar's Inbox tab carries that number and opens
-              the Inbox (Gimenes, df22340d msg 3484). The computer's sidebar keeps it (AppShell). --></UserCenter
+            />{/if}</UserCenter
         >
       </div>{/if}
-    <!-- New, as WhatsApp's floating button: a DM, a group, a room (Gui #4572) or an announcement, in the same sheet as
-      the old top bar's +. 56px at the bottom right, over the foot bar and the safe area; you (the profile) are the
-      bar's last item under it. With no foot bar, your face sits under it instead. -->
-    <div
-      data-home-fab
-      class={[HOME_FAB, smartTab ? HOME_FAB_OVER_TABS : HOME_FAB_ALONE]}
-    >
-      <NewMessage
-        me={$account.me}
-        {lang}
-        sheet
-        {onconnect}
-        {ondismiss}
-        {ongroup}
-        onbroadcast={openBroadcastComposer}
-        onthread={() => openNewThread({ mode: "inbox" })}
-        onroom={(trigger) => {
-          if (trigger?.isConnected) onnew(trigger);
-          else onnew();
-        }}
-        >{#snippet trigger({ props })}<Button
-            {...props}
-            data-home-new
-            aria-label={text("newMessage")}
-            class={HOME_FAB_BUTTON}><Icon icon="plus" class="size-6" /></Button
-          >{/snippet}</NewMessage
-      >{#if !smartTab}<AccountRow me={$account.me} row={false} />{/if}
-    </div>
+    {#if !found && listShown === "all" && activeRoomFilter === "all" && invitesCount}<div
+        class="mx-2"
+      >
+        <button
+          type="button"
+          data-home-invites
+          aria-expanded={invitesOpen}
+          class="flex min-h-12 w-full items-center gap-3 rounded-control px-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          onclick={() => (invitesOpen = !invitesOpen)}
+          ><Icon icon="mail-01" class="size-5" /><span
+            class="min-w-0 flex-1 truncate font-medium"
+            >{text("invitesAndRequests")}</span
+          >
+          <span class="text-sm text-muted-foreground tabular-nums"
+            >{invitesCount}</span
+          ><Icon
+            icon={invitesOpen ? "chevron-up" : "chevron-down"}
+            class="size-4 text-muted-foreground"
+          /></button
+        >
+        {#if invitesOpen}<Requests
+            center
+            cards
+            variant="list"
+            invites={$account.me.invites ?? []}
+            requests={$account.me.requests}
+            {lang}
+            {onjoin}
+            {onanswer}
+          />{/if}
+      </div>{/if}
     {#if search && found}<HomeSearchResults
         {search}
         me={$account.me}
@@ -591,11 +667,11 @@
       />{/if}
     {#if listShown === "all"}<ChatList
         hidden={found}
-        kind={smartTab === "dms"
-          ? "dms"
-          : smartTab === "rooms"
-            ? "rooms"
-            : "all"}
+        kind={activeRoomFilter === "rooms" || activeRoomFilter === "dms"
+          ? activeRoomFilter
+          : "all"}
+        shown={filteredRooms}
+        empty={text("roomFilterEmpty")}
         me={$account.me}
         facts={$facts}
         now={$account.now}

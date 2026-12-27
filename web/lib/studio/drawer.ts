@@ -38,11 +38,19 @@ export const drawerPanel = tv({
       },
     },
     /** As tall as it may be, not as tall as its content (the room's threads). */
-    fill: { true: {}, false: {} },
+    fill: { true: {}, false: {}, screen: {} },
   },
   compoundVariants: [
     { side: "top", fill: true, class: { place: "h-[88dvh]" } },
     { side: "bottom", fill: true, class: { place: "h-[85dvh]" } },
+    {
+      side: "bottom",
+      fill: "screen",
+      class: {
+        place: "h-dvh max-h-dvh",
+        surface: "rounded-none pt-[env(safe-area-inset-top)]",
+      },
+    },
   ],
 });
 

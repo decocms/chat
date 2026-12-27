@@ -1,7 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   import { isGroupBook } from "../room-scope/groupBook";
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack, type ComponentProps } from "svelte";
   import DmNav from "../app-navigation/DmNav.svelte";
   import UserCenter from "../user-center/UserCenter.svelte";
   import { navRow } from "../../lib/components/navRow";
@@ -65,7 +65,12 @@
     footer,
     call,
     callPanel,
-  }: SidebarProps = $props();
+    onmobileheader,
+    onmobilemain,
+  }: SidebarProps &
+    Pick<ComponentProps<typeof InboxList>, "onmobileheader"> & {
+      onmobilemain?: () => void;
+    } = $props();
   const external = untrack(() => !!mutations);
   // A DM (src/dm.ts), or a group conversation (book.group, from /api/me): its sidebar is your DM list; it is only a
   // conversation (no threads, views or epics in the list).
@@ -225,23 +230,21 @@
           ? barActions
           : undefined}
         beforeRows={call ? callBanner : undefined}
+        mobileTitle={!dm ? titleOfRoom : undefined}
+        mobileMain={!dm ? mainOfRoom : undefined}
+        {onmobileheader}
       />
     </div>{/snippet}
   <!-- The top bar's +: Nova thread in this room (msg 4765). While the bar peeks over the chat (B), the pin after it
          keeps it open (A), as ◧ and ⌘\ do. -->
-  {#snippet barActions(
-    fab = false,
-  )}{#if room.members.includes(room.me)}{@render newThread(
-        fab,
-      )}{/if}{#if onpin && !fab}<IconButton
+  {#snippet barActions()}{#if room.members.includes(room.me)}{@render newThread()}{/if}{#if onpin}<IconButton
         label={`${vb.t("Fixar a barra aberta")} (${threadsBarShortcut})`}
         tooltipSide="bottom"
         size="icon"
         data-threads-pin
         onclick={onpin}><Icon icon="pin-02" /></IconButton
       >{/if}{/snippet}
-  {#snippet newThread(fab = false)}<RoomNewThread
-      {fab}
+  {#snippet newThread()}<RoomNewThread
       room={room.id}
       title={room.book.title}
       known={room}
@@ -249,6 +252,56 @@
       onopen={open}
       t={vb.t}
     />{/snippet}
+  {#snippet titleOfRoom()}{@const listening = presence.agents.filter(
+      (agent) => agent.listening,
+    ).length}
+    <div class="flex items-center gap-3 px-3 pt-3 pb-1">
+      <Avatar
+        subject={{ kind: "room", title: room.book.title, picture: roomIcon }}
+        size="lg"
+      />
+      <div class="min-w-0">
+        <h2
+          class="m-0 truncate text-2xl leading-8 font-semibold text-foreground"
+        >
+          {room.book.title}
+        </h2>
+        <p class="m-0 truncate text-sm text-muted-foreground">
+          {vb.t("{n} pessoas", { n: room.members.length })}{#if listening}
+            · {vb.t(
+              listening === 1
+                ? "1 agente trabalhando"
+                : "{n} agentes trabalhando",
+              { n: listening },
+            )}{/if}
+        </p>
+      </div>
+    </div>{/snippet}
+  {#snippet mainOfRoom()}<button
+      type="button"
+      data-room-main-row
+      data-phone-thread-item="chat"
+      class="mx-2 mb-1 flex min-h-12 shrink-0 cursor-pointer items-center gap-3 rounded-lg px-3 text-left text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+      onclick={(event) => {
+        if (event.currentTarget.isConnected) (onmobilemain ?? openMain)();
+      }}
+    >
+      <span
+        class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent"
+        ><Icon icon="message-dots-square" size={18} /></span
+      >
+      <span
+        class={cn(
+          "min-w-0 flex-1 truncate",
+          !!room.unread?.includes("main") ? "font-semibold" : "font-medium",
+        )}>{locale?.startsWith("en") ? "Room chat" : "Chat da sala"}</span
+      >
+      <StateBadge
+        input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
+        t={vb.t}
+      />
+      <Icon icon="pin-02" size={16} class="shrink-0 text-muted-foreground" />
+    </button>{/snippet}
   {#snippet callBanner()}{#if call}<div class="px-2 py-2 max-md:hidden">
         {@render call()}
       </div>{/if}{/snippet}
