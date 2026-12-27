@@ -836,7 +836,7 @@ export function createComposerDrafts(
       ) {
         if (!alive || !active) return;
         if (next.id !== scope.roomId || next.me !== scope.account) {
-          left = undefined;
+          left = next.me === scope.account ? (here() ?? left) : undefined;
           room = undefined;
           request = undefined;
           upload = undefined;
@@ -958,7 +958,7 @@ export function createComposerDrafts(
             onscreen?.(false);
             focus = undefined;
             focusToken = undefined;
-            left = here();
+            left = here() ?? left;
             room = undefined;
             request = undefined;
             upload = undefined;

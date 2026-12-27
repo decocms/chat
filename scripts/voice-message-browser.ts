@@ -132,6 +132,9 @@ async function person(
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
   page.on("dialog", (dialog) => void dialog.accept());
+  page.on("pageerror", (error) =>
+    console.log(`page error (${email}): ${error.stack ?? error.message}`),
+  );
   await page.route("**/api/books/*/stt*", async (route) => {
     const answer = stt;
     if (answer.wait) await new Promise((done) => setTimeout(done, answer.wait));

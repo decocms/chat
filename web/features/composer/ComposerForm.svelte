@@ -161,19 +161,30 @@
     short: "Gravação curta demais.",
     limit: "A gravação chegou ao limite de {n} minutos.",
   };
+  // What a voice message's send reads. The props of a composer that is gone can be gone too, and a recording closes its
+  // file after that when you leave at once.
+  const voiceWords = () => ({
+    name: vb.t("voz"),
+    lang: vb.locale?.split("-")[0] || "pt",
+    back: onvoiceback,
+  });
+  let words = untrack(voiceWords);
+  $effect(() => {
+    words = voiceWords();
+  });
   /** Not fenced by `canInteract`: a recording that ends after you left the thread is kept, never dropped. */
   function sendVoice(recording: VoiceRecording) {
     const two = (value: number) => String(value).padStart(2, "0"),
       now = new Date(),
-      name = `${vb.t("voz")}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`,
+      name = `${words.name}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`,
       type = recording.blob.type;
     if (active) onsend?.();
     if (
       !entry.sendVoice(recording, {
         name: `${name}.${/mp4/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm"}`,
         textName: `${name}.md`,
-        lang: vb.locale?.split("-")[0] || "pt",
-        back: onvoiceback,
+        lang: words.lang,
+        back: words.back,
       })
     )
       keptVoice.set(recording);
