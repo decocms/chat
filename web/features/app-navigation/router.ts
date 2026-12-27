@@ -14,6 +14,10 @@ export type ApplicationRoute =
   | { kind: "settings" }
   | { kind: "room"; target: RoomTarget }
   | { kind: "document"; url: string };
+const hereOf = (href: string) => {
+  const url = new URL(href);
+  return url.pathname + url.search + url.hash;
+};
 export const roomIdFromPath = (pathname: string) =>
   pathname.match(/^\/b\/([a-z0-9]{6,40})\/?$/)?.[1] ?? null;
 /** Opening another room or DM, or moving between the home and one: the room is
@@ -144,7 +148,7 @@ export function createApplicationRouter(options: {
       );
     else
       options.history.pushState(
-        inAppEntry(options.history.state),
+        inAppEntry(options.history.state, hereOf(options.current())),
         "",
         selected,
       );

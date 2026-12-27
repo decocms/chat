@@ -203,6 +203,8 @@ export function createChatViewport(options: {
     deferred = new Set<unknown>();
   let pending: { id: number; pages: number; scope: number } | null = null,
     timer: unknown | null = null,
+    // The message that `timer` goes to.
+    found: number | null = null,
     // A jump to a message in flight (a quote, a search hit, a #m link): until it lands, scroll events, the re-pin
     // at the bottom and the scroll-back must not move the chat. Any scrollTop write cancels a smooth scroll: a
     // late scroll event from the previous position re-pinned the chat and sent it back to the bottom.
@@ -375,6 +377,18 @@ export function createChatViewport(options: {
   function clearTimer() {
     if (timer !== null) cancel(timer);
     timer = null;
+    found = null;
+  }
+  /** Goes to a message in a moment: a room that is replaced before that does not lose it (sync, `searching`). */
+  function goSoon(id: number, milliseconds: number) {
+    clearTimer();
+    found = id;
+    const ticket = scope;
+    timer = schedule(() => {
+      timer = null;
+      found = null;
+      if (owns(ticket) && pending === null) go(id);
+    }, milliseconds);
   }
   function later(callback: () => void, milliseconds: number) {
     const ticket = scope;
@@ -701,15 +715,15 @@ export function createChatViewport(options: {
       const changedMessages =
         room?.messages !== next.messages || room?.origins !== next.origins;
       const changed = newConnection || selected !== thread;
-      // A message link still searching when the room is replaced (the copy from IndexedDB by the live one, a
-      // reconnect): the page asked on the old connection is dropped, so ask again on the new one (Gimenes #4843).
+      // A message link still searching, or still scrolling to its message, when the room is replaced (the copy from
+      // IndexedDB by the live one, a reconnect): detach() drops the page asked on the old connection and the jump, and
+      // the render stops the scroll on its way. So go to the message again (Gimenes #4843).
       const searching =
-        pending &&
         (changed || fresh) &&
         room?.id === next.id &&
         room.me === next.me &&
         selected === thread
-          ? pending.id
+          ? (pending?.id ?? jump?.id ?? found)
           : null;
       // A first observer GET can finish across the cache-to-live promotion.
       // Responses name only their thread, so do not retain a read if an earlier
@@ -838,8 +852,7 @@ export function createChatViewport(options: {
       if (authoritative) opening = false;
       connectionGeneration = generation;
       live = authoritative;
-      // detach() above dropped the search; later() runs only while this scope still owns the viewport.
-      if (searching !== null) later(() => go(searching), 0);
+      if (searching !== null) goSoon(searching, 0);
       return changed;
     },
     selection(): {
@@ -888,8 +901,7 @@ export function createChatViewport(options: {
       failedReads.delete(event.thread);
       if (!event.more) done.add(event.thread);
       if (event.thread !== thread) return;
-      const ticket = scope,
-        search = pending;
+      const search = pending;
       // A search for a message draws nothing while it pages back: once found, the jump draws the window around it.
       if (!search) {
         const sliding = extendOlder(event.messages.length);
@@ -906,11 +918,7 @@ export function createChatViewport(options: {
         )
       ) {
         pending = null;
-        clearTimer();
-        timer = schedule(() => {
-          timer = null;
-          if (owns(ticket) && pending === null) go(search.id);
-        }, 50);
+        goSoon(search.id, 50);
       } else if (event.more && search.pages < MESSAGE_SEARCH_PAGES) {
         search.pages++;
         pull();
