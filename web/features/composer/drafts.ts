@@ -210,6 +210,11 @@ export type VoicePorts = {
     upload: ComposerUpload;
   };
 };
+type VoiceRoom = Readonly<{
+  room: Room;
+  request: RequestRoomCommand;
+  upload: ComposerUpload | undefined;
+}>;
 /** The answers of a port of a thread that you left. */
 const LEFT = /^(cancelled|disconnected)$/;
 /** What the transcription expects to hear: the room's name, its people and its open threads. */
@@ -438,6 +443,9 @@ export function createComposerDrafts(
     // A long text being uploaded as its .md file (submit): a second Enter meanwhile does nothing.
     let converting = false;
     const keptVoice = writable<VoiceRecording | null>(null);
+    /** The room and its ports as they were when you left the thread: a voice message that you sent closes its file
+     *  first, and you can be in another thread by then. */
+    let left: VoiceRoom | undefined;
     // The transcripts of the unsent voice messages: a retry does not ask (and pay) for one again.
     const spoken = new Map<string, string>();
     const backs = new Map<string, () => void>();
@@ -451,6 +459,8 @@ export function createComposerDrafts(
       room.me === scope.account &&
       room.members.includes(scope.account) &&
       roomHasThread(room, scope.thread);
+    const here = (): VoiceRoom | undefined =>
+      valid() && room && request ? { room, request, upload } : undefined;
     const cancel = (op: { timer?: unknown } | undefined) => {
       if (op?.timer !== undefined) clock.cancel(op.timer);
     };
@@ -674,10 +684,11 @@ export function createComposerDrafts(
     async function prepareVoice(
       item: OutboxItem & { voice: UnsentVoice },
       own: () => boolean,
+      at: VoiceRoom | undefined,
     ): Promise<boolean> {
       const { clientId, voice } = item,
-        snapshot = room,
-        send = upload;
+        snapshot = at?.room,
+        send = at?.upload;
       const sound = await voices.store.read(clientId);
       if (!own()) return false;
       if (!sound || !snapshot) {
@@ -725,7 +736,7 @@ export function createComposerDrafts(
       return true;
     }
     /** Sends an unsent message (again) with its client_id: the room answers a retry with the first copy. */
-    async function deliver(clientId: string) {
+    async function deliver(clientId: string, at = here()) {
       let item = get(outbox).find((one) => one.clientId === clientId);
       if (!item || !alive || !active) return;
       cancel(sends.get(clientId));
@@ -738,9 +749,10 @@ export function createComposerDrafts(
         patch(clientId, { status: "sending", error: undefined });
       const own = () =>
         alive && active && sends.get(clientId)?.token === op.token;
-      const send = request;
+      const send = at?.request ?? request;
       if (item.voice && !item.voice.said) {
-        if (!(await prepareVoice({ ...item, voice: item.voice }, own))) return;
+        if (!(await prepareVoice({ ...item, voice: item.voice }, own, at)))
+          return;
         item = get(outbox).find((one) => one.clientId === clientId);
         if (!item) return;
       }
@@ -810,11 +822,13 @@ export function createComposerDrafts(
       ) {
         if (!alive || !active) return;
         if (next.id !== scope.roomId || next.me !== scope.account) {
+          left = undefined;
           room = undefined;
           request = undefined;
           upload = undefined;
           return;
         }
+        left = undefined;
         room = next;
         request = nextRequest;
         upload = nextUpload;
@@ -930,6 +944,7 @@ export function createComposerDrafts(
             onscreen?.(false);
             focus = undefined;
             focusToken = undefined;
+            left = here();
             room = undefined;
             request = undefined;
             upload = undefined;
@@ -1130,7 +1145,8 @@ export function createComposerDrafts(
       },
       keptVoice,
       sendVoice(recording, o) {
-        if (!valid() || !request) return false;
+        const at = here() ?? left;
+        if (!at || !storageAvailable || !alive || !active) return false;
         const { replyId } = get(state),
           clientId = crypto.randomUUID(),
           type = mediaType(recording.blob.type);
@@ -1146,7 +1162,7 @@ export function createComposerDrafts(
           files: [],
           replyId,
           ts: Date.now(),
-          baseline: maxMessageId(room!),
+          baseline: maxMessageId(at.room),
           status: "sending",
           voice: {
             name: o.name,
@@ -1166,7 +1182,7 @@ export function createComposerDrafts(
           revision: replyId === undefined ? s.revision : s.revision + 1,
           notice: "",
         }));
-        void deliver(clientId);
+        void deliver(clientId, at);
         return true;
       },
       outbox: { subscribe: outbox.subscribe },
@@ -1269,6 +1285,7 @@ export function createComposerDrafts(
         for (const controller of uploadOwners.values()) controller.abort();
         uploadOwners.clear();
         focus = undefined;
+        left = undefined;
         room = undefined;
         request = undefined;
         upload = undefined;

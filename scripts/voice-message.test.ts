@@ -386,6 +386,15 @@ test("it goes to the thread that you left", async () => {
   expect(get(s.entry.outbox)[0]).toMatchObject({ status: "sending" });
   expect([...s.commands, ...sent]).toHaveLength(1);
 });
+test("it goes when you leave the thread before its file is closed", async () => {
+  const s = sending(),
+    leave = s.entry.attachFocus(() => {});
+  leave();
+  expect(s.send()).toBe(true);
+  await s.time.pass(10);
+  expect(s.commands).toHaveLength(1);
+  expect(s.commands[0]).toMatchObject({ t: "msg", text: "oi, tudo bem?" });
+});
 test("in a composer with no chat, a failed voice message comes back to the box", async () => {
   const s = sending();
   s.failUpload("timeout");

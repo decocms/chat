@@ -205,6 +205,8 @@ const shot = (page: Page, name: string) =>
   page.screenshot({ path: `${output}/${name}.png` });
 /** A finger on the microphone, through the browser's own touch input. */
 async function finger(page: Page) {
+  // The checks that a tap does: in its place, enabled, and nothing over it.
+  await mic(page).tap({ trial: true });
   const cdp = await page.context().newCDPSession(page),
     box = await mic(page).boundingBox();
   assert(box, "no microphone");
@@ -362,10 +364,15 @@ try {
   await run("d-phone-hold", phone, async () => {
     await open(phone, room);
     const before = await messages(phone).count();
+    const holds = (step: string) =>
+      expect(bar(phone), `the finger that will ${step}`).toHaveAttribute(
+        "data-voice-bar",
+        "hold",
+      );
     // Drag left: canceled.
     let touch = await finger(phone);
     await touch.down();
-    await phase(phone, "hold");
+    await holds("cancel");
     await expect(phone.locator("[data-voice-clock]")).toHaveText("0:01");
     await touch.move(-140, 0);
     await idle(phone);
@@ -375,7 +382,7 @@ try {
     // Drag up: locked, and the finger can go.
     touch = await finger(phone);
     await touch.down();
-    await phase(phone, "hold");
+    await holds("lock");
     await touch.move(0, -90);
     await phase(phone, "recording");
     await touch.up();
@@ -387,7 +394,7 @@ try {
     // Let go: sent.
     touch = await finger(phone);
     await touch.down();
-    await phase(phone, "hold");
+    await holds("send");
     await expect(phone.locator("[data-voice-clock]")).toHaveText("0:02");
     await touch.up();
     await idle(phone);
