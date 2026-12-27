@@ -193,6 +193,7 @@ const go = (page: Page, id: string) =>
   page.evaluate((id) => {
     const link = document.createElement("a");
     link.href = `/b/${id}`;
+    link.setAttribute("data-nav", "");
     document.querySelector("main, [data-app-shell]")!.append(link);
     link.click();
     link.remove();
