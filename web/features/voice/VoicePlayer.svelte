@@ -237,7 +237,7 @@
     <div class="min-w-0 flex-1">
       {@render scrub("h-8 max-md:-mt-2 max-md:-mb-1.5 max-md:h-11")}
       <div
-        class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+        class="flex items-center gap-1.5 text-xs text-foreground/70 tabular-nums"
       >
         <span data-voice-time>{voiceClock(playing || pos ? pos : ms)}</span
         >{#if unheard}<span

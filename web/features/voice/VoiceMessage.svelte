@@ -43,7 +43,7 @@
     long = $state(false),
     text = $state<HTMLElement | null>(null);
   $effect(() => {
-    const node = text;
+    const node = text?.firstElementChild;
     if (!node || whole) return;
     const measure = () => (long = node.scrollHeight > node.clientHeight + 1);
     const observer = new ResizeObserver(measure);
@@ -81,13 +81,17 @@
 </div>
 <div
   data-voice-transcript
-  class="max-w-[480px] text-sm text-muted-foreground max-md:text-[15px] max-md:leading-[21px]"
+  class="mt-1.5 max-w-[480px] text-sm text-muted-foreground max-md:text-[15px] max-md:leading-[21px]"
 >
   {#if transcript}<span class="sr-only">{vb.t("Transcrição")}: </span>
     <div
       bind:this={text}
       id={`${uid}-text`}
-      class={cn("break-words", !whole && "line-clamp-2")}
+      class={cn(
+        // The rich text has its own color, line height and scroll: the two lines are cut on its box.
+        "*:data-rich-content:leading-5 *:data-rich-content:text-muted-foreground max-md:*:data-rich-content:leading-[21px]",
+        !whole && "*:data-rich-content:line-clamp-2",
+      )}
     >
       {@render transcript()}
     </div>

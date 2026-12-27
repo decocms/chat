@@ -66,6 +66,9 @@
     "max-md:after:absolute max-md:after:-inset-1.5 max-md:after:content-['']";
   // The row under the bar goes, and the focus with it: it goes to the bar's main action. Not while a finger holds.
   function focus(action: string) {
+    // On a touch screen the focus on a button shows its name over it: there it goes to the bar.
+    if (window.matchMedia("(pointer: coarse)").matches)
+      return root?.focus({ preventScroll: true });
     root
       ?.querySelector<HTMLElement>(`[data-voice-${action}]`)
       ?.focus({ preventScroll: true });
@@ -104,9 +107,10 @@
 <div
   bind:this={root}
   role="group"
+  tabindex="-1"
   aria-label={t("Gravação de voz")}
   data-voice-bar={view.held ? "hold" : view.phase}
-  class="absolute inset-0 flex items-center gap-2 px-1.5 transition-opacity duration-150 starting:opacity-0 max-md:gap-3 max-md:px-3 motion-reduce:transition-none"
+  class="absolute inset-0 flex items-center gap-2 px-1.5 outline-none transition-opacity duration-150 starting:opacity-0 max-md:gap-3 max-md:px-3 motion-reduce:transition-none"
 >
   {#if view.held}
     <span class="pl-1">{@render time()}</span>

@@ -1,5 +1,5 @@
-// Voice messages, in real Chromium against a real loopback Worker (DEV_EMAIL). CI runs it with the composer-paste suite
-// (`bun scripts/application-ci.ts --suite composer-paste`, job browser-composer-paste). The microphone is a generated
+// Voice messages, in real Chromium against a real loopback Worker (DEV_EMAIL). CI runs it with the design-system suite
+// (`bun scripts/application-ci.ts --suite design-system`, job browser-ui). The microphone is a generated
 // sound file that Chromium plays as a fake device. The Worker of the test has no AI binding, so only the transcription's
 // answer (`/stt`) comes from the test; the recording, the upload, the message and read_room are the real ones.
 //
@@ -188,6 +188,15 @@ async function open(page: Page, id: string) {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
 }
+/** To another room inside the app, as a press on a link to it: the page does not load again. */
+const go = (page: Page, id: string) =>
+  page.evaluate((id) => {
+    const link = document.createElement("a");
+    link.href = `/b/${id}`;
+    document.querySelector("main, [data-app-shell]")!.append(link);
+    link.click();
+    link.remove();
+  }, id);
 const phase = (page: Page, value: string) =>
   expect(bar(page)).toHaveAttribute("data-voice-bar", value);
 const idle = (page: Page) => expect(bar(page)).toHaveCount(0);
@@ -321,6 +330,7 @@ try {
 
   await run("b-read-room", ana, async () => {
     const agent = await testAgent(ana, base);
+    await agent.switchOn(room);
     const read = JSON.stringify(await agent("read_room", { room_id: room }));
     assert(read.includes("second plan is better"), "no transcript");
     assert(read.includes("automatic transcript"), "no voice note");
@@ -370,7 +380,7 @@ try {
     await touch.up();
     await phone.waitForTimeout(500);
     await phase(phone, "recording");
-    await phone.locator("[data-voice-discard]").click();
+    await phone.locator("[data-voice-discard]").tap();
     await idle(phone);
     await expect(messages(phone)).toHaveCount(before);
     // Let go: sent.
@@ -381,12 +391,14 @@ try {
     await touch.up();
     await idle(phone);
     await expect(messages(phone)).toHaveCount(before + 1);
+    // Past the time in which the click of the finger that let go is not a press.
+    await phone.waitForTimeout(500);
     // A tap starts one that goes on by itself.
     await mic(phone).tap();
     await phase(phone, "recording");
     await phone.waitForTimeout(600);
     await phase(phone, "recording");
-    await phone.locator("[data-voice-discard]").click();
+    await phone.locator("[data-voice-discard]").tap();
     await idle(phone);
     assert.equal(await openTracks(phone), 0);
   });
@@ -462,7 +474,7 @@ try {
     await phase(ana, "paused");
     await ana.locator("[data-voice-resume]").click();
     await phase(ana, "recording");
-    await ana.locator(`a[href*="${other}"]`).first().click();
+    await go(ana, other);
     await ana.waitForURL(`**/b/${other}**`);
     await idle(ana);
     await expect.poll(() => openTracks(ana)).toBe(0);
@@ -477,7 +489,7 @@ try {
     await mic(ana).click();
     await expect(ana.locator("[data-voice-clock]")).toHaveText("0:02");
     await ana.locator("[data-voice-send]").click();
-    await ana.locator(`a[href*="${other}"]`).first().click();
+    await go(ana, other);
     await ana.waitForURL(`**/b/${other}**`);
     await expect(bia.getByText("sent as I left")).toBeVisible();
     stt = { text: SAID };
@@ -555,6 +567,10 @@ try {
       const at = `${device}-${colorScheme}`;
       const page = await person("ana@example.com", { ...look, colorScheme });
       await run(`k-${at}`, page, async () => {
+        const press = (selector: string) =>
+          device === "phone"
+            ? page.locator(selector).tap()
+            : page.locator(selector).click();
         const quiet = await newRoom(`Launch ${at}`);
         await open(page, quiet);
         await shot(page, `${at}-1-idle`);
@@ -583,12 +599,12 @@ try {
           );
         };
         await check();
-        await page.locator("[data-voice-pause]").click();
+        await press("[data-voice-pause]");
         await phase(page, "paused");
         await shot(page, `${at}-4-paused`);
         await check();
         stt = { text: SAID, wait: 2500 };
-        await page.locator("[data-voice-send]").click();
+        await press("[data-voice-send]");
         await expect(page.getByText("Transcribing…")).toBeVisible();
         await shot(page, `${at}-5-sending`);
         await expect(messages(page)).toHaveCount(1);
@@ -599,19 +615,27 @@ try {
           .include("[data-voice-message]")
           .include("[data-voice-transcript]")
           .analyze();
-        violations.push(...message.violations.map((one) => one.id));
-        await messages(page).locator("[data-voice-play]").click();
+        violations.push(
+          ...message.violations.map((one) => [
+            one.id,
+            one.nodes.map(
+              (node) =>
+                `${node.html.slice(0, 200)} ${node.any.map((check) => check.message).join()}`,
+            ),
+          ]),
+        );
+        await press("[data-voice-message] [data-voice-play]");
         await expect(messages(page).locator("[data-voice-time]")).toHaveText(
           "0:02",
         );
         await shot(page, `${at}-7-playing`);
-        await page.locator("[data-composer-more]").click();
+        await press("[data-composer-more]");
         await expect(
           page.getByRole("menuitem", { name: "Dictate text" }),
         ).toBeVisible();
         await page.waitForTimeout(300);
         await shot(page, `${at}-8-menu`);
-        await page.getByRole("menuitem", { name: "Dictate text" }).click();
+        await press("[data-composer-dictate]");
         await expect(page.locator("[data-composer-recording]")).toBeVisible();
         await page.waitForTimeout(1200);
         await shot(page, `${at}-9-dictating`);
