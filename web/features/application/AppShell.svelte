@@ -53,7 +53,11 @@
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
   import { isSmartInboxId } from "../../../shared/dm";
-  import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
+  import PhoneTabs, {
+    keptPhoneTab,
+    SMART_TAB_KEY,
+    type PhoneTab,
+  } from "../home/PhoneTabs.svelte";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import type { Room } from "../../../shared/room";
   import {
@@ -537,17 +541,7 @@
   // and of the smart Inbox, Inbox · Threads · Salas · DMs. Inbox is the smart Inbox's room; Threads, Salas (your rooms)
   // and DMs (your DMs and groups: Dex, 05315d44; Gimenes, df22340d msg 3438) are the home's lists (HomePanel
   // `smartTab`), the last one picked kept in this browser; Threads before any pick.
-  const SMART_TAB_KEY = "vb:smart-tab";
-  let smartTab = $state<Exclude<PhoneTab, "inbox">>(
-    untrack(() => {
-      try {
-        const kept = localStorage.getItem(SMART_TAB_KEY);
-        return kept === "rooms" || kept === "dms" ? kept : "threads";
-      } catch {
-        return "threads";
-      }
-    }),
-  );
+  let smartTab = $state<Exclude<PhoneTab, "inbox">>(untrack(keptPhoneTab));
   // The smart Inbox's room, its main thread: in one of its threads the foot bar is the thread's (RoomHeader, A, Gimenes
   // df22340d msg 2985), not the tabs.
   const smartPhoneRoom = $derived(
@@ -562,13 +556,10 @@
   );
   function pickPhone(tab: PhoneTab) {
     if (!current()) return;
-    if (tab === "inbox") {
-      void services.navigation.callbacks.smartInbox?.().catch(() => {});
-      return;
-    }
-    smartTab = tab;
+    // Inbox is the threads for you with "chat" pinned on top (Escada, Gui 2026-12-27; the old Threads tab).
+    smartTab = tab === "inbox" ? "threads" : tab;
     try {
-      localStorage.setItem(SMART_TAB_KEY, tab);
+      localStorage.setItem(SMART_TAB_KEY, smartTab);
     } catch {
       /* No storage: the tab resets on the next load. */
     }
@@ -810,6 +801,10 @@
     },
     inbox,
     smartTab: phoneTabs || homeKept ? smartTab : undefined,
+    oninbox: () => {
+      if (current())
+        void services.navigation.callbacks.smartInbox?.().catch(() => {});
+    },
     away: homeKept && !phoneHome,
     onsearch: () => {
       if (current()) services.navigation.openSearch();
@@ -1344,7 +1339,7 @@
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
-      current={smartPhoneRoom ? "inbox" : smartTab}
+      current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
       facts={$personal.me ? $facts : undefined}
       t={services.t}
       onpick={pickPhone}

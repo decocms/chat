@@ -10166,6 +10166,32 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
+### 2026-12-27 · feat/phone-escada-bar · The Escada bar's open points
+
+- Agent: claude-opus-5-5
+- Context: Gui approved the Escada demo (`[‹ back] [views of this place] [Mais]` in a room and a thread; the home's bar Inbox · Salas · DMs · Você) and asked to ship it. The demo left some points open in this app.
+- Decision:
+  - A thread's extra slot is Apps: a thread has no tasks view of its own (the demo's Tarefas), its tasks are in the doc.
+  - Threads (the room's threads panel over a thread) moves to Mais, first. Arquivos joins Equipe, Lembretes and the side file in Mais. ⋮ keeps its panes too, so Equipe stays one tap away there (rule 14).
+  - The back slot's name comes from the address of the entry under the current one, kept in its history state (`vbFrom`, `navigation/back.ts`). With no page of the app before, it names the parent (the room, or the home's list).
+  - With a pane open, the back slot closes the pane and goes up in one tap; the top bar's ← keeps its old step (out of the pane first).
+  - The level change uses the page slide that the app already has (`navigation/slide.ts`), which moves the bar with the page: no second animation of the bar's items.
+  - The home's Threads tab is gone: the Inbox tab is its list ("Pra você"), with "chat" (`ChatPinned`) pinned on top, as in the demo. The smart Inbox's room opens from that row, no longer from the tab. The tab's number is the same sum as before.
+- Other options: Tarefas as a new screen (the request said not to invent screens). Threads as a fourth slot in a thread. Keep the Inbox tab on the smart Inbox's room and put the threads list in a chip there.
+- Risk: medium. People who opened the smart Inbox from the tab need one more tap; the screens of other flags that tapped Threads now go through Mais or the Inbox tab.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-27 · fix/phone-agent-switch-on · Your own agent chip opens your switches
+
+- Agent: claude-opus-5-5
+- Context: Gui, on a phone: in Equipe, a tap on his own agent's chip opened "Agents de <Nome>", a card without switches, so he could not turn on an agent that was off. The switches were only one more tap away, through his row or its chevron, but nothing in the card said so.
+- Decision: On your own row, a tap or click on the chip opens "Seus agents" with its switches (the same panel as the row). A computer keeps the hover card on hover. The chips of other people keep their card.
+- Other options: Add switches to the card for your own agents (the card was designed with no switch, Pamela, mock "B" v3; it would be a second place for the same switches). Add a "Seus agents" link inside the card (one more tap for the same result).
+- Risk: low. On a phone, your own plan usage is no longer in Equipe's card; it stays in "Seus agents" of the smart Inbox ("Uso e ritmo").
+- Undo: Revert the pull request.
+- Status: open
+
 ### 2026-12-26 · fix/ask-jump-replaces-history · "Ver" and "Próximo" of the asks for your ok make no history entry
 
 - Agent: claude-opus-5-6
