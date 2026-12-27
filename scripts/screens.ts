@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4304,6 +4304,7 @@ try {
   if (flag("top-bar-pills")) await topBarPillsScreens(browser, shots);
   if (flag("new-thread-launcher"))
     await newThreadLauncherScreens(browser, shots);
+  if (flag("keyboard-drawer")) await keyboardDrawerScreens(browser, shots);
   if (flag("dm-search")) await dmSearchScreens(browser, shots);
   if (flag("sidebar-search")) await sidebarSearchScreens(browser, shots);
   if (flag("inbox-crumb-video")) await inboxCrumbVideo(browser, shots);
@@ -12064,6 +12065,97 @@ async function inboxBriefScreens(
     }
 }
 
+/** A bottom drawer above the phone's keyboard (--keyboard-drawer; Gui, deco.chat b1e9be13fb69 msg 9303). An installed
+ *  iOS PWA shrinks only the visual viewport for the keyboard, so the run fakes that: `visualViewport.height` drops by
+ *  336 px and a grey block stands for the keyboard. At 390 px, dark: a room's + (Nova thread) without and with the
+ *  keyboard. The run fails if the drawer's bottom ends under the keyboard's top, or does not go back down after. */
+async function keyboardDrawerScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const KEYBOARD = 336;
+  const made = await fetch(`${base}/api/books`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ title: "Teclado" }),
+  });
+  if (!made.ok) throw new Error(`create room: ${made.status}`);
+  const { id } = (await made.json()) as { id: string };
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: "dark",
+    locale: "pt-BR",
+  });
+  await context.addInitScript(() => {
+    const real = window.visualViewport!;
+    const fake = new EventTarget() as EventTarget & Record<string, unknown>;
+    let height: number | null = null;
+    for (const key of [
+      "width",
+      "offsetLeft",
+      "offsetTop",
+      "pageLeft",
+      "pageTop",
+      "scale",
+    ] as const)
+      Object.defineProperty(fake, key, { get: () => real[key] });
+    Object.defineProperty(fake, "height", { get: () => height ?? real.height });
+    Object.defineProperty(window, "visualViewport", { get: () => fake });
+    Object.assign(window, {
+      fakeKeyboard(px: number | null) {
+        height = px == null ? null : innerHeight - px;
+        fake.dispatchEvent(new Event("resize"));
+      },
+    });
+  });
+  const page = await context.newPage();
+  await page.goto(`${base}/b/${id}?threads=1`, { waitUntil: "networkidle" });
+  await page.locator("[data-room-new-thread-open]:visible").first().click();
+  const drawer = page.locator("[data-new-thread-launcher=drawer]");
+  await drawer.waitFor();
+  await page.waitForTimeout(600);
+  const bottom = async () => {
+    const box = (await drawer.boundingBox())!;
+    return box.y + box.height;
+  };
+  const closed = await bottom();
+  await page.screenshot({ path: join(out, "keyboard-drawer-390.png") });
+  shots.push("keyboard-drawer-390.png");
+  await page.evaluate((px) => {
+    (
+      window as unknown as { fakeKeyboard(px: number | null): void }
+    ).fakeKeyboard(px);
+    const keyboard = document.createElement("div");
+    keyboard.id = "fake-keyboard";
+    keyboard.textContent = "teclado (simulado)";
+    keyboard.style.cssText = `position:fixed;inset:auto 0 0 0;height:${px}px;background:#555;color:#ddd;z-index:9999;display:flex;align-items:center;justify-content:center;font:16px sans-serif`;
+    document.body.append(keyboard);
+  }, KEYBOARD);
+  await page.waitForTimeout(300);
+  const lifted = await bottom();
+  await page.screenshot({ path: join(out, "keyboard-drawer-open-390.png") });
+  shots.push("keyboard-drawer-open-390.png");
+  await page.evaluate(() => {
+    (
+      window as unknown as { fakeKeyboard(px: number | null): void }
+    ).fakeKeyboard(null);
+    document.getElementById("fake-keyboard")?.remove();
+  });
+  await page.waitForTimeout(300);
+  const back = await bottom();
+  await context.close();
+  if (lifted > 844 - KEYBOARD + 1)
+    throw new Error(
+      `keyboard-drawer: the drawer ends at ${lifted}px, under the keyboard (${844 - KEYBOARD}px)`,
+    );
+  if (Math.abs(back - closed) > 1)
+    throw new Error(
+      `keyboard-drawer: the drawer ends at ${back}px after the keyboard, not ${closed}px`,
+    );
+}
+
 /** "Nova thread" (--new-thread-launcher; Viktor, deco.chat b1e9be13fb69, approved mock v2): three new rooms, opened
  *  Financeiro, Marketing, then Produto (the one opened last). At 1440 px in light and dark: the Inbox's + with Nova
  *  thread first, the launcher on Produto with a prompt, its room picker, Ctrl+↓ to the next room (the header's "Agora
@@ -17850,7 +17942,11 @@ async function composerAskScreens(
     })) as { epic_id: string };
     const read = async () =>
       (
-        (await tool("read_room", { room_id: three, all: true, full: true })) as {
+        (await tool("read_room", {
+          room_id: three,
+          all: true,
+          full: true,
+        })) as {
           epics: { id: string; done?: boolean; tasks: { id: string }[] }[];
         }
       ).epics.find((epic) => epic.id === epic_id);
