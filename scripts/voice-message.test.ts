@@ -395,6 +395,36 @@ test("it goes when you leave the thread before its file is closed", async () => 
   expect(s.commands).toHaveLength(1);
   expect(s.commands[0]).toMatchObject({ t: "msg", text: "oi, tudo bem?" });
 });
+test("it goes when you leave while its sound goes up", async () => {
+  const sent: RoomCommand[] = [];
+  let abort = () => {};
+  const s = sending({
+    away: () => ({
+      request: async (command) => {
+        sent.push(command);
+        return { ok: true };
+      },
+      upload: async (input) => s.file(input),
+    }),
+  });
+  s.entry.sync(
+    room,
+    async () => ({ ok: false, error: "offline" }),
+    () =>
+      new Promise((_, reject) => {
+        abort = () => reject(new DOMException("The user aborted a request."));
+      }),
+    true,
+  );
+  const leave = s.entry.attachFocus(() => {});
+  s.send();
+  await s.time.pass(10);
+  leave();
+  abort();
+  await s.time.pass(120_000);
+  expect(sent).toHaveLength(1);
+  expect(get(s.entry.outbox)[0]).toMatchObject({ status: "sending" });
+});
 test("in a composer with no chat, a failed voice message comes back to the box", async () => {
   const s = sending();
   s.failUpload("timeout");

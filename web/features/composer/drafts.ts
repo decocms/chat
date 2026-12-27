@@ -688,7 +688,9 @@ export function createComposerDrafts(
     ): Promise<boolean> {
       const { clientId, voice } = item,
         snapshot = at?.room,
-        send = at?.upload;
+        send = at?.upload,
+        // Leaving aborts an upload that runs, and the browser's own words for that differ.
+        moved = () => upload !== send;
       const sound = await voices.store.read(clientId);
       if (!own()) return false;
       if (!sound || !snapshot) {
@@ -700,7 +702,11 @@ export function createComposerDrafts(
       if (!files.length) {
         const file = new File([sound], voice.name, { type: voice.type });
         let meta = await uploadOne(file, send, VOICE_UPLOAD_MS);
-        if (typeof meta === "string" && LEFT.test(meta) && own()) {
+        if (
+          typeof meta === "string" &&
+          (LEFT.test(meta) || (moved() && !UPLOAD_REFUSED.test(meta))) &&
+          own()
+        ) {
           const away = voices.away?.(scope.roomId);
           if (away) meta = await uploadOne(file, away.upload, VOICE_UPLOAD_MS);
         }
@@ -722,7 +728,7 @@ export function createComposerDrafts(
       // A transcript over the room's limit: its start as the text, and all of it as a file (as a long typed text).
       if (goesAsFile(text)) {
         let all = await uploadText(text, voice.textName, send);
-        if (typeof all === "string" && LEFT.test(all) && own())
+        if (typeof all === "string" && (LEFT.test(all) || moved()) && own())
           all = await uploadText(
             text,
             voice.textName,
@@ -784,7 +790,10 @@ export function createComposerDrafts(
         if (!voice) return sent;
         return sent.then(async (result) => {
           const away =
-            !result.ok && LEFT.test(result.error) && own()
+            !result.ok &&
+            (LEFT.test(result.error) ||
+              (request !== send && retryable(result.error))) &&
+            own()
               ? voices.away?.(scope.roomId)
               : undefined;
           return away ? away.request(command) : result;
@@ -805,10 +814,15 @@ export function createComposerDrafts(
         );
       op.ack = true;
       settleMessage();
-      if (own())
+      const confirm = () => {
         op.timer = clock.schedule(() => {
-          if (own()) fail(clientId, "unconfirmed");
+          if (!own()) return;
+          // The room said ok, and its copy shows when you are back in the thread.
+          if (voice && !here()) confirm();
+          else fail(clientId, "unconfirmed");
         }, CONFIRM_MS);
+      };
+      if (own()) confirm();
     }
     const entry: ComposerEntry = {
       scope,

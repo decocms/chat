@@ -500,6 +500,11 @@ try {
     await go(ana, other);
     await ana.waitForURL(`**/b/${other}**`);
     await expect(bia.getByText("sent as I left")).toBeVisible();
+    // You are back: it is one message, and nothing waits.
+    await ana.goBack();
+    await expect(ana.getByText("sent as I left")).toHaveCount(1);
+    await expect(ana.locator("[data-outgoing]")).toHaveCount(0);
+    await idle(ana);
     stt = { text: SAID };
   });
 
