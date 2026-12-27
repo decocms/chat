@@ -579,24 +579,24 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!suggestionAt(value, thread) && !roomHasThread(value, thread)) return;
     services.actions.selectThread(thread, { replace: leaveSheet() });
   }
-  function navigateMessage(id: number, thread?: string) {
+  /** `inPlace`: the message takes the history entry of the thread on screen, so one Back leaves the thread. */
+  function navigateMessage(id: number, thread?: string, inPlace = false) {
     if (
       !current() ||
       !Number.isSafeInteger(id) ||
       id <= 0 ||
-      defer(() => navigateMessage(id, thread))
+      defer(() => navigateMessage(id, thread, inPlace))
     )
       return;
     const value = room()!,
       message = roomMessages(value).find((message) => message.id === id);
     if (message && !visibleMessage(value, message)) return;
+    const target = message?.thread ?? thread ?? selected(),
+      // From another thread, or from the document in the chat's place, Back returns there.
+      stays = inPlace && target === selected() && !docHidesChat();
     services.actions.navigate(
-      {
-        roomId: scope.roomId,
-        thread: message?.thread ?? thread ?? selected(),
-        messageId: id,
-      },
-      leaveSheet(),
+      { roomId: scope.roomId, thread: target, messageId: id },
+      leaveSheet() || stays,
     );
   }
   function openSideFile(file: SideFileInput): boolean {
@@ -1946,6 +1946,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 hideWait: (ref) => services.rooms.hide(scope.roomId, ref),
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, writesTo);
+                },
+                showAsk: (id) => {
+                  if (owned()) navigateMessage(id, writesTo, true);
                 },
               },
           suggestion: pre

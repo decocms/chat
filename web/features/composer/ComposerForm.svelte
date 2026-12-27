@@ -78,7 +78,7 @@
     card,
     answering = false,
     covered = false,
-  }: ComposerProps = $props();
+  }: Omit<ComposerProps, "showAsk"> = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
   );

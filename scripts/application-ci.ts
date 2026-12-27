@@ -301,6 +301,13 @@ try {
             args: [],
             output: resolve(reportDirectory, "composer-slot"),
           },
+          // "Ver" and "Próximo" of the asks for your ok make no history entry: one Back leaves the thread.
+          {
+            name: "ask jump",
+            script: "scripts/ask-jump-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "ask-jump"),
+          },
         ]
       : suite === "application"
         ? [
