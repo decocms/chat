@@ -82,6 +82,7 @@ import type { ComposerUpload } from "../composer/types";
 import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
+import { browserVoices } from "../voice/store";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import {
   createRoomVisits,
@@ -885,6 +886,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     success: () => {
       browserDrafts().clear();
       browserOutbox().clear();
+      browserVoices().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
       dataflow?.close();
       options.roomCache?.clear();

@@ -8,6 +8,9 @@ export type FireCapture = {
     failed: () => void,
   ): void;
   observeLevel?(sample: (rms: number) => void, failed?: () => void): () => void;
+  /** Stops taking sound without ending the recording; answers once the sound so far was given to `chunk`. */
+  pause?(): Promise<void>;
+  resume?(): void;
   stop(): void;
   dispose(): void;
 };
@@ -15,7 +18,10 @@ export type FireCaptureFactory = (() => Promise<FireCapture>) & {
   release?(): void;
 };
 type AudioStream = { getTracks(): readonly { stop(): void }[] };
-type AudioRecorder = Pick<FireCapture, "type" | "start" | "stop" | "dispose">;
+type AudioRecorder = Pick<
+  FireCapture,
+  "type" | "start" | "pause" | "resume" | "stop" | "dispose"
+>;
 type AudioLevels = {
   resume(): Promise<boolean>;
   sample(): number;
@@ -183,6 +189,12 @@ export function createFireCaptureFactory<Stream extends AudioStream, Timer>(
         );
         return remove;
       },
+      async pause() {
+        if (current()) await recorder.pause?.();
+      },
+      resume() {
+        if (current()) recorder.resume?.();
+      },
       stop() {
         if (current()) recorder.stop();
       },
@@ -200,8 +212,20 @@ export function createFireCaptureFactory<Stream extends AudioStream, Timer>(
   factory.release = release;
   return factory;
 }
+/** A voice message's format, the first that the browser records: AAC in MP4 plays everywhere (Safari and the iPhone app
+ *  too); Opus in WebM is for a browser with no AAC encoder (Firefox, Chromium on Linux). */
+export const VOICE_TYPES = [
+  "audio/mp4;codecs=mp4a.40.2",
+  "audio/webm;codecs=opus",
+  "audio/mp4",
+  "audio/ogg;codecs=opus",
+];
+/** Enough for speech; 5 minutes (VOICE_MAX_MS) are about 2 MB. */
+export const VOICE_BITRATE = 48_000;
 export function browserFireCapture(
   scope: Window & typeof globalThis,
+  /** For a voice message: its format and bitrate, in place of the browser's own. */
+  voice = false,
 ): FireCaptureFactory | undefined {
   if (
     !scope.navigator.mediaDevices?.getUserMedia ||
@@ -211,8 +235,15 @@ export function browserFireCapture(
   return createFireCaptureFactory({
     stream: () => scope.navigator.mediaDevices.getUserMedia({ audio: true }),
     recorder(stream) {
-      const recorder = new scope.MediaRecorder(stream);
+      const mimeType = voice
+        ? VOICE_TYPES.find((type) => scope.MediaRecorder.isTypeSupported(type))
+        : undefined;
+      const recorder = new scope.MediaRecorder(
+        stream,
+        voice ? { mimeType, audioBitsPerSecond: VOICE_BITRATE } : undefined,
+      );
       let disposed = false;
+      let flushed: (() => void) | undefined;
       return {
         get type() {
           return recorder.mimeType || "audio/webm";
@@ -221,6 +252,7 @@ export function browserFireCapture(
           if (disposed) throw Error("Released audio capture");
           recorder.ondataavailable = (event) => {
             if (!disposed && event.data.size) chunk(event.data);
+            flushed?.();
           };
           recorder.onstop = () => {
             if (!disposed) ended();
@@ -229,6 +261,25 @@ export function browserFireCapture(
             if (!disposed) failed();
           };
           recorder.start(1000);
+        },
+        pause() {
+          if (disposed || recorder.state !== "recording")
+            return Promise.resolve();
+          recorder.pause();
+          return new Promise<void>((resolve) => {
+            // A browser that gives no data now still pauses.
+            const timer = scope.setTimeout(done, 1000);
+            function done() {
+              scope.clearTimeout(timer);
+              flushed = undefined;
+              resolve();
+            }
+            flushed = done;
+            recorder.requestData();
+          });
+        },
+        resume() {
+          if (!disposed && recorder.state === "paused") recorder.resume();
         },
         stop() {
           if (!disposed && recorder.state !== "inactive") recorder.stop();

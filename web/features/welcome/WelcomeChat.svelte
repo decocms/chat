@@ -1016,6 +1016,7 @@
         navigate={() => {}}
         showAsk={() => {}}
         agents={dmAgents}
+        voiceMessages={false}
       />
     </div>{/if}
 </section>

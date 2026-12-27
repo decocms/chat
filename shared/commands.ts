@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 import type { ErrorCode } from "./errorCodes";
+import { VOICE_MAX_MS, VOICE_WAVE } from "./composition";
 import { EPIC_STATUSES, TASK_STATUSES, SuggestionSchema } from "./room";
 
 // Commands accepted by Book.webSocketMessage: the runtime schemas are the source, the TypeScript type is derived
@@ -24,6 +25,17 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     // (open to the company) or invites them, before the message (src/mentionInvite.ts).
     invite: z.optional(
       z.array(z.string().check(z.maxLength(320))).check(z.maxLength(5)),
+    ),
+    // A voice message: which of `files` was recorded in the composer, how long it is, and its levels (0 to 100) for the
+    // waveform. `text` is its automatic transcript (empty when there is none).
+    voice: z.optional(
+      z.object({
+        file: z.string(),
+        ms: z.number().check(z.minimum(0), z.maximum(VOICE_MAX_MS)),
+        wave: z
+          .array(z.number().check(z.minimum(0), z.maximum(100)))
+          .check(z.maxLength(VOICE_WAVE)),
+      }),
     ),
     // The app it is sent from (shared/sentVia.ts SENT_VIA); another value is dropped. The room keeps it only when the
     // client supplies a recognized source.

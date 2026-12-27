@@ -15,6 +15,8 @@
   import { foldHandle } from "../../../shared/mention";
   import { browserSpeech } from "./speech";
   import { browserFireCapture } from "./fireAudio";
+  import type { VoiceIssue, VoiceRecording } from "../voice/recorder";
+  import { VOICE_MAX_MS } from "../../../shared/composition";
   import { onDestroy, onMount, untrack } from "svelte";
   import { get } from "svelte/store";
   import { snackbar } from "../snackbar/store";
@@ -72,6 +74,8 @@
     speechFactory,
     mediaFactory,
     voice: voicePort,
+    voiceMessages = true,
+    onvoiceback,
     onsend,
     suggestions = "field",
     needs = [],
@@ -143,6 +147,48 @@
   const ownedCaptureFactory = untrack(() =>
     mediaFactory === undefined ? browserFireCapture(window) : mediaFactory,
   );
+  const voiceFactory = untrack(() =>
+    !voiceMessages || mediaFactory === null
+      ? null
+      : (browserFireCapture(window, true) ?? null),
+  );
+  const keptVoice = entry.keptVoice,
+    unsent = entry.outbox;
+  const VOICE_ISSUES: Record<VoiceIssue, string> = {
+    denied: "Sem acesso ao microfone.",
+    "no-mic": "Nenhum microfone encontrado.",
+    failed: "Não deu para gravar.",
+    short: "Gravação curta demais.",
+    limit: "A gravação chegou ao limite de {n} minutos.",
+  };
+  // What a voice message's send reads. The props of a composer that is gone can be gone too, and a recording closes its
+  // file after that when you leave at once.
+  const voiceWords = () => ({
+    name: vb.t("voz"),
+    lang: vb.locale?.split("-")[0] || "pt",
+    back: onvoiceback,
+  });
+  let words = untrack(voiceWords);
+  $effect(() => {
+    words = voiceWords();
+  });
+  /** Not fenced by `canInteract`: a recording that ends after you left the thread is kept, never dropped. */
+  function sendVoice(recording: VoiceRecording) {
+    const two = (value: number) => String(value).padStart(2, "0"),
+      now = new Date(),
+      name = `${words.name}-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`,
+      type = recording.blob.type;
+    if (active) onsend?.();
+    if (
+      !entry.sendVoice(recording, {
+        name: `${name}.${/mp4/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm"}`,
+        textName: `${name}.md`,
+        lang: words.lang,
+        back: words.back,
+      })
+    )
+      keptVoice.set(recording);
+  }
   const ownedVoicePort = untrack(() => voicePort);
   const transcribe = ownedVoicePort
     ? (audio: Blob, signal: AbortSignal) =>
@@ -607,6 +653,13 @@
         ? "Refining transcription…"
         : "Refinando transcrição…"}
     </p>{/if}
+  {#if onvoiceback && $unsent.some((item) => item.voice)}<p
+      role="status"
+      data-voice-sending
+      class="m-0 flex items-center gap-2 text-xs text-muted-foreground"
+    >
+      <Spinner size="2xs" />{vb.t("Enviando mensagem de voz…")}
+    </p>{/if}
   <ChatField
     bind:this={field}
     account={room.me}
@@ -685,6 +738,17 @@
     speechFactory={ownedSpeechFactory}
     captureFactory={ownedCaptureFactory}
     {transcribe}
+    recordFactory={voiceFactory}
+    onvoice={sendVoice}
+    keptVoice={$keptVoice}
+    onkeepvoice={(recording) => keptVoice.set(recording)}
+    onrecordissue={(issue) =>
+      snackbar.show(
+        "generic",
+        undefined,
+        vb.t(VOICE_ISSUES[issue], { n: VOICE_MAX_MS / 60_000 }),
+        { ms: issue === "short" ? 4_000 : undefined, field: true },
+      )}
     inputProps={{
       "aria-autocomplete": "list",
       "aria-controls": items.length ? `${uid}-mentions` : undefined,
@@ -768,11 +832,12 @@
         }}
       />
     {/snippet}
-    {#snippet menu(close)}<ComposerMenuItems
+    {#snippet menu(close, _trigger, dictate)}<ComposerMenuItems
         t={vb.t}
         {close}
         allowed={(event) => canInteract(event)}
         onattach={() => fileInput?.click()}
+        ondictate={dictate}
         onmention={() => {
           const before = $draft.text.slice(0, caret);
           field?.insert(before && !/\s$/.test(before) ? " @" : "@");
