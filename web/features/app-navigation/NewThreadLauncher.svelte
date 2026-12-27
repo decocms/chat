@@ -232,7 +232,8 @@
     scope: { account: string; roomId: string; thread: string },
   ) {
     const title = roomTitle,
-      staying = stay;
+      // Closed while a voice message was going: you are somewhere else, and you stay there.
+      staying = stay || get(newThreadTarget) !== now;
     stay = false;
     rememberRoom(null);
     // The message is in the new thread; its row in this composer's outbox (the room's main) never gets the room's
@@ -266,10 +267,23 @@
       const item = clientId
         ? get(entry.outbox).find((one) => one.clientId === clientId)
         : undefined;
-      if (!item) return;
+      // A voice message comes back by itself (voiceBack).
+      if (!item || item.voice) return;
       if (!get(entry.state).text) entry.edit(item.text);
       entry.discard(item.clientId);
     });
+  }
+
+  // A voice message takes some seconds: you may have closed this window meanwhile. The recording is in its draft again.
+  function voiceBack() {
+    stay = false;
+    if (get(newThreadTarget)) failed = true;
+    else
+      snackbar.show(
+        "generic",
+        undefined,
+        t("A mensagem de voz não foi enviada. Ela está em Nova thread."),
+      );
   }
 
   function close() {
@@ -484,6 +498,7 @@
           rooms={mentionRooms(me.books)}
           colleagues={mentionColleagues(me)}
           placeholder={t("Escreva a primeira mensagem…")}
+          onvoiceback={voiceBack}
           suggestions={phone || !roomAbove ? "below" : "panel"}
         />{/key}{:else if loading}<div
         class="flex h-14 items-center justify-center text-muted-foreground"

@@ -145,6 +145,9 @@ export const EpicSchema = z.object({
   broadcast: opt(z.object({ mode: str, due: maybe(str), sender: str })),
 });
 export type Epic = z.infer<typeof EpicSchema>;
+/** A voice message's sound as the app draws it: how long it is, and its levels (0 to 100) from start to end. */
+export const VoiceSchema = z.object({ ms: num, wave: z.array(num) });
+export type Voice = z.infer<typeof VoiceSchema>;
 export const AttachmentSchema = z.object({
   id: str,
   name: str,
@@ -153,6 +156,9 @@ export const AttachmentSchema = z.object({
   author: str,
   ts: num,
   embed: opt(bool),
+  /** Recorded in the composer (commands.ts msg `voice`): a voice message, not an audio file someone attached. Only on
+   *  a message's own copy of the file; a client that does not know it shows a normal audio file. */
+  voice: opt(VoiceSchema),
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 /** Only the files that changed (Book.filesSince): the app upserts `changed` by id and drops `removed` from the list it

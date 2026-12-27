@@ -643,6 +643,13 @@ const attachedOnly = (files: { type: string; size: number }[] | undefined) =>
   files?.length
     ? `[${files.length} file${files.length > 1 ? "s" : ""} attached, no text: ${files.map((f) => `${/^[a-z]+\/[a-z0-9.+-]{1,60}$/.test(f.type) ? f.type : "file"} ${(f.size / 1e6).toFixed(1)}MB`).join(", ")}; see files[], get_file reads them up to 25MB]`
     : "";
+/** read_room's mark on a voice message (recorded in the composer): its text was said, not typed. */
+const voiceNote = (m: { text?: string | null; files?: FileMeta[] }) =>
+  m.files?.some((f) => f.voice)
+    ? m.text // raw-text: only whether there is a transcript
+      ? "voice message: text is the automatic transcript of the audio in files[], it can have wrong words"
+      : "voice message with no transcript: get_file gives you the audio in files[]"
+    : undefined;
 const REMINDERS_MAX = 20; // per room
 const REMINDER_MIN_GAP_MS = 30 * 60_000; // each fire wakes a Claude: no more than twice an hour
 // Board lanes. `done` stays in sync with status = "done" so older readers keep working.
@@ -11746,12 +11753,14 @@ export class Book extends DurableObject<Env> {
                   attachedOnly(m.files),
           ),
         ),
+        voice: voiceNote(m),
         files: m.files?.length
           ? m.files.map((f) => ({
               id: f.id,
               name: f.name,
               type: f.type,
               size: f.size,
+              seconds: f.voice ? Math.round(f.voice.ms / 1000) : undefined,
               url: `/api/books/${bookId}/files/${f.id}`,
             }))
           : undefined,
@@ -11948,6 +11957,7 @@ export class Book extends DurableObject<Env> {
             reply_to: m.reply_to ?? undefined,
             text: mine ? text : untrusted(who(m.author), text),
             cut: flat.length > max || undefined,
+            voice: voiceNote(m),
             files: m.files?.length
               ? m.files.map((f) => ({ id: f.id, name: f.name, type: f.type }))
               : undefined,
@@ -15586,8 +15596,15 @@ export class Book extends DurableObject<Env> {
         const ids = Array.isArray(m.files)
           ? m.files.map(String).slice(0, MESSAGE_FILE_LIMIT)
           : [];
+        const voice = m.voice;
         const files = ids.length
-          ? this.files().filter((f) => ids.includes(f.id))
+          ? this.files()
+              .filter((f) => ids.includes(f.id))
+              .map((f) =>
+                f.id === voice?.file && f.type.startsWith("audio/")
+                  ? { ...f, voice: { ms: voice.ms, wave: voice.wave } }
+                  : f,
+              )
           : [];
         if ((!text && !files.length) || !thread)
           return new Refused(thread ? "empty message" : "unknown thread");
@@ -15648,6 +15665,7 @@ export class Book extends DurableObject<Env> {
               thread: thread === "main" ? "main" : "epic",
               files: files.length || undefined,
               marks: hasInlineMark(text) || undefined,
+              voice: files.some((f) => f.voice) || undefined,
               // From the message box under a doc (web/features/room-scope/controller.ts docHidesChat).
               doc: m.from_doc === true || undefined,
             },
