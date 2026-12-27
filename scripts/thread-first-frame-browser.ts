@@ -270,7 +270,7 @@ try {
       ).toBeVisible();
     const inbox = async () => {
       await visit(phone ? "/" : "/?inbox");
-      if (phone) await page.locator("[data-phone-tab=threads]").tap();
+      if (phone) await page.locator("[data-phone-tab=inbox]").tap();
     };
     const cases: {
       entry: string;
