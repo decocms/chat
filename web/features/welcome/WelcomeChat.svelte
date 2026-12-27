@@ -1014,6 +1014,7 @@
         request={sendToInbox}
         upload={noUpload}
         navigate={() => {}}
+        showAsk={() => {}}
         agents={dmAgents}
         voiceMessages={false}
       />

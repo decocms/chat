@@ -47,6 +47,7 @@
     vb,
     drafts,
     navigate: () => {},
+    showAsk: () => {},
     upload: () => new Promise(() => {}),
     speechFactory: null,
     mediaFactory: null,

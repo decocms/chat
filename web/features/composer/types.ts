@@ -49,6 +49,8 @@ export type ComposerProps = {
   request: RequestRoomCommand;
   upload: ComposerUpload;
   navigate: (id: number) => void;
+  /** "Ver" and "Próximo" of the asks for your ok: to the message, with no new history entry. */
+  showAsk: (id: number) => void;
   agents?: readonly ComposerAgent[];
   /** The room's agents by full form (shared/refs agentFullForms, from the roster): `@<handle>-<agent>` and the old
    *  order are tinted as the chat's chips are. */

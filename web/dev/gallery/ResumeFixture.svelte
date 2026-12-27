@@ -115,6 +115,7 @@
     draftReply: () => {},
     reply: () => {},
     navigate: () => {},
+    showAsk: () => {},
     openFile: () => {},
     agentSwitch: { off: () => state === "off", turnOn: () => {} },
   } as unknown as ChatActions;

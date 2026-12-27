@@ -283,7 +283,7 @@
     const next = jumps[jumpAt % jumps.length];
     if (!next) return;
     jumpAt = (jumpAt + 1) % jumps.length;
-    props.navigate(next.msg);
+    props.showAsk(next.msg);
   }
 
   const askNeed = $derived.by((): SlotNeedView | null => {

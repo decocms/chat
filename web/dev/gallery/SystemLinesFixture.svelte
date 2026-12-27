@@ -296,6 +296,7 @@
     draftReply: () => {},
     reply: () => {},
     navigate: () => {},
+    showAsk: () => {},
     openFile: () => {},
   } as unknown as ChatActions;
 </script>

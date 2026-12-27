@@ -10210,3 +10210,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Other people see the message some seconds later than with a text. A person who used the microphone to dictate must find "Ditar texto".
 - Undo: Revert the pull request. The messages that were sent stay as normal audio files with text.
 - Status: open
+
+### 2026-12-26 · fix/ask-jump-replaces-history · "Ver" and "Próximo" of the asks for your ok make no history entry
+
+- Agent: claude-opus-5-6
+- Context: Gimenes (room b1e9be13fb69, thread a42b173d, m9231): these buttons must navigate with a history replace. Each press made a new entry, as a message link does. After three presses, Back had to be pressed four times to leave the thread.
+- Decision:
+  - A press replaces the entry of the thread on screen. The address is that of the last ask, so a reload goes there. One Back leaves the thread.
+  - If the ask is in another thread, or the document is in the chat's place, the press makes a new entry, as before. Back then returns to what you had on screen.
+  - Message links, quotes, search results and the Inbox do not change.
+- Other options: Replace for each message of the same thread (a quote then loses the way back to the message that has it). Do not change the address (a reload then does not go to the ask).
+- Risk: low.
+- Undo: Revert the pull request.
+- Status: open
