@@ -88,6 +88,7 @@ const browser = await chromium.launch({
     `--use-file-for-fake-audio-capture=${sound}`,
   ],
 });
+const pageErrors: string[] = [];
 const results: Record<
   string,
   { ok: boolean; error?: string; detail?: unknown }
@@ -132,9 +133,10 @@ async function person(
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
   page.on("dialog", (dialog) => void dialog.accept());
-  page.on("pageerror", (error) =>
-    console.log(`page error (${email}): ${error.stack ?? error.message}`),
-  );
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message);
+    console.log(`page error (${email}): ${error.stack ?? error.message}`);
+  });
   await page.route("**/api/books/*/stt*", async (route) => {
     const answer = stt;
     if (answer.wait) await new Promise((done) => setTimeout(done, answer.wait));
@@ -667,6 +669,7 @@ try {
   await browser.close();
 }
 console.log(JSON.stringify(results, null, 2));
+assert.deepEqual(pageErrors, []);
 const failed = Object.entries(results).filter(([, r]) => !r.ok);
 assert.equal(
   failed.length,

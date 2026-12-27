@@ -60,18 +60,17 @@ export function deviceVoices(idb: IDBFactory | undefined): VoiceStore {
     });
   }
   /** A sound whose message was dropped from a full outbox has nobody to remove it. */
-  const prune = () =>
-    run("readwrite", (store) => {
-      const request = store.openCursor();
-      request.addEventListener("success", () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        const row = cursor.value as Partial<Row>;
-        if ((row.at ?? 0) < Date.now() - KEEP_MS) cursor.delete();
-        cursor.continue();
-      });
-      return request;
-    });
+  const prune = async () => {
+    const old = Date.now() - KEEP_MS;
+    for (const key of (await run("readonly", (store) => store.getAllKeys())) ??
+      []) {
+      const row = await run<Partial<Row> | undefined>("readonly", (store) =>
+        store.get(key),
+      );
+      if (row && (row.at ?? 0) < old)
+        await run("readwrite", (store) => store.delete(key));
+    }
+  };
   return {
     now: memory.now,
     async read(id) {
