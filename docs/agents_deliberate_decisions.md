@@ -10191,3 +10191,22 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. On a phone, your own plan usage is no longer in Equipe's card; it stays in "Seus agents" of the smart Inbox ("Uso e ritmo").
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-27 · feat/voice-messages · Voice messages take the microphone, and the message waits for its transcript
+
+- Agent: claude-opus-5-6
+- Context: The owner approved a mock of voice messages: the composer's microphone records, and dictation moves to the + menu. This replaces the microphone that dictates (feat/composer-mic-send-swap). The mock did not show how agents get the transcript, or what happens when a step fails.
+- Decision:
+  - A voice message is a normal message with a normal audio file. Its `text` is the transcript. Agents, search, notifications and the other clients need no change to read it or play it.
+  - The message goes to the room after its transcript. An agent wakes one time, with the words. The sender sees the bubble at once. In the mock, the message was sent first.
+  - The wait has a limit: 20 seconds and a tenth of the recording's length. After that, the message goes with no text.
+  - The message's copy of the file has an optional `voice` (length and 64 levels), sent in the optional `voice` field of `msg`. The player draws at once, and other audio files keep the browser's player. There is no D1 change.
+  - `read_room` marks the message in `voice`: the text is an automatic transcript and can have wrong words.
+  - The format is AAC in MP4 when the browser records it, else Opus in WebM. The app writes the length into the WebM file, because Chrome leaves it out.
+  - The limit is 5 minutes, so the file stays below the transcription's limit of 4 MB.
+  - "Não ouvida" is kept on each device. A synchronized state needs a table and a command.
+  - Nova thread takes voice messages. The welcome's Inbox composer does not, because its send takes only text.
+- Other options: Send the sound first and edit the message when the transcript comes (the agent wakes with no words, and the message shows "(editada)"). Transcribe on the server after the send (a new job and a new event for each client).
+- Risk: medium. Other people see the message some seconds later than with a text. A person who used the microphone to dictate must find "Ditar texto".
+- Undo: Revert the pull request. The messages that were sent stay as normal audio files with text.
+- Status: open

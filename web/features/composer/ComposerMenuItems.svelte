@@ -15,6 +15,7 @@
     close,
     allowed = () => true,
     onattach,
+    ondictate,
     onmention,
     onroom,
     onpoll,
@@ -24,6 +25,8 @@
     close: () => void;
     allowed?: (event: Event) => boolean;
     onattach: () => void;
+    /** "Ditar texto": what you say goes into the field. None when the browser cannot dictate. */
+    ondictate?: () => void;
     /** "Mencionar alguém" (@): the room's composer has it; the Home's ask doesn't. */
     onmention?: () => void;
     /** "Mencionar sala" (#): the room's composer has it; the Home's ask doesn't. */
@@ -45,7 +48,13 @@
   onclick={(event) => run(event, onattach)}
   ><Icon icon="paperclip" />{t("Anexar arquivo")}
   <small>{t("ou Cmd+V")}</small></Button
->{#if onmention}<Button
+>{#if ondictate}<Button
+    variant="menu"
+    role="menuitem"
+    data-composer-dictate
+    onclick={(event) => run(event, ondictate)}
+    ><Icon icon="microphone-01" />{t("Ditar texto")}</Button
+  >{/if}{#if onmention}<Button
     variant="menu"
     role="menuitem"
     onclick={(event) => run(event, onmention)}

@@ -2,6 +2,7 @@ import { chatMoment, deviceLocale } from "../chat/time";
 import { flatText } from "../../../shared/inline/flatten";
 import {
   MESSAGE_FILE_LIMIT,
+  MESSAGE_TEXT_LIMIT,
   POLL_QUESTION_LIMIT,
   POLL_OPTION_LIMIT,
   POLL_MIN_OPTIONS,
@@ -34,10 +35,20 @@ import {
   retryable,
   type OutboxItem,
   type OutboxStore,
+  type UnsentVoice,
 } from "./outbox";
 import { answeredBy, optimisticWaits } from "../waits/optimistic";
 import { clientClock, type ClientClock } from "../../lib/client/clock";
 import { attempt, CONFIRM_MS, createAction } from "../optimistic";
+import { clipText } from "../../../shared/inline/flatten";
+import { browserVoices, type VoiceStore } from "../voice/store";
+import type { VoiceRecording } from "../voice/recorder";
+import { packWave } from "../voice/wave";
+import { holdPage } from "../voice/unsaved";
+import { createContentRpcClient } from "../../../shared/contentRpc";
+import { overRpc } from "../app-navigation/newThread";
+import { createRoomApi, type FetchLike } from "../../app/transport";
+import { createVoiceApi } from "./voiceApi";
 import { noSendRecorder, type SendRecorder } from "./sendMetrics";
 export type ComposerPhase = "idle" | "pending" | "error" | "unconfirmed";
 export type PollDraft = {
@@ -137,6 +148,21 @@ export interface ComposerEntry {
    *  MESSAGE_TEXT_LIMIT is uploaded first as `fileName` (LONG_MESSAGE_FILE, translated) and goes as that file
    *  alone, with no text: the box empties when the upload is done. */
   submit(o?: { invite?: readonly string[]; fileName?: string }): Promise<void>;
+  /** Sends a voice message, at once and alone: the typed text and its files stay in the box, and the message you
+   *  answer goes with it. Its sound stays on this device until the room has it. False: nothing was sent. */
+  sendVoice(
+    recording: VoiceRecording,
+    o: {
+      name: string;
+      textName: string;
+      lang: string;
+      /** For a composer with no chat to show an unsent message: one that fails comes back to `keptVoice`, and this
+       *  hears it. */
+      back?: () => void;
+    },
+  ): boolean;
+  /** A recording that waits for this thread's composer: you left while you recorded it, or its send failed (`back`). */
+  keptVoice: Writable<VoiceRecording | null>;
   /** Your unsent messages of this thread (composer/outbox.ts), oldest first. */
   outbox: Readable<readonly OutboxItem[]>;
   /** Sends a failed message again with the same client_id (a new one only after "idempotency conflict"). */
@@ -169,6 +195,57 @@ export function sendAnswer(
   const lost = outcome === "refused" && (reason === "offline" || !!transport);
   return [lost ? "lost" : outcome, reason];
 }
+/** What a voice message needs besides the room's own ports. The transcript is Whisper's, the dictation's route. */
+export type VoicePorts = {
+  store: VoiceStore;
+  transcribe(
+    room: Room,
+    sound: Blob,
+    lang: string,
+    signal: AbortSignal,
+  ): Promise<string>;
+  /** The room without its open thread: you left the thread while the sound was going up, and it still goes. */
+  away?(roomId: string): {
+    request: RequestRoomCommand;
+    upload: ComposerUpload;
+  };
+};
+/** The answers of a port of a thread that you left. */
+const LEFT = /^(cancelled|disconnected)$/;
+/** What the transcription expects to hear: the room's name, its people and its open threads. */
+export const speechPrompt = (room: Room) =>
+  `Conversa no deco.chat, sala ${room.book.title}. Pessoas: ${room.members.map((email) => email.split("@")[0]).join(", ")}. Threads: ${room.epics
+    .filter((epic) => !epic.done)
+    .slice(0, 15)
+    .map((epic) => epic.title)
+    .join("; ")}.`.slice(0, 600);
+const appVoice = (): VoicePorts => ({
+  store: browserVoices(),
+  transcribe: (room, sound, lang, signal) =>
+    createVoiceApi().transcribe(
+      room.id,
+      sound,
+      { lang, prompt: speechPrompt(room) },
+      signal,
+    ),
+  away: (roomId) => {
+    const send: FetchLike = globalThis.fetch.bind(globalThis);
+    return {
+      request: overRpc(createContentRpcClient(send), roomId),
+      upload: (input, signal) =>
+        createRoomApi(roomId, (url, init) =>
+          send(url, { ...init, signal }),
+        ).uploadFile(input),
+    };
+  },
+});
+/** The answers of an upload that another try does not change. */
+const UPLOAD_REFUSED =
+  /^(file-|account-changed|forbidden|not a member|this room is archived)/i;
+/** A voice message's upload can take this long (about 2 MB for the longest one). */
+export const VOICE_UPLOAD_MS = 60_000;
+/** The message waits this long for its transcript, and a tenth of its own length more; then it goes without one. */
+export const VOICE_TEXT_MS = 20_000;
 /** No persistence: the drafts live in memory only (tests, and a browser without storage). */
 const memoryOnly: DraftStore = {
   read: () => undefined,
@@ -210,6 +287,7 @@ export function createComposerDrafts(
   outboxStore: OutboxStore = memoryOutbox,
   /** Each send's phases, for the send metrics (sendMetrics.ts). */
   metrics: SendRecorder = noSendRecorder,
+  voices: VoicePorts = appVoice(),
 ) {
   let active = true,
     epoch = 0,
@@ -359,6 +437,11 @@ export function createComposerDrafts(
     let live = false;
     // A long text being uploaded as its .md file (submit): a second Enter meanwhile does nothing.
     let converting = false;
+    const keptVoice = writable<VoiceRecording | null>(null);
+    // The transcripts of the unsent voice messages: a retry does not ask (and pay) for one again.
+    const spoken = new Map<string, string>();
+    const backs = new Map<string, () => void>();
+    keptVoice.subscribe((value) => holdPage(keptVoice, !!value));
     const uploadOwners = new Map<number, AbortController>();
     const valid = () =>
       storageAvailable &&
@@ -385,6 +468,13 @@ export function createComposerDrafts(
     function forget(clientId: string) {
       cancel(sends.get(clientId));
       sends.delete(clientId);
+    }
+    /** The sound of a voice message that is over: in the room, or discarded. */
+    function dropVoice(item: OutboxItem) {
+      if (!item.voice) return;
+      spoken.delete(item.clientId);
+      if (backs.delete(item.clientId)) holdPage(item.clientId, false);
+      voices.store.remove(item.clientId);
     }
     /** The room's copy of an unsent message: by its client_id at once (also before the room's answer); by its
      *  content only after an ok answer, for a message without an id (an older server). */
@@ -413,9 +503,10 @@ export function createComposerDrafts(
       );
       if (!echoed.length) return;
       const ids = new Set(echoed.map((item) => item.clientId));
-      for (const id of ids) {
-        metrics.confirmed(id);
-        forget(id);
+      for (const item of echoed) {
+        metrics.confirmed(item.clientId);
+        forget(item.clientId);
+        dropVoice(item);
       }
       outbox.update((list) => list.filter((item) => !ids.has(item.clientId)));
       // A plain send needs no line under the chat (its row says it): "Enviado" is for screen readers only.
@@ -468,18 +559,41 @@ export function createComposerDrafts(
       console.warn("send refused", error);
       forget(clientId);
       patch(clientId, { status: "failed", error });
+      if (backs.has(clientId)) void takeBackVoice(clientId);
+    }
+    /** A failed voice message goes back into the box, and so does the message it answers. */
+    async function takeBackVoice(clientId: string) {
+      const item = get(outbox).find((one) => one.clientId === clientId),
+        heard = backs.get(clientId);
+      if (!item?.voice) return;
+      const { voice, replyId } = item,
+        blob = await voices.store.read(clientId);
+      if (!blob || !alive) return;
+      keptVoice.set({
+        blob,
+        ms: voice.ms,
+        levels: voice.wave.map((level) => level / 100),
+      });
+      if (replyId !== undefined)
+        state.update((s) => ({ ...s, replyId: s.replyId ?? replyId }));
+      entry.discard(clientId);
+      heard?.();
     }
     /** A text too long for a message, uploaded as a Markdown file through the composer's upload (the 20 s deadline
      *  of `pump`). The file's metadata, or the error the composer shows (composerError). */
-    async function uploadText(
-      text: string,
-      name: string,
+    const uploadText = (text: string, name: string, send = upload) =>
+      uploadOne(
+        new File([text], name, { type: "text/markdown" }),
+        send,
+        20_000,
+      );
+    async function uploadOne(
+      input: File,
+      send: ComposerUpload | undefined,
+      wait: number,
     ): Promise<Attachment | string> {
-      const send = upload;
       if (!send) return "offline";
-      const file = normalizeFile(
-          new File([text], name, { type: "text/markdown" }),
-        ),
+      const file = normalizeFile(input),
         issue = fileIssue(file);
       if (issue) return `file-${issue}: ${file.name}`;
       const controller = new AbortController();
@@ -495,7 +609,7 @@ export function createComposerDrafts(
           deadline = clock.schedule(() => {
             reject(new Error("timeout"));
             controller.abort();
-          }, 20_000);
+          }, wait);
           send(
             { name: file.name, type: mediaType(file.type), body: file },
             controller.signal,
@@ -509,9 +623,110 @@ export function createComposerDrafts(
         controllers.delete(controller);
       }
     }
+    /** The transcript of a voice message, or "" when there is none in time. Asked twice at most. */
+    async function transcript(
+      item: OutboxItem & { voice: UnsentVoice },
+      sound: Blob,
+      snapshot: Room,
+    ): Promise<string> {
+      const known = spoken.get(item.clientId);
+      if (known !== undefined) return known;
+      const controller = new AbortController();
+      controllers.add(controller);
+      let deadline: unknown;
+      const late = new Promise<string>((resolve) => {
+        controller.signal.addEventListener("abort", () => resolve(""), {
+          once: true,
+        });
+        deadline = clock.schedule(
+          () => controller.abort(),
+          VOICE_TEXT_MS + item.voice.ms / 10,
+        );
+      });
+      const ask = async () => {
+        for (let again = false; ; again = true)
+          try {
+            const text = await voices.transcribe(
+              snapshot,
+              sound,
+              item.voice.lang,
+              controller.signal,
+            );
+            spoken.set(item.clientId, text.trim());
+            return text.trim();
+          } catch (error) {
+            if (again || controller.signal.aborted) {
+              console.warn("voice message without a transcript", error);
+              return "";
+            }
+            await new Promise<void>((resolve) => clock.schedule(resolve, 2000));
+          }
+      };
+      try {
+        return await Promise.race([ask(), late]);
+      } finally {
+        clock.cancel(deadline);
+        controllers.delete(controller);
+      }
+    }
+    /** A voice message before its send: its sound goes up, and its text is what was said. The two go together; a
+     *  failed transcript never stops the sound. What is done stays done for a retry. */
+    async function prepareVoice(
+      item: OutboxItem & { voice: UnsentVoice },
+      own: () => boolean,
+    ): Promise<boolean> {
+      const { clientId, voice } = item,
+        snapshot = room,
+        send = upload;
+      const sound = await voices.store.read(clientId);
+      if (!own()) return false;
+      if (!sound || !snapshot) {
+        fail(clientId, sound ? "offline" : "voice-lost");
+        return false;
+      }
+      const said = transcript(item, sound, snapshot);
+      let files = item.files;
+      if (!files.length) {
+        const file = new File([sound], voice.name, { type: voice.type });
+        let meta = await uploadOne(file, send, VOICE_UPLOAD_MS);
+        if (typeof meta === "string" && LEFT.test(meta) && own()) {
+          const away = voices.away?.(scope.roomId);
+          if (away) meta = await uploadOne(file, away.upload, VOICE_UPLOAD_MS);
+        }
+        if (!own()) return false;
+        if (typeof meta === "string") {
+          // No answer from the server: it goes again by itself when the room is live, as a text does.
+          fail(clientId, UPLOAD_REFUSED.test(meta) ? meta : "offline");
+          return false;
+        }
+        files = [{ ...meta, voice: { ms: voice.ms, wave: voice.wave } }];
+        patch(clientId, { files });
+      }
+      const words = await said;
+      if (!own()) return false;
+      const parent = [...snapshot.messages, ...(snapshot.origins || [])].find(
+        (message) => message.id === item.replyId,
+      );
+      let text = askReplyText(snapshot, parent, words);
+      // A transcript over the room's limit: its start as the text, and all of it as a file (as a long typed text).
+      if (goesAsFile(text)) {
+        let all = await uploadText(text, voice.textName, send);
+        if (typeof all === "string" && LEFT.test(all) && own())
+          all = await uploadText(
+            text,
+            voice.textName,
+            voices.away?.(scope.roomId).upload,
+          );
+        if (!own()) return false;
+        if (typeof all !== "string") files = [...files, all];
+        text = `${clipText(text, MESSAGE_TEXT_LIMIT - 1).trimEnd()}…`;
+      }
+      patch(clientId, { files, text, voice: { ...voice, said: true } });
+      return true;
+    }
     /** Sends an unsent message (again) with its client_id: the room answers a retry with the first copy. */
     async function deliver(clientId: string) {
-      const item = get(outbox).find((one) => one.clientId === clientId);
+      let item = get(outbox).find((one) => one.clientId === clientId);
       if (!item || !alive || !active) return;
       cancel(sends.get(clientId));
       const op: { token: symbol; ack: boolean; timer?: unknown } = {
@@ -524,24 +739,43 @@ export function createComposerDrafts(
       const own = () =>
         alive && active && sends.get(clientId)?.token === op.token;
       const send = request;
+      if (item.voice && !item.voice.said) {
+        if (!(await prepareVoice({ ...item, voice: item.voice }, own))) return;
+        item = get(outbox).find((one) => one.clientId === clientId);
+        if (!item) return;
+      }
+      const { thread, text, files, replyId, invite, ts } = item;
+      const voice = files.find((file) => file.voice);
       // Your reply answers what waited on you (the orange message, the red number): it goes at once (waits/optimistic.ts),
       // as the room clears it (src/book.ts answeredHere): the replied message's wait, and the asks and the answers to
       // your Home requests in its thread, and the thread's "ready to close".
       const hidden = optimisticWaits.hide(
-        answeredBy(scope.roomId, item.thread, item.replyId),
+        answeredBy(scope.roomId, thread, replyId),
       );
-      metrics.request(clientId, scope.roomId, item.ts);
+      metrics.request(clientId, scope.roomId, ts);
       const { outcome, answer, error } = await attempt(() => {
         if (!send) throw new Error("offline");
-        return send({
+        const command: Parameters<RequestRoomCommand>[0] = {
           t: "msg",
-          thread: item.thread,
-          text: item.text,
-          files: item.files.map((file) => file.id),
-          reply_to: item.replyId,
+          thread,
+          text,
+          files: files.map((file) => file.id),
+          ...(voice?.voice
+            ? { voice: { file: voice.id, ...voice.voice } }
+            : {}),
+          reply_to: replyId,
           client_id: clientId,
-          ...(item.invite?.length ? { invite: [...item.invite] } : {}),
+          ...(invite?.length ? { invite: [...invite] } : {}),
           sent_via: "web",
+        };
+        const sent = send(command);
+        if (!voice) return sent;
+        return sent.then(async (result) => {
+          const away =
+            !result.ok && LEFT.test(result.error) && own()
+              ? voices.away?.(scope.roomId)
+              : undefined;
+          return away ? away.request(command) : result;
         });
       });
       // Settled by what the room said, whoever owns the send now.
@@ -894,6 +1128,47 @@ export function createComposerDrafts(
         }));
         await deliver(clientId);
       },
+      keptVoice,
+      sendVoice(recording, o) {
+        if (!valid() || !request) return false;
+        const { replyId } = get(state),
+          clientId = crypto.randomUUID(),
+          type = mediaType(recording.blob.type);
+        voices.store.write(clientId, recording.blob);
+        if (o.back) {
+          backs.set(clientId, o.back);
+          holdPage(clientId, true);
+        }
+        const item: OutboxItem = {
+          clientId,
+          thread: scope.thread,
+          text: "",
+          files: [],
+          replyId,
+          ts: Date.now(),
+          baseline: maxMessageId(room!),
+          status: "sending",
+          voice: {
+            name: o.name,
+            textName: o.textName,
+            type,
+            size: recording.blob.size,
+            ms: Math.round(recording.ms),
+            wave: packWave(recording.levels),
+            lang: o.lang,
+          },
+        };
+        outbox.update((list) => [...list, item]);
+        sent(scope);
+        state.update((s) => ({
+          ...s,
+          replyId: undefined,
+          revision: replyId === undefined ? s.revision : s.revision + 1,
+          notice: "",
+        }));
+        void deliver(clientId);
+        return true;
+      },
       outbox: { subscribe: outbox.subscribe },
       retry(clientId: string) {
         if (!valid()) return;
@@ -920,6 +1195,7 @@ export function createComposerDrafts(
         if (!item || item.status !== "failed") return;
         metrics.discard(clientId);
         forget(clientId);
+        dropVoice(item);
         outbox.update((list) =>
           list.filter((one) => one.clientId !== clientId),
         );
@@ -984,6 +1260,10 @@ export function createComposerDrafts(
         for (const op of sends.values()) cancel(op);
         sends.clear();
         outbox.set([]);
+        keptVoice.set(null);
+        spoken.clear();
+        for (const id of backs.keys()) holdPage(id, false);
+        backs.clear();
         polling.reset(null);
         pollOperation = undefined;
         for (const controller of uploadOwners.values()) controller.abort();
@@ -1128,6 +1408,7 @@ export function createComposerDrafts(
               !s.replyId &&
               !s.attachments.length &&
               !get(candidate.outbox).length &&
+              !get(candidate.keptVoice) &&
               !s.poll.question &&
               !s.poll.options.some((value) => value) &&
               !s.poll.multi &&

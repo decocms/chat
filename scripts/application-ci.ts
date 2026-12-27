@@ -301,6 +301,13 @@ try {
             args: [],
             output: resolve(reportDirectory, "composer-slot"),
           },
+          // Voice messages with a fake microphone: record, hold, listen, send, failures, leave, and the dictation.
+          {
+            name: "voice messages",
+            script: "scripts/voice-message-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "voice-message"),
+          },
         ]
       : suite === "application"
         ? [

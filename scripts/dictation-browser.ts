@@ -68,7 +68,7 @@ export async function auditDictation(fixture: ApplicationAuditFixture) {
     liveModeRequests: number;
     sttRequests: number;
     messageWrites: number;
-    sameButton: boolean;
+    sameField: boolean;
     afterStart: MediaSnapshot | null;
     afterCancel: MediaSnapshot | null;
     error: string;
@@ -82,7 +82,7 @@ export async function auditDictation(fixture: ApplicationAuditFixture) {
     liveModeRequests: 0,
     sttRequests: 0,
     messageWrites: 0,
-    sameButton: false,
+    sameField: false,
     afterStart: null,
     afterCancel: null,
     error: "",
@@ -192,7 +192,7 @@ export async function auditDictation(fixture: ApplicationAuditFixture) {
         (event) => {
           if (
             event.target instanceof Element &&
-            event.target.closest('button[aria-label="Dictate message"]')
+            event.target.closest("[data-composer-dictate]")
           )
             state.pointer = event.pointerId;
         },
@@ -244,7 +244,7 @@ export async function auditDictation(fixture: ApplicationAuditFixture) {
       assert.equal(new URL(page.url()).pathname, `/b/${fixture.roomId}`);
       await expect(page.locator("[data-composer] textarea")).toBeVisible();
       await expect(
-        page.getByRole("button", { name: "Dictate message", exact: true }),
+        page.getByRole("button", { name: "Record voice message", exact: true }),
       ).toBeEnabled();
       assert.deepEqual(await media(), {
         streams: 0,
@@ -260,30 +260,36 @@ export async function auditDictation(fixture: ApplicationAuditFixture) {
         pointer: null,
       });
     });
-    const mic = page.getByRole("button", {
-      name: "Dictate message",
+    // Dictation is in the + menu; the composer's microphone records a voice message (voice-message-browser.ts).
+    const more = page.locator("[data-composer] [data-composer-more]");
+    const composer = await page
+      .locator("[data-composer] textarea")
+      .elementHandle();
+    assert(composer);
+    original = composer;
+    const stop = page.getByRole("button", {
+      name: "Stop dictating",
       exact: true,
     });
-    const heldButton = await mic.elementHandle();
-    assert(heldButton);
-    original = heldButton;
-    const box = await mic.boundingBox();
-    assert(box);
-    await operation("mic tap starts actual browser capture", async () => {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.up();
-      await expect.poll(async () => (await media()).activeTracks).toBe(1);
-      await expect(mic).toHaveAttribute("aria-pressed", "true");
-      await expect.poll(async () => (await media()).recorderStarts).toBe(1);
-      report.sameButton = await heldButton.evaluate((node) => node.isConnected);
-      assert(report.sameButton);
-      report.afterStart = await media();
-      assert.equal(report.afterStart.streams, 1);
-      assert.equal(report.liveModeRequests, 0);
-      assert.equal(report.sttRequests, 0);
-      assert.equal(report.messageWrites, 0);
-    });
+    await operation(
+      "the menu's Dictate text starts actual capture",
+      async () => {
+        await more.click();
+        await page
+          .getByRole("menuitem", { name: "Dictate text", exact: true })
+          .click();
+        await expect.poll(async () => (await media()).activeTracks).toBe(1);
+        await expect(stop).toHaveAttribute("aria-pressed", "true");
+        await expect.poll(async () => (await media()).recorderStarts).toBe(1);
+        report.sameField = await composer.evaluate((node) => node.isConnected);
+        assert(report.sameField);
+        report.afterStart = await media();
+        assert.equal(report.afterStart.streams, 1);
+        assert.equal(report.liveModeRequests, 0);
+        assert.equal(report.sttRequests, 0);
+        assert.equal(report.messageWrites, 0);
+      },
+    );
     await operation(
       "Escape cancels actual media without sending or transcription",
       async () => {
