@@ -2,15 +2,15 @@
 
 ## Runtime
 
-| Item                     | Use                                                                                                       |
-| ------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Cloudflare Workers       | All server code. Configuration in `wrangler.jsonc`.                                                       |
-| Durable Objects (SQLite) | `Book` (room), `DocRoom` (document), `Person` (person).                                                   |
-| D1, R2, KV               | Shared index, files, OAuth. See [architecture.md](architecture.md).                                       |
+| Item                     | Use                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare Workers       | All server code. Configuration in `wrangler.jsonc`.                                                                 |
+| Durable Objects (SQLite) | `Book` (room), `DocRoom` (document), `Person` (person).                                                             |
+| D1, R2, KV               | Shared index, files, OAuth. See [architecture.md](architecture.md).                                                 |
 | Workers AI               | Speech-to-text (`@cf/openai/whisper-large-v3-turbo`). Text to speech for the deco pager (`@cf/deepgram/aura-2-en`). |
-| Realtime SFU             | Voice, camera and screen share in a room's call (`src/calls.ts`). No SDK: the Worker calls its HTTPS API. |
-| Email Sending            | Invites and mention emails.                                                                               |
-| OpenRouter               | Text models and Jev (`MODEL_*` variables).                                                                |
+| Realtime SFU             | Voice, camera and screen share in a room's call (`src/calls.ts`). No SDK: the Worker calls its HTTPS API.           |
+| Email Sending            | Invites and mention emails.                                                                                         |
+| OpenRouter               | Text models and Jev (`MODEL_*` variables).                                                                          |
 
 ## Languages and libraries
 
@@ -22,7 +22,7 @@
 | Call              | `@sapphi-red/web-noise-suppressor` 0.4.2 (MIT): RNNoise in an AudioWorklet, takes the noise around the person out of the microphone before it goes to the call. It loads when a person joins a call with the noise suppression on (300 KB of WebAssembly).                                                                                   |
 | Call              | `@mediapipe/tasks-vision` 1.2.3 (Apache 2.0): finds the person in the camera's picture for the background blur. It loads only when a person turns the blur on.                                                                                                                                                                               |
 | Terminal          | xterm.js 5.5.0 and addon-fit 0.10.0 (licenses in `public/licenses/`)                                                                                                                                                                                                                                                                         |
-| CLI terminals     | `@xterm/headless` 5.5.0 (MIT), bundled in the CLI: the screen of each agent terminal that the runner hosts itself (`cli/nativeTerminals.ts`, opt-in `deco-chat watch --terminals native`).
+| CLI terminals     | `@xterm/headless` 5.5.0 (MIT), bundled in the CLI: the screen of each agent terminal that the runner hosts itself (`cli/nativeTerminals.ts`, opt-in `deco-chat watch --terminals native`).                                                                                                                                                   |
 | The deco.chat app | [decocms/chat-desktop](https://github.com/decocms/chat-desktop) (Rust, eframe/egui; its own `Cargo.lock`), built and released there (its `release.yml`). Packaging there: WiX 5.0.2 (`dotnet tool`) for the `.msi`, appimagetool 1.9.1 (SHA-256 pinned) for the AppImage, `dpkg-deb` for the `.deb`. None is a dependency in `package.json`. |
 
 ## Type safety and RPC
@@ -82,7 +82,7 @@
 1. Add a dependency only if the platform or the code cannot do it in a small amount of work.
 2. Pin the exact version for browser and security code.
 3. Do not add a dependency that the browser bundle does not need into the browser.
-4. Record each new dependency in `agents_deliberate_decisions.md`.
+4. Record each new dependency in the decision log (AGENTS.md, "Deliberate decisions").
 
 ## Third-party assets
 

@@ -97,7 +97,7 @@ const PUBLIC_DOMAINS = new Set([
   "fastmail.com",
 ]);
 
-/** The company domain of an email ("deco.cx" for gimenes@deco.cx), or null for a free provider or no domain. People
+/** The company domain of an email ("example.com" for ana@example.com), or null for a free provider or no domain. People
  *  with the same company domain can find each other in "Nova mensagem" and DM without a request (Gimenes #5006). */
 export function corporateDomain(email: string): string | null {
   const at = email.lastIndexOf("@");

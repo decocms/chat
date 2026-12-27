@@ -3745,7 +3745,7 @@ export const uploadsApi = meApi
     );
   })
   // The external people one by one, with e-mails, for the same app (deco_chat_external_people). Only the report rooms
-  // (Cecilia, 2026-12-16; see docs/agents_deliberate_decisions.md).
+  // (Cecilia, 2026-12-16; see the decision log in decocms/context).
   .get("/api/metrics/external-people", async (c) => {
     const svc = c.get("svc"),
       room = c.req.query("room") ?? "";

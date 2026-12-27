@@ -1,7 +1,7 @@
 // Incoming webhooks, one per thread (Discord style): `POST /hooks/<id>/<token>` writes one line into the thread, no
 // session. Each hook is a BOT: a real `agents` + `room_agents` row (kind "webhook", no machine, switch off, owned by
 // its own synthetic email hook-<id>@webhook.invalid, no person), and the post goes through the same Book.agentPost as any agent's, with the bot's agent_id, name
-// and kind (docs/agents_deliberate_decisions.md). The line never wakes an agent. A member sets what it does for people
+// and kind (the decision log in decocms/context). The line never wakes an agent. A member sets what it does for people
 // (`notify`: silent, unread or push, at most HOOK_NOTIFY_PER_HOUR notifying lines an hour) and which people it may
 // @mention (`mentions`). The body may carry a native card with links and local state only (hookCard). D1 holds thread_hooks (src/index.ts SCHEMA): it only links
 // hook -> thread -> bot and keeps the token, because the public route knows the id, not the room. The token is stored

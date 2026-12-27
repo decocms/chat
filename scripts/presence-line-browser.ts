@@ -1,4 +1,4 @@
-// Presence moves nothing (docs/agents_deliberate_decisions.md, feat/presence-reserved-line), in real Chromium against
+// Presence moves nothing (the decision log in decocms/context, feat/presence-reserved-line), in real Chromium against
 // a real loopback Worker. CI runs it with the composer-paste suite. Four pages of one person (1440 and 390 px, light
 // and dark), and one more scrolled up, watch a room while others read, an agent works and ends, and a reaction comes.
 // After each step every message must be where it was, within 1px. TEST_PRESENCE_MEASURE=1 only writes the numbers

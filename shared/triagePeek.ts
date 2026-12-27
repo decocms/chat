@@ -6,7 +6,7 @@
 /** Rows in one request. */
 export const TRIAGE_PEEK_MAX = 20;
 /** The thread's preview: at least its last TRIAGE_THREAD_MIN messages, and all of the last TRIAGE_THREAD_RECENT_MS
- *  when there are more, up to TRIAGE_THREAD_MAX (docs/agents_deliberate_decisions.md, "Triage preview: how much"). */
+ *  when there are more, up to TRIAGE_THREAD_MAX (the decision log in decocms/context, "Triage preview: how much"). */
 export const TRIAGE_THREAD_MIN = 30;
 export const TRIAGE_THREAD_RECENT_MS = 2 * 24 * 3600e3;
 export const TRIAGE_THREAD_MAX = 80;

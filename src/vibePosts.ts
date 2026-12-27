@@ -7,7 +7,7 @@
 // Book.vibeSay is the one writer of @vibe messages.
 // The call's own lines (summary, recorder notices, unattributed transcript lines) are not @vibe's: Book.callNote
 // writes them with tag "recorder" (shared/call.ts CALL_NOTE_TAG), and this switch does not apply to them.
-// Undo: set VIBE_POSTS to true (docs/agents_deliberate_decisions.md, "@vibe posts nothing in rooms").
+// Undo: set VIBE_POSTS to true (the decision log in decocms/context, "@vibe posts nothing in rooms").
 export const VIBE_POSTS: boolean = false;
 
 /** User-scheduled reminders run independently of automatic housekeeper posts. */

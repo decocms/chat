@@ -10,7 +10,7 @@
 
 <!-- List each command that you ran and its result. Example: `bun run check`: pass. -->
 
-- 
+-
 
 ## Router bench
 
@@ -24,7 +24,7 @@ chat-ux:
 
 ## Deliberate decisions
 
-<!-- Link the new entries in docs/agents_deliberate_decisions.md. If there are no new entries, write "none". -->
+<!-- Link the decocms/context pull request with the new entries in the decision log (AGENTS.md, "Deliberate decisions"). Do not copy the entries here: this repository is public. If there are no new entries, write "none". -->
 
 ## Screens
 
