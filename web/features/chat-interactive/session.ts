@@ -62,6 +62,7 @@ export function createInteractiveSession(
       kind === "permission" ? m.text : undefined,
     ]);
   }
+  let failure: number | undefined;
   function settled(op: Operation) {
     if (!room || !message) return true;
     if (op.kind === "reply")
@@ -144,7 +145,7 @@ export function createInteractiveSession(
         lastAnswer = again;
       } else if (op.kind !== "close" && active) {
         console.warn("interactive answer refused", state.error);
-        snackbar.fail(
+        failure = snackbar.fail(
           state.error,
           op.kind === "reply"
             ? "Resposta não enviada."
@@ -249,6 +250,8 @@ export function createInteractiveSession(
     },
     dispose() {
       active = false;
+      // Its "Tentar de novo" goes with it: in another room it would do nothing.
+      if (failure !== undefined) snackbar.dismiss({ id: failure });
       lastAnswer = undefined;
       action.reset(null);
       operation = undefined;

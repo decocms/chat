@@ -6,10 +6,10 @@ import {
   translateFailure,
 } from "./errors";
 /**
- * The warnings standard (approved by Pamela, deco.chat thread eaf90a50; ds-aviso v4): a background failure with no place
- * on screen is a snackbar at the foot of the room, one at a time, the newest in place of the one before. A failure
- * whose origin is on screen is a line next to it ("Não enviada · Tentar de novo" under a message, a card, a
- * permission). The connection is not a snackbar: it is the status chip (connection.ts, ConnectionChip.svelte).
+ * The results of what a person did, as the composer's slot shows them (composer/ComposerSlot.svelte): a background
+ * failure with no place on screen, "Copiado", "Thread deletada · Desfazer". One at a time, the newest first
+ * (composer/slotMachine.ts). A failure whose origin is on screen is a line next to it ("Não enviada · Tentar de novo"
+ * under a message). The connection is in the same slot (link.ts).
  *
  * The person never sees the server's text (`e.message`, "429", "internal error"): each reason maps to one line of the
  * catalogue below, or to its own sentence when the room refused it for a known reason (refusals.ts: "Você só pode
@@ -26,7 +26,7 @@ export const SNACK_COPY: Readonly<
   answer: "Resposta não enviada.",
   rate: RATE_COPY,
 };
-/** The line a snackbar shows (a `t()` key): its own text, else its kind's. */
+/** The line a result shows (a `t()` key): its own text, else its kind's. */
 export const snackText = (snack: { kind: SnackKind; text?: string }) =>
   snack.text ??
   (snack.kind === "generic" || snack.kind === "notice"
@@ -39,21 +39,37 @@ export const SNACK_MS: Readonly<Record<SnackKind, number | null>> = {
   generic: 8_000,
   notice: 2_500,
 };
-/** The connection chip comes only after this long without a connection: a short drop shows nothing. */
+/** The connection shows only after this long without a connection: a short drop shows nothing. */
 export const CONN_DELAY_MS = 2_000;
 /** "Reconectando…" becomes "Sem conexão · Tentar de novo" after this long without a connection (at once from
  *  CONN_DELAY_MS when the browser says it is offline). */
 export const CONN_OFFLINE_MS = 15_000;
 /** "Conectado" stays this long, only after "Sem conexão" showed. */
 export const CONN_BACK_MS = 2_000;
-/** The snackbar's icon is always `info-circle` (ds-aviso v4). */
-export const snackIcon = (_kind: SnackKind): IconName => "info-circle";
+/** done: what you asked is done. failed: it is not, or you cannot. info: it goes on by itself. */
+export type SnackTone = "done" | "failed" | "info";
+export const snackIcon = (tone: SnackTone): IconName =>
+  tone === "failed"
+    ? "alert-circle"
+    : tone === "done"
+      ? "check"
+      : "info-circle";
+/** The button of a failed action, in both languages: a notice comes already translated. */
+const AGAIN = ["Tentar de novo", "Try again"];
+/** A notice's tone from its text. The catalogue writes a failure as a sentence with a period ("Esta thread não existe
+ *  mais."), a state without one ("Thread deletada") and what goes on with "…". A button tells more than the period:
+ *  only a failure has "Tentar de novo". */
+export function noticeTone(text: string, button?: string): SnackTone {
+  if (button) return AGAIN.includes(button) ? "failed" : "done";
+  if (text.endsWith("…")) return "info";
+  return text.endsWith(".") ? "failed" : "done";
+}
 /** Only these can have a button: "Muitas tentativas." never has one. A `notice`'s button is its own ("Desfazer",
  *  "Recarregar"). */
 export const snackRetries = (kind: SnackKind) =>
   kind === "answer" || kind === "generic" || kind === "notice";
 export { isRateLimited };
-/** The snackbar for a failed background action (errors.ts): "too many" is `rate` (4 s, no button); a known reason
+/** The result for a failed background action (errors.ts): "too many" is `rate` (4 s, no button); a known reason
  *  is its own sentence, with no button (the room would refuse it again); else the action's line with "Tentar de
  *  novo". `action`: "Não deu para <ação>." (`answer` for an answer to a card or a permission). */
 export function failureSnack(

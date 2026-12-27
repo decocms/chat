@@ -299,9 +299,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     attentionElement: HTMLElement | null = null;
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0;
-  // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): the last one shown
-  // here goes away with the room.
-  let noticeId: number | null = null;
+  // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
+  // here go away with the room, so no button of theirs is in another one.
+  const noticeIds: number[] = [];
   let pendingMessage: {
     id: number;
     thread?: string;
@@ -334,7 +334,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         : CHAT_WINDOW_DRAW,
     below: (value) => below.set(value),
     // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
-    readPoint: (roomId) => services.stateModule.openedReadPoint(roomId),
+    readPoint: (roomId, thread) =>
+      services.stateModule.openedReadPoint(roomId, thread),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -546,7 +547,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     duration = 7000,
     action: NoticeAction | null = null,
   ) {
-    noticeId = snackbar.notice(
+    const id = snackbar.notice(
       text,
       duration,
       action
@@ -558,6 +559,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           }
         : undefined,
     );
+    noticeIds.push(id);
   }
   /** Closes the open sheet before a navigation; true: the navigation takes its history entry. The
    *  phone's threads list is the page that slides away: it stays until the route changes, which closes it. */
@@ -633,6 +635,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current() || defer(() => richNavigate(target))) return;
     const thread = target.id ?? selected();
     if (!roomHasThread(room()!, thread)) {
+      // The saved room, before the server's state: only that state says that the thread is gone.
+      if (services.rootRoom.read().phase === "cached") {
+        services.actions.navigate(
+          {
+            roomId: scope.roomId,
+            thread,
+            ...(target.kind === "document" ? { document: true } : {}),
+          },
+          leaveSheet(),
+        );
+        return;
+      }
       showNotice(t("Esta thread não existe mais."));
       return;
     }
@@ -833,7 +847,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   function openAgentDocument(epic: string) {
     if (!current() || defer(() => openAgentDocument(epic))) return;
     if (epic && !room()!.epics.some((entry) => entry.id === epic)) {
-      showNotice(t("Esta thread não existe mais."));
+      // The server checked the thread before it sent this (Book.agentOpenDoc), so the room here is behind it, also when
+      // it is live: the room is read again, and that state says if the thread is gone.
+      services.actions.navigate(
+        { roomId: scope.roomId, thread: epic, document: true },
+        leaveSheet(),
+      );
       return;
     }
     if (epic && selected() !== epic) pickThread(epic);
@@ -1142,10 +1161,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       snapshot.snapshotGeneration === lastGeneration
         ? viewport.historyStart(snapshot.historyPage)
         : undefined;
+    const fresh = lastGeneration !== snapshot.snapshotGeneration;
     synchronizing = true;
     try {
-      const value = snapshot.room,
-        fresh = lastGeneration !== snapshot.snapshotGeneration;
+      const value = snapshot.room;
       suggestionIntent = mutations.suggestionIntent();
       const changed = viewport.sync(
         value,
@@ -1285,7 +1304,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     project(
       viewport.pinned()
         ? undefined
-        : historyStart !== undefined
+        : // The room read again can have messages above the reader that this copy lacked.
+          historyStart !== undefined || fresh
           ? "anchor"
           : "stay",
     );
@@ -1921,10 +1941,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     wait.thread === writesTo &&
                     /^[bmtr]/.test(wait.ref),
                 ),
-                resolveWait: (ref) =>
-                  owned()
-                    ? services.rooms.resolve(scope.roomId, ref)
-                    : undefined,
+                // Not only while this thread is on screen: "✓ Feito" goes to the server when you leave it.
+                resolveWait: (ref) => services.rooms.resolve(scope.roomId, ref),
                 hideWait: (ref) => services.rooms.hide(scope.roomId, ref),
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, writesTo);
@@ -2199,7 +2217,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           ? undefined
           : "stay",
       );
-    } else project(event.t === "older" ? true : "stay");
+    } else if (event.t === "state" && !viewport.pinned()) project("anchor");
+    else project(event.t === "older" ? true : "stay");
   }
   let disposing = false;
   function dispose() {
@@ -2211,8 +2230,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     direct.dispose();
     richFiles.dispose();
     pendingMessage = null;
-    if (noticeId !== null) snackbar.dismiss({ id: noticeId });
-    noticeId = null;
+    for (const id of noticeIds.splice(0)) snackbar.dismiss({ id });
     detachApplication();
     stopViewerGate();
     stopAgent();

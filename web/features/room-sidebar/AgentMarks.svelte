@@ -18,7 +18,9 @@
    * A person's agents in Equipe, on the right of their row, as one chip (Pamela, mock "B" v3): the lead agent's mark
    * (the most active: working, then listening, then off) with one status dot, and a muted "+N" when there are more.
    * No chip without agents. Hover or focus opens "Agents de <Nome> · N" beside it (TeamAgentsCard); on a phone a tap
-   * opens the same card as a bottom sheet. No switch here: your switches are in "Seus agents" (your row opens them).
+   * opens the same card as a bottom sheet. The card has no switch: on your own row (`onself`) a tap or click on the chip
+   * opens "Seus agents" with their switches, as the row does (Gui: on a phone the card was a dead end for an agent
+   * that is off).
    */
   let {
     presence,
@@ -29,6 +31,7 @@
     lang = "pt",
     ago,
     phone = false,
+    onself,
   }: {
     presence: Presence;
     acks?: readonly Ack[];
@@ -40,7 +43,13 @@
     ago: (ts: number) => string;
     /** A phone: a tap opens the card as a bottom sheet. */
     phone?: boolean;
+    /** Your own row: the chip opens your agents with their switches (`anchor`: the row), not the card. */
+    onself?: (anchor: HTMLElement) => void;
   } = $props();
+  const self = (event: MouseEvent) => {
+    const chip = event.currentTarget as HTMLElement;
+    onself?.(chip.closest<HTMLElement>("[data-person]") ?? chip);
+  };
   const marks = $derived(
     byActivity(teamMarks(presence, acks, email, me, Date.now())),
   );
@@ -77,6 +86,14 @@
       >{/if}</button
   >{/snippet}
 
+{#snippet desk(props: Record<string, unknown>)}{@render chip({
+    ...props,
+    onclick: (event: MouseEvent) => {
+      (props.onclick as ((event: MouseEvent) => void) | undefined)?.(event);
+      self(event);
+    },
+  })}{/snippet}
+
 {#snippet card(inSheet: boolean)}<TeamAgentsCard
     {marks}
     {person}
@@ -87,7 +104,9 @@
   />{/snippet}
 
 {#if lead}<span data-team-marks={email} class="flex shrink-0">
-    {#if phone}{@render chip({ onclick: () => (sheet = true) })}
+    {#if phone}{@render chip({
+        onclick: (event: MouseEvent) => (onself ? self(event) : (sheet = true)),
+      })}
       <Drawer bind:open={sheet}
         ><DrawerContent
           side="bottom"
@@ -98,7 +117,7 @@
         ></Drawer
       >{:else}<HoverCard
         side="left"
-        trigger={chip}
+        trigger={onself ? desk : chip}
         class="max-h-(--bits-tooltip-content-available-height) w-80 overflow-y-auto p-2"
         >{@render card(false)}</HoverCard
       >{/if}

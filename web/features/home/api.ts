@@ -262,7 +262,11 @@ export function createHomeApi(fetcher?: FetchLike) {
       thread?: string,
     ) =>
       api.waits.resolve
-        .$post({ json: { book_id, ref, thread } }, { init: { signal } })
+        // keepalive: "✓ Feito" goes when the page goes away (composer/Composer.svelte).
+        .$post(
+          { json: { book_id, ref, thread } },
+          { init: { signal, keepalive: true } },
+        )
         .then((response) => read(response, OkResult)),
     /** "Marcar como feita" on an open thread of yours, from the Inbox. */
     threadDone: (book_id: string, epic: string, signal?: AbortSignal) =>

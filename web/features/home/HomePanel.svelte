@@ -62,6 +62,7 @@
   import { openBroadcastComposer } from "../broadcasts/composer";
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
+  import ChatPinned from "../smart-inbox/ChatPinned.svelte";
   import { setupPrompt } from "../smart-inbox/agents";
   import {
     inboxTarget,
@@ -98,6 +99,7 @@
     oncompanyclose,
     inbox,
     smartTab,
+    oninbox,
     away = false,
   }: HomeBridge = $props();
   const account = $derived(personal.state),
@@ -477,7 +479,7 @@
         {smartTab
           ? appText(
               smartTab === "threads"
-                ? "Threads"
+                ? "Inbox"
                 : smartTab === "dms"
                   ? "DMs"
                   : "Salas",
@@ -608,6 +610,18 @@
         aria-label={appText("Pra você")}
         class="w-full px-2"
       >
+        <!-- The phone's Inbox (Escada, Gui 2026-12-27): "chat" pinned over the threads for you, as in the approved demo. -->
+        <!-- ChatPinned pulls itself out to a sidebar's edges (-mx-4 on a phone): px-4 lines it up with the rows. -->
+        {#if oninbox}<div class="px-4">
+            <ChatPinned
+              me={$account.me}
+              facts={$facts}
+              selected={false}
+              {lang}
+              now={$account.now}
+              onopen={oninbox}
+            />
+          </div>{/if}
         <ThreadInbox
           rows={threadRows}
           me={$account.me.email}
