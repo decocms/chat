@@ -2,7 +2,7 @@
 const PLAIN = /^[\w@./:=+-]+$/;
 
 /**
- * How to start an agent (`claude`, `codex`) with fixed arguments, on every platform.
+ * How to start an agent (`claude`, `codex`, `opencode`) with fixed arguments, on every platform.
  *
  * On Windows, an agent installed with npm is a `.cmd` shim. Node refuses to start a `.cmd` or `.bat` without a shell
  * (EINVAL, since the CVE-2024-27980 fix), and without a shell a bare `claude` never finds `claude.cmd` either. So on

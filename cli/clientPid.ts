@@ -1,4 +1,4 @@
-// The pid of the Claude Code or Codex that runs a listen: the hub keeps the session live while that pid runs
+// The pid of the Claude Code, Codex or OpenCode that runs a listen: the hub keeps the session live while that pid runs
 // (src/agentPresence.ts applyLiveSessions). A wrong pid ends the agent: on Windows (Circulei, Dec 2026, Git Bash)
 // `ps -o` failed, the listen sent its parent shell, the shell ended with the listen, and the agent went off and then
 // unlinked. Windows reads the process table once with PowerShell (CIM). When no claude or codex is found (or the table
@@ -12,27 +12,49 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { ClientKind } from "./clientSession";
 
 /** A process: its parent, and its executable (macOS/Linux: `ps -o comm=`; Windows: Name and CommandLine). */
 export type Proc = { ppid: number; exe: string; command?: string };
 
-const CLIENT = /(^|[\\/])(claude|codex)(\.exe)?$/i;
-/** Claude Code or Codex run as a script (npm install: node.exe …\@anthropic-ai\claude-code\cli.js). */
-const CLIENT_SCRIPT = /@anthropic-ai[\\/]claude-code[\\/]|@openai[\\/]codex[\\/]/i;
-/** Walk up from `start` to the first claude or codex, else undefined. `parent` returns null (or throws) when it can't
- *  read a pid: the walk stops there. */
-export function agentPid(start: number, parent: (pid: number) => Proc | null): number | undefined {
+/** `opencode2`: the other name of OpenCode's program. `opencode-pty`: the daemon that runs its shell commands. */
+const CLIENT = /(^|[\\/])(claude|codex|opencode)((?<=opencode)2)?(-pty)?(\.exe)?$/i;
+/** A client run as a script (npm install: node.exe …\@anthropic-ai\claude-code\cli.js). */
+const CLIENT_SCRIPT: readonly [RegExp, ClientKind][] = [
+  [/@anthropic-ai[\\/]claude-code[\\/]/i, "claude"],
+  [/@openai[\\/]codex[\\/]/i, "codex"],
+  [/@opencode[\\/]cli[\\/]/i, "opencode"],
+];
+const clientOf = (p: Proc): ClientKind | undefined =>
+  (CLIENT.exec(p.exe)?.[2]?.toLowerCase() as ClientKind | undefined) ??
+  CLIENT_SCRIPT.find(([script]) => script.test(p.command ?? ""))?.[1];
+/** The processes from `start` up, nearest first, at most 8. `parent` returns null (or throws) when it can't read a pid:
+ *  the walk stops there. */
+function* ancestors(start: number, parent: (pid: number) => Proc | null): Generator<Proc & { pid: number }> {
   let pid = start;
   try {
     for (let i = 0; i < 8 && pid > 1; i++) {
       const p = parent(pid);
-      if (!p) break;
-      if (CLIENT.test(p.exe) || CLIENT_SCRIPT.test(p.command ?? "")) return pid;
+      if (!p) return;
+      yield { ...p, pid };
       pid = p.ppid;
     }
   } catch {}
+}
+/** Walk up from `start` to the first claude, codex or opencode, else undefined. */
+export function agentAncestor(
+  start: number,
+  parent: (pid: number) => Proc | null,
+): { pid: number; kind: ClientKind } | undefined {
+  for (const p of ancestors(start, parent)) {
+    const kind = clientOf(p);
+    if (kind) return { pid: p.pid, kind };
+  }
   return undefined;
 }
+
+export const agentPid = (start: number, parent: (pid: number) => Proc | null): number | undefined =>
+  agentAncestor(start, parent)?.pid;
 
 /** Windows' process table (Get-CimInstance Win32_Process) by pid; null when PowerShell can't read it. */
 export function winProcesses(run = (): string =>
@@ -63,14 +85,22 @@ export function winProcesses(run = (): string =>
   }
 }
 
-/** The real system's process table as `parent` reads it: Windows reads CIM once, macOS/Linux ask `ps` per pid. */
-function systemParent(): (pid: number) => Proc | null {
+/** Windows' process table, read again after 10 s: the runner asks for it several times in a pass, and PowerShell is slow. */
+let winSeen: { at: number; table: Map<number, Proc> | null } | undefined;
+export function winTable(now = Date.now(), read = winProcesses): Map<number, Proc> | null {
+  if (!winSeen || now - winSeen.at >= 10_000) winSeen = { at: now, table: read() };
+  return winSeen.table;
+}
+
+/** The real system's process table as `parent` reads it: Windows reads CIM once, macOS/Linux ask `ps` per pid.
+ *  `column`: what `ps` gives as `exe`, the executable or the whole command line. */
+function systemParent(column: "comm" | "command" = "comm"): (pid: number) => Proc | null {
   if (process.platform === "win32") {
-    const table = winProcesses();
+    const table = winTable();
     return (pid) => table?.get(pid) ?? null;
   }
   return (pid) => {
-    const [ppid, ...exe] = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], {
+    const [ppid, ...exe] = execFileSync("ps", ["-o", `ppid=,${column}=`, "-p", String(pid)], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     })
@@ -80,8 +110,14 @@ function systemParent(): (pid: number) => Proc | null {
   };
 }
 
-/** This process's claude or codex (see agentPid), with the real system; undefined when none runs it. */
+/** This process's claude, codex or opencode (see agentPid), with the real system; undefined when none runs it. */
 export const ownAgentPid = (): number | undefined => agentPid(process.ppid, systemParent());
+/** Which client runs this process: the nearest one above it. */
+export const ownAgentKind = (): ClientKind | undefined => agentAncestor(process.ppid, systemParent())?.kind;
+
+/** The command lines of the processes above this one, nearest first. */
+export const ancestorCommands = (): string[] =>
+  [...ancestors(process.ppid, systemParent("command"))].map((p) => p.command ?? p.exe);
 
 /** The transcript of Claude Code session `sid` (<config>/projects/<folder>/<sid>.jsonl), or undefined. */
 export function claudeTranscript(

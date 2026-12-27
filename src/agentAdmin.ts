@@ -5,7 +5,8 @@
 // list and its runner closes its terminal; its Claude is refused at its next call ("@name was removed"). A renamed agent
 // keeps running: its next read_room says its new name (you_are).
 
-import { isKind, machineKinds } from "../shared/agentKinds";
+import { isKind } from "../shared/agentKinds";
+import { offeredKinds } from "./desiredState";
 import { freeName } from "../shared/agentNames";
 import { agentClashes } from "../shared/refs";
 import { createRoomAgent, type AgentDb } from "./agentEntity";
@@ -32,7 +33,7 @@ const notYours = { error: "not your agent", status: 404 } as const;
 /** Refs plan PR 3, checks 1 and 2: `@<name>-<your handle>` would read as a member's @handle or another agent here. */
 const clashError = { error: "this name would read like another person or agent in this room", status: 409 } as const;
 
-/** Add an agent in a room for one of your machines: a kind that machine has (machines.kinds; an older CLI sent none,
+/** Add an agent in a room for one of your machines: a kind that machine offers (machines.kinds, offeredKinds; an older CLI sent none,
  *  then only claude) and a name free for you in the room (none = the kind, then kind-2…). It is on: the machine's runner
  *  opens it. */
 export async function addAgent(
@@ -40,13 +41,10 @@ export async function addAgent(
   email: string,
   input: { book: string; machine: string; kind: string; name?: string },
 ): Promise<{ id: string; name: string } | AdminError> {
-  const m = await db.prepare(`SELECT kinds FROM machines WHERE id = ? AND email = ?`).bind(input.machine, email).first<{ kinds: string | null }>();
+  const m = await db.prepare(`SELECT kinds, runner_v FROM machines WHERE id = ? AND email = ?`).bind(input.machine, email).first<{ kinds: string | null; runner_v: string | null }>();
   if (!m) return { error: "not your machine", status: 404 };
   if (!isKind(input.kind)) return { error: "unknown kind", status: 400 };
-  let kinds: ReturnType<typeof machineKinds> = null;
-  try {
-    kinds = m.kinds ? machineKinds(JSON.parse(m.kinds)) : null;
-  } catch {}
+  const kinds = offeredKinds(m.kinds, m.runner_v);
   if (!(kinds ? input.kind in kinds : input.kind === "claude")) return { error: "that machine does not have this agent", status: 400 };
   const taken = (await db.prepare(`SELECT name FROM room_agents WHERE email = ? AND book_id = ? AND ${LIVE_SEAT()}`).bind(email, input.book).all<{ name: string }>()).results.map((r) => r.name);
   const asked = (input.name ?? "").trim().toLowerCase();

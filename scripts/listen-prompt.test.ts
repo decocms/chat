@@ -5,6 +5,7 @@ import {
   codexListenPrompt,
   launchPrompt,
   listenPrompt,
+  opencodeListenPrompt,
 } from "../cli/listenPrompt";
 
 const ROOM = "f94aedb83899";
@@ -14,9 +15,11 @@ test("no launch prompt holds the listen command contiguously", () => {
     const prompts = [
       launchPrompt("claude", ROOM, vb),
       launchPrompt("codex", ROOM, vb),
+      launchPrompt("opencode", ROOM, vb),
       launchPrompt("claude", ROOM, vb, "/deco-chat:listen"),
       listenPrompt(vb),
       codexListenPrompt(vb),
+      opencodeListenPrompt(vb),
     ];
     for (const p of prompts) {
       expect(p).not.toContain("deco-chat listen");
@@ -27,7 +30,7 @@ test("no launch prompt holds the listen command contiguously", () => {
 });
 
 test("the prompt still names the command, the room and the rule against pkill", () => {
-  for (const kind of ["claude", "codex"] as const) {
+  for (const kind of ["claude", "codex", "opencode"] as const) {
     const p = launchPrompt(kind, ROOM, "deco-chat");
     expect(p).toContain("`deco-chat`");
     expect(p).toContain("`listen`");

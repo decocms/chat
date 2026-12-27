@@ -205,7 +205,7 @@ const pt = {
   wizOfflineBody: "Abra o app deco.chat nele para usar.",
   wizEmpty: "Nenhum agent encontrado",
   wizEmptyHint:
-    "Instale o Claude Code ou o Codex neste computador e ele aparece aqui.",
+    "Instale o Claude Code, o Codex ou o OpenCode neste computador e ele aparece aqui.",
   rowListening: "ouvindo",
   rowOpening: "abrindo…",
   rowOff: "desligado",
@@ -425,7 +425,7 @@ const en: Record<RoomAgentCopyKey, string> = {
   wizOfflineBody: "Open the deco.chat app on it to use it.",
   wizEmpty: "No agent found",
   wizEmptyHint:
-    "Install Claude Code or Codex on this computer and it shows up here.",
+    "Install Claude Code, Codex or OpenCode on this computer and it shows up here.",
   rowListening: "listening",
   rowOpening: "opening…",
   rowOff: "off",

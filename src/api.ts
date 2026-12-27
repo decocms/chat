@@ -8,20 +8,15 @@ import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine } from "./delivery";
 import { agentListens, agentWorking } from "./agentEntity";
 import { ROOM_SESSIONS_SQL } from "./roomAgents";
 import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
-import { machineKinds } from "../shared/agentKinds";
 import { machineUsage } from "../shared/subscriptionUsage";
 import { isKind } from "../shared/agentKinds";
-import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
+import { KILL_RETRY, killing, kills, offeredKinds, opensKind } from "./desiredState";
 import { AGENT_STAGE_REASONS } from "../shared/agentStage";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
-const kindsOf = (raw: unknown) => {
-  try {
-    const k = typeof raw === "string" ? machineKinds(JSON.parse(raw)) : null;
-    return k ? { kinds: k as Record<string, string> } : {};
-  } catch {
-    return {};
-  }
+const kindsOf = (row: { kinds?: unknown; runner_v?: string | null }) => {
+  const k = offeredKinds(row.kinds, row.runner_v);
+  return k ? { kinds: k as Record<string, string> } : {};
 };
 import type { Bot, BotFail, BotTestResult, HookFail } from "../shared/schemas";
 import { requestBytes, RequestBytesError } from "./requestBytes";
@@ -2665,7 +2660,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
       // Your computers that ran `deco-chat herdr` in the last 14 days, with their switch here: on when a seat of yours on
       // that computer is on (src/delivery.ts: a machine's switch is its seats).
       svc.sqlAll(
-        `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds,
+        `SELECT x.id, x.name, x.kind, x.seen_at, x.kinds, x.runner_v,
          coalesce((SELECT max(ra.on_) FROM room_agents ra WHERE ra.book_id = ?1 AND ra.email = ?2 AND ra.machine_id = x.id AND ${LIVE_SEAT("ra")}), 0) AS on_
        FROM machines x JOIN members m ON m.email = x.email AND m.book_id = ?1
        WHERE x.email = ?2 AND x.seen_at > ?3 ORDER BY x.created_at`,
@@ -2818,7 +2813,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           online: !!x.seen_at && now - x.seen_at < MACHINE_FRESH,
           seen_at: x.seen_at,
           on: x.on_ === 1,
-          ...kindsOf((row as { kinds?: unknown }).kinds),
+          ...kindsOf(row as { kinds?: unknown; runner_v?: string | null }),
         };
       }),
       ...sbx.flatMap((row) => {
@@ -2925,7 +2920,7 @@ export const agentsApi = keysApi.get("/api/books/:id/agents", async (c) => {
           ...(usage ? { usage } : {}),
           ...(managed
             ? {
-                cli_old: !reconciles(p.runner_v),
+                cli_old: !opensKind(p.kind, p.runner_v),
                 acks: true,
                 runner_at: p.runner_at ?? null,
                 started_at: p.started_at ?? null,

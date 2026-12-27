@@ -101,7 +101,7 @@ export function transcriptHas(projects: string, nonce: string, since: number): b
  *  starts no waker, so an old listen and a waker never take turns killing each other (the 30 s flapping of 26/12).
  *  `deco-chat` (or cli.mjs) must be the program, as a word: the runner's Claude has `~/.deco-chat/agent-settings/…`
  *  and a prompt saying `deco-chat listen` on its own command line. */
-export const IN_CLAUDE_LISTEN = /(^|[\s/'"])(deco-chat|cli\.mjs)\s+listen\b(?!.*--(claude|codex)-wake)/;
+export const IN_CLAUDE_LISTEN = /(^|[\s/'"])(deco-chat|cli\.mjs)\s+listen\b(?!.*--(claude|codex|opencode)-wake)/;
 
 /** Whether a listen of the Claude's own runs under `claudePid`: its descendants only, never the Claude itself, whose
  *  command line matched IN_CLAUDE_LISTEN, so after the 1.10.212 update no Claude got a waker and none listened until

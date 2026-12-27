@@ -3,8 +3,8 @@
 import { isKind, type AgentKind } from "../../../shared/agentKinds";
 import type { RoomMachine } from "../../../shared/schemas";
 
-/** The kinds the runner can open now. Antigravity and OpenCode come later: the wizard does not show them yet. */
-export const RUNS: readonly AgentKind[] = ["claude", "codex"];
+/** The kinds the runner can open now. Antigravity comes later: the wizard does not show it yet. */
+export const RUNS: readonly AgentKind[] = ["claude", "codex", "opencode"];
 
 export const KIND_NAME: Record<AgentKind, string> = {
   claude: "Claude Code",

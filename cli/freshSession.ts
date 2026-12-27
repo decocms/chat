@@ -127,7 +127,7 @@ export const FRESH_QUIET_MS = 55 * 60_000;
 export function freshDecision(a: {
   /** DECO_CHAT_FRESH_ROOMS lets its room clear (freshRooms). */
   optedIn: boolean;
-  kind: "claude" | "codex";
+  kind: "claude" | "codex" | "opencode";
   /** herdr says the agent is free (idle or done). */
   free: boolean;
   /** The server says its session waits on the room (its listen runs again after the answer). */

@@ -539,26 +539,29 @@
                         >{c.machine.seen_at
                           ? text("wizSeen", { ago: ago(c.machine.seen_at) })
                           : text("agentOffline")}</span
-                      >{:else if c.state === "ready"}{#each c.agents as a (a.kind)}<button
-                          type="button"
-                          disabled={!a.ok}
-                          data-agent-wizard-kind={a.kind}
-                          title={a.version === null
-                            ? text("agentMissing")
-                            : a.version
-                              ? `${KIND_NAME[a.kind]} v${a.version}`
-                              : KIND_NAME[a.kind]}
-                          class="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 font-sans text-xs text-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:text-muted-foreground disabled:opacity-60"
-                          onclick={() => choose(c.machine.id, a.kind)}
-                          ><AgentLogo
-                            kind={a.kind}
-                            size="sm"
-                            dim={!a.ok}
-                          />{KIND_NAME[a.kind]}</button
-                        >{/each}<Icon
-                        icon="chevron-right"
-                        class="size-4 shrink-0 text-muted-foreground"
-                      />{/if}
+                      >{:else if c.state === "ready"}<span
+                        class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1"
+                        >{#each c.agents as a (a.kind)}<button
+                            type="button"
+                            disabled={!a.ok}
+                            data-agent-wizard-kind={a.kind}
+                            title={a.version === null
+                              ? text("agentMissing")
+                              : a.version
+                                ? `${KIND_NAME[a.kind]} v${a.version}`
+                                : KIND_NAME[a.kind]}
+                            class="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 font-sans text-xs text-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:text-muted-foreground disabled:opacity-60"
+                            onclick={() => choose(c.machine.id, a.kind)}
+                            ><AgentLogo
+                              kind={a.kind}
+                              size="sm"
+                              dim={!a.ok}
+                            />{KIND_NAME[a.kind]}</button
+                          >{/each}<Icon
+                          icon="chevron-right"
+                          class="size-4 shrink-0 text-muted-foreground"
+                        /></span
+                      >{/if}
                   </div>
                   {#if c.state === "offline"}<p
                       class="m-0 text-xs text-muted-foreground"

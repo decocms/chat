@@ -102,6 +102,7 @@ const CLAUDE_INSTALL = {
 /** The npm package of each client that installs with npm. */
 const NPM: Partial<Record<AgentKind, string>> = {
   codex: "npm i -g @openai/codex",
+  opencode: "npm i -g @opencode/cli",
 };
 
 /** The command that "Atualizar" and "Instalar" copy: the deco.chat CLI, or the client for its machine's platform

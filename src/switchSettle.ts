@@ -20,7 +20,7 @@
 import { agentStage, RELAUNCH_MAX, relaunchDelaySql, type AgentStageReason } from "../shared/agentStage";
 import { agentListens, agentWorking, SESSION_FRESH } from "./agentEntity";
 import { MACHINE_FRESH } from "./delivery";
-import { reconciles } from "./desiredState";
+import { opensKind } from "./desiredState";
 import { LIVE_SEAT } from "./liveSeat";
 import { relaunch, type SeatDb } from "./seatSwitch";
 import { track } from "./track";
@@ -47,6 +47,7 @@ export type SettleRow = {
   bound: number;
   machine_seen: number | null;
   runner_v: string | null;
+  kind: string | null;
   listening: number;
   working: number;
   retries: number;
@@ -55,7 +56,7 @@ export type SettleRow = {
 /** The SQL of the switches that are on in the scope (binds: email, book or machine, since). */
 const settleSql = (scope: SettleScope) => `SELECT ra.id AS ra_id, ra.agent_id, ra.book_id AS book, coalesce(e.machine_id, ra.machine_id) AS machine, ra.switched_at, ra.runner_at, ra.started_at,
     coalesce(e.managed, 0) AS managed, e.state, e.end_reason, e.started_at AS bound_at, e.ended_at, (e.state = 'live' AND e.conn_id IS NOT NULL) AS bound,
-    x.seen_at AS machine_seen, x.runner_v, ${agentListens("e", "ra.book_id", "?3")} AS listening, ${agentWorking("e", "?3")} AS working, coalesce(ra.retries, 0) AS retries
+    x.seen_at AS machine_seen, x.runner_v, coalesce(e.kind, ra.kind) AS kind, ${agentListens("e", "ra.book_id", "?3")} AS listening, ${agentWorking("e", "?3")} AS working, coalesce(ra.retries, 0) AS retries
   FROM room_agents ra JOIN agents e ON e.id = ra.agent_id LEFT JOIN machines x ON x.id = coalesce(e.machine_id, ra.machine_id)
   WHERE ra.email = ?1 AND ra.on_ = 1 AND coalesce(ra.kind, '') != 'sandbox' AND coalesce(e.state, '') != 'removed' AND ${LIVE_SEAT("ra")}
     AND ${"book" in scope ? "ra.book_id = ?2" : "coalesce(e.machine_id, ra.machine_id) = ?2"}`;
@@ -74,7 +75,7 @@ export function settleReason(r: SettleRow, now: number, downSince?: number | nul
       working: r.working === 1 && !downSince,
       managed: r.managed === 1,
       bound: r.bound === 1,
-      cli_old: r.managed === 1 && !reconciles(r.runner_v),
+      cli_old: r.managed === 1 && !opensKind(r.kind, r.runner_v),
       ran,
       ended: r.state === "ended" || (r.state === "idle" && !!r.ended_at),
       down_at: r.state === "down" ? (r.ended_at ?? now) : (downSince ?? null),

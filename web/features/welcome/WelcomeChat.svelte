@@ -332,12 +332,15 @@
   const style = waitingStyle(location.search);
   let helpOpen = $state(false);
   const STEPS: WelcomeCopyKey[] = ["stepCopy", "stepPaste", "stepOnline"];
-  const HELP: WelcomeCopyKey[] = [
-    "helpFolder",
-    "helpLogin",
+  // OpenCode has free models with no login.
+  const helpKeys = $derived<WelcomeCopyKey[]>([
+    (progress.pick ?? "claude") === "claude"
+      ? "helpFolderClaude"
+      : "helpFolder",
+    ...(progress.pick === "opencode" ? [] : (["helpLogin"] as const)),
     "help",
     "helpDesktop",
-  ];
+  ]);
   const openShown = $derived(filterRooms(open ?? [], query));
   let orgList = $state<HTMLElement | null>(null),
     orgMore = $state(false);
@@ -488,7 +491,9 @@
     data-welcome-help
     class="m-0 flex list-none flex-col gap-1.5 rounded-xl bg-muted/60 p-3 text-sm text-foreground/90 animate-in duration-200 ease-out [--tw-enter-opacity:0] [--tw-enter-translate-y:-0.25rem] motion-reduce:animate-none"
   >
-    {#each only ? [only] : HELP as key (key)}<li class="flex items-start gap-2">
+    {#each only ? [only] : helpKeys as key (key)}<li
+        class="flex items-start gap-2"
+      >
         <Icon
           icon="arrow-right"
           size={14}

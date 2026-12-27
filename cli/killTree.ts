@@ -75,19 +75,28 @@ const HERDR = /(^|\/)(hc|herdr[\w-]*)(\s|$)/;
 /** A standalone process tree of the runner's: its top pid, the agent it was opened for, and its command. */
 export type Orphan = { pid: number; agent_id: string; command: string };
 
-/** An agent's own program (Claude Code, Codex), as ps shows its command. */
-const AGENT_PROGRAM = /^(?:\S*\/)?(?:claude|codex)(?:\s|$)|^(?:\S*\/)?(?:node|bun)\s+\S*\/(?:claude|codex)(?:\.m?js)?(?:\s|$)/;
+/** An agent's own program (Claude Code, Codex, OpenCode), as ps shows its command. */
+const AGENT_PROGRAM = /^(?:\S*\/)?(?:claude|codex|opencode2?)(?:\.exe)?(?:\s|$)|^(?:\S*\/)?(?:node|bun)\s+\S*\/(?:claude|codex|opencode2?)(?:\.m?js)?(?:\s|$)/;
 export const agentProgram = (command: string) => AGENT_PROGRAM.test(command);
 
-/** The shared daemon may inherit the first room's launch token. */
-const codexDaemonRoots = (table: ProcessRow[]) =>
-  table.filter((row) => /[\\/]app-server-daemon[\\/]releases[\\/]/.test(row.command?.split(/\s+--/)[0] ?? "")).map((row) => row.pid);
+/** OpenCode's background service and the daemon of its shell commands. */
+const OPENCODE_SERVICE = /^\S*opencode2?(?:\.exe)?\s+serve\s(?:.*\s)?--service(?:\s|$)|^\S*opencode-pty(?:\.exe)?\s+daemon(?:\s|$)/;
+/** The shared daemons (Codex's app-server, OpenCode's service) hold the person's other sessions too, and may inherit the
+ *  first room's launch token. */
+const daemonRoots = (table: ProcessRow[]) =>
+  table
+    .filter(
+      (row) =>
+        /[\\/]app-server-daemon[\\/]releases[\\/]/.test(row.command?.split(/\s+--/)[0] ?? "") ||
+        OPENCODE_SERVICE.test(row.command ?? ""),
+    )
+    .map((row) => row.pid);
 
 /**
  * The failsafe sweep's targets: the top of each tree of processes marked with an agent's launch token (`marked`: pid →
  * agent id) that runs outside every live terminal. `keep`: the root pids of the live herdr-core terminals and the
  * runner's own pid: what runs under them, and what runs above them (herdr-core, the runner's parents), is spared.
- * `running`: the agents that run here now in their terminal: of these only a stray Claude or Codex is a target (a second
+ * `running`: the agents that run here now in their terminal: of these only a stray Claude, Codex or OpenCode is a target (a second
  * one for the same agent), not a process it started and left running on purpose (a dev server). `minAge` (seconds): a
  * process younger than that is left for the next sweep.
  */
@@ -98,7 +107,7 @@ export function orphanRoots(
   o: { minAge?: number; running?: ReadonlySet<string> } = {},
 ): Orphan[] {
   const minAge = o.minAge ?? 20;
-  const daemons = codexDaemonRoots(table);
+  const daemons = daemonRoots(table);
   const spared = new Set([...processTree([...keep, ...daemons], table), ...ancestors(keep, table), ...keep]);
   const rows = new Map(table.map((r) => [r.pid, r]));
   const candidate = (pid: number) => {
@@ -146,7 +155,7 @@ export async function killTree(
     confirm = o.confirm ?? KILL_CONFIRM,
     poll = o.poll ?? 200;
   const table = deps.table();
-  const pids = processTree(roots, table, new Set([...(o.spare ?? []), ...codexDaemonRoots(table)]));
+  const pids = processTree(roots, table, new Set([...(o.spare ?? []), ...daemonRoots(table)]));
   const commands = new Map(table.map((r) => [r.pid, (r.command ?? "").split(/\s+/)[0].replace(/^.*\//, "").slice(0, 40)]));
   try {
     o.polite?.();
