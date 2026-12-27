@@ -1015,6 +1015,7 @@
         upload={noUpload}
         navigate={() => {}}
         agents={dmAgents}
+        voiceMessages={false}
       />
     </div>{/if}
 </section>

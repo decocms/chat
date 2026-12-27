@@ -347,6 +347,19 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
 4. A request of your own Claude does not go in the top bar. It is a row of the composer's slot (see "The composer's slot").
 5. The close button of a view stays in the view.
 
+## Voice messages
+
+The composer's microphone records a voice message (`web/features/voice`). Dictation is "Ditar texto" in the + menu, and Space held in the field still dictates.
+
+1. While you record, `VoiceBar` covers the composer's row: discard, the time, the live waveform, pause and send. The draft stays under it and does not go with the voice message.
+2. Pause shows the recording in a player. You listen to it, continue, discard it or send it. Esc pauses. A recording has a limit of 5 minutes (`VOICE_MAX_MS`), and then it pauses.
+3. On a touch screen you can also hold the microphone. Release sends, a drag to the left cancels, and a drag up locks the recording. A recording of less than 1 second does not go.
+4. The app never drops a recording by itself. A hidden app pauses it. If you leave the thread, the microphone goes off and the recording waits, paused, in that thread's composer.
+5. The message shows at once with "enviando…" and "Transcrevendo…". The sound goes up while the server writes the transcript, and then the message goes. If the transcript fails or is late, the sound goes without it ("Sem transcrição.").
+6. A send that failed is "Não enviada", as with a text. Its sound stays on the device (`voice/store.ts`) until the room has it, you discard it, or you sign out.
+7. In the chat, `VoiceMessage` shows the player and two lines of the transcript, with "Ver tudo". The dot after the time shows that you did not play it on this device.
+8. Only one sound plays at a time, an attached audio file too. An audio file that a person attaches keeps the browser's player.
+
 ## The composer's slot
 
 One component (`web/features/composer/ComposerSlot.svelte`) shows everything that asks something of you in a thread, the result of what you did, and the connection. It is the first row in the composer's box. It shows one thing at a time. The pure function `decide` (`composer/slotMachine.ts`) says which one.
