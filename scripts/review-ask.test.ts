@@ -15,7 +15,7 @@ import {
 } from "../src/reviewAskRules";
 
 const NOW = 1_800_000_000_000;
-const AGENT = "pamela@deco.cx";
+const AGENT = "agent@example.com";
 const row = (p: Partial<ReviewRow> & { id: string }): ReviewRow => ({
   title: `Tarefa ${p.id}`,
   review_by: AGENT,

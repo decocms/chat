@@ -6,18 +6,18 @@ deco.chat is a chat app, similar to Discord, that runs on Cloudflare Workers. Pe
 
 This file contains only the global rules. Read the specific document before you change an area.
 
-| Document                                                                   | Read it when you...                                                                   |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [docs/architecture.md](docs/architecture.md)                               | change data, storage, real-time messages, agents or security.                         |
-| [docs/content-rpc.md](docs/content-rpc.md)                                 | change the content API (`POST /api/rpc`) or the ws-me data flow.                      |
-| [docs/replica.md](docs/replica.md)                                         | change the room replica (`shared/replica/`) or a client's saved rooms.                |
-| [docs/stack.md](docs/stack.md)                                             | add a dependency, a tool or a third-party asset.                                      |
-| [docs/workflow.md](docs/workflow.md)                                       | develop, check, build, deploy or release.                                             |
-| [docs/folder-map.md](docs/folder-map.md)                                   | look for code, or add a folder.                                                       |
-| [docs/design.md](docs/design.md)                                           | add or change a view, a control in the top bar, a list, or loading and done feedback. |
-| [docs/writing.md](docs/writing.md)                                         | write or change a Markdown file, a code comment or a commit message.                  |
-| [docs/agents_deliberate_decisions.md](docs/agents_deliberate_decisions.md) | make a decision that no human gave you.                                               |
-| [docs/housekeeping.md](docs/housekeeping.md)                               | add a file, or code that is not product behavior (a data fix, a backfill).            |
+| Document                                                         | Read it when you...                                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [docs/architecture.md](docs/architecture.md)                     | change data, storage, real-time messages, agents or security.                         |
+| [docs/content-rpc.md](docs/content-rpc.md)                       | change the content API (`POST /api/rpc`) or the ws-me data flow.                      |
+| [docs/replica.md](docs/replica.md)                               | change the room replica (`shared/replica/`) or a client's saved rooms.                |
+| [docs/stack.md](docs/stack.md)                                   | add a dependency, a tool or a third-party asset.                                      |
+| [docs/workflow.md](docs/workflow.md)                             | develop, check, build, deploy or release.                                             |
+| [docs/folder-map.md](docs/folder-map.md)                         | look for code, or add a folder.                                                       |
+| [docs/design.md](docs/design.md)                                 | add or change a view, a control in the top bar, a list, or loading and done feedback. |
+| [docs/writing.md](docs/writing.md)                               | write or change a Markdown file, a code comment or a commit message.                  |
+| [decision log](#deliberate-decisions) (private, decocms/context) | make a decision that no human gave you.                                               |
+| [docs/housekeeping.md](docs/housekeeping.md)                     | add a file, or code that is not product behavior (a data fix, a backfill).            |
 
 ## Rules that are always true
 
@@ -51,7 +51,7 @@ This file contains only the global rules. Read the specific document before you 
 ## Procedure for a change
 
 1. Read the documents for the area that you change.
-2. Read the existing code and components for that area (`web/lib/studio/`, `web/lib/components/`, the feature folder). Use an existing component or function. Make a new one only if no existing one can do the task. If you make a new one, record why in `docs/agents_deliberate_decisions.md`.
+2. Read the existing code and components for that area (`web/lib/studio/`, `web/lib/components/`, the feature folder). Use an existing component or function. Make a new one only if no existing one can do the task. If you make a new one, record why in the decision log (see "Deliberate decisions").
 3. Make a branch from `main`. Do not commit to `main` directly.
 4. Make the change. Keep it small.
 5. Run `bun run check`. If it fails, fix the cause. Do not skip a check.
@@ -59,7 +59,7 @@ This file contains only the global rules. Read the specific document before you 
 7. Build and commit the generated files that the change affects (see [docs/workflow.md](docs/workflow.md)). Do not commit `dist/`.
 8. If a person can see the change, tell the room in the release message.
 9. If a person can see the change, update [decocms/chat-ux](https://github.com/decocms/chat-ux) in its own pull request. The steps are in its `skills/chat-ux-sync/SKILL.md`. Put the link of that pull request in the `chat-ux` part of your pull request. If chat-ux does not change, write `chat-ux: n/a — <reason>` there. The `chat-ux sync` workflow fails a feature pull request that has neither.
-10. If you made a deliberate decision, add an entry to `docs/agents_deliberate_decisions.md`.
+10. If you made a deliberate decision, add an entry to the decision log (see "Deliberate decisions").
 11. If your change makes a document wrong, update that document in the same commit.
 12. If your change touches infra, the API, real-time messages (WebSockets) or the data flow that the native clients depend on, do two things before you merge (Guilherme, deco.chat room, 2026-12-02):
     - Update the requirements in [decocms/chat-ux](https://github.com/decocms/chat-ux) (the feature with that id, for example `home.company-rooms`).
@@ -93,7 +93,20 @@ A decision is deliberate when all of these conditions are true:
 - No human told you which option to select.
 - A reviewer can possibly want a different result.
 
-Record each deliberate decision in [docs/agents_deliberate_decisions.md](docs/agents_deliberate_decisions.md). That file contains the procedure and the entry template.
+Record each deliberate decision in the decision log in the private repository decocms/context: [`04_engineering/chat/agents_deliberate_decisions.md`](https://github.com/decocms/context/blob/main/04_engineering/chat/agents_deliberate_decisions.md). That file contains the procedure and the entry template. Open a pull request in decocms/context with the entry, and link it in the "Deliberate decisions" part of this repository's pull request. If you cannot open decocms/context, post the entry in the project room. Do not add a decision log to this repository.
+
+## This repository is public: what never goes here
+
+Files, commit messages, pull request and issue titles and bodies, review comments, CI logs and test fixtures are public. Never write these items in them:
+
+- Client names together with revenue, contract terms, fees or invoices.
+- Billing or prices that are not on the public site, and internal financials (revenue, cloud or AI spend, margins).
+- Data about one person: usage, transcripts, messages, performance. Email addresses (use `a@example.com`).
+- Thread and message ids, and quotes from internal rooms or meetings. The project room links in this file are an exception.
+- Production metrics and costs: user counts, error counts, load numbers. Write "load went down about 3x in a local test".
+- A security weakness that is not fixed in production yet. Describe the fix, not the exploit, until it ships.
+
+Put these items in decocms/context or in the room. Test fixtures use made-up names and numbers. Before you open a pull request, read its title, its body and its diff for the items above. If you are not sure, leave it out and ask in the room.
 
 ## Writing
 

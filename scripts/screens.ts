@@ -17223,7 +17223,7 @@ async function tildeScreens(
   })) as { room_id: string };
   await tool.switchOn(room_id);
   const about =
-    "Dez até agora: US$1,3k. Sem ele, o ritmo de dez é ~US$9,7k. A long tail cabe na RI, mas economiza ~US$0–200/mês. Eu venderia a RI (~US$6,7k restantes).";
+    "Mês até agora: US$12. Sem o cache, o ritmo do mês é ~US$90. O plano B cabe no orçamento, mas economiza ~US$0–5/mês. Eu ficaria com o plano B (~US$60 restantes).";
   await tool("post", { room_id, text: about });
   await tool("post", {
     room_id,
@@ -18904,7 +18904,7 @@ async function permissionCardScreens(
     "permission-card-mcp-light-1440.png",
   );
   // A third request: the bulk approval approves the two left, each as Aprovar.
-  const third = await ask("**Read**", "docs/agents_deliberate_decisions.md");
+  const third = await ask("**Read**", "docs/writing.md");
   await page.reload({ waitUntil: "networkidle" });
   await card().getByRole("button", { name: "Aprovar os 2 pedidos" }).click();
   await card()

@@ -7,7 +7,7 @@ import {
   withWorkers,
 } from "../web/features/chat/presenceLine";
 
-// The line under a message (docs/agents_deliberate_decisions.md, feat/presence-reserved-line).
+// The line under a message (the decision log in decocms/context, feat/presence-reserved-line).
 const NOW = new Date(2026, 0, 15, 12).getTime();
 const ANA = "ana@example.test",
   BRUNO = "bruno@example.test";

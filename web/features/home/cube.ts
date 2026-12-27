@@ -224,7 +224,7 @@ export function turnStrip(
  * `size` px: frame 0 (the rest pose) is drawn at once, the turn's other frames
  * the first time it spins; turnStrip moves the strip. It used to draw each
  * frame with WebGL in requestAnimationFrame (about 115 a second), and each
- * frame made Chrome check the page again (see docs/agents_deliberate_decisions.md).
+ * frame made Chrome check the page again (see the decision log in decocms/context).
  */
 export function mountRailCube(
   strip: HTMLCanvasElement,

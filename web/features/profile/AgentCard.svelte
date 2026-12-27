@@ -85,7 +85,7 @@
       : null,
   );
   // The account its plan usage belongs to: every viewer of the card sees it (the owner's decision,
-  // docs/agents_deliberate_decisions.md). Only your own agents report usage (`live.usage`).
+  // the decision log in decocms/context). Only your own agents report usage (`live.usage`).
   const account = $derived(usageAccount(live?.usage ?? null));
   const layer = "pointer-events-none absolute inset-0 z-10";
   const line = "truncate text-[0.6875rem] text-holo-muted";

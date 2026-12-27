@@ -168,7 +168,7 @@ A batch: the new messages of an event, and the page before the oldest one on scr
         {
           "id": 4120,
           "thread": "main",
-          "author": "a@deco.cx",
+          "author": "a@example.com",
           "ts": 1764590000000,
           "text": "oi"
         }
