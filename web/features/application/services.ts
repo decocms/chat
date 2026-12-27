@@ -89,7 +89,7 @@ import {
   resumeRoomThread,
   type RoomVisits,
 } from "../navigation/recent";
-import { entryPlace, goBack } from "../navigation/back";
+import { entryFrom, entryPlace, goBack } from "../navigation/back";
 import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
@@ -1423,6 +1423,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             goingUp = false;
           }
         }),
+      /** The address that back pops to, when that page is in the app (navigation/back.ts); else null. */
+      cameFrom: () => entryFrom(browser.history.state),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

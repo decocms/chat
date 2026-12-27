@@ -10165,3 +10165,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-27 · feat/phone-escada-bar · The Escada bar's open points
+
+- Agent: claude-opus-5-5
+- Context: Gui approved the Escada demo (`[‹ back] [views of this place] [Mais]` in a room and a thread; the home's bar Inbox · Salas · DMs · Você) and asked to ship it. The demo left some points open in this app.
+- Decision:
+  - A thread's extra slot is Apps: a thread has no tasks view of its own (the demo's Tarefas), its tasks are in the doc.
+  - Threads (the room's threads panel over a thread) moves to Mais, first. Arquivos joins Equipe, Lembretes and the side file in Mais. ⋮ keeps its panes too, so Equipe stays one tap away there (rule 14).
+  - The back slot's name comes from the address of the entry under the current one, kept in its history state (`vbFrom`, `navigation/back.ts`). With no page of the app before, it names the parent (the room, or the home's list).
+  - With a pane open, the back slot closes the pane and goes up in one tap; the top bar's ← keeps its old step (out of the pane first).
+  - The level change uses the page slide that the app already has (`navigation/slide.ts`), which moves the bar with the page: no second animation of the bar's items.
+  - The home's Threads tab is gone: the Inbox tab is its list ("Pra você"), with "chat" (`ChatPinned`) pinned on top, as in the demo. The smart Inbox's room opens from that row, no longer from the tab. The tab's number is the same sum as before.
+- Other options: Tarefas as a new screen (the request said not to invent screens). Threads as a fourth slot in a thread. Keep the Inbox tab on the smart Inbox's room and put the threads list in a chip there.
+- Risk: medium. People who opened the smart Inbox from the tab need one more tap; the screens of other flags that tapped Threads now go through Mais or the Inbox tab.
+- Undo: Revert the pull request.
+- Status: open
