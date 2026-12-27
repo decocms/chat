@@ -3253,6 +3253,18 @@ try {
           viewport: { width, height },
           colorScheme: scheme,
         });
+        // @codex (a_team2) is off until its switch posts `on` to the room's delivery (faked: the agents are fakes).
+        let codexOn = false;
+        const delivered: unknown[] = [];
+        await page.route(/\/api\/books\/[^/]+\/delivery$/, async (route) => {
+          const body = route.request().postDataJSON() as {
+            agent?: string;
+            on: boolean;
+          };
+          delivered.push(body);
+          if (body.agent === "a_team2") codexOn = body.on;
+          await route.fulfill({ json: { ok: true } });
+        });
         await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
           const response = await route.fetch();
           const data = (await response.json()) as Record<string, unknown>;
@@ -3330,7 +3342,7 @@ try {
                   machine_name: "testmac",
                   managed: true,
                   online: true,
-                  on: false,
+                  on: codexOn,
                   listening: false,
                   usage: { ...usage(22, 31), account: undefined },
                 },
@@ -3360,7 +3372,11 @@ try {
         await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
         // A fresh computer opens the panel with the Doc only: Equipe is then in its "+".
         const people = page.locator('[data-room-pane-button="people"]:visible');
-        if (size === "1440" && !(await people.count())) {
+        // A phone (the Escada bar, #1728): Equipe is in Mais.
+        if (size === "390") {
+          await page.locator('[data-phone-thread-item="mais"]:visible').click();
+          await page.locator('[data-phone-mais-item="people"]').click();
+        } else if (!(await people.count())) {
           await page.locator("[data-side-panel-add]").click();
           await page.locator('[data-side-panel-add-item="people"]').click();
         } else await people.click();
@@ -3520,10 +3536,50 @@ try {
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });
         await page.waitForTimeout(300);
+        // Your own chip opens the same switches, not the card without them (Gui: on a phone he could not turn on
+        // an agent that is off). Tap it, turn @codex on, and check that the room's delivery got it and it stays on.
+        await page.mouse.move(0, 0);
+        await ownChip.click();
+        await panel.waitFor();
+        if (await page.locator(`[data-team-agents-sheet="${email}"]`).count())
+          throw new Error("team: your own chip opened the card with no switch");
+        const codex = panel.locator(
+          '[data-agent-row-wrap="a_team2"] [role="switch"]',
+        );
+        if ((await codex.getAttribute("aria-checked")) !== "false")
+          throw new Error("team: @codex is not off before the tap");
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, `team-chip-off-${tag}.png`) });
+        shots.push(`team-chip-off-${tag}.png`);
+        await codex.click();
+        for (let i = 0; i < 50 && !codexOn; i++) await page.waitForTimeout(100);
+        if (
+          !delivered.some(
+            (b) =>
+              (b as { agent?: string; on: boolean }).agent === "a_team2" &&
+              (b as { on: boolean }).on,
+          )
+        )
+          throw new Error("team: the switch did not post @codex on");
+        // The room's agents are read again after the switch: it must still be on.
+        await page.waitForTimeout(1500);
+        if ((await codex.getAttribute("aria-checked")) !== "true")
+          throw new Error("team: @codex is not on after the switch");
+        await page.screenshot({ path: join(out, `team-chip-on-${tag}.png`) });
+        shots.push(`team-chip-on-${tag}.png`);
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        // The focus goes back to the chip, whose card opens on focus: Esc closes it too.
+        await page.mouse.move(0, 0);
+        if (await page.locator("[data-hover-card]").count())
+          await page.keyboard.press("Escape");
+        await page.locator("[data-hover-card]").waitFor({ state: "detached" });
+        await page.waitForTimeout(300);
         await mine.locator("[data-agent-new]").click();
         const wizard = page.locator("[data-agent-wizard]");
         await wizard.locator('[data-agent-setup="computer"]').waitFor();
-        for (const way of ["computer", "sandbox", "once"])
+        // "once" left with #1657 (the in-app connect copies the onboarding's prompt).
+        for (const way of ["computer", "sandbox"])
           if (!(await wizard.locator(`[data-agent-setup="${way}"]`).count()))
             throw new Error(`team: Adicionar agent has no "${way}" way`);
         if (await wizard.locator("[data-agent-more]").count())
