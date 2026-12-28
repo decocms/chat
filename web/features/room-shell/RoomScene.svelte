@@ -165,12 +165,13 @@
         captured.roomGeneration,
       ]),
       current,
-      documentHidden: untrack(
-        () =>
-          isConversationRoom(get(personal).me, captured.roomId) ||
-          opened(get(services.state).route),
-      ),
+      documentHidden: isConversationRoom(get(personal).me, captured.roomId),
+      sidebarCollapsed: opened(get(services.state).route) ? true : undefined,
       onDocumentClosed: () => scoped?.actions.closeDocument(),
+      onOpenDefaultDocument() {
+        sidePanelLauncher.set(false);
+        paneFocus.set(false);
+      },
       onPane: (pane) => {
         if (current() && get(services.state).pane !== pane)
           services.actions.selectPane(pane);

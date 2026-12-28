@@ -46,9 +46,8 @@ export type RoomLayoutController = {
     options?: { open?: boolean; toggle?: boolean; quiet?: boolean },
   ): void;
   toggleDocument(): void;
-  /** The app opening the pane on its own (an epic with your tasks): not when you closed it, not in a DM or a group
-   *  conversation (`documentHidden`), and not remembered. */
-  revealDocument(): void;
+  /** Restore the Doc when a different room or thread opens on a computer. */
+  openDefaultDocument(): void;
   /** The room turned out to be a conversation after the layout started (a group that /api/me listed late): the pane
    *  (the room document column) closes, as a DM's starts closed. Not remembered. */
   concealDocument(): void;
@@ -140,6 +139,7 @@ export type RoomLayoutOptions = {
   scopeKey: string;
   current(): boolean;
   onDocumentClosed(): void;
+  onOpenDefaultDocument?(): void;
   onPane?(pane: DocumentPane): void;
   sidebarCollapsed?: boolean;
   /** The side pane starts closed (a DM: no doc to show). */

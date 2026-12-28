@@ -1,7 +1,7 @@
 // The rail with names, as the deco.chat app's (chat-desktop #464 option B, #468): ◧ at the rail's foot, or ⌘⇧D
 // (Ctrl+Shift+D), switches the rail between only the icons (68 px) and the icons with each room's name (232 px). The
-// choice is kept on this device (localStorage "vb.railNames", "1" or "0"), as the other layout choices are
-// (`vb.threadsClosed`, `vb.docClosed`). Off when never set. A phone has no rail, so it does not change.
+// The device keeps the choice in localStorage ("vb.railNames", "1" or "0"), like the threads bar ("vb.threadsClosed").
+// The rail starts with icons only. A phone has no rail.
 import { writable } from "svelte/store";
 import { recordSettingsUsage } from "../account/api";
 

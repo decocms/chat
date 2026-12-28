@@ -13,6 +13,7 @@ import { createApplicationServices } from "../web/features/application/services"
 import { createRoomResources } from "../web/features/application/roomResources";
 import { createRoomScope } from "../web/features/room-scope/controller";
 import type { RoomScope } from "../web/features/room-scope/types";
+import { createRoomLayout } from "../web/features/room-layout/controller";
 import type { RoomLayoutController } from "../web/features/room-layout/types";
 import { snackbar } from "../web/features/snackbar/store";
 
@@ -64,7 +65,7 @@ function layoutOf(panes: string[]) {
     get: (own, name: string) => own[name] ?? (() => () => {}),
   }) as unknown as RoomLayoutController;
 }
-async function app(more: { persist?: false; scope?: true } = {}) {
+async function app(more: { persist?: false; scope?: true | "layout" } = {}) {
   let href = "http://x/",
     entry: unknown = null,
     online = true,
@@ -215,7 +216,8 @@ async function app(more: { persist?: false; scope?: true } = {}) {
   // The room's view (RoomShell): it is there while the room is drawn, and takes each place to open.
   let detach = () => {},
     drawn: number | null = null,
-    scene: RoomScope | null = null;
+    scene: RoomScope | null = null,
+    sceneLayout: RoomLayoutController | null = null;
   const panes: string[] = [],
     resources = createRoomResources();
   const look = () => {
@@ -226,6 +228,23 @@ async function app(more: { persist?: false; scope?: true } = {}) {
     detach = () => {};
     // The room's own controller, as RoomScene makes it.
     if (scope && more.scope) {
+      const layout =
+        more.scope === "layout"
+          ? createRoomLayout({
+              scopeKey: scope.roomId,
+              current: () => services.ownsRoom(scope),
+              onDocumentClosed() {},
+              browser: {
+                href: () => href,
+                state: () => entry,
+                history: { pushState() {}, replaceState() {}, back() {} },
+                storage: null,
+                schedule: put,
+                cancel: (id) => timers.delete(id as number),
+                enqueue: queueMicrotask,
+              },
+            })
+          : layoutOf(panes);
       const own = createRoomScope({
         services: {
           ...services,
@@ -234,7 +253,7 @@ async function app(more: { persist?: false; scope?: true } = {}) {
           locale: "pt-BR",
         } as never,
         resources,
-        layout: layoutOf(panes),
+        layout,
         browser: {
           origin: "http://x",
           href: () => href,
@@ -253,9 +272,12 @@ async function app(more: { persist?: false; scope?: true } = {}) {
         },
       });
       scene = own;
+      sceneLayout = layout;
       detach = () => {
         scene = null;
+        sceneLayout = null;
         own.dispose();
+        layout.dispose();
       };
     } else if (scope)
       detach = services.attachRoom(scope, {
@@ -310,6 +332,7 @@ async function app(more: { persist?: false; scope?: true } = {}) {
     },
     room: () => services.rootRoom.read(),
     panes,
+    layout: () => sceneLayout!,
     /** The links of the room's messages. */
     rich: () => get(scene!.state)!.viewer.actions!,
     /** What the room gives to its view. */
@@ -508,6 +531,58 @@ test("the room is open and does not have the thread yet: it is read again before
   await a.pop("/");
   expect(a.room().roomId).toBeNull();
   a.end();
+});
+
+test("the desktop Doc opens for a new destination and stays closed in the same thread", async () => {
+  const a = await app({ scope: "layout" });
+  try {
+    await a.go({ roomId: ROOM, thread: OLD, inbox: true });
+    expect(a.layout().read()).toMatchObject({
+      pane: "doc",
+      documentVisible: true,
+    });
+    a.layout().toggleDocument();
+    await a.go({ roomId: ROOM, thread: OLD, messageId: 2, inbox: true });
+    expect(a.layout().read().documentVisible).toBe(false);
+
+    a.services.actions.selectPane("people");
+    expect(a.layout().read().pane).toBe("people");
+    await a.go({ roomId: ROOM, thread: "main", inbox: true });
+    expect(a.layout().read()).toMatchObject({
+      pane: "doc",
+      documentVisible: true,
+    });
+    expect(get(a.services.state).pane).toBe("doc");
+
+    a.layout().toggleDocument();
+    await a.pop(`/b/${ROOM}?t=${OLD}&inbox=1`);
+    expect(a.room().thread).toBe(OLD);
+    expect(a.layout().read()).toMatchObject({
+      pane: "doc",
+      documentVisible: true,
+    });
+  } finally {
+    a.end();
+  }
+});
+
+test("an explicit app link keeps priority during a desktop thread change", async () => {
+  const a = await app({ scope: "layout" });
+  try {
+    await a.go({ roomId: ROOM, thread: "main" });
+    await a.go({
+      roomId: ROOM,
+      thread: OLD,
+      app: { connection: "room", tool: "summary" },
+    });
+    expect(a.room().thread).toBe(OLD);
+    expect(a.layout().read()).toMatchObject({
+      pane: "apps",
+      documentVisible: true,
+    });
+  } finally {
+    a.end();
+  }
 });
 
 /** What the snackbar says while `run` runs. */

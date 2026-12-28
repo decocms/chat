@@ -1,6 +1,5 @@
 import { createRoomLayoutBrowser } from "./browser";
 import {
-  documentClosedBefore,
   documentProgress,
   preferredDocumentWidth,
   threadsClosedBefore,
@@ -8,12 +7,6 @@ import {
 import { createRoomPlayback } from "./playback";
 import { MOBILE_QUERY } from "../../lib/breakpoints";
 
-/** Whether a loading room draws its pane: closed when you left it closed, the
- * same stored choice the room's layout opens with (model.ts). */
-export function roomDocumentOpen(win: Window | null | undefined) {
-  if (!win) return true;
-  return !documentClosedBefore(createRoomLayoutBrowser(win).storage);
-}
 /** Whether a loading room draws its threads bar: closed (B) when you left it closed, as the room's layout opens. */
 export function roomThreadsOpen(win: Window | null | undefined) {
   if (!win) return true;
@@ -24,7 +17,7 @@ export function roomThreadsOpen(win: Window | null | undefined) {
  * layout's document cell (with the threads bar open or closed as the room opens), so the
  * panels don't jump when the state lands. The node carries
  * `animate-room-document-width` (`-closed` with the bar closed) and sits in the loading room's inline-size container. */
-export function roomDocumentWidth(node: HTMLElement, pane: "doc" | "people") {
+export function roomDocumentWidth(node: HTMLElement, closed: boolean) {
   // The loading room's root (RoomSkeleton), as wide as the room layout the real cell measures (geometry's
   // `cells.root`), not the inset frame around the cell (msg 3382).
   const win = node.ownerDocument.defaultView,
@@ -33,7 +26,6 @@ export function roomDocumentWidth(node: HTMLElement, pane: "doc" | "people") {
   if (!win || !root) return {};
   const storage = createRoomLayoutBrowser(win).storage,
     preferred = preferredDocumentWidth(storage),
-    closed = threadsClosedBefore(storage),
     playback = createRoomPlayback(
       node,
       () =>
@@ -55,9 +47,9 @@ export function roomDocumentWidth(node: HTMLElement, pane: "doc" | "people") {
   media.addEventListener("change", measure);
   measure();
   return {
-    update(next: "doc" | "people") {
-      if (next === pane) return;
-      pane = next;
+    update(next: boolean) {
+      if (next === closed) return;
+      closed = next;
       measure();
     },
     destroy() {
