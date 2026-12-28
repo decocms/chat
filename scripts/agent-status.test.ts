@@ -35,6 +35,37 @@ test("listening and working are on, with no button", () => {
   expect(kind({ working: true })).toEqual({ kind: "working", tone: "on" });
 });
 
+test("stopped at a question: it needs its person, not working", () => {
+  const working = { working: true };
+  expect(kind({ ...working, stopped: "screen" })).toEqual({
+    kind: "needs",
+    tone: "bad",
+    action: "retry",
+  });
+  expect(kind({ ...working, stopped: "room" })).toEqual({
+    kind: "asked",
+    tone: "bad",
+  });
+  // Opened by hand: no switch starts its session again.
+  expect(
+    kind({ ...working, managed: false, bound: true, stopped: "screen" }),
+  ).toEqual({ kind: "needs", tone: "bad" });
+  expect(kind({ on: false, stopped: "screen" }).kind).toBe("off");
+  expect(kind({ online: false, stopped: "screen" }).kind).toBe("asleep");
+  expect(
+    agentStatusText("pt", "needs", { agent: "Claude Code", machine: "casa" }),
+  ).toBe("precisa de você na tela dele, em casa");
+});
+
+test("three failed starts in a row: its screen has the reason", () => {
+  const failed = (retries: number, fail_reason: "bind" | "ended") =>
+    kind({ switched_at: NOW + 60_000, retries, fail_reason }).kind;
+  expect(failed(2, "bind")).toBe("retrying");
+  expect(failed(3, "bind")).toBe("needs");
+  expect(failed(3, "ended")).toBe("retrying");
+  expect(failed(RELAUNCH_MAX + 1, "ended")).toBe("stuck");
+});
+
 test("off is only the person's switch", () => {
   expect(kind({ on: false })).toEqual({ kind: "off", tone: "off" });
   // A drop never shows as off: the switch stays on and the line says what happens.

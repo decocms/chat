@@ -154,8 +154,12 @@ Nothing moves when a person reads, an agent works or a reaction comes (`chat/pre
 3. Messages of one person in a row have one line, at the end of the last one. A status about an earlier message says which one ("está fazendo a 1ª mensagem").
 4. Reactions are on the left. Statuses and faces are on the right. A face that comes fades in, and does not fade in with reduced motion.
 5. A person who read only the first messages of the row has a dimmed face, and the list says it ("leu só a 1ª").
-6. An agent at work is one line, cut with "…". Text that asks something of a person ("espera você no terminal", "Pedir de novo") is never cut.
-7. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
+6. An agent at work is one line, cut with "…". "Pedir de novo" and its text are never cut.
+7. An agent that stopped at a question (`chat/stopped.ts`):
+   - Its person reads it only in the composer's slot: "Seu agent precisa de você na tela dele", with the agent, its machine when the app knows it, and the reason. "Tentar de novo" is there when its machine's runner can open it. "Feito" takes the notice away. If its question is in another thread, "Responder" goes there. If its question is in this thread, the question is in the slot.
+   - Everyone else reads one line at the end of the chat: "⏸ claude de Ana está em pausa". On a phone it has two short lines in the same 24px. The server does not send them the reason (`acksFor`, `src/privateAsk.ts`) or the machine.
+   - "Seus agents" says the same in the agent's row, not "trabalhando" (`shared/agentStatus.ts`: `needs`, `asked`). It also says it after 3 failed starts.
+8. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
 
 ## The threads bar
 
@@ -369,7 +373,7 @@ One component (`web/features/composer/ComposerSlot.svelte`) shows everything tha
 | 1   | The result of what you just did: a failure, "Feito · Desfazer", "Copiado", a file, the microphone | The newest shows. It ends after 2.5 to 8 seconds                       |
 | 2   | "Sem conexão", then "Conectado"                                                                   | It stays until the connection is back. "Conectado" stays for 2 seconds |
 | 3   | A question, a permission or a plan of your Claude                                                 | It waits, and comes back                                               |
-| 4   | Your agent stuck in the terminal (`b`)                                                            | It waits, and comes back                                               |
+| 4   | Your agent that stopped at a question on its own screen | It waits, and comes back                                               |
 | 5   | A message for you (`m`)                                                                           | It waits, and comes back                                               |
 | 6   | A review that asks for your ok (`t`)                                                              | It waits, and comes back                                               |
 | 7   | A failure with no end of its own ("Recarregar"), after its 8 seconds at 1                         | It stays until it is solved                                            |
