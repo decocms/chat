@@ -1087,6 +1087,7 @@ export async function botImageRoute(c: Context<Ctx>) {
   const meta = BotImageMeta.safeParse(metaJson);
   if (!meta.success) return fail(shape, 400);
   const { thread, reply_to, client_id } = meta.data;
+  // raw-text: the bot's own caption, before it is stored (linkText runs in agentPost)
   const text = meta.data.text ?? "";
   if (
     client_id !== undefined &&
