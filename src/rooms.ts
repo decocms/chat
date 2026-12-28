@@ -47,7 +47,7 @@ import type { InboxThreadsResult } from "../shared/schemas";
 import { DECLINE_HOLD_MS } from "./inviteHold";
 import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOrgMainId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
 import { openDm, splitGroup } from "./dm";
-import { openToMe, type MyOrgs } from "./orgRooms";
+import { openToMe, roomIconAudience, type MyOrgs } from "./orgRooms";
 import { isPrivateRoom, PRIVATE_SQL } from "../shared/privateRoom";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
@@ -408,6 +408,7 @@ export async function setRoomIcon(
     await env.DB.prepare(`UPDATE books SET icon = NULL WHERE id = ?`)
       .bind(bookId)
       .run();
+    await pokeIconChanged(env, bookId);
     return null;
   }
   if (!ICON_TYPES.includes(img.type))
@@ -427,7 +428,17 @@ export async function setRoomIcon(
   await env.DB.prepare(`UPDATE books SET icon = ? WHERE id = ?`)
     .bind(v, bookId)
     .run();
+  await pokeIconChanged(env, bookId);
   return v;
+}
+/** Everyone who draws the room's icon gets "me" and reads the new version from their /api/me: the room's header, the
+ *  room list and the invite show it at once, not only after the app reloads. 50 people per call (poke's cap). */
+async function pokeIconChanged(env: Env, bookId: string) {
+  const all = await roomIconAudience(env.DB, bookId);
+  const parts = [];
+  for (let i = 0; i < all.length; i += 50)
+    parts.push(poke(env, all.slice(i, i + 50), { t: "me" }));
+  await Promise.all(parts);
 }
 
 // Files: any type (uploadType). Images, PDF, HTML, Markdown, plain text, CSV, audio and video open in the app; other

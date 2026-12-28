@@ -3,7 +3,7 @@ import { CODE_COPY, errorText } from "../snackbar/errors";
 import { badge, readPoint, threadBold } from "../../../shared/state/select";
 import { chatTime, chatDateTime } from "../chat/time";
 import { CALL_THREAD, roomHasThread } from "../../../shared/call";
-import { roomIconUrl } from "../../../shared/avatar";
+import { knownRoomIcon, roomIconUrl } from "../../../shared/avatar";
 import { isSmartInboxId } from "../../../shared/dm";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { HomeFailure } from "../home/api";
@@ -1742,8 +1742,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
               showNotice(text, action ? THREAD_KILL_UNDO_MS : 2500, action);
           },
         };
-        const book = me()?.books.find((book) => book.id === value.id),
-          icon = roomIconUrl(value.id, book?.icon);
+        const icon = roomIconUrl(
+          value.id,
+          knownRoomIcon(
+            value.id,
+            me()?.books,
+            get(services.navigation.company),
+          ),
+        );
         const pre = suggestionAt(value, thread);
         const openAgents = () => {
           if (current()) setPane("people", { open: true });
@@ -2289,6 +2295,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     services.personal.facts.subscribe((value) => {
       if (!current() || value === projectedFacts) return;
       projectedFacts = value;
+      project("stay");
+    }),
+  );
+  // A room opened from "Da sua empresa" takes its icon from that list (knownRoomIcon): it can arrive after the room.
+  let projectedCompany: unknown;
+  track(
+    services.navigation.company.subscribe((value) => {
+      if (!current() || value === projectedCompany) return;
+      projectedCompany = value;
       project("stay");
     }),
   );

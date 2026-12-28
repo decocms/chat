@@ -8,6 +8,7 @@
   import Spinner from "../../lib/studio/Spinner.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import type { ArchivedForAll } from "../../../shared/schemas";
+  import { roomIconUrl } from "../../../shared/avatar";
   import type { HomeBridge } from "./types";
   import { createArchivedSession } from "./session";
   import { homeText, homeIssue } from "./copy";
@@ -88,7 +89,7 @@
       />{/if}{text("restore")}</Button
   >{/snippet}
 {#snippet row(
-  room: { id: string; title: string },
+  room: { id: string; title: string; icon?: number | null },
   line: string,
   member: boolean,
 )}<Card
@@ -96,7 +97,11 @@
     class="flex-row flex-wrap items-center gap-3"
     data-archived-room={room.id}
     ><Avatar
-      subject={{ kind: "room", title: room.title || "deco.chat" }}
+      subject={{
+        kind: "room",
+        title: room.title || "deco.chat",
+        picture: roomIconUrl(room.id, room.icon),
+      }}
       size="base"
       class="shrink-0"
     />
