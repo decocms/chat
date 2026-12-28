@@ -1595,6 +1595,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openApp: (target) => {
             if (owned()) openApp(target);
           },
+          apps: appProps,
           appShare: createAppShare(value.id, {
             fetcher: browser.fetcher,
             private: !!value.book.private,

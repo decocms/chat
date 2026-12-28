@@ -18,6 +18,7 @@ A room has these parts:
 - Documents. The room has one document, and each epic has one document.
 - Files, decisions, reminders, pins and polls.
 - AI-native formats: native cards, HTML embeds, room apps and MCP apps.
+  - An app in a message (Gui, deco.chat thread c8755d21): a line of its own that is a doc marker (`[[app:<connection>/<tool>?a=b|m]]` or `[[app:room/<name>|g]]`, `shared/appMarker.ts`) draws the doc's app there, with the same P/M/G heights (`web/features/chat/MessageApp.svelte`). There is no message field: a person or an agent posts the text. Only the 3 newest apps of a chat open by themselves; the others show "Carregar app". The room list and the push say `App: <tool>` (`previewText`).
 
 ## Runtime parts
 
