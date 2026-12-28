@@ -619,6 +619,15 @@ export const previewText = (
     "";
   return line.replace(/\s+/g, " ").slice(0, 160);
 };
+/** A thread message's push text, flattened whole (its reader cuts it): a cut first would split a mention link. */
+export const threadPushText = (
+  text: string, // raw-text: flattened here
+  card?: Card,
+  files: readonly Pick<FileMeta, "name" | "embed">[] = [],
+) =>
+  flatText(
+    appMarkerText(text).trim() || previewText("", card, files),
+  ).replace(/\s+/g, " ");
 const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its first message
 
 const AGENT_READ_MAX = 60;
@@ -10773,13 +10782,12 @@ export class Book extends DurableObject<Env> {
           en,
         }),
       // raw-text: flattened here. A webhook's card with no text pushes its title; an app alone, "App: <tool>" or "App".
-      body: flatText(
-        previewText(
-          m.text ?? "",
-          self.card ? parseCard(self.card) : undefined,
-          storedFileRefs(self.files),
-        ),
-      ).replace(/\s+/g, " "),
+      // The text goes in whole: previewText's cut would split a mention link before it is flattened.
+      body: threadPushText(
+        m.text ?? "",
+        self.card ? parseCard(self.card) : undefined,
+        storedFileRefs(self.files),
+      ),
       msg: m.id,
     };
     // A reminder is for one person only (its for_who), as its bold is.

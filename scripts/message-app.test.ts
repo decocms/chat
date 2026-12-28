@@ -87,4 +87,15 @@ describe("preview and push text", () => {
     ).toBe("App");
     expect(previewText("", undefined, [{ name: "foto.png" }])).toBe("foto.png");
   });
+  test("threadPushText: a mention link near character 160 stays whole", async () => {
+    const { threadPushText } = await import("../src/book");
+    const { flatText } = await import("../shared/inline/flatten");
+    const text = `${"a".repeat(150)} [@ana](https://chat.decocms.com/u/0b5e1a2c3d4e5f60718293a4b5) ${"b".repeat(60)}`;
+    expect(threadPushText(text)).toBe(flatText(text));
+    expect(threadPushText(text)).not.toContain("](");
+    expect(threadPushText("[[app:room/vendas|g]]")).toBe("App: vendas");
+    expect(
+      threadPushText("", undefined, [{ name: "embed.html", embed: true }]),
+    ).toBe("App");
+  });
 });
