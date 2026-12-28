@@ -340,7 +340,7 @@
         >{/if}</span
     >{/if}{/snippet}
 
-<!-- One line too, cut with "…". -->
+<!-- One line too, cut with "…". A phone has room for the words only in two short lines: both fit in the line's 24 px. -->
 {#snippet pausedLine()}{#if paused[0]}{@const says = vb.t(
       "{who} está em pausa",
       {
@@ -350,7 +350,9 @@
       data-ack-state="blocked"
       data-agent-notice="paused"
       class="flex min-w-0 items-center gap-2"
-      ><span class="min-w-0 truncate" title={says}>⏸ {says}</span
+      ><span
+        class="min-w-0 max-md:line-clamp-2 max-md:text-[11px] max-md:leading-3 md:truncate"
+        title={says}>⏸ {says}</span
       >{#if paused.length > 1}<span class="shrink-0">+{paused.length - 1}</span
         >{/if}</span
     >{/if}{/snippet}

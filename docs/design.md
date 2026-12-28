@@ -157,7 +157,7 @@ Nothing moves when a person reads, an agent works or a reaction comes (`chat/pre
 6. An agent at work is one line, cut with "…". "Pedir de novo" and its text are never cut.
 7. An agent that stopped at a question (`chat/stopped.ts`):
    - Its person reads it only in the composer's slot: "Seu agent precisa de você na tela dele", with the agent, its machine when the app knows it, and the reason. "Tentar de novo" is there when its machine's runner can open it. "Feito" takes the notice away. If its question is in another thread, "Responder" goes there. If its question is in this thread, the question is in the slot.
-   - Everyone else reads one line at the end of the chat: "⏸ claude de Ana está em pausa". The server does not send them the reason (`acksFor`, `src/privateAsk.ts`) or the machine.
+   - Everyone else reads one line at the end of the chat: "⏸ claude de Ana está em pausa". On a phone it has two short lines in the same 24px. The server does not send them the reason (`acksFor`, `src/privateAsk.ts`) or the machine.
    - "Seus agents" says the same in the agent's row, not "trabalhando" (`shared/agentStatus.ts`: `needs`, `asked`). It also says it after 3 failed starts.
 8. Do not add a block at the end of the chat for a state that comes and goes. Put it on this line.
 
