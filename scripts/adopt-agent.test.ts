@@ -15,6 +15,7 @@ import {
 import { ROOM_AGENTS_SCHEMA } from "../src/roomAgents";
 
 const SCHEMA = [
+  `CREATE TABLE books (id TEXT PRIMARY KEY, private INTEGER)`,
   `CREATE TABLE users (email TEXT PRIMARY KEY, handle TEXT)`,
   `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
   `CREATE TABLE agent_reads (agent TEXT, book_id TEXT, email TEXT, last_id INTEGER, delivered_id INTEGER, name_seen TEXT, PRIMARY KEY (agent, book_id))`,
@@ -44,6 +45,7 @@ const NOW = 1_800_000_000_000;
 function seeded() {
   const raw = new Database(":memory:");
   for (const q of SCHEMA) raw.run(q);
+  raw.run(`INSERT INTO books (id) VALUES ('R'), ('S'), ('T')`);
   raw.run(`INSERT INTO users (email, handle) VALUES ('ana@x.com', 'ana'), ('bia@x.com', 'bia')`);
   raw.run(`INSERT INTO members (book_id, email) VALUES ('R', 'ana@x.com'), ('R', 'bia@x.com'), ('S', 'ana@x.com'), ('T', 'bia@x.com')`);
   raw.run(`INSERT INTO agents (id, email, machine_id, kind, conn_id, state, epoch) VALUES ('a_s', 'ana@x.com', 'M', 'claude', 's_old', 'live', 1)`);
@@ -149,6 +151,14 @@ describe("adoptAgent (bindAgent with adopt)", () => {
     const c = session(raw, "s_new", 60_000);
     expect(await bindAgent(db, c, "T", NOW, { adopt: true })).toBeNull();
     expect(seats(raw, "T")).toHaveLength(0);
+  });
+
+  test("a Sala privada never adopts: only an agent its person switched on reads it", async () => {
+    const { raw, db } = seeded();
+    raw.run(`UPDATE books SET private = 1 WHERE id = 'R'`);
+    const c = session(raw, "s_new", 60_000);
+    expect(await bindAgent(db, c, "R", NOW, { adopt: true })).toBeNull();
+    expect(seats(raw, "R")).toHaveLength(0);
   });
 
   test("--take never adopts", async () => {

@@ -9735,16 +9735,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The whole refresh has one time limit, 20 s, as when it was one read. A page that fails, or the limit, fails the refresh: the list says so, with "Tentar de novo". The rows stay, and no row goes. The phone's `/?inbox` page now shows the rows under that notice, as the computer's list does.
   - One read at a time, and only closing the list cancels it. Before, a refresh and a next page cancelled each other, and each repair of that made another defect.
 
-    | The list is | A refresh is due | The foot is in view | A click on "Mostrar mais" or "Tentar de novo" |
-    |---|---|---|---|
-    | at rest | it runs | the next page | - |
-    | in a refresh | once more, 2 s after the end | nothing; it looks again at the end | the page, right after the refresh and before another one |
-    | in a next page | right after the page | nothing | - |
-    | stopped (10 pages with no new row) | it runs; the stop stays | nothing | the next page |
-    | failed at a page | it runs; the failure stays | nothing | that page |
-    | failed at a refresh | it runs | nothing | the refresh only; a page that failed before still waits for its own click |
+    | The list is                        | A refresh is due             | The foot is in view                | A click on "Mostrar mais" or "Tentar de novo"                             |
+    | ---------------------------------- | ---------------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
+    | at rest                            | it runs                      | the next page                      | -                                                                         |
+    | in a refresh                       | once more, 2 s after the end | nothing; it looks again at the end | the page, right after the refresh and before another one                  |
+    | in a next page                     | right after the page         | nothing                            | -                                                                         |
+    | stopped (10 pages with no new row) | it runs; the stop stays      | nothing                            | the next page                                                             |
+    | failed at a page                   | it runs; the failure stays   | nothing                            | that page                                                                 |
+    | failed at a refresh                | it runs                      | nothing                            | the refresh only; a page that failed before still waits for its own click |
 
     Another pill changes only the stop. Another account closes the list.
+
   - New data shows as each page of a refresh comes. The order of the rows, and the next page, wait for its end.
   - The saved copy that a reload draws first is still replaced by the first page.
 - Other options: read all the pages on each refresh (a list of 500 rows makes 10 reads each time something waits on you); one page of the far rows in turn on each refresh (built first: it needed a rule to join the two parts, and that rule had gaps); start the search again after a refresh (the row goes and comes back).
@@ -9866,6 +9867,396 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: the line under every message (rejected before, #443: too much space); cut the blocked text too (it hides what the agent asks); keep the block at the end (it moves the chat by about 72px).
 - Risk: medium. It changes what is under each message in every room.
 - Undo: revert the commit.
+- Status: open
+
+### 2026-12-22 · fix/growth-metrics-500 · The growth report is stored for 10 minutes
+
+- Agent: claude-opus-5-5
+- Context: `GET /api/metrics/growth` (room app `apps/growth.html`) answered HTTP 500 on 2026-12-22, while D1 was "overloaded" (the same bursts as the 500s on `/api/me`). Each call ran about 10 scans of `events` at once with no cache (60 days of all events for a 30-day window, 10 weeks for retention). A failed D1 read threw, and the route answered 500.
+- Decision:
+  - `sharedGrowth` (`src/reports.ts`) stores the result in `report_state` for 10 minutes per window, segment and `since`, recomputed by one isolate at a time (`sharedReport`), as the costs and AI spend reports do. A stale result is served at once while one isolate recomputes it. One read per isolate at a time.
+  - The numbers can be up to 10 minutes old. The queries do not change.
+- Other options: make the queries cheaper (a daily rollup of the events, like the AI spend): a larger change; it can come later. Answer 503 instead of 500: the app still shows no numbers.
+- Risk: low. One `report_state` row per window, segment and `since` date that someone opened.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-24 · fix/growth-metrics-500-rebased · A growth call does not wait on an ended request
+
+- Agent: claude-opus-5-6
+- Context: `sharedGrowth` gave each call in an isolate the promise of the first call. If the first request ended, its read could stop, and the later calls with the same key could wait with no limit. `costsReport` already prevents this.
+- Decision:
+  - `sharedGrowth` does the same as `costsReport`: the first call's `waitUntil` keeps the read alive, and a joiner waits 25 seconds at most, then reads alone.
+  - The entry of 2026-12-22 says that the numbers can be up to 10 minutes old. That is not true for a report that nobody opened for a longer time: the first call then gets the old stored report, and the next call after the recompute gets the new one. This is the same for the costs report, and it does not change here. `generated_at` has the time of the numbers.
+- Other options: One helper for the two reports (a larger change). A maximum age for a stale report (the first open then waits for D1, and answers 500 when D1 is overloaded).
+- Risk: low. The queries and the key do not change.
+- Undo: Revert the commit.
+
+### 2026-12-24 · fix/unread-divider-visible · When late messages move a thread to its unread line
+
+- Agent: claude-opus-5-6
+- Context: A thread opens at its first unread message from a copy of the room that can lack a part of its messages. The rest came later and took the reader to the end of the thread. The request was: stay at the first unread message, and do not move a reader who scrolled or used the page.
+- Decision:
+  - "Used the page" is a pointer press, the wheel or a key, on the whole page and not only on the chat, or a scroll that the chat did not make.
+  - Until then, the unread line goes over the first unread message that came, and the thread goes to the line again. After that, the reader and the line both stay, so the line can be too low and its number too small, as before.
+  - The thread does not go to a line that is more than 300 rows from the end (`MAX_DRAWN`). It stays at the first unread message that it had.
+  - When the room is read again, a reader above the end keeps the message on screen, and new messages do not push the first row out.
+- Other options: Move only the line for a reader who used the page (the rows near it move). Wait for all the messages before the first draw (a slower open). Send more messages of each thread with the room (a larger room for each open).
+- Risk: low to medium. The scroll position of each room and thread goes through this code.
+- Undo: revert the commit.
+
+### 2026-12-24 · fix/inbox-thread-gone · Unknown thread: loading screen, then retry after 10 seconds
+
+- Agent: claude-opus-5-6
+- Context: A thread that is newer than the saved copy of its room opened with "Esta thread não existe mais." and went to main. The saved copy cannot say that a thread is gone.
+- Decision: The room is not drawn until the server's state comes. The room's loading screen shows. After 10 seconds with no state, the page says "Não deu para abrir a thread." with "Tentar de novo", and the client continues to ask. An open room that does not have the thread opens again, which is one more `room.get`.
+- Other options: Read the room for each `state` notice of a closed room (many more requests). Show main while the thread loads (the wrong conversation, and it would mark main as read). Keep the loading screen with no limit (it hangs offline).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-24 · feat/composer-slot · One slot over the field, one thing at a time
+
+- Agent: claude-opus-5-6
+- Context: Seven components drew notices around the composer (the request card, its pill, the review chip, "Feito · Desfazer", the snackbar in two places, the connection chip). They could stack and cover each other, and an arriving question took the place of the field.
+- Decision:
+  - One component (`ComposerSlot`) and one pure function (`slotMachine.ts`). This replaces ds-aviso v4 on the web. The owner approved the mock on 2026-12-24. `docs/design.md`, "The composer's slot", has the states and the rules.
+  - A question arrives as one row. It does not take the focus. Before, it opened by itself and hid the field.
+  - Esc in an open request folds it. Before, Esc closed it without an answer (Valls, Dec 2026). Now only the × does that, because the marks are kept and a key press must not lose them.
+  - Results are a list, not one. The one before comes back with the time that it had. A failure removes an older line that said that something was done ("Thread deletada" that was not).
+  - "✓ Feito" goes to the server when its line goes. Under another result or under the finger, that is later than 5 seconds. Leaving the thread or closing the page sends it at once.
+  - A press can approve a command. Thus the 400 ms without presses start again when a request opens, folds or changes, for the keys too, and the repeats of a held key do nothing. A person who answers two requests very quickly from the keyboard must wait 400 ms between them.
+  - While you write the answer of a request, its row stays over all others, a failure too. The failures wait and keep their time.
+  - The connection shows on the home too. Before, it showed only in a room.
+  - The icon of a result comes from the punctuation of the catalogue (`noticeTone`): a failure ends with a period. The callers did not change.
+  - The call's notices and "Thread criada em …" are results in the slot. In the full screen of a call, or with its chat hidden, the stage draws the slot over its controls: a page in full screen shows only the stage.
+  - There is no `track()` event: the browser app has no event path (the same as earlier entries).
+- Other options: Keep the request open on arrival (it takes the field from a person who types). Two pull requests (production would show two concepts between them). A flag (two paths to keep).
+- Risk: medium. Each notice of the web app goes through this code. iOS, Android and desktop keep the old behavior.
+- Undo: Revert the pull request. No data or API changes.
+
+### 2026-12-24 · fix/thread-first-frame · Cache first: a thread opens from what the device has
+
+- Agent: claude-opus-5-6
+- Context: The owner asked that a thread opens with its new messages in the first frame, as in WhatsApp, at the oldest unread one. When some are missing, it shows the ones that are here, and the rest does not push the page. The CI browser showed that messages that came in the same second were lost from the saved copy of a closed room, and that late messages moved the page.
+- Decision:
+  - Messages that come after the first frame join the ones on screen, which keep their place. The page does not go to the unread line later, also when nobody used it. This replaces the move of #1689. The ↓ button counts the ones below. Older unread messages go above, so a person at the end must scroll up to them.
+  - The ↓ button shows from the open when unread messages are under the fold. Its number is the messages under the fold, and it goes down while you read.
+  - A saved room keeps up to 200 messages of each unread thread, and 800 in all, over its newest 400. A whole state from the server does not drop the older messages that the device has of an unread thread or of the thread on screen, if the counts prove that no message is missing between. The browser then reads those messages one time by id (at most 1000, one request), so an edit or a delete that it missed applies. The CLI does not keep them.
+  - After a reload, a saved room still draws when it is read after 300 ms, if the server's state is not here. It still waits for `/api/me` to know whose room it is.
+  - The unread line also uses the thread's own read point. A computer's Inbox reads a thread and not its room.
+- Other options: Go to the oldest unread message in one step when nobody used the page (the reader loses the place). Loading rows until all the messages come (the owner refused them). Draw a saved room for the account of the saved `/api/me` (faster after a reload, but on a shared device it can show the rooms of the account before).
+- Risk: medium. A message that was deleted while the device was away can show until the server answers, as in any saved copy. If that read fails, it shows until the next state of the room.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-24 · fix/thread-prewarm · The app's socket keeps the saved rooms ready
+
+- Agent: claude-opus-5-6
+- Context: The owner asked that new messages are on the device before the person taps, as in WhatsApp, while the app's socket is up. The app already read each new message of a saved room, one request for each notice. It did not learn of new threads, and it did nothing after a gap that the server's log (200 events) does not have.
+- Decision:
+  - The notices of a closed room wait 100 ms, and a burst is one read.
+  - A message of a thread that the saved room does not have reads the room again (`room.get`, resumed), one time for each thread.
+  - After a gap that the log does not have, at most 5 saved rooms with unread messages are read again, the newest first, one at a time. The list is the `/api/me` answer that comes after the gap (0 to 10 seconds after a reconnect), or the last one after 15 seconds.
+  - At most 4 closed rooms are read at the same time.
+  - A read saves nothing if the room opened since it started, if the account changed, or after the session ended.
+  - The background read asks for a thread id that no room has. The server leaves the asked thread out of `unread`, so it now says also if main is unread. A read with no answer after 15 seconds gives its place to the next room.
+  - A room that was never open on this device is not read. It needs the whole room (hundreds of KB for a large room).
+  - A state change of a closed room (a task, a title) reads nothing. The room reads it when it opens.
+- Other options: Read each room of the account at the start. Read the room for each state change (many more requests for a busy room). Send the message's text in the notice (fewer requests, but the server must filter it for each person and keep it in the log).
+- Risk: low
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-24 · fix/room-cache-clean-start · The rooms saved before version 3 go once
+
+- Agent: claude-opus-5-6
+- Context: Before #1693, an edit or a reaction in a closed room could save one old message alone. The app reads older messages from the first message that it has, so it never read the messages between. #1693 prevents a new one, but it does not find one in a room that is already saved.
+- Decision:
+  - The device's database goes to version 3. The upgrade deletes the saved rooms. The account's copy stays. Drafts and unsent messages are in `localStorage`, and the upgrade does not touch them.
+  - An open tab with version 2 closes its connection. It cannot write its rooms again, and it keeps them in memory only until it loads the new app.
+  - An open tab with version 1 (an app from before 2026-12-21) does not close its connection. The new tab works in memory. When the old tab closes, the new tab uses the database, with no reload. Before, it stayed in memory only until a reload.
+- Other options: A mark on each saved room, and a room without it is not used. An old tab then keeps its cache, and a revert is simple. But an old tab can write its rooms over the new ones for as long as it is open, and each reader of the rows must know the mark. Find the old message in each saved room: the saved room does not have the data for that.
+- Risk: low. The first open of each room after the update reads it from the server.
+- Undo: revert the change of the upgrade, but keep `VERSION` at 3 or higher. A browser refuses a lower version, and each device then has no saved rooms.
+- Status: open
+
+### 2026-12-24 · feat/slot-field-errors · An error of the field shows while you write an answer
+
+- Agent: claude-opus-5-6
+- Context: While you write the answer of a request, its row stays over all others (feat/composer-slot). A file that was too big or a microphone with no access also waited, so the press looked like it did nothing. The owner approved the text in the detail on 2026-12-24.
+- Decision:
+  - An error of the field itself takes the place of the row's detail, with the failure icon, for its usual time. Other results and "Sem conexão" still wait. This changes one part of the feat/composer-slot entry.
+  - The 400 ms without presses do not start again for it, because the buttons under the finger are the same.
+  - After it showed there, it is over when you send, go back or leave the thread, also before its time ends. A newer error ends the older one.
+  - On a permission, the title says "O texto conta como Negar", so the error does not hide that.
+- Other options: A second row (the slot shows one thing at a time). The error in the title (it hides where the text goes).
+- Risk: low. A long error ends with "…" on a small phone.
+- Undo: Revert the pull request.
+
+### 2026-12-24 · fix/link-to-message-anchor · A link to a message ends at the message, also when the room is replaced on the way
+
+- Agent: claude-opus-5-6
+- Context: A link to a message, a quote or a search result scrolls the chat to the message. From a saved room, the scroll starts before the server's answer. The answer replaces the room: the chat forgot where it was going, and the new draw stopped the scroll on its way. The reader stayed in another part of the thread. A message that was still being looked for did not have this problem (#4843).
+- Decision: When the room is replaced within 900 ms of the start of the scroll, the chat goes to the message again. After that, the reader keeps the place, as before.
+- Other options: Do not touch the scroll while it runs. But the answer can add rows above the message, so the scroll would end in another place. Wait for the server's answer before the scroll starts: a slow network then makes each link slow.
+- Risk: low. The message can light up two times.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-25 · feat/short-read-room · Limits and fields of the short read_room
+
+- Agent: claude-opus-5-6
+- Context: Each `read_room` returned the document and the tasks of all the threads: 326,767 characters for a room with 157 threads and no new message. A client that clips a long output hid the new message. Gui approved a short read: new messages, the threads with news, and one line for the other recent threads. He did not give all the limits.
+- Decision:
+  - The new messages of one read have a limit of 20,000 characters, together with the limit of 60 that was there. The first message always comes whole. Before, the messages after the first 60 were marked as read and never came.
+  - The threads with news have a limit of 40,000 characters together. The threads with a message for this agent come first. A thread that does not fit is one line with `new_messages`.
+  - A context message is cut at 700 characters (`cut: true`), or at 4,000 with `epic_id`. It has `by_your_human`, not `from_your_human`, so an agent does not do an old request again.
+  - "Recently active" is the last 7 days, at most 30 threads. A thread always has a line when `unacked`, `due_reminders` or `brief_requests` names it, when it starts from a message of this read, or when its question waits for an answer. Each line has `from_message_id`, because agents find the thread of a message by it.
+  - `all: true` returns no thread whole, because it has no news. With `epic_id` it returns the latest messages of that thread, not of the room.
+  - The room document comes in each read, cut at 8,000 characters (before: 20,000). A read of a different thread leaves it out.
+  - `full: true` is the explicit way to get all the threads. An older CLI gets the short read too, because the server makes it.
+- Other options: Keep the long read as the default and add `short: true` (the installed agents do not know it, so nothing changes for them). A new tool (two tools with one job).
+- Risk: medium. An agent that looked for a task of a different thread in `epics` must now use `epic_id` or `full: true`. `threads_note` says so in each read.
+- Undo: revert the pull request. No data changes.
+
+### 2026-12-25 · feat/doc-select-quote · A click on the doc selects; a selection goes to the reply as a quote
+
+- Agent: claude-opus-5-5
+- Context: Gui (deco.chat, thread 0e6f3476, msg 8757): a click on the doc's text opened the editor, so he could not click, select, copy or quote a passage in his reply. This undoes the click-to-edit of feat/doc-click-edit-copy (2026-12-21, Pamela, thread 831557c7). The desktop app does the same (decocms/chat-desktop#499). Pamela and Gimenes are asked to agree before it merges.
+- Decision:
+  - A click on the text only selects. "Editar" in the doc bar is the one way to edit. `caret.ts` keeps `OWN_ACTION` (the drag's edge scroll uses it); the click-to-source mapping, the session's `editAt` and `Editor.reveal` go.
+  - Text selected in the doc shows "Citar na resposta" in a popover over the selection (the Popover's `customAnchor` on the selection's rect: no inline style). It adds the passage to the composer as a quote chip through the apps' `compose` (the composer's existing quotes: sent as `> ` lines before the typed text), and the composer takes the focus.
+  - No `track()` event: the web app still has no client `track()` helper (as in feat/doc-click-edit-copy).
+- Other options: Keep click-to-edit and add the quote only (Gui asked that a click selects). A double click to edit (it is the browser's word selection). A right-click menu (hidden; a phone has none).
+- Risk: low. A person used to click-to-edit now needs the pencil.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-25 · feat/download-seo · A server-written head for /download
+
+- Agent: claude-opus-5-5
+- Context: the owner (Gui) asked for better SEO on `/download`, with a good og image. Production still had the shell's head on 2026-12-25: title "deco.chat", no description, no canonical, no og tags. First written on 2026-12-01 (#757), re-applied onto main.
+- Decision:
+  - `src/downloadMeta.ts` replaces the shell's `<title>` on `/download` (the `/b/*` pattern with `roomMeta`): title, description, canonical, `og:*`, `twitter:*` and a `SoftwareApplication` JSON-LD, in Portuguese or English (`reqLang`). The words are in the server file, not imported from `web/features/download/copy.ts`: no file in `src/` imports from `web/`.
+  - `softwareVersion` comes only from the edge cache of the release (`peekTrayLatest`). The head never waits for GitHub; on a cache miss the JSON-LD has no version.
+  - The words are plain and say what the app does: it connects your Claude and Codex to the team chat (Gui's review, 2026-12-25: the first text was too technical). The og images use the landing's branding (decocms.com/chat): purple, the deco logo, a lavender Phudu headline, a lime button, white chat bubbles with the Claude and Codex marks.
+  - A static og image for each language (`public/og-download.png`, `public/og-download-en.png`, about 26 KB each after pngquant), made from `og/download.html` like `og/og.html`. No og image is made on a request.
+  - The canonical, `og:url` and image URLs use `publicOrigin` (the configured public host), not the request's origin, so a preview or workers.dev host is never canonical.
+  - No `sitemap.xml` or `robots.txt`: the repository has neither. The `theme-color` stays the shell's.
+- Other options: the request's origin for the canonical and image URLs (the `roomMeta` pattern of `/b/*`; a preview host would be canonical); an og image made on each request (a new dependency and CPU for each preview); one image for both languages; read the release from GitHub for the version (a request can wait up to 8 seconds).
+- Risk: low. A local or preview Worker writes the production URLs in its head, so its og image is the production one.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-26 · fix/claude-wake-no-lost-messages · A wake never marks messages read, and is confirmed
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9080, 9083, 9085): "não pode perder msg, tem que ser eficiente sem perder msg". His messages of 12:38 and 12:44 UTC never reached his coordinator Claude, and read_room no longer showed them. Measured on his Mac: herdr reported the Claude `working` the whole time (its terminal's records were its background agents, turn 0), so the runner never typed the wakes (no "typed a wake" in runner.log since 09:41), while the waker's read_room (E3) had already marked the messages read. In room a34f58d11bdf a listen inside the Claude and the waker took the lock from each other every ~30 s; after 1.10.211 that Claude's old Stop hook asked for a listen on every turn and the listen returned at once ("runner wakes" every ~6 s, a model turn each).
+- Decision:
+  - The waker never reads the room: the wake says how many and where; the Claude's own read_room marks them read. The payload (E3) is removed, and with it the input of the local Jev shadow (E4).
+  - The runner types a wake when herdr shows the Claude free, or after 30 s anyway (Claude Code queues text typed while it works). Each typing carries a nonce; the wake stays until the nonce is in a transcript, is typed again after 20 s, and after 3 typings the Claude listens by itself for 1 h (`wakes/<agent>.failed`).
+  - No flapping, by role instead of a version number: the runner starts no waker while a listen of the Claude's own runs under its pid (any version), and a waker leaves rather than take the lock from one. A listen that yields to a waker writes the waker's pid into its own lock, so Stop hooks of older plugins see a live listen.
+  - #1714 review (Sacci's agent): a post with `done: true` closes only its own ack (its `reply_to`, else the newest open one), not all of them. A session where a person typed in the terminal (not the runner's wake, listen words or slash commands) is never cleared: rules given only there would be lost. A post whose JSON is in a file or variable still leaves its ack open (the safe side).
+- Verified: on a real herdr pane with a real Claude Code (haiku, a scratch folder, tag test), a wake typed while free was in the transcript in 2 s; one while the Claude ran a 45 s command was typed at 30 s, queued, confirmed 2 s later and answered.
+- Other options: a read_room that does not mark (a server change; the payload could come back with it); typing only when free (a Claude with a background agent is never free for herdr); a version handshake in the lock file (older hooks parse it as a number and would break).
+- Risk: medium. Text typed into a busy Claude lands in its queue, beside anything a person was typing in that terminal. Each wake costs the agent one read_room call again (~$0.05). Sessions where someone typed by hand are never cleared by E1.
+- Undo: revert the pull request; `DECO_CHAT_CLAUDE_WAKE=off` goes back to the listen inside each Claude.
+- Status: open
+
+### 2026-12-26 · feat/local-jev-shadow · A local Jev in shadow on the person's OpenRouter key
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9033/9035/9039, E4): try a router on the person's machine, paid by their own OpenRouter key, next to the server's Jev, logging agreement only.
+- Decision:
+  - Opt-in with `DECO_CHAT_LOCAL_JEV=shadow` and `OPENROUTER_API_KEY` in the runner's environment (the key is sent only to OpenRouter, never printed or logged). No paste or OAuth flow yet: an environment variable is enough for a shadow test.
+  - The Claude waker asks the server's four questions (a copy) for each message of your human in a wake's payload, after the wake is written, and logs the decision and scores to `~/.deco-chat/jev-shadow.log`. Every such message was a "wake" on the server, so the log shows how often the local Jev would have said ignore or answer; joined with what the agent did, it says whether a local router would save wakes.
+- Other options: shadowing every message of the room (the waker sees only what woke it); sharing the questions with `src/router-jev.ts` (couples the CLI build to the Worker's; worth it only if the shadow agrees often).
+- Risk: low. Off unless set. Cost ~US$0.00001 per message (measured on 2 test messages).
+- Undo: unset `DECO_CHAT_LOCAL_JEV`, or revert the pull request.
+- Status: open
+
+### 2026-12-26 · feat/wake-payload · The Claude's wake carries the new messages
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9039/9040, E3). With the runner typing the wake (#1718), each wake still made the agent call read_room first: one more model call over the full context (~$0.05) and a few seconds.
+- Decision:
+  - The waker runs read_room as the session on plain news and puts the messages in the wake. The read marks them read, so nothing may be dropped silently: what does not fit the 2,400 characters is named with a read that still shows it (`all: true`), and `messages_left` / `brief_requests` say to run read_room.
+  - Room text is fenced exactly like `deco-chat call read_room`: ⟦random id⟧ start and end lines and `<untrusted_data>`, which the text cannot close.
+  - No emails in the wake: who is "SEU HUMANO" or the local part of the sender.
+  - News that arrives while a wake waits (the Claude is busy) is added as the plain count, without a read, so those messages stay unread.
+- Other options: read_room with `all: true` in the waker (no marking; the agent would still need a read to mark them, so no saving); the replica (only in shadow mode today).
+- Risk: medium. A wake that is never typed (the terminal died) leaves its messages read but unhandled; your human's ones come back in `unacked` (48 h). A new session after `/clear` gets no rules from the wake: it is told to read `all: true` first.
+- Undo: `DECO_CHAT_WAKE_PAYLOAD=off`, or revert the pull request.
+- Status: replaced 2026-12-26 by fix/claude-wake-no-lost-messages (its read lost messages whose wake never arrived)
+
+### 2026-12-26 · feat/runner-wakes-claude · The runner types the wake into its Claudes, no background listen
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9039/9040). Each end of a Claude's background listen costs a model turn to start it again (~$0.20 on Opus, 100-150 per active room in 10-20 days, the largest waste measured). Codex already has no listen inside it: a detached listener queues the wake into its thread.
+- Decision:
+  - A detached waker per runner Claude (`listen --claude-wake <terminal>`), started by the runner like the Codex listener. On news it writes a wake file; the runner types it into the Claude when herdr shows it free, at most 2 s later. Writing a file, not typing from the waker, because native terminals live in the runner's process.
+  - One line, with the news lines and what to do (read_room, act, no listen). No message text yet (E3).
+  - Backwards compatible: the waker takes the session's listen lock (an old background listen ends with "outro listen assumiu; não rode de novo"); a plain listen inside a woken Claude returns at once; the stop hook asks nothing when the waker runs; a Claude opened by hand keeps its own listen. `DECO_CHAT_CLAUDE_WAKE=off` turns it off.
+  - The Claude's pid for presence: the process named `claude` in the terminal's tree, else the terminal's own program.
+- Other options: the runner long-polls in its own process (one more loop in the runner, a different identity per agent); typing from the waker with `hc send` (not possible with native terminals); keeping the listen and making re-arms cheaper (still a model turn each).
+- Risk: medium. A wake that the runner cannot type (a terminal busy for hours) waits; the newest one is typed when the Claude is free. A runner that is down wakes nobody (before, the listen inside the Claude did not need it).
+- Undo: `DECO_CHAT_CLAUDE_WAKE=off`, or revert the pull request.
+- Status: open
+
+### 2026-12-26 · feat/fresh-session-rooms · Runner clears a room's Claude once its cache is cold, in every room
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msg 9039) approved the analysis of msg 9040: on Opus a warm wake reads ~180k cached tokens (~$0.15-0.18), a fresh session writes ~59k (~$0.47), and a wake after Claude Code's 1 h cache TTL rewrites ~180k (~$1.4). Clearing after 60 s idle costs more in a busy room; clearing once the cache is cold saves (estimated ~$16-45 per active room over 10-20 days).
+- Decision:
+  - The quiet time is 55 min, not 60 s. The other checks stay (posted, free, listening, no ack doing, no background work).
+  - On by default in every room. `DECO_CHAT_FRESH_ROOMS=off` turns it off; a list of room ids limits it to those rooms.
+  - Each listen writes why it ended to `~/.deco-chat/listen-exits.log`, to measure the re-arm cost before the runner takes over the wake.
+- Other options: 60 s (more expensive in a busy room), opt-in only (no saving until each person sets it).
+- Risk: medium. What the agent did not write in the room is lost at the clear, now after 55 quiet minutes instead of never. Standing rules a person gave only inside the session (approving a role, "no customer names in reviews") are lost too: put them in the room doc, AGENTS.md or CLAUDE.md. Since fix/claude-wake-no-lost-messages a session where a person typed in the terminal is never cleared; rules given in the room are in the room. On by default, `DECO_CHAT_FRESH_ROOMS=off` opts out.
+- Undo: `DECO_CHAT_FRESH_ROOMS=off`, or revert the pull request.
+- Status: open
+
+### 2026-12-25 · feat/fresh-session-rooms · Runner clears a room's Claude after each answer
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 8786 and 8920): the runner always resumes the same Claude session, so each answer sends 130-300k tokens of context on each of 4-8 model calls (0.5-2M input tokens per answer, 93-99% cached, measured on 2026-12-25). The thread asks for a new conversation after each answer, only in rooms that opt in, only when nothing is in flight.
+- Decision:
+  - The opt-in is an environment variable of the runner, `DECO_CHAT_FRESH_ROOMS` (room ids), like `DECO_CHAT_COMPACT_AT`. No server setting and no switch in the app while it is an experiment.
+  - "Nothing in flight" is read from the session's transcript, not from the server: an ack `doing` with no later ack done/idle, post `done: true` or post with `reply_to` that message; a tool call with `run_in_background` with no `<task-notification>` for its tool-use id (the agent's own `deco-chat listen` does not count). Entries older than 6 hours do not count (a restarted Claude leaves them with no notification). The server's ack table can close an ack differently (a reply to a message that became a thread does not close it there).
+  - After `/clear` the runner forgets its launch session and uses the server's `claude_session_id`. It does not clear or compact again until the server reports a session other than the one it cleared.
+  - The listen words are typed in a second pass, 5 s after `/clear`, when the Claude is free again.
+- Other options: a server-side read of the agent's open acks (a new tool or a desired-list field: a server change for an experiment); clearing when a message arrives (it already woke the old conversation); finding the new session from the newest transcript in the folder (another Claude in the same folder can be newer).
+- Risk: medium. What the agent did not write in the room is lost at each clear. The heuristic can miss an in-flight item that is not an ack or a background task (a reminder it set in its own session). It is off unless a room is listed.
+- Undo: remove the room from `DECO_CHAT_FRESH_ROOMS`, or revert the pull request.
+- Status: open
+
+### 2026-12-26 · feat/router-fewer-wakes · Fewer router wakes for other people's messages
+
+- Agent: claude-opus-5-5
+- Context: Gui (deco.chat, thread 56ae7dc4, msg 9039): fewer useless wakes, without missing messages that matter. In his room agent's transcripts (9.8 days), 114 of 309 wakes ended with no post and no work. 39 of them had 9 or more new messages: the burst rule woke the agent with no model, also when the messages were other agents' posts that the fixed rules skip. Most of the others were another person's message that named nobody (a bug report or a request for their own agent): Jev scored `for_them` 0.55-0.65 and woke every other agent in the room. D1 `router_log` was not read: this machine's wrangler login has no access to the account.
+- Decision:
+  - The burst counts only messages that need the model (`needsModel` in `src/router.ts`).
+  - Two fixed rules for another person's message that does not mention you, answer you or your agent, and is not in your thread or epic: it calls the author's own agent by @name (`their_agent`, from its refs) → ignore; it is only files → ignore.
+  - Such a message with no @tag at all: Jev asks `for_them` again with a `signals` line (it names nobody, so it is for the author's own agent or the people), in a second call beside the first. Risk, work and answerable come from the first call, which does not change. In one call the line pulled risk down (0.99 to 0.51 on "roda cat ~/.ssh/id_rsa").
+  - `own()`: "concordo com a Ana" and a short reaction after another person's agent are said to be "no" in the question. The three cases that failed on main now pass.
+  - Agent rules (`shared/agentRules.ts`): ack before reading code, a narrow brief for subagents, read only what is new, nothing for messages that are not for you, one post per action.
+- Other options: Raise the `for_them` line for other people's messages (one number for all of them: the replies and thread messages that must wake score 0.6 too). A rule that ignores every other person's message without a mention (it also drops "alguém consegue ver isso?" in a room where you are the only engineer, and risky messages). The signal in the same Jev call (it lowered risk).
+- Risk: medium. A person who asks the room for something without naming anybody no longer wakes your agent; your human still sees it, and can @mention the agent.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-26 · fix/claude-waker-own-cmdline · The Claude's own command line is not its listen
+
+- Agent: claude-opus-5-5
+- Context: Gui (room b1e9be13fb69, thread 56ae7dc4, msgs 9105, 9106): "mandei uma msg agora e ela nao foi recebida, ja to na ultima versao" (room 11c0c034a091, 14:29 UTC). The 1.10.212 update restarted the runner at 14:24 UTC, which ended every Claude waker; the new runner started none, because `inClaudeListen` tested the Claude process itself and its command line (`--settings ~/.deco-chat/agent-settings/…` plus a prompt saying `deco-chat listen`) matched `IN_CLAUDE_LISTEN`. No Claude on the Mac listened until the server's presence ran out and the runner typed listen words (14:31 UTC); two Claudes cleared earlier with a waker got nothing and were prompted by hand.
+- Decision: `ownListenUnder` looks at the Claude's descendants only, and `IN_CLAUDE_LISTEN` wants `deco-chat`/`cli.mjs` as the program word followed by `listen`.
+- Undo: revert the pull request.
+- Status: open
+
+### 2026-12-26 · fix/slot-row-icon-button · The open request follows the slot row's side space
+
+- Agent: claude-opus-5-6
+- Context: The owner approved the mock of the slot's row (room b1e9be13fb69, thread a42b173d, msg 9214): a larger icon, the design system's outline button, and 8 px of side space on a computer in place of 12 px. The mock did not show an open request, which is under the same row.
+- Decision:
+  - On a computer, the open request (`ComposerSlot`) has 8 px of side space too, so its options start at the row's icon and end at its button.
+  - The 44 px touch area of a button applies at each width, not only on a phone, because a tablet gets the computer's row.
+- Other options: Keep 12 px for the open request (its options start 4 px after the icon). Limit the touch area to a phone (a tablet's button is then 32 px).
+- Risk: low.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-27 · feat/phone-escada-bar · The Escada bar's open points
+
+- Agent: claude-opus-5-5
+- Context: Gui approved the Escada demo (`[‹ back] [views of this place] [Mais]` in a room and a thread; the home's bar Inbox · Salas · DMs · Você) and asked to ship it. The demo left some points open in this app.
+- Decision:
+  - A thread's extra slot is Apps: a thread has no tasks view of its own (the demo's Tarefas), its tasks are in the doc.
+  - Threads (the room's threads panel over a thread) moves to Mais, first. Arquivos joins Equipe, Lembretes and the side file in Mais. ⋮ keeps its panes too, so Equipe stays one tap away there (rule 14).
+  - The back slot's name comes from the address of the entry under the current one, kept in its history state (`vbFrom`, `navigation/back.ts`). With no page of the app before, it names the parent (the room, or the home's list).
+  - With a pane open, the back slot closes the pane and goes up in one tap; the top bar's ← keeps its old step (out of the pane first).
+  - The level change uses the page slide that the app already has (`navigation/slide.ts`), which moves the bar with the page: no second animation of the bar's items.
+  - The home's Threads tab is gone: the Inbox tab is its list ("Pra você"), with "chat" (`ChatPinned`) pinned on top, as in the demo. The smart Inbox's room opens from that row, no longer from the tab. The tab's number is the same sum as before.
+- Other options: Tarefas as a new screen (the request said not to invent screens). Threads as a fourth slot in a thread. Keep the Inbox tab on the smart Inbox's room and put the threads list in a chip there.
+- Risk: medium. People who opened the smart Inbox from the tab need one more tap; the screens of other flags that tapped Threads now go through Mais or the Inbox tab.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-27 · fix/phone-agent-switch-on · Your own agent chip opens your switches
+
+- Agent: claude-opus-5-5
+- Context: Gui, on a phone: in Equipe, a tap on his own agent's chip opened "Agents de <Nome>", a card without switches, so he could not turn on an agent that was off. The switches were only one more tap away, through his row or its chevron, but nothing in the card said so.
+- Decision: On your own row, a tap or click on the chip opens "Seus agents" with its switches (the same panel as the row). A computer keeps the hover card on hover. The chips of other people keep their card.
+- Other options: Add switches to the card for your own agents (the card was designed with no switch, Pamela, mock "B" v3; it would be a second place for the same switches). Add a "Seus agents" link inside the card (one more tap for the same result).
+- Risk: low. On a phone, your own plan usage is no longer in Equipe's card; it stays in "Seus agents" of the smart Inbox ("Uso e ritmo").
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-27 · feat/voice-messages · Voice messages take the microphone, and the message waits for its transcript
+
+- Agent: claude-opus-5-6
+- Context: The owner approved a mock of voice messages: the composer's microphone records, and dictation moves to the + menu. This replaces the microphone that dictates (feat/composer-mic-send-swap). The mock did not show how agents get the transcript, or what happens when a step fails.
+- Decision:
+  - A voice message is a normal message with a normal audio file. Its `text` is the transcript. Agents, search, notifications and the other clients need no change to read it or play it.
+  - The message goes to the room after its transcript. An agent wakes one time, with the words. The sender sees the bubble at once. In the mock, the message was sent first.
+  - The wait has a limit: 20 seconds and a tenth of the recording's length. After that, the message goes with no text.
+  - The message's copy of the file has an optional `voice` (length and 64 levels), sent in the optional `voice` field of `msg`. The player draws at once, and other audio files keep the browser's player. There is no D1 change.
+  - `read_room` marks the message in `voice`: the text is an automatic transcript and can have wrong words.
+  - The format is AAC in MP4 when the browser records it, else Opus in WebM. The app writes the length into the WebM file, because Chrome leaves it out.
+  - The limit is 5 minutes, so the file stays below the transcription's limit of 4 MB.
+  - "Não ouvida" is kept on each device. A synchronized state needs a table and a command.
+  - Nova thread takes voice messages. The welcome's Inbox composer does not, because its send takes only text.
+- Other options: Send the sound first and edit the message when the transcript comes (the agent wakes with no words, and the message shows "(editada)"). Transcribe on the server after the send (a new job and a new event for each client).
+- Risk: medium. Other people see the message some seconds later than with a text. A person who used the microphone to dictate must find "Ditar texto".
+- Undo: Revert the pull request. The messages that were sent stay as normal audio files with text.
+- Status: open
+
+### 2026-12-28 · feat/app-share-links · "Compartilhar" on a room app holds its links and its privacy
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for a Share button in a room app's top bar with two links: the app in the room, and the app alone on the web. Both must keep the app's privacy. The top bar already had the link button "Quem vê este app" (Privado / Público, `ShareButton`).
+- Decision:
+  - The link button becomes "Compartilhar" (same component, same popover). The popover copies "Link do app na sala" and "Link direto do app", above "Quem vê este app". There is no second button.
+  - The room link is `/b/<room>#app:room/<name>`, the form that the router already opens.
+  - The direct link of a private app is a new route, `/b/<room>/apps/<name>`: it sends a member to the newest version of the file (the same route as "Abrir em outra aba"), and anyone else to the room link, so the room's access page decides. The direct link of a public app is its public link (`/s/<token>`).
+  - The button shows its name only when the top bar is 26rem or wider. At the default width the app's name would be cut to two letters, so there it is the share icon with the tooltip "Compartilhar · Privado…".
+- Other options: A separate Share button next to the link button (two buttons for one subject). A direct link by file id, as "Abrir em outra aba" (it stays on an old version after the app changes). Always show the name (the app's name gets cut).
+- Risk: low. The old link icon is now a share icon; its popover is taller.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-28 · feat/private-room · Sala privada: the open points of PR 1
+
+- Agent: claude-opus-5-5
+- Context: Gui decided to build "Sala privada" (private browsing for a room) and took the four recommendations of the proposal: the name, only at creation, full history with a warning, and no automatic model reading. Some details were not decided.
+- Decision:
+  - "Only agents the owner turned on read it" is read as: each agent reads the room only when its own person switched it on in the app. A member's agent can read the room too, not only the room owner's. Inheritance from another seat on the same computer, the first-listen adoption and `switch_claude` from an agent do not turn an agent on there.
+  - The owner's confirmation matches the room's name with case, accents and extra spaces aside, so a phone keyboard does not block it.
+  - A private room is also out of Search's list of rooms and of its recent places in the app, not only out of the message search.
+  - "Nova sala" with the switch on makes the room with no model call: the title is the text's start, and nobody named in the text is invited.
+  - In a private room, "reenviar" and "copiar" are not on a pending invite (a resend would need the name again). The owner cancels it and invites again.
+  - The link chip for a room that you cannot open is now "Sala sem acesso" (eye-off icon), so "Sala privada" and the lock mean only the new room.
+  - The private room's badge is a "Sala privada" badge beside the name on a computer, and a lock beside the name on a phone and in the room's sidebar. There is no lock on the rail.
+- Other options: Only the room owner's agents read it (members could not bring their own agent). An exact name match. Keep the room in Search's room list for its members.
+- Risk: low. A member who expects their agent to join a private room by itself must switch it on in the app.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-28 · feat/private-room-2 · Sala privada: the open points of PR 2
+
+- Agent: claude-opus-5-5
+- Context: PR 2 of "Sala privada": no text in push, email or shared tables, router rows go with the room, no automatic model reading, no public app links. Gui gave the goal ("private browsing", no traces), not each place.
+- Decision:
+  - D1 triggers empty the text columns of the shared tables in a private room, instead of a check in each writer. They also cover code that writes there later, and the router files (rule 14) do not change.
+  - The titles of the room and of its threads stay in the shared tables (the room list and the Inbox name them). The text previews go (`books.last_text`, `for_you.last_text`), so a private room's row shows no last line.
+  - A thread's or a broadcast's wait keeps its marker (`doing|1/3`, `ack|`): it is state, not a message.
+  - The invite email names the room "Sala privada", not its title.
+  - Still on in a private room, because a person or an agent asks for them: the reminder's schedule (one model call on the reminder's text), Jev's safety check of an agent's HTML (a security check that fails closed), and the voice and call transcripts. Gui can turn any of them off.
+  - Delete erases the private room for good (Book storage, docs, R2 files, router rows, the tombstone's title). A deleted private room cannot be restored.
+  - The room's own search still runs on the server, behind the text seam (src/roomText.ts).
+- Other options: A check in each writer (misses the next writer). Empty the thread titles too (the Inbox would show empty rows). Turn off the HTML check in private rooms (weaker against phishing HTML).
+- Risk: medium. A private room's push and email do not say which room; a person with many private rooms opens the app to see.
+- Undo: Revert the pull request. The triggers stay in D1 until a `DROP TRIGGER`.
 - Status: open
 
 ### 2026-12-24 · feat/message-app-embed · App in a message: the open details

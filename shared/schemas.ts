@@ -218,6 +218,12 @@ export type ErrorBody = z.infer<typeof ErrorBody>;
 
 // Account and room lists. Database rows are parsed against these before they leave the Worker.
 export const EmailBody = z.object({ email: z.string() });
+/** POST /api/books/:id/members. `confirm`: the room's name, typed by the owner of a Sala privada (shared/privateRoom.ts)
+ *  in the app's confirmation; any other room ignores it. */
+export const InviteBody = z.object({
+  email: z.string(),
+  confirm: z.optional(z.string().check(z.maxLength(200))),
+});
 export const ArchivedRoom = z.object({
   id: z.string(),
   title: z.string(),
@@ -533,6 +539,8 @@ export const CreateRoomBody = z.object({
   title: z.optional(z.string()),
   /** One of your deco organizations (Studio's id): the room belongs to it, private until opened to its members. */
   org_id: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+  /** true = a "Sala privada" (shared/privateRoom.ts). Only when the room is made: it never changes after. */
+  private: z.optional(z.boolean()),
 });
 export const CreateRoomResult = z.object({ id: z.string() });
 export type CreateRoomResult = z.infer<typeof CreateRoomResult>;
@@ -705,6 +713,8 @@ export const TextBody = z.object({ text: z.optional(z.string()) });
 export const StartRoomBody = z.object({
   text: z.optional(z.string()),
   org_id: z.optional(z.string().check(z.minLength(1), z.maxLength(128))),
+  /** true = a "Sala privada" (shared/privateRoom.ts): no model reads the text, and nobody named in it is invited. */
+  private: z.optional(z.boolean()),
 });
 export const StartRoomResult = z.object({
   id: z.string(),
@@ -1143,6 +1153,8 @@ export const MeBook = z.object({
   /** 1 = a private group conversation (src/rooms.ts openGroup, books.grp): an ordinary room, listed with your DMs
    *  ("Conversas"), not with the rooms. Absent for every other room and for a DM. */
   group: z.optional(z.literal(1)),
+  /** 1 = a "Sala privada" (shared/privateRoom.ts): its badge, and Search leaves it out. Absent for every other room. */
+  private: z.optional(z.literal(1)),
   /** A DM's other person's name and picture version (null in rooms and your own DM): your other lists may not know them. */
   peer_name: z.optional(str),
   peer_avatar: z.optional(num),

@@ -65,6 +65,7 @@
   import Attachments from "./Attachments.svelte";
   import MessageApp from "./MessageApp.svelte";
   import { messageAppKey, messageAppParts } from "./messageApps";
+  import VoiceMessage from "../voice/VoiceMessage.svelte";
   import TweetCard from "../link-preview/TweetCard.svelte";
   import { tweetIds } from "../link-preview/tweets";
   import ThreadCards from "../room-sidebar/ThreadCards.svelte";
@@ -133,6 +134,11 @@
   // Your message before the room's copy of it (optimistic send, composer/outbox.ts): dimmed while it goes, "Não
   // enviada" when it failed, both on its line. It has no actions or reactions: it is not in the room yet.
   const outgoing = $derived(m.outgoing);
+  /** Its sound, if it was recorded in the composer: the player takes the place of the file, and its text is the
+   *  transcript. */
+  const spoken = $derived(
+    m.deleted ? undefined : m.files?.find((file) => file.voice),
+  );
   /** A failed send's known refusal (refusals.ts), the hint of its "Não enviada"; never the server's text. */
   const refused = $derived(refusalText(m.outgoing?.error));
   // Selection mode (forward, like WhatsApp): a column of checkboxes at the left, the message moves to the right, and a
@@ -797,6 +803,7 @@
           {selecting}
           enabled={!editing &&
             !m.deleted &&
+            !spoken &&
             !briefMessage &&
             !appParts &&
             !!(m.text || m.files?.length || m.card || m.choices || m.poll)}
@@ -808,6 +815,30 @@
             >
               {vb.t("Mensagem apagada")}
             </p>
+          {:else if spoken?.voice}
+            {#snippet transcript()}{@render rich(
+                m.text,
+                "human",
+                speaker,
+              )}{/snippet}
+            <VoiceMessage
+              file={spoken}
+              voice={spoken.voice}
+              roomId={room.id}
+              who={vb.name(m.author)}
+              mine={m.author === room.me}
+              clientId={outgoing?.clientId}
+              transcribing={outgoing?.transcribing}
+              transcript={m.text && !editing ? transcript : undefined}
+              {editing}
+              {vb}
+            />
+            {#if editing}<MessageEditor
+                message={m}
+                {actions}
+                {vb}
+                {room}
+              />{/if}
           {:else if !m.text && (typing || (m.author === "ai" && !m.poll))}<p
               data-message-typing
               role="status"
@@ -863,7 +894,9 @@
           <Attachments
             roomId={room.id}
             messageThread={m.thread}
-            files={m.files}
+            files={spoken
+              ? m.files?.filter((file) => file !== spoken)
+              : m.files}
             {actions}
             {vb}
           />

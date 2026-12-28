@@ -44,6 +44,14 @@ export const ERROR_CODES = [
   "receive_only",
   /** A file that is empty or over the size limit. */
   "file_too_big",
+  /** A Sala privada (shared/privateRoom.ts): only its owner invites people. */
+  "private_owner_only",
+  /** A Sala privada: the invite needs the room's name, typed by its owner. */
+  "private_confirm",
+  /** A Sala privada never opens to a company or an organization. */
+  "private_room",
+  /** A Sala privada's apps never get a public link (src/share.ts). */
+  "private_share",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

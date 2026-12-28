@@ -10,7 +10,7 @@ import { orgRooms, seesRoomIcon, type MyOrgs } from "../src/orgRooms";
 const SCHEMA = [
   `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, icon INTEGER, org TEXT, org_by TEXT, org_at INTEGER,
      org_id TEXT, org_open INTEGER, org_open_by TEXT, org_open_at INTEGER, dm TEXT, deleted_at INTEGER,
-     archived_at INTEGER, updated_at INTEGER)`,
+     archived_at INTEGER, updated_at INTEGER, private INTEGER)`,
   `CREATE TABLE members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
   `CREATE TABLE users (email TEXT PRIMARY KEY, name TEXT, org_seen_at INTEGER)`,
   `CREATE TABLE org_domains (alias TEXT PRIMARY KEY, canonical TEXT NOT NULL, token TEXT NOT NULL, added_by TEXT,

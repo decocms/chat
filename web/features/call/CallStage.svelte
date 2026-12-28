@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
-  import Snackbar from "../../lib/components/Snackbar.svelte";
-  import { onDestroy } from "svelte";
+  import ComposerSlot from "../composer/ComposerSlot.svelte";
+  import { snackbar } from "../snackbar/store";
   import type { Room } from "../../../shared/room";
   import type { SendRoomCommand } from "../../../shared/commands";
   import Button from "../../lib/studio/Button.svelte";
@@ -130,20 +131,27 @@
     alone: t("Ninguém mais na call para ver sua tela."),
     idle: t("Compartilhamento parado por inatividade."),
   });
-  // Every problem or notice of the call is a toast for a few seconds, not a line in the room.
-  let toast = $state<{ text: string; error: boolean; retry: boolean } | null>(
-    null,
-  );
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  // Every problem or notice of the call is a result in the composer's slot for a few seconds, not a line in the room.
   function showToast(text: string, error = true, retry = false) {
-    toast = { text, error, retry };
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (toast = null), 6000);
+    return snackbar.notice(
+      text,
+      6_000,
+      retry
+        ? { label: t("Tentar de novo"), run: () => void call.join() }
+        : undefined,
+      { tone: error ? "failed" : "info" },
+    );
   }
-  onDestroy(() => clearTimeout(toastTimer));
+  const problem = $derived($view.error);
   $effect(() => {
-    const error = $view.error;
-    if (error) showToast(errors[error], true, error !== "mic");
+    void call;
+    if (!problem) return;
+    // Its button joins this call and opens the microphone: it goes with the room, and when the call starts again.
+    const retry = problem !== "mic",
+      id = untrack(() => showToast(errors[problem], true, retry));
+    return () => {
+      if (retry) snackbar.dismiss({ id });
+    };
   });
   $effect(() => {
     const notice = $view.notice;
@@ -602,6 +610,15 @@
             >
           </div>
         </div>{/if}
+      <!-- No composer beside the stage (its full screen, the chat hidden): the slot is here, over the controls. -->
+      <div class="relative">
+        <ComposerSlot
+          {t}
+          place="stage"
+          active={full || !!chatHidden}
+          class="absolute bottom-2 z-10"
+        />
+      </div>
       <!-- The controls, like a video app's: microphone and camera, then screen, chat and more, then leave. -->
       <div
         data-call-controls
@@ -831,28 +848,6 @@
         ><Icon icon="phone" size={14} />{t("Entrar na call")}</Button
       >{/if}
   </div>{/if}
-{#if toast}<Snackbar
-    data-call-toast
-    alert={toast.error}
-    text={toast.text}
-    icon={toast.error ? "alert-circle" : "info-circle"}
-    iconClass={toast.error ? "text-destructive-text" : ""}
-    actionLabel={toast.retry ? t("Tentar de novo") : undefined}
-    onaction={toast.retry
-      ? () => {
-          toast = null;
-          call.join();
-        }
-      : undefined}
-    closeLabel={t("Fechar")}
-    onclose={() => (toast = null)}
-    class={cn(
-      // Low, just over the composer: the chat stays readable. Phones keep it over their composer; on the stage it
-      // stays over the round controls.
-      staged && $view.phase === "in" ? "bottom-24" : "bottom-24 md:bottom-6",
-      "fixed left-1/2 z-[60] -translate-x-1/2",
-    )}
-  />{/if}
 <CameraDialog
   bind:open={cameraOpen}
   onconfirm={(stream, stop) => call.startCamera(stream, stop)}

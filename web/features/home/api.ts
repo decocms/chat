@@ -153,11 +153,23 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"].triage.thread
         .$post({ json: { book_id, thread } }, { init: { signal } })
         .then((response) => read(response, TriageThreadResult)),
-    /** `org`: one of your deco organizations (DecoOrg.id); the room starts private inside it. */
-    startRoom: (text: string, signal?: AbortSignal, org?: string) =>
+    /** `org`: one of your deco organizations (DecoOrg.id); the room starts closed inside it. `priv`: a Sala privada
+     *  (shared/privateRoom.ts). */
+    startRoom: (
+      text: string,
+      signal?: AbortSignal,
+      org?: string,
+      priv?: boolean,
+    ) =>
       api.books.start
         .$post(
-          { json: org ? { text, org_id: org } : { text } },
+          {
+            json: {
+              text,
+              ...(org ? { org_id: org } : {}),
+              ...(priv ? { private: true } : {}),
+            },
+          },
           { init: { signal } },
         )
         .then((response) => read(response, StartRoomResult)),
@@ -262,7 +274,11 @@ export function createHomeApi(fetcher?: FetchLike) {
       thread?: string,
     ) =>
       api.waits.resolve
-        .$post({ json: { book_id, ref, thread } }, { init: { signal } })
+        // keepalive: "✓ Feito" goes when the page goes away (composer/Composer.svelte).
+        .$post(
+          { json: { book_id, ref, thread } },
+          { init: { signal, keepalive: true } },
+        )
         .then((response) => read(response, OkResult)),
     /** "Marcar como feita" on an open thread of yours, from the Inbox. */
     threadDone: (book_id: string, epic: string, signal?: AbortSignal) =>

@@ -125,7 +125,7 @@ export function swipeMessage(
       callbacks.enabled === false ||
       !(target instanceof Element) ||
       target.closest(
-        "pre,table,iframe,[data-chat-embed],button,a:not([data-message-image]),input,textarea,select",
+        "pre,table,iframe,[data-chat-embed],button,[role=slider],a:not([data-message-image]),input,textarea,select",
       ) ||
       event.touches.length !== 1
     )

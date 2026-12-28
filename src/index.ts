@@ -52,6 +52,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
 import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { BROADCAST_SCHEMA } from "./broadcasts";
@@ -115,7 +116,9 @@ import { AGENTS_CONN_INDEX, AGENTS_NONCE_INDEX, AGENT_ENTITY_ALTERS } from "./ag
 import { USERS_DOMAIN_INDEX } from "./orgDomains";
 import { AGENTS_KILLING_INDEX } from "./desiredState";
 import { RELEASE } from "../shared/release";
-import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
+import { cachedTrayLatest, peekTrayLatest, type TrayLatest } from "./trayLatest";
+import { downloadMeta } from "./downloadMeta";
+import { publicOrigin } from "./host";
 import guideMd from "../docs/guide.md";
 import { ACCOUNT_HINT_COOKIE, accountHint } from "../shared/accountHint";
 import { guideRoom, parseGuide } from "./guide";
@@ -345,7 +348,11 @@ const ARCHIVED_BY_ALTER = `ALTER TABLE books ADD COLUMN archived_by TEXT`;
 // The Inbox's read point (src/forYou.ts, for_you.read_id): every for_you write of a room names it, so a swallowed ALTER
 // would stop the Inbox's projection. Checked the same way.
 const FOR_YOU_READ_ALTER = `ALTER TABLE for_you ADD COLUMN read_id INTEGER`;
+// "Sala privada" (shared/privateRoom.ts): search, the ways in and the agents' delivery read it, so a swallowed ALTER
+// must not be marked as done. Checked the same way.
+const PRIVATE_ALTER = `ALTER TABLE books ADD COLUMN private INTEGER`;
 const CHECKED_COLUMNS = [
+  { probe: `SELECT private FROM books LIMIT 0`, alter: PRIVATE_ALTER },
   { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
   { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
   { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
@@ -479,6 +486,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN org_open INTEGER`,
   `ALTER TABLE books ADD COLUMN org_open_by TEXT`,
   `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
+  // 1 = a "Sala privada" (shared/privateRoom.ts): set when the room is made, never changed. Null = an ordinary room.
+  PRIVATE_ALTER,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
@@ -504,6 +513,8 @@ const POST_ALTERS = [
   USERS_DOMAIN_INDEX,
   // Each runner check-in reads its machine's kill list (src/desiredState.ts KILL_SQL).
   AGENTS_KILLING_INDEX,
+  // A "Sala privada" keeps no text in the shared tables, whichever code writes them (after books.private exists).
+  ...PRIVATE_REDACT_TRIGGERS,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
@@ -851,6 +862,23 @@ app.get("/settings", async (c) => {
     ? pageview(c, await shell(c, email), email)
     : c.redirect(`/login?next=${encodeURIComponent("/settings")}`);
 });
+// A room app alone, full page (the app panel's "Compartilhar" → "Link direto do app"): a member gets the newest version
+// of apps/<name>.html through the file route (the same check and headers as "Abrir em outra aba"). Anyone else, and a
+// name the room does not have, goes to the room with the app beside it, so the room's own access page decides.
+app.get("/b/:id/apps/:name", async (c) => {
+  const id = c.req.param("id"),
+    name = c.req.param("name");
+  if (!/^[a-z0-9]{6,40}$/.test(id) || !/^[\w.-]{1,60}$/.test(name))
+    return c.notFound();
+  const email = await identify(c);
+  const fid =
+    email && (await isMember(c.env.DB, id, email))
+      ? await bookStub(c.env, id).liveAppFile(id, name)
+      : null;
+  return c.redirect(
+    fid ? `/api/books/${id}/files/${fid}` : `/b/${id}#app:room/${name}`,
+  );
+});
 // A room link: members get the app; anyone else (and link-preview bots) a page with the room's name and "Pedir
 // acesso". The title is readable by whoever holds the link, on purpose: that's what makes the shared card useful.
 app.get("/b/*", async (c) => {
@@ -927,13 +955,27 @@ app.get("/u/:handle/avatar", async (c) => {
     : c.notFound();
 });
 // The download page of the deco.chat app (web/features/download): public, the newest release from /auth/app.
-app.get("/download", async (c) =>
-  pageview(
-    c,
-    await authPage(c.env, c.req.raw, "download"),
-    (await identify(c)) ?? undefined,
-  ),
-);
+// Its head (title, description, og:*, JSON-LD) is written here for search engines and link previews (src/downloadMeta.ts):
+// canonical and image URLs on the public origin (a preview host is never canonical); the version only from the edge cache.
+app.get("/download", async (c) => {
+  const page = await authPage(c.env, c.req.raw, "download");
+  const head = downloadMeta(
+    publicOrigin(c.env),
+    reqLang(c.req.raw),
+    (await peekTrayLatest(new URL(c.req.url).origin))?.version,
+  );
+  const res =
+    page.status === 503
+      ? page
+      : new HTMLRewriter()
+          .on("title", {
+            element: (el) => {
+              el.replace(head, { html: true });
+            },
+          })
+          .transform(page);
+  return pageview(c, res, (await identify(c)) ?? undefined);
+});
 // /u/<uid> (a mention link, shared/inline/urls.ts) goes to the one profile page, /u/<handle>, when the viewer may see
 // it; 404 otherwise, the same as a missing one. A handle is never 26 hex (HANDLE_RE allows 24 characters).
 app.get("/u/:handle", async (c) => {

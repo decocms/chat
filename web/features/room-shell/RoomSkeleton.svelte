@@ -29,7 +29,9 @@
   import { paneIcons, paneLabel } from "../documents/paneIcons";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import KeptThread from "./KeptThread.svelte";
-  import WaitRow from "./WaitRow.svelte";
+  import SlotRow from "../composer/SlotRow.svelte";
+  import { reviewRow, waitRow } from "../composer/slotRows";
+  import { firstDone, reviewJumps } from "../waits/doneAction";
   import type { KeptThread as KeptThreadData } from "./keptThread";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
@@ -122,6 +124,21 @@
   const en = $derived(services.language === "en");
   const t = (text: string, vars?: Record<string, string | number>) =>
     services.t(text, vars);
+  /** The row of the composer's slot as the thread will open with it. A mention has none: the thread is read as it opens
+   *  (shared state's `read`). A question has none either: its thread is not drawn as a picture (keptThread.ts). */
+  const waitingRow = $derived.by(() => {
+    if (!kept) return null;
+    const waits = (me?.waits ?? []).filter(
+      (wait) => wait.book_id === roomId && wait.thread === thread,
+    );
+    const stuck = firstDone(waits, ["b"]),
+      jumps = reviewJumps(waits);
+    return stuck
+      ? waitRow(stuck, t)
+      : jumps.length
+        ? reviewRow(jumps, 0, t)
+        : null;
+  });
   const browser = typeof window === "undefined" ? undefined : window;
   // The pane as the room will open it (Gimenes #3938). The smart Inbox only has its doc.
   const documentOpen = $derived(!dm && !beside && roomDocumentOpen(browser));
@@ -137,11 +154,10 @@
   const statusSlot = $derived(roomBar && thread !== "main");
   // Phone: a thread of a room (the smart Inbox's too): the room's name over the thread's title (RoomHeader's threadBar).
   const phoneThread = $derived(!dm && thread !== "main");
-  // Phone: the foot bar Doc · Threads · Chat · Apps · Arquivos, in a room's threads and its main chat (RoomHeader's
-  // footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes leave the top bar.
+  // Phone: the Escada foot bar, ‹ · Threads · Chat · Doc · Mais in a room's main chat and ‹ · Chat · Doc · Apps · Mais in
+  // its threads (RoomHeader's footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes
+  // leave the top bar.
   const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
-  // The foot bar's panes after Chat (RoomHeader's FOOT_PANES).
-  const FOOT_SKELETON = ["apps", "files"] as const;
 </script>
 
 {#snippet composerIcon(icon: IconName)}<span
@@ -482,66 +498,79 @@
       >
         <!-- The composer's own shape (composer/shape.ts), so nothing moves when it loads. -->
         {#if !channel && !panel}<div class={["max-md:contents", COMPOSER_SLOT]}>
-            {#if kept}<WaitRow
-                waits={(me?.waits ?? []).filter(
-                  (wait) => wait.book_id === roomId && wait.thread === thread,
-                )}
-                {t}
-              />{/if}
             <div class={COMPOSER_FRAME}>
               <div
                 data-chat-box-skeleton
-                class={[
-                  "flex items-center text-muted-foreground",
-                  picture ? "gap-0.5" : "gap-2",
-                  COMPOSER_BOX,
-                  COMPOSER_ROW,
-                ]}
+                class={["flex flex-col text-muted-foreground", COMPOSER_BOX]}
               >
-                {#if picture}<!-- As ChatField draws it with no text. -->{@render composerIcon(
-                    "plus",
-                  )}<span
-                    class={[
-                      "flex min-w-0 flex-1 items-center truncate px-1.5 text-[17px] leading-6 text-subtle-foreground",
-                      COMPOSER_LINE,
-                    ]}>{t("Mensagem…")}</span
-                  >{@render composerIcon("face-smile")}{@render composerIcon(
-                    "microphone-01",
-                  )}{:else}
-                  <span
-                    class={[
-                      "flex min-w-0 flex-1 items-center truncate pl-2.5",
-                      COMPOSER_LINE,
-                    ]}>{t("Mensagem…")}</span
+                {#if waitingRow}<div
+                    data-composer-slot
+                    class="border-b border-border font-sans text-sm text-foreground"
                   >
-                  <Skeleton class="h-8 w-16 rounded-full" />{/if}
+                    <SlotRow row={waitingRow} />
+                  </div>{/if}
+                <div
+                  class={[
+                    "flex items-center",
+                    picture ? "gap-0.5" : "gap-2",
+                    COMPOSER_ROW,
+                  ]}
+                >
+                  {#if picture}<!-- As ChatField draws it with no text. -->{@render composerIcon(
+                      "plus",
+                    )}<span
+                      class={[
+                        "flex min-w-0 flex-1 items-center truncate px-1.5 text-[17px] leading-6 text-subtle-foreground",
+                        COMPOSER_LINE,
+                      ]}>{t("Mensagem…")}</span
+                    >{@render composerIcon("face-smile")}{@render composerIcon(
+                      "microphone-01",
+                    )}{:else}
+                    <span
+                      class={[
+                        "flex min-w-0 flex-1 items-center truncate pl-2.5",
+                        COMPOSER_LINE,
+                      ]}>{t("Mensagem…")}</span
+                    >
+                    <Skeleton class="h-8 w-16 rounded-full" />{/if}
+                </div>
               </div>
             </div>
           </div>{/if}
-        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items: Doc · Threads · Chat · Apps · Arquivos. -->
+        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items. The back slot's
+          name comes with the room. -->
         {#if phoneFoot}{#if !panel}<div
               class={["md:hidden", PHONE_THREAD_BAR_SPACE]}
             ></div>{/if}
           <PhoneBar aria-hidden="true" inert
             ><PhoneBarItem
-              label={paneLabel("doc", en)}
-              icon={paneIcons.doc}
+              label={"\u00a0"}
+              icon="chevron-left"
               {t}
-            /><PhoneBarItem
-              label={t("Threads")}
-              icon="layers-two-01"
-              active={!!panel}
-              {t}
-            /><PhoneBarItem
+              class="my-2 h-10 flex-[1.25] border-r border-border text-foreground"
+            />{#if thread === "main"}<PhoneBarItem
+                label={t("Threads")}
+                icon="layers-two-01"
+                active={!!panel}
+                {t}
+              />{/if}<PhoneBarItem
               label={t("Chat")}
               icon="message-dots-square"
               active={!panel}
               {t}
-            />{#each FOOT_SKELETON as pane (pane)}<PhoneBarItem
-                label={paneLabel(pane, en)}
-                icon={paneIcons[pane]}
+            /><PhoneBarItem
+              label={paneLabel("doc", en)}
+              icon={paneIcons.doc}
+              {t}
+            />{#if thread !== "main"}<PhoneBarItem
+                label={paneLabel("apps", en)}
+                icon={paneIcons.apps}
                 {t}
-              />{/each}</PhoneBar
+              />{/if}<PhoneBarItem
+              label={t("Mais")}
+              icon="dots-horizontal"
+              {t}
+            /></PhoneBar
           >{/if}
       </div>
     </main>

@@ -29,6 +29,8 @@ export type ChatMessage = Message & {
     status: "sending" | "failed";
     error?: string;
     baseline: number;
+    /** A voice message whose transcript is on its way. */
+    transcribing?: boolean;
   };
 };
 /** The unsent messages of the chat's thread (composer/outbox.ts) and their actions. */
