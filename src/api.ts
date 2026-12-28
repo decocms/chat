@@ -68,6 +68,7 @@ import {
   ConnectionCallBody,
   type ConnectionCallResult,
   ConnectionContextBody,
+  ConnectionViewsBody,
   type ConnectionError,
   ConnectionsResult,
   BotsResult,
@@ -722,6 +723,11 @@ export interface ApiServices {
       text: string,
     ): Promise<OkResult | ConnFail>;
     signout(roomId: string, cid: string): Promise<OkResult | ConnFail>;
+    views(
+      roomId: string,
+      cid: string,
+      views: string[],
+    ): Promise<RefreshConnectionResult | ConnFail>;
   };
   /** Your Claudes' OAuth grants (src/connect.ts grantOps): list them, revoke some (at most 100 per call). */
   grants: {
@@ -3259,7 +3265,24 @@ export const connectionsApi = sandboxApi
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.connections.signout(id, c.req.param("cid"));
     return "error" in r ? c.json(connFail(r), r.status) : c.json(ok, 200);
-  });
+  })
+  .post(
+    "/api/books/:id/connections/:cid/views",
+    body(ConnectionViewsBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const r = await svc.connections.views(
+        id,
+        c.req.param("cid"),
+        c.req.valid("json").views,
+      );
+      return "error" in r
+        ? c.json(connFail(r), r.status)
+        : c.json(r satisfies RefreshConnectionResult, 200);
+    },
+  );
 
 /** The raw picture of a PUT (webhook or channel bot): its content-type and bytes, up to 256 KB, and the upload rate limit. */
 async function readImage(

@@ -10321,3 +10321,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-28 · feat/pinned-mcp-views · The owner chooses which MCP apps a room lists
+
+- Agent: claude-opus-5-5
+- Context: Hugo: in a deco Studio project you pin the views that people see; in deco.chat a room lists every app of a connection. He asked for the same choice in deco.chat. The points below are the ones that he did not give.
+- Decision:
+  - The data is one column, `mcp_connections.views` (a JSON array of tool names). NULL is the old default (the screens, else all), so the rooms of today do not change. The schema adds it with `ALTERS`.
+  - The list is an allowlist, as a Studio pin is. An app that the server adds later stays out of a chosen list until the owner picks it.
+  - `publicConn` (src/mcpconn.ts) is the one filter: each app gets `shown`, the connection gets `chosen`. The Apps tab, the agents' `connections` and the native clients read `shown`.
+  - Only the owner of the connection chooses (the same rule as "Remover"). The route is `POST /api/books/:id/connections/:cid/views`.
+  - `shown` changes only the list. A pin, a doc marker, a link or `app_open` still opens an app that is not shown, so nothing that people already put in a doc breaks.
+  - The UI: a link "Escolher apps" under the connection's list, next to "ver todas" (in the card's header, a third button cut the connection's name). It shows a checkbox for each app; each click saves. "Pronto" closes it. With a chosen list, "ver todas" does not show.
+- Other options: A denylist (a new app shows by itself; not how a pin works). Each member chooses for themselves (Hugo asked for the room's list). A filter in each caller (more places to keep the same). Hidden apps refused everywhere (it breaks the pins and doc markers of today).
+- Risk: low. A connection with no chosen list gives the same list as before.
+- Undo: revert the pull request. The column can stay.
+- Status: open

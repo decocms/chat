@@ -244,6 +244,15 @@ export function createAppsSession(
           },
         );
     },
+    /** The apps that a connection lists in the room: its owner only (the server checks it too). */
+    views: (cid: string, views: string[]) => {
+      if (
+        get(state).connections?.some(
+          (connection) => connection.id === cid && connection.mine,
+        )
+      )
+        mutate((signal) => api.views(cid, views, signal));
+    },
     signout: (cid: string) =>
       mutate(
         (signal) => api.signout(cid, signal),

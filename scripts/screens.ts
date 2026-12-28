@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--mcp-views] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4518,6 +4518,7 @@ try {
   if (flag("quiet-rooms")) await quietRoomsScreens(browser, shots, room);
   if (flag("opened-rooms")) await openedRoomsScreens(browser, shots, room);
   if (flag("livepin")) await livePinScreens(browser, shots, room);
+  if (flag("mcp-views")) await mcpViewsScreens(browser, shots, room);
   if (flag("emoji")) await emojiScreens(browser, shots, room);
   if (flag("longmd")) await longMdScreens(browser, shots, room);
   if (flag("mention-search")) await mentionSearchScreens(browser, shots);
@@ -20796,6 +20797,151 @@ async function favoritesScreens(
 }
 
 /** A live pin opened from Fixados at 1440 px: its window is the viewport's, never clipped by the sidebar column. */
+/**
+ * The apps that a room lists from an MCP connection (--mcp-views, Hugo: as the pinned views of a deco Studio project).
+ * A test MCP server on loopback has two screens and two other apps. At 1440 px, in light and dark, it saves the Apps
+ * tab with the default list (the screens), "Escolher apps" with a checkbox for each app, and the list after the owner
+ * takes out a screen and puts in another app. The run fails if the list is not the chosen apps.
+ */
+async function mcpViewsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+  room: string,
+) {
+  const app = (name: string, title: string, screen: boolean) => ({
+    name,
+    title,
+    description: `${title} (teste)`,
+    inputSchema: { type: "object" },
+    _meta: {
+      ui: {
+        resourceUri: `ui://teste/${name}`,
+        ...(screen ? { visibility: ["app"] } : {}),
+      },
+    },
+  });
+  const tools = [
+    app("painel", "Painel de vendas", true),
+    app("metas", "Metas do time", true),
+    app("pedido", "Detalhe do pedido", false),
+    app("cliente", "Ficha do cliente", false),
+  ];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const message = (await request.json().catch(() => null)) as {
+        id?: number;
+        method?: string;
+      } | null;
+      if (message?.id === undefined) return new Response(null, { status: 202 });
+      const result =
+        message.method === "initialize"
+          ? {
+              protocolVersion: "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: { name: "vendas", title: "Vendas (teste)" },
+            }
+          : message.method === "tools/list"
+            ? { tools }
+            : {};
+      return Response.json({ jsonrpc: "2.0", id: message.id, result });
+    },
+  });
+  const connections = `${base}/api/books/${room}/connections`;
+  const listed = (page: Page, cid: string) =>
+    page
+      .locator(
+        `[data-connection-card="${cid}"] ul:not([data-connection-views]) li span.truncate`,
+      )
+      .allInnerTexts();
+  try {
+    for (const scheme of ["light", "dark"] as const) {
+      const made = await fetch(connections, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({
+          url: `http://127.0.0.1:${server.port}/mcp`,
+          scope: "room",
+        }),
+      });
+      assert.ok(made.ok, `connect the test MCP: ${made.status}`);
+      const cid = ((await made.json()) as { connection: { id: string } })
+        .connection.id;
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      const shot = async (file: string) => {
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      await page.goto(`${base}/b/${room}#app:${cid}`, {
+        waitUntil: "networkidle",
+      });
+      const card = page.locator(`[data-connection-card="${cid}"]`);
+      await card.waitFor();
+      await shot(`mcp-views-default-1440-${scheme}.png`);
+      assert.deepEqual(
+        await listed(page, cid),
+        ["Painel de vendas", "Metas do time"],
+        "the default list is the screens",
+      );
+      await card.getByRole("button", { name: "Escolher apps" }).click();
+      const choices = card.locator(`[data-connection-views="${cid}"]`);
+      await choices.waitFor();
+      await shot(`mcp-views-choose-1440-${scheme}.png`);
+      for (const title of ["Metas do time", "Detalhe do pedido"]) {
+        const box = choices
+          .locator("li", { hasText: title })
+          .getByRole("checkbox");
+        const before = await box.getAttribute("data-state");
+        await box.click();
+        await page.waitForFunction(
+          ({ cid, title, before }) =>
+            [
+              ...document.querySelectorAll(
+                `[data-connection-views="${cid}"] li`,
+              ),
+            ].some(
+              (li) =>
+                li.textContent?.includes(title) &&
+                li.querySelector("[data-state]")?.getAttribute("data-state") !==
+                  before &&
+                !li.querySelector("[disabled]"),
+            ),
+          { cid, title, before },
+        );
+      }
+      await shot(`mcp-views-chosen-1440-${scheme}.png`);
+      await card.getByRole("button", { name: "Pronto" }).click();
+      await choices.waitFor({ state: "detached" });
+      await shot(`mcp-views-list-1440-${scheme}.png`);
+      assert.deepEqual(
+        await listed(page, cid),
+        ["Painel de vendas", "Detalhe do pedido"],
+        "the list is the chosen apps",
+      );
+      assert.equal(
+        await card.getByRole("button", { name: /ver todas/ }).count(),
+        0,
+        "a chosen list has no ver todas",
+      );
+      await context.close();
+      await fetch(`${connections}/${cid}`, {
+        method: "DELETE",
+        headers: { origin: base },
+      });
+    }
+  } finally {
+    server.stop(true);
+  }
+}
+
 async function livePinScreens(
   browser: import("playwright").Browser,
   shots: string[],

@@ -461,6 +461,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       changeConnection(cid, signal, () => rawApps.refresh(cid, signal)),
     signout: (cid, signal) =>
       changeConnection(cid, signal, () => rawApps.signout(cid, signal)),
+    views: (cid, views, signal) => guardApp(rawApps.views(cid, views, signal)),
     ui: (cid, tool, signal) => guardApp(rawApps.ui(cid, tool, signal)),
     call: (cid, tool, args, signal) =>
       guardApp(direct.call(cid, tool, args, signal)),

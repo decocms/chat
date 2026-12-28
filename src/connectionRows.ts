@@ -28,6 +28,7 @@ const ConnectionRow = z
     iv: z.nullable(z.string()),
     tools: z.nullable(z.string()),
     ctx: z.nullable(z.string()),
+    views: z.nullable(z.string()),
     created_at: z.nullable(z.number()),
   })
   .check(
@@ -55,6 +56,7 @@ export function connectionRow(value: unknown): StoredConnection | null {
         : new URL(parsedURL.data).host,
     tools: typeof value.tools === "string" ? value.tools : null,
     ctx: typeof value.ctx === "string" ? value.ctx : null,
+    views: typeof value.views === "string" ? value.views : null,
     created_at:
       typeof value.created_at === "number" && Number.isFinite(value.created_at)
         ? value.created_at

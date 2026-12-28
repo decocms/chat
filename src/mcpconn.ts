@@ -49,7 +49,16 @@ const ctxOf = (c: Conn): Record<string, z.infer<typeof ConnectionContext>> => {
   return Object.fromEntries(Object.entries(all).flatMap(([k, v]) => { const r = ConnectionContext.safeParse(v); return r.success ? [[k, r.data]] : []; }));
 };
 const firstLine = (s = "") => s.split("\n")[0].slice(0, 200);
+/** The apps the owner chose for the room's list (tool names), or null: never chosen. */
+const viewsOf = (c: Conn): string[] | null => { const v = json(c.views, null); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null; };
 
+// The one filter of what a room lists (Hugo, like the pinned views of a deco Studio project): the owner's chosen apps,
+// else the screens, else all. An app that the server adds later stays out of a chosen list until the owner picks it.
+// `shown` is only the list: a pin, a doc marker, a link or app_open still opens an app that is not shown.
+function listed<A extends { tool: string; screen: boolean }>(apps: A[], views: string[] | null) {
+  const screens = apps.some((a) => a.screen);
+  return apps.map((a) => ({ ...a, shown: views ? views.includes(a.tool) : !screens || a.screen }));
+}
 /** What the app and agents get: no token, no raw URL path (it may carry a key). */
 export function publicConn(c: Conn, email: string, signed?: Set<string>) {
   const tools = toolsOf(c);
@@ -59,7 +68,8 @@ export function publicConn(c: Conn, email: string, signed?: Set<string>) {
     auth: "identity" as const, signed_in: !!signed?.has(c.url),
     // Screens first: tools with a UI only the app calls (visibility ["app"], e.g. autogui's APP_*) are the views meant to
     // be opened; the rest of the UI tools render a tool result and sit behind "ver todas" in the tab.
-    apps: tools.filter(uiOf).map((t) => ({ tool: t.name, title: t.title || t.annotations?.title || t.name, description: firstLine(t.description), screen: !!t._meta?.ui?.visibility && !t._meta.ui.visibility.includes("model") })).sort((a, b) => Number(b.screen) - Number(a.screen)),
+    apps: listed(tools.filter(uiOf).map((t) => ({ tool: t.name, title: t.title || t.annotations?.title || t.name, description: firstLine(t.description), screen: !!t._meta?.ui?.visibility && !t._meta.ui.visibility.includes("model") })).sort((a, b) => Number(b.screen) - Number(a.screen)), viewsOf(c)),
+    chosen: viewsOf(c) !== null,
     tools: tools.filter(modelVisible).map((t) => ({ name: t.name, description: firstLine(t.description), read_only: !!t.annotations?.readOnlyHint, app: !!uiOf(t) })),
     context: ctxOf(c),
   });
@@ -353,6 +363,17 @@ export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void },
       c[tool] = { text, by: email, at: Date.now() };
       await env.DB.prepare(`UPDATE mcp_connections SET ctx = ? WHERE id = ?`).bind(JSON.stringify(c), x.id).run();
       return { ok: true as const };
+    },
+    /** The apps the room lists (Apps tab › Escolher apps). Only the owner, as for Remover. Unknown names are dropped. */
+    async views(room: string, cid: string, views: string[]) {
+      const x = await getConn(env, room, cid, email); if (!x) return missing;
+      if (x.owner !== email) return { error: "só quem conectou escolhe os apps", status: 403 } satisfies ConnFail;
+      const apps = new Set(toolsOf(x).filter(uiOf).map((t) => t.name));
+      const list = [...new Set(views)].filter((v) => apps.has(v)), kept = JSON.stringify(list);
+      await env.DB.prepare(`UPDATE mcp_connections SET views = ? WHERE id = ?`).bind(kept, x.id).run();
+      ctx.waitUntil(bookStub(env, room).connsChanged());
+      ctx.waitUntil(track(env, "mcp_views", { user: email, dims: { book: room, host: new URL(x.url).host, shown: list.length, apps: apps.size } }));
+      return { ok: true as const, connection: publicConn({ ...x, views: kept }, email) };
     },
     /** Forget this person's sign-in on that connection's server. */
     async signout(room: string, cid: string) {

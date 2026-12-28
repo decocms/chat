@@ -1019,6 +1019,9 @@ export const ConnectionApp = z.object({
   title: z.string(),
   description: z.string(),
   screen: z.boolean(),
+  /** Listed in the room's Apps (src/mcpconn.ts publicConn is the one place that decides). Off = only a direct link,
+   *  pin, doc marker or app_open reaches it. */
+  shown: z.boolean(),
 });
 export const ConnectionTool = z.object({
   name: z.string(),
@@ -1042,6 +1045,8 @@ export const Connection = z.object({
   auth: z.literal("identity"),
   signed_in: z.boolean(),
   apps: z.array(ConnectionApp),
+  /** The owner chose which apps the room lists (`shown`); false = the default (the screens, else all). */
+  chosen: z.boolean(),
   tools: z.array(ConnectionTool),
   context: z.record(z.string(), ConnectionContext),
 });
@@ -1116,6 +1121,11 @@ export const ConnectionContextBody = z.object({
   text: z.optional(z.string()),
 });
 export type ConnectionContextBody = z.infer<typeof ConnectionContextBody>;
+/** The apps (tool names) that a connection lists in the room. Only its owner sets it. */
+export const ConnectionViewsBody = z.object({
+  views: z.array(z.string().check(z.maxLength(100))).check(z.maxLength(200)),
+});
+export type ConnectionViewsBody = z.infer<typeof ConnectionViewsBody>;
 /** A failed connection call: sign_in = this person must sign in on that server first (401). */
 export const ConnectionError = z.object({
   error: z.string(),

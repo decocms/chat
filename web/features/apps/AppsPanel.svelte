@@ -21,6 +21,7 @@
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
   import Label from "../../lib/studio/Label.svelte";
+  import Checkbox from "../../lib/studio/Checkbox.svelte";
   import RadioGroup from "../../lib/studio/RadioGroup.svelte";
   import RadioGroupItem from "../../lib/studio/RadioGroupItem.svelte";
   import ConfirmDialog from "../../lib/components/ConfirmDialog.svelte";
@@ -44,6 +45,8 @@
       readable<ReadonlyMap<string, ConnectionMode>>(new Map()),
   );
   let remove = $state.raw<Connection | null>(null);
+  /** The connection whose apps its owner is choosing (a checkbox per app). */
+  let choosing = $state<string | null>(null);
   const current = () => props.current() && owner.current();
   const live = (event: Event) =>
     current() &&
@@ -443,10 +446,10 @@
           </ul>
         </section>{/if}
       {#each $view.connections || [] as item (item.id)}{@const all =
-          connectionApps(item)}{@const screens = all.filter(
-          (app) => app.screen,
+          connectionApps(item)}{@const shown = all.filter(
+          (app) => app.shown,
         )}{@const visible =
-          screens.length && !$view.more.has(item.id) ? screens : all}
+          !item.chosen && $view.more.has(item.id) ? all : shown}
         <section
           data-connection-card={item.id}
           class="space-y-2.5 border-t border-border pt-3"
@@ -515,7 +518,41 @@
                 }}>{props.t("Sair")}</Button
               >
             </p>{/if}
-          {#if visible.length}<ul class="m-0 grid list-none gap-1 p-0">
+          {#if choosing === item.id && item.mine}<ul
+              data-connection-views={item.id}
+              class="m-0 grid list-none gap-1 p-0"
+            >
+              {#each all as app (app.tool)}<li>
+                  <Label
+                    class="w-full cursor-pointer items-start gap-3 rounded-lg px-2 py-2 font-normal leading-normal hover:bg-muted"
+                    ><Checkbox
+                      class="mt-0.5"
+                      checked={app.shown}
+                      disabled={busy}
+                      onCheckedChange={(on) => {
+                        if (current())
+                          owner.views(
+                            item.id,
+                            all
+                              .filter((other) =>
+                                other.tool === app.tool ? on : other.shown,
+                              )
+                              .map((other) => other.tool),
+                          );
+                      }}
+                    /><span class="min-w-0 flex-1"
+                      ><span class="block truncate text-sm font-medium"
+                        >{app.title}</span
+                      ><span
+                        class="line-clamp-2 block text-xs text-muted-foreground"
+                        >{app.description}</span
+                      ></span
+                    ></Label
+                  >
+                </li>{/each}
+            </ul>{:else if visible.length}<ul
+              class="m-0 grid list-none gap-1 p-0"
+            >
               {#each visible as app (app.tool)}<li>
                   <Button
                     variant="ghost"
@@ -540,19 +577,38 @@
                     ></Button
                   >
                 </li>{/each}
-            </ul>{:else}<p class="m-0 text-xs text-muted-foreground">
+            </ul>{:else if all.length}<p
+              class="m-0 text-xs text-muted-foreground"
+            >
+              {props.t("Nenhum app escolhido para esta sala.")}
+            </p>{:else}<p class="m-0 text-xs text-muted-foreground">
               {props.t("{n} tools, nenhum app", { n: item.tools.length })}
             </p>{/if}
-          {#if screens.length && screens.length < all.length}<Button
-              variant="link"
-              class="h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
-              onclick={(event) => {
-                if (live(event)) owner.more(item.id);
-              }}
-              >{$view.more.has(item.id)
-                ? props.t("só as telas")
-                : props.t("ver todas ({n})", { n: all.length })}</Button
-            >{/if}
+          {#if (item.mine && all.length) || (!item.chosen && shown.length < all.length)}<div
+              class="flex flex-wrap items-center gap-3"
+            >
+              {#if !item.chosen && choosing !== item.id && shown.length < all.length}<Button
+                  variant="link"
+                  class="h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
+                  onclick={(event) => {
+                    if (live(event)) owner.more(item.id);
+                  }}
+                  >{$view.more.has(item.id)
+                    ? props.t("só as telas")
+                    : props.t("ver todas ({n})", { n: all.length })}</Button
+                >{/if}{#if item.mine && all.length}<Button
+                  variant="link"
+                  class="h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
+                  aria-pressed={choosing === item.id}
+                  onclick={(event) => {
+                    if (live(event))
+                      choosing = choosing === item.id ? null : item.id;
+                  }}
+                  >{choosing === item.id
+                    ? props.t("Pronto")
+                    : props.t("Escolher apps")}</Button
+                >{/if}
+            </div>{/if}
         </section>{/each}
     {/if}
   </section>
