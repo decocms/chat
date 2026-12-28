@@ -10,6 +10,7 @@ import {
   ShareState,
 } from "../../../shared/schemas";
 import { writable } from "svelte/store";
+import { appRouteHash } from "./model";
 import { copyChatText } from "../chat/clipboard";
 import type { NoticeAction } from "../room-sidebar/threadActions";
 
@@ -108,9 +109,28 @@ export async function shareRoomApp(
   }
 }
 
+/** The two links of "Compartilhar" on a room app: the room with the app open beside the chat (members only, the room's
+ *  own access page for anyone else), and the app alone, full page. A public app's direct link is its public link
+ *  (/s/<token>, anyone); a private one's is /b/<room>/apps/<name> (src/index.ts: members only). */
+export function appShareLinks(
+  origin: string,
+  roomId: string,
+  tool: string,
+  publicLink: ShareResult | null | undefined,
+) {
+  const room = `${origin}/b/${encodeURIComponent(roomId)}`;
+  return {
+    room: `${room}${appRouteHash({ connection: "room", tool }) ?? ""}`,
+    app: publicLink?.url ?? `${room}/apps/${encodeURIComponent(tool)}`,
+  };
+}
+
 /** The "Privado / Público" select in a room app's top bar: reads the state, Público makes and copies the link,
  *  Privado turns it off (the public page then shows "Ops, nada aqui ainda"). */
 export type AppShare = {
+  roomId: string;
+  /** Copies a link and says "Link copiado" (or why not). */
+  copy(url: string): Promise<boolean>;
   state(fileId: string): Promise<ShareResult | null>;
   publish(fileId: string): Promise<ShareResult | null>;
   unpublish(token: string): Promise<boolean>;
@@ -126,6 +146,12 @@ export function createAppShare(
 ): AppShare {
   const api = createShareApi(ports.fetcher);
   return {
+    roomId,
+    copy: (url) =>
+      copyChatText(url).then(
+        () => (ports.say(ports.t("Link copiado")), true),
+        () => (ports.say(ports.t("Não deu para copiar o link.")), false),
+      ),
     state: (fileId) => api.state(roomId, fileId).catch(() => null),
     publish: (fileId) => shareRoomApp(roomId, fileId, ports),
     unpublish: (token) =>

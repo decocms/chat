@@ -10210,3 +10210,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Other people see the message some seconds later than with a text. A person who used the microphone to dictate must find "Ditar texto".
 - Undo: Revert the pull request. The messages that were sent stay as normal audio files with text.
 - Status: open
+
+### 2026-12-28 · feat/app-share-links · "Compartilhar" on a room app holds its links and its privacy
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for a Share button in a room app's top bar with two links: the app in the room, and the app alone on the web. Both must keep the app's privacy. The top bar already had the link button "Quem vê este app" (Privado / Público, `ShareButton`).
+- Decision:
+  - The link button becomes "Compartilhar" (same component, same popover). The popover copies "Link do app na sala" and "Link direto do app", above "Quem vê este app". There is no second button.
+  - The room link is `/b/<room>#app:room/<name>`, the form that the router already opens.
+  - The direct link of a private app is a new route, `/b/<room>/apps/<name>`: it sends a member to the newest version of the file (the same route as "Abrir em outra aba"), and anyone else to the room link, so the room's access page decides. The direct link of a public app is its public link (`/s/<token>`).
+  - The button shows its name only when the top bar is 26rem or wider. At the default width the app's name would be cut to two letters, so there it is the share icon with the tooltip "Compartilhar · Privado…".
+- Other options: A separate Share button next to the link button (two buttons for one subject). A direct link by file id, as "Abrir em outra aba" (it stays on an old version after the app changes). Always show the name (the app's name gets cut).
+- Risk: low. The old link icon is now a share icon; its popover is taller.
+- Undo: Revert the pull request.
+- Status: open
