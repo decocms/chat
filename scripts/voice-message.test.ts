@@ -369,6 +369,34 @@ test("a failed upload keeps the sound, and the retry asks for no second transcri
   expect(s.uploads()).toBe(2);
   expect(s.commands).toHaveLength(1);
 });
+test("an upload retry waits for the transcript already in progress", async () => {
+  let finishTranscript!: (text: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    finishTranscript = resolve;
+  });
+  const s = sending({ transcribe: () => pending });
+  s.failUpload("Failed to fetch");
+  s.send();
+  await s.time.pass(10);
+  const [item] = get(s.entry.outbox);
+  expect(item).toMatchObject({ status: "failed", error: "offline" });
+
+  s.failUpload();
+  s.entry.retry(item!.clientId);
+  await s.time.pass(10);
+  expect(s.uploads()).toBe(2);
+  expect(s.transcripts()).toBe(1);
+  expect(s.commands).toHaveLength(0);
+
+  finishTranscript("the original transcript");
+  await s.time.pass(10);
+  expect(s.commands).toHaveLength(1);
+  expect(s.commands[0]).toMatchObject({
+    client_id: item!.clientId,
+    files: ["f2"],
+    text: "the original transcript",
+  });
+});
 test("it goes to the thread that you left", async () => {
   const sent: RoomCommand[] = [];
   const s = sending({

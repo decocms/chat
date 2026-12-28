@@ -448,6 +448,7 @@ export function createComposerDrafts(
     let left: VoiceRoom | undefined;
     // The transcripts of the unsent voice messages: a retry does not ask (and pay) for one again.
     const spoken = new Map<string, string>();
+    const pendingTranscripts = new Map<string, Promise<string>>();
     const backs = new Map<string, () => void>();
     keptVoice.subscribe((value) => holdPage(keptVoice, !!value));
     const uploadOwners = new Map<number, AbortController>();
@@ -483,6 +484,7 @@ export function createComposerDrafts(
     function dropVoice(item: OutboxItem) {
       if (!item.voice) return;
       spoken.delete(item.clientId);
+      pendingTranscripts.delete(item.clientId);
       if (backs.delete(item.clientId)) holdPage(item.clientId, false);
       voices.store.remove(item.clientId);
     }
@@ -639,8 +641,11 @@ export function createComposerDrafts(
       sound: Blob,
       snapshot: Room,
     ): Promise<string> {
-      const known = spoken.get(item.clientId);
+      const { clientId } = item;
+      const known = spoken.get(clientId);
       if (known !== undefined) return known;
+      const pending = pendingTranscripts.get(clientId);
+      if (pending) return pending;
       const controller = new AbortController();
       controllers.add(controller);
       let deadline: unknown;
@@ -662,7 +667,7 @@ export function createComposerDrafts(
               item.voice.lang,
               controller.signal,
             );
-            spoken.set(item.clientId, text.trim());
+            spoken.set(clientId, text.trim());
             return text.trim();
           } catch (error) {
             if (again || controller.signal.aborted) {
@@ -672,9 +677,13 @@ export function createComposerDrafts(
             await new Promise<void>((resolve) => clock.schedule(resolve, 2000));
           }
       };
+      const current = Promise.race([ask(), late]);
+      pendingTranscripts.set(clientId, current);
       try {
-        return await Promise.race([ask(), late]);
+        return await current;
       } finally {
+        if (pendingTranscripts.get(clientId) === current)
+          pendingTranscripts.delete(clientId);
         clock.cancel(deadline);
         controllers.delete(controller);
       }
@@ -1292,6 +1301,7 @@ export function createComposerDrafts(
         outbox.set([]);
         keptVoice.set(null);
         spoken.clear();
+        pendingTranscripts.clear();
         for (const id of backs.keys()) holdPage(id, false);
         backs.clear();
         polling.reset(null);

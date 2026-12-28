@@ -110,7 +110,7 @@ export type ScanState = {
   until?: number;
 };
 
-/** One pass of the continuous scanner (DECO_CHAT_USAGE_SCAN=1, after the one-time backfill): reads only what each
+/** One pass of the continuous scanner (on unless DECO_CHAT_USAGE_SCAN=0, after the one-time backfill): reads only what each
  *  transcript grew since the last pass, newest first, at most `cap` bytes in all, and adds each model call's tokens to
  *  its UTC day in `st.days`. A half-written last line waits for the next pass.
  *  Claude: a session's read point is ~/.deco-chat/usage/<session>.json, the one the live counter and the backfill

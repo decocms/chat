@@ -183,8 +183,8 @@ import {
   type HostChoice,
 } from "./terminalHost";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.219" */
-const VERSION = "1.10.219";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.221" */
+const VERSION = "1.10.221";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -1872,11 +1872,11 @@ async function backfill(agent: string, tools: Tool[] | undefined) {
   writePrivate(BACKFILL, { done: Date.now(), days: days.length });
 }
 /** The continuous token scanner (cli/backfill.ts scanPass), Claude Code and Codex, off until the consent PR turns it on
- *  (DECO_CHAT_USAGE_SCAN=1). Run by `deco-chat maintain` at most once per 15 min, after the one-time backfill: it sends
+ *  (on unless DECO_CHAT_USAGE_SCAN=0). Run by `deco-chat maintain` at most once per 15 min, after the one-time backfill: it sends
  *  each day whose total changed, per provider, with usage_backfill. The server keeps each day at the largest value, so
  *  every send is the day's whole total, never a delta. A failed send waits 30 min, then 1 h, 2 h… up to a day. */
 const USAGE_SCAN = join(HOME, "usage-scan.json");
-const USAGE_SCAN_ON = process.env.DECO_CHAT_USAGE_SCAN === "1";
+const USAGE_SCAN_ON = process.env.DECO_CHAT_USAGE_SCAN !== "0"; // on by default; DECO_CHAT_USAGE_SCAN=0 turns it off
 const usageScanDue = () => {
   const s = readJson<Partial<ScanState>>(USAGE_SCAN, {});
   return (
@@ -1885,6 +1885,25 @@ const usageScanDue = () => {
     Date.now() >= (s.until ?? 0)
   );
 };
+let maintainAt = 0;
+/** The CLI's own update, the one-time token backfill and the token scanner run in a detached child (`deco-chat
+ *  maintain`): a scan of GBs of transcripts must not keep a listen alive after it returns, nor slow a runner pass. */
+function spawnMaintain() {
+  // A runner calls this every pass (≤15 s): one child per 5 min at most, while the last one writes its state.
+  if (Date.now() - maintainAt < 5 * 60e3) return;
+  const due = (f: string, ms: number) => {
+    const m = readJson<{ at?: number; done?: number }>(f, {});
+    return !m.done && Date.now() - (m.at ?? 0) > ms;
+  };
+  if (!(due(UPDATE, 6 * 3600_000) || due(BACKFILL, 3600_000) || usageScanDue())) return;
+  maintainAt = Date.now();
+  spawn(process.execPath, [...SELF, "maintain"], {
+    detached: true,
+    stdio: "ignore",
+    env: process.env,
+    cwd: process.cwd(),
+  }).unref();
+}
 async function usageScan(agent: string, tools: Tool[] | undefined) {
   if (!usageScanDue()) return;
   // One scanner at a time: two would read the same bytes. The state is written only while holding the lock.
@@ -5400,23 +5419,7 @@ async function main() {
             : `deco.chat: não deu para pegar @${take}; você é ${you} nesta sala.\n`,
         );
       }
-      // The CLI's own update and the one-time token backfill run in a detached child (`deco-chat maintain`): a scan of GBs
-      // of transcripts must not keep this listen alive after it returns, nor slow it.
-      const due = (f: string, ms: number) => {
-        const m = readJson<{ at?: number; done?: number }>(f, {});
-        return !m.done && Date.now() - (m.at ?? 0) > ms;
-      };
-      if (
-        due(UPDATE, 6 * 3600_000) ||
-        due(BACKFILL, 3600_000) ||
-        usageScanDue()
-      )
-        spawn(process.execPath, [...SELF, "maintain"], {
-          detached: true,
-          stdio: "ignore",
-          env: process.env,
-          cwd: process.cwd(),
-        }).unref();
+      spawnMaintain();
       {
         const u = readJson<{ at?: number; latest?: string; told?: number }>(
           UPDATE,
@@ -6152,6 +6155,7 @@ async function main() {
             );
           } // no claude CLI, offline: next hour
         }
+        spawnMaintain(); // a machine with only the runner also counts its tokens
         const t0 = Date.now();
         try {
           await runnerPass(agent, tools);
