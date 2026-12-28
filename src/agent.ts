@@ -3111,7 +3111,7 @@ async function call(
       const id = await room();
       // A retry of a post that is already in the room: the first post, with no html check, file, stat or cursor move.
       if (clientKey && a.html) {
-        const repeat = await bookStub(env, id).agentRepeat(
+        const repeat = await bookStub(env, id).agentRepeatLinked(
           id,
           me.email,
           clientKey,

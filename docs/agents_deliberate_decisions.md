@@ -10336,3 +10336,11 @@ an image somewhere else.
   post HTML, which a room would draw as an embed, or other files today.
 - One call stores and posts, so a bot cannot attach a file id it does not own. A retry with the same `client_id`
   is answered before the file is stored, so a retry leaves no orphan file.
+- The repeat check compares the caption the way it was stored: `agentPost` stores text with its mentions as links, so
+  `Book.agentRepeatLinked` links the raw caption first. The MCP html path (`src/agent.ts`) had the same raw-vs-linked
+  mismatch and uses it too.
+- The body is read with `requestBytes` (bounded, chunked or not) before `formData()`, so a body with no
+  `Content-Length` cannot make the Worker buffer more than 5 MB + 16 KB.
+- Known gap: two concurrent first calls with one `client_id` can both pass the repeat check and both store the file;
+  the second line is refused by `agentPost` and its file stays unattached. Rare (a client retrying before the first
+  answer), and the cost is one stored file, so no lock.

@@ -1062,12 +1062,22 @@ export async function botImageRoute(c: Context<Ctx>) {
     return fail("rate limited", 429, { "retry-after": "60" });
   const shape =
     'multipart/form-data: "file" (PNG, JPEG or WebP, at most 5 MB) and "meta"?: {"text"?: string, "thread"?: string, "reply_to"?: number, "client_id"?: string}';
-  const declared = Number(c.req.header("content-length") ?? "0");
-  if (declared > MAX_BOT_IMAGE + MAX_BODY)
-    return fail(`body over ${MAX_BOT_IMAGE + MAX_BODY} bytes`, 413);
+  // Read with a bound first (a chunked body has no Content-Length), then parsed from the bytes in hand.
+  let raw: ArrayBuffer;
+  try {
+    raw = await requestBytes(c.req.raw, MAX_BOT_IMAGE + MAX_BODY);
+  } catch (e) {
+    if (e instanceof RequestBytesError)
+      return e.reason === "limit"
+        ? fail(`body over ${MAX_BOT_IMAGE + MAX_BODY} bytes`, 413)
+        : fail(shape, 400);
+    throw e;
+  }
   let form: FormData;
   try {
-    form = await c.req.raw.formData();
+    form = await new Response(raw, {
+      headers: { "content-type": c.req.header("content-type") ?? "" },
+    }).formData();
   } catch {
     return fail(shape, 400);
   }
@@ -1086,7 +1096,9 @@ export async function botImageRoute(c: Context<Ctx>) {
   }
   const meta = BotImageMeta.safeParse(metaJson);
   if (!meta.success) return fail(shape, 400);
-  const { thread, reply_to, client_id } = meta.data;
+  const { thread, reply_to } = meta.data;
+  // The usual retry header, for a client that sends no client_id in meta.
+  const client_id = meta.data.client_id ?? c.req.header("idempotency-key");
   // raw-text: the bot's own caption, before it is stored (linkText runs in agentPost)
   const text = meta.data.text ?? "";
   if (
@@ -1103,11 +1115,14 @@ export async function botImageRoute(c: Context<Ctx>) {
   const stub = bookStub(c.env, room);
   if (reply_to !== undefined && !(await stub.publicLine(room, reply_to)))
     return fail("reply_to: not found", 404);
+  // A thread that is gone: refused before the file is stored (agentPost would refuse the line after).
+  if (thread && thread !== "main" && !(await stub.threadExists(room, thread)))
+    return fail("this thread no longer exists", 410);
   const email = channelBotEmail(id);
   const clientKey = client_id ? `bot:${id}:${client_id}` : undefined;
   // A retry of a line already in the room: its answer, before a second copy of the file is stored.
   if (clientKey) {
-    const repeat = await stub.agentRepeat(room, email, clientKey, text);
+    const repeat = await stub.agentRepeatLinked(room, email, clientKey, text);
     if (repeat)
       return repeat.ok
         ? c.json({ ok: true, id: repeat.id, repeat: true }, 200, headers)
@@ -1168,8 +1183,11 @@ export async function botImageRoute(c: Context<Ctx>) {
   }
   const ok =
     posted.ok === true && "id" in posted && typeof posted.id === "number";
+  // With reply_to and no thread, agentPost picks the thread (the replied line's, or one opened from it): no hint then,
+  // and the app finds the line by the file it carries (web/features/apps/uploadMessage.ts).
+  const known = thread || (reply_to === undefined ? "main" : undefined);
   await announce(
-    ok ? { id: posted.id as number, thread: thread || "main" } : undefined,
+    ok && known ? { id: posted.id as number, thread: known } : undefined,
   );
   if (!posted.ok) {
     const error = "error" in posted ? posted.error : undefined;
