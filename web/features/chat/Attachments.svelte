@@ -10,6 +10,7 @@
   import AttachmentCard, { cardIconClass } from "./AttachmentCard.svelte";
   import ShareButton from "../apps/ShareButton.svelte";
   import { previewImage } from "../../../shared/composition";
+  import { soloAudio } from "../voice/solo";
   let {
     roomId,
     files = [],
@@ -23,6 +24,7 @@
     actions: ChatActions;
     vb: ChatBridge;
   } = $props();
+  soloAudio();
   let active = true;
   onDestroy(() => {
     active = false;
@@ -113,6 +115,7 @@
           {#snippet trailing()}{#if actions.appShare}<ShareButton
                 share={actions.appShare}
                 fileId={file.id}
+                {tool}
                 t={vb.t}
               />{/if}<IconButton
               label={vb.t("Abrir ao lado")}
@@ -164,7 +167,12 @@
       {:else if file.type.startsWith("audio/")}<div
           class="max-w-full space-y-1"
         >
-          <audio controls preload="metadata" src={url(file)} class="max-w-full"
+          <audio
+            controls
+            data-message-audio
+            preload="metadata"
+            src={url(file)}
+            class="max-w-full"
           ></audio><a
             href={url(file)}
             target="_blank"

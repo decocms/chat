@@ -351,7 +351,8 @@ export const ADOPT_WINDOW = 30 * 60_000;
  *    room (no agent row points at it, and it never read a room with an @name);
  *  - the person is a member of the room (their own members row);
  *  - the person has no agent in the room and never removed one there (no seat of any kind, removed ones included): it
- *    never takes an agent's seat, adds a second, or brings back one that its person removed. */
+ *    never takes an agent's seat, adds a second, or brings back one that its person removed;
+ *  - the room is not a "Sala privada" (shared/privateRoom.ts): there only an agent its person switched on reads it. */
 export async function canAdopt(db: AgentDb, c: Pick<Conn, "email" | "conn" | "session" | "token">, book: string, now = Date.now()): Promise<boolean> {
   if (!c.session || c.token) return false;
   return !!(await db
@@ -360,7 +361,8 @@ export async function canAdopt(db: AgentDb, c: Pick<Conn, "email" | "conn" | "se
          AND EXISTS (SELECT 1 FROM agents WHERE id = ?3 AND created_at >= ?4)
          AND NOT EXISTS (SELECT 1 FROM room_agents WHERE email = ?2 AND book_id = ?1)
          AND NOT EXISTS (SELECT 1 FROM agents WHERE conn_id = ?3)
-         AND NOT EXISTS (SELECT 1 FROM agent_reads WHERE agent = ?3 AND name_seen IS NOT NULL)`,
+         AND NOT EXISTS (SELECT 1 FROM agent_reads WHERE agent = ?3 AND name_seen IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM books WHERE id = ?1 AND private = 1)`,
     )
     .bind(book, c.email, c.conn, now - ADOPT_WINDOW)
     .first<{ ok: number }>());

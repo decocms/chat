@@ -327,7 +327,7 @@ try {
               "[data-inbox-row]",
               "[data-list-pill]",
               "[data-phone-title]",
-              "[data-ask-pill]",
+              "[data-composer-slot] [data-slot-row]",
               "[data-chat-box-skeleton], [data-room-composer] [data-composer-field]",
             ]
               .flatMap((one) => one.split(", "))
@@ -342,7 +342,7 @@ try {
               part.dataset.listPill ??
               (part.dataset.phoneTitle !== undefined
                 ? "title"
-                : part.dataset.askPill !== undefined
+                : part.dataset.slotRow !== undefined
                   ? "wait"
                   : "composer"),
             part.getBoundingClientRect(),
@@ -647,7 +647,7 @@ try {
   }, `/b/${room}?t=${read}`);
   await chat();
   await page.goto(base);
-  await page.locator("[data-phone-tab=threads]").tap();
+  await page.locator("[data-phone-tab=inbox]").tap();
   const inboxRow = page
     .locator("[data-home-layout=chats] [data-thread-inbox-row]")
     .first();
@@ -684,7 +684,7 @@ try {
   ] as const) {
     step = name;
     await page.goto(base);
-    await page.locator("[data-phone-tab=threads]").tap();
+    await page.locator("[data-phone-tab=inbox]").tap();
     await say(other, id, 60);
     if (draft)
       await page.evaluate(
@@ -702,8 +702,7 @@ try {
     await expect(row).toBeVisible();
     await measure(name, () => row.tap());
     await chat();
-    // This phone's copy of the room can lack a part of the unread messages. They come after the first draw, and the
-    // thread is still at its first unread message, with the picture and without it (chat-viewport `returnToDivider`).
+    // The messages came while this phone had the app open, so its copy of the room has them.
     // Each place that the line had, to read when it is not where it must be.
     console.log(
       `unread line, ${name}`,
@@ -724,9 +723,9 @@ try {
     await all();
     await settle();
     await measure(name, () => inPanel(asked).tap());
-    await expect(page.locator("[data-room-root] [data-ask-pill]")).toHaveCount(
-      pill,
-    );
+    await expect(
+      page.locator("[data-room-root] [data-composer-slot]"),
+    ).toHaveCount(pill);
     assert(samples[name]![0]!.preview, `${name}: it slides as its picture`);
   };
   await json(other, `/api/books/${room}/post`, {
@@ -887,7 +886,7 @@ try {
   await pair("threads-list");
   // Last: its threads would push the others out of the list's first page.
   // The room is open on its main chat, so it has only the newest 5 messages of a thread. The thread opens from them, and
-  // its older unread messages come later. Nobody of Ana is in the room while Bruno writes: a message that comes to an open
+  // its older unread messages come later, over the ones on screen, which do not move. Nobody of Ana is in the room while Bruno writes: a message that comes to an open
   // room is read (Book.readOnPost).
   await page.goto(base);
   const readId = () =>
@@ -941,10 +940,26 @@ try {
       ).toBeVisible();
       await opened.waitForTimeout(1_200);
       await go(id);
-      await atLine(opened, name, 30);
-      // Still there when everything has come.
+      const line = opened.locator("[data-room-chat] [data-unread-divider]"),
+        last = () =>
+          opened
+            .locator("[data-room-chat] [data-chat-row]")
+            .last()
+            .evaluate((node) => {
+              const chat = node.closest("[data-room-chat]")!;
+              return {
+                id: (node as HTMLElement).dataset.chatRow,
+                foot: Math.round(
+                  node.getBoundingClientRect().bottom -
+                    chat.getBoundingClientRect().top,
+                ),
+              };
+            });
+      await expect(line).toHaveCount(1);
+      const first = await last();
+      await expect(line).toHaveAttribute("data-unread-count", "30");
       await opened.waitForTimeout(1_500);
-      await atLine(opened, name, 30);
+      assert.deepEqual(await last(), first, `${name}: nothing moved`);
       await opened.screenshot({ path: `${output}/${name}.png` });
       if (colorScheme === "light") {
         const chat = opened.locator("[data-room-chat]"),

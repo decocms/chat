@@ -99,6 +99,12 @@ export function createSearchSession(
     });
   });
   const link = (query = get(state).query) => linkTarget(query, origin());
+  const hidden = () =>
+    new Set(
+      (get(personal.state).me?.books ?? [])
+        .filter((room) => room.private)
+        .map((room) => room.id),
+    );
   const targets = (): RoomTarget[] => {
     const s = get(state),
       me = get(personal.state).me,
@@ -135,7 +141,12 @@ export function createSearchSession(
         inline,
         query: "",
         selected: 0,
-        recent: only ? [] : recent().slice(0, RECENT_PLACES),
+        // A Sala privada (shared/privateRoom.ts) is not in Search: not among the recent places either.
+        recent: only
+          ? []
+          : recent()
+              .filter((place) => !hidden().has(place.roomId))
+              .slice(0, RECENT_PLACES),
         only,
         result: null,
         loading: false,

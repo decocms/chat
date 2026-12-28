@@ -7,6 +7,7 @@ import type { Message, Room } from "../shared/room";
 import {
   createChatViewport,
   UNREAD_TOP,
+  type ChatBelow,
   type ChatSurface,
   type KeepChat,
 } from "../web/features/chat-viewport/controller";
@@ -35,12 +36,13 @@ const lines = (from: number, to: number) =>
 function phone(read: number, row: number, client = 600) {
   let room: Room,
     top = 0,
+    faces = 0,
     keep: KeepChat,
     generation = 0,
+    below: ChatBelow = { show: false, count: 0, mentions: 0 },
     live = false,
     scrolled = () => {},
-    grown = () => {},
-    touched = () => {};
+    grown = () => {};
   type Drawn = ReturnType<typeof viewport.selection>;
   let drawn: Drawn = {
     list: [],
@@ -52,7 +54,7 @@ function phone(read: number, row: number, client = 600) {
   const rows = () =>
     (drawn.more ? OLDER : 0) +
     drawn.list.length * row +
-    (drawn.list.some((m) => m.id === drawn.unread?.id) ? LINE : 0);
+    (drawn.list.some((m) => m.id === drawn.unread?.id) ? LINE + faces : 0);
   const height = () => Math.max(client, rows());
   /** The top of a message (its line above it, if it has one) from the chat's top. */
   const place = (id: number, withLine = false) => {
@@ -65,8 +67,8 @@ function phone(read: number, row: number, client = 600) {
       rows() +
       (drawn.more ? OLDER : 0) +
       index * row +
-      (line >= 0 && (line < index || (line === index && !withLine))
-        ? LINE
+      (line >= 0 && line <= index
+        ? faces + (line === index && withLine ? 0 : LINE)
         : 0) -
       top
     );
@@ -77,17 +79,19 @@ function phone(read: number, row: number, client = 600) {
     top(value) {
       top = Math.max(0, Math.min(value, height() - client));
     },
-    anchor() {
-      const first = drawn.list.find((m) => place(m.id)! + row > 0);
-      return first && { id: first.id, offset: place(first.id)! };
+    anchor(edge) {
+      const seen = drawn.list.filter(
+          (m) => place(m.id)! + row > 0 && place(m.id)! < client,
+        ),
+        one = seen.at(edge === "last" ? -1 : 0);
+      return one && { id: one.id, offset: place(one.id)! };
     },
     offset: (id) => place(id),
     divider: () => (drawn.unread ? place(drawn.unread.id, true) : undefined),
     message: () => null,
-    listen(onscroll, ongrowth, _older, ontouched) {
+    listen(onscroll, ongrowth, _older) {
       scrolled = onscroll;
       grown = ongrowth;
-      touched = ontouched;
       return () => {};
     },
   };
@@ -100,6 +104,7 @@ function phone(read: number, row: number, client = 600) {
     size: () => 8,
     render: (value) => project(value),
     selectThread() {},
+    below: (value) => (below = value),
     notice() {},
     schedule: () => 0,
     cancel() {},
@@ -184,7 +189,13 @@ function phone(read: number, row: number, client = 600) {
       surface.top(top + px);
       scrolled();
     },
-    touch: () => touched(),
+    below: () => below,
+    /** The faces of who read the message over the line. */
+    faces() {
+      project(viewport.pinned() ? undefined : "stay");
+      faces = 28;
+      frame();
+    },
     unread: () => drawn.unread,
     line: () => surface.divider!(),
     place,
@@ -192,92 +203,148 @@ function phone(read: number, row: number, client = 600) {
   };
 }
 
-for (const [name, row] of [
-  ["taller than the screen", 200],
-  ["shorter than the screen", 60],
+for (const [name, row, client] of [
+  ["tall", 200, 600],
+  ["short", 60, 400],
 ] as const) {
-  test(`older unread messages come after the open (${name}): the thread is at its first unread one`, () => {
-    const chat = phone(8, row);
+  test(`older unread messages come after the open (${name}): nothing moves, the line is over the first one`, () => {
+    const chat = phone(8, row, client);
     chat.state(lines(24, 28), true);
     expect(chat.unread()).toEqual({ id: 24, count: 5 });
     expect(chat.asked).toEqual([24]);
+    // The line itself leaves the place between 23 and 24.
+    const at = chat.place(25);
     chat.page(lines(1, 23));
     expect(chat.unread()).toEqual({ id: 9, count: 20 });
-    expect(chat.line()).toBe(UNREAD_TOP);
+    expect(chat.place(25)).toBe(at);
   });
 
   test(`only read messages come after the open (${name}): the line keeps its place`, () => {
-    const chat = phone(25, row);
+    const chat = phone(25, row, client);
     chat.state([...lines(24, 28)], true);
     chat.page(lines(1, 23));
     expect(chat.unread()).toEqual({ id: 26, count: 3 });
     // As near to the top as the end of the chat lets it.
-    expect(chat.line()).toBe(Math.max(UNREAD_TOP, 600 - LINE - 3 * row));
+    expect(chat.line()).toBe(Math.max(UNREAD_TOP, client - LINE - 3 * row));
   });
 
-  test(`the saved copy lacks the newest messages (${name}): the line stays`, () => {
-    const chat = phone(8, row);
+  test(`the saved copy lacks the newest messages (${name}): the line stays, the number goes up`, () => {
+    const chat = phone(8, row, client);
     chat.state(lines(1, 11), false);
+    const at = chat.line();
     chat.state(lines(1, 40), true, true);
     expect(chat.unread()).toEqual({ id: 9, count: 32 });
-    expect(chat.line()).toBe(UNREAD_TOP);
+    expect(chat.line()).toBe(at);
+    expect(chat.below().show).toBe(true);
   });
 
-  test(`the saved copy lacks messages in the middle (${name}): the line goes over the first one`, () => {
-    const chat = phone(8, row);
+  test(`the saved copy lacks messages in the middle (${name}): the reader keeps the place`, () => {
+    const chat = phone(8, row, client);
     chat.state([...lines(1, 8), ...lines(36, 40)], false);
     expect(chat.unread()!.id).toBe(36);
+    // A reader at the end stays there. One above it keeps the first message on screen.
+    const first = chat.gap() ? 8 : 40,
+      at = chat.place(first);
     chat.state(lines(1, 40), true, true);
     expect(chat.unread()).toEqual({ id: 9, count: 32 });
-    expect(chat.line()).toBe(UNREAD_TOP);
+    expect(chat.place(first)).toBe(at);
+  });
+
+  test(`the saved copy is all read and lacks the new messages (${name}): they join under it, ↓ counts them`, () => {
+    const chat = phone(20, row, client);
+    chat.state(lines(1, 20), false);
+    expect(chat.unread()).toBeNull();
+    expect(chat.gap()).toBe(0);
+    const at = chat.place(20);
+    chat.state(lines(1, 32), true, true);
+    expect(chat.unread()).toEqual({ id: 21, count: 12 });
+    expect(chat.place(20)).toBe(at);
+    expect(chat.below()).toEqual({ show: true, count: 12, mentions: 0 });
+    // A message that comes now does not move it either.
+    chat.message(lines(33, 33)[0]!);
+    expect(chat.place(20)).toBe(at);
+    expect(chat.below().count).toBe(13);
   });
 }
 
-test("the unread messages come in many pages: the line is over the first one after each", () => {
-  const chat = phone(8, 200);
-  chat.state(lines(224, 228), true);
-  chat.page(lines(124, 223), true);
-  expect(chat.unread()).toEqual({ id: 124, count: 105 });
-  // Nothing is over it but the "Carregando…" line.
-  expect(chat.line()).toBe(OLDER);
-  chat.viewport.loadOlder();
-  chat.page(lines(24, 123), true);
-  chat.viewport.loadOlder();
-  chat.page(lines(1, 23));
-  expect(chat.unread()).toEqual({ id: 9, count: 220 });
+test("a short thread: the new messages are in view under the old ones", () => {
+  const chat = phone(3, 60);
+  chat.state(lines(1, 3), false);
+  chat.state(lines(1, 5), true, true);
+  expect(chat.unread()).toEqual({ id: 4, count: 2 });
+  expect(chat.gap()).toBe(0);
+  expect(chat.below().show).toBe(false);
+});
+
+test("the saved copy has the new messages: the first frame is at the first unread one, and ↓ counts what is below", () => {
+  const chat = phone(20, 200);
+  chat.state(lines(1, 32), false);
+  expect(chat.unread()).toEqual({ id: 21, count: 12 });
+  expect(chat.line()).toBe(UNREAD_TOP);
+  // 21, 22 and a part of 23 are on screen.
+  expect(chat.below()).toEqual({ show: true, count: 9, mentions: 0 });
+  chat.scrollBy(400);
+  expect(chat.below().count).toBe(7);
+  const at = chat.place(23);
+  chat.state(lines(1, 32), true, true);
+  expect(chat.place(23)).toBe(at);
+});
+
+test("the unread line is near the end of the chat: the thread stays at its line", () => {
+  // 68 px are under the fold.
+  const chat = phone(20, 60, 740);
+  chat.state(lines(1, 32), false);
+  expect(chat.line()).toBe(UNREAD_TOP);
+  chat.state(lines(1, 32), true, true);
+  expect(chat.line()).toBe(UNREAD_TOP);
+  expect(chat.gap()).toBe(68);
+  expect(chat.below().show).toBe(true);
+});
+
+test("the faces of who read a message come over the line: the line keeps its place", () => {
+  const chat = phone(20, 200);
+  chat.state(lines(1, 32), false);
+  chat.faces();
   expect(chat.line()).toBe(UNREAD_TOP);
 });
 
-test("a page asked before the server's answer comes after it: the line does not wait for the next page", () => {
+test("the server's state has nothing of what was drawn: the thread opens at its line", () => {
+  const chat = phone(20, 200);
+  chat.state(lines(11, 20), false);
+  chat.state(lines(51, 110), true);
+  expect(chat.unread()).toEqual({ id: 51, count: 60 });
+  expect(chat.line()).toBeLessThanOrEqual(UNREAD_TOP);
+  expect(chat.line()).toBeGreaterThanOrEqual(0);
+  // The page before it has the rest: nothing moves.
+  const at = chat.place(52);
+  chat.page(lines(1, 50));
+  expect(chat.unread()).toEqual({ id: 21, count: 90 });
+  expect(chat.place(52)).toBe(at);
+});
+
+test("a copy with nothing of the thread: it opens at its line when the messages come", () => {
+  const chat = phone(8, 200);
+  chat.state([], false);
+  chat.state(lines(1, 28), true, true);
+  expect(chat.unread()).toEqual({ id: 9, count: 20 });
+  expect(chat.line()).toBe(UNREAD_TOP);
+});
+
+test("a page asked before the server's answer comes after it: nothing moves", () => {
   const chat = phone(8, 60);
   chat.state(lines(64, 68), false);
   chat.viewport.loadOlder();
+  const at = chat.place(66);
   chat.state(lines(9, 68), true);
-  chat.viewport.loadOlder();
-  expect(chat.asked).toEqual([64, 9]);
+  expect(chat.place(66)).toBe(at);
   chat.page(lines(1, 63), false, 64);
   expect(chat.unread()).toEqual({ id: 9, count: 60 });
-  expect(chat.line()).toBe(UNREAD_TOP);
-  chat.page(lines(1, 8), false, 9);
-  expect(chat.line()).toBe(UNREAD_TOP);
-});
-
-test("more unread messages than the chat draws: the reader keeps the place", () => {
-  const chat = phone(8, 200);
-  chat.state(lines(496, 500), true);
-  for (const from of [396, 296, 196, 96]) {
-    chat.viewport.loadOlder();
-    const at = chat.place(chat.unread()!.id);
-    chat.page(lines(from, from + 99), true);
-    if (from === 196) expect(chat.place(296)).toBe(at);
-  }
-  expect(chat.unread()!.id).toBe(296);
+  expect(chat.place(66)).toBe(at);
 });
 
 for (const [name, act] of [
   ["scrolled up", (chat) => chat.scrollBy(-20)],
   ["scrolled down", (chat) => chat.scrollBy(120)],
-  ["touched the page", (chat) => chat.touch()],
 ] as [string, (chat: ReturnType<typeof phone>) => void][])
   test(`a reader who ${name} is not moved by the messages that come`, () => {
     const chat = phone(24, 200);
@@ -368,4 +435,17 @@ test("a reader who went to the end stays there, also when the room is read again
   expect(chat.gap()).toBe(0);
   chat.state(lines(1, 30), true, true);
   expect(chat.gap()).toBe(0);
+});
+
+test("messages that came in a hidden tab: the next one does not move the line to what you read before", () => {
+  // Read up to 100 when the thread opened; 101-110 came while it was on screen.
+  const chat = phone(100, 60);
+  chat.state(lines(90, 100), true, true);
+  for (let id = 101; id <= 110; id++) chat.message(lines(id, id)[0]!);
+  expect(chat.unread()).toBeNull();
+  chat.viewport.visibility(false);
+  for (let id = 111; id <= 113; id++) chat.message(lines(id, id)[0]!);
+  chat.viewport.visibility(true);
+  chat.message(lines(114, 114)[0]!);
+  expect(chat.unread()).toEqual({ id: 111, count: 4 });
 });

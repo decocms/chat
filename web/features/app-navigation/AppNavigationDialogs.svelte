@@ -13,6 +13,8 @@
   import SelectTrigger from "../../lib/studio/SelectTrigger.svelte";
   import SelectValue from "../../lib/studio/SelectValue.svelte";
   import Spinner from "../../lib/studio/Spinner.svelte";
+  import Switch from "../../lib/studio/Switch.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   import { ORGS_PREVIEW } from "../orgs/flag";
   import Textarea from "../../lib/studio/Textarea.svelte";
   import { homeText, homeIssue, type HomeLanguage } from "../home/copy";
@@ -63,8 +65,13 @@
     { value: NO_ORG, label: homeText(lang, "roomOrgNone") },
     ...$orgs.list.map((org) => ({ value: org.id, label: org.name })),
   ]);
+  // "Sala privada" (shared/privateRoom.ts): only when the room is made. Back to off on each open.
+  let createPrivate = $state(false);
   $effect(() => {
-    if (!$creator.open) createOrg = NO_ORG;
+    if (!$creator.open) {
+      createOrg = NO_ORG;
+      createPrivate = false;
+    }
   });
   const text = (
     key: Parameters<typeof homeText>[1],
@@ -282,7 +289,11 @@
                         !controller.creator.owns(binding)
                       )
                         return;
-                      void controller.creator.submit(binding, pickedOrg);
+                      void controller.creator.submit(
+                        binding,
+                        pickedOrg,
+                        createPrivate,
+                      );
                     }}
                   >
                     <Label for="new-room">{text("createLabel")}</Label><Textarea
@@ -315,7 +326,11 @@
                           controller.creator.owns(binding)
                         ) {
                           event.preventDefault();
-                          void controller.creator.submit(binding, pickedOrg);
+                          void controller.creator.submit(
+                            binding,
+                            pickedOrg,
+                            createPrivate,
+                          );
                         }
                       }}
                     />
@@ -347,6 +362,32 @@
                             {text("roomOrgHelp")}
                           </p>{/if}
                       </div>{/if}
+                    <label
+                      data-new-room-private={createPrivate ? "on" : "off"}
+                      class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border px-3 py-2.5"
+                    >
+                      <Icon
+                        icon="lock-01"
+                        size={16}
+                        class="mt-0.5 shrink-0 text-muted-foreground"
+                      />
+                      <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span class="font-medium">{text("privateRoom")}</span>
+                        <span class="text-xs text-muted-foreground"
+                          >{text("privateRoomHelp")}</span
+                        >
+                        {#if createPrivate}<span
+                            data-new-room-private-note
+                            class="text-xs text-muted-foreground"
+                            >{text("privateRoomOn")}</span
+                          >{/if}
+                      </span>
+                      <Switch
+                        checked={createPrivate}
+                        disabled={$creator.busy}
+                        onCheckedChange={(on) => (createPrivate = on)}
+                      />
+                    </label>
                     <div class="flex flex-wrap gap-2">
                       <Button
                         variant="outline"

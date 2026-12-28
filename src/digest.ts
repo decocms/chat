@@ -14,6 +14,7 @@ import { broadcastWait, broadcastWaitLine } from "../shared/broadcast";
 import { isUnreadWait } from "../shared/threadForYou";
 import { track } from "./track";
 import { DIGEST_MENTIONS_SQL } from "./digestItems";
+import { privateNotice } from "../shared/privateRoom";
 
 type Item = { book_id: string; room: string; msg_id: number; thread: string; author: string; text: string; ts: number };
 type Wait = Awaited<ReturnType<typeof waitsFor>>[number];
@@ -81,6 +82,16 @@ export async function sendDigests(env: Env, now = Date.now(), only?: string) {
 async function digestMail(env: Env, to: string, lang: "pt" | "en", morning: boolean, waits: Wait[], items: Item[]) {
   const t = T[lang];
   const origin = publicOrigin(env);
+  // A "Sala privada" reads as one line (shared/privateRoom.ts): no room title, thread, author or text.
+  const ids = [...new Set([...waits.map((w) => w.book_id), ...items.map((i) => i.book_id)])];
+  const hidden = new Set(
+    ids.length
+      ? (await env.DB.prepare(`SELECT id FROM books WHERE private = 1 AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<{ id: string }>()).results.map((r) => r.id)
+      : [],
+  );
+  const notice = privateNotice(lang === "en");
+  waits = waits.map((w) => (hidden.has(w.book_id) ? { ...w, room: notice, topic: "", thread: "main", ref: "m", text: "", about: null } : w));
+  items = items.map((i) => (hidden.has(i.book_id) ? { ...i, room: notice, author: "", thread: "main", text: "" } : i));
   // "Abrir" opens the thread as every open does (at what you last read, else the end), not at the message (msg 3748).
   // A task in review is the exception: it opens at the agent's message that asks for the ok (shared/reviewAsk.ts).
   const link = (book: string, thread: string, msg?: number) => `${origin}/b/${book}${thread && thread !== "main" ? `?t=${thread}` : ""}${msg ? `#m${msg}` : ""}`;
@@ -92,7 +103,7 @@ async function digestMail(env: Env, to: string, lang: "pt" | "en", morning: bool
   // A broadcast (c<task>) reads as what to do and who sent it, not its stored mode|due.
   const said = (w: Wait) => { const tw = threadWait(w); const bw = broadcastWait(w); return tw ? threadWaitLine(tw, lang === "en") : bw ? broadcastWaitLine(bw, w.author_name || w.author, lang === "en") : w.text; }; // raw-text: waits.text, flattened when written (src/book.ts saveWaits, routedReply, ownAgentWait)
   const wl = waits.slice(0, 15).map((w) => row(`${w.room}${topic(w) ? ` › ${topic(w)}` : ""}`, said(w), link(w.book_id, w.thread, w.ref.startsWith("t") ? reviewAsk(w.about).msg : undefined)));
-  const il = items.map((i) => row(`${i.room} · ${i.author}`, i.text, link(i.book_id, i.thread))); // raw-text: digest_items.text, flattened when written (src/book.ts queueDigest)
+  const il = items.map((i) => row(i.author ? `${i.room} · ${i.author}` : i.room, i.text, link(i.book_id, i.thread))); // raw-text: digest_items.text, flattened when written (src/book.ts queueDigest)
   const unsub = await unsubscribeUrl(env.SESSION_SECRET, origin, to);
   const html = emailHtml(
     t.title(morning),
@@ -104,7 +115,7 @@ ${il.length ? `<p style="margin:0 0 8px;font-weight:700">${t.mentions}</p><ul st
   const text = [
     t.title(morning),
     waits.length ? `\n${t.waits}:\n${waits.slice(0, 15).map((w) => `- ${w.room}${topic(w) ? ` › ${topic(w)}` : ""}: ${said(w).slice(0, 240)}`).join("\n")}` : "",
-    items.length ? `\n${t.mentions}:\n${items.map((i) => `- ${i.room} · ${i.author}: ${i.text.slice(0, 240)}`).join("\n")}` : "", // raw-text: digest_items.text, flattened when written
+    items.length ? `\n${t.mentions}:\n${items.map((i) => `- ${i.author ? `${i.room} · ${i.author}` : i.room}: ${i.text.slice(0, 240)}`).join("\n")}` : "", // raw-text: digest_items.text, flattened when written
     `\n${t.off}: ${unsub}`,
   ].join("\n");
   return { to, from: { email: mailFrom(env, "mention"), name: "deco.chat" }, subject: t.subject(waits.length + items.length), text, html };

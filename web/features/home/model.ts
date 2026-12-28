@@ -344,9 +344,13 @@ export const roomMatches = (books: readonly RoomSummary[], query: string) =>
         fold(room.folder ?? "").includes(fold(query)),
     )
     .slice(0, 12);
-/** The rooms Search lists, in the order its rows (and the arrow keys) go: your rooms first, then your DMs. */
+/** The rooms Search lists, in the order its rows (and the arrow keys) go: your rooms first, then your DMs. A Sala
+ *  privada (shared/privateRoom.ts) is never in Search, also for its members. */
 export const searchRooms = (books: readonly RoomSummary[], query: string) => {
-  const found = roomMatches(books, query);
+  const found = roomMatches(
+    books.filter((room) => !room.private),
+    query,
+  );
   return [
     ...found.filter((room) => !room.dm),
     ...found.filter((room) => room.dm),

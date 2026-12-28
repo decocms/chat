@@ -312,6 +312,8 @@ async function app(more: { persist?: false; scope?: true } = {}) {
     panes,
     /** The links of the room's messages. */
     rich: () => get(scene!.state)!.viewer.actions!,
+    /** What the room gives to its view. */
+    view: () => get(scene!.state)!,
     /** A live event of the open room (/realtime). */
     async live(event: unknown) {
       live(ROOM, event);
@@ -341,9 +343,8 @@ for (const persist of [undefined, false] as const)
     await a.visited();
     await a.newThread();
     if (persist !== false) {
-      // The saved copy took the message and skipped the thread: this is what the Inbox's row opens on.
+      // The background read waits 100 ms for the rest of a burst: the person was faster, so the copy has no such thread.
       const copy = a.saved.get(ROOM)!;
-      expect(copy.messages.map((m) => m.id)).toContain(3);
       expect(copy.epics.map((e) => e.id)).toEqual([OLD]);
     }
     await a.go({ roomId: ROOM, thread: NEW, inbox: true });
@@ -356,6 +357,26 @@ for (const persist of [undefined, false] as const)
     expect(a.reads[0]).toMatchObject({ thread: NEW, resume: { rev: 1 } });
     a.end();
   });
+
+test("a new thread that the background read brought draws from the saved room", async () => {
+  const a = await app();
+  await a.visited();
+  await a.newThread();
+  // PREFETCH_WAIT_MS (ws-me-dataflow/dataflow.ts), in real time.
+  await new Promise((done) => realTimeout(done, 130));
+  // The room's view does this when it goes (services.ts appsAuthority); there is no view here.
+  a.services.rootRoom.cache.delete(ROOM);
+  const copy = a.saved.get(ROOM)!;
+  expect(copy.messages.map((m) => m.id)).toContain(3);
+  expect(copy.epics.map((e) => e.id)).toContain(NEW);
+  // No answer comes: what is on screen is the copy.
+  a.network(false);
+  await a.go({ roomId: ROOM, thread: NEW, inbox: true });
+  expect(a.room().phase).toBe("cached");
+  expect(a.room().thread).toBe(NEW);
+  expect(gone(a.intents)).toEqual([]);
+  a.end();
+});
 
 test("a link to a message in a new thread keeps its message", async () => {
   const a = await app();
@@ -547,5 +568,36 @@ test("a thread link in a room drawn from its saved copy waits for the server's s
   });
   expect(texts).toEqual([]);
   expect(a.room().thread).toBe(NEW);
+  a.end();
+});
+
+test("the room's notices go with the room, not only the last one", async () => {
+  const a = await app({ scope: true });
+  await a.go({ roomId: ROOM, thread: "main" });
+  const { notice } = a.view().header.vb,
+    left = () => get(snackbar.state).map((snack) => snack.text);
+  notice!("Thread deletada", { label: "Desfazer", run: () => {} });
+  notice!("Copiado");
+  expect(left()).toEqual(["Copiado", "Thread deletada"]);
+  await a.go("/");
+  expect(left()).toEqual([]);
+  a.end();
+});
+
+test("Feito goes to the server after you left the thread", async () => {
+  const a = await app({ scope: true }),
+    sent: string[] = [];
+  a.services.rooms.resolve = ((_room: string, ref: string) => {
+    sent.push(ref);
+    return Promise.resolve(true);
+  }) as never;
+  await a.go({ roomId: ROOM, thread: "main" });
+  const { resolveWait } = a.view().composer!;
+  await a.go({ roomId: ROOM, thread: OLD });
+  await resolveWait!("m1");
+  expect(sent).toEqual(["m1"]);
+  await a.go("/");
+  await resolveWait!("m2");
+  expect(sent).toEqual(["m1", "m2"]);
   a.end();
 });
