@@ -24,10 +24,7 @@ function tab() {
     win,
     reloads: () => reloads,
     boot: (error: Error, now: number) =>
-      loadBootChunk(
-        () => Promise.reject(error),
-        () => reloadForNewBuild(win, now),
-      ),
+      loadBootChunk(() => Promise.reject(error), win, now),
   };
 }
 
@@ -47,10 +44,7 @@ test("a chunk that loads is returned with no reload", async () => {
   const page = tab();
   const module = { mount: () => {} };
   expect(
-    await loadBootChunk(
-      () => Promise.resolve(module),
-      () => reloadForNewBuild(page.win, NOW),
-    ),
+    await loadBootChunk(() => Promise.resolve(module), page.win, NOW),
   ).toBe(module);
   expect(page.reloads()).toBe(0);
 });
@@ -66,6 +60,15 @@ test("a second stale chunk within 60 seconds gives the import error", async () =
   await outcome(page.boot(stale, NOW));
   expect(await outcome(page.boot(stale, NOW + 59_999))).toBe(stale);
   expect(page.reloads()).toBe(1);
+});
+
+test("a recent reload for a lazy chunk does not block the one boot reload", async () => {
+  const page = tab();
+  expect(reloadForNewBuild(page.win, NOW)).toBe(true);
+  expect(await outcome(page.boot(stale, NOW + 1_000))).toBe("pending");
+  expect(page.reloads()).toBe(2);
+  expect(await outcome(page.boot(stale, NOW + 2_000))).toBe(stale);
+  expect(page.reloads()).toBe(2);
 });
 
 test("offline, a stale chunk gives the import error", async () => {
