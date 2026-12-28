@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { get } from "svelte/store";
 import {
+  appShareLinks,
   askShareLink,
   createAppShare,
   setShareLink,
@@ -76,5 +77,23 @@ describe("askShareLink", () => {
     expect(share.gets).toEqual(["acted"]);
     expect(get(shareLinks).acted).toEqual(link("acted"));
     off();
+  });
+});
+
+// "Compartilhar" in an app's top bar copies these two links (ShareButton). The room link opens the app beside the
+// chat (web/features/app-navigation/router.ts reads #app:room/<name>); the direct link is /b/<room>/apps/<name>
+// (src/index.ts), or the public /s/<token> once the app is public.
+describe("appShareLinks", () => {
+  const origin = "https://chat.decocms.com";
+  test("private app: room link and members-only direct link", () => {
+    expect(appShareLinks(origin, room, "resumo", null)).toEqual({
+      room: `${origin}/b/${room}#app:room/resumo`,
+      app: `${origin}/b/${room}/apps/resumo`,
+    });
+  });
+  test("public app: the direct link is the public link", () => {
+    expect(appShareLinks(origin, room, "resumo", link("x")).app).toBe(
+      link("x").url,
+    );
   });
 });
