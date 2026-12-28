@@ -125,6 +125,7 @@ import {
   storedRefs,
   AccessRequested,
 } from "./bookMessages";
+import { loadText, storeText } from "./roomText";
 import { cachedTools } from "./mcpTools";
 import {
   MESSAGE_TEXT_LIMIT,
@@ -1952,7 +1953,12 @@ export class Book extends DurableObject<Env> {
     let files: Map<string, FileMeta> | undefined;
     return this.withReplyThreads(
       storedMessageRows(
-        rows,
+        rows.map((row) => {
+          const text = (row as { text?: unknown } | null)?.text; // raw-text: stored: the seam reads the stored text
+          return typeof text === "string"
+            ? { ...(row as object), text: loadText(text) }
+            : row;
+        }),
         this.get("book_id") ?? "",
         (id) => {
           files ??= new Map(this.files().map((file) => [file.id, file]));
@@ -5477,7 +5483,7 @@ export class Book extends DurableObject<Env> {
     );
     this.sql.exec(
       `UPDATE messages SET text = ? WHERE id = ? AND tag = 'call'`,
-      text,
+      storeText(text),
       id,
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text });
@@ -6301,7 +6307,7 @@ export class Book extends DurableObject<Env> {
         `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via, quiet_line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
-        text,
+        storeText(text),
         ts,
         files.length ? JSON.stringify(files) : null,
         extra.poll ?? null,
@@ -8682,7 +8688,7 @@ export class Book extends DurableObject<Env> {
       this.sql.exec(
         `INSERT INTO doc_versions (doc, text, by, msg_id, ts) VALUES (?, ?, ?, ?, ?)`,
         r.doc,
-        text,
+        storeText(text),
         r.by,
         msg,
         now,
@@ -8912,7 +8918,7 @@ export class Book extends DurableObject<Env> {
     const done = this.sql
       .exec(
         `UPDATE messages SET text = ?1, edited = ?2, refs = NULL WHERE id = ?3 AND deleted IS NULL AND ${OWN_EDIT_SQL} RETURNING id`,
-        text,
+        storeText(text),
         now,
         id,
         by.email,
