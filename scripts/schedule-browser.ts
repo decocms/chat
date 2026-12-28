@@ -442,132 +442,137 @@ try {
     ).toContainText("Pronto");
     await ana.locator("[data-composer-more]").click();
     await expect(item).toContainText("sem anexos por enquanto");
-    await item.click();
+    // A press on it does nothing (Playwright waits for an enabled one without `force`).
+    await item.click({ force: true });
     await expect(ana.locator("[data-schedule-at]")).toHaveCount(0);
   });
 
-  // Every state of the approved mock, in each look.
+  // Every state of the approved mock, in each look. Light and dark go together: this job has little time left.
   for (const [device, look] of [
     ["desktop", DESKTOP],
     ["phone", PHONE],
   ] as const)
-    for (const colorScheme of ["light", "dark"] as const) {
-      const at = `${device}-${colorScheme}`;
-      const page = await person("ana@example.com", { ...look, colorScheme });
-      await run(`i-${at}`, page, async () => {
-        const press = (selector: string) => {
-          const target = page.locator(selector).first();
-          return device === "phone" ? target.tap() : target.click();
-        };
-        const violations: unknown[] = [];
-        const check = async (where: string) => {
-          const found = await new AxeBuilder({ page }).include(where).analyze();
-          violations.push(
-            ...found.violations.map((one) => [
-              one.id,
-              one.nodes.map(
-                (node) =>
-                  `${node.html.slice(0, 160)} ${node.any.map((one) => one.message).join()}`,
-              ),
-            ]),
+    await Promise.all(
+      (["light", "dark"] as const).map(async (colorScheme) => {
+        const at = `${device}-${colorScheme}`;
+        const page = await person("ana@example.com", { ...look, colorScheme });
+        await run(`i-${at}`, page, async () => {
+          const press = (selector: string) => {
+            const target = page.locator(selector).first();
+            return device === "phone" ? target.tap() : target.click();
+          };
+          const violations: unknown[] = [];
+          const check = async (where: string) => {
+            const found = await new AxeBuilder({ page })
+              .include(where)
+              .analyze();
+            violations.push(
+              ...found.violations.map((one) => [
+                one.id,
+                one.nodes.map(
+                  (node) =>
+                    `${node.html.slice(0, 160)} ${node.any.map((one) => one.message).join()}`,
+                ),
+              ]),
+            );
+          };
+          const look = async (name: string) => {
+            await page.waitForTimeout(450);
+            await shot(page, `${at}-${name}`);
+          };
+          const quiet = await newRoom("Catálogo de verão");
+          await command(bia, quiet, {
+            t: "msg",
+            thread: "main",
+            text: "As fotos novas do catálogo chegaram. Falta só a página.",
+          });
+          await open(page, quiet);
+          await press("[data-composer-more]");
+          await look("2-menu-empty");
+          await check("[data-composer]");
+          await press("[data-composer-more]");
+          await textarea(page).fill(TEXT);
+          await press("[data-composer-more]");
+          await look("1-menu");
+          await press("[data-composer-schedule]");
+          await look("3-times");
+          await check("[data-composer]");
+          await press("[data-schedule-custom]");
+          await expect(sheet(page)).toBeVisible();
+          await look("4-custom");
+          await check("[data-schedule-dialog]");
+          await press("[aria-current=date]");
+          await sheet(page).locator("input[type=time]").fill("00:00");
+          await look("4b-past");
+          await check("[data-schedule-dialog]");
+          await page.keyboard.press("Escape");
+          await expect(sheet(page)).toHaveCount(0);
+          await expect(textarea(page)).toHaveValue(TEXT);
+          await press("[data-composer-more]");
+          await press("[data-composer-schedule]");
+          await press("[data-schedule-at] >> text=Amanhã");
+          await expect(row(page)).toContainText("Envia amanhã, 09:00");
+          await look("5-scheduled");
+          await check("[data-composer]");
+          await textarea(page).fill("Lembrete: a reunião é às 10h.");
+          await press("[data-composer-more]");
+          await press("[data-composer-schedule]");
+          await press("[data-schedule-at] >> nth=-1");
+          await expect(row(page)).toContainText("2 programadas");
+          await look("5b-two");
+          await press("[data-composer-slot] [data-slot-action=list]");
+          await expect(items(page)).toHaveCount(2);
+          await look("6-list");
+          await check("[data-schedule-dialog]");
+          await press("[data-scheduled] [data-scheduled-edit]");
+          await look("7-edit");
+          await check("[data-schedule-dialog]");
+          await sheet(page)
+            .getByRole("button", { name: "Cancelar", exact: true })
+            .click();
+          await items(page).nth(1).locator("[data-scheduled-cancel]").click();
+          await expect(page.locator("[data-scheduled-undo]")).toBeVisible();
+          await look("6b-undo");
+          await check("[data-schedule-dialog]");
+          await items(page).first().locator("[data-scheduled-send]").click();
+          await expect(message(page, "catálogo está no ar")).toHaveCount(1);
+          await page.waitForTimeout(5_500);
+          await look("8-delivered");
+          // Out of the room, then back.
+          await soon(page, quiet, "Fechamos o texto da capa hoje?", 6_000);
+          await send(
+            bia,
+            `/api/books/${quiet}/members/${encodeURIComponent("ana@example.com")}`,
+            "DELETE",
           );
-        };
-        const look = async (name: string) => {
-          await page.waitForTimeout(450);
-          await shot(page, `${at}-${name}`);
-        };
-        const quiet = await newRoom("Catálogo de verão");
-        await command(bia, quiet, {
-          t: "msg",
-          thread: "main",
-          text: "As fotos novas do catálogo chegaram. Falta só a página.",
+          await page.waitForTimeout(8_000);
+          await page.goto(`${base}/b/${quiet}`);
+          await expect(page.locator("[data-schedule-unsent]")).toBeVisible();
+          await look("9-lost");
+          await check("body");
+          await invite(quiet);
+          await open(page, quiet);
+          await expect(row(page)).toContainText("1 não enviada");
+          await look("9b-back");
+          await press("[data-composer-slot] [data-slot-action=list]");
+          await look("9c-failed-list");
+          await check("[data-schedule-dialog]");
+          // A Friday night, as the page's own clock says.
+          await page.clock.setFixedTime(new Date("2027-01-01T22:00:00-03:00"));
+          await open(page, quiet);
+          await textarea(page).fill(TEXT);
+          await press("[data-composer-more]");
+          await press("[data-composer-schedule]");
+          await expect(page.locator("[data-schedule-at]")).toHaveText([
+            /Amanhã\s*09:00/,
+            /Segunda\s*4\/1, 09:00/,
+          ]);
+          await look("3b-times-friday");
+          assert.deepEqual(violations, []);
         });
-        await open(page, quiet);
-        await press("[data-composer-more]");
-        await look("2-menu-empty");
-        await check("[data-composer]");
-        await press("[data-composer-more]");
-        await textarea(page).fill(TEXT);
-        await press("[data-composer-more]");
-        await look("1-menu");
-        await press("[data-composer-schedule]");
-        await look("3-times");
-        await check("[data-composer]");
-        await press("[data-schedule-custom]");
-        await expect(sheet(page)).toBeVisible();
-        await look("4-custom");
-        await check("[data-schedule-dialog]");
-        await press("[aria-current=date]");
-        await sheet(page).locator("input[type=time]").fill("00:00");
-        await look("4b-past");
-        await check("[data-schedule-dialog]");
-        await page.keyboard.press("Escape");
-        await expect(sheet(page)).toHaveCount(0);
-        await expect(textarea(page)).toHaveValue(TEXT);
-        await press("[data-composer-more]");
-        await press("[data-composer-schedule]");
-        await press("[data-schedule-at] >> text=Amanhã");
-        await expect(row(page)).toContainText("Envia amanhã, 09:00");
-        await look("5-scheduled");
-        await check("[data-composer]");
-        await textarea(page).fill("Lembrete: a reunião é às 10h.");
-        await press("[data-composer-more]");
-        await press("[data-composer-schedule]");
-        await press("[data-schedule-at] >> nth=-1");
-        await expect(row(page)).toContainText("2 programadas");
-        await look("5b-two");
-        await press("[data-composer-slot] [data-slot-action=list]");
-        await expect(items(page)).toHaveCount(2);
-        await look("6-list");
-        await check("[data-schedule-dialog]");
-        await press("[data-scheduled] [data-scheduled-edit]");
-        await look("7-edit");
-        await check("[data-schedule-dialog]");
-        await sheet(page)
-          .getByRole("button", { name: "Cancelar", exact: true })
-          .click();
-        await items(page).nth(1).locator("[data-scheduled-cancel]").click();
-        await expect(page.locator("[data-scheduled-undo]")).toBeVisible();
-        await look("6b-undo");
-        await check("[data-schedule-dialog]");
-        await items(page).first().locator("[data-scheduled-send]").click();
-        await expect(message(page, "catálogo está no ar")).toHaveCount(1);
-        await page.waitForTimeout(5_500);
-        await look("8-delivered");
-        // Out of the room, then back.
-        await soon(page, quiet, "Fechamos o texto da capa hoje?", 6_000);
-        await send(
-          bia,
-          `/api/books/${quiet}/members/${encodeURIComponent("ana@example.com")}`,
-          "DELETE",
-        );
-        await page.waitForTimeout(8_000);
-        await page.goto(`${base}/b/${quiet}`);
-        await expect(page.locator("[data-schedule-unsent]")).toBeVisible();
-        await look("9-lost");
-        await check("body");
-        await invite(quiet);
-        await open(page, quiet);
-        await expect(row(page)).toContainText("1 não enviada");
-        await look("9b-back");
-        await press("[data-composer-slot] [data-slot-action=list]");
-        await look("9c-failed-list");
-        await check("[data-schedule-dialog]");
-        // A Friday night, as the page's own clock says.
-        await page.clock.setFixedTime(new Date("2027-01-01T22:00:00-03:00"));
-        await open(page, quiet);
-        await textarea(page).fill(TEXT);
-        await press("[data-composer-more]");
-        await press("[data-composer-schedule]");
-        await expect(page.locator("[data-schedule-at]")).toHaveText([
-          /Amanhã\s*09:00/,
-          /Segunda\s*4\/1, 09:00/,
-        ]);
-        await look("3b-times-friday");
-        assert.deepEqual(violations, []);
-      });
-      await page.context().close();
-    }
+        await page.context().close();
+      }),
+    );
 } finally {
   await writeFile(
     `${output}/results.json`,
