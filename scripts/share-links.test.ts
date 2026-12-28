@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { get } from "svelte/store";
 import {
   appShareLinks,
+  appShareVisibility,
   askShareLink,
   createAppShare,
   setShareLink,
@@ -95,5 +96,29 @@ describe("appShareLinks", () => {
     expect(appShareLinks(origin, room, "resumo", link("x")).app).toBe(
       link("x").url,
     );
+  });
+});
+
+// A Sala privada's app never gets a public link (src/share.ts private_share): its popover has no "Privado / Público"
+// and never asks GET /api/share (Gui, 2026-12-28).
+describe("Sala privada", () => {
+  const t = (text: string) => text;
+  test("no Público: the popover has no choice of who sees the app", () => {
+    expect(
+      appShareVisibility({ private: false }, t).map((r) => r.label),
+    ).toEqual(["Privado", "Público"]);
+    expect(appShareVisibility({ private: true }, t)).toEqual([]);
+  });
+  test("the private room's share asks nothing and has no link", async () => {
+    const share = createAppShare(room, {
+      t,
+      say: () => {},
+      private: true,
+      fetcher: async () => {
+        throw Error("a private room asked GET /api/share");
+      },
+    });
+    expect(share.private).toBe(true);
+    expect(await share.state("priv")).toBeNull();
   });
 });

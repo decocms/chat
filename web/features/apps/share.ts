@@ -129,6 +129,8 @@ export function appShareLinks(
  *  Privado turns it off (the public page then shows "Ops, nada aqui ainda"). */
 export type AppShare = {
   roomId: string;
+  /** A Sala privada (shared/privateRoom.ts): its apps never get a public link (src/share.ts), so no "Quem vê". */
+  private: boolean;
   /** Copies a link and says "Link copiado" (or why not). */
   copy(url: string): Promise<boolean>;
   state(fileId: string): Promise<ShareResult | null>;
@@ -142,17 +144,24 @@ export function createAppShare(
     fetcher?: FetchLike;
     t: (text: string, vars?: Record<string, string | number>) => string;
     say: (text: string, action?: NoticeAction) => void;
+    private?: boolean;
   },
 ): AppShare {
   const api = createShareApi(ports.fetcher);
+  const priv = !!ports.private;
   return {
     roomId,
+    private: priv,
     copy: (url) =>
       copyChatText(url).then(
         () => (ports.say(ports.t("Link copiado")), true),
         () => (ports.say(ports.t("Não deu para copiar o link.")), false),
       ),
-    state: (fileId) => api.state(roomId, fileId).catch(() => null),
+    // A Sala privada's app has no public link: nothing to ask.
+    state: (fileId) =>
+      priv
+        ? Promise.resolve(null)
+        : api.state(roomId, fileId).catch(() => null),
     publish: (fileId) => shareRoomApp(roomId, fileId, ports),
     unpublish: (token) =>
       api.revoke(token).then(
@@ -161,6 +170,28 @@ export function createAppShare(
       ),
   };
 }
+
+/** The "Quem vê este app" choice of the popover: none in a Sala privada (one muted line instead, ShareButton). */
+export const appShareVisibility = (
+  share: Pick<AppShare, "private">,
+  t: (text: string) => string,
+) =>
+  share.private
+    ? []
+    : [
+        {
+          value: "private" as const,
+          icon: "lock-01" as const,
+          label: t("Privado"),
+          hint: t("Só quem está na sala"),
+        },
+        {
+          value: "public" as const,
+          icon: "globe-02" as const,
+          label: t("Público"),
+          hint: t("Qualquer pessoa com o link"),
+        },
+      ];
 
 /** Each app's public link as last seen in this tab, by file id: the card's and the top bar's link buttons read and
  *  write it, so switching one updates the other. `undefined`: not known yet. */

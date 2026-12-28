@@ -6856,20 +6856,21 @@ try {
     // run fails if a row's link is not the expected URL, or if /b/<room>/apps/<name> does not serve the app.
     // A room app passes the embed check (src/embed.ts): run the dev server with `DECISION_API=http://127.0.0.1:8898/
     // api/alpha/decisions` in `.dev.vars`; this run answers it there ("no" to each question).
+    const answerDecisions = async (request: Request) => {
+      const body = (await request.json()) as {
+        questions?: Record<string, unknown>;
+      };
+      return Response.json({
+        answers: Object.fromEntries(
+          Object.keys(body.questions ?? {}).map((key) => [key, { noul: 0 }]),
+        ),
+        usage: { cost: 0 },
+      });
+    };
     const decisions = Bun.serve({
       port: Number(process.env.SCREENS_DECISIONS_PORT ?? 8898),
       hostname: "127.0.0.1",
-      async fetch(request) {
-        const body = (await request.json()) as {
-          questions?: Record<string, unknown>;
-        };
-        return Response.json({
-          answers: Object.fromEntries(
-            Object.keys(body.questions ?? {}).map((key) => [key, { noul: 0 }]),
-          ),
-          usage: { cost: 0 },
-        });
-      },
+      fetch: answerDecisions,
     });
     const upload = await fetch(`${base}/api/books/${room}/files`, {
       method: "POST",
@@ -6935,6 +6936,65 @@ try {
         path: join(out, `app-share-wide-${scheme}.png`),
       });
       shots.push(`app-share-wide-${scheme}.png`);
+      await context.close();
+    }
+    // The same app in a Sala privada (shared/privateRoom.ts): no "Privado / Público", one muted line, the button
+    // stays outline. The run fails if a Público or Privado option shows, or the line is missing.
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: "RH · Salários", private: true }),
+    });
+    if (!made.ok) throw new Error(`private room: ${made.status}`);
+    const { id: privRoom } = (await made.json()) as { id: string };
+    const privDecisions = Bun.serve({
+      port: Number(process.env.SCREENS_DECISIONS_PORT ?? 8898),
+      hostname: "127.0.0.1",
+      fetch: answerDecisions,
+    });
+    const privUpload = await fetch(`${base}/api/books/${privRoom}/files`, {
+      method: "POST",
+      headers: {
+        "content-type": "text/html",
+        "x-filename": encodeURIComponent("apps/resumo.html"),
+        origin: base,
+      },
+      body: "<!doctype html><title>Resumo</title><body style='font:16px system-ui;padding:24px'><h1>Resumo da semana</h1><p>Três entregas, um bloqueio.</p></body>",
+    });
+    privDecisions.stop(true);
+    if (!privUpload.ok)
+      throw new Error(`upload private app: ${privUpload.status}`);
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${privRoom}#app:room/resumo`, {
+        waitUntil: "networkidle",
+      });
+      const button = page.locator("[data-app-bar] [data-app-share]");
+      await button.waitFor();
+      assert.equal(await button.getAttribute("data-public"), null);
+      await button.click();
+      await page.locator("[data-app-share-private]").waitFor();
+      assert.equal(
+        await page.locator("[data-app-share-option]").count(),
+        0,
+        "app-share: a private room offers Privado / Público",
+      );
+      assert.equal(
+        await page
+          .locator('[data-app-share-copy="app"]')
+          .getAttribute("data-url"),
+        `${base}/b/${privRoom}/apps/resumo`,
+      );
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, `app-share-private-${scheme}.png`),
+      });
+      shots.push(`app-share-private-${scheme}.png`);
       await context.close();
     }
   }

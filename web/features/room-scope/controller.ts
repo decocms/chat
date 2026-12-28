@@ -1377,6 +1377,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openLink: browser.openExternal,
           share: createAppShare(value.id, {
             fetcher: browser.fetcher,
+            private: !!value.book.private,
             t,
             say: (text, action) => {
               if (current())
@@ -1595,6 +1596,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           },
           appShare: createAppShare(value.id, {
             fetcher: browser.fetcher,
+            private: !!value.book.private,
             t,
             say: (text, action) => {
               if (current())
