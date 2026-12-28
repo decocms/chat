@@ -1077,7 +1077,7 @@ export class Book extends DurableObject<Env> {
       case "schedule.list":
         break;
       case "schedule.add": {
-        const text = checked(m.text);
+        const text = checked(m.text); // raw-text: the author's own, as they wrote it
         if (text instanceof Refused) return text;
         if (!this.knownThread(m.thread)) return new Refused("unknown thread");
         refused = await this.scheduled.add(email, {
@@ -1092,7 +1092,7 @@ export class Book extends DurableObject<Env> {
         break;
       }
       case "schedule.edit": {
-        const text = checked(m.text);
+        const text = checked(m.text); // raw-text: the author's own, as they wrote it
         if (text instanceof Refused) return text;
         refused = this.scheduled.edit(email, m.id, text);
         break;

@@ -37,6 +37,7 @@ import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
 import { type ContentRpcClient } from "../../../shared/contentRpc";
+import type { ScheduledItem } from "../../../shared/schedule";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
@@ -1386,6 +1387,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
               dismiss_revision: response.result.dismiss_revision,
             }
           : { ok: false as const, error: response.error.message };
+      },
+      /** Your scheduled messages of a room that you lost, which were not sent (RoomStatus). Empty when it cannot be
+       *  read: the screen says what it always said. */
+      async unsentScheduled(room: string): Promise<readonly ScheduledItem[]> {
+        const out = await options.contentRpc
+          ?.call("scheduled.unsent", { room })
+          .catch(() => undefined);
+        return out?.ok ? out.result.items : [];
       },
       /** "Nova thread" (NewThreadLauncher) from the Inbox: the picked room's commands over the content API, its
        *  snapshot and agents over HTTP, and its file upload. The room is not opened: no socket, nothing to release. */

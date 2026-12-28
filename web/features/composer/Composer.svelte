@@ -23,6 +23,18 @@
   import { SNACK_COPY } from "../snackbar/model";
   import { snackbar } from "../snackbar/store";
   import { firstDone, reviewJumps, type DoneWait } from "../waits/doneAction";
+  import { flatText } from "../../../shared/inline/flatten";
+  import { roomHasThread } from "../../../shared/call";
+  import ScheduleSheet from "../schedule/ScheduleSheet.svelte";
+  import { createScheduleDesk } from "../schedule/desk";
+  import { scheduledNeed } from "../schedule/rows";
+  import {
+    scheduled,
+    scheduledHere,
+    scheduledKey,
+    scheduledRoom,
+  } from "../schedule/store";
+  import { whenText } from "../schedule/times";
   /**
    * The composer of a thread: the field, and what waits for you here as one row over it (ComposerSlot): your Claude's
    * questions, your agent stuck in the terminal, a message for you, a review. A question opens under its row (AskCard).
@@ -257,6 +269,101 @@
     );
   }
   onDestroy(() => (active = false));
+
+  // "Programar envio" (features/schedule): yours in this thread, and what you do with them.
+  let said = $state("");
+  const say = (text: string) => {
+    said = "";
+    void tick().then(() => (said = text));
+  };
+  const desk = $derived.by(() => {
+    void scope;
+    return untrack(() =>
+      createScheduleDesk({
+        request: (command) => props.request(command),
+        say: (text) => say(t(text)),
+      }),
+    );
+  });
+  $effect(() => {
+    const mine = desk;
+    return () => mine.dispose();
+  });
+  const deskState = $derived(desk.state);
+  const all = scheduled.state;
+  const waitingRoom = $derived(
+    scheduledRoom($all, scheduledKey(props.room.me, props.room.id)),
+  );
+  const planned = $derived(
+    props.scheduling
+      ? scheduledHere(waitingRoom.items, props.thread, (thread) =>
+          roomHasThread(props.room, thread),
+        )
+      : [],
+  );
+  // The room has a newer list than this page (the page opened, another tab changed it, or one was sent).
+  const ask = $derived(
+    props.scheduling && waitingRoom.stale ? waitingRoom.ask : null,
+  );
+  $effect(() => {
+    if (ask === null) return;
+    void untrack(() => props.request({ t: "schedule.list" })).catch(() => {});
+  });
+  // With nothing open, why a change did not happen is a result in the slot.
+  $effect(() => {
+    const { problem, sheet } = $deskState;
+    if (!problem || sheet) return;
+    untrack(() => {
+      snackbar.fail(problem.reason, problem.action);
+      desk.solved();
+    });
+  });
+  let sendAt: ((at: number) => Promise<string | null>) | null = null;
+  const schedule = $derived(
+    props.scheduling
+      ? {
+          count: planned.length,
+          openList: () => desk.open({ kind: "list" }),
+          openPicker: () => desk.open({ kind: "when" }),
+          attach: (send: (at: number) => Promise<string | null>) => {
+            sendAt = send;
+            return () => {
+              if (sendAt === send) sendAt = null;
+            };
+          },
+          scheduled: (at: number) =>
+            say(
+              t("Programada para {when}", {
+                when: whenText(at, Date.now(), locale, t),
+              }),
+            ),
+        }
+      : undefined,
+  );
+  const locale = $derived(props.vb.locale || "pt-BR");
+  const showText = (text: string) =>
+    flatText(
+      text,
+      (kind, id) =>
+        kind === "agent" ? props.vb.agentsById?.[id]?.full : undefined,
+      undefined,
+      null,
+    );
+  const scheduleNeed = $derived.by((): SlotNeedView | null => {
+    if (!props.scheduling || props.hidden) return null;
+    const need = scheduledNeed(
+      planned,
+      $deskState.sheet?.kind === "list" ? null : $deskState.undo,
+      now,
+      locale,
+      t,
+      {
+        undo: () => void desk.undo(),
+        open: () => desk.open({ kind: "list" }),
+      },
+    );
+    return need && { ...need, detail: need.detail && showText(need.detail) };
+  });
   // The page goes away: "Feito" goes to the server now.
   const onpagehide = () => settleUndo();
   // You left the thread: "Desfazer" goes, and so does a "Tentar de novo" of its questions.
@@ -362,6 +469,7 @@
             },
           ]
         : []),
+      ...(scheduleNeed ? [scheduleNeed] : []),
     ];
   });
 </script>
@@ -391,6 +499,20 @@
       {...props}
       {needs}
       {card}
+      {schedule}
       answering={!!answering}
       sendTyping={answering ? undefined : props.sendTyping}
     />{/key}{/key}
+{#if props.scheduling}<p role="status" data-schedule-said class="sr-only">
+    {said}
+  </p>
+  {#key desk}<ScheduleSheet
+      {desk}
+      items={planned}
+      {now}
+      {t}
+      {locale}
+      show={showText}
+      onschedule={(at) => sendAt?.(at) ?? Promise.resolve("")}
+      onclosed={() => entry.focus()}
+    />{/key}{/if}
