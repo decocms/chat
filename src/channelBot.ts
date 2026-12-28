@@ -17,7 +17,6 @@ import {
   channelBotEmail,
   CHANNEL_KIND,
   fillBotId,
-  imageMagic,
 } from "../shared/channelBot";
 import {
   CHANNEL_REFUSED,
@@ -62,6 +61,7 @@ import { seal, unseal } from "./sandbox";
 import { deliver } from "./channelOut";
 import { publicOrigin } from "./host";
 import { track } from "./track";
+import { imageMagic } from "./botImage";
 import { CodedError } from "../shared/errorCodes";
 import type { Ctx, Env } from "./index";
 

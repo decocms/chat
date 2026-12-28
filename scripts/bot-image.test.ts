@@ -2,7 +2,7 @@
 // to match the first bytes, so a renamed file of another kind is refused.
 //   bun test scripts/bot-image.test.ts
 import { describe, expect, test } from "bun:test";
-import { imageMagic } from "../shared/channelBot";
+import { imageMagic } from "../src/botImage";
 
 const bytes = (...b: number[]) =>
   new Uint8Array([...b, ...new Array(16).fill(0)]);
