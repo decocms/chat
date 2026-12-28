@@ -171,11 +171,9 @@
     />{/if}
 {/snippet}
 
-<!-- The top bar's + (RoomNewThread), inert while the room loads. -->
-{#snippet newThread()}<IconButton
-    size="icon-xs"
-    class={HEADER_PHONE_ICON}
-    label={t("Nova thread")}><Icon icon="plus" /></IconButton
+<!-- The desktop thread list's +, inert while the room loads. -->
+{#snippet newThread()}<IconButton size="icon-xs" label={t("Nova thread")}
+    ><Icon icon="plus" /></IconButton
   >{/snippet}
 
 {#snippet desktopIcon(icon: IconName, extra = "")}
@@ -365,7 +363,7 @@
         class="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:hidden"
       >
         <IconButton
-          label={t("Suas salas")}
+          label={t("Voltar")}
           size="icon"
           class={HEADER_PHONE_ICON}
           onclick={onhome}><Icon icon="arrow-left" size={20} /></IconButton
