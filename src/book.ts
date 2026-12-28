@@ -6709,6 +6709,21 @@ export class Book extends DurableObject<Env> {
       };
     return m ? { ok: true as const, id: m.id, repeat: true as const } : null;
   }
+  /** agentRepeat for a caller that still holds the raw text (the MCP html path, a bot's image): the stored line has its
+   * mentions as links (agentPost runs linkText), so the raw text is linked the same way before it is compared. */
+  async agentRepeatLinked(
+    bookId: string,
+    email: string,
+    clientKey: string,
+    raw: string,
+  ) {
+    this.bind(bookId);
+    const text = await this.linkText(
+      clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
+      email,
+    );
+    return this.agentRepeat(bookId, email, clientKey, text);
+  }
   /** Does this thread exist (a webhook is made on one)? Not the call's chat: it is no thread a person opens. */
   async threadExists(bookId: string, thread: string) {
     this.bind(bookId);

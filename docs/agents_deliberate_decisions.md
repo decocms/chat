@@ -10321,3 +10321,26 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
 - Undo: Revert the pull request.
 - Status: open
+
+## Channel bots post images (2026-12-28)
+
+A channel bot (a Studio channel, for example) needs to show what it checked, such as a screenshot of a preview, in
+the thread where people review its work. The post route takes only text (16 KB of JSON), so a bot could only link to
+an image somewhere else.
+
+- A separate route, `POST /bot/<id>/rooms/<room>/image`, takes `multipart/form-data`, so the 16 KB limit of the post
+  route stays as it is and the bytes never go through JSON as base64.
+- It reuses the agent upload path: `storeFile` (size limit, `UPLOAD_LIMIT`), `agentPost` with the file id and
+  `announceFiles` after the line. No new storage, table or token.
+- Only PNG, JPEG and WebP, at most 5 MB, and the declared type must match the first bytes. A bot has no reason to
+  post HTML, which a room would draw as an embed, or other files today.
+- One call stores and posts, so a bot cannot attach a file id it does not own. A retry with the same `client_id`
+  is answered before the file is stored, so a retry leaves no orphan file.
+- The repeat check compares the caption the way it was stored: `agentPost` stores text with its mentions as links, so
+  `Book.agentRepeatLinked` links the raw caption first. The MCP html path (`src/agent.ts`) had the same raw-vs-linked
+  mismatch and uses it too.
+- The body is read with `requestBytes` (bounded, chunked or not) before `formData()`, so a body with no
+  `Content-Length` cannot make the Worker buffer more than 5 MB + 16 KB.
+- Known gap: two concurrent first calls with one `client_id` can both pass the repeat check and both store the file;
+  `agentPost` answers the second as a repeat of the first, and its file stays unattached. Rare (a client retrying before the first
+  answer), and the cost is one stored file, so no lock.
