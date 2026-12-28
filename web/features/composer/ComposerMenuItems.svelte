@@ -75,7 +75,7 @@
     role="menuitem"
     onclick={(event) => run(event, onattach)}
     ><Icon icon="paperclip" />{t("Anexar arquivo")}
-    <small>{t("ou Cmd+V")}</small></Button
+    <small class="max-md:hidden">{t("ou Cmd+V")}</small></Button
   >{#if ondictate}<Button
       variant="menu"
       role="menuitem"
@@ -116,7 +116,7 @@
       }}
       ><Icon icon="clock" />{t(
         schedule.list ? "Ver programadas" : "Programar envio",
-      )}{#if schedule.off}<small class="ml-auto pl-6 text-sm"
+      )}{#if schedule.off}<small class="ml-auto pl-6 text-sm max-md:text-base"
           >{schedule.off}</small
         >{/if}</Button
     >{/if}{/if}

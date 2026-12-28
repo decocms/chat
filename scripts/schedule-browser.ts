@@ -140,6 +140,12 @@ async function open(page: Page, id: string) {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
 }
+/** "Ver". The slot takes no press for 400 ms after its row changed. */
+async function see(page: Page) {
+  await page.waitForTimeout(600);
+  await row(page).getByRole("button", { name: "Ver" }).click();
+  await expect(sheet(page)).toBeVisible();
+}
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `${output}/${name}.png` });
 async function run(
@@ -308,7 +314,7 @@ try {
     await expect(row(ana)).toContainText("Cancelada");
     await expect(row(ana)).toContainText("1 programada");
     // Send now: it is a message like any other, and the mention is one.
-    await row(ana).getByRole("button", { name: "Ver" }).click();
+    await see(ana);
     await items(ana).first().locator("[data-scheduled-send]").click();
     await expect(sheet(ana)).toHaveCount(0);
     await expect(row(ana)).toHaveCount(0);
@@ -346,14 +352,14 @@ try {
     await ana.getByRole("menuitem", { name: /Amanhã/ }).click();
     await expect(row(other)).toContainText("1 programada");
     // The list of this tab is old: the room says that the message is out, and the list is read again.
-    await row(ana).getByRole("button", { name: "Ver" }).click();
+    await see(ana);
     await expect(items(ana)).toHaveCount(1);
     await ana.route("**/api/rpc", (route) =>
       route.request().postData()?.includes("schedule.list")
         ? route.abort()
         : route.continue(),
     );
-    await row(other).getByRole("button", { name: "Ver" }).click();
+    await see(other);
     await items(other).first().locator("[data-scheduled-send]").click();
     await expect(message(bia, "em duas abas")).toHaveCount(1);
     await items(ana).first().locator("[data-scheduled-cancel]").click();
@@ -368,17 +374,31 @@ try {
 
   await run("g-out-and-back", ana, async () => {
     const lost = await newRoom("Sala perdida");
+    await open(ana, lost);
     await soon(ana, lost, "fiquei de fora", 8_000);
     await send(
       bia,
       `/api/books/${lost}/members/${encodeURIComponent("ana@example.com")}`,
       "DELETE",
     );
-    await ana.waitForTimeout(11_000);
+    await expect(ana.getByText("Você foi removido desta sala.")).toBeVisible();
+    await ana.waitForTimeout(9_000);
+    // To the room inside the app, then by its link (the access page): both have the text.
+    await open(ana, room);
+    await ana.evaluate((id) => {
+      const link = document.createElement("a");
+      link.href = `/b/${id}`;
+      link.setAttribute("data-nav", "");
+      document.querySelector("main, [data-app-shell]")!.append(link);
+      link.click();
+      link.remove();
+    }, lost);
+    await expect(ana.locator("[data-room-status]")).toContainText(
+      "fiquei de fora",
+    );
+    await shot(ana, "g-lost-in-the-app");
     await ana.goto(`${base}/b/${lost}`);
-    await expect(
-      ana.getByText("Você não tem acesso a esta sala."),
-    ).toBeVisible();
+    await expect(ana.getByText("Pedir acesso")).toBeVisible();
     const card = ana.locator("[data-schedule-unsent]");
     await expect(card).toContainText("Mensagem programada não enviada");
     await expect(card).toContainText("fiquei de fora");
@@ -393,7 +413,7 @@ try {
     await invite(lost);
     await open(ana, lost);
     await expect(row(ana)).toContainText("1 não enviada");
-    await row(ana).getByRole("button", { name: "Ver" }).click();
+    await see(ana);
     await expect(ana.locator("[data-scheduled-failed]")).toHaveText(
       "Não enviada",
     );
@@ -501,7 +521,9 @@ try {
         await press("[data-scheduled] [data-scheduled-edit]");
         await look("7-edit");
         await check("[data-schedule-dialog]");
-        await sheet(page).getByRole("button", { name: "Cancelar" }).click();
+        await sheet(page)
+          .getByRole("button", { name: "Cancelar", exact: true })
+          .click();
         await items(page).nth(1).locator("[data-scheduled-cancel]").click();
         await expect(page.locator("[data-scheduled-undo]")).toBeVisible();
         await look("6b-undo");
@@ -521,7 +543,7 @@ try {
         await page.goto(`${base}/b/${quiet}`);
         await expect(page.locator("[data-schedule-unsent]")).toBeVisible();
         await look("9-lost");
-        await check("[data-room-status]");
+        await check("body");
         await invite(quiet);
         await open(page, quiet);
         await expect(row(page)).toContainText("1 não enviada");

@@ -364,7 +364,7 @@ The composer's microphone records a voice message (`web/features/voice`). Dictat
 
 "Programar envio" is the last item of the composer's + menu (`web/features/schedule`).
 
-1. With text in the box, it opens the times in the same menu: "Hoje" (the next of 09:00, 13:00 and 18:00 that is 30 minutes away or more), "Amanhã", "Segunda" and "Escolher data e hora". The menu names the time zone of the device.
+1. With text in the box, it opens the times in the same menu: "Hoje" (the next of 09:00, 13:00 and 18:00 that is 30 minutes away or more), "Amanhã", the next Monday and "Escolher data e hora". The menu names the time zone of the device.
 2. With an empty box it is disabled ("escreva antes"), or it is "Ver programadas" when something waits. It is also disabled, with the reason, for a file, a text that goes as a file, and the answer to an agent's question.
 3. The box empties only after the room accepted the message. The row in the composer's slot then says how many wait, and the next time.
 4. "Programadas" is a dialog on a computer and a drawer on a phone. Only the author sees it. Each item has its text (press it to edit), its time, "Enviar agora" and "Cancelar", with "Desfazer" for 5 seconds.

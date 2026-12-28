@@ -58,7 +58,7 @@
           : monday
             ? "Próxima segunda"
             : "Segunda",
-    )}<small class="ml-auto pl-6 text-sm tabular-nums"
+    )}<small class="ml-auto pl-6 text-sm tabular-nums max-md:text-base"
       >{time.key === "monday"
         ? `${shortDate(time.at, now, locale)}, `
         : ""}{hourOf(time.at)}</small

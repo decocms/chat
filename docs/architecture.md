@@ -253,7 +253,7 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - The send is the person's own `msg` command. Mentions, replies, notifications, unread state and the reopening of a done thread are those of a normal message. Before it, the room checks that the person is still a member.
 - A failure for a passing reason runs again after 10 s, 30 s, 1 min and 5 min. Then, or for a reason that does not pass, the row is `failed` and keeps its text. The reasons are `ScheduleErrorSchema`: not a member, room archived, thread gone, a secret, more than 1 hour late, or another error. A failed row never goes out by itself. Its author sends it, gives it a new time or cancels it.
 - A cancel applies at once. The row stays for 60 seconds, for "Desfazer".
-- A person who lost the room reads their own failed texts with `scheduled.unsent` ([content-rpc.md](content-rpc.md)). The "no access" screen shows them.
+- A person who lost the room reads their own failed texts with `scheduled.unsent` ([content-rpc.md](content-rpc.md)). The "no access" screen of the app and the access page of the room's link show them.
 - Delete a room: the `Book` deletes the rows. Archive a room: a row that comes due fails with `archived`.
 
 ### Edit and delete

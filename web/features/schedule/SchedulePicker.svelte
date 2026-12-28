@@ -143,8 +143,8 @@
         tabindex={one.at === reach ? 0 : -1}
         class={[
           one.day === 1 && START[one.week],
-          "size-8.5 cursor-pointer rounded-full border-0 bg-transparent p-0 text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:cursor-default disabled:bg-transparent disabled:text-subtle-foreground disabled:opacity-60 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:h-10 max-md:w-11 max-md:max-w-full max-md:text-base",
-          one.today && "bg-accent",
+          "size-8.5 cursor-pointer rounded-full border-0 p-0 text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:cursor-default disabled:bg-transparent disabled:text-subtle-foreground disabled:opacity-60 aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:h-10 max-md:w-11 max-md:max-w-full max-md:text-base",
+          one.today ? "bg-accent" : "bg-transparent",
         ]}
         onclick={() => choose(one.at)}
         onkeydown={(event) => void keydown(event, one.at)}>{one.day}</button
@@ -156,7 +156,7 @@
       aria-label={t("Hora")}
       required
       bind:value={time}
-      class="w-auto shrink-0 tabular-nums max-md:h-11"
+      class="w-auto shrink-0 tabular-nums dark:scheme-dark [@media(prefers-color-scheme:dark)]:[:root:not([data-theme])_&]:scheme-dark max-md:h-11"
       onkeydown={(event: KeyboardEvent) => {
         if (event.key !== "Enter") return;
         event.preventDefault();

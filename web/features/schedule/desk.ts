@@ -126,7 +126,8 @@ export function createScheduleDesk(options: {
         { t: "schedule.undo", id: item.id },
         "Não deu para desfazer.",
       );
-      forget();
+      // Another one can be cancelled while this goes.
+      if (get(state).undo === item) forget();
       if (ok) options.say("Voltou");
       return ok;
     },
