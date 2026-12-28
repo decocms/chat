@@ -14,7 +14,10 @@ export function authContinuation(value: string, origin: string): string {
     target.password
   )
     return fallback;
-  if (/^\/api\/books\/[a-z0-9]+\/files\/[a-z0-9]+$/.test(target.pathname))
+  if (
+    /^\/api\/books\/[a-z0-9]+\/files\/[a-z0-9]+$/.test(target.pathname) ||
+    /^\/s\/[A-Za-z0-9_-]{43}$/.test(target.pathname)
+  )
     return target.pathname + target.search + target.hash;
   if (!/^\/(?:archived|login|b\/[a-z0-9]+|authorize)?$/.test(target.pathname))
     return fallback;

@@ -34,6 +34,13 @@ const FUNNEL = [
 ] as const;
 
 /** [start, end) of "yesterday" in São Paulo, in ms. */
+/** deco.chat's own report rooms (METRICS_ROOMS): their members read the report apps (infra, growth, costs). */
+export const isReportRoom = (env: Pick<Env, "METRICS_ROOMS">, room: string) =>
+  (env.METRICS_ROOMS ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .includes(room);
+
 export function yesterday(now = Date.now()) {
   const end = Math.floor((now - BRT) / DAY) * DAY + BRT;
   return { start: end - DAY, end };

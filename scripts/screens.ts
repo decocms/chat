@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--growth-share] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -1947,17 +1947,25 @@ try {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       await page.locator('[data-tour="new"]').first().click();
-      await page.locator("#new-room").fill("RH · Salários: revisão do semestre");
+      await page
+        .locator("#new-room")
+        .fill("RH · Salários: revisão do semestre");
       const toggle = page.locator("[data-new-room-private]");
       await toggle.locator('[role="switch"], button').first().click();
       await page.locator("[data-new-room-private-note]").waitFor();
       await page.waitForTimeout(400);
-      await page.screenshot({ path: join(out, `private-create-1440-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-create-1440-${scheme}.png`),
+      });
       shots.push(`private-create-1440-${scheme}.png`);
       await page.getByRole("dialog").locator('button[type="submit"]').click();
-      await page.locator("[data-room-bar-title] [data-private-room-badge]").waitFor({ timeout: 20_000 });
+      await page
+        .locator("[data-room-bar-title] [data-private-room-badge]")
+        .waitFor({ timeout: 20_000 });
       await page.waitForTimeout(800);
-      await page.screenshot({ path: join(out, `private-room-1440-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-room-1440-${scheme}.png`),
+      });
       shots.push(`private-room-1440-${scheme}.png`);
       const roomId = new URL(page.url()).pathname.split("/")[2]!;
       await page.locator("[data-room-invite-button]").first().click();
@@ -1970,26 +1978,46 @@ try {
         await dialog.locator("[data-invite-send]").isDisabled(),
         "private-room: the invite goes before the name is typed",
       );
-      await dialog.locator("[data-private-invite-name]").fill("rh · salarios: revisao do semestre");
+      await dialog
+        .locator("[data-private-invite-name]")
+        .fill("rh · salarios: revisao do semestre");
       await page.waitForTimeout(400);
-      await page.screenshot({ path: join(out, `private-invite-confirm-1440-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-invite-confirm-1440-${scheme}.png`),
+      });
       shots.push(`private-invite-confirm-1440-${scheme}.png`);
       await dialog.locator("[data-invite-send]").click();
       await dialog.waitFor({ state: "detached" });
-      const accepted = await asPerson(bruno, `/api/books/${roomId}/invite`, { yes: true });
+      const accepted = await asPerson(bruno, `/api/books/${roomId}/invite`, {
+        yes: true,
+      });
       assert(accepted.ok, `private-room: Bruno's yes ${accepted.status}`);
-      await page.locator("[data-chat-message]", { hasText: "a convite de" }).first().waitFor({ timeout: 15_000 });
+      await page
+        .locator("[data-chat-message]", { hasText: "a convite de" })
+        .first()
+        .waitFor({ timeout: 15_000 });
       // The "Convite enviado" notice covers the chat's foot: a reload takes it away.
       await page.reload({ waitUntil: "networkidle" });
-      await page.locator("[data-chat-message]", { hasText: "a convite de" }).first().waitFor();
+      await page
+        .locator("[data-chat-message]", { hasText: "a convite de" })
+        .first()
+        .waitFor();
       await page.waitForTimeout(600);
-      await page.screenshot({ path: join(out, `private-joined-1440-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-joined-1440-${scheme}.png`),
+      });
       shots.push(`private-joined-1440-${scheme}.png`);
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(`${base}/b/${roomId}?t=main`, { waitUntil: "networkidle" });
-      await page.locator("[data-phone-title] [data-private-room-badge]").waitFor();
+      await page.goto(`${base}/b/${roomId}?t=main`, {
+        waitUntil: "networkidle",
+      });
+      await page
+        .locator("[data-phone-title] [data-private-room-badge]")
+        .waitFor();
       await page.waitForTimeout(600);
-      await page.screenshot({ path: join(out, `private-room-390-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-room-390-${scheme}.png`),
+      });
       shots.push(`private-room-390-${scheme}.png`);
       await context.close();
       // Bruno is in the room, not its owner: the invite modal says that only the owner invites.
@@ -2009,9 +2037,13 @@ try {
       const skip = page2.getByRole("button", { name: "Pular" });
       if (await skip.count()) await skip.click();
       await page2.locator("[data-room-invite-button]").first().click();
-      await page2.locator("[data-invite-dialog] [data-private-owner-only]").waitFor();
+      await page2
+        .locator("[data-invite-dialog] [data-private-owner-only]")
+        .waitFor();
       await page2.waitForTimeout(400);
-      await page2.screenshot({ path: join(out, `private-invite-owner-only-1440-${scheme}.png`) });
+      await page2.screenshot({
+        path: join(out, `private-invite-owner-only-1440-${scheme}.png`),
+      });
       shots.push(`private-invite-owner-only-1440-${scheme}.png`);
       await other.close();
     }
@@ -6850,6 +6882,123 @@ try {
       );
       await context.close();
     }
+  }
+  if (flag("growth-share")) {
+    // The growth app's public link (src/share.ts, Cecilia 2026-12-28): a deco person sees the numbers, anyone else a
+    // card "Entre com sua conta deco" with a sign-in link back to the same link. At 1440 and 390 px, light and dark:
+    // a deco person (dev_as=ana@deco.cx, not a member of the report room), the external people tab for that person
+    // (members only), a person from outside deco (the test email) and, with SCREENS_SIGNED_OUT_ORIGIN, nobody.
+    // Needs: SCREENS_REPORT_ROOM, a room of the test email that is in METRICS_ROOMS of the dev server; the embed check
+    // answered on 127.0.0.1:8898 (as --app-share); SCREENS_GROWTH_APP, the path of the real apps/growth.html (else a
+    // small stand-in); SCREENS_SIGNED_OUT_ORIGIN, a second dev server on the same local state with no DEV_EMAIL
+    // (`bunx wrangler dev --local --ip 127.0.0.1 --port 8799 --var DEV_EMAIL:`).
+    const report = process.env.SCREENS_REPORT_ROOM;
+    if (!report)
+      throw new Error(
+        "--growth-share needs SCREENS_REPORT_ROOM (a room in METRICS_ROOMS)",
+      );
+    const html = process.env.SCREENS_GROWTH_APP
+      ? readFileSync(process.env.SCREENS_GROWTH_APP, "utf8")
+      : `<!doctype html><title>Growth</title><body style="font:16px system-ui;padding:24px"><h1>Growth</h1><p id="out">…</p><script>addEventListener("message",(e)=>{const m=e.data;if(m&&m.id===2)document.getElementById("out").textContent=m.result&&!m.result.isError?"Visitantes: "+m.result.structuredContent.days.reduce((n,d)=>n+d.visitors,0):"Não deu pra ler os números ("+(m.error?m.error.message:m.result.content[0].text)+")"});parent.postMessage({jsonrpc:"2.0",id:1,method:"ui/initialize",params:{}},"*");parent.postMessage({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"deco_chat_growth",arguments:{days:30}}},"*")</script>`;
+    const decisions = Bun.serve({
+      port: Number(process.env.SCREENS_DECISIONS_PORT ?? 8898),
+      hostname: "127.0.0.1",
+      fetch: async (request: Request) => {
+        const body = (await request.json()) as {
+          questions?: Record<string, unknown>;
+        };
+        return Response.json({
+          answers: Object.fromEntries(
+            Object.keys(body.questions ?? {}).map((key) => [key, { noul: 0 }]),
+          ),
+          usage: { cost: 0 },
+        });
+      },
+    });
+    const upload = await fetch(`${base}/api/books/${report}/files`, {
+      method: "POST",
+      headers: {
+        "content-type": "text/html",
+        "x-filename": encodeURIComponent("apps/growth.html"),
+        origin: base,
+      },
+      body: html,
+    });
+    decisions.stop(true);
+    if (!upload.ok)
+      throw new Error(`upload growth: ${upload.status} ${await upload.text()}`);
+    const { id: fid } = (await upload.json()) as { id: string };
+    const shared = await fetch(`${base}/api/share`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ book: report, fid }),
+    });
+    if (!shared.ok) throw new Error(`share growth: ${shared.status}`);
+    const { token } = (await shared.json()) as { token: string };
+    // The server's answers, before the screens: a deco person reads the counts, not the e-mails; the test email
+    // (outside deco) reads neither.
+    const deco = { cookie: "dev_as=ana@deco.cx" };
+    assert.equal(
+      (await fetch(`${base}/s/${token}/growth`, { headers: deco })).status,
+      200,
+    );
+    assert.equal(
+      (await fetch(`${base}/s/${token}/external-people`, { headers: deco }))
+        .status,
+      403,
+    );
+    assert.equal((await fetch(`${base}/s/${token}/growth`)).status, 403);
+    const signedOut = process.env.SCREENS_SIGNED_OUT_ORIGIN;
+    if (signedOut)
+      assert.equal((await fetch(`${signedOut}/s/${token}/growth`)).status, 401);
+    for (const width of [1440, 390])
+      for (const scheme of ["light", "dark"] as const) {
+        const context = await browser.newContext({
+          viewport: { width, height: width === 390 ? 844 : 900 },
+          locale: "pt-BR",
+          colorScheme: scheme,
+        });
+        const page = await context.newPage();
+        const shot = async (what: string) => {
+          const file = `growth-share-${what}-${width}-${scheme}.png`;
+          await page.screenshot({ path: join(out, file), fullPage: false });
+          shots.push(file);
+        };
+        await context.addCookies([
+          { name: "dev_as", value: "ana@deco.cx", url: base },
+        ]);
+        await page.goto(`${base}/s/${token}`, { waitUntil: "networkidle" });
+        const app = page.frameLocator("#app");
+        await app.getByText("Visitantes").first().waitFor();
+        await page.waitForTimeout(800);
+        await shot("deco");
+        const people = app.locator('[data-tab="people"]');
+        if (await people.count()) {
+          await people.click();
+          await app.getByText("Só quem é membro").first().waitFor();
+          await page.waitForTimeout(400);
+          await shot("deco-people");
+        }
+        await context.clearCookies();
+        await page.goto(`${base}/s/${token}`, { waitUntil: "networkidle" });
+        await page.getByText("Entre com sua conta deco").first().waitFor();
+        assert.equal(await page.locator("#app").count(), 0);
+        await shot("outside");
+        if (signedOut) {
+          await page.goto(`${signedOut}/s/${token}`, {
+            waitUntil: "networkidle",
+          });
+          await page.getByText("Entre com sua conta deco").first().waitFor();
+          assert.equal(
+            await page
+              .locator("a", { hasText: "Entrar com a deco" })
+              .getAttribute("href"),
+            `/login?next=${encodeURIComponent(`/s/${token}`)}`,
+          );
+          await shot("signed-out");
+        }
+        await context.close();
+      }
   }
   if (flag("app-share")) {
     // "Compartilhar" in a room app's top bar: the popover with the two links (the app in the room, the app alone)
