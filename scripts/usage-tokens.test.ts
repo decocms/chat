@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -108,6 +109,15 @@ describe("scanner: Claude", () => {
     for (let i = 0; i < 10; i++) pass(text.length / 5);
     expect(st.days.claude[D0]).toBe(50);
   });
+
+  test("a budget that runs out inside a line keeps that line whole for the next pass", () => {
+    const { claude, st, pass } = dirs();
+    const line = claudeLine("m1", at(D0), 10);
+    writeFileSync(join(claude, "p1", "sess0001.jsonl"), line);
+    writeFileSync(join(claude, "p1", "sess0002.jsonl"), line);
+    for (let i = 0; i < 3; i++) pass(line.length + 5);
+    expect(st.days.claude[D0]).toBe(20);
+  });
 });
 
 describe("scanner: Codex", () => {
@@ -147,6 +157,19 @@ describe("scanner: Codex", () => {
     );
     pass();
     expect(st.days.codex).toEqual({ [D0]: 25 });
+  });
+
+  test("a rollout taken out for a pass and put back is not counted again", () => {
+    const { codex, st, pass } = dirs();
+    const f = join(codex, "2026", "12", "22", "rollout-a.jsonl");
+    const text = meta(at(D0)) + tokenCount(at(D0, 5), 10, 10);
+    writeFileSync(f, text);
+    pass();
+    rmSync(f);
+    pass();
+    writeFileSync(f, text);
+    pass();
+    expect(st.days.codex).toEqual({ [D0]: 10 });
   });
 });
 

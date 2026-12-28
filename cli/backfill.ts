@@ -94,12 +94,17 @@ export async function scanTranscripts(
 }
 
 export type Provider = "claude" | "codex";
+/** The days the scanner sends: the last 730. */
+export const SCAN_DAYS = 730;
 /** The continuous scanner's state (~/.deco-chat/usage-scan.json): each provider's token total per UTC day on this
  *  machine (only what the scanner counted), the totals the server already took, and each Codex rollout's read point. */
 export type ScanState = {
   days: Record<Provider, Record<string, number>>;
   sent: Record<Provider, Record<string, number>>;
-  codex: Record<string, { off: number; base: number | null; fork: number }>;
+  codex: Record<
+    string,
+    { off: number; base: number | null; fork: number; d?: string }
+  >;
   at?: number;
   fail?: number;
   until?: number;
@@ -123,6 +128,7 @@ export function scanPass(
   save: () => void,
   cap = 64 << 20,
 ) {
+  const whole = cap;
   /** `<dir>/…/<name>.jsonl` under root, as [name, path parts]; null when root can't be read. */
   const list = (root: string) => {
     try {
@@ -173,7 +179,7 @@ export function scanPass(
       closeSync(fd);
     }
     let end = buf.lastIndexOf(10) + 1;
-    if (!end && n === cap) end = n; // one line longer than a whole pass: skipped, else it blocks the file forever
+    if (!end && n === whole) end = n; // one line longer than a whole pass: skipped, else it blocks the file forever
     cap -= n;
     return { lines: buf.toString("utf8", 0, end).split("\n"), bytes: end };
   };
@@ -208,7 +214,11 @@ export function scanPass(
           if (c.base === null) c.base = total - last;
           const n = total >= c.base ? total - c.base : last;
           c.base = total;
-          if (n > 0) add(st.days.codex, day(e.timestamp), n);
+          if (n > 0) {
+            const d = day(e.timestamp);
+            add(st.days.codex, d, n);
+            if (!(c.d && c.d >= d)) c.d = d;
+          }
         } catch {}
       });
       c.off += bytes;
@@ -249,7 +259,12 @@ export function scanPass(
     for (const [d, n] of Object.entries(got)) add(st.days.claude, d, n);
     save();
   }
-  // Forget the rollouts that are gone (only when the folder could be read: else every one would be read again).
+  // Forget the rollouts that are gone (only when the folder could be read: else every one would be read again), but
+  // not while a day they counted is still sent: a rollout put back (Codex unarchives it) would count again.
+  const oldest = new Date(Date.now() - SCAN_DAYS * 864e5)
+    .toISOString()
+    .slice(0, 10);
   if (rollouts)
-    for (const k of Object.keys(st.codex)) if (!seen.has(k)) delete st.codex[k];
+    for (const [k, c] of Object.entries(st.codex))
+      if (!seen.has(k) && !(c.d && c.d >= oldest)) delete st.codex[k];
 }

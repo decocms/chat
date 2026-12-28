@@ -27,7 +27,12 @@ import {
 import { createServer } from "node:http";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
-import { scanPass, scanTranscripts, type ScanState } from "./backfill";
+import {
+  SCAN_DAYS,
+  scanPass,
+  scanTranscripts,
+  type ScanState,
+} from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
 import { connectHubSocket, readHubSession } from "./hubReconnect";
@@ -1843,7 +1848,7 @@ async function usageScan(agent: string, tools: Tool[] | undefined) {
     const claude = join(homedir(), ".claude", "projects");
     scanPass(st, claude, USAGE, CODEX_SESSIONS, save);
     save();
-    const oldest = new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10);
+    const oldest = new Date(Date.now() - SCAN_DAYS * 864e5).toISOString().slice(0, 10);
     const machine = machineId();
     for (const provider of ["claude", "codex"] as const) {
       const days = Object.entries(st.days[provider])
