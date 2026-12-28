@@ -11,6 +11,7 @@ import { bookStub, fileHeaders, isMember } from "./rooms";
 import { track } from "./track";
 import type { ShareResult } from "../shared/schemas";
 import type { ShareFail } from "./api";
+import { isPrivateRoom } from "../shared/privateRoom";
 
 /** Kept in the SCHEMA of src/index.ts. One row per link; a revoked link keeps its row with revoked_at. */
 export const FILE_SHARES_SCHEMA = [
@@ -45,6 +46,15 @@ export async function createShare(
 ): Promise<ShareResult | ShareFail> {
   if (!(await isMember(env.DB, book, email)))
     return { error: "forbidden", status: 403 };
+  // The apps of a "Sala privada" never get a public link (shared/privateRoom.ts).
+  if (await isPrivateRoom(env.DB, book))
+    return {
+      error: en
+        ? "An app of a private room never gets a public link."
+        : "Um app de sala privada nunca ganha link público.",
+      status: 400,
+      code: "private_share",
+    };
   if (!(await env.AGENT_LIMIT.limit({ key: `share:${email}` })).success)
     return {
       error: en
@@ -123,7 +133,7 @@ export async function revokeShare(
 async function sharedApp(env: Env, token: string) {
   if (!TOKEN.test(token)) return null;
   const row = await env.DB.prepare(
-    `SELECT s.book_id, s.file_id, s.created_by FROM file_shares s JOIN books b ON b.id = s.book_id WHERE s.token = ? AND s.revoked_at IS NULL AND b.deleted_at IS NULL`,
+    `SELECT s.book_id, s.file_id, s.created_by FROM file_shares s JOIN books b ON b.id = s.book_id WHERE s.token = ? AND s.revoked_at IS NULL AND b.deleted_at IS NULL AND coalesce(b.private, 0) = 0`,
   )
     .bind(token)
     .first<{ book_id: string; file_id: string; created_by: string }>();

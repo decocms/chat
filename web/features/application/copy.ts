@@ -2278,6 +2278,8 @@ const EN: Readonly<Record<string, string>> = {
     "Type the room's name to confirm the invite.",
   "Uma sala privada nunca abre para a empresa ou a organização.":
     "A private room never opens to a company or an organization.",
+  "Um app de sala privada nunca ganha link público.":
+    "An app of a private room never gets a public link.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

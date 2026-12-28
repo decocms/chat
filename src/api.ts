@@ -802,7 +802,11 @@ export interface AuthServices {
   appLatest(): Promise<AppRelease | null>;
 }
 export type AuthFail = { error: string; status: 400 | 401 | 403 | 429 | 502 };
-export type ShareFail = { error: string; status: 400 | 403 | 404 | 429 };
+export type ShareFail = {
+  error: string;
+  status: 400 | 403 | 404 | 429;
+  code?: ErrorCode;
+};
 export type AuthCtx = { Variables: { auth: AuthServices } };
 
 /** A JSON body checked against its shared schema; anything else is a 400 { error } before the handler runs. */
@@ -1285,7 +1289,10 @@ export const api = roomPosts
       { book, fid } = c.req.valid("json");
     const r = await svc.shareApp(book, fid);
     if ("error" in r)
-      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+      return c.json(
+        { error: r.error, ...(r.code ? { code: r.code } : {}) } satisfies ErrorBody,
+        r.status,
+      );
     svc.track("app_shared", { book, file: fid });
     return c.json(r satisfies ShareResult, 200);
   })

@@ -50,6 +50,8 @@ export const ERROR_CODES = [
   "private_confirm",
   /** A Sala privada never opens to a company or an organization. */
   "private_room",
+  /** A Sala privada's apps never get a public link (src/share.ts). */
+  "private_share",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

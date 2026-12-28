@@ -52,6 +52,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
 import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { BROADCAST_SCHEMA } from "./broadcasts";
@@ -512,6 +513,8 @@ const POST_ALTERS = [
   USERS_DOMAIN_INDEX,
   // Each runner check-in reads its machine's kill list (src/desiredState.ts KILL_SQL).
   AGENTS_KILLING_INDEX,
+  // A "Sala privada" keeps no text in the shared tables, whichever code writes them (after books.private exists).
+  ...PRIVATE_REDACT_TRIGGERS,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
