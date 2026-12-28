@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createPageSearch } from "./pageSearch";
   // The Inbox's list (Gimenes, Inbox v3): one row per thread that is for you, across your rooms, in the DM list's row
   // (InboxRow) and with the room's own thread row (ThreadRow, as InboxList): the thread's opener with the room's tile in the corner, the title and
   // the time, then "room · Name: preview" and the red number. Open threads only (Gimenes: no done section), in one
@@ -309,24 +310,23 @@
     void order;
     untrack(flip.play);
   });
-  // A pill can hide every row of a page, so the list goes on to the next one until the screen is full or the pages end.
-  // After DRY_PAGES pages in a row with no row for the pill it stops, and a button goes on.
-  const DRY_PAGES = 10;
-  let asked: { rows: number; filter: ListFilter } | null = null;
-  let dry = 0;
+  // The next pages under a pill, and when they stop (pageSearch.ts).
+  const search = createPageSearch();
   let stopped = $state<ListFilter | null>(null);
   const paused = $derived(stopped === filter);
   const foot = $derived(more && !!onmore);
   function nextPage() {
     if (paging || holding || failed) return;
-    dry = asked?.filter === filter && lines.length <= asked.rows ? dry + 1 : 0;
-    asked = { rows: lines.length, filter };
-    if (dry >= DRY_PAGES) stopped = filter;
-    else onmore?.(dry > 0);
+    const ask = search.next(lines.length, filter);
+    if (ask === "stop") stopped = filter;
+    else onmore?.(ask === "long");
   }
   function goOn() {
-    stopped = asked = null;
-    nextPage();
+    stopped = null;
+    search.goOn();
+    // During a refresh, the page comes right after it.
+    if (holding) onmore?.(true);
+    else nextPage();
   }
 </script>
 

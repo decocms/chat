@@ -6,4 +6,6 @@ export type AgentSettingsProps = {
   origin: string;
   vb: AgentFormatting;
   lang?: "pt" | "en";
+  /** Yours, for the connect prompt (who signs in). */
+  email?: string;
 };

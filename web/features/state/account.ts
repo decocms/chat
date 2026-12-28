@@ -480,6 +480,23 @@ export function createPersonalSession(
       return true;
     },
     invalidate: invalidated,
+    /** The next /api/me answer. After `ms` with none, the last one that came (null: none, or only the saved copy). */
+    nextAnswer(ms: number) {
+      return new Promise<MeResult | null>((found) => {
+        let first = true;
+        const done = (me: MeResult | null) => {
+          clear(late);
+          stop();
+          found(me);
+        };
+        const late = clock.schedule(() => done(copy ? null : get(server)), ms);
+        const stop = server.subscribe((me) => {
+          // The store gives its value now, before any answer; the saved copy (seed) is none.
+          if (!first && me && !copy) done(me);
+          first = false;
+        });
+      });
+    },
     savedNotificationLevel(level: NonNullable<MeResult["notification_level"]>) {
       if (!active || !get(state).me) return;
       // Fence a /api/me request that started before this account preference was saved.

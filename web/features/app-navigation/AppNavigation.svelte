@@ -62,14 +62,16 @@
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import { get } from "svelte/store";
+  import { MediaQuery } from "svelte/reactivity";
   import { untrack, type Snippet } from "svelte";
   import type { AppNavigationSession } from "./controller";
-  import { searchShortcut } from "./shortcut";
+  import { railNamesShortcut, searchShortcut } from "./shortcut";
+  import { isRailNamesShortcut, railNames } from "./railNames";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   let {
     controller,
     lang,
     onreload = () => location.reload(),
-    showDesktopRail = true,
     inRoom = false,
     accountCurrent = false,
     onback,
@@ -81,8 +83,6 @@
     controller: AppNavigationSession;
     lang: HomeLanguage;
     onreload?: () => void;
-    /** The phone's layout pilot does not build the desktop rail. The shared navigation still owns dialogs and shortcuts. */
-    showDesktopRail?: boolean;
     inRoom?: boolean;
     /** Settings is open: your face at the rail's foot reads as the current page. */
     accountCurrent?: boolean;
@@ -152,8 +152,18 @@
     presentation.dispose();
     controller.pageLeft();
   });
+  // A phone does not build the desktop rail. This component still owns its dialogs and shortcuts.
+  const phone = new MediaQuery(MOBILE_QUERY);
+  const showDesktopRail = $derived(!phone.current);
+  // The rail with names (railNames.ts, the deco.chat app's ⌘⇧D): a computer only; a phone's bar does not change.
+  const named = $derived($railNames && showDesktopRail);
   onMount(() => {
     const shortcut = (event: KeyboardEvent) => {
+      if (isRailNamesShortcut(event) && showDesktopRail && !away) {
+        event.preventDefault();
+        railNames.toggle("keys");
+        return;
+      }
       if (
         (event.metaKey || event.ctrlKey) &&
         event.key.toLowerCase() === "k" &&
@@ -219,15 +229,18 @@
       return [{ kind: "folder", folder, rooms }];
     }),
   );
-  // The rooms with no activity for you fold (railActivity.ts): a "+N" at the end of each folder opens its rooms in
+  // The rooms with no activity for you fold (railActivity.ts; a room you opened in the last 24 h stays): a "+N" at the end of each folder opens its rooms in
   // their places until you fold them again (this tab only); "Outras salas (N)" at the end of the rooms outside folders
   // opens Cmd+K with only them, each with "Ligar agent" (Gui, thread ee29f46e). The rail's order and a drop still work
   // on every room (`shape`); only the drawing leaves the quiet ones out.
   let quietOpen = $state<Record<string, boolean>>({});
+  // The 24 h window (RECENT_OPEN_MS) is read against the clock each time /api/me or a room's row changes, which is
+  // often: a room leaves the rail at the next change after its window ends.
   const isActive = (room: RoomSummary) =>
     isActiveRoom(room, {
       open: $nav.roomId === room.id,
       row: roomRowById.get(room.id),
+      now: Date.now(),
     });
   const looseQuiet = $derived(
     entries.flatMap((entry) =>
@@ -475,6 +488,13 @@
   let switcher = $state(false);
 </script>
 
+{#snippet cubeCount()}<StateBadge
+    input={{ count: badge($facts, "threads") }}
+    {lang}
+    size="tray"
+    class={cn("pointer-events-none", RAIL_COUNT_AT)}
+  />{/snippet}
+
 <div
   data-view="room-navigation"
   data-app-navigation
@@ -483,6 +503,7 @@
     studioType,
     "col-start-1 row-start-1 min-h-0 min-w-0 w-full items-center gap-2 bg-sidebar px-3 py-2 text-sm text-sidebar-foreground sticky top-0 z-40 md:flex md:h-dvh md:flex-col md:px-2 md:pt-2 md:pb-3",
     inRoom ? "hidden" : "flex flex-row",
+    named && "md:items-stretch",
     // A phone's list of conversations draws its own bar (HomePanel), like a chat app's.
     "max-md:group-has-[[data-home-layout=chats]]/shell:hidden",
   )}
@@ -492,7 +513,7 @@
        Inbox (Gimenes #3967); it turns while an agent works. -->
   {#if showDesktopRail}<span
       class="max-md:hidden md:flex md:h-[51px] md:shrink-0 md:items-center"
-      ><span class="relative flex" data-tour="inbox"
+      ><span class={cn("relative flex", named && "w-full")} data-tour="inbox"
         ><RailButton
           bind:ref={homeButton}
           label={working
@@ -500,6 +521,7 @@
             : smart
               ? "Inbox"
               : text("startTitle")}
+          name={named ? (smart ? "Inbox" : text("startTitle")) : undefined}
           current={atHome}
           onclick={(event) => {
             if (!event.currentTarget.isConnected) return;
@@ -510,39 +532,48 @@
                 controller.callbacks.cube ?? controller.callbacks.smartInbox
               )().catch(() => controller.callbacks.home());
             else controller.callbacks.home();
-          }}><RailCube {working} /></RailButton
-        ><StateBadge
-          input={{ count: badge($facts, "threads") }}
-          {lang}
-          size="tray"
-          class={cn("pointer-events-none", RAIL_COUNT_AT)}
-        /></span
+          }}
+          badge={cubeCount}><RailCube {working} /></RailButton
+        ></span
       ></span
     >
     {@render pinned?.()}
     <span
       aria-hidden="true"
-      class="h-6 w-px shrink-0 bg-border max-md:hidden md:-mb-1.5 md:h-px md:w-9"
+      class={cn(
+        "h-6 w-px shrink-0 bg-border max-md:hidden md:-mb-1.5 md:h-px",
+        named ? "md:w-full" : "md:w-9",
+      )}
     ></span>
     <!-- Desktop: DMs with something new, right under Home (like Discord); the room tiles follow. -->
     {#if freshDms.length}<div
         data-rail-dms
-        class="flex shrink-0 flex-col items-center gap-2.5 py-1.5 max-md:hidden"
+        class={cn(
+          "flex shrink-0 flex-col gap-2.5 py-1.5 max-md:hidden",
+          named ? "items-stretch" : "items-center",
+        )}
       >
         <div
           role="list"
           aria-label={text("dms")}
-          class="flex flex-col items-center gap-2.5"
+          class={cn(
+            "flex flex-col gap-2.5",
+            named ? "items-stretch" : "items-center",
+          )}
         >
           {#each freshDms as { row, entry } (row.room.id)}<RailDm
               {entry}
               {row}
               {lang}
+              {named}
               onnavigate={controller.callbacks.navigate}
               onmenu={controller.openMenu}
             />{/each}
         </div>
-        <span aria-hidden="true" class="h-px w-9 bg-border"></span>
+        <span
+          aria-hidden="true"
+          class={cn("h-px bg-border", named ? "w-full" : "w-9")}
+        ></span>
       </div>{/if}{/if}
   {#if onback}<IconButton
       bind:ref={phoneButton}
@@ -567,7 +598,10 @@
       /></Button
     >{/if}
   {#if showDesktopRail}<div
-      class="flex min-h-0 min-w-0 flex-1 flex-row items-center self-stretch overflow-x-auto max-md:hidden px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:-mx-2 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:px-2"
+      class={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-row items-center self-stretch overflow-x-auto max-md:hidden px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:-mx-2 md:flex-col md:overflow-x-hidden md:overflow-y-auto md:px-2",
+        named && "md:items-stretch",
+      )}
       role="list"
       aria-label={text("home")}
       data-tour="rooms"
@@ -584,7 +618,7 @@
             class={cn(
               "shrink-0",
               !tile.first && !tile.joinsBefore && "mt-2.5",
-              tile.tint && [tile.tint, "px-1.5"],
+              tile.tint && [tile.tint, !named && "px-1.5"],
               tile.tint && !tile.joinsBefore && "rounded-t-2xl pt-1.5",
               tile.tint && !tile.joinsAfter && "rounded-b-2xl pb-1.5",
               tile.joinsAfter && "pb-2.5",
@@ -605,6 +639,8 @@
                   selected={$nav.roomId === tile.entry.room.id}
                   news={roomRowById.get(tile.entry.room.id)?.news ?? null}
                   waiting={roomRowById.get(tile.entry.room.id)?.red ?? 0}
+                  {named}
+                  onBlock={!!tile.tint}
                   onnavigate={controller.callbacks.navigate}
                   onmenu={controller.openMenu}
                 />
@@ -614,6 +650,7 @@
                 rooms={tile.entry.rooms}
                 {open}
                 {lang}
+                {named}
                 facts={$facts}
                 selected={tile.entry.rooms.some(
                   (room) => room.id === $nav.roomId,
@@ -646,13 +683,18 @@
                       selected={$nav.roomId === room.id}
                       news={roomRowById.get(room.id)?.news ?? null}
                       waiting={roomRowById.get(room.id)?.red ?? 0}
+                      {named}
+                      onBlock
                       onnavigate={controller.callbacks.navigate}
                       onmenu={controller.openMenu}
                     />
                   </SortableItem>{/each}
                 {#if tile.entry.quiet}<div
                     role="listitem"
-                    class="mt-1.5 flex shrink-0 justify-center"
+                    class={cn(
+                      "mt-1.5 flex shrink-0",
+                      named ? "pl-2" : "justify-center",
+                    )}
                   >
                     <RailQuiet
                       count={tile.entry.quiet}
@@ -667,12 +709,13 @@
       {#if looseQuiet.length}<div
           role="listitem"
           data-rail-quiet-loose
-          class="mt-2.5 flex shrink-0 justify-center"
+          class={cn("mt-2.5 flex shrink-0", !named && "justify-center")}
         >
           <RailQuiet
             count={looseQuiet.length}
             open={false}
             others
+            {named}
             {lang}
             ontoggle={(element) => controller.openSearch(element, looseQuiet)}
           />
@@ -701,9 +744,21 @@
           >
         </PopoverContent>
       </Popover>{/if}{/if}
+  <!-- The rail with names (Pamela's mock "rail-open", thread 1cc52090; the deco.chat app's option B, chat-desktop
+    #464): you are a row (face, name, "Online", ›) over the foot, and the foot is one row of buttons with ◧ at its end,
+    their tooltips above them. Only the icons: the column, ◧ last, then you. -->
+  {#if named && $personal.me}<span
+      aria-hidden="true"
+      class="h-px w-full shrink-0 bg-sidebar-border max-md:hidden"
+    ></span>
+    <div data-rail-account class="flex shrink-0 max-md:hidden">
+      <AccountRow me={$personal.me} rail current={accountCurrent} />
+    </div>{/if}
   <div
+    data-rail-foot
     class={cn(
       "flex shrink-0 flex-row items-center gap-1 md:flex-col",
+      named && "md:flex-row md:self-stretch",
       onback && "max-md:hidden",
     )}
   >
@@ -714,6 +769,7 @@
         orgs={$orgs.list}
         orgsState={$orgs.state}
         {lang}
+        side={named ? "top" : "right"}
         onjoin={controller.joinCompany}
         onopenorg={controller.openOrg}
         onopen={controller.openCompany}
@@ -723,6 +779,7 @@
       icon="search-md"
       label={text("search")}
       hint={searchShortcut}
+      side={named ? "top" : "right"}
       data-tour="search"
       onclick={(event) => {
         if (event.currentTarget.isConnected)
@@ -737,12 +794,13 @@
             {...props}
             icon="book-open-01"
             label={text("guide")}
+            side={named ? "top" : "right"}
             data-tour="guide"
           />{/snippet}
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        side="right"
-        align="end"
+        side={named ? "top" : "right"}
+        align={named ? "start" : "end"}
         sideOffset={8}
         data-guide-menu
         class={cn(studioType, "w-48")}
@@ -768,22 +826,42 @@
     <RailButton
       icon="plus"
       label={text("new")}
+      side={named ? "top" : "right"}
       data-tour="new"
       onclick={(event) => {
         if (event.currentTarget.isConnected)
           controller.openCreate(event.currentTarget);
       }}
     />
+    <!-- ◧ shows or hides the rooms' names (⌘⇧D), the same icon as the threads bar's ◧ (chat-desktop #468). -->
+    {#if showDesktopRail}<span
+        class={cn("flex max-md:hidden", named && "ml-auto")}
+        ><RailButton
+          icon="layout-left"
+          label={appText(named ? "Esconder nomes" : "Mostrar nomes")}
+          hint={railNamesShortcut}
+          pressed={named}
+          side={named ? "top" : "right"}
+          data-rail-names
+          onclick={(event) => {
+            if (event.currentTarget.isConnected) railNames.toggle("button");
+          }}
+        /></span
+      >{/if}
   </div>
   {#if $personal.me}<!-- You, at the foot of the rail on a computer (in a room too: the sidebar's user center no longer
        has you), with the online dot; a click opens Settings. A phone's bar has you after search and +. -->
-    {#if showDesktopRail}<span
+    {#if showDesktopRail && !named}<span
         aria-hidden="true"
         class="h-6 w-px shrink-0 bg-sidebar-border max-md:hidden md:h-px md:w-6"
       ></span>{/if}
     <div
-      data-rail-account
-      class={cn("flex shrink-0", onback && "max-md:hidden")}
+      data-rail-account={named ? undefined : ""}
+      class={cn(
+        "flex shrink-0",
+        onback && "max-md:hidden",
+        named && "md:hidden",
+      )}
     >
       <AccountRow me={$personal.me} row={false} rail current={accountCurrent} />
     </div>

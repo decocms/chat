@@ -6,6 +6,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import Button from "../../lib/studio/Button.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
+  import { pillMemory } from "../list-pills/memory";
   import { inboxFilter, type InboxPill } from "../list-pills/model";
   import { INSTALLED_QUERY, tabTitle } from "../notifications/title";
   import { setFaviconBadge } from "../notifications/favicon";
@@ -61,6 +62,7 @@
   import { openBroadcastComposer } from "../broadcasts/composer";
   import { createApplicationCopy } from "../application/copy";
   import ThreadInbox from "../application/ThreadInbox.svelte";
+  import ChatPinned from "../smart-inbox/ChatPinned.svelte";
   import { setupPrompt } from "../smart-inbox/agents";
   import {
     inboxTarget,
@@ -97,6 +99,7 @@
     oncompanyclose,
     inbox,
     smartTab,
+    oninbox,
     away = false,
   }: HomeBridge = $props();
   const account = $derived(personal.state),
@@ -172,7 +175,11 @@
   );
   // The Threads tab's pills (version B, msg 4745): Pra você and its filters, as the computer's Inbox. No DMs pill: the
   // foot bar's DMs is that list on a phone (PhoneTabs, kept as is).
-  let threadsPill = $state<Exclude<InboxPill, "dms">>("all");
+  // The last one you clicked, the computer's too (list-pills/memory.ts); its DMs is Pra você here.
+  const savedPill = pillMemory.inbox();
+  let threadsPill = $state<Exclude<InboxPill, "dms">>(
+    savedPill === "dms" ? "all" : savedPill,
+  );
   const threadsCounts = $derived(inboxCounts(threadRows, []));
   const threadsPills = $derived([
     {
@@ -363,7 +370,9 @@
     void personal.refresh();
     const poll = () => {
       if (!mounted) return;
-      if (!$account.agents?.agents.length) void personal.refreshAgents();
+      // Not while a phone keeps this list under another page: a person with no agent would ask in every room.
+      if (!away && !$account.agents?.agents.length)
+        void personal.refreshAgents();
       agentTimer = setTimeout(poll, 15_000);
     };
     poll();
@@ -470,7 +479,7 @@
         {smartTab
           ? appText(
               smartTab === "threads"
-                ? "Threads"
+                ? "Inbox"
                 : smartTab === "dms"
                   ? "DMs"
                   : "Salas",
@@ -494,7 +503,10 @@
       {#if listShown === "foryou"}<ListPills
           pills={threadsPills}
           active={threadsPill}
-          onpick={(pill) => (threadsPill = pill)}
+          onpick={(pill) => {
+            threadsPill = pill;
+            pillMemory.saveInbox(pill);
+          }}
           label={appText("Lista da barra lateral")}
           class={found ? "hidden" : "-mx-4 mt-1 px-4"}
         />{/if}
@@ -598,6 +610,18 @@
         aria-label={appText("Pra você")}
         class="w-full px-2"
       >
+        <!-- The phone's Inbox (Escada, Gui 2026-12-27): "chat" pinned over the threads for you, as in the approved demo. -->
+        <!-- ChatPinned pulls itself out to a sidebar's edges (-mx-4 on a phone): px-4 lines it up with the rows. -->
+        {#if oninbox}<div class="px-4">
+            <ChatPinned
+              me={$account.me}
+              facts={$facts}
+              selected={false}
+              {lang}
+              now={$account.now}
+              onopen={oninbox}
+            />
+          </div>{/if}
         <ThreadInbox
           rows={threadRows}
           me={$account.me.email}

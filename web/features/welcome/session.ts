@@ -130,8 +130,8 @@ export function createWelcomeSession(
         now.pick === agent && now.pickedAt ? now.pickedAt : Date.now();
       save({ ...now, pick: agent, pickedAt, skipped: false });
     },
-    // Pular: the product comes in (revealOf), and the guide goes on to the rooms and the last step; the first run is
-    // over when you land in a room.
+    // Conectar depois, on the picker or while waiting (the AI you picked stays picked): the product comes in
+    // (revealOf), and the guide goes on to the rooms and the last step; the first run is over when you land in a room.
     skip() {
       save({ ...get(state).progress, skipped: true });
     },

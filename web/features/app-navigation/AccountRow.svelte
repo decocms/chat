@@ -6,12 +6,14 @@
   import TooltipTrigger from "../../lib/studio/TooltipTrigger.svelte";
   import { settingsHref } from "../account/settings";
   import Count from "../../lib/components/Count.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
   /**
    * You: a row in the user center (a room's sidebar, the home's), or just your face
    * (`row={false}`, a phone's top bar, with your name as a tooltip). It opens
    * your settings page; the shell follows `data-nav` links in place. `badge`:
    * the phone's Chats bar puts the count of its user center rows on your face. `rail`: the foot of the computer's
-   * rail, with the online dot and "Nome · Online" beside it.
+   * rail, with the online dot and "Nome · Online" beside it. `rail` with a row: the foot of the rail with names
+   * (railNames.ts), the row with a › at its end, as it opens Settings.
    */
   let {
     me,
@@ -25,7 +27,7 @@
     current?: boolean;
     /** Only with `row={false}`: the number, and the words that say it. */
     badge?: { count: number; label: string };
-    /** Only with `row={false}`: the rail's foot (a computer), with the online dot. */
+    /** The rail's foot (a computer): with `row={false}` the face with the online dot; with a row, a › at its end. */
     rail?: boolean;
   } = $props();
   const label = $derived(me.name || me.email);
@@ -60,7 +62,10 @@
         ><span class="truncate font-medium">{label}</span><span
           class="truncate text-xs text-muted-foreground">Online</span
         ></span
-      >{:else}
+      >{#if rail}<Icon
+          icon="chevron-right"
+          class="ml-auto size-4 shrink-0 text-muted-foreground"
+        />{/if}{:else}
       <!-- 32px in a 40px target: 16px read as a dot beside the bar's 20px glyphs (Gimenes #3716). -->
       <Avatar
         subject={{ kind: "person", email: me.email, version: me.avatar }}

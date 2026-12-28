@@ -1,5 +1,6 @@
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
+  import { railNames } from "../app-navigation/railNames";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -16,6 +17,8 @@
   import { createApplicationShellEffects } from "./shellBrowser";
   import { BACK_AT_LIST_MS, createApplicationInbox } from "./inbox";
   import AppNavigation from "../app-navigation/AppNavigation.svelte";
+  import RoomSkeleton from "../room-shell/RoomSkeleton.svelte";
+  import ThreadsPreview from "../room-shell/ThreadsPreview.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
@@ -50,7 +53,11 @@
   import InboxSearchResults from "../room-sidebar/InboxSearchResults.svelte";
   import type { SearchFilter } from "../chat/roomSearch";
   import { isSmartInboxId } from "../../../shared/dm";
-  import PhoneTabs, { type PhoneTab } from "../home/PhoneTabs.svelte";
+  import PhoneTabs, {
+    keptPhoneTab,
+    SMART_TAB_KEY,
+    type PhoneTab,
+  } from "../home/PhoneTabs.svelte";
   import { listRoom, type ApplicationRoute } from "../app-navigation/router";
   import type { Room } from "../../../shared/room";
   import {
@@ -108,14 +115,11 @@
   import { holdMusic } from "../call/holdMusic";
   import { createAppBadge } from "../notifications/appBadge";
   import { badge, roomRows } from "../../../shared/state/select";
-  import {
-    conversationFacts,
-    inboxFilter,
-    inboxPill,
-  } from "../list-pills/model";
+  import { conversationFacts, inboxFilter } from "../list-pills/model";
+  import { pillMemory } from "../list-pills/memory";
   import { inboxCounts, inboxThreadRows, threadKey } from "./threadInbox";
   import { rowAgo } from "../room-sidebar/inbox";
-  import AppSnackbar from "../snackbar/AppSnackbar.svelte";
+  import ComposerSlot from "../composer/ComposerSlot.svelte";
   let {
     services,
     roomSnippet,
@@ -129,6 +133,7 @@
     drafts?: ComposerDrafts;
   } = $props();
   const application = untrack(() => services.state),
+    pagePreview = untrack(() => services.pagePreview),
     personal = untrack(() => services.personal.state),
     facts = untrack(() => services.personal.facts),
     room = untrack(() => services.rootRoom.state),
@@ -156,9 +161,7 @@
     calls.openStage(live.room, camera);
     services.actions.navigate(`/b/${live.room}`);
   }
-  const inbox = untrack(() =>
-      createApplicationInbox(services, undefined, undefined, () => homeKept),
-    ),
+  const inbox = untrack(() => createApplicationInbox(services)),
     inboxView = inbox.state;
   let active = true,
     theme = $state<ApplicationTheme>(untrack(() => effects.theme()));
@@ -286,23 +289,19 @@
   const phoneHome = $derived(
     $application.route.kind === "home" && phone.current && !homeInbox,
   );
-  // With the flag `native_back` (src/flags.ts), a phone keeps its lists under the page they opened, not drawn: building
-  // them again on Back was a skeleton until the network answered. Started in a room (a link, the foot bar's Inbox), they
-  // are built once the page is quiet, so the first way back, or a tap on Threads, finds them too.
+  // A phone keeps its lists under the page they opened, not drawn: building them again on Back was a skeleton until the
+  // network answered. Started in a room (a link, the foot bar's Inbox), they are built once your account is here and the
+  // page is quiet, so the first way back, or a tap on Threads, finds them too.
   const HOME_READY_MS = 2000;
   let homeBuilt = $state(false);
-  const homeKept = $derived(
-    (homeBuilt || phoneHome) &&
-      phone.current &&
-      !!$personal.me?.flags?.native_back,
-  );
+  const homeKept = $derived((homeBuilt || phoneHome) && phone.current);
   $effect(() => {
-    if (homeBuilt || !phone.current || !$personal.me?.flags?.native_back)
-      return;
+    if (homeBuilt || !phone.current) return;
     if (phoneHome) {
       homeBuilt = true;
       return;
     }
+    if (!$personal.me) return;
     const timer = setTimeout(() => {
       void homeModule.ensure();
       homeBuilt = true;
@@ -386,18 +385,9 @@
       !$application.sessionDenied,
   );
   // The smart Inbox's sidebar pill (version B: Pra você, DMs, Não lidas, Esperando você, Abertas), the last one you
-  // picked (this browser). A thread that a list opened (`?inbox=1`) and `/?inbox` keep that list (Pra você when DMs
+  // picked (list-pills/memory.ts). A thread that a list opened (`?inbox=1`) and `/?inbox` keep that list (Pra você when DMs
   // was picked).
-  const SMART_SIDEBAR_KEY = "vb:smart-sidebar";
-  let smartPick = $state<SmartSidebarTab>(
-    untrack(() => {
-      try {
-        return inboxPill(localStorage.getItem(SMART_SIDEBAR_KEY));
-      } catch {
-        return "all";
-      }
-    }),
-  );
+  let smartPick = $state<SmartSidebarTab>(pillMemory.inbox());
   const smartMode = $derived<SmartSidebarTab>(
     (listRoute ||
       ($application.route.kind === "home" && !!$application.route.inbox)) &&
@@ -423,11 +413,7 @@
   function pickSmart(tab: SmartSidebarTab) {
     if (!current()) return;
     smartPick = tab;
-    try {
-      localStorage.setItem(SMART_SIDEBAR_KEY, tab);
-    } catch {
-      /* No storage: the tab resets on the next load. */
-    }
+    pillMemory.saveInbox(tab);
     // Out of a thread that a list opened, or `/?inbox`: the home, with the DMs. A computer's `/` lands in the smart
     // Inbox (below), so the DMs are beside it, as the rail's cube opens it (Pamela: not the old Inbox landing).
     if (
@@ -555,17 +541,7 @@
   // and of the smart Inbox, Inbox · Threads · Salas · DMs. Inbox is the smart Inbox's room; Threads, Salas (your rooms)
   // and DMs (your DMs and groups: Dex, 05315d44; Gimenes, df22340d msg 3438) are the home's lists (HomePanel
   // `smartTab`), the last one picked kept in this browser; Threads before any pick.
-  const SMART_TAB_KEY = "vb:smart-tab";
-  let smartTab = $state<Exclude<PhoneTab, "inbox">>(
-    untrack(() => {
-      try {
-        const kept = localStorage.getItem(SMART_TAB_KEY);
-        return kept === "rooms" || kept === "dms" ? kept : "threads";
-      } catch {
-        return "threads";
-      }
-    }),
-  );
+  let smartTab = $state<Exclude<PhoneTab, "inbox">>(untrack(keptPhoneTab));
   // The smart Inbox's room, its main thread: in one of its threads the foot bar is the thread's (RoomHeader, A, Gimenes
   // df22340d msg 2985), not the tabs.
   const smartPhoneRoom = $derived(
@@ -580,13 +556,10 @@
   );
   function pickPhone(tab: PhoneTab) {
     if (!current()) return;
-    if (tab === "inbox") {
-      void services.navigation.callbacks.smartInbox?.().catch(() => {});
-      return;
-    }
-    smartTab = tab;
+    // Inbox is the threads for you with "chat" pinned on top (Escada, Gui 2026-12-27; the old Threads tab).
+    smartTab = tab === "inbox" ? "threads" : tab;
     try {
-      localStorage.setItem(SMART_TAB_KEY, tab);
+      localStorage.setItem(SMART_TAB_KEY, smartTab);
     } catch {
       /* No storage: the tab resets on the next load. */
     }
@@ -828,7 +801,11 @@
     },
     inbox,
     smartTab: phoneTabs || homeKept ? smartTab : undefined,
-    away: !phoneHome,
+    oninbox: () => {
+      if (current())
+        void services.navigation.callbacks.smartInbox?.().catch(() => {});
+    },
+    away: homeKept && !phoneHome,
     onsearch: () => {
       if (current()) services.navigation.openSearch();
     },
@@ -956,12 +933,14 @@
 <div
   data-app-shell
   class={[
+    // The rail's column: 68 px, 232 px with the rooms' names (railNames.ts, ◧ at its foot or ⌘⇧D).
+    $railNames ? "[--rail-w:232px]" : "[--rail-w:68px]",
     roomPage
       ? [
           "grid h-dvh min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden md:bg-sidebar",
           dmRoute
-            ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-            : "md:grid-cols-[68px_minmax(0,1fr)]",
+            ? "md:grid-cols-[var(--rail-w)_273px_minmax(0,1fr)]"
+            : "md:grid-cols-[var(--rail-w)_minmax(0,1fr)]",
         ]
       : // Desktop: the same frame as a room, the rail outside it and the page scrolling inside; the home has your DM list beside it.
         [
@@ -969,10 +948,10 @@
           reveal === 0
             ? "md:grid-cols-[0px_0px_minmax(0,1fr)]"
             : reveal === 1 || reveal === 2
-              ? "md:grid-cols-[68px_0px_minmax(0,1fr)]"
+              ? "md:grid-cols-[var(--rail-w)_0px_minmax(0,1fr)]"
               : paged
-                ? "md:grid-cols-[68px_273px_minmax(0,1fr)]"
-                : "md:grid-cols-[68px_minmax(0,1fr)]",
+                ? "md:grid-cols-[var(--rail-w)_273px_minmax(0,1fr)]"
+                : "md:grid-cols-[var(--rail-w)_minmax(0,1fr)]",
         ],
     // The welcome's first run (web/features/welcome): the rail and the sidebar come in around the conversation,
     // sliding and fading in 300 ms (none with reduced motion).
@@ -1015,7 +994,6 @@
   {#if !$application.sessionDenied}
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
-        showDesktopRail={!phone.current || !$personal.me.flags?.native_back}
         inRoom={roomPage}
         accountCurrent={settings}
         away={reveal === 0 || phoneWelcome}
@@ -1336,10 +1314,32 @@
         </div>{/if}
     </div>
   {/if}
+  {#snippet threadsPicture()}{#if $pagePreview?.list}<ThreadsPreview
+        room={$pagePreview.list}
+        {services}
+        {drafts}
+      />{/if}{/snippet}
+  <!-- A phone: the picture of the thread that slides in, over the page that it leaves. The thread
+    itself is built under it and takes its place (services `pagePreview`). -->
+  {#if $pagePreview}<div
+      inert
+      aria-hidden="true"
+      data-page-preview
+      class="fixed inset-0 z-50 bg-background"
+    >
+      {#key $pagePreview}<RoomSkeleton
+          roomId={$pagePreview.roomId}
+          thread={$pagePreview.thread}
+          kept={$pagePreview.saved}
+          panel={$pagePreview.list ? threadsPicture : undefined}
+          {services}
+          onhome={() => {}}
+        />{/key}
+    </div>{/if}
   <!-- The bar draws while your account loads too (its counts and your face land later), so the home's loading state
     and the smart Inbox's have the real bar, not a copy (Gimenes, df22340d msg 3437). -->
   {#if phoneTabs && !phoneWelcome}<PhoneTabs
-      current={smartPhoneRoom ? "inbox" : smartTab}
+      current={smartPhoneRoom || smartTab === "threads" ? "inbox" : smartTab}
       facts={$personal.me ? $facts : undefined}
       t={services.t}
       onpick={pickPhone}
@@ -1391,6 +1391,11 @@
       api={broadcastApi}
       onsent={openSentBroadcast}
     />{/if}
-  <!-- The app's snackbar outside a room (a room draws it over its composer): the rail's menus, the home. -->
-  <AppSnackbar t={services.t} />
+  <!-- No composer on screen (the home, a phone's sheet, a room you only read): the slot at the foot, over the foot bar. What
+       stands in the composer's place with a button of its own ("Ligue seu agent", "Restaurar") has its own slot. -->
+  <ComposerSlot
+    t={services.t}
+    place="foot"
+    class="fixed bottom-22 z-60 max-md:bottom-[calc(4.375rem+env(safe-area-inset-bottom))]"
+  />
 </div>

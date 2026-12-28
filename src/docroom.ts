@@ -62,6 +62,19 @@ export class DocRoom extends YDurableObjects<{ Bindings: Env }> {
     for (const ws of this.state.getWebSockets()) ws.close(4003, "membership changed");
   }
 
+  /** A deleted "Sala privada" (Book.purgePrivate): the editors go, then every stored update of the doc. */
+  async purge() {
+    this.purged = true;
+    await this.kickAll();
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+  }
+  // The closing sockets' cleanup would write the doc back (y-durableobjects commits when the last one leaves).
+  private purged = false;
+  protected async cleanup() {
+    if (!this.purged) await super.cleanup();
+  }
+
   /** Replace the text from outside (@vibe / agents): apply only the changed middle so live cursors survive. */
   async setText(markdown: string) {
     const t = this.ytext();

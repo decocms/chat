@@ -1,3 +1,7 @@
+import {
+  createPillMemory,
+  PILL_ROOMS,
+} from "../web/features/list-pills/memory";
 import { describe, expect, test } from "bun:test";
 import {
   INBOX_PILLS,
@@ -157,5 +161,108 @@ describe("list-pills: the numbers on the pills", () => {
         [conversationFacts({ at: 1, red: 1, unread: true })],
       ),
     ).toEqual({ unread: 2, waiting: 2 });
+  });
+});
+
+describe("the last pill you clicked (list-pills/memory.ts)", () => {
+  const box = (values: Record<string, string> = {}) => ({
+    values,
+    getItem: (key: string) => values[key] ?? null,
+    setItem: (key: string, value: string) => void (values[key] = value),
+    removeItem: (key: string) => void delete values[key],
+  });
+  const load = (
+    storage: ReturnType<typeof box>,
+    account: string | null = "a",
+  ) =>
+    createPillMemory(
+      () => storage,
+      () => account,
+    );
+  const pc = roomPills(true),
+    phone = roomPills(false);
+
+  test("a new load finds the Inbox's pill and each room's own", () => {
+    const storage = box();
+    const page = load(storage);
+    expect(page.inbox()).toBe("all");
+    expect(page.room("r1", pc)).toBe("you");
+    page.saveInbox("waiting");
+    page.saveRoom("r1", "all");
+    expect(page.room("r1", pc)).toBe("all");
+    const next = load(storage);
+    expect(next.inbox()).toBe("waiting");
+    expect(next.room("r1", pc)).toBe("all");
+    expect(next.room("r2", pc)).toBe("you");
+  });
+  test("reading saves nothing", () => {
+    const storage = box();
+    const page = load(storage);
+    page.inbox();
+    page.room("r1", pc);
+    expect(Object.keys(storage.values)).toEqual([]);
+  });
+  test("an unknown or unavailable pill is Pra você, and stays saved for where it is available", () => {
+    const storage = box({
+      "vb:pills:a": JSON.stringify({
+        inbox: "gone",
+        rooms: [["r1", "gone"], "x", ["r2", "pins"]],
+      }),
+      "vb:pills:b": "{",
+    });
+    expect(load(storage).inbox()).toBe("all");
+    expect(load(storage).room("r1", pc)).toBe("you");
+    expect(load(storage).room("r2", phone)).toBe("you");
+    expect(load(storage).room("r2", pc)).toBe("pins");
+    expect(load(storage, "b").inbox()).toBe("all");
+  });
+  test("accounts are apart; the old Inbox key goes to the first one", () => {
+    const storage = box({ "vb:smart-sidebar": "open" });
+    expect(load(storage, "a").inbox()).toBe("open");
+    expect(load(storage, "b").inbox()).toBe("all");
+    expect(load(storage, "a").inbox()).toBe("open");
+    expect(storage.values["vb:smart-sidebar"]).toBeUndefined();
+  });
+  test("two tabs: each keeps its own; the last click is the next load's", () => {
+    const storage = box();
+    const one = load(storage),
+      two = load(storage);
+    one.saveRoom("r1", "all");
+    two.saveRoom("r1", "unread");
+    two.saveInbox("open");
+    one.saveRoom("r2", "all");
+    expect(one.room("r1", pc)).toBe("all");
+    expect(two.room("r1", pc)).toBe("unread");
+    const next = load(storage);
+    expect(next.room("r1", pc)).toBe("unread");
+    expect(next.room("r2", pc)).toBe("all");
+    expect(next.inbox()).toBe("open");
+  });
+  test("no storage, or no known account: the page's memory only", () => {
+    const blocked = createPillMemory(
+      () => {
+        throw Error("blocked");
+      },
+      () => "a",
+    );
+    blocked.saveInbox("unread");
+    blocked.saveRoom("r1", "all");
+    expect(blocked.inbox()).toBe("unread");
+    expect(blocked.room("r1", pc)).toBe("all");
+    const storage = box();
+    const nobody = load(storage, null);
+    nobody.saveRoom("r1", "all");
+    expect(nobody.room("r1", pc)).toBe("all");
+    expect(Object.keys(storage.values)).toEqual([]);
+  });
+  test("the rooms are bounded: the ones clicked last stay", () => {
+    const storage = box();
+    const page = load(storage);
+    for (let i = 0; i <= PILL_ROOMS; i++) page.saveRoom(`r${i}`, "all");
+    expect(load(storage).room("r0", pc)).toBe("you");
+    expect(load(storage).room(`r${PILL_ROOMS}`, pc)).toBe("all");
+    expect(JSON.parse(storage.values["vb:pills:a"]!).rooms.length).toBe(
+      PILL_ROOMS,
+    );
   });
 });

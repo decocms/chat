@@ -6,7 +6,7 @@
  *  threads (not done, no DM). */
 export type ListFilter = "all" | "unread" | "waiting" | "open";
 
-/** The Inbox's pills. "all" is Pra você (its stored name since the Inbox had two tabs, `vb:smart-sidebar`); "dms" is
+/** The Inbox's pills. "all" is Pra você (its stored name since the Inbox had two tabs); "dms" is
  *  the DM list. The other three filter Pra você's rows. */
 export type InboxPill = "all" | "dms" | "unread" | "waiting" | "open";
 export const INBOX_PILLS: readonly InboxPill[] = [
@@ -20,10 +20,16 @@ export const INBOX_PILLS: readonly InboxPill[] = [
 /** A room's pills: Pra você and Todas (the room's chips), Não lidas (the threads of the room with something new for
  *  you), and Fixados (the room's pinned items, in the list's place; the pin button is gone, msg 4726). */
 export type RoomPill = "you" | "all" | "unread" | "pins";
+export const ROOM_PILL_IDS: readonly RoomPill[] = [
+  "you",
+  "all",
+  "unread",
+  "pins",
+];
 
 /** The pills a room shows. A phone has no Fixados: its pinned items are the room's own section (PhoneRoomSection). */
 export const roomPills = (pins: boolean): readonly RoomPill[] =>
-  pins ? ["you", "all", "unread", "pins"] : ["you", "all", "unread"];
+  pins ? ROOM_PILL_IDS : ROOM_PILL_IDS.filter((pill) => pill !== "pins");
 
 /** The filter of an Inbox pill: Pra você and DMs show every row of their list. */
 export const inboxFilter = (pill: InboxPill): ListFilter =>

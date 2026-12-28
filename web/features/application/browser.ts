@@ -1,5 +1,5 @@
 import { createListPlace } from "../navigation/listPlace";
-import { slidePages } from "../navigation/slide";
+import { endEntrances, slidePages } from "../navigation/slide";
 import { listenPageSeen, pageSeen } from "./seen";
 import { roomsCovered } from "../rum/browser";
 import { tick } from "svelte";
@@ -13,6 +13,7 @@ import { createAuthLogoutApi } from "../auth/api";
 import { createAgentsApi } from "../agents/api";
 import { createMessagesApi } from "../root-room/api";
 import { createRoomCache } from "../room-cache/store";
+import { dropThreadWindows } from "../room-cache/threadWindows";
 import { readAccountCopy } from "../state/accountCache";
 import { createContentRpcClient } from "../../../shared/contentRpc";
 import { pwaLogoutWarning, pwaLogoutFailure, pwaReload } from "../pwa/copy";
@@ -35,21 +36,6 @@ function readIndexedDb(win: Window): IDBFactory | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The page is on screen, online, and the connection does not ask to save data (web/features/thread-prefetch). */
-function prefetchAllowed(win: Window): boolean {
-  const connection: unknown = Reflect.get(win.navigator, "connection");
-  const say = (name: string) =>
-    connection && typeof connection === "object"
-      ? Reflect.get(connection, name)
-      : undefined;
-  return (
-    win.document.visibilityState === "visible" &&
-    win.navigator.onLine !== false &&
-    say("saveData") !== true &&
-    !/2g$/.test(String(say("effectiveType") ?? ""))
-  );
 }
 
 /** The production document binds browser effects once. Core services have no
@@ -100,7 +86,7 @@ export function createBrowserApplicationServices(options: {
     },
     enqueue: (callback) => win.queueMicrotask(callback),
     listPlace: createListPlace(win, doc),
-    slide(motion, ready, update, { still, drawn }) {
+    slide(motion, ready, update, { still, drawn, first, moved }) {
       // Read from the tap on, while the browser takes its picture of this page.
       const saved =
         ready &&
@@ -122,12 +108,46 @@ export function createBrowserApplicationServices(options: {
         typeof doc.startViewTransition !== "function" ||
         win.matchMedia?.("(prefers-reduced-motion: reduce)").matches
       ) {
-        void run();
+        void run().then(() => moved?.());
         return;
       }
       // A room switch still running ends here: the slide has no layer of its own for the chat.
       delete doc.documentElement.dataset.vt;
-      latestTransition = slidePages(doc, motion, run);
+      let moving = false,
+        built = false,
+        rest: (() => void) | null = null;
+      const change = () => {
+        moving = true;
+        const next = rest;
+        rest = null;
+        if (next) next();
+        else if (built) moved?.();
+      };
+      latestTransition = slidePages(
+        doc,
+        motion,
+        async () => {
+          await saved;
+          if (moving || !first?.()) {
+            await run();
+            built = true;
+            if (moving) moved?.();
+            return;
+          }
+          // Before the picture is drawn: if that fails, or a touch comes, the page itself still opens.
+          rest = () => {
+            update();
+            // The page that takes the picture's place is already in view: what comes in with a fade is there at once.
+            void tick().then(() => {
+              endEntrances(doc);
+              moved?.();
+            });
+          };
+          await tick();
+          drawn();
+        },
+        change,
+      );
     },
     viewTransition(update) {
       const root = doc.documentElement;
@@ -240,10 +260,7 @@ export function createBrowserApplicationServices(options: {
     messagesApi: createMessagesApi(fetcher),
     contentRpc: createContentRpcClient(fetcher),
     roomCache: createRoomCache(readIndexedDb(win), { onKept: roomsCovered }),
-    threadPrefetch: {
-      idb: readIndexedDb(win),
-      allowed: () => prefetchAllowed(win),
-    },
+    dropThreadWindows: () => dropThreadWindows(readIndexedDb(win), storage),
     accountCopy: readAccountCopy(win),
     runnerFetch: fetcher,
     onIdentityReset: options.onIdentityReset,

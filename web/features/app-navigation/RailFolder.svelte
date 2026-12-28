@@ -51,6 +51,7 @@
     onrename,
     onname,
     oncancelname,
+    named = false,
     children,
   }: {
     folder: RailFolder;
@@ -73,6 +74,8 @@
     onname?: (typed: string) => void;
     /** Esc. */
     oncancelname?: () => void;
+    /** The rail with names (railNames.ts): the head is a row with the folder's name, the block the rail's width. */
+    named?: boolean;
     /** The rooms, each a rail tile (AppNavigation sorts them). */
     children: Snippet;
   } = $props();
@@ -111,18 +114,46 @@
   );
 </script>
 
+{#snippet tile()}
+  <RailPill state={pill} />
+  {#if open}<Icon
+      icon="folder"
+      class={cn("pointer-events-none size-5", tintText(knownTint(folder.tint)))}
+    />{:else}<span
+      data-rail-folder-icons
+      class="pointer-events-none grid grid-cols-2 grid-rows-2 gap-0.5 p-1"
+      >{#each rooms.slice(0, 4) as room (room.id)}<Avatar
+          subject={{
+            kind: "room",
+            title: room.title ?? "deco.chat",
+            picture: roomIcon(room),
+          }}
+          size="3xs"
+          class="size-[0.8125rem] rounded-xs"
+        />{/each}</span
+    >{/if}
+  {#if !open}<StateBadge
+      input={{ count: waiting }}
+      {lang}
+      size="tray"
+      class={RAIL_COUNT_AT}
+    />{/if}
+  {#if !open && call}<CallBadge label={call} corner="top" />{/if}
+{/snippet}
+
 <div
   data-rail-folder={folder.id}
   data-open={open || undefined}
   class={cn(
-    "flex w-12 flex-col items-center rounded-[1.0625rem] outline-offset-2 transition-colors duration-200 ease-out motion-reduce:transition-none",
+    "flex flex-col rounded-[1.0625rem] outline-offset-2 transition-colors duration-200 ease-out motion-reduce:transition-none",
+    named ? "w-full items-stretch" : "w-12 items-center",
     open ? "bg-sidebar-accent py-1.5" : "bg-transparent",
     target && "outline-2 outline-solid outline-foreground",
   )}
 >
   <div
     data-rail-folder-head
-    class="relative flex select-none"
+    class={cn("relative flex select-none", named && "w-full")}
     use:roomMenuTrigger={onmenu}
     bind:this={head}
   >
@@ -143,10 +174,18 @@
               : undefined}
             bind:this={tileButton}
             class={cn(
-              "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[0.6875rem] border-0 p-0 outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-              open
-                ? "bg-transparent hover:bg-sidebar"
-                : "bg-sidebar-accent hover:bg-muted",
+              "relative flex shrink-0 cursor-pointer items-center border-0 p-0 outline-offset-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+              named
+                ? [
+                    "group h-9 w-full min-w-0 justify-start gap-2.5 rounded-xl bg-transparent pr-2 pl-2 text-left text-sm font-medium text-sidebar-foreground",
+                    open ? "hover:bg-sidebar" : "hover:bg-sidebar-accent",
+                  ]
+                : [
+                    "size-9 justify-center rounded-[0.6875rem]",
+                    open
+                      ? "bg-transparent hover:bg-sidebar"
+                      : "bg-sidebar-accent hover:bg-muted",
+                  ],
             )}
             onclick={(event) => {
               if (event.currentTarget.isConnected) ontoggle();
@@ -162,33 +201,13 @@
               onrename();
             }}
           >
-            <RailPill state={pill} />
-            {#if open}<Icon
-                icon="folder"
+            {#if named}<span
                 class={cn(
-                  "pointer-events-none size-5",
-                  tintText(knownTint(folder.tint)),
-                )}
-              />{:else}<span
-                data-rail-folder-icons
-                class="pointer-events-none grid grid-cols-2 grid-rows-2 gap-0.5 p-1"
-                >{#each rooms.slice(0, 4) as room (room.id)}<Avatar
-                    subject={{
-                      kind: "room",
-                      title: room.title ?? "deco.chat",
-                      picture: roomIcon(room),
-                    }}
-                    size="3xs"
-                    class="size-[0.8125rem] rounded-xs"
-                  />{/each}</span
-              >{/if}
-            {#if !open}<StateBadge
-                input={{ count: waiting }}
-                {lang}
-                size="tray"
-                class={RAIL_COUNT_AT}
-              />{/if}
-            {#if !open && call}<CallBadge label={call} corner="top" />{/if}
+                  "relative flex size-9 shrink-0 items-center justify-center rounded-[0.6875rem] transition-colors duration-150 motion-reduce:transition-none",
+                  !open && "bg-sidebar-accent group-hover:bg-muted",
+                )}>{@render tile()}</span
+              ><span class="min-w-0 truncate">{name}</span
+              >{:else}{@render tile()}{/if}
           </button>
         {/snippet}
       </TooltipTrigger>
@@ -283,7 +302,8 @@
       role="list"
       aria-label={name}
       class={cn(
-        "flex min-h-0 flex-col items-center",
+        "flex min-h-0 flex-col",
+        named ? "items-stretch" : "items-center",
         open ? "overflow-visible" : "overflow-hidden",
       )}
     >

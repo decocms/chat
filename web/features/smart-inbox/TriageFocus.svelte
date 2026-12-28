@@ -1,17 +1,21 @@
 <script lang="ts" module>
-  import type { BriefRow, Receipt } from "./brief";
+  import type { BriefRow, Receipt, SettleKind } from "./brief";
   /** One item of the triage: its row in the summary and what you did with it here (null: still open). */
   export type FocusItem = {
     key: string;
     row: BriefRow;
     did: Receipt["did"] | null;
   };
-  /** What the triage asks of the summary (SmartBrief owns the state, the undo and the server). */
+  /** What the triage asks of the summary (SmartBrief owns the state and the server). */
   export type FocusActions = {
-    /** E, M and S: the item leaves the queue; SmartBrief sends it to the server after the exit's "Desfazer". */
-    settle(kind: "done" | "kept" | "snoozed", until?: number): void;
-    /** R: your reply, sent now in the thread. False: it did not go. */
-    reply(text: string): Promise<boolean>;
+    /** E, M, S and D: SmartBrief sends it to the server at once; once the server took it, the item gets its stamp and
+     *  the triage goes on. On an item already settled, it changes what you did (canSettle: any other action; a
+     *  concluded thread opens again first; a dismissed one can only still be concluded). */
+    settle(kind: SettleKind, until?: number): void;
+    /** R: your reply left the room's composer (triageReply.ts) for the item `key`: its other actions wait. */
+    replying(key: string): void;
+    /** The room's answer to it. ok: the item gets its stamp, and the triage goes on once the thread's copy shows. */
+    replied(key: string, ok: boolean): void;
     go(index: number): void;
     exit(): void;
     open(): void;
@@ -21,7 +25,8 @@
 <script lang="ts">
   import { getLocalTimeZone, type DateValue } from "@internationalized/date";
   import { Portal } from "bits-ui";
-  import { onDestroy, onMount, tick } from "svelte";
+  import { railNames } from "../app-navigation/railNames";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { MOBILE_QUERY } from "../../lib/breakpoints";
   import Badge from "../../lib/studio/Badge.svelte";
@@ -35,12 +40,13 @@
   import { cn } from "../../lib/studio/utils";
   import { KBD_CLASS } from "../app-navigation/shortcut";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
-  import { briefKey, nextMondayAt9, tomorrowAt9 } from "./brief";
+  import { briefKey, canSettle, nextMondayAt9, tomorrowAt9 } from "./brief";
   import type {
     TriagePeekItem,
     TriageThreadResult,
   } from "../../../shared/schemas";
   import type { Room } from "../../../shared/room";
+  import type { BriefBack } from "../../../shared/inboxBrief";
   import type {
     ChatActions,
     ChatBridge,
@@ -49,15 +55,25 @@
   import Message from "../chat/Message.svelte";
   import { dayLabel, foldMessages, newDay } from "../chat/model";
   import { swipeStyle } from "./swipeStyle";
+  import ComposerForm from "../composer/ComposerForm.svelte";
+  import type { ComposerEntry } from "../composer/drafts";
+  import { rowKey, withOutbox, type OutboxItem } from "../composer/outbox";
+  import { triageDrafts, triageRequest, type TriageRoom } from "./triageReply";
   /**
    * "Triar agora" as a focus mode (mock v8, deco.chat thread 2ab5c1c0; spec chat-ux inbox.triage-focus): one item at a
    * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ dots › "k de n", "esc Sair". Center: the
    * room and what to do, the title and "Resumo da thread". Right: the thread, its newest messages drawn as the room draws
    * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with a quiet "Mensagens anteriores estão
-   * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and a reply field.
+   * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and the room's own composer
+   * bound to the thread (triageReply.ts): the @ list and mentions as in the room, and your reply at the end of the
+   * thread at once, dimmed with "enviando…" until the thread's copy takes its place (Pamela, m7815 and m7825).
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
-   * "parece concluída", J/K and ← → move, Esc leaves. On a phone (max-md): a full-screen sheet, swipe to move, buttons for
-   * the keys. It draws and listens; SmartBrief keeps the state.
+   * "parece concluída" (shown on every item, off with its reason elsewhere), D dispensar até precisar de você (private;
+   * deco.chat thread 732daf8a), J/K and ← → move, Esc leaves. The dots are one colour: done and current filled, the
+   * current one wider (mock v5). Each action goes to the server at once (no undo on exit); while it
+   * is on its way the item's actions wait, and its stamp shows once the server took it. Back on a settled item (‹ or K)
+   * its stamp shows and another action can take its place (canSettle; a concluded thread opens again). On a phone (max-md): a full-screen sheet, swipe to move, buttons for the keys. It draws and listens; SmartBrief keeps the
+   * state.
    */
   let {
     items,
@@ -69,11 +85,14 @@
     age,
     verb,
     proof,
+    back,
     remindText,
     peeks = {},
     threads = {},
+    rooms = {},
     vb,
     error = null,
+    saving = false,
   }: {
     items: FocusItem[];
     at: number;
@@ -84,14 +103,20 @@
     age: (ts: number) => string;
     verb: (v: string) => string;
     proof: (d: { proof: string; quote?: string }) => string;
+    /** Why a dismissed thread came back ("seu Claude pede ok"). */
+    back: (b: BriefBack) => string;
     remindText: (row: BriefRow) => string;
     /** What the server sent of each row (POST /api/smart-inbox/triage), by key. */
     peeks?: Record<string, TriagePeekItem>;
     /** The thread of each row (POST /api/smart-inbox/triage/thread), by key; null: it did not come. */
     threads?: Record<string, TriageThreadResult | null>;
+    /** The room of each row, by its id, for the reply's composer; null: it could not be read. */
+    rooms?: Record<string, TriageRoom | null>;
     /** The Inbox chat's formatting (names, times, copy): the thread's messages use it, with their room's names. */
     vb: ChatBridge;
     error?: string | null;
+    /** The item on screen waits for the server (its E, S or M on its way): its actions are off until the answer. */
+    saving?: boolean;
   } = $props();
 
   const item = $derived(items[at] ?? null);
@@ -131,10 +156,10 @@
   const rowsOf = (got: TriageThreadResult): ChatMessage[] =>
     foldMessages(got.messages);
   /** The bridge of the thread's room: its people's names; nothing waits, no roster of the Inbox's agents. */
-  const bridgeOf = (got: TriageThreadResult): ChatBridge => ({
+  const bridgeOf = (names: Record<string, string>): ChatBridge => ({
     ...vb,
-    name: (email) => got.names[email] ?? vb.name(email),
-    knownNames: { ...vb.knownNames, ...got.names },
+    name: (email) => names[email] ?? vb.name(email),
+    knownNames: { ...vb.knownNames, ...names },
     agentsById: undefined,
     agentsByFull: undefined,
     waiting: () => false,
@@ -142,14 +167,14 @@
     unreadIn: undefined,
   });
   /** The thread's room as the message rows read it: its id (files, avatars), you, and these messages (quotes). */
-  const roomOf = (r: BriefRow, got: TriageThreadResult) =>
+  const roomOf = (r: BriefRow, me: string, messages: ChatMessage[]) =>
     ({
       id: r.book,
-      me: got.me,
+      me,
       book: { title: r.room, owner: "" },
       members: [],
       online: [],
-      messages: got.messages,
+      messages,
       typing: {},
       acks: [],
       suggestions: [],
@@ -221,7 +246,12 @@
         ? { icon: "clock" as const, text: t("adiada") }
         : did === "kept"
           ? { icon: "x" as const, text: t("mantida aberta") }
-          : { icon: "corner-down-right" as const, text: t("respondida") };
+          : did === "dismissed"
+            ? {
+                icon: "bell-off-01" as const,
+                text: t("dispensada até precisar de você"),
+              }
+            : { icon: "corner-down-right" as const, text: t("respondida") };
 
   // ---- snooze: Amanhã 9h, Segunda 9h, Escolher… (a day, at 9h) ----
   let snoozeOpen = $state(false),
@@ -242,43 +272,98 @@
     if (!snoozeOpen) picking = false;
   });
 
-  // ---- reply: R opens it, the chips fill it, Enter sends and goes on, Esc cancels ----
+  // ---- reply: R opens it, the chips fill it, Enter sends and goes on, Esc cancels. The field is the room's composer
+  // (ComposerForm) bound to the item's room and thread (triageReply.ts): its @ list, its mention links and its optimistic
+  // send (composer/outbox.ts) are the room's ----
   let replying = $state(false),
-    text = $state(""),
-    sending = $state(false),
-    field = $state<HTMLTextAreaElement | null>(null);
+    composerHost = $state<HTMLElement | null>(null);
+  /** The item's room: undefined while it is read, null when it could not be. */
+  const bound = $derived(row ? rooms[row.book] : undefined);
+  /** The composer's draft of this thread, and your messages it has not seen the thread's copy of yet. */
+  let entry: ComposerEntry | null = null,
+    outbox = $state<readonly OutboxItem[]>([]);
+  $effect(() => {
+    const r = row,
+      b = bound;
+    if (!r || !b) {
+      entry = null;
+      outbox = [];
+      return;
+    }
+    const next = triageDrafts.entry({
+      account: b.room.me,
+      roomId: r.book,
+      thread: r.thread,
+    });
+    entry = next;
+    return next.outbox.subscribe((items) => (outbox = items));
+  });
+  // The thread read again after a reply has its copy (same client_id): the sending row goes, the copy takes its place.
+  $effect(() => {
+    const got = row ? threads[row.key] : undefined,
+      b = bound,
+      pending = outbox.length;
+    if (!got || !b || !pending || !entry) return;
+    entry.observeEcho({
+      ...b.room,
+      messages: [...b.room.messages, ...got.messages],
+    });
+  });
+  /** The composer's commands: a message to this thread tells the triage (its stamp, then on). */
+  const request = $derived.by(() => {
+    const r = row,
+      b = bound;
+    if (!r || !b) return null;
+    const key = r.key;
+    return triageRequest(b.run, r.thread, {
+      start() {
+        // Sent: the reply is in the thread now, in sight; the keys are the triage's again.
+        replying = false;
+        root?.focus();
+        actions.replying(key);
+        void showReply();
+      },
+      sent: (ok) => actions.replied(key, ok),
+    });
+  });
+  /** Your newest unsent row, in sight (a phone's sheet starts at the item's top). */
+  async function showReply() {
+    await tick();
+    [...(root?.querySelectorAll("[data-triage-thread] [data-outgoing]") ?? [])]
+      .at(-1)
+      ?.scrollIntoView({ block: "nearest" });
+  }
+  // A reply that did not go grows its row with "Não enviada": it stays in sight, with "Tentar de novo".
+  $effect(() => {
+    if (outbox.at(-1)?.status === "failed") untrack(() => void showReply());
+  });
+  /** The composer's bridge: the Inbox's, with the room's names for its @ list. */
+  const composerVb = $derived(bound ? bridgeOf(bound.room.names ?? {}) : null);
+  function focusField() {
+    const box = composerHost?.querySelector<HTMLTextAreaElement>(
+      "[data-composer] textarea",
+    );
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
   async function startReply() {
     replying = true;
     await tick();
-    field?.focus();
+    focusField();
   }
   function stopReply() {
     replying = false;
-    text = "";
-    field?.blur();
+    entry?.edit("");
+    (document.activeElement as HTMLElement | null)?.blur();
     root?.focus();
   }
-  async function send() {
-    const body = text.trim();
-    if (!body || sending) return;
-    sending = true;
-    const ok = await actions.reply(body).catch(() => false);
-    sending = false;
-    if (ok) {
-      replying = false;
-      text = "";
-      root?.focus();
-    }
-  }
-  function onField(event: KeyboardEvent) {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      void send();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      stopReply();
-    }
+  /** Esc in the composer (its @ list closes first, there): the reply closes. */
+  function onComposerKey(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopReply();
   }
   // A new item starts clean.
   let shown = $state<string | null>(null);
@@ -287,21 +372,36 @@
     if (key === shown) return;
     shown = key;
     replying = false;
-    text = "";
     snoozeOpen = false;
   });
 
   const go = (index: number) => {
     if (index >= 0 && index < items.length && index !== at) actions.go(index);
   };
-  function act(key: "e" | "s" | "r" | "m") {
-    if (!row || item?.did) return;
-    if (key === "e") actions.settle("done");
-    else if (key === "m") {
-      if (row.group === "done") actions.settle("kept");
-    } else if (key === "s") snoozeOpen = !snoozeOpen;
-    else void startReply();
+  /** What this item lets you do: on one settled here, any other action (canSettle). Nothing while its last action is on
+   *  its way. R only while it is open. */
+  const did = $derived(item?.did ?? null);
+  const can = (kind: SettleKind) => !saving && canSettle(did, kind);
+  function act(key: "e" | "s" | "r" | "d" | "m") {
+    if (!row) return;
+    if (key === "e") {
+      if (can("done")) actions.settle("done");
+    } else if (key === "d") {
+      if (can("dismissed")) actions.settle("dismissed");
+    } else if (key === "m") {
+      if (row.group === "done" && can("kept")) actions.settle("kept");
+    } else if (key === "s") {
+      if (can("snoozed")) snoozeOpen = !snoozeOpen;
+    } else if (!did && !saving) void startReply();
   }
+  /** M is for what looks done: elsewhere it shows, off, with why. */
+  const keepHint = $derived(
+    row?.group === "done"
+      ? t("Manter aberta (M)")
+      : t("M só vale para o que parece concluída"),
+  );
+  // Phone bar: five actions side by side.
+  const BAR = "h-13 min-w-0 flex-1 flex-col gap-0.5 px-1 text-xs";
   // Capture: while the triage is open its keys are its own, before the chat and the sidebar's lists see them.
   function onkey(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
@@ -395,21 +495,23 @@
           tabindex="-1"
           data-triage-dot={i}
           aria-label={t("{i} de {n}", { i: i + 1, n: items.length })}
-          class="group/dot grid h-3 w-5 cursor-pointer place-items-center"
+          class={cn(
+            "group/dot grid h-3 cursor-pointer place-items-center",
+            i === at ? "w-7 max-md:w-5" : "w-4 max-md:w-2.5",
+          )}
           onclick={() => go(i)}
           ><i
             class={cn(
-              "block h-1 w-5 rounded-full transition-colors",
-              i === at
+              "block h-1 rounded-full transition-[width,background-color]",
+              i === at ? "w-7 max-md:w-5" : "w-4 max-md:w-2.5",
+              i === at || it.did
                 ? "bg-foreground"
-                : it.did
-                  ? "bg-muted-foreground"
-                  : "bg-accent group-hover/dot:bg-subtle-foreground",
+                : "bg-accent group-hover/dot:bg-subtle-foreground",
             )}
           ></i></button
         >{/each}</span
     >
-    <span data-triage-position
+    <span data-triage-position class="whitespace-nowrap"
       >{t("{i} de {n}", { i: at + 1, n: items.length })}</span
     >
     <IconButton
@@ -433,6 +535,13 @@
       size="2xs"
       surface="background"
     /><span class="min-w-0 truncate">{r.room} · {place(r)}</span>
+    {#if r.group === "needs" && r.back && !did}<span
+        data-triage-back={r.back}
+        class="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-link/15 px-1.5 text-[11px] leading-4 text-link"
+        ><Icon icon="reverse-left" size={11} />{t("voltou")}: {back(
+          r.back,
+        )}</span
+      >{/if}
     {#if did}{@const s = stamp(did)}<Badge
         variant="secondary"
         size="sm"
@@ -502,13 +611,17 @@
     </div>{/if}{/snippet}
 
 {#snippet thread(r: BriefRow)}{@const got = threads[r.key]}{@const line =
-    last(r)}
-  {#if got?.messages.length}{@const rows = rowsOf(got)}{@const room = roomOf(
-      r,
-      got,
-    )}{@const bridge = bridgeOf(got)}
+    last(r)}{@const me = got?.me ?? bound?.room.me ?? ""}
+  {#if got?.messages.length || outbox.length}{@const rows = withOutbox(
+      got ? rowsOf(got) : [],
+      outbox,
+      me,
+    )}{@const room = roomOf(r, me, rows)}{@const bridge = bridgeOf({
+      ...bound?.room.names,
+      ...got?.names,
+    })}
     <div data-triage-thread class="flex flex-col pb-2">
-      {#if got.more}<p
+      {#if got?.more}<p
           data-triage-older
           class="m-0 flex items-center justify-center gap-1.5 px-3 pt-2 pb-1 text-xs text-muted-foreground"
         >
@@ -516,7 +629,7 @@
             "Mensagens anteriores estão na thread",
           )}
         </p>{/if}
-      {#each rows as m, i (m.id)}{@const before = rows[i - 1]}
+      {#each rows as m, i (rowKey(m, me))}{@const before = rows[i - 1]}
         {#if newDay(before, m)}<div
             data-day-divider
             role="separator"
@@ -530,6 +643,9 @@
           vb={bridge}
           {room}
           actions={stillActions}
+          onretry={(id) => entry?.retry(id)}
+          ondiscard={(id) => entry?.discard(id)}
+          quiet={!!m.outgoing && rows[i + 1]?.outgoing?.status === "sending"}
           still
         />{/each}
     </div>{:else if line && got !== undefined}<div
@@ -560,10 +676,8 @@
           variant="ghost"
           size={wide ? "sm" : "default"}
           data-triage-key="S"
-          disabled={!!item?.did}
-          class={wide
-            ? "font-normal"
-            : "h-13 w-20 flex-col gap-0.5 text-xs font-medium"}
+          disabled={!can("snoozed")}
+          class={wide ? "font-normal" : cn(BAR, "font-medium")}
           >{#if wide}<kbd class={KBD_CLASS}>S</kbd>{:else}<Icon
               icon="clock"
               size={20}
@@ -595,46 +709,52 @@
     data-triage-reply={replying ? "on" : "off"}
     class="flex flex-col gap-2"
   >
-    {#if replying}<div class="flex gap-1.5 overflow-x-auto md:flex-wrap">
+    {#if replying && !did}<div
+        class="flex gap-1.5 overflow-x-auto md:flex-wrap"
+      >
         {#each suggestions(r) as s (s)}<Button
             variant="outline"
             size="xs"
             class="shrink-0 rounded-full"
             data-triage-suggestion
+            onpointerdown={(event) => event.preventDefault()}
             onclick={() => {
-              text = s;
-              field?.focus();
+              entry?.edit(s);
+              focusField();
             }}>{s}</Button
           >{/each}
       </div>{/if}
-    <div
-      class={cn(
-        "flex min-h-12 items-end gap-2.5 rounded-xl bg-muted py-2 pr-2 pl-3.5",
-        replying && "outline-1 outline-ring",
-      )}
-    >
-      <textarea
-        bind:this={field}
-        bind:value={text}
-        rows="1"
-        data-triage-reply-field
-        aria-label={t("Responder na thread…")}
-        placeholder={t("Responder na thread…")}
-        disabled={!!item?.did || sending}
-        class="field-sizing-content max-h-30 min-h-7 flex-1 resize-none bg-transparent py-1 text-sm leading-5 text-foreground outline-none placeholder:text-subtle-foreground pointer-coarse:text-[16px]"
-        onfocus={() => (replying = true)}
-        onkeydown={onField}></textarea>
-      <IconButton
-        label={t("Enviar")}
-        size="icon"
-        class="rounded-full"
-        variant="default"
-        data-triage-send
-        disabled={!text.trim() || sending}
-        onclick={() => void send()}
-        ><Icon icon="arrow-up" size={16} /></IconButton
+    {#if bound && request && composerVb && !did}<!-- The room's composer, bound to this thread: a new item mounts it
+         again (its draft is that thread's). -->
+      <div
+        bind:this={composerHost}
+        role="presentation"
+        data-triage-composer={r.book}
+        onfocusin={() => (replying = true)}
+        onkeydown={onComposerKey}
       >
-    </div>
+        {#key r.key}<ComposerForm
+            room={bound.room}
+            thread={r.thread}
+            vb={composerVb}
+            drafts={triageDrafts}
+            {request}
+            upload={bound.upload}
+            navigate={() => actions.open()}
+            agents={bound.agents}
+            agentsByFull={bound.agentsByFull}
+            rooms={bound.rooms}
+            colleagues={bound.colleagues}
+            placeholder={t("Responder na thread…")}
+          />{/key}
+      </div>{:else}<div
+        class="flex min-h-12 items-center rounded-xl bg-muted px-3.5 text-sm text-subtle-foreground"
+        data-triage-reply-off
+      >
+        {bound === null && !did
+          ? t("Não deu para abrir a sala.")
+          : t("Responder na thread…")}
+      </div>{/if}
     {#if replying && wide}<div
         class="flex justify-between text-xs text-muted-foreground"
       >
@@ -646,7 +766,7 @@
 
 <Portal>
   {#if wide}
-    <!-- Computer: over the sidebar and the room, the rail (68 px) still beside it. -->
+    <!-- Computer: over the sidebar and the room, the rail (68 px, 232 px with names) still beside it. -->
     <div
       bind:this={root}
       tabindex="-1"
@@ -654,7 +774,9 @@
       aria-modal="true"
       aria-label={t("Triagem")}
       data-triage-focus="wide"
-      class="fixed inset-y-2 right-2 left-[68px] z-50 flex min-w-0 animate-in flex-col overflow-hidden rounded-surface bg-background font-sans text-sm text-foreground shadow-edge outline-none fade-in-0 slide-in-from-bottom-1"
+      class="fixed inset-y-2 right-2 {$railNames
+        ? 'left-[232px]'
+        : 'left-[68px]'} z-50 flex min-w-0 animate-in flex-col overflow-hidden rounded-surface bg-background font-sans text-sm text-foreground shadow-edge outline-none fade-in-0 slide-in-from-bottom-1"
     >
       <header
         class="grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-border pr-3 pl-4"
@@ -679,6 +801,8 @@
           <div class="min-h-0 flex-1 overflow-y-auto">
             {#if row}{#key item?.key}<div
                   data-triage-item={item?.key}
+                  aria-busy={saving}
+                  data-triage-saving={saving ? "" : undefined}
                   class="mx-auto flex max-w-[42.5rem] animate-in flex-col gap-4.5 px-10 pt-8 pb-6 duration-150 fade-in-0 slide-in-from-right-4"
                 >
                   {@render head(row, item?.did ?? null)}
@@ -691,7 +815,7 @@
               variant="ghost"
               size="sm"
               data-triage-key="E"
-              disabled={!!item?.did}
+              disabled={!can("done")}
               onclick={() => act("e")}
               ><kbd class={KBD_CLASS}>E</kbd>{t("Concluir")}</Button
             >
@@ -700,29 +824,43 @@
               variant="ghost"
               size="sm"
               data-triage-key="R"
-              disabled={!!item?.did}
+              disabled={!!did || saving}
               onclick={() => act("r")}
               ><kbd class={KBD_CLASS}>R</kbd>{t("Responder")}</Button
             >
-            {#if row?.group === "done"}<Button
+            <Button
+              variant="ghost"
+              size="sm"
+              data-triage-key="D"
+              disabled={!can("dismissed")}
+              title={t(
+                "Sai do seu Inbox e volta quando alguém precisar de você",
+              )}
+              onclick={() => act("d")}
+              ><kbd class={KBD_CLASS}>D</kbd>{t("Dispensar")}</Button
+            >
+            <span title={keepHint} class="inline-flex"
+              ><Button
                 variant="ghost"
                 size="sm"
                 data-triage-key="M"
-                disabled={!!item?.did}
+                aria-label={keepHint}
+                disabled={row?.group !== "done" || !can("kept")}
                 class="font-normal text-muted-foreground"
                 onclick={() => act("m")}
                 ><kbd class={KBD_CLASS}>M</kbd>{t("Manter aberta")}</Button
-              >{/if}
+              ></span
+            >
             <span class="flex-1"></span>
             {#if error}<span role="alert" class="text-xs text-destructive-text"
                 >{error}</span
+              >{:else}<span
+                data-triage-hint
+                class="min-w-0 truncate text-xs text-muted-foreground"
+                >{t(
+                  "Dá para voltar a um item com K ou ← e escolher outra ação.",
+                )}</span
               >{/if}
-            <span
-              class="flex items-center gap-1.5 text-xs text-muted-foreground"
-              ><kbd class={KBD_CLASS}>K</kbd><kbd class={KBD_CLASS}>J</kbd>{t(
-                "navegar",
-              )}</span
-            >
           </footer>
         </div>
         <aside
@@ -805,6 +943,8 @@
         >
           {#if row}{#key item?.key}<div
                 data-triage-item={item?.key}
+                aria-busy={saving}
+                data-triage-saving={saving ? "" : undefined}
                 use:swipeStyle={dx}
                 class={cn(
                   "flex animate-in flex-col gap-3 px-4 pt-1.5 pb-2 opacity-(--swipe-o) select-none fade-in-0 [transform:translateX(var(--swipe-x))_rotate(var(--swipe-r))]",
@@ -833,22 +973,22 @@
           >
             {@render reply(row)}
           </div>{:else}<div
-            class="flex shrink-0 justify-around border-t border-border px-2 pt-1.5 pb-5.5"
+            class="flex shrink-0 justify-around gap-0.5 border-t border-border px-1.5 pt-1.5 pb-5.5"
           >
             <Button
               variant="ghost"
-              class="h-13 w-20 flex-col gap-0.5 text-xs"
+              class={BAR}
               data-triage-key="E"
-              disabled={!!item?.did}
+              disabled={!can("done")}
               onclick={() => act("e")}
               ><Icon icon="check" size={20} />{t("Concluir")}</Button
             >
             {@render snoozeMenu()}
             <Button
               variant="ghost"
-              class="h-13 w-20 flex-col gap-0.5 text-xs"
+              class={BAR}
               data-triage-key="R"
-              disabled={!!item?.did}
+              disabled={!!did || saving}
               onclick={() => act("r")}
               ><Icon icon="corner-down-right" size={20} />{t(
                 "Responder",
@@ -856,11 +996,20 @@
             >
             <Button
               variant="ghost"
-              class="h-13 w-20 flex-col gap-0.5 text-xs"
-              data-triage-next-button
-              disabled={at >= items.length - 1}
-              onclick={() => go(at + 1)}
-              ><Icon icon="chevron-right" size={20} />{t("Próxima")}</Button
+              class={BAR}
+              data-triage-key="D"
+              disabled={!can("dismissed")}
+              onclick={() => act("d")}
+              ><Icon icon="bell-off-01" size={20} />{t("Dispensar")}</Button
+            >
+            <Button
+              variant="ghost"
+              class={BAR}
+              data-triage-key="M"
+              aria-label={keepHint}
+              disabled={row?.group !== "done" || !can("kept")}
+              onclick={() => act("m")}
+              ><Icon icon="x" size={20} />{t("Manter")}</Button
             >
           </div>{/if}
       </div>

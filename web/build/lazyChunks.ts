@@ -5,14 +5,10 @@ type BundleItem =
   | {
       type: "chunk";
       fileName: string;
-      facadeModuleId?: string | null;
       imports: readonly string[];
       dynamicImports: readonly string[];
     }
   | { type: "asset"; fileName: string };
-
-/** Lazy code that only the people with its flag may download (src/flags.ts): not in everybody's list. */
-const FLAGGED = /\/web\/features\/thread-prefetch\/prefetch\.ts$/;
 
 /** The JS chunks that the page does not load at start. At start it loads the entry, its static imports, and one of the
  *  entry's own dynamic imports (web/main.ts: the app or the auth page) with its static imports. Sorted, so the same
@@ -37,8 +33,7 @@ export function lazyChunkFiles(
       (item) =>
         item.type === "chunk" &&
         item.fileName.endsWith(".js") &&
-        !start.has(item.fileName) &&
-        !FLAGGED.test((item.facadeModuleId ?? "").replaceAll("\\", "/")),
+        !start.has(item.fileName),
     )
     .map((item) => item.fileName)
     .sort();

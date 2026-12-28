@@ -64,6 +64,9 @@ export type RoomLayoutController = {
   /** The room's threads list as the page's own view (its address says `?threads=1`), with no history entry of its own,
    *  so Back leaves it as it leaves the page. A phone draws it as its threads panel; a computer's sidebar is the list. */
   showThreads(): void;
+  /** Before the first draw, on a phone: the frame draws the phone's cells at once. Without it, the frame draws the
+   *  computer's cells first and builds the phone's after the geometry reads the screen. */
+  startAsPhone(): void;
   closeSheet(pick?: boolean): void;
   /** Close without Back; true requires the caller's route write to replace. */
   takeSheetEntry(): boolean;
@@ -103,11 +106,6 @@ export type RoomLayoutProps = {
   focusPeek?: Snippet;
   /** The phone's bottom tab bar, a row under the composer on phones only. */
   tabbar?: Snippet;
-  /** With the flag `native_back`: a phone keeps the threads panel under the thread it opened, so Back finds its rows,
-   *  its scroll and its pill as they were. */
-  keepThreads?: boolean;
-  /** With `native_back`, build the phone's sheet content only when it first opens. */
-  deferPhoneDocument?: boolean;
   documentToolbar: Snippet;
   document: Snippet;
   /** Desktop, no pane open: a card beside the chat with every item of the right panel (wide screens only). */

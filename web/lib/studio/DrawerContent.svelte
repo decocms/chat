@@ -3,6 +3,7 @@
   import { getContext, untrack, type Snippet } from "svelte";
   import DrawerHandle from "./DrawerHandle.svelte";
   import {
+    aboveKeyboard,
     createDrawerMotion,
     DRAWER_ANIMATION,
     DRAWER_CONTEXT,
@@ -79,6 +80,10 @@
       engine.dispose();
       if (motion === engine) motion = null;
     };
+  });
+  // A bottom drawer follows the phone's keyboard up, so its field stays in sight (Gui #9303).
+  $effect(() => {
+    if (side === "bottom" && ref) return aboveKeyboard(ref);
   });
   $effect(() => {
     const open = drawer.open();

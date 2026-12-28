@@ -1,5 +1,5 @@
 import { classify } from "../optimistic";
-import type { Attachment } from "../../../shared/room";
+import type { Attachment, Voice } from "../../../shared/room";
 import type { ChatMessage } from "../../app/chatTypes";
 /**
  * The messages you sent that the room did not echo yet (optimistic send, like Discord). Each one shows at once at the
@@ -23,8 +23,21 @@ export type OutboxItem = {
   baseline: number;
   status: "sending" | "failed";
   error?: string;
+  /** A voice message: what was recorded (its sound is in voice/store.ts, by `clientId`). The sound goes up first, and
+   *  the text is its transcript once `said` is true (also with no text, when there is none). */
+  voice?: UnsentVoice;
   /** The one automatic retry (after a reload or a reconnect) was used. */
   retried?: boolean;
+};
+export type UnsentVoice = Voice & {
+  name: string;
+  /** The file for a transcript that is too long for a message. */
+  textName: string;
+  type: string;
+  size: number;
+  /** The language you speak, for the transcript (`pt`). */
+  lang: string;
+  said?: boolean;
 };
 /** The outbox of each composer draft, kept in the browser so a reload brings back what did not go. */
 export type OutboxStore = {
@@ -41,6 +54,31 @@ export const memoryOutbox: OutboxStore = {
 const PREFIX = "vb:outbox:";
 /** At most this many unsent messages per thread are kept: a longer outbox drops its oldest. */
 export const MAX_OUTBOX = 50;
+const parseVoice = (raw: unknown): UnsentVoice | undefined => {
+  if (!raw || typeof raw !== "object") return;
+  const v = raw as Partial<UnsentVoice>;
+  if (
+    typeof v.name !== "string" ||
+    typeof v.textName !== "string" ||
+    typeof v.type !== "string" ||
+    typeof v.size !== "number" ||
+    typeof v.ms !== "number" ||
+    typeof v.lang !== "string" ||
+    !Array.isArray(v.wave) ||
+    !v.wave.every((level) => typeof level === "number")
+  )
+    return;
+  return {
+    name: v.name,
+    textName: v.textName,
+    type: v.type,
+    size: v.size,
+    ms: v.ms,
+    wave: v.wave,
+    lang: v.lang,
+    said: v.said === true || undefined,
+  };
+};
 const parseItem = (raw: unknown): OutboxItem | undefined => {
   if (!raw || typeof raw !== "object") return;
   const v = raw as Partial<OutboxItem>;
@@ -81,6 +119,7 @@ const parseItem = (raw: unknown): OutboxItem | undefined => {
     status: v.status,
     error: typeof v.error === "string" ? v.error : undefined,
     retried: v.retried === true || undefined,
+    voice: parseVoice(v.voice),
   };
 };
 /** An outbox store over a Storage (localStorage in the app); a blocked storage only loses persistence. */
@@ -149,14 +188,33 @@ export function outboxMessage(
     kind: null,
     text: item.text,
     ts: item.ts,
-    files: item.files.length ? item.files : undefined,
+    files: item.files.length
+      ? item.files
+      : item.voice
+        ? // Its own player at once, before the sound is in the room.
+          [
+            {
+              id: `voice:${item.clientId}`,
+              name: item.voice.name,
+              type: item.voice.type,
+              size: item.voice.size,
+              author: me,
+              ts: item.ts,
+              voice: { ms: item.voice.ms, wave: item.voice.wave },
+            },
+          ]
+        : undefined,
     reply_to: item.replyId ?? null,
     client_id: item.clientId,
+    sent_via: "web",
     outgoing: {
       clientId: item.clientId,
       status: item.status,
       error: item.error,
       baseline: item.baseline,
+      transcribing:
+        (!!item.voice && !item.voice.said && item.status === "sending") ||
+        undefined,
     },
   };
 }

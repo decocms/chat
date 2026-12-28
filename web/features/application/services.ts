@@ -30,16 +30,13 @@ import {
 } from "../app-navigation/router";
 import {
   createRootRoomSession,
+  lacksThread,
   type RootRoomSnapshot,
 } from "../root-room/session";
 import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
-import {
-  ContentErrorCode,
-  type ContentError,
-  type ContentRpcClient,
-} from "../../../shared/contentRpc";
+import { type ContentRpcClient } from "../../../shared/contentRpc";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
@@ -53,10 +50,7 @@ import {
   type DataflowApi,
   type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
-import { createPrefetchGate, type PrefetchGate } from "../thread-prefetch/gate";
-import { savedThread, type SavedThread } from "../room-shell/savedThread";
-import { threadPrefetched } from "../rum/browser";
-import { clientClock } from "../../lib/client/clock";
+import { keptThread, type KeptThread } from "../room-shell/keptThread";
 import { ringNotice } from "../call/ring";
 import {
   releaseCallChannel,
@@ -88,6 +82,7 @@ import type { ComposerUpload } from "../composer/types";
 import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
+import { browserVoices } from "../voice/store";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import {
   createRoomVisits,
@@ -95,18 +90,21 @@ import {
   resumeRoomThread,
   type RoomVisits,
 } from "../navigation/recent";
-import { entryPlace, goBack } from "../navigation/back";
+import { entryFrom, entryPlace, goBack } from "../navigation/back";
 import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
-/** Not a member, no such room, or the HTTP answer that says so. */
-const isRefusal = (error: ContentError) =>
-  error.code === ContentErrorCode.FORBIDDEN ||
-  error.code === ContentErrorCode.NOT_FOUND ||
-  /^http 40[34]$/.test(error.message);
-
+/** The picture of a page that slides in on a phone (`pagePreview`, AppShell): a thread's chat or a threads list. */
+export type PagePreview = {
+  roomId: string;
+  thread: string;
+  /** The thread's chat. */
+  saved?: KeptThread;
+  /** The room's threads list. */
+  list?: Room;
+};
 export type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
@@ -121,9 +119,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   messagesApi?: MessagesApi;
   /** Rooms saved in IndexedDB (cache plan PR 3); without it, rooms live in memory only. */
   roomCache?: RoomCache;
-  /** The thread prefetch (web/features/thread-prefetch): where it saves, and when it may read. Without it, or without
-   *  the flag, nothing is read before you open it. */
-  threadPrefetch?: { idb: IDBFactory | undefined; allowed(): boolean };
+  /** Deletes what the old thread prefetch saved on this device (room-cache/threadWindows.ts). */
+  dropThreadWindows?: () => void;
   /** The account's copy saved in IndexedDB, read as the page started (state/accountCache.ts); without it, the account
    *  lives in memory only. */
   accountCopy?: AccountCopyRead;
@@ -306,88 +303,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
-  /** The saved messages changed, or a room refused you: the loading screen reads them again. */
-  const savedThreadsChanged = writable(0);
-  /** The room that ended as removed or not available: nothing saved of it draws until the server sends it again. */
-  let refusedRoom: string | null = null;
-  const refuseSaved = (roomId: string | null) => {
-    refusedRoom = roomId;
-    savedThreadsChanged.update((n) => n + 1);
-  };
-  // The threads you are likely to open, read before you open them: only for the people with the flag.
-  const prefetch: PrefetchGate | null =
-    options.threadPrefetch && options.contentRpc
-      ? createPrefetchGate({
-          idb: options.threadPrefetch.idb,
-          storage: browser.storage ?? null,
-          schedule: (browser.clock ?? clientClock).schedule,
-          environment: {
-            rpc: options.contentRpc,
-            server: () => get(stateModule.server),
-            allowed: () =>
-              active &&
-              !sessionDenied &&
-              dataflowOn() &&
-              options.threadPrefetch!.allowed(),
-            open: () => root.read(),
-            merge: (roomId, events) => root.merge(roomId, events),
-            // The open room leaves the screen as for any refusal, and its saved copy with it.
-            denied(roomId) {
-              const open = root.read();
-              if (open.roomId === roomId && open.room)
-                root.denyMembership(roomId, open.room.me, open.generation);
-              else options.roomCache?.drop(roomId);
-            },
-            opened: threadPrefetched,
-            changed: () => savedThreadsChanged.update((n) => n + 1),
-          },
-        })
-      : null;
-  /** The content API, which also tells the loading screen that a room refused you: the data flow takes a refused read
-   *  as no answer, and asks again. */
-  const watchedRpc = (client: ContentRpcClient): ContentRpcClient => ({
-    ...client,
-    call: (async (method: "room.get", params: { room: string }) => {
-      const out = await client.call(method, params);
-      if (method === "room.get" && !out.ok && isRefusal(out.error))
-        refuseSaved(params.room);
-      return out;
-    }) as ContentRpcClient["call"],
-  });
-  const plainApi = options.contentRpc
-    ? createDataflowApi(
-        prefetch ? watchedRpc(options.contentRpc) : options.contentRpc,
-      )
+  options.dropThreadWindows?.();
+  const dataflowApi: DataflowApi | null = options.contentRpc
+    ? createDataflowApi(options.contentRpc)
     : null;
-  const dataflowApi: DataflowApi | null =
-    plainApi && prefetch
-      ? {
-          ...plainApi,
-          async byIds(roomId: string, ids: readonly number[]) {
-            const asked = prefetch.mark();
-            const read = await plainApi.byIds(roomId, ids);
-            if (read) prefetch.read(roomId, read, asked);
-            return read;
-          },
-          async room(roomId, thread, resume) {
-            const asked = prefetch.asking();
-            const state = await plainApi.room(roomId, thread, resume);
-            if (state && state !== "refused")
-              prefetch.authorized(roomId, asked);
-            return state;
-          },
-        }
-      : plainApi;
-  const stopPrefetch = prefetch
-    ? [
-        personal.state.subscribe((value) => {
-          if (!value.me || value.fromCopy) return;
-          prefetch.follow(value.me);
-          prefetch.keep(value.me.books.map((book) => book.id));
-        }),
-        stateModule.server.subscribe(() => prefetch.wake()),
-      ]
-    : [];
   const dataflow: DataflowHub | null = dataflowApi
     ? createDataflowHub({
         api: dataflowApi,
@@ -395,8 +314,19 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         account: () => get(personal.state).me?.email ?? null,
         followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
-        onNotice: prefetch?.notice,
-        onResync: prefetch?.resync,
+        // The answer in memory can be from before the gap. Each connect reads /api/me again, a reconnect after a
+        // random 0-10 s (personal-channel.ts).
+        unreadRooms: async () => {
+          const me = await personal.nextAnswer(15_000);
+          if (!me) return [];
+          return me.books
+            .filter(
+              (book) =>
+                Math.max(book.last_human_id, book.last_agent_id) > book.read_id,
+            )
+            .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
+            .map((book) => book.id);
+        },
       })
     : null;
   // The app's call follows its room over the data flow (web/features/call/hub.ts), not over /ws/:id?call=1.
@@ -441,7 +371,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   let rootLook = false;
   /** The thread that a computer reopened by itself (roomHome, the rail's cube) for the navigation under way. */
   let resumed: RoomTarget | null = null;
+  /** You did not ask for this target's thread: if the room here does not have it, nothing waits for it. */
+  const reopens = (target: RoomTarget) =>
+    resumed?.roomId === target.roomId && resumed.thread === target.thread;
   const root = createRootRoomSession({
+    // The server answers messages.getMany only with the data flow on.
+    get byIds() {
+      return dataflowApi && dataflowOn() ? dataflowApi.byIds : undefined;
+    },
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
         `/ws/${id}?t=${encodeURIComponent(thread)}&ed=1&fp=1${rootLook ? "&peek=1&reads=1" : ""}${lite ? "&lite=1" : ""}${code ? `&rc=${encodeURIComponent(code)}` : ""}${
@@ -522,7 +459,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         titleOwnDm(room, browser.language ?? "pt"),
         get(personal.state).me,
       ),
-    ...(prefetch ? { prefetched: prefetch.fill } : {}),
     acceptIdentity: (value) => personal.acceptIdentity(value),
     // This executes before RootRoomSession cache insertion AND state publication.
     cacheAllowed: (room) =>
@@ -554,9 +490,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       flushTarget();
     },
     onTerminal(snapshot) {
-      refuseSaved(snapshot.roomId);
-      if (snapshot.roomId && snapshot.phase === "removed")
-        prefetch?.lose(snapshot.roomId);
       pending = null;
       const prior = detach();
       clearAuthority();
@@ -568,8 +501,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   });
   const stopRoomFacts = root.state.subscribe((snapshot) => {
     stateModule.setRoom(snapshot.room);
-    if (snapshot.room?.id === refusedRoom) refusedRoom = null;
-    prefetch?.shown(snapshot);
   });
   const navigation = createAppNavigationSession(
     personal,
@@ -695,6 +626,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         snapshot.roomId !== target.roomId ||
         !snapshot.room ||
         !snapshot.connection ||
+        // A thread that the room here does not have (the Inbox can list it first): the room opens again, so a state
+        // read from now on says if it exists.
+        (!reopens(target) &&
+          lacksThread(snapshot.room, target.thread || "main")) ||
         // Into or out of the Home's list: the room opens again, as a look or as the room (who reads what differs).
         look !== rootLook ||
         // The deprecated room socket does not move a look to another thread (Book thread.open): it opens again.
@@ -707,6 +642,47 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     activate: activateRoute,
   });
+  /** The picture of the page that slides in, over the page on screen, until the page itself is built under it. It is
+   *  only drawn: it opens no room and marks nothing as read. */
+  const pagePreview = writable<PagePreview | null>(null);
+  /** The picture of a thread's chat, or of a room's threads list, when the room is on this phone. Null: the page slides once it is built. */
+  function previewOf(to: ApplicationRoute): PagePreview | null {
+    if (to.kind !== "room") return null;
+    const { roomId, threads, messageId, fileId, document, app } = to.target,
+      thread = to.target.thread || "main",
+      account = answeredAccount();
+    // Only a page that opens as the chat, at its own place, or as the list.
+    const list = !!threads && thread === "main";
+    if (list !== (thread === "main")) return null;
+    if (messageId || fileId || document || app) return null;
+    const open = root.read();
+    if (!account) return null;
+    if (open.roomId === roomId && open.thread === thread) return null;
+    const room = root.kept(roomId, account);
+    if (list)
+      return room &&
+        open.roomId !== roomId &&
+        !isConversationRoom(get(personal.state).me ?? null, roomId) &&
+        !isSmartInboxId(roomId) &&
+        !room.call?.length
+        ? { roomId, thread, list: room }
+        : null;
+    // A draft can be taller than the empty composer, and the thread ends with your unsent messages. The smart Inbox has
+    // its own composer.
+    const key = JSON.stringify([account, roomId, thread]);
+    if (!room || isSmartInboxId(roomId)) return null;
+    if (browserDrafts().read(key) || browserOutbox().read(key).length)
+      return null;
+    const saved = keptThread({
+      room,
+      thread,
+      readFrom:
+        open.roomId === roomId
+          ? currentLease()?.adapter.opensAfter?.(thread)
+          : stateModule.pointNow(roomId, thread),
+    });
+    return saved && { roomId, thread, saved };
+  }
   let transitions = 0;
   /** Runs a navigation; a room switch runs inside a view transition, started
    * before anything changes so the browser captures the screen as it was. */
@@ -720,14 +696,26 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     const { route: from, href: shown } = get(state);
     const run = () => {
       leaving = null;
-      change();
+      try {
+        change();
+      } finally {
+        pagePreview.set(null);
+      }
     };
-    if (nativeBack() && browser.slide) {
+    pagePreview.set(null);
+    if (onPhone() && browser.slide) {
       const motion = pageMotion(from, to, kind);
       if (from.kind === "home" && to.kind !== "home")
         browser.listPlace?.leave();
       if (motion) {
         leaving = shown;
+        const home = to.kind === "home",
+          // Back at a list as you left it. The page's own top on `up`: no list was left there.
+          atList =
+            motion === "out" &&
+            (home
+              ? kind === "back"
+              : to.kind === "room" && !!to.target.threads);
         browser.slide(
           motion,
           to.kind === "room"
@@ -739,19 +727,34 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           },
           {
             still,
+            first() {
+              if (!active || intent !== transitions) return false;
+              if (
+                motion === "out" &&
+                to.kind === "room" &&
+                to.target.threads &&
+                root.read().roomId === to.target.roomId
+              ) {
+                const reveal = currentLease()?.adapter.revealThreads;
+                reveal?.();
+                return !!reveal;
+              }
+              const preview = previewOf(to);
+              pagePreview.set(preview);
+              return !!preview;
+            },
             drawn() {
-              if (!active || intent !== transitions || motion !== "out") return;
-              // The page's own top on `up`: no list was left there.
-              const home = to.kind === "home";
-              if (home && kind !== "back") return;
-              if (home || (to.kind === "room" && to.target.threads))
-                browser.listPlace?.restore(
-                  from.kind === "room"
-                    ? {
-                        roomId: from.target.roomId,
-                        thread: from.target.thread || "main",
-                      }
-                    : null,
+              if (active && intent === transitions && atList && home)
+                browser.listPlace?.restore();
+            },
+            moved() {
+              if (!active || intent !== transitions || !atList) return;
+              if (from.kind === "room")
+                browser.listPlace?.focus(
+                  {
+                    roomId: from.target.roomId,
+                    thread: from.target.thread || "main",
+                  },
                   home,
                 );
             },
@@ -768,10 +771,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (to.kind === "room") return roomReady(to.target.roomId);
     });
   }
-  /** The phone's page motion and the lists that stay as you left them: a trial per person (src/flags.ts). */
-  const nativeBack = () =>
-    browser.phone?.() !== false &&
-    get(personal.state).me?.flags?.native_back === true;
+  /** A phone's screen: its pages slide, and its lists stay as you left them. */
+  const onPhone = () => browser.phone?.() !== false;
   /** Whose account it is, once /api/me answered (the saved copy of it does not say so: `whenAccount`). */
   const answeredAccount = () => {
     const { me, fromCopy } = get(personal.state);
@@ -885,9 +886,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     success: () => {
       browserDrafts().clear();
       browserOutbox().clear();
+      browserVoices().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
+      dataflow?.close();
       options.roomCache?.clear();
-      prefetch?.clear();
+      options.dropThreadWindows?.();
       clearCopy();
       browser.navigateDocument("/login?out=1");
     },
@@ -1114,7 +1117,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       // brings the new /api/me; a second fetch here was a duplicate on each room change.
       personal.ensure();
       rootLook = route.target.inbox === true;
-      root.open(route.target.roomId, route.target.thread || "main");
+      root.open(
+        route.target.roomId,
+        route.target.thread || "main",
+        !reopens(route.target),
+      );
     }
   }
   function navigate(
@@ -1192,7 +1199,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     resettingIdentity = true;
     // Another account: the saved copy was not this one's, and this page does not save the new one.
     clearCopy();
-    prefetch?.clear();
+    options.dropThreadWindows?.();
     const intent = ++epoch;
     pending = null;
     channel.resetIdentity();
@@ -1260,8 +1267,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   function denySession() {
     if (!active || sessionDenied) return;
     sessionDenied = true;
+    dataflow?.close();
     options.roomCache?.clear();
-    prefetch?.clear();
+    options.dropThreadWindows?.();
     clearCopy();
     // Clear canonical private data and synchronously run the ordinary identity
     // reset before redirecting. These document owners cannot recover from old
@@ -1344,32 +1352,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       }
       return authority.owner;
     },
-    /** What the loading screen of a room that is not on this phone draws of the thread you opened (flag `native_back`):
-     *  its saved messages, to look at only. It never enters the room session, so it is never saved, resumed from, or
-     *  used to send or to allow something. Null: the loading screen as it was. */
-    savedThread: {
-      changed: readonly(savedThreadsChanged),
-      /** The rows that it had on screen, for the first frame of the room that replaces it. */
+    /** The picture of the page that slides in on a phone, null when no page slides (AppShell draws it). */
+    pagePreview: readonly(pagePreview),
+    /** The rows that the picture of a thread had on screen, for the first frame of the room that takes its place. */
+    keptThread: {
       shown: null as { roomId: string; thread: string; rows: number } | null,
-      read(roomId: string, thread: string): SavedThread | null {
-        const { me, fromCopy } = get(personal.state),
-          { route } = get(state),
-          window = prefetch?.window(roomId, thread);
-        if (!active || sessionDenied || !nativeBack()) return null;
-        // Only a page that opens as the chat, at its own place: not the threads list, a message, a file or a pane.
-        if (route.kind !== "room") return null;
-        const { threads, messageId, fileId, document, app } = route.target;
-        if ((threads && thread === "main") || messageId || fileId) return null;
-        if (document || app) return null;
-        if (!me || fromCopy || !window || roomId === refusedRoom) return null;
-        return savedThread({
-          me,
-          window,
-          title: get(stateModule.server).threads.get(`${roomId}/${thread}`)
-            ?.title,
-          readFrom: stateModule.openedReadPoint(roomId),
-        });
-      },
     },
     attachRoom(scope: ApplicationRoomScope, adapter: ApplicationRoomAdapter) {
       if (!owns(scope)) return () => {};
@@ -1438,6 +1425,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             goingUp = false;
           }
         }),
+      /** The address that back pops to, when that page is in the app (navigation/back.ts); else null. */
+      cameFrom: () => entryFrom(browser.history.state),
       archived: () => navigate("/archived"),
       openAccount,
       logout,
@@ -1519,8 +1508,6 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       channel.dispose();
       logout.dispose();
       stopRoomPrune();
-      stopPrefetch.forEach((stop) => stop());
-      prefetch?.stop();
       for (const stop of stopFacts) stop();
       stopRoomFacts();
       stateModule.dispose();

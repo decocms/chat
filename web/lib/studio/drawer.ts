@@ -380,3 +380,51 @@ export function createDrawerMotion(options: {
   };
 }
 export type DrawerMotion = ReturnType<typeof createDrawerMotion>;
+
+/**
+ * Keeps a panel pinned to the bottom of the screen (a phone's bottom drawer) above the on-screen keyboard. A `fixed
+ * bottom-0` panel sits on the layout viewport, and an installed iOS PWA doesn't shrink that one for the keyboard: the
+ * New thread drawer's composer ended under the keyboard (Gui #9303). Lifts it by the part of the layout viewport the
+ * visual viewport no longer shows, and keeps its height inside what is left. Held Web Animations, like fitViewport.
+ */
+export function aboveKeyboard(node: HTMLElement) {
+  const viewport = window.visualViewport;
+  if (!viewport) return () => {};
+  const root = document.documentElement;
+  let frame = 0,
+    lift: Animation | null = null,
+    last = -1;
+  const measure = () => {
+    frame = 0;
+    const hidden = Math.max(
+      0,
+      Math.round(root.clientHeight - viewport.height - viewport.offsetTop),
+    );
+    if (hidden === last) return;
+    last = hidden;
+    lift?.cancel();
+    lift = hidden
+      ? node.animate(
+          [
+            {
+              bottom: `${hidden}px`,
+              maxHeight: `${Math.floor(viewport.height) - 12}px`,
+            },
+          ],
+          { duration: 0, fill: "forwards" },
+        )
+      : null;
+  };
+  const changed = () => {
+    if (!frame) frame = requestAnimationFrame(measure);
+  };
+  changed();
+  viewport.addEventListener("resize", changed);
+  viewport.addEventListener("scroll", changed);
+  return () => {
+    cancelAnimationFrame(frame);
+    viewport.removeEventListener("resize", changed);
+    viewport.removeEventListener("scroll", changed);
+    lift?.cancel();
+  };
+}
