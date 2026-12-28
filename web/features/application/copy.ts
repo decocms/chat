@@ -1598,7 +1598,8 @@ const EN: Readonly<Record<string, string>> = {
   "ver todas ({n})": "see all ({n})",
   "só as telas": "screens only",
   "Escolher apps": "Choose apps",
-  "Nenhum app escolhido para esta sala.": "No app chosen for this room.",
+  "Todos os apps estão ocultos nesta sala.":
+    "Every app is hidden in this room.",
   "Esta sala": "This room",
   "Um app da sala é um arquivo HTML em apps/ que usa a sala pelo iframe: lê o doc, as tarefas e as mensagens, posta e mexe nas tarefas (com o seu OK). Peça pro seu agent: “faz um app apps/enquete.html pra esta sala”.":
     "A room app is an HTML file in apps/ that uses the room through its iframe: it reads the doc, tasks and messages, posts and moves tasks (with your OK). Ask your agent: “make an app apps/poll.html for this room”.",

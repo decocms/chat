@@ -45,7 +45,7 @@
       readable<ReadonlyMap<string, ConnectionMode>>(new Map()),
   );
   let remove = $state.raw<Connection | null>(null);
-  /** The connection whose apps its owner is choosing (a checkbox per app). */
+  /** The connection whose apps a member is choosing (a checkbox per app). */
   let choosing = $state<string | null>(null);
   const current = () => props.current() && owner.current();
   const live = (event: Event) =>
@@ -518,7 +518,7 @@
                 }}>{props.t("Sair")}</Button
               >
             </p>{/if}
-          {#if choosing === item.id && item.mine}<ul
+          {#if choosing === item.id}<ul
               data-connection-views={item.id}
               class="m-0 grid list-none gap-1 p-0"
             >
@@ -535,7 +535,7 @@
                             item.id,
                             all
                               .filter((other) =>
-                                other.tool === app.tool ? on : other.shown,
+                                other.tool === app.tool ? !on : !other.shown,
                               )
                               .map((other) => other.tool),
                           );
@@ -580,13 +580,11 @@
             </ul>{:else if all.length}<p
               class="m-0 text-xs text-muted-foreground"
             >
-              {props.t("Nenhum app escolhido para esta sala.")}
+              {props.t("Todos os apps estão ocultos nesta sala.")}
             </p>{:else}<p class="m-0 text-xs text-muted-foreground">
               {props.t("{n} tools, nenhum app", { n: item.tools.length })}
             </p>{/if}
-          {#if (item.mine && all.length) || (!item.chosen && shown.length < all.length)}<div
-              class="flex flex-wrap items-center gap-3"
-            >
+          {#if all.length}<div class="flex flex-wrap items-center gap-3">
               {#if !item.chosen && choosing !== item.id && shown.length < all.length}<Button
                   variant="link"
                   class="h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
@@ -596,18 +594,18 @@
                   >{$view.more.has(item.id)
                     ? props.t("só as telas")
                     : props.t("ver todas ({n})", { n: all.length })}</Button
-                >{/if}{#if item.mine && all.length}<Button
-                  variant="link"
-                  class="h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
-                  aria-pressed={choosing === item.id}
-                  onclick={(event) => {
-                    if (live(event))
-                      choosing = choosing === item.id ? null : item.id;
-                  }}
-                  >{choosing === item.id
-                    ? props.t("Pronto")
-                    : props.t("Escolher apps")}</Button
-                >{/if}
+                >{/if}<Button
+                variant="link"
+                class="h-auto px-0 text-xs text-foreground underline decoration-current/35 underline-offset-4 hover:decoration-current"
+                aria-pressed={choosing === item.id}
+                onclick={(event) => {
+                  if (live(event))
+                    choosing = choosing === item.id ? null : item.id;
+                }}
+                >{choosing === item.id
+                  ? props.t("Pronto")
+                  : props.t("Escolher apps")}</Button
+              >
             </div>{/if}
         </section>{/each}
     {/if}

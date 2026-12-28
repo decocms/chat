@@ -10322,18 +10322,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request.
 - Status: open
 
-### 2026-12-28 · feat/pinned-mcp-views · The owner chooses which MCP apps a room lists
+### 2026-12-28 · feat/pinned-mcp-views · Members choose which MCP apps a room lists
 
 - Agent: claude-opus-5-5
-- Context: Hugo: in a deco Studio project you pin the views that people see; in deco.chat a room lists every app of a connection. He asked for the same choice in deco.chat. The points below are the ones that he did not give.
+- Context: Hugo: in a deco Studio project you pin the views that people see; in deco.chat a room lists every app of a connection. He asked for the same choice in deco.chat. Then he gave two rules: an app that the server adds later shows by itself, and any member of the room chooses. The points below are the ones that he did not give.
 - Decision:
-  - The data is one column, `mcp_connections.views` (a JSON array of tool names). NULL is the old default (the screens, else all), so the rooms of today do not change. The schema adds it with `ALTERS`.
-  - The list is an allowlist, as a Studio pin is. An app that the server adds later stays out of a chosen list until the owner picks it.
-  - `publicConn` (src/mcpconn.ts) is the one filter: each app gets `shown`, the connection gets `chosen`. The Apps tab, the agents' `connections` and the native clients read `shown`.
-  - Only the owner of the connection chooses (the same rule as "Remover"). The route is `POST /api/books/:id/connections/:cid/views`.
+  - The data is one column, `mcp_connections.hidden_views` (a JSON array of the tool names that a member took out). The schema adds it with `ALTERS`.
+  - NULL (nobody chose yet) keeps the old default: the screens (`_meta.ui.visibility` without "model"), else all, with "ver todas". The rooms of today do not change. The other UI tools mostly draw a tool's result and are not views to open alone. After the first choice, every app shows except the hidden ones, so the server's new apps show (Hugo's rule). The first save stores what was not ticked, so the non-screen apps stay out as they were.
+  - `publicConn` (src/mcpconn.ts, `listed`) is the one filter: each app gets `shown`, the connection gets `chosen`. The Apps tab, the agents' `connections` and the native clients read `shown`.
+  - Any member who sees the connection chooses (Hugo's rule): the route checks membership as the connection's other member writes do (`context`, `refresh`), and `getConn` hides a "minha" connection from the others. The route is `POST /api/books/:id/connections/:cid/views` with `{ hidden }`. Each write sends the whole list: if two members change it at the same time, the last write wins.
   - `shown` changes only the list. A pin, a doc marker, a link or `app_open` still opens an app that is not shown, so nothing that people already put in a doc breaks.
   - The UI: a link "Escolher apps" under the connection's list, next to "ver todas" (in the card's header, a third button cut the connection's name). It shows a checkbox for each app; each click saves. "Pronto" closes it. With a chosen list, "ver todas" does not show.
-- Other options: A denylist (a new app shows by itself; not how a pin works). Each member chooses for themselves (Hugo asked for the room's list). A filter in each caller (more places to keep the same). Hidden apps refused everywhere (it breaks the pins and doc markers of today).
-- Risk: low. A connection with no chosen list gives the same list as before.
+- Other options: An allowlist (the first version of this pull request; Hugo wanted new apps to show). A NULL that shows all (the rooms of today would list the tool-result UIs too). Only the owner chooses (Hugo asked for any member). A filter in each caller (more places to keep the same). Hidden apps refused everywhere (it breaks the pins and doc markers of today).
+- Risk: low. A connection with no choice gives the same list as before.
 - Undo: revert the pull request. The column can stay.
 - Status: open

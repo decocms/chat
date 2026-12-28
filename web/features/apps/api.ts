@@ -156,9 +156,9 @@ export function createAppsApi(roomId: string, fetcher?: FetchLike) {
       connections[":cid"].refresh
         .$post({ param: param(cid) }, { init: { signal } })
         .then((value) => read(value, RefreshConnectionResult)),
-    views: (cid: string, views: string[], signal: AbortSignal) =>
+    views: (cid: string, hidden: string[], signal: AbortSignal) =>
       connections[":cid"].views
-        .$post({ param: param(cid), json: { views } }, { init: { signal } })
+        .$post({ param: param(cid), json: { hidden } }, { init: { signal } })
         .then((value) => read(value, RefreshConnectionResult)),
     signout: (cid: string, signal: AbortSignal) =>
       connections[":cid"].signout

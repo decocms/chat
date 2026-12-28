@@ -1045,7 +1045,8 @@ export const Connection = z.object({
   auth: z.literal("identity"),
   signed_in: z.boolean(),
   apps: z.array(ConnectionApp),
-  /** The owner chose which apps the room lists (`shown`); false = the default (the screens, else all). */
+  /** A member chose the room's list: every app but the ones taken out (`shown`); false = the default (the screens,
+   *  else all). */
   chosen: z.boolean(),
   tools: z.array(ConnectionTool),
   context: z.record(z.string(), ConnectionContext),
@@ -1121,9 +1122,9 @@ export const ConnectionContextBody = z.object({
   text: z.optional(z.string()),
 });
 export type ConnectionContextBody = z.infer<typeof ConnectionContextBody>;
-/** The apps (tool names) that a connection lists in the room. Only its owner sets it. */
+/** The apps (tool names) that a connection does not list in the room. Any member sets it. */
 export const ConnectionViewsBody = z.object({
-  views: z.array(z.string().check(z.maxLength(100))).check(z.maxLength(200)),
+  hidden: z.array(z.string().check(z.maxLength(100))).check(z.maxLength(200)),
 });
 export type ConnectionViewsBody = z.infer<typeof ConnectionViewsBody>;
 /** A failed connection call: sign_in = this person must sign in on that server first (401). */

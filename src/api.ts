@@ -726,7 +726,7 @@ export interface ApiServices {
     views(
       roomId: string,
       cid: string,
-      views: string[],
+      hidden: string[],
     ): Promise<RefreshConnectionResult | ConnFail>;
   };
   /** Your Claudes' OAuth grants (src/connect.ts grantOps): list them, revoke some (at most 100 per call). */
@@ -1313,7 +1313,10 @@ export const api = roomPosts
     const r = await svc.shareApp(book, fid);
     if ("error" in r)
       return c.json(
-        { error: r.error, ...(r.code ? { code: r.code } : {}) } satisfies ErrorBody,
+        {
+          error: r.error,
+          ...(r.code ? { code: r.code } : {}),
+        } satisfies ErrorBody,
         r.status,
       );
     svc.track("app_shared", { book, file: fid });
@@ -3276,7 +3279,7 @@ export const connectionsApi = sandboxApi
       const r = await svc.connections.views(
         id,
         c.req.param("cid"),
-        c.req.valid("json").views,
+        c.req.valid("json").hidden,
       );
       return "error" in r
         ? c.json(connFail(r), r.status)

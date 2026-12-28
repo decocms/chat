@@ -20800,8 +20800,9 @@ async function favoritesScreens(
 /**
  * The apps that a room lists from an MCP connection (--mcp-views, Hugo: as the pinned views of a deco Studio project).
  * A test MCP server on loopback has two screens and two other apps. At 1440 px, in light and dark, it saves the Apps
- * tab with the default list (the screens), "Escolher apps" with a checkbox for each app, and the list after the owner
- * takes out a screen and puts in another app. The run fails if the list is not the chosen apps.
+ * tab with the default list (the screens), "Escolher apps" with a checkbox for each app, the list after a member
+ * takes out a screen and puts in another app, and the list after the server adds an app (it shows by itself). The run
+ * fails if the list is not the chosen apps or if the new app does not show.
  */
 async function mcpViewsScreens(
   browser: import("playwright").Browser,
@@ -20931,6 +20932,17 @@ async function mcpViewsScreens(
         0,
         "a chosen list has no ver todas",
       );
+      // A new app on the server shows by itself in a chosen list (Hugo): the server gains Estoque, then Atualizar.
+      tools.push(app("estoque", "Estoque", false));
+      await card.getByRole("button", { name: "Atualizar" }).click();
+      await card.getByText("Estoque", { exact: true }).waitFor();
+      await shot(`mcp-views-new-app-1440-${scheme}.png`);
+      assert.deepEqual(
+        await listed(page, cid),
+        ["Painel de vendas", "Detalhe do pedido", "Estoque"],
+        "a new app shows in a chosen list",
+      );
+      tools.pop();
       await context.close();
       await fetch(`${connections}/${cid}`, {
         method: "DELETE",
