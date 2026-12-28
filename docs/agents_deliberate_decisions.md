@@ -10259,6 +10259,18 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the pull request. The triggers stay in D1 until a `DROP TRIGGER`.
 - Status: open
 
+### 2026-12-28 · fix/growth-report-weekly-scans · The growth report reads events one week at a time
+
+- Agent: claude-opus-5-6
+- Context: `GET /api/metrics/growth?days=30` still answered 500 on 2026-12-28, with the stored report of 2026-12-24 live. A stored report is served even when it is old, so a 500 means that no computation had finished for that key: a failed one stores nothing, and each open starts again. The computation ran 9 reads at once. Two of them read every event of 60 and 70 days (the table had 1.4M rows on 2026-12-18), and the retention read walked `events_user_ts`, which is the whole table. The exact exception in the Worker log is not confirmed.
+- Decision:
+  - The reads run one after the other. One read of every event, in slices of one week on `events_ts`, gives the active people and the retention. The numbers do not change.
+  - A read that fails because D1 is busy runs again, two times at most (`readD1`, `src/analytics.ts`). No existing function did this.
+  - `dims` is parsed only when it is valid JSON, as in `src/externalPeople.ts`.
+- Other options: A daily rollup of the active people (cheaper, but a new table and a writer; it can come later). A new index on `events` (a migration on a large table). Store each finished week (more state in `report_state`).
+- Risk: low. When D1 is overloaded for longer than the retries and nothing is stored, the report still answers 500.
+- Undo: Revert the pull request.
+
 ### 2026-12-24 · feat/message-app-embed · App in a message: the open details
 
 - Agent: claude-opus-5-5
