@@ -1495,11 +1495,7 @@ export class Book extends DurableObject<Env> {
   }
   /** The ask of a task that an agent puts in review (src/reviewAskRules.ts askOnReview): the message it names, else its
    *  newest open ask in the thread. Not in main (busy, and its room tasks are unrelated to most posts there). */
-  reviewAskFor(
-    id: string,
-    agent: string,
-    named?: number,
-  ): number | null | Refused {
+  reviewAskFor(id: string, agent: string, named?: number): number | null | Refused {
     const row = this.sql
       .exec<{ epic_id: string; owner: string | null }>(
         `SELECT epic_id, owner FROM tasks WHERE id = ?`,
@@ -1524,12 +1520,7 @@ export class Book extends DurableObject<Env> {
     }
     const owner = row.owner?.toLowerCase() ?? "";
     const asks = this.sql
-      .exec<{
-        id: number;
-        text: string;
-        choices: string | null;
-        tag: string | null;
-      }>(
+      .exec<{ id: number; text: string; choices: string | null; tag: string | null }>(
         `SELECT id, text, choices, tag FROM messages
           WHERE thread = ? AND author = ? AND kind = 'agent' AND COALESCE(deleted, 0) = 0 AND private_to IS NULL
             AND (choices IS NOT NULL OR tag = 'done')
@@ -1577,13 +1568,7 @@ export class Book extends DurableObject<Env> {
   }
   /** An agent's ask in a thread (choices, or a delivery): it becomes the ask of the task it is about (askTarget), and a
    *  newer ask about the same task replaces the older one. Asks about other tasks stay. */
-  reviewAskBind(
-    thread: string,
-    email: string,
-    msgId: number,
-    text: string,
-    task?: string,
-  ) {
+  reviewAskBind(thread: string, email: string, msgId: number, text: string, task?: string) {
     if (thread === "main") return;
     const target = askTarget(this.reviewRows(thread, email), { text, task });
     if (
@@ -1748,11 +1733,7 @@ export class Book extends DurableObject<Env> {
     // A task that an agent put in review waits only with an ask (src/reviewAskRules.ts): until then, no request shows.
     const asking = new Map(
       this.sql
-        .exec<{
-          id: string;
-          review_by: string | null;
-          review_msg: number | null;
-        }>(
+        .exec<{ id: string; review_by: string | null; review_msg: number | null }>(
           `SELECT id, review_by, review_msg FROM tasks WHERE status = 'review'`,
         )
         .toArray()
@@ -4072,10 +4053,7 @@ export class Book extends DurableObject<Env> {
         this.set(receiptKey, String(revision));
       } else {
         // A regular system line for every reader. The at sign is an instruction to the reader.
-        const who = (names[email] || email.split("@")[0]!).replaceAll(
-          "@",
-          "＠",
-        );
+        const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
         const text = this.en
           ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
           : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
@@ -4239,38 +4217,27 @@ export class Book extends DurableObject<Env> {
       const db = this.env.DB;
       try {
         await db.batch(
-          rows.flatMap(
-            ({ email, thread, marker, dismissed, revision, back, back_at }) => [
-              db
-                .prepare(
-                  `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
+          rows.flatMap(({ email, thread, marker, dismissed, revision, back, back_at }) => [
+            db
+              .prepare(
+                `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
                ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker,
                  dismissed = excluded.dismissed, revision = excluded.revision, back = excluded.back,
                  back_at = excluded.back_at
                WHERE coalesce(thread_dismissals.revision, thread_dismissals.marker) <= excluded.revision`,
-                )
-                .bind(
-                  book,
-                  thread,
-                  email,
-                  marker,
-                  dismissed,
-                  revision,
-                  back,
-                  back_at,
-                ),
-              ...(dismissed
-                ? [
-                    db
-                      .prepare(
-                        `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
-                      )
-                      .bind(book, email, unreadWaitRef(thread), revision),
-                  ]
-                : []),
-            ],
-          ),
+              )
+              .bind(book, thread, email, marker, dismissed, revision, back, back_at),
+            ...(dismissed
+              ? [
+                  db
+                    .prepare(
+                      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
+                    )
+                    .bind(book, email, unreadWaitRef(thread), revision),
+                ]
+              : []),
+          ]),
         );
       } catch (error) {
         await this.wakeAt(Date.now() + 5_000);
@@ -5961,11 +5928,11 @@ export class Book extends DurableObject<Env> {
     const room =
       this.isDm || priv
         ? null
-        : ((
-            await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
-              .bind(bookId)
-              .first<{ title: string }>()
-          )?.title ?? "deco.chat");
+      : ((
+          await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
+            .bind(bookId)
+            .first<{ title: string }>()
+        )?.title ?? "deco.chat");
     const url = `/b/${bookId}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${msgId}`;
     const langs = typeof title === "string" ? null : await this.langs(to);
     const groups = langs
