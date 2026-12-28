@@ -311,8 +311,8 @@ function treemap(d: Org) {
   return `<div class="tree" role="list">${layout(tiles, { x: 0, y: 0, w: 100, h: 100 })
     .map(([t, b]) => {
       const pos = `left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%`;
-      // a small tile keeps its number; the name is in its tooltip
-      const small = b.w < 14 || b.h < 16 ? " small" : "";
+      // a small tile shows its name truncated, in smaller type; a tiny one only its number (the name is in its tooltip)
+      const small = b.w < 6 || b.h < 9 ? " small tiny" : b.w < 14 || b.h < 16 ? " small" : "";
       const val = `${fmt(t.value)} ${SORT_LABEL[sort].toLowerCase()}`;
       if (!t.room) return `<div class="tile closed${small}" role="listitem" style="${pos}" data-tip="${esc(`${t.label} · ${val} · sem nome: você não está nelas`)}"><span>${esc(t.label)}</span><b class="num">${fmt(t.value)}</b></div>`;
       const r = t.room;

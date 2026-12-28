@@ -103,8 +103,10 @@
     background: color-mix(in oklab, var(--s1) var(--k, 30%), var(--panel)); color: var(--ink); }
   .tile span { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tile b { font-weight: 700; font-size: 13px; }
-  .tile.small { padding: 4px 6px; justify-content: flex-end; }
-  .tile.small span { display: none; }
+  .tile.small { padding: 4px 6px; font-size: 11px; gap: 0; }
+  .tile.small b { font-size: 11.5px; }
+  .tile.tiny { justify-content: flex-end; }
+  .tile.tiny span { display: none; }
   header .pills { flex-wrap: wrap; border-radius: 16px; }
   button.tile:hover { filter: brightness(1.08); }
   .tile.closed { background: var(--accent-soft); color: var(--ink-2); background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
