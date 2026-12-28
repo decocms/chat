@@ -1115,9 +1115,6 @@ export async function botImageRoute(c: Context<Ctx>) {
   const stub = bookStub(c.env, room);
   if (reply_to !== undefined && !(await stub.publicLine(room, reply_to)))
     return fail("reply_to: not found", 404);
-  // A thread that is gone: refused before the file is stored (agentPost would refuse the line after).
-  if (thread && thread !== "main" && !(await stub.threadExists(room, thread)))
-    return fail("this thread no longer exists", 410);
   const email = channelBotEmail(id);
   const clientKey = client_id ? `bot:${id}:${client_id}` : undefined;
   // A retry of a line already in the room: its answer, before a second copy of the file is stored.
@@ -1128,6 +1125,9 @@ export async function botImageRoute(c: Context<Ctx>) {
         ? c.json({ ok: true, id: repeat.id, repeat: true }, 200, headers)
         : fail(repeat.error, 409);
   }
+  // A thread that is gone: refused before the file is stored, after the repeat check (a retry of a line already posted there still gets its answer) (agentPost would refuse the line after).
+  if (thread && thread !== "main" && !(await stub.threadExists(room, thread)))
+    return fail("this thread no longer exists", 410);
   const bytes = await file.arrayBuffer();
   const type = imageMagic(
     new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)),
