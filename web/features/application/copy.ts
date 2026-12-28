@@ -1164,6 +1164,8 @@ const EN: Readonly<Record<string, string>> = {
   Mais: "More",
   Apps: "Apps",
   Chat: "Chat",
+  "Chat da sala": "Room chat",
+  "Dados da thread": "Thread details",
   Chamada: "Call",
   Sala: "Room",
   // The chat channel (src/chatChannel.ts), in the composer's place.

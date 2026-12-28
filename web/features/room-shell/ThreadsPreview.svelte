@@ -95,7 +95,9 @@
                 {room.book.title}
               </h2>
               <p class="m-0 truncate text-sm text-muted-foreground">
-                {vb.t("{n} pessoas", { n: room.members.length })}
+                {vb.t(room.members.length === 1 ? "1 pessoa" : "{n} pessoas", {
+                  n: room.members.length,
+                })}
               </p>
             </div>
           </div>{/snippet}
@@ -107,7 +109,7 @@
               ><Icon icon="message-dots-square" size={18} /></span
             >
             <span class="min-w-0 flex-1 truncate font-medium"
-              >{services.language === "en" ? "Room chat" : "Chat da sala"}</span
+              >{vb.t("Chat da sala")}</span
             >
             <Icon
               icon="pin-02"

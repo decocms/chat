@@ -1198,7 +1198,9 @@ try {
       ).toBeVisible();
       await expect(a.locator("[data-phone-thread-bar]")).toHaveCount(0);
       await phoneThemes(a, "mobile-thread", a.locator("[data-composer]"));
-      await a.locator("[data-phone-thread-details]").click();
+      const detailsTrigger = a.locator("[data-phone-thread-details]");
+      await expect(detailsTrigger).toHaveAccessibleName(/Integrated thread/);
+      await detailsTrigger.click();
       const details = a.locator("[data-phone-thread-details-sheet]");
       await expect(details).toBeVisible();
       await phoneThemes(a, "mobile-thread-details", details);

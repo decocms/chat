@@ -267,7 +267,9 @@
           {room.book.title}
         </h2>
         <p class="m-0 truncate text-sm text-muted-foreground">
-          {vb.t("{n} pessoas", { n: room.members.length })}{#if listening}
+          {vb.t(room.members.length === 1 ? "1 pessoa" : "{n} pessoas", {
+            n: room.members.length,
+          })}{#if listening}
             · {vb.t(
               listening === 1
                 ? "1 agente trabalhando"
@@ -294,7 +296,7 @@
         class={cn(
           "min-w-0 flex-1 truncate",
           !!room.unread?.includes("main") ? "font-semibold" : "font-medium",
-        )}>{locale?.startsWith("en") ? "Room chat" : "Chat da sala"}</span
+        )}>{vb.t("Chat da sala")}</span
       >
       <StateBadge
         input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}

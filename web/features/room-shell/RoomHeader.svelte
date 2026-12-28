@@ -424,7 +424,7 @@
   );
   const threadBar = $derived($geometry.mobile && roomCrumb);
   let detailsOpen = $state(false);
-  const detailsLabel = $derived(en ? "Thread details" : "Dados da thread");
+  const detailsLabel = $derived(t("Dados da thread"));
   const MENU_ORDER: readonly DocumentPane[] = [
     "apps",
     "files",
@@ -655,7 +655,6 @@
           surface="background"
         />{/if}{#if threadBar && !sheetTitle}<button
           type="button"
-          aria-label={detailsLabel}
           aria-haspopup="dialog"
           aria-expanded={detailsOpen}
           data-phone-crumb
@@ -679,7 +678,7 @@
           ><span
             class="flex max-w-full min-w-0 items-center gap-1 text-base leading-5 font-semibold"
             ><span data-phone-thread class="min-w-0 truncate">{phoneTitle}</span
-            ></span
+            ><span class="sr-only">{detailsLabel}</span></span
           ></button
         >{:else}<span class="flex min-w-0 flex-col items-start"
           ><span

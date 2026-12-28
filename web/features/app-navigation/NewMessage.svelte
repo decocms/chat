@@ -70,31 +70,6 @@
   } = $props();
   const text = (key: Parameters<typeof homeText>[1], vars = {}) =>
     homeText(lang, key, vars);
-  const mobileCopy = $derived(
-    lang === "en"
-      ? {
-          title: "New conversation",
-          search: "Search rooms or people",
-          recent: "Recent",
-          rooms: "Conversations",
-          people: "People",
-          thread: "In one of your rooms",
-          message: "A DM or a group conversation",
-          room: "With people and agents",
-          broadcast: "One message to many people",
-        }
-      : {
-          title: "Nova conversa",
-          search: "Buscar sala ou pessoa",
-          recent: "Recentes",
-          rooms: "Conversas",
-          people: "Pessoas",
-          thread: "Em uma das suas salas",
-          message: "Uma DM ou um grupo",
-          room: "Com pessoas e agents",
-          broadcast: "Uma mensagem para muitos",
-        },
-  );
   let open = $state(false),
     query = $state(""),
     draft = $state(""),
@@ -228,11 +203,11 @@
     type="text"
     inputmode="search"
     autocomplete="off"
-    aria-label={sheet ? mobileCopy.search : text("newMessageHint")}
+    aria-label={sheet ? text("launcherSearch") : text("newMessageHint")}
     placeholder={picked.length
       ? text("addPeople")
       : sheet
-        ? mobileCopy.search
+        ? text("launcherSearch")
         : text("newMessageHint")}
     onkeydown={(event) => {
       if (event.key === "Backspace" && !query && picked.length) {
@@ -272,7 +247,7 @@
             class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
             ><Icon icon="layers-two-01" class="size-5" /></span
           >{:else}<Icon icon="layers-two-01" class="size-5 shrink-0" />{/if}
-        {@render actionLabel(text("newThread"), mobileCopy.thread)}
+        {@render actionLabel(text("newThread"), text("launcherThreadHint"))}
         {#if shortcut && !sheet}<kbd class={KBD_CLASS}>{shortcut}</kbd
           >{/if}</button
       >{/if}
@@ -283,7 +258,10 @@
         ><span
           class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
           ><Icon icon="message-circle-01" class="size-5" /></span
-        >{@render actionLabel(text("newMessage"), mobileCopy.message)}</button
+        >{@render actionLabel(
+          text("newMessage"),
+          text("launcherMessageHint"),
+        )}</button
       >{/if}
     {#if onroom}<button
         type="button"
@@ -297,7 +275,7 @@
             class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
             ><Icon icon="plus" class="size-5" /></span
           >{:else}<Icon icon="plus" class="size-5 shrink-0" />{/if}
-        {@render actionLabel(text("new"), mobileCopy.room)}</button
+        {@render actionLabel(text("new"), text("launcherRoomHint"))}</button
       >{/if}
     {#if onbroadcast}<button
         type="button"
@@ -313,7 +291,7 @@
           >{:else}<Icon icon="bell-01" class="size-5 shrink-0" />{/if}
         {@render actionLabel(
           text("newBroadcast"),
-          mobileCopy.broadcast,
+          text("launcherBroadcastHint"),
         )}</button
       >{/if}
   {/if}
@@ -413,7 +391,7 @@
       </p>{/if}
     {#if conversations.length}
       <h3 class="m-0 px-1 pt-2 text-sm font-medium">
-        {typed ? mobileCopy.rooms : mobileCopy.recent}
+        {typed ? text("launcherConversations") : text("searchRecent")}
       </h3>
       <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
         {#each conversations as { room, dm, title } (room.id)}
@@ -436,7 +414,7 @@
       </ul>
     {/if}
     {#if sheet && found.length}<h3 class="m-0 px-1 pt-2 text-sm font-medium">
-        {mobileCopy.people}
+        {text("launcherPeople")}
       </h3>{/if}
     <ul
       class={[
@@ -559,7 +537,7 @@
           class="justify-self-start"
           onclick={() => (open = false)}>{text("cancel")}</Button
         >
-        <SheetTitle class="text-base">{mobileCopy.title}</SheetTitle>
+        <SheetTitle class="text-base">{text("newConversation")}</SheetTitle>
       </div>
       <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pb-3">
         {@render panel()}

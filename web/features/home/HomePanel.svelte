@@ -549,9 +549,11 @@
             data-home-new
             data-home-fab
             aria-label={text("newConversation")}
-            aria-hidden={hideNew || undefined}
-            tabindex={hideNew ? -1 : undefined}
-            class={[HOME_TOP_NEW, hideNew && "pointer-events-none opacity-0"]
+            class={[
+              HOME_TOP_NEW,
+              hideNew &&
+                "pointer-events-none opacity-0 focus:pointer-events-auto focus:opacity-100",
+            ]
               .filter(Boolean)
               .join(" ")}><Icon icon="plus" class="size-5" /></Button
           >{/snippet}</NewMessage
