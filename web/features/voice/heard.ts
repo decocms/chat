@@ -1,0 +1,27 @@
+import { writable } from "svelte/store";
+/** The voice messages that you played on this device: the others' have the "not heard" dot until then. A list of file
+ *  ids in localStorage, the newest KEEP. */
+const KEY = "vb:heard",
+  KEEP = 500;
+function saved(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(list)
+      ? list.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+const store = writable<ReadonlySet<string>>(new Set(saved()));
+export const heardVoices = { subscribe: store.subscribe };
+export function hearVoice(id: string) {
+  store.update((ids) => {
+    if (ids.has(id)) return ids;
+    const next = [...ids, id].slice(-KEEP);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(next));
+    } catch {}
+    return new Set(next);
+  });
+}

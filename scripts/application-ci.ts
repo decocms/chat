@@ -346,6 +346,20 @@ try {
               args: [],
               output: resolve(reportDirectory, "room-cache-upgrade"),
             },
+            // A link to a message ends at the message, also when the server's answer comes on the way.
+            {
+              name: "link to a message",
+              script: "scripts/message-link-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "message-link"),
+            },
+            // Voice messages with a fake microphone: record, hold, listen, send, failures, leave, and the dictation.
+            {
+              name: "voice messages",
+              script: "scripts/voice-message-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "voice-message"),
+            },
           ];
   let failed = false;
   for (const check of checks) {

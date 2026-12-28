@@ -647,7 +647,7 @@ try {
   }, `/b/${room}?t=${read}`);
   await chat();
   await page.goto(base);
-  await page.locator("[data-phone-tab=threads]").tap();
+  await page.locator("[data-phone-tab=inbox]").tap();
   const inboxRow = page
     .locator("[data-home-layout=chats] [data-thread-inbox-row]")
     .first();
@@ -684,7 +684,7 @@ try {
   ] as const) {
     step = name;
     await page.goto(base);
-    await page.locator("[data-phone-tab=threads]").tap();
+    await page.locator("[data-phone-tab=inbox]").tap();
     await say(other, id, 60);
     if (draft)
       await page.evaluate(

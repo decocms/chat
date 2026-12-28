@@ -363,6 +363,11 @@ export const appIcons = {
   "app-laptop": [
     "M20 16V7.2c0-1.12 0-1.68-.218-2.108a2 2 0 0 0-.874-.874C18.48 4 17.92 4 16.8 4H7.2c-1.12 0-1.68 0-2.108.218a2 2 0 0 0-.874.874C4 5.52 4 6.08 4 7.2V16m-1 0h18v1.333c0 .62 0 .93-.068 1.185a2 2 0 0 1-1.414 1.414C19.263 20 18.953 20 18.333 20H5.667c-.62 0-.93 0-1.185-.068a2 2 0 0 1-1.414-1.414C3 18.263 3 17.953 3 17.333V16Z",
   ],
+  // The two bars of pause, filled, beside Untitled UI's "play" (it has pause only in a circle or a square).
+  "app-pause": [
+    "M7 4h1.5A1.5 1.5 0 0 1 10 5.5v13A1.5 1.5 0 0 1 8.5 20H7a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 7 4Z",
+    "M15.5 4H17a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 17 20h-1.5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 15.5 4Z",
+  ],
 } as const satisfies Record<`app-${string}`, readonly string[]>;
 
 export const icons = { ...untitledIcons, ...appIcons };

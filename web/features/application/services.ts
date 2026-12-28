@@ -82,6 +82,7 @@ import type { ComposerUpload } from "../composer/types";
 import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
+import { browserVoices } from "../voice/store";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import {
   createRoomVisits,
@@ -89,7 +90,7 @@ import {
   resumeRoomThread,
   type RoomVisits,
 } from "../navigation/recent";
-import { entryPlace, goBack } from "../navigation/back";
+import { entryFrom, entryPlace, goBack } from "../navigation/back";
 import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
@@ -885,6 +886,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     success: () => {
       browserDrafts().clear();
       browserOutbox().clear();
+      browserVoices().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
       dataflow?.close();
       options.roomCache?.clear();
@@ -1423,6 +1425,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             goingUp = false;
           }
         }),
+      /** The address that back pops to, when that page is in the app (navigation/back.ts); else null. */
+      cameFrom: () => entryFrom(browser.history.state),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

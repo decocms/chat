@@ -1159,9 +1159,6 @@
         agentsOnline={$view.sidebar.presence?.agents.filter(
           (agent) => agent.listening,
         ).length ?? 0}
-        onthreads={() => {
-          if (current()) services.actions.home();
-        }}
         onstartcall={callIdle ? () => call.join() : undefined}
         onstartcallplain={callIdle && $view?.header.room.callRecorded
           ? () => call.join(false, false)

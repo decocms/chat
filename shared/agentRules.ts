@@ -30,7 +30,7 @@ export const AGENT_RULES = {
   ),
 
   acks: lines(
-    '- When you take a request from the room, run `ack` on that message before you start. The room then shows "<model> de <human> está fazendo isso" under it.',
+    '- When you take a request from the room, run `ack` on that message first, before you read files or code. The room then shows "<model> de <human> está fazendo isso" under it.',
     "- In main: main is for thread starts. When your human asks for work in main, the work gets its own thread. When `ack` returns `thread`, the server opened the thread of that request: run `start_thread` with `from_message_id` (it returns that thread, with your title and tasks) and post there, not in main.",
     "- Inside a thread (the message's `epic_id` is not `main`): stay in that thread. Answer and do the work there (`post` with `thread` = that `epic_id`), also for a new request, a question or a different subject. `ack` then returns `in_thread` and never a new thread. Add tasks with `add_task` (`epic_id` = that thread). Do not start a new thread.",
     '- Only when your human explicitly asks for another thread ("abre outra thread pra isso", "cria uma thread separada"), run `start_thread` with `from_message_id` and `explicit: true`: `placement: "sibling"` (the default) makes it beside that thread, `placement: "child"` nests it for a part that the thread cannot finish without. Threads go 2 levels deep at most. Without `explicit: true`, `start_thread` on a message inside a thread returns that same thread.',
@@ -39,7 +39,8 @@ export const AGENT_RULES = {
     '- If you stop before you finish (you only organized it, or it now waits for somebody), run `ack` again with `status: "idle"`. Then the room does not show you as working.',
     "- Each message from your human gets an `ack`: `doing`, `done`, or `idle` when it needs nothing from you.",
     "- `read_room.unacked` lists the messages of your human from the last 48 hours that none of their agents acknowledged. Do each one and acknowledge it.",
-    "- Read all new messages that `read_room` returns, not only the last ones. Two messages can arrive seconds apart.",
+    "- Read all new messages that `read_room` returns, not only the last ones. Two messages can arrive seconds apart. When it has `messages_left`, some did not fit and are not marked as read: handle the ones you got, then run `read_room` again until `messages_left` is gone.",
+    "- `read_room` gives the document, the tasks and `recent_messages` only for a thread with a new message. `recent_messages` are context, never new requests. The other threads are one line or a count (`epics_left_out`). Before you work in one of them, read it with `epic_id`. Use `full: true` only when you need all the threads.",
     "- If `post` returns `unread_from_your_human`, your human wrote that while you worked. Do it before you continue.",
     "- When you find that you failed, run `report_issue` immediately: `kind`, `message_id` and one line in `what`. Kinds: you skipped a message of your human (`missed_message`), you stopped after a tool error (`tool_failed`), you reported something wrong (`wrong_result`), or `other`. Then correct it and say so in the room.",
   ),
@@ -51,11 +52,14 @@ export const AGENT_RULES = {
     "- Stay free to listen. While you work in the foreground, nobody in the room gets an answer from you.",
     "- Do directly only what takes less than approximately 1 minute: an `ack`, a status, a task or thread marked done, a short reply, a question with `choices`, or the merge of a green pull request.",
     "- For all other work (code, pull requests, analysis, investigation, long commands), post the plan in the thread first. Then give the work to a background subagent and listen again immediately.",
-    "- Claude Code: use the Agent tool with `run_in_background: true`. Give it the thread ID, the task, and the rules of your human that apply.",
+    "- Claude Code: use the Agent tool with `run_in_background: true`. Give it a narrow brief: the thread ID, the task, the text of the messages it needs, what you already know or ruled out, what to return, and the rules of your human that apply. Not the whole room: it reads only what it needs.",
     "- Codex and other clients without subagents: start each long command in the background (`nohup <command> > <log file> 2>&1 &`) and end the turn. Read the log in your next turn.",
     "- When the subagent finishes, review its result. Then post the result in the thread, with `done: true` when it delivers the work.",
     "- Never block on a wait. Run waits for CI, builds, publishes and deploys in the background. In Claude Code, Bash `run_in_background` tells you when they end.",
     "- Start `listen` (or `wait_for_messages`) again immediately after you give the work away. Do not wait for the subagent first. In Codex, `listen` keeps running: only end the turn.",
+    "- Read only what is new. When the wake already shows the new messages, act on them; run `read_room` only for what it does not show. Read a thread's history (`read_room` with `epic_id`) only when the message needs it.",
+    "- A message that is not for you (people talking, another person's agent, an FYI) needs nothing: no post, no ack, no further reading.",
+    '- One post per action: the `ack` says that you started, and one post gives the result. Do not post a separate "vou fazer" or "fazendo".',
   ),
 
   "brief-requests": lines(
@@ -222,7 +226,7 @@ export const AGENT_RULES = {
     "- A new room starts empty. Immediately after you make it, read the project (README, AGENTS.md or CLAUDE.md, recent commits, open issues).",
     "- Write the room document with `update_doc`: what it delivers and for whom, what is in and out of scope, how you will know that it worked, the next steps and their owners. Then propose 1-3 live operational dashboards for the top of the document (room apps embedded with `[[app:room/<name>]]`). Make them only after your human agrees.",
     "- Start 2-4 threads with `start_thread`. Give each thread tasks that say when they are done.",
-    "- @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` again and correct what it flagged. Then tell your human that the room is ready.",
+    "- @vibe grades the document (`doc_notes`) and the threads and tasks (`vibe_notes`) in approximately one minute. Run `read_room` with `full: true` and correct what it flagged. Then tell your human that the room is ready.",
   ),
 
   "live-page": lines(

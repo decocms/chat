@@ -101,6 +101,10 @@ export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
 export const maxBytes = (type: string) =>
   type.startsWith("audio/") ? MAX_AUDIO_BYTES : MAX_FILE_BYTES;
+/** The longest voice message. At the composer's bitrate it is about 2 MB, under STT_AUDIO_MAX. */
+export const VOICE_MAX_MS = 5 * 60_000;
+/** The levels kept with a voice message, for its waveform. */
+export const VOICE_WAVE = 64;
 export const MESSAGE_TEXT_LIMIT = 4000;
 export const MESSAGE_FILE_LIMIT = 10;
 export const POLL_QUESTION_LIMIT = 300;
