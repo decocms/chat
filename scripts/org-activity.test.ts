@@ -162,6 +162,23 @@ describe("analyses", () => {
   });
 });
 
+describe("people ranking", () => {
+  test("a closed room's messages never reach a person in the ranking; the totals still count them", async () => {
+    const db = seeded();
+    // bob writes 10 in rclosed (Ana is not in it, not open) this week, and 6 in rmine 20 days ago
+    const week = await orgActivity(db, "ana@acme.com", { days: 7 }, opts());
+    expect(week.people.map((p) => p.email)).toEqual(["ana@acme.com"]);
+    expect(JSON.stringify(week.people)).not.toContain("bob@acme.io");
+    expect(week.closed.messages).toBe(10);
+    expect(week.totals.messages).toBe(8 + 10);
+    const month = await orgActivity(db, "ana@acme.com", { days: 30 }, { ...opts(), now: NOW + 60_000 });
+    expect(month.people.find((p) => p.email === "bob@acme.io")!.messages).toBe(6); // rmine only, not 6 + 10
+    // bob is in rclosed: his own view counts it
+    const bob = await orgActivity(db, "bob@acme.io", { days: 7 }, opts());
+    expect(bob.people.find((p) => p.email === "bob@acme.io")!.messages).toBe(10);
+  });
+});
+
 describe("orgActivity access", () => {
   test("a free-provider email is refused", async () => {
     await expect(orgActivity(seeded(), "eve@gmail.com", {}, opts())).rejects.toBeInstanceOf(OrgRefused);

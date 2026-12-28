@@ -63,6 +63,8 @@ export const MAX_STATE_CALLS = 250;
 const STATE_CONCURRENCY = 8;
 const MAX_DONE_ROWS = 50_000;
 const SHOWN_ROOMS = 200;
+/** Writers kept per room for the people ranking (the busiest; bounds the snapshot to 250 rooms × 50). */
+const MAX_ROOM_WRITERS = 50;
 const MAX_ORGS_PER_TICK = 20;
 
 type Db = D1Database;
@@ -89,8 +91,11 @@ type StoredRoom = {
   d?: number[];
   /** Pending tasks at each build, one point per UTC day, the last 31 days. */
   ph?: [number, number][];
+  /** The company's people who wrote here: [index in Snapshot.people, messages in 7 days, in 30 days]. The people
+   *  ranking sums them over the rooms the viewer sees, so a closed room's activity never shows tied to a person. */
+  w?: [number, number, number][];
 };
-const SNAP_V = 3;
+const SNAP_V = 4;
 export type Snapshot = {
   v: typeof SNAP_V;
   org: string;
@@ -105,7 +110,8 @@ export type Snapshot = {
   /** Open threads and pending tasks of the whole company at each build, one point per UTC day, the last 60 days. */
   hist: { day: number; open: number; pending: number }[];
   writers: Partial<Record<Period, number>>;
-  people: { email: string; name: string | null; p: Partial<Record<Period, number>> }[];
+  /** The company's people who wrote in any of its rooms (rooms' `w` point here). */
+  people: { email: string; name: string | null }[];
   coverage: { stateAsked: number; stateFailed: number; stateSkipped: number; quiet: number; doneRows: number };
 };
 
@@ -190,8 +196,8 @@ export async function buildOrgSnapshot(
   const zero = (): Counts => ({ messages: 0, prev: 0, agentMessages: 0, writers: 0, opened: 0, prevOpened: 0, done: 0, prevDone: 0 });
   const daily = Array.from({ length: span }, (_, i) => ({ day: today - span + 1 + i, messages: 0, agentMessages: 0, done: 0, opened: 0 }));
   const orgWriters = new Map<Period, Set<string>>(periods.map((p) => [p, new Set()]));
-  const personN = new Map<string, Partial<Record<Period, number>>>();
-  const byRoom = new Map(rooms.map((r) => [r.id, { p: Object.fromEntries(periods.map((p) => [p, zero()])) as Partial<Record<Period, Counts>>, writers: new Map<Period, Set<string>>(periods.map((p) => [p, new Set()])), last: null as number | null, d: new Array<number>(span).fill(0) }]));
+  const personIdx = new Map(people.map((p, i) => [p.email.toLowerCase(), i]));
+  const byRoom = new Map(rooms.map((r) => [r.id, { p: Object.fromEntries(periods.map((p) => [p, zero()])) as Partial<Record<Period, Counts>>, writers: new Map<Period, Set<string>>(periods.map((p) => [p, new Set()])), last: null as number | null, d: new Array<number>(span).fill(0), w: new Map<number, [number, number]>() }]));
   for (const [id, s] of states) {
     const r = byRoom.get(id)!;
     for (const { day: dayRaw, author, agent, n: nRaw, last } of s?.msgs ?? []) {
@@ -206,10 +212,11 @@ export async function buildOrgSnapshot(
           if (agent) c.agentMessages += n;
           r.writers.get(p)!.add(author);
           orgWriters.get(p)!.add(author);
-          if (emails.has(author.toLowerCase())) {
-            const k = personN.get(author) ?? {};
-            k[p] = (k[p] ?? 0) + n;
-            personN.set(author, k);
+          const who = personIdx.get(author.toLowerCase());
+          if (who !== undefined) {
+            const k = r.w.get(who) ?? [0, 0];
+            k[p === 7 ? 0 : 1] += n;
+            r.w.set(who, k);
           }
         } else if (ago < 2 * p) c.prev += n;
       }
@@ -232,6 +239,10 @@ export async function buildOrgSnapshot(
     }
   }
 
+  // Snapshot.people holds only those who wrote; `writer` maps a users index to its place there.
+  const wrote: { email: string; name: string | null }[] = [];
+  const slot = new Map<number, number>();
+  const writer = (i: number) => slot.get(i) ?? (slot.set(i, wrote.length), wrote.push(people[i]), wrote.length - 1);
   const prevRoom = new Map((o.prev?.v === SNAP_V ? o.prev.rooms : []).map((r) => [r.id, r]));
   const stored: StoredRoom[] = rooms.map((room) => {
     const r = byRoom.get(room.id)!;
@@ -253,6 +264,14 @@ export async function buildOrgSnapshot(
       state: s ? { open: s.open, done: s.done, tasksPending: s.tasksPending, tasksDone: s.tasksDone } : null,
       p: r.p,
       ...(r.d.some(Boolean) ? { d: r.d } : {}),
+      ...(r.w.size
+        ? {
+            w: [...r.w]
+              .map(([i, [n7, n30]]): [number, number, number] => [writer(i), n7, n30])
+              .sort((a, b) => Math.max(b[1], b[2]) - Math.max(a[1], a[2]))
+              .slice(0, MAX_ROOM_WRITERS),
+          }
+        : {}),
       ...(() => {
         const ph = (prevRoom.get(room.id)?.ph ?? []).filter(([day]) => day > today - 31 && day < today);
         if (s) ph.push([today, s.tasksPending]);
@@ -264,7 +283,6 @@ export async function buildOrgSnapshot(
   const hist = (o.prev?.v === SNAP_V ? o.prev.hist : []).filter((h) => h.day > today - 60 && h.day < today);
   if (withState.length)
     hist.push({ day: today, open: withState.reduce((a, r) => a + r.state!.open, 0), pending: withState.reduce((a, r) => a + r.state!.tasksPending, 0) });
-  const top = periods.at(-1)!;
   return {
     v: SNAP_V,
     org,
@@ -275,11 +293,7 @@ export async function buildOrgSnapshot(
     daily,
     hist,
     writers: Object.fromEntries(periods.map((p) => [p, orgWriters.get(p)!.size])),
-    people: people
-      .filter((p) => personN.has(p.email))
-      .map((p) => ({ email: p.email, name: p.name, p: personN.get(p.email)! }))
-      .sort((a, b) => (b.p[top] ?? 0) - (a.p[top] ?? 0))
-      .slice(0, 50),
+    people: wrote.map((p) => ({ email: p.email, name: p.name })),
     coverage: {
       stateAsked: asked.length,
       stateFailed: [...states.values()].filter((s) => !s).length,
@@ -381,11 +395,16 @@ export function viewOf(s: Snapshot, mine: ReadonlySet<string>, days: Period, sor
         };
       }),
     closed: totalsOf(closed),
-    people: s.people
-      .filter((p) => (p.p[days] ?? 0) > 0)
-      .sort((a, b) => (b.p[days] ?? 0) - (a.p[days] ?? 0))
-      .slice(0, 10)
-      .map((p) => ({ name: p.name || p.email.split("@")[0], email: p.email, messages: p.p[days] ?? 0 })),
+    // Only the rooms this viewer sees: a closed room's messages stay in the totals, never on a person.
+    people: (() => {
+      const n = new Map<number, number>();
+      for (const r of visible) for (const [i, n7, n30] of r.w ?? []) n.set(i, (n.get(i) ?? 0) + (days === 7 ? n7 : n30));
+      return [...n]
+        .filter(([i, k]) => k > 0 && s.people[i])
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([i, k]) => ({ name: s.people[i].name || s.people[i].email.split("@")[0], email: s.people[i].email, messages: k }));
+    })(),
     coverage: { ...s.coverage, noState: s.rooms.filter((r) => !r.state).length },
   };
 }
