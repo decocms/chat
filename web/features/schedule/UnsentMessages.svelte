@@ -31,7 +31,7 @@
 
 {#each items as item (item.id)}<div
     data-schedule-unsent={item.id}
-    class="w-full max-w-100 self-center rounded-xl bg-muted px-4 py-3.5 text-left"
+    class="w-full max-w-100 self-center rounded-xl bg-muted/50 px-4 py-3.5 text-left"
   >
     <p class="m-0 mb-1 text-xs font-medium text-destructive-text">
       {t("Mensagem programada não enviada")}

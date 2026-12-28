@@ -437,7 +437,7 @@ try {
     });
     await expect(
       ana.locator("[data-composer] [data-composer-attachment]"),
-    ).toHaveCount(1);
+    ).toContainText("Pronto");
     await ana.locator("[data-composer-more]").click();
     await expect(item).toContainText("sem anexos por enquanto");
     await item.click();
