@@ -2293,6 +2293,13 @@ export const BotPostBody = z.object({
   reply_to: z.optional(z.int()),
   client_id: z.optional(z.string()),
 });
+/** The `meta` field of a channel bot's image (POST /bot/:id/rooms/:room/image): a post's fields, the text is the caption. */
+export const BotImageMeta = z.object({
+  text: z.optional(z.string()),
+  thread: z.optional(z.string()),
+  reply_to: z.optional(z.int()),
+  client_id: z.optional(z.string()),
+});
 /** A channel bot opening a thread from a public line of the room (POST /bot/:id/rooms/:room/thread). */
 export const BotThreadBody = z.object({
   from_message_id: z.int(),

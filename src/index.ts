@@ -1,5 +1,5 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { botAckRoute, botAvatar, botMembersRoute, botPostRoute, botThreadRoute } from "./channelBot";
+import { botAckRoute, botAvatar, botImageRoute, botMembersRoute, botPostRoute, botThreadRoute } from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { pictureResponse } from "./avatarStore";
 import { agentAvatarKey } from "./agentAdmin";
@@ -1027,6 +1027,7 @@ app.post("/hooks/:id", hookRoute);
 // A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
 app.get("/bot/:id/rooms/:room/members", botMembersRoute);
 app.post("/bot/:id/rooms/:room/post", botPostRoute);
+app.post("/bot/:id/rooms/:room/image", botImageRoute);
 app.post("/bot/:id/rooms/:room/ack", botAckRoute);
 app.post("/bot/:id/rooms/:room/thread", botThreadRoute);
 // A room app's public link (src/share.ts): no session, before the sign-in check below.
