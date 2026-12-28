@@ -10288,4 +10288,31 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: A daily rollup of the active people (cheaper, but a new table and a writer; it can come later). A new index on `events` (a migration on a large table). Store each finished week (more state in `report_state`).
 - Risk: low. When D1 is overloaded for longer than the retries and nothing is stored, the report still answers 500.
 - Undo: Revert the pull request.
+
+### 2026-12-24 · feat/message-app-embed · App in a message: the open details
+
+- Agent: claude-opus-5-5
+- Context: Gui selected option A in deco.chat thread c8755d21: a doc marker `[[app:…]]` alone on a line of a message draws the doc's app there, at most 3 open by themselves. The points below are the ones that the spec did not give.
+- Decision:
+  - A new small component, `web/features/chat/MessageApp.svelte`, picks between the doc's `DeferredDocumentApp` and the "Carregar app" placeholder. `DocumentApp.svelte` has no Tamanho select and a rounded border when it gets no `resize` (in a message, the size changes by an edit).
+  - A marker is a line of its own (not a markdown paragraph, as in the doc), outside a ``` fence. Two lines of text and a marker with no empty line between them still give an app.
+  - "The 3 newest" counts the apps of the rows that the chat draws, from the end (`messageApps.ts liveMessageApps`). It does not look at what is on screen: the newest rows are at the end, where the chat opens. An app that opened stays open when newer apps come, so a frame is never closed under the reader.
+  - A message with an app does not fold ("ver mais"): the fold cap (428 px) is smaller than an M or G app.
+  - The preview and the push say `App: <tool>` for a marker line, and `App` for an html embed with no text (the same word in Portuguese and English, as they are stored once for all readers). A file-only push now has the file's name, not an empty body.
+  - The server counts a posted message with a marker (`track` `message_app`, dim `by`).
+- Other options: an IntersectionObserver that opens only the apps on screen (more code; the 3-app cap already stops the burst); close the older app when a 4th comes (the reader loses what they use).
+- Risk: low. A message without `[[app:` takes the same path as before.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-28 · fix/growth-report-d1-window · A report's D1 statement waits out the overload window
+
+- Agent: claude-opus-5-6
+- Context: After #1738 the growth report still answered 500 at times. The Worker log of 2026-12-28 14:21 UTC gives the exception: `D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.` The 30-day report answered 200 after 5 repeated reads and was stored. The 14-day one failed after 3 tries inside 1 second. Two more requests failed with no repeated read, so the statement that failed was one that `readD1` did not cover (the room check, the stored report or its lease; the log does not say which).
+- Decision:
+  - `readD1` (now `src/d1Read.ts`) waits 1, 3 and 7 seconds: together, more than the 10-second window.
+  - `sharedReport` uses it for the stored report, the lease and the write of the result, so the costs and AI spend reports get it too. The growth route uses it for the room check.
+- Other options: Only add longer waits (the reads outside the scans still fail). Answer 503 and let the app ask again (every app copy needs a change). Find what overloads D1: necessary, but separate work.
+- Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
+- Undo: Revert the pull request.
 - Status: open
