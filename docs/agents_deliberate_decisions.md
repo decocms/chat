@@ -10342,5 +10342,5 @@ an image somewhere else.
 - The body is read with `requestBytes` (bounded, chunked or not) before `formData()`, so a body with no
   `Content-Length` cannot make the Worker buffer more than 5 MB + 16 KB.
 - Known gap: two concurrent first calls with one `client_id` can both pass the repeat check and both store the file;
-  the second line is refused by `agentPost` and its file stays unattached. Rare (a client retrying before the first
+  `agentPost` answers the second as a repeat of the first, and its file stays unattached. Rare (a client retrying before the first
   answer), and the cost is one stored file, so no lock.
