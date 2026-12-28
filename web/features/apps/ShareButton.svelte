@@ -5,6 +5,7 @@
   import type { AppShare } from "./share";
   import {
     appShareLinks,
+    appShareVisibility,
     askShareLink,
     setShareLink,
     shareLinks,
@@ -72,20 +73,7 @@
       url: links.app,
     },
   ]);
-  const rows = $derived([
-    {
-      value: "private" as const,
-      icon: "lock-01" as const,
-      label: t("Privado"),
-      hint: t("Só quem está na sala"),
-    },
-    {
-      value: "public" as const,
-      icon: "globe-02" as const,
-      label: t("Público"),
-      hint: t("Qualquer pessoa com o link"),
-    },
-  ]);
+  const rows = $derived(appShareVisibility(share, t));
 </script>
 
 <Popover bind:open
@@ -114,9 +102,11 @@
             >{/snippet}</PopoverTrigger
         >{/snippet}</TooltipTrigger
     ><TooltipContent side="bottom"
-      >{t("Compartilhar")} · {link
-        ? t("Público: qualquer pessoa com o link")
-        : t("Privado: só quem está na sala")}</TooltipContent
+      >{t("Compartilhar")} · {share.private
+        ? t("Sala privada: só membros abrem este app")
+        : link
+          ? t("Público: qualquer pessoa com o link")
+          : t("Privado: só quem está na sala")}</TooltipContent
     ></Tooltip
   ><PopoverContent
     align="end"
@@ -141,32 +131,41 @@
           ><Icon icon="copy-01" size={16} /></button
         >{/each}
     </div>
-    <p class="m-0 mt-3 mb-2 text-xs font-semibold text-muted-foreground">
-      {t("Quem vê este app")}
-    </p>
-    <div
-      role="radiogroup"
-      aria-label={t("Quem vê este app")}
-      class="grid gap-1"
-    >
-      {#each rows as row (row.value)}{@const on =
-          (row.value === "public") === !!link}<button
-          type="button"
-          role="radio"
-          aria-checked={on}
-          disabled={busy || link === undefined}
-          data-app-share-option={row.value}
-          class={cn(
-            "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-60",
-            on && "bg-accent",
-          )}
-          onclick={() => void set(row.value)}
-          ><Icon icon={row.icon} size={16} /><span class="grid flex-1"
-            ><span class="font-medium">{row.label}</span><span
-              class="text-xs text-muted-foreground">{row.hint}</span
-            ></span
-          >{#if on}<Icon icon="check-circle" size={16} />{/if}</button
-        >{/each}
-    </div>
+    {#if share.private}<p
+        data-app-share-private
+        class="m-0 mt-3 flex items-center gap-2 px-2 text-xs text-muted-foreground"
+      >
+        <Icon icon="lock-01" size={14} />{t(
+          "Sala privada: só membros abrem este app",
+        )}
+      </p>{:else}
+      <p class="m-0 mt-3 mb-2 text-xs font-semibold text-muted-foreground">
+        {t("Quem vê este app")}
+      </p>
+      <div
+        role="radiogroup"
+        aria-label={t("Quem vê este app")}
+        class="grid gap-1"
+      >
+        {#each rows as row (row.value)}{@const on =
+            (row.value === "public") === !!link}<button
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={busy || link === undefined}
+            data-app-share-option={row.value}
+            class={cn(
+              "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-60",
+              on && "bg-accent",
+            )}
+            onclick={() => void set(row.value)}
+            ><Icon icon={row.icon} size={16} /><span class="grid flex-1"
+              ><span class="font-medium">{row.label}</span><span
+                class="text-xs text-muted-foreground">{row.hint}</span
+              ></span
+            >{#if on}<Icon icon="check-circle" size={16} />{/if}</button
+          >{/each}
+      </div>
+    {/if}
   </PopoverContent></Popover
 >
