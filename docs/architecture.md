@@ -501,6 +501,16 @@ Viktor, 2026-12-18. A room can belong to an organization of deco Studio. deco.ch
 - `GET /api/org/rooms` answers `orgs` (each with `main`, the room, or null) and `orgs_state` (`fresh`, `stale`, `none`). Its `rooms` also has the rooms open to your organizations (`org_id`). `/api/me` sends `org_id` on each room (one more column in its existing query, no new query). With `?preview=orgs` the web shows your organizations on top of "Salas da empresa" (with "Abrir" when the main room exists), "Organização" in "Nova sala", and "Aberta para membros da <org>" in People and the invite dialog.
 - Cost: `/api/me` and the Inbox do not read Studio or a new table. `GET /api/org/rooms` reads D1 only for a person with a company domain or an organization: one indexed read for the rooms of the organizations.
 
+## Company activity map
+
+Gui, 2026-12-28. `src/orgActivity.ts`. For a person with a company email: per room of the company, the messages, threads opened and done, tasks pending and done, people and agents, with a trend against the previous period (7 or 30 days).
+
+- The company is the email domain (`orgDomain`, a verified alias included), not a deco organization. Its rooms: owned by one of its people or open to the domain. DMs, smart Inboxes, chat channels, guide rooms, archived rooms and Sala privada rooms are not counted.
+- Access: the caller sees by name only the rooms they are in and the rooms open to the domain. The other rooms are only in the totals and in `closed` (a count, no name, no id). A free-provider email is refused.
+- Storage: one D1 row per company (`org_activity`: the snapshot as JSON, `built_at`, `wanted_at`, a build lease and `failed_at`). The cron trigger `*/10 * * * *` (`src/index.ts`, `ORG_ACTIVITY_CRON`) rebuilds the companies that someone looked at in the last 7 days. A request reads the row and the caller's memberships. Only a company's first request builds; a snapshot older than 25 minutes is served and rebuilt in the background; a failed build waits 5 minutes and keeps the old snapshot.
+- One build: 7 D1 queries (the events query reads the `message` and `epic_status` events of 60 days through `events_name_ts`) and at most 150 `Book.orgStats` calls, 8 at a time.
+- Surfaces: the agents' MCP tool `org_activity` with the MCP app `ui://deco-chat/org` (resources/read on `/mcp`, for deco Studio), and the built-in connection `dec0dec0dec0` of every room (`src/mcpconn.ts`): `[[app:dec0dec0dec0/org_activity]]` in a doc. The view is in `mcp-app/` (the same bundle as the admin MCP).
+
 ## Error codes
 
 - An error answer has a stable `code` (`shared/errorCodes.ts`, `ERROR_CODES`) next to its old text. A client shows its own sentence for the code and puts the text in its log. The text stays for the clients that read only it.

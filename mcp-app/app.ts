@@ -22,6 +22,22 @@ type Admin = {
   users: Array<{ email: string; name: string | null; created_at: number; books: number; last_seen: number | null; agent_at: number | null }>;
   books: Array<{ id: string; title: string; folder: string | null; owner: string; members: number; messages: number; updated_at: number }>;
 };
+type OrgRoom = {
+  id: string; title: string; url: string; member: boolean; open: boolean; messages: number; agentMessages: number; trend: number | null;
+  threadsOpened: number; threadsDone: number; openThreads: number | null; tasksPending: number | null; tasksDone: number | null;
+  members: number; agents: number; writers: number; last: number | null;
+};
+type OrgTotals = { rooms: number; messages: number; threadsOpened: number; threadsDone: number; tasksPending: number; tasksDone: number };
+type Org = {
+  org: string; days: number; sort: OrgSort; builtAt: number;
+  totals: OrgTotals & { activeRooms: number; prevMessages: number; trend: number | null; agentMessages: number; people: number; agents: number };
+  daily: Array<{ day: string; messages: number; agentMessages: number; done: number }>;
+  rooms: OrgRoom[];
+  closed: OrgTotals;
+  people: Array<{ name: string; email: string; messages: number }>;
+  coverage: { noState: number; truncated: boolean };
+};
+type OrgSort = "movement" | "threads" | "done" | "pending" | "members";
 type Traffic = {
   days: number;
   filters: Record<string, string | null>;
@@ -47,7 +63,10 @@ function ago(ts: number | null) {
 }
 const dayLabel = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
-let view: "admin" | "traffic" = "admin";
+let view: "admin" | "traffic" | "org" = "admin";
+let sort: OrgSort = "movement";
+let orgRooms: OrgRoom[] = [];
+let orgLast: Org | null = null;
 let days = 30;
 let filters: Record<string, string> = {};
 const app = new App({ name: "deco.chat back office", version: "0.1.0" }, {});
@@ -61,7 +80,8 @@ async function call<T>(name: string, args: Record<string, unknown>): Promise<T> 
 async function load() {
   root.setAttribute("aria-busy", "true");
   try {
-    if (view === "admin") renderAdmin(await call<Admin>("admin_overview", { days }));
+    if (view === "org") renderOrg(await call<Org>("org_activity", { days, sort }));
+    else if (view === "admin") renderAdmin(await call<Admin>("admin_overview", { days }));
     else renderTraffic(await call<Traffic>("traffic_overview", { days, ...filters }));
   } catch (e) {
     root.innerHTML = `${header()}<div class="err">${esc(e instanceof Error ? e.message : e)}</div>`;
@@ -70,6 +90,7 @@ async function load() {
 }
 
 function header() {
+  if (view === "org") return orgHeader();
   return `<header>
     <span class="brand">deco.chat</span>
     <div class="tabs" role="tablist">
@@ -234,6 +255,118 @@ function renderAdmin(d: Admin) {
   </div>`;
 }
 
+
+// ---- Company activity (org_activity): a treemap of rooms, rankings and activity per day ----
+const SORT_LABEL: Record<OrgSort, string> = { movement: "Movimento", threads: "Threads", done: "Feitas", pending: "Pendentes", members: "Pessoas" };
+const metricOf = (r: OrgRoom, by: OrgSort) =>
+  by === "threads" ? r.threadsOpened : by === "done" ? r.threadsDone : by === "pending" ? (r.tasksPending ?? 0) : by === "members" ? r.members : r.messages;
+const closedMetric = (c: OrgTotals, by: OrgSort) =>
+  by === "threads" ? c.threadsOpened : by === "done" ? c.threadsDone : by === "pending" ? c.tasksPending : by === "members" ? 0 : c.messages;
+const closedLabel = (n: number) => `${fmt(n)} ${n === 1 ? "sala fechada" : "salas fechadas"}`;
+const trendText = (t: number | null) => (t === null ? "" : `${t > 0 ? "+" : ""}${t}%`);
+
+function orgHeader() {
+  return `<header>
+    <span class="brand">deco.chat</span><span class="muted">atividade da empresa</span>
+    <span class="spacer"></span>
+    <div class="pills" aria-label="Ordenar">${(Object.keys(SORT_LABEL) as OrgSort[]).map((k) => `<button data-sort="${k}" class="${sort === k ? "on" : ""}">${SORT_LABEL[k]}</button>`).join("")}</div>
+    <div class="pills" aria-label="Período">${[7, 30].map((d) => `<button data-days="${d}" class="${days === d ? "on" : ""}">${d}d</button>`).join("")}</div>
+  </header>`;
+}
+
+type Tile = { value: number; room?: OrgRoom; label: string };
+type Box = { x: number; y: number; w: number; h: number };
+/** Binary treemap: split the (sorted) list where the sums are closest to half, along the longer side. */
+function layout(items: Tile[], b: Box, out: Array<[Tile, Box]> = []) {
+  if (!items.length) return out;
+  if (items.length === 1) return out.push([items[0], b]), out;
+  const total = items.reduce((a, t) => a + t.value, 0);
+  let acc = 0, cut = 1;
+  for (let i = 0; i < items.length - 1; i++) {
+    acc += items[i].value;
+    cut = i + 1;
+    if (acc >= total / 2) break;
+  }
+  const left = items.slice(0, cut), share = left.reduce((a, t) => a + t.value, 0) / total;
+  if (b.w >= b.h) {
+    layout(left, { ...b, w: b.w * share }, out);
+    layout(items.slice(cut), { ...b, x: b.x + b.w * share, w: b.w * (1 - share) }, out);
+  } else {
+    layout(left, { ...b, h: b.h * share }, out);
+    layout(items.slice(cut), { ...b, y: b.y + b.h * share, h: b.h * (1 - share) }, out);
+  }
+  return out;
+}
+
+function treemap(d: Org) {
+  const tiles: Tile[] = d.rooms.map((r) => ({ value: metricOf(r, sort), room: r, label: r.title })).filter((t) => t.value > 0).slice(0, 40);
+  const closed = closedMetric(d.closed, sort);
+  if (d.closed.rooms && closed > 0) tiles.push({ value: closed, label: closedLabel(d.closed.rooms) });
+  tiles.sort((a, b) => b.value - a.value);
+  if (!tiles.length) return `<div class="empty">Nada em ${SORT_LABEL[sort].toLowerCase()} nos últimos ${d.days} dias.</div>`;
+  const max = tiles[0].value;
+  return `<div class="tree" role="list">${layout(tiles, { x: 0, y: 0, w: 100, h: 100 })
+    .map(([t, b]) => {
+      const pos = `left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%`;
+      // a small tile keeps its number; the name is in its tooltip
+      const small = b.w < 14 || b.h < 16 ? " small" : "";
+      const val = `${fmt(t.value)} ${SORT_LABEL[sort].toLowerCase()}`;
+      if (!t.room) return `<div class="tile closed${small}" role="listitem" style="${pos}" data-tip="${esc(`${t.label} · ${val} · sem nome: você não está nelas`)}"><span>${esc(t.label)}</span><b class="num">${fmt(t.value)}</b></div>`;
+      const r = t.room;
+      // one hue; stronger = more of the chosen metric
+      const strength = 14 + Math.round((t.value / max) * 34);
+      return `<button class="tile${small}" role="listitem" style="${pos};--k:${strength}%" data-open="${esc(r.url)}" data-tip="${esc(`${r.title} · ${val}${r.trend !== null && sort === "movement" ? ` (${trendText(r.trend)})` : ""} · abrir sala`)}"><span>${esc(r.title)}</span><b class="num">${fmt(t.value)}</b></button>`;
+    })
+    .join("")}</div>`;
+}
+
+function ranking(title: string, by: OrgSort, sub: (r: OrgRoom) => string) {
+  const rows = [...orgRooms].filter((r) => metricOf(r, by) > 0).sort((a, b) => metricOf(b, by) - metricOf(a, by)).slice(0, 6);
+  const max = Math.max(...rows.map((r) => metricOf(r, by)), 1);
+  return `<div class="card"><h3>${title}</h3>${rows.length
+    ? `<div class="rank">${rows.map((r) => `<button class="row" data-open="${esc(r.url)}" title="${esc(r.title)}"><i class="fill" style="width:${(metricOf(r, by) / max) * 100}%"></i><span>${esc(r.title)}</span><span class="c num">${sub(r)}</span></button>`).join("")}</div>`
+    : `<div class="muted">Nada no período.</div>`}</div>`;
+}
+
+function renderOrg(d: Org) {
+  orgLast = d;
+  days = d.days;
+  sort = d.sort;
+  orgRooms = d.rooms;
+  const t = d.totals;
+  const series = d.daily.map((x) => ({ day: x.day, names: { messages: { events: x.messages, visitors: 0 }, agents: { events: x.agentMessages, visitors: 0 }, done: { events: x.done, visitors: 0 } } }));
+  const kpi = (l: string, v: number, sub: string) => `<div class="kpi"><div class="l">${l}</div><div class="v num">${fmt(v)}</div><div class="d">${sub}</div></div>`;
+  root.innerHTML = `${orgHeader()}
+  <div class="kpis">
+    ${kpi("Mensagens", t.messages, t.trend === null ? `${d.days}d` : `${trendText(t.trend)} vs ${d.days}d anteriores`)}
+    ${kpi("Salas com movimento", t.activeRooms, `de ${fmt(t.rooms)} da ${esc(d.org)}`)}
+    ${kpi("Threads abertas", t.threadsOpened, `${fmt(t.threadsDone)} feitas`)}
+    ${kpi("Tarefas pendentes", t.tasksPending, `${fmt(t.tasksDone)} feitas`)}
+    ${kpi("Pessoas escrevendo", t.people, `${fmt(t.agents)} agents nas salas`)}
+  </div>
+  <div class="stack"><div class="card"><h3>Salas por ${SORT_LABEL[sort].toLowerCase()} <small>${d.days}d · clique para abrir · atualizado há ${ago(d.builtAt)}</small></h3>${treemap(d)}
+    ${d.closed.rooms ? `<div class="muted" style="margin-top:8px">${closedLabel(d.closed.rooms)}: só nos totais, sem nome (${fmt(d.closed.messages)} mensagens).</div>` : ""}
+    ${d.coverage.noState ? `<div class="muted">${fmt(d.coverage.noState)} salas sem contagem de threads e tarefas (sem movimento recente ou sem resposta).</div>` : ""}</div></div>
+  <div class="stack"><div class="card"><h3>Atividade por dia <small>cada gráfico na sua própria escala</small></h3><div class="multiples">
+    ${[["messages", "Mensagens", slot(0)], ["agents", "Mensagens de agents", slot(1)], ["done", "Threads feitas", slot(2)]]
+      .map(([k, l, c]) => `<div class="mult"><div class="t"><span><i class="key" style="background:${c}"></i>${l}</span><b class="num">${fmt(series.reduce((a, x) => a + (x.names as Record<string, { events: number }>)[k].events, 0))}</b></div>${bars(series, k, c, l)}</div>`)
+      .join("")}</div></div></div>
+  <div class="grid3">
+    ${ranking("Mais movimento", "movement", (r) => `${fmt(r.messages)}${r.trend !== null ? ` · ${trendText(r.trend)}` : ""}`)}
+    ${ranking("Mais threads", "threads", (r) => `${fmt(r.threadsOpened)} abertas`)}
+    ${ranking("Mais feitas", "done", (r) => `${fmt(r.threadsDone)} feitas`)}
+    ${ranking("Mais pendentes", "pending", (r) => `${fmt(r.tasksPending ?? 0)} tarefas`)}
+    ${ranking("Mais pessoas", "members", (r) => `${fmt(r.members)} · ${fmt(r.agents)} agents`)}
+    <div class="card"><h3>Quem mais escreveu <small>${d.days}d</small></h3>${d.people.length
+      ? `<div class="rank">${d.people.slice(0, 6).map((p) => `<div class="row" title="${esc(p.email)}"><span>${esc(p.name)}</span><span class="c num">${fmt(p.messages)}</span></div>`).join("")}</div>`
+      : `<div class="muted">Ninguém no período.</div>`}</div>
+  </div>
+  <div class="stack"><div class="card"><h3>Todas as salas que você vê <small>tabela</small></h3><div class="tablewrap"><table><thead><tr><th>Sala</th><th class="r">Msgs</th><th class="r">Tendência</th><th class="r">Threads</th><th class="r">Feitas</th><th class="r">Pendentes</th><th class="r">Pessoas</th><th class="r">Última</th></tr></thead><tbody>${d.rooms
+    .slice(0, 50)
+    .map((r) => `<tr><td><button class="link" data-open="${esc(r.url)}">${esc(r.title)}</button></td><td class="r num">${fmt(r.messages)}</td><td class="r num">${trendText(r.trend) || "—"}</td><td class="r num">${fmt(r.threadsOpened)}</td><td class="r num">${fmt(r.threadsDone)}</td><td class="r num">${r.tasksPending === null ? "—" : fmt(r.tasksPending)}</td><td class="r num">${fmt(r.members)}</td><td class="r">${ago(r.last)}</td></tr>`)
+    .join("") || `<tr><td colspan="8" class="muted">Nenhuma sala.</td></tr>`}</tbody></table></div></div></div>`;
+}
+
 const PANELS: Array<[string, string]> = [
   ["path", "Páginas"],
   ["ref", "Origens"],
@@ -272,6 +405,12 @@ function renderTraffic(d: Traffic) {
 root.addEventListener("click", (e) => {
   const t = (e.target as HTMLElement).closest("button");
   if (!t) return;
+  if (t.dataset.open) return void app.openLink({ url: t.dataset.open });
+  if (t.dataset.sort) {
+    sort = t.dataset.sort as OrgSort;
+    // sorting changes nothing in the data: redraw without a call
+    return void (orgLast && renderOrg({ ...orgLast, sort }));
+  }
   if (t.dataset.view) {
     view = t.dataset.view as typeof view;
     if (view === "traffic" && days > 30) days = 30;
@@ -299,9 +438,10 @@ root.addEventListener("pointerleave", () => tip.classList.remove("on"));
 
 app.ontoolresult = (r) => {
   // the tool that opened us already ran: render its result without a second call
-  const sc = r.structuredContent as Admin | Traffic | undefined;
+  const sc = r.structuredContent as Admin | Traffic | Org | undefined;
   if (!sc || r.isError) return;
-  if ("kpis" in sc) (view = "admin"), (days = sc.days), renderAdmin(sc);
+  if ("closed" in sc) (view = "org"), renderOrg(sc);
+  else if ("kpis" in sc) (view = "admin"), (days = sc.days), renderAdmin(sc);
   else if ("dimensions" in sc) (view = "traffic"), (days = sc.days), renderTraffic(sc);
 };
 app.onhostcontextchanged = (ctx) => applyHost(ctx);
@@ -315,6 +455,7 @@ function applyHost(ctx: ReturnType<App["getHostContext"]>) {
 await app.connect();
 const ctx = app.getHostContext();
 applyHost(ctx);
-view = ctx?.toolInfo?.tool.name === "traffic_overview" ? "traffic" : "admin";
-days = view === "traffic" ? 7 : 30;
+const opened = ctx?.toolInfo?.tool.name;
+view = opened === "org_activity" ? "org" : opened === "traffic_overview" ? "traffic" : "admin";
+days = view === "admin" ? 30 : 7;
 if (root.querySelector(".empty")) void load();

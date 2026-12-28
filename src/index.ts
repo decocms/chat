@@ -111,6 +111,7 @@ import {
   storeFile,
   waitsFor,
   openRoom,
+  bookOrgStats,
 } from "./rooms";
 import { requestContext, track } from "./track";
 import { recordOldRoute } from "./legacy";
@@ -136,6 +137,7 @@ import {
   AGENT_ENTITY_ALTERS,
 } from "./agentEntity";
 import { USERS_DOMAIN_INDEX } from "./orgDomains";
+import { ORG_ACTIVITY_SCHEMA, refreshOrgSnapshots } from "./orgActivity";
 import { AGENTS_KILLING_INDEX } from "./desiredState";
 import { RELEASE } from "../shared/release";
 import {
@@ -359,6 +361,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS rail_folders (email TEXT, id TEXT, name TEXT, tint TEXT, position INTEGER, created_at INTEGER, PRIMARY KEY (email, id))`,
   // What the cron keeps of the `events` rows it deletes, for the readers that need all time (src/eventRetention.ts).
   EVENT_TOTALS_SCHEMA,
+  // A company's activity map, rebuilt by the cron (src/orgActivity.ts).
+  ORG_ACTIVITY_SCHEMA,
   // Browser RUM rolled up on arrival (src/rum.ts): hourly histograms by device class, and errors by fingerprint.
   ...RUM_SCHEMA,
   // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
@@ -1775,6 +1779,8 @@ const appHandler: ExportedHandler<Env> = {
   fetch: (request, env, ctx) => app.fetch(request, env, ctx),
 };
 
+/** wrangler.jsonc triggers: this one only rebuilds the activity maps. */
+const ORG_ACTIVITY_CRON = "*/10 * * * *";
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
@@ -1825,8 +1831,17 @@ export default {
       ctx,
     );
   },
-  // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail.
-  scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail. Every 10 minutes: the companies' activity maps.
+  scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (event.cron === ORG_ACTIVITY_CRON) {
+      ctx.waitUntil(
+        ensureSchema(env.DB)
+          .then(() => refreshOrgSnapshots(env.DB, bookOrgStats(env)))
+          .then((n) => console.log("org activity", n))
+          .catch((e) => console.error("org activity", String(e))),
+      );
+      return;
+    }
     ctx.waitUntil(
       ensureSchema(env.DB)
         .then(() => sendDigests(env))

@@ -259,6 +259,9 @@ export async function rolloutRpc<T>(
     return undefined;
   }
 }
+/** Book.orgStats of one room, for the activity map (src/orgActivity.ts); undefined when it fails. */
+export const bookOrgStats = (env: Env) => (id: string, since: number[]) =>
+  rolloutRpc("orgStats", id, () => bookStub(env, id).orgStats(since));
 /** The co-editing relay for a room's doc (epic = "" for the room's own doc). */
 export const docRoomName = (id: string, epic?: string) =>
   epic ? `${id}~${epic}` : id;

@@ -5032,6 +5032,38 @@ export class Book extends DurableObject<Env> {
     for (const email of done.joined)
       await this.presenceLine(roomId, { t: "join", email });
   }
+  /** Counts for the company's activity map (src/orgActivity.ts): open and done threads, pending and done tasks, and
+   *  the threads opened since each time in `since` (ms, at most 4). Counts only, never a title. Deleted threads and
+   *  their tasks do not count. */
+  async orgStats(since: number[]): Promise<{
+    open: number;
+    done: number;
+    tasksPending: number;
+    tasksDone: number;
+    opened: number[];
+  }> {
+    const cut = since.slice(0, 4).map(Number);
+    const e = this.sql
+      .exec<Record<string, number>>(
+        `SELECT count(*) AS n, coalesce(sum(coalesce(done, 0) > 0), 0) AS done${cut.map((_, i) => `, coalesce(sum(ts >= ?${i + 1}), 0) AS o${i}`).join("")}
+           FROM epics WHERE killed IS NULL`,
+        ...cut,
+      )
+      .one();
+    const t = this.sql
+      .exec<{ n: number; done: number }>(
+        `SELECT count(*) AS n, coalesce(sum(done = 1), 0) AS done FROM tasks
+          WHERE epic_id IS NULL OR epic_id NOT IN (SELECT id FROM epics WHERE killed IS NOT NULL)`,
+      )
+      .one();
+    return {
+      open: e.n - e.done,
+      done: e.done,
+      tasksPending: t.n - t.done,
+      tasksDone: t.done,
+      opened: cut.map((_, i) => e[`o${i}`] ?? 0),
+    };
+  }
   async members(): Promise<string[]> {
     const id = this.get("book_id");
     if (!id) return [];

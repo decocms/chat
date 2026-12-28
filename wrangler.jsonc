@@ -62,7 +62,7 @@
     "STUDIO_ORIGIN": "https://studio.decocms.com"
   },
   // The catch-up e-mail (src/digest.ts) at 8h and 18h São Paulo (11h and 21h UTC). Previews get no cron.
-  "triggers": { "crons": ["0 11,21 * * *"] },
+  "triggers": { "crons": ["0 11,21 * * *", "*/10 * * * *"] },
   "observability": { "enabled": true },
   // Worker Previews (one per branch) inherit nothing from above. They get their own D1, KV and R2, so a branch never
   // touches production data, and each Preview gets its own Durable Object storage. No routes, no cron.

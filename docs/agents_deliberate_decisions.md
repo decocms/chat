@@ -10327,6 +10327,23 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: an IntersectionObserver that opens only the apps on screen (more code; the 3-app cap already stops the burst); close the older app when a 4th comes (the reader loses what they use).
 - Risk: low. A message without `[[app:` takes the same path as before.
 - Undo: revert the commit.
+
+### 2026-12-28 · feat/org-activity-map · Company activity map: org, rooms, cost and the room app
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for an MCP app that shows, for a company (deco.cx), which rooms have the most movement, threads, done, pending and members. The request did not say how the company and its rooms are found, what "movement" is, or how a room shows the app without a connection.
+- Decision:
+  - The company is the caller's verified email domain (`orgDomain`, so a verified alias is the same company). Not the deco Studio organization: its members come from Studio per person, and the cron cannot ask Studio.
+  - A company's rooms are the rooms whose owner is one of its people, or that are open to its domain (`books.org`). DMs, smart Inboxes, chat channels, guide rooms, archived rooms and Sala privada rooms are not counted. A room open only to a Studio organization (`org_open`) counts as closed for a caller who is not in it.
+  - "Movement" is the messages of the period (people and agents). Threads opened come from each room's Book (`epics.ts`), threads done from the `epic_status` events, tasks pending and done from the Book now (not per period).
+  - Days are UTC days. The snapshot is one D1 row per company (`org_activity`), not KV: no new binding.
+  - A new cron trigger `*/10 * * * *` in `wrangler.jsonc` rebuilds only the companies that someone looked at in the last 7 days. The digest and the prune still run only on `0 11,21 * * *`. This changes the deploy configuration: a human must approve it before the merge.
+  - At most 150 Book calls per build (the rooms with the most messages in 60 days); the other rooms show no thread and task counts, and the app says how many.
+  - The room app is a built-in connection with the fixed id `dec0dec0dec0` (the 12-hex format that every client already checks), listed only for a person with a company email: `[[app:dec0dec0dec0/org_activity]]`.
+  - The top people are the company's people only: a guest's email is never listed.
+- Other options: a KV namespace (a new binding); request-time stale-while-revalidate only (no cron change, but the first look after a quiet hour is old); a new id format like `deco` (five regexes in web, shared and the Book to change); counting threads from `thread_create` events (not every path tracks it).
+- Risk: medium (the cron trigger and the Book fan-out cost; the counts are new numbers people will read)
+- Undo: remove the trigger and the `ORG_ACTIVITY_CRON` branch in `src/index.ts`, the tool in `src/agent.ts` and the built-in connection in `src/mcpconn.ts`; the `org_activity` table can stay.
 - Status: open
 
 ### 2026-12-28 · feat/scheduled-messages · "Programar envio": the points that the mock left open
