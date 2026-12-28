@@ -10297,4 +10297,19 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Other options: Only add longer waits (the reads outside the scans still fail). Answer 503 and let the app ask again (every app copy needs a change). Find what overloads D1: necessary, but separate work.
 - Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
 - Undo: Revert the pull request.
+
+### 2026-12-28 · feat/item-picks · `[[` in the composer lists the room's apps and files
+
+- Agent: claude-opus-5-5
+- Context: Gui asked (PR #1687) that `[[` in the composer opens a list like `@` and `#`, with the room's apps (they insert `[[app:room/<name>]]`) and files (they insert a reference that draws as a chip and opens the file).
+- Decision:
+  - A file writes its existing room link, `<origin>/b/<room>#f<id>`. The chat already draws it as the file's chip and opens the file (`rich-text/links.ts fileTarget`). No new `[[file:…]]` marker.
+  - An app's marker draws only on a line of its own, so a pick puts it on its own line (a new line before it when the line has text, and one after it).
+  - The list is the same listbox, keys and close rules as `#` (in `ComposerForm.svelte`), not a new component. Apps first (at most 6), then files, the newest version of each name, newest first, at most 12 rows. The app pages (`apps/*.html`) are not listed again as files.
+  - Only the room's composer. The editor of a sent message and the doc editor do not share the `#` list, so they do not get `[[`.
+  - The field shows the inserted text as it is (no chip in the field for a file link or a marker).
+  - No new `track()`: a sent app line is already counted by the server (`message_app`), and the `@` and `#` lists send no event of their own. The web has no generic event call to reuse.
+- Other options: a new `[[file:<id>|<name>]]` marker (a second format for the same link); a chip in the field for the file link (more code in `ChatField`).
+- Risk: low. `[[` was plain text before.
+- Undo: revert the commit.
 - Status: open

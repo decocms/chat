@@ -32,6 +32,8 @@ import { ownerHandle } from "../../../shared/refs/format";
 import { CHANNEL_KIND } from "../../../shared/channelBot";
 import type { LinkResolution } from "../../../shared/schemas";
 import { CALL_THREAD } from "../../../shared/call";
+import { roomApps } from "../apps/model";
+import { collectRoomFiles } from "../rich-text/roomFiles";
 export const AUDIO_EXT: Readonly<Record<string, string>> = {
   m4a: "audio/x-m4a",
   mp3: "audio/mpeg",
@@ -593,6 +595,52 @@ export function roomPicks(
     });
   }
   return items.length ? { start: caret - match[2].length - 1, items } : null;
+}
+/** `[[ven` in the draft suggests the room's apps (apps/<name>.html), then its files, newest first (Gui, PR #1687).
+ *  An app writes `[[app:room/<name>]]` (a message line that draws the app, chat/messageApps.ts); a file writes the
+ *  file's room link (`/b/<room>#f<id>`), which the chat already draws as the file's chip (rich-text/links.ts fileTarget). */
+export function itemPicks(
+  text: string,
+  caret: number,
+  room: Room,
+  origin: string,
+) {
+  const match = /(^|\s)\[\[([^\s[\]]*)$/u.exec(text.slice(0, caret));
+  if (!match) return null;
+  const query = fold(match[2]);
+  const matches = (name: string) => !query || fold(name).includes(query);
+  const items: ItemPick[] = roomApps(room)
+    .filter((app) => matches(app.tool))
+    .slice(0, 6)
+    .map((app) => ({ kind: "app", id: app.file.id, name: app.tool }));
+  // The newest version of each name; the app pages are listed above as apps.
+  const newest = new Map<string, Attachment>();
+  for (const file of collectRoomFiles(room))
+    if (
+      !/^apps\/[\w.-]+\.html$/i.test(file.name) &&
+      file.ts >= (newest.get(file.name)?.ts ?? -1)
+    )
+      newest.set(file.name, file);
+  for (const file of [...newest.values()].sort((a, b) => b.ts - a.ts)) {
+    if (items.length >= 12) break;
+    if (matches(file.name))
+      items.push({
+        kind: "file",
+        id: file.id,
+        name: file.name,
+        url: `${origin}/b/${room.id}#f${file.id}`,
+      });
+  }
+  return items.length ? { start: caret - match[2].length - 2, items } : null;
+}
+export type ItemPick =
+  | { kind: "app"; id: string; name: string }
+  | { kind: "file"; id: string; name: string; url: string };
+/** What a pick from the `[[` list writes. An app's marker draws only on a line of its own, so it gets one. */
+export function itemReference(pick: ItemPick, before: string) {
+  if (pick.kind === "file") return `${pick.url} `;
+  const line = before.slice(before.lastIndexOf("\n") + 1);
+  return `${line.trim() ? "\n" : ""}[[app:room/${pick.name}]]\n`;
 }
 export type RoomPick =
   | {

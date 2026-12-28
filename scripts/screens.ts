@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--item-picks] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4452,6 +4452,7 @@ try {
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("message-app")) await messageAppScreens(browser, shots);
+  if (flag("item-picks")) await itemPicksScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("doc-table") || flag("doc-table-before"))
     await docTableScreens(browser, shots);
@@ -10768,6 +10769,99 @@ async function messageAppScreens(
         (await chat.locator("[data-message-app-placeholder]").count()) === 0,
         `${scheme} ${width}: "Carregar app" opens it`,
       );
+      await page.close();
+    }
+  }
+}
+
+/** --item-picks: `[[` in the composer lists the room's apps and files (Gui, PR #1687). A room with apps/vendas.html and
+ *  notas.md. At 1440 px and 390 px, light and dark: the open list after `[[`, then `[[ven` + Enter (the app's line) and
+ *  `[[nota` + Enter (the file's link) sent, and the message with the app and the file's chip. The run fails if `[[` does
+ *  not open the list with both rows, or if the sent message does not draw the app and the chip. */
+async function itemPicksScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala dos arquivos",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  await tool("upload_file", {
+    room_id,
+    filename: "apps/vendas.html",
+    content_type: "text/html",
+    text: `<!doctype html><html><body style="margin:0;font:14px system-ui;padding:16px;color:#888"><b>Vendas da semana</b></body></html>`,
+  });
+  await tool("upload_file", {
+    room_id,
+    filename: "notas.md",
+    content_type: "text/markdown",
+    text: "# Notas\n\nTexto de teste.",
+  });
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`item-picks: ${text}`);
+    console.log(`item-picks: ok: ${text}`);
+  };
+  // The list follows the draft a frame later: wait for the count, not one read.
+  const count = async (rows: Locator, n: number) => {
+    for (let i = 0; i < 50 && (await rows.count()) !== n; i++)
+      await new Promise((done) => setTimeout(done, 100));
+    return (await rows.count()) === n;
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 400 ? 900 : 844 },
+        ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      const field = page.locator("textarea[data-rum-composer]").first();
+      await field.click();
+      await page.keyboard.type("Olha [[");
+      const rows = page.locator("[data-item-pick]");
+      await rows.first().waitFor();
+      check(
+        (await count(page.locator('[data-item-pick="app"]'), 1)) &&
+          (await count(page.locator('[data-item-pick="file"]'), 1)),
+        `${scheme} ${width}: [[ lists the app and the file`,
+      );
+      const list = `item-picks-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, list) });
+      shots.push(list);
+      await page.keyboard.type("ven");
+      check(
+        await count(rows, 1),
+        `${scheme} ${width}: typing filters the list`,
+      );
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("[[nota");
+      await page.locator('[data-item-pick="file"]').waitFor();
+      await page.keyboard.press("Enter");
+      check(
+        (await field.inputValue()).includes("[[app:room/vendas]]"),
+        `${scheme} ${width}: the app's line is in the draft`,
+      );
+      await page.locator("[data-composer-send]").first().click();
+      const sent = page
+        .locator("[data-chat-message]", { hasText: "Olha" })
+        .last();
+      await sent.locator('[data-rich-link="file"]').waitFor();
+      await sent
+        .locator("[data-document-app], [data-message-app-placeholder]")
+        .first()
+        .waitFor();
+      check(true, `${scheme} ${width}: the message draws the app and the file`);
+      await page.waitForTimeout(800);
+      const done = `item-picks-sent-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, done) });
+      shots.push(done);
       await page.close();
     }
   }

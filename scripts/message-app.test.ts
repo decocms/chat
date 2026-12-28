@@ -8,6 +8,8 @@ import {
   messageAppParts,
 } from "../web/features/chat/messageApps";
 import { appMarkerText } from "../shared/appMarker";
+import { itemPicks, itemReference } from "../web/features/composer/model";
+import { fileTarget } from "../web/features/rich-text/links";
 
 // The same stub as the other room tests (scripts/inbox-brief-open.test.ts): one module for every file of a `bun test` run.
 mock.module("cloudflare:workers", () => ({
@@ -97,5 +99,63 @@ describe("preview and push text", () => {
     expect(
       threadPushText("", undefined, [{ name: "embed.html", embed: true }]),
     ).toBe("App");
+  });
+});
+
+describe("[[ in the composer (itemPicks)", () => {
+  const file = (id: string, name: string, ts: number, type = "text/csv") => ({
+    id,
+    name,
+    type,
+    ts,
+    size: 1,
+    author: "ana@example.test",
+  });
+  const room = {
+    id: "abc123def456",
+    files: [
+      file("f1", "apps/vendas.html", 1, "text/html"),
+      file("f2", "vendas.csv", 2),
+      file("f3", "vendas.csv", 3),
+      file("f4", "notas.md", 4),
+    ],
+    messages: [],
+    origins: [],
+  } as never;
+  const origin = "http://127.0.0.1:8797";
+  test("[[ opens the room's apps, then its files (newest version), filtered as you type", () => {
+    expect(itemPicks("oi [", 4, room, origin)).toBeNull();
+    const all = itemPicks("[[", 2, room, origin)!;
+    expect(all.start).toBe(0);
+    expect(all.items.map((item) => `${item.kind}:${item.name}`)).toEqual([
+      "app:vendas",
+      "file:notas.md",
+      "file:vendas.csv",
+    ]);
+    const typed = itemPicks("Olha [[ven", 10, room, origin)!;
+    expect(typed.start).toBe(5);
+    expect(typed.items.map((item) => item.id)).toEqual(["f1", "f3"]);
+  });
+  test("a picked app is a line of its own that the message draws as the app", () => {
+    const pick = itemPicks("Olha [[ven", 10, room, origin)!.items[0]!;
+    const text = `Olha ${itemReference(pick, "Olha ")}`;
+    expect(messageAppParts(text)).toEqual([
+      { text: "Olha " },
+      {
+        marker: expect.objectContaining({ connection: "room", tool: "vendas" }),
+      },
+    ]);
+  });
+  test("a picked file is its room link, which the chat draws as the file's chip", () => {
+    const pick = itemPicks("[[notas", 7, room, origin)!.items[0]!;
+    const link = itemReference(pick, "").trim();
+    expect(link).toBe(`${origin}/b/abc123def456#ff4`);
+    const target = fileTarget(link, link, {
+      pageUrl: `${origin}/b/abc123def456`,
+      room,
+    } as never);
+    expect(target?.file).toEqual(
+      expect.objectContaining({ id: "f4", name: "notas.md" }),
+    );
   });
 });

@@ -1058,6 +1058,7 @@ const EN: Readonly<Record<string, string>> = {
   "ou Cmd+V": "or Cmd+V",
   "Mencionar alguém": "Mention someone",
   "Mencionar sala": "Mention a room",
+  "Apps e arquivos": "Apps and files",
   "Criar votação": "Create poll",
   "Mensagem…": "Message…",
   "Redimensionar documento": "Resize doc",
