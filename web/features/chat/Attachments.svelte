@@ -115,6 +115,7 @@
           {#snippet trailing()}{#if actions.appShare}<ShareButton
                 share={actions.appShare}
                 fileId={file.id}
+                {tool}
                 t={vb.t}
               />{/if}<IconButton
               label={vb.t("Abrir ao lado")}

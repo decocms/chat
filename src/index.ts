@@ -853,6 +853,23 @@ app.get("/settings", async (c) => {
     ? pageview(c, await shell(c, email), email)
     : c.redirect(`/login?next=${encodeURIComponent("/settings")}`);
 });
+// A room app alone, full page (the app panel's "Compartilhar" → "Link direto do app"): a member gets the newest version
+// of apps/<name>.html through the file route (the same check and headers as "Abrir em outra aba"). Anyone else, and a
+// name the room does not have, goes to the room with the app beside it, so the room's own access page decides.
+app.get("/b/:id/apps/:name", async (c) => {
+  const id = c.req.param("id"),
+    name = c.req.param("name");
+  if (!/^[a-z0-9]{6,40}$/.test(id) || !/^[\w.-]{1,60}$/.test(name))
+    return c.notFound();
+  const email = await identify(c);
+  const fid =
+    email && (await isMember(c.env.DB, id, email))
+      ? await bookStub(c.env, id).liveAppFile(id, name)
+      : null;
+  return c.redirect(
+    fid ? `/api/books/${id}/files/${fid}` : `/b/${id}#app:room/${name}`,
+  );
+});
 // A room link: members get the app; anyone else (and link-preview bots) a page with the room's name and "Pedir
 // acesso". The title is readable by whoever holds the link, on purpose: that's what makes the shared card useful.
 app.get("/b/*", async (c) => {

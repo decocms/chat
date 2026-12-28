@@ -295,6 +295,12 @@ const EN: Readonly<Record<string, string>> = {
   "Só quem está na sala": "Only people in the room",
   "Qualquer pessoa com o link": "Anyone with the link",
   "Link público": "Public link",
+  "Link do app na sala": "Link to the app in the room",
+  "Abre a sala com o app ao lado": "Opens the room with the app beside it",
+  "Link direto do app": "Direct link to the app",
+  "Só o app, para qualquer pessoa com o link":
+    "Just the app, for anyone with the link",
+  "Só o app, para quem está na sala": "Just the app, for people in the room",
   "Link desativado": "Link turned off",
   "Link copiado. Qualquer pessoa com o link vê este app.":
     "Link copied. Anyone with the link can see this app.",

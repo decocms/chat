@@ -9134,6 +9134,18 @@ export class Book extends DurableObject<Env> {
       .toArray()[0];
     return row ? { name: row.name, type: row.type } : null;
   }
+  /** The newest live version of a room app (apps/<name>.html): its file id, or null. For /b/<room>/apps/<name>. */
+  async liveAppFile(bookId: string, name: string) {
+    this.bind(bookId);
+    return (
+      this.sql
+        .exec<{ id: string }>(
+          `SELECT id FROM files WHERE name = ? AND type = 'text/html' AND deleted IS NULL ORDER BY ts DESC LIMIT 1`,
+          `apps/${name}.html`,
+        )
+        .toArray()[0]?.id ?? null
+    );
+  }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
   async fileHidden(bookId: string, fileId: string, email: string) {
     this.bind(bookId);

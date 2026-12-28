@@ -6750,6 +6750,94 @@ try {
       await context.close();
     }
   }
+  if (flag("app-share")) {
+    // "Compartilhar" in a room app's top bar: the popover with the two links (the app in the room, the app alone)
+    // over "Quem vê este app", at 1440 px light and dark, then "Link copiado" after a click on the room link. The
+    // run fails if a row's link is not the expected URL, or if /b/<room>/apps/<name> does not serve the app.
+    // A room app passes the embed check (src/embed.ts): run the dev server with `DECISION_API=http://127.0.0.1:8898/
+    // api/alpha/decisions` in `.dev.vars`; this run answers it there ("no" to each question).
+    const decisions = Bun.serve({
+      port: Number(process.env.SCREENS_DECISIONS_PORT ?? 8898),
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const body = (await request.json()) as {
+          questions?: Record<string, unknown>;
+        };
+        return Response.json({
+          answers: Object.fromEntries(
+            Object.keys(body.questions ?? {}).map((key) => [key, { noul: 0 }]),
+          ),
+          usage: { cost: 0 },
+        });
+      },
+    });
+    const upload = await fetch(`${base}/api/books/${room}/files`, {
+      method: "POST",
+      headers: {
+        "content-type": "text/html",
+        "x-filename": encodeURIComponent("apps/resumo.html"),
+        origin: base,
+      },
+      body: "<!doctype html><title>Resumo</title><body style='font:16px system-ui;padding:24px'><h1>Resumo da semana</h1><p>Três entregas, um bloqueio.</p></body>",
+    });
+    decisions.stop(true);
+    if (!upload.ok)
+      throw new Error(`upload app: ${upload.status} ${await upload.text()}`);
+    const direct = await fetch(`${base}/b/${room}/apps/resumo`);
+    assert.match(await direct.text(), /Resumo da semana/);
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}#app:room/resumo`, {
+        waitUntil: "networkidle",
+      });
+      const button = page.locator("[data-app-bar] [data-app-share]");
+      await button.waitFor();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(out, `app-share-bar-${scheme}.png`) });
+      shots.push(`app-share-bar-${scheme}.png`);
+      await button.click();
+      const roomRow = page.locator('[data-app-share-copy="room"]');
+      await roomRow.waitFor();
+      assert.equal(
+        await roomRow.getAttribute("data-url"),
+        `${base}/b/${room}#app:room/resumo`,
+      );
+      assert.equal(
+        await page
+          .locator('[data-app-share-copy="app"]')
+          .getAttribute("data-url"),
+        `${base}/b/${room}/apps/resumo`,
+      );
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, `app-share-open-${scheme}.png`),
+      });
+      shots.push(`app-share-open-${scheme}.png`);
+      await roomRow.click();
+      await page.getByText("Link copiado").first().waitFor();
+      await page.mouse.move(600, 400);
+      await page.waitForTimeout(500);
+      await page.screenshot({
+        path: join(out, `app-share-copied-${scheme}.png`),
+      });
+      shots.push(`app-share-copied-${scheme}.png`);
+      // A wider panel (dragged to 520 px) has room for the button's name.
+      await page.locator("[data-room-width]").fill("520");
+      await page.mouse.move(600, 400);
+      await page.waitForTimeout(600);
+      await page.screenshot({
+        path: join(out, `app-share-wide-${scheme}.png`),
+      });
+      shots.push(`app-share-wide-${scheme}.png`);
+      await context.close();
+    }
+  }
   if (flag("audio")) {
     // The call's microphone and audio output, in the "Mais opções" menu of the stage. A real call needs the SFU,
     // so this opens the call's gallery fixture (web/dev/gallery/CallFixture.svelte, built into dist-gallery/) with
