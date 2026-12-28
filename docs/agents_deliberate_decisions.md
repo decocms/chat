@@ -10309,3 +10309,15 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A message without `[[app:` takes the same path as before.
 - Undo: revert the commit.
 - Status: open
+
+### 2026-12-28 · fix/growth-report-d1-window · A report's D1 statement waits out the overload window
+
+- Agent: claude-opus-5-6
+- Context: After #1738 the growth report still answered 500 at times. The Worker log of 2026-12-28 14:21 UTC gives the exception: `D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.` The 30-day report answered 200 after 5 repeated reads and was stored. The 14-day one failed after 3 tries inside 1 second. Two more requests failed with no repeated read, so the statement that failed was one that `readD1` did not cover (the room check, the stored report or its lease; the log does not say which).
+- Decision:
+  - `readD1` (now `src/d1Read.ts`) waits 1, 3 and 7 seconds: together, more than the 10-second window.
+  - `sharedReport` uses it for the stored report, the lease and the write of the result, so the costs and AI spend reports get it too. The growth route uses it for the room check.
+- Other options: Only add longer waits (the reads outside the scans still fail). Answer 503 and let the app ask again (every app copy needs a change). Find what overloads D1: necessary, but separate work.
+- Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
+- Undo: Revert the pull request.
+- Status: open

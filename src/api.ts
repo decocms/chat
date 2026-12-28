@@ -13,6 +13,7 @@ import { machineUsage } from "../shared/subscriptionUsage";
 import { isKind } from "../shared/agentKinds";
 import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
 import { AGENT_STAGE_REASONS } from "../shared/agentStage";
+import { readD1 } from "./d1Read";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
 const kindsOf = (raw: unknown) => {
@@ -3804,7 +3805,7 @@ export const uploadsApi = meApi
   .get("/api/metrics/growth", async (c) => {
     const svc = c.get("svc"),
       room = c.req.query("room") ?? "";
-    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+    if (!svc.reportRoom(room) || !(await readD1(() => svc.isMember(room))))
       return c.json(forbidden, 403);
     const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 30));
     if (!days.success)
