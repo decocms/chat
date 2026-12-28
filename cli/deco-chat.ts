@@ -27,7 +27,12 @@ import {
 import { createServer } from "node:http";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
-import { scanTranscripts } from "./backfill";
+import {
+  SCAN_DAYS,
+  scanPass,
+  scanTranscripts,
+  type ScanState,
+} from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
 import { connectHubSocket, readHubSession } from "./hubReconnect";
@@ -163,8 +168,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.217" */
-const VERSION = "1.10.217";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.218" */
+const VERSION = "1.10.218";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -987,7 +992,9 @@ const myContext = (): Record<string, string> => {
   const h: Record<string, string> = {
     "x-deco-chat-context": `${c.tokens}/${st?.window ?? c.window}`,
   };
-  const used = sessionUsage(sid, profile);
+  // With the continuous scanner on, it counts this session too (usageScan): the live counter stays off. The scanner
+  // reads only ~/.claude, so a session of another Claude profile keeps the live counter.
+  const used = USAGE_SCAN_ON && !profile ? undefined : sessionUsage(sid, profile);
   if (used !== undefined) h["x-deco-chat-usage"] = `${sid}:${used}`;
   if (st?.limits && Object.keys(st.limits).length)
     h["x-deco-chat-limits"] = JSON.stringify(st.limits);
@@ -1848,6 +1855,78 @@ async function backfill(agent: string, tools: Tool[] | undefined) {
     writeFileSync(file, JSON.stringify({ off: size, total: 0, last: x.last }));
   }
   writePrivate(BACKFILL, { done: Date.now(), days: days.length });
+}
+/** The continuous token scanner (cli/backfill.ts scanPass), Claude Code and Codex, off until the consent PR turns it on
+ *  (DECO_CHAT_USAGE_SCAN=1). Run by `deco-chat maintain` at most once per 15 min, after the one-time backfill: it sends
+ *  each day whose total changed, per provider, with usage_backfill. The server keeps each day at the largest value, so
+ *  every send is the day's whole total, never a delta. A failed send waits 30 min, then 1 h, 2 h… up to a day. */
+const USAGE_SCAN = join(HOME, "usage-scan.json");
+const USAGE_SCAN_ON = process.env.DECO_CHAT_USAGE_SCAN === "1";
+const usageScanDue = () => {
+  const s = readJson<Partial<ScanState>>(USAGE_SCAN, {});
+  return (
+    USAGE_SCAN_ON &&
+    Date.now() - (s.at ?? 0) >= 15 * 60e3 &&
+    Date.now() >= (s.until ?? 0)
+  );
+};
+async function usageScan(agent: string, tools: Tool[] | undefined) {
+  if (!usageScanDue()) return;
+  // One scanner at a time: two would read the same bytes. The state is written only while holding the lock.
+  const lock = `${USAGE_SCAN}.lock`;
+  try {
+    if (Date.now() - statSync(lock).mtimeMs < 10 * 60e3) return;
+    rmSync(lock, { force: true });
+  } catch {}
+  try {
+    writeFileSync(lock, String(process.pid), { flag: "wx" });
+  } catch {
+    return; // another maintain has it
+  }
+  try {
+    const st: ScanState = {
+      days: { claude: {}, codex: {} },
+      sent: { claude: {}, codex: {} },
+      codex: {},
+      ...readJson<Partial<ScanState>>(USAGE_SCAN, {}),
+      at: Date.now(),
+    };
+    const save = () => writePrivate(USAGE_SCAN, st);
+    save();
+    // An older server would add Codex to the Claude rows: only when the tool takes a provider.
+    const t = tools?.find((x) => x.name === "usage_backfill");
+    if (!t?.inputSchema.properties?.provider) return;
+    if (!readJson<{ done?: number }>(BACKFILL, {}).done) return;
+    const claude = join(homedir(), ".claude", "projects");
+    scanPass(st, claude, USAGE, CODEX_SESSIONS, save);
+    save();
+    const oldest = new Date(Date.now() - SCAN_DAYS * 864e5).toISOString().slice(0, 10);
+    const machine = machineId();
+    for (const provider of ["claude", "codex"] as const) {
+      const days = Object.entries(st.days[provider])
+        .filter(([d, n]) => d >= oldest && st.sent[provider][d] !== n)
+        .map(([day, tokens]) => ({ day, tokens }));
+      for (let i = 0; i < days.length; i += 200) {
+        const part = days.slice(i, i + 200);
+        const res = await callTool(
+          "usage_backfill",
+          { machine, provider, days: part },
+          agent,
+          tools,
+        ).catch(() => null);
+        if (!res || res.isError) {
+          st.fail = (st.fail ?? 0) + 1;
+          st.until = Date.now() + Math.min(15 * 60e3 * 2 ** st.fail, 864e5);
+          return save();
+        }
+        for (const d of part) st.sent[provider][d.day] = d.tokens;
+      }
+    }
+    st.fail = 0;
+    save();
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }
 const alive = (pid: number) => {
   try {
@@ -5369,7 +5448,11 @@ async function main() {
         const m = readJson<{ at?: number; done?: number }>(f, {});
         return !m.done && Date.now() - (m.at ?? 0) > ms;
       };
-      if (due(UPDATE, 6 * 3600_000) || due(BACKFILL, 3600_000))
+      if (
+        due(UPDATE, 6 * 3600_000) ||
+        due(BACKFILL, 3600_000) ||
+        usageScanDue()
+      )
         spawn(process.execPath, [...SELF, "maintain"], {
           detached: true,
           stdio: "ignore",
@@ -6246,7 +6329,11 @@ async function main() {
     }
     case "maintain":
       await autoUpdate();
-      return backfill(agent, await listTools(agent).catch(() => undefined));
+      {
+        const tools = await listTools(agent).catch(() => undefined);
+        await backfill(agent, tools);
+        return usageScan(agent, tools);
+      }
     case "version":
     case "--version":
       process.stdout.write(`${VERSION}\n`);
