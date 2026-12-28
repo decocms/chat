@@ -286,7 +286,15 @@
             data-main-unread={mainUnread ? "" : undefined}
             class={cn("min-w-0 truncate", mainUnread && "font-bold")}
             >{room.book.title}</span
-          >{/if}
+          >{#if room.book.private}<Icon
+              icon="lock-01"
+              size={14}
+              data-private-room-badge
+              role="img"
+              aria-hidden="false"
+              aria-label={vb.t("Sala privada")}
+              class="shrink-0 text-muted-foreground"
+            />{/if}{/if}
         <StateBadge
           input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
           t={vb.t}

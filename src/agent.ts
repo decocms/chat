@@ -23,6 +23,7 @@ import { gate, routerOn, routerStats } from "./router";
 import { FEEDBACK_ACTIONS, FEEDBACK_READINGS } from "./routerActions";
 import { ownSession } from "./ownSession";
 import { CHANNEL_REFUSED, closedRoom, isChatChannelId } from "../shared/dm";
+import { isPrivateRoom, PRIVATE_INVITE_REFUSED } from "../shared/privateRoom";
 import { deleteChannels, moveChannels } from "./smartInbox";
 import { ROLE_NAME } from "../shared/roles";
 import { agentSentVia } from "../shared/sentVia";
@@ -2607,6 +2608,11 @@ async function call(
     }
     case "switch_claude": {
       const id = await room();
+      // A Sala privada (shared/privateRoom.ts): an agent reads it only when its person switched it on in the app.
+      if (a.on && (await isPrivateRoom(db, id)))
+        throw new Error(
+          "this is a private room: your human switches agents on here only in the app (the room's agents list)",
+        );
       // Explicit, like "Ligar Claude" in the app: the person's seats here (src/seatSwitch.ts.mine).
       await seatSwitch.mine(db, me.email, id, !!a.on);
       ctx.waitUntil(poke(env, [me.email], { t: "agents", book: id }));
@@ -2624,6 +2630,8 @@ async function call(
       const id = await room();
       const closed = closedRoom(id);
       if (closed) throw new Error(`${closed}: start a room to bring others`);
+      // A Sala privada (shared/privateRoom.ts): only its owner invites, in the app, after typing the room's name.
+      if (await isPrivateRoom(db, id)) throw new Error(PRIVATE_INVITE_REFUSED);
       if (!(await env.AGENT_LIMIT.limit({ key: me.email })).success)
         throw new Error("rate limited. Wait a bit.");
       const wanted = [
@@ -2947,7 +2955,10 @@ async function call(
            LEFT JOIN agent_reads c ON c.agent = ?1 AND c.book_id = b.id
            LEFT JOIN agents ag ON ag.id = ?1
            ${seatJoin("b.id")}
-           WHERE m.email = ?2 AND m.archived_at IS NULL AND b.archived_at IS NULL AND (?3 = '' OR b.id = ?3) ORDER BY b.updated_at DESC LIMIT 50`,
+           WHERE m.email = ?2 AND m.archived_at IS NULL AND b.archived_at IS NULL AND (?3 = '' OR b.id = ?3)
+             -- A Sala privada (shared/privateRoom.ts) is listed only to an agent that is on there, not even by its title.
+             AND (coalesce(b.private, 0) = 0 OR ${seatOn("b.id")} = 1)
+           ORDER BY b.updated_at DESC LIMIT 50`,
         )
         .bind(me.agent, me.email, me.room ?? "")
         .all<{

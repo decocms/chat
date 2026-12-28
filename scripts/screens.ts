@@ -1916,6 +1916,106 @@ try {
     shots.push("invite-pending-1440.png");
     await desk.keyboard.press("Escape");
   }
+  if (flag("private-room")) {
+    // "Sala privada" (shared/privateRoom.ts; Gui, 2026-12-28). The test email makes one in "Nova sala" with its
+    // switch on (the line that it is not end-to-end encrypted), lands in it under its badge, and invites Bruno: the step
+    // that says he reads the whole history and asks for the room's name. Bruno accepts (by the API) and the room says
+    // who joined and who invited. Then the room at 390 px, and Bruno's invite modal (only the owner invites). Light and
+    // dark. The run fails if the badge, the confirmation, the join line or the owner-only notice is missing.
+    const run = Date.now().toString(36);
+    const asPerson = (email: string, path: string, body?: unknown) =>
+      fetch(`${base}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          cookie: `dev_as=${encodeURIComponent(email)}`,
+          origin: base,
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    for (const scheme of ["light", "dark"] as const) {
+      const bruno = `bruno-priv-${scheme}-${run}@example.test`;
+      await asPerson(bruno, "/api/me", { name: "Bruno Teste" });
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      // The owner is the test email (DEV_EMAIL), in the test room: a new person would land in the welcome.
+      await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+      const page = await context.newPage();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await page.locator('[data-tour="new"]').first().click();
+      await page.locator("#new-room").fill("RH · Salários: revisão do semestre");
+      const toggle = page.locator("[data-new-room-private]");
+      await toggle.locator('[role="switch"], button').first().click();
+      await page.locator("[data-new-room-private-note]").waitFor();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `private-create-1440-${scheme}.png`) });
+      shots.push(`private-create-1440-${scheme}.png`);
+      await page.getByRole("dialog").locator('button[type="submit"]').click();
+      await page.locator("[data-room-bar-title] [data-private-room-badge]").waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: join(out, `private-room-1440-${scheme}.png`) });
+      shots.push(`private-room-1440-${scheme}.png`);
+      const roomId = new URL(page.url()).pathname.split("/")[2]!;
+      await page.locator("[data-room-invite-button]").first().click();
+      const dialog = page.locator("[data-invite-dialog]");
+      await dialog.waitFor();
+      await dialog.locator("[data-invite-input]").fill(`${bruno} `);
+      await dialog.locator("[data-invite-send]").click();
+      await dialog.locator("[data-private-invite-confirm]").waitFor();
+      assert(
+        await dialog.locator("[data-invite-send]").isDisabled(),
+        "private-room: the invite goes before the name is typed",
+      );
+      await dialog.locator("[data-private-invite-name]").fill("rh · salarios: revisao do semestre");
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `private-invite-confirm-1440-${scheme}.png`) });
+      shots.push(`private-invite-confirm-1440-${scheme}.png`);
+      await dialog.locator("[data-invite-send]").click();
+      await dialog.waitFor({ state: "detached" });
+      const accepted = await asPerson(bruno, `/api/books/${roomId}/invite`, { yes: true });
+      assert(accepted.ok, `private-room: Bruno's yes ${accepted.status}`);
+      await page.locator("[data-chat-message]", { hasText: "a convite de" }).first().waitFor({ timeout: 15_000 });
+      // The "Convite enviado" notice covers the chat's foot: a reload takes it away.
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator("[data-chat-message]", { hasText: "a convite de" }).first().waitFor();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(out, `private-joined-1440-${scheme}.png`) });
+      shots.push(`private-joined-1440-${scheme}.png`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${base}/b/${roomId}?t=main`, { waitUntil: "networkidle" });
+      await page.locator("[data-phone-title] [data-private-room-badge]").waitFor();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(out, `private-room-390-${scheme}.png`) });
+      shots.push(`private-room-390-${scheme}.png`);
+      await context.close();
+      // Bruno is in the room, not its owner: the invite modal says that only the owner invites.
+      const other = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      await other.addCookies([
+        { name: "vb_lang", value: "pt", url: base },
+        { name: "dev_as", value: bruno, url: base },
+      ]);
+      const page2 = await other.newPage();
+      await page2.emulateMedia({ reducedMotion: "reduce" });
+      await page2.goto(`${base}/b/${roomId}`, { waitUntil: "networkidle" });
+      // A new person gets the welcome tour first: "Pular".
+      const skip = page2.getByRole("button", { name: "Pular" });
+      if (await skip.count()) await skip.click();
+      await page2.locator("[data-room-invite-button]").first().click();
+      await page2.locator("[data-invite-dialog] [data-private-owner-only]").waitFor();
+      await page2.waitForTimeout(400);
+      await page2.screenshot({ path: join(out, `private-invite-owner-only-1440-${scheme}.png`) });
+      shots.push(`private-invite-owner-only-1440-${scheme}.png`);
+      await other.close();
+    }
+  }
   if (flag("image")) {
     // The full-screen image viewer (Gimenes #5961, option B): fit, a click zooms at the click, ← goes to the
     // previous image of the thread. Two drawn images (test data only), with small text that needs the zoom.

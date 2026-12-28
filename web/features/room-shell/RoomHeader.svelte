@@ -711,7 +711,15 @@
               : soloMain
                 ? CHANNEL_NAME
                 : phoneTitle}</span
-          ></span
+          >{#if header.room.book.private}<Icon
+              icon="lock-01"
+              size={14}
+              data-private-room-badge
+              role="img"
+              aria-hidden="false"
+              aria-label={t("Sala privada")}
+              class="shrink-0 text-muted-foreground"
+            />{/if}</span
         >{#if sheetTitle || phoneSubtitle}<span
             data-phone-room
             class="flex max-w-full min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
