@@ -345,14 +345,15 @@ try {
     await expect(on).toHaveCount(1);
     await expect(on).toHaveAttribute("data-agent-notice", kind);
     await expect(on).toContainText(says);
-    // The end of the text says what happened: it is not cut, on a phone too.
-    const cut = await on
+    // The end of the text says what happened: it is not cut, on a phone too. The letters go a pixel or two over their
+    // 12 px lines, and a line that is cut is 12 px more.
+    const over = await on
       .locator("span[title]")
-      .evaluate(
-        (el) =>
-          el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
-      );
-    assert(!cut, `${says}: cut`);
+      .evaluate((el) => [
+        el.scrollWidth - el.clientWidth,
+        el.scrollHeight - el.clientHeight,
+      ]);
+    assert(over[0] <= 1 && over[1] < 6, `${says}: cut by ${over} px`);
   };
   /** A phone shows one pane at a time: back to the chat. */
   const toChat = async (page: Page) => {
