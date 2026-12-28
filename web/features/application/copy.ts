@@ -2259,6 +2259,26 @@ const EN: Readonly<Record<string, string>> = {
   "Reconectando…": "Reconnecting…",
   "Sem conexão": "No connection",
   Conectado: "Connected",
+  // "Sala privada" (shared/privateRoom.ts): its badge, its invite step and its refusals.
+  "Sala sem acesso": "Room you can't open",
+  "Fora da busca e dos outros agents. Só o dono convida.":
+    "Left out of search and of other agents. Only the owner invites.",
+  "{name} vai ler todo o histórico desta sala privada.":
+    "{name} will read the whole history of this private room.",
+  "{n} pessoas vão ler todo o histórico desta sala privada.":
+    "{n} people will read the whole history of this private room.",
+  "Mensagens, threads, doc e arquivos, desde o começo. Todos na sala veem quem entrou e quem convidou.":
+    "Messages, threads, doc and files, from the start. Everyone in the room sees who joined and who invited them.",
+  "Digite “{room}” para confirmar": "Type “{room}” to confirm",
+  "Esta é uma sala privada: só o dono convida pessoas.":
+    "This is a private room: only its owner invites people.",
+  "Confirmar convite": "Confirm invite",
+  "Só o dono convida pessoas para uma sala privada.":
+    "Only the owner invites people to a private room.",
+  "Digite o nome da sala para confirmar o convite.":
+    "Type the room's name to confirm the invite.",
+  "Uma sala privada nunca abre para a empresa ou a organização.":
+    "A private room never opens to a company or an organization.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

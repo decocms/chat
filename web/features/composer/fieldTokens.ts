@@ -19,7 +19,7 @@ export type FieldLink = Readonly<{
   end: number;
   /** agent/person: a mention link (`[@name](…/a/<id>)`, `…/u/<uid>`), drawn as the purple @name under its current name. */
   kind: "room" | "thread" | "message" | "dm" | "private" | "agent" | "person";
-  /** The chip's words (a thread's room before it, a message's author and where it is, "Sala privada"). */
+  /** The chip's words (a thread's room before it, a message's author and where it is, "Sala sem acesso"). */
   label: string;
   mark: FieldMark;
 }>;
@@ -137,7 +137,7 @@ export function tokenKey(
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The stored text for an edited view: every token the edit didn't touch goes back to its own link (two chips with
- *  the same words, like two "Sala privada", keep their own links); a token's text inside the edited span (undo puts a
+ *  the same words, like two "Sala sem acesso", keep their own links); a token's text inside the edited span (undo puts a
  *  deleted one back) goes back to the link it stood for, from this view or from `known`. A view caret maps with it. */
 export function fromView(
   view: FieldView,

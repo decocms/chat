@@ -14,6 +14,7 @@
 // Nothing reads or writes them now, and the cleanup PR drops the three tables.
 import { agentLabel } from "../shared/refs";
 import { LIVE_SEAT } from "./liveSeat";
+import { PRIVATE_SQL } from "../shared/privateRoom";
 
 /** The kind of agent `ag` from its client, as the seats store it (shared/agentNames.ts baseName). */
 const AG_KIND = `CASE WHEN ag.client LIKE '%codex%' THEN 'codex' ELSE 'claude' END`;
@@ -36,8 +37,9 @@ export const seatJoin = (
 
 /** 1 = deliver, 0 = muted, for agent `ag` in room `book` (with seatJoin): see the top of this file. With no seat of
  *  its own, the newest seat that it follows decides (a seat with no agent first, on a machine: the sessions opened by
- *  hand there). */
+ *  hand there). In a "Sala privada" (shared/privateRoom.ts) only its own seat counts: no seat = off. */
 export const seatOn = (book: string) => `coalesce(ra_d.on_,
+  CASE WHEN ${PRIVATE_SQL(book)} = 1 THEN 0 END,
   (SELECT x.on_ FROM room_agents x WHERE x.book_id = ${book} AND x.email = ag.email AND ${LIVE_SEAT("x")}
     AND (x.machine_id = ag.machine_id OR (ag.machine_id IS NULL AND x.machine_id IS NULL AND x.kind = ${AG_KIND}))
     ORDER BY coalesce((SELECT e.managed FROM agents e WHERE e.id = x.agent_id), 0) ASC, coalesce((SELECT e.started_at FROM agents e WHERE e.id = x.agent_id), 0) DESC LIMIT 1),

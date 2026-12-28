@@ -10234,3 +10234,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. The old link icon is now a share icon; its popover is taller.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-28 · feat/private-room · Sala privada: the open points of PR 1
+
+- Agent: claude-opus-5-5
+- Context: Gui decided to build "Sala privada" (private browsing for a room) and took the four recommendations of the proposal: the name, only at creation, full history with a warning, and no automatic model reading. Some details were not decided.
+- Decision:
+  - "Only agents the owner turned on read it" is read as: each agent reads the room only when its own person switched it on in the app. A member's agent can read the room too, not only the room owner's. Inheritance from another seat on the same computer, the first-listen adoption and `switch_claude` from an agent do not turn an agent on there.
+  - The owner's confirmation matches the room's name with case, accents and extra spaces aside, so a phone keyboard does not block it.
+  - A private room is also out of Search's list of rooms and of its recent places in the app, not only out of the message search.
+  - "Nova sala" with the switch on makes the room with no model call: the title is the text's start, and nobody named in the text is invited.
+  - In a private room, "reenviar" and "copiar" are not on a pending invite (a resend would need the name again). The owner cancels it and invites again.
+  - The link chip for a room that you cannot open is now "Sala sem acesso" (eye-off icon), so "Sala privada" and the lock mean only the new room.
+  - The private room's badge is a "Sala privada" badge beside the name on a computer, and a lock beside the name on a phone and in the room's sidebar. There is no lock on the rail.
+- Other options: Only the room owner's agents read it (members could not bring their own agent). An exact name match. Keep the room in Search's room list for its members.
+- Risk: low. A member who expects their agent to join a private room by itself must switch it on in the app.
+- Undo: Revert the pull request.
+- Status: open

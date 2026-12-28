@@ -2,7 +2,8 @@
 // started or stopped listening, and who archived or restored the room. One line per event. Browser-safe: no Worker types.
 
 export type PresenceEvent =
-  | { t: "join"; email: string }
+  /** `by`: who invited them (src/rooms.ts answerInvite), when known. */
+  | { t: "join"; email: string; by?: string }
   | { t: "listen"; email: string; agent: string; on: boolean }
   /** A member archived the room for everyone (on), or restored it (src/rooms.ts archiveRoom). */
   | { t: "archive"; email: string; on: boolean };
@@ -73,6 +74,10 @@ export function presenceText(
   en: boolean,
 ): string {
   const who = name(event.email);
+  if (event.t === "join" && event.by)
+    return en
+      ? `${who} joined the room, invited by ${name(event.by)}.`
+      : `${who} entrou na sala a convite de ${name(event.by)}.`;
   if (event.t === "join")
     return en ? `${who} joined the room.` : `${who} entrou na sala.`;
   if (event.t === "archive")

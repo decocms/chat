@@ -50,10 +50,11 @@ export async function mentionInvites(
     .slice(0, MENTION_INVITE_MAX);
   if (!asked.length) return out;
   const room = await p.db
-    .prepare(`SELECT org FROM books WHERE id = ? AND dm IS NULL`)
+    .prepare(`SELECT org, private FROM books WHERE id = ? AND dm IS NULL`)
     .bind(o.roomId)
-    .first<{ org: string | null }>();
-  if (!room) return out;
+    .first<{ org: string | null; private: number | null }>();
+  // A Sala privada (shared/privateRoom.ts): a mention never brings anyone in.
+  if (!room || room.private) return out;
   const open = room.org === domain;
   for (const email of asked) {
     const user = await p.db
