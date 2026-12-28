@@ -10241,3 +10241,20 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. A member who expects their agent to join a private room by itself must switch it on in the app.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-28 · feat/private-room-2 · Sala privada: the open points of PR 2
+
+- Agent: claude-opus-5-5
+- Context: PR 2 of "Sala privada": no text in push, email or shared tables, router rows go with the room, no automatic model reading, no public app links. Gui gave the goal ("private browsing", no traces), not each place.
+- Decision:
+  - D1 triggers empty the text columns of the shared tables in a private room, instead of a check in each writer. They also cover code that writes there later, and the router files (rule 14) do not change.
+  - The titles of the room and of its threads stay in the shared tables (the room list and the Inbox name them). The text previews go (`books.last_text`, `for_you.last_text`), so a private room's row shows no last line.
+  - A thread's or a broadcast's wait keeps its marker (`doing|1/3`, `ack|`): it is state, not a message.
+  - The invite email names the room "Sala privada", not its title.
+  - Still on in a private room, because a person or an agent asks for them: the reminder's schedule (one model call on the reminder's text), Jev's safety check of an agent's HTML (a security check that fails closed), and the voice and call transcripts. Gui can turn any of them off.
+  - Delete erases the private room for good (Book storage, docs, R2 files, router rows, the tombstone's title). A deleted private room cannot be restored.
+  - The room's own search still runs on the server, behind the text seam (src/roomText.ts).
+- Other options: A check in each writer (misses the next writer). Empty the thread titles too (the Inbox would show empty rows). Turn off the HTML check in private rooms (weaker against phishing HTML).
+- Risk: medium. A private room's push and email do not say which room; a person with many private rooms opens the app to see.
+- Undo: Revert the pull request. The triggers stay in D1 until a `DROP TRIGGER`.
+- Status: open

@@ -48,7 +48,7 @@ import { DECLINE_HOLD_MS } from "./inviteHold";
 import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOrgMainId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
 import { openDm, splitGroup } from "./dm";
 import { openToMe, type MyOrgs } from "./orgRooms";
-import { isPrivateRoom } from "../shared/privateRoom";
+import { isPrivateRoom, PRIVATE_SQL } from "../shared/privateRoom";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -1100,6 +1100,14 @@ export async function deleteRoom(
     each(`DELETE FROM for_you WHERE book_id = ?1`),
     each(`DELETE FROM thread_dismissals WHERE book_id = ?1`),
     each(`DELETE FROM upload_links WHERE book_id = ?1`),
+    // A "Sala privada" keeps nothing of its text in D1: the router's rows go, and its tombstone loses its title (made
+    // from the first message) and its last line. Its Book and files are purged too (Book.roomDeleted).
+    ...["router_log", "router_cases", "router_feedback"].map((table) =>
+      each(`DELETE FROM ${table} WHERE book_id = ?1 AND ${PRIVATE_SQL("?1")} = 1`),
+    ),
+    each(
+      `UPDATE books SET title = '', last_text = NULL, summary = NULL WHERE id = ?1 AND private = 1`, // raw-text: clears it
+    ),
     // A channel bot whose last live seat is here frees its @handle (src/handles.ts), as its last uninstall does.
     // Before the seats below are removed, so "its other seats" is read while this room's are still live.
     each(

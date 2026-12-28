@@ -39,6 +39,7 @@ export const CODE_COPY: Readonly<Partial<Record<ErrorCode, string>>> = {
   private_owner_only: "Só o dono convida pessoas para uma sala privada.",
   private_confirm: "Digite o nome da sala para confirmar o convite.",
   private_room: "Uma sala privada nunca abre para a empresa ou a organização.",
+  private_share: "Um app de sala privada nunca ganha link público.",
 };
 const RATE_TEXT =
   /\b429\b|rate[ -]?limit|too many (requests|calls|tries|uploads|links)|muit[oa]s (chamadas|tentativas|pedidos|uploads|links)/i;
