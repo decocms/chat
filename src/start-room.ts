@@ -36,7 +36,14 @@ export function matchFriend(who: string, friends: { email: string; name: string 
   return hits.length === 1 ? hits[0].email : null;
 }
 
-export async function startRoom(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, origin: string, email: string, text: string, lang: Lang, orgId?: string) {
+export async function startRoom(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, origin: string, email: string, text: string, lang: Lang, orgId?: string, priv?: boolean) {
+  // A "Sala privada" (shared/privateRoom.ts): no model reads its text, and nobody it names is invited (only the
+  // owner's invite, confirmed in the app, lets a person in). Its title is the text's start.
+  if (priv) {
+    const id = await createBook(env, email, shortTitle(text.replace(START_WORDS, "")) || undefined, orgId, true);
+    await bookStub(env, id).humanPost(id, email, text, "main");
+    return { id, invited: [] as string[], unknown: [] as string[], cost: 0 };
+  }
   let title = "", people: string[] = [], cost = 0;
   try {
     const { output, usage } = await generateText({

@@ -882,7 +882,7 @@
                         }}
                         size="2xs"
                       />{:else if part.token.mark.kind === "lock"}<Icon
-                        icon="lock-01"
+                        icon="eye-off"
                         size={14}
                       />{:else}<Icon
                         icon="message-circle-01"

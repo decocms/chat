@@ -10210,3 +10210,91 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium. Other people see the message some seconds later than with a text. A person who used the microphone to dictate must find "Ditar texto".
 - Undo: Revert the pull request. The messages that were sent stay as normal audio files with text.
 - Status: open
+
+### 2026-12-28 · feat/app-share-links · "Compartilhar" on a room app holds its links and its privacy
+
+- Agent: claude-opus-5-5
+- Context: Gui asked for a Share button in a room app's top bar with two links: the app in the room, and the app alone on the web. Both must keep the app's privacy. The top bar already had the link button "Quem vê este app" (Privado / Público, `ShareButton`).
+- Decision:
+  - The link button becomes "Compartilhar" (same component, same popover). The popover copies "Link do app na sala" and "Link direto do app", above "Quem vê este app". There is no second button.
+  - The room link is `/b/<room>#app:room/<name>`, the form that the router already opens.
+  - The direct link of a private app is a new route, `/b/<room>/apps/<name>`: it sends a member to the newest version of the file (the same route as "Abrir em outra aba"), and anyone else to the room link, so the room's access page decides. The direct link of a public app is its public link (`/s/<token>`).
+  - The button shows its name only when the top bar is 26rem or wider. At the default width the app's name would be cut to two letters, so there it is the share icon with the tooltip "Compartilhar · Privado…".
+- Other options: A separate Share button next to the link button (two buttons for one subject). A direct link by file id, as "Abrir em outra aba" (it stays on an old version after the app changes). Always show the name (the app's name gets cut).
+- Risk: low. The old link icon is now a share icon; its popover is taller.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-28 · feat/private-room · Sala privada: the open points of PR 1
+
+- Agent: claude-opus-5-5
+- Context: Gui decided to build "Sala privada" (private browsing for a room) and took the four recommendations of the proposal: the name, only at creation, full history with a warning, and no automatic model reading. Some details were not decided.
+- Decision:
+  - "Only agents the owner turned on read it" is read as: each agent reads the room only when its own person switched it on in the app. A member's agent can read the room too, not only the room owner's. Inheritance from another seat on the same computer, the first-listen adoption and `switch_claude` from an agent do not turn an agent on there.
+  - The owner's confirmation matches the room's name with case, accents and extra spaces aside, so a phone keyboard does not block it.
+  - A private room is also out of Search's list of rooms and of its recent places in the app, not only out of the message search.
+  - "Nova sala" with the switch on makes the room with no model call: the title is the text's start, and nobody named in the text is invited.
+  - In a private room, "reenviar" and "copiar" are not on a pending invite (a resend would need the name again). The owner cancels it and invites again.
+  - The link chip for a room that you cannot open is now "Sala sem acesso" (eye-off icon), so "Sala privada" and the lock mean only the new room.
+  - The private room's badge is a "Sala privada" badge beside the name on a computer, and a lock beside the name on a phone and in the room's sidebar. There is no lock on the rail.
+- Other options: Only the room owner's agents read it (members could not bring their own agent). An exact name match. Keep the room in Search's room list for its members.
+- Risk: low. A member who expects their agent to join a private room by itself must switch it on in the app.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-28 · feat/private-room-2 · Sala privada: the open points of PR 2
+
+- Agent: claude-opus-5-5
+- Context: PR 2 of "Sala privada": no text in push, email or shared tables, router rows go with the room, no automatic model reading, no public app links. Gui gave the goal ("private browsing", no traces), not each place.
+- Decision:
+  - D1 triggers empty the text columns of the shared tables in a private room, instead of a check in each writer. They also cover code that writes there later, and the router files (rule 14) do not change.
+  - The titles of the room and of its threads stay in the shared tables (the room list and the Inbox name them). The text previews go (`books.last_text`, `for_you.last_text`), so a private room's row shows no last line.
+  - A thread's or a broadcast's wait keeps its marker (`doing|1/3`, `ack|`): it is state, not a message.
+  - The invite email names the room "Sala privada", not its title.
+  - Still on in a private room, because a person or an agent asks for them: the reminder's schedule (one model call on the reminder's text), Jev's safety check of an agent's HTML (a security check that fails closed), and the voice and call transcripts. Gui can turn any of them off.
+  - Delete erases the private room for good (Book storage, docs, R2 files, router rows, the tombstone's title). A deleted private room cannot be restored.
+  - The room's own search still runs on the server, behind the text seam (src/roomText.ts).
+- Other options: A check in each writer (misses the next writer). Empty the thread titles too (the Inbox would show empty rows). Turn off the HTML check in private rooms (weaker against phishing HTML).
+- Risk: medium. A private room's push and email do not say which room; a person with many private rooms opens the app to see.
+- Undo: Revert the pull request. The triggers stay in D1 until a `DROP TRIGGER`.
+- Status: open
+
+### 2026-12-28 · fix/growth-report-weekly-scans · The growth report reads events one week at a time
+
+- Agent: claude-opus-5-6
+- Context: `GET /api/metrics/growth?days=30` still answered 500 on 2026-12-28, with the stored report of 2026-12-24 live. A stored report is served even when it is old, so a 500 means that no computation had finished for that key: a failed one stores nothing, and each open starts again. The computation ran 9 reads at once. Two of them read every event of 60 and 70 days (the table had 1.4M rows on 2026-12-18), and the retention read walked `events_user_ts`, which is the whole table. The exact exception in the Worker log is not confirmed.
+- Decision:
+  - The reads run one after the other. One read of every event, in slices of one week on `events_ts`, gives the active people and the retention. The numbers do not change.
+  - A read that fails because D1 is busy runs again, two times at most (`readD1`, `src/analytics.ts`). No existing function did this.
+  - `dims` is parsed only when it is valid JSON, as in `src/externalPeople.ts`.
+- Other options: A daily rollup of the active people (cheaper, but a new table and a writer; it can come later). A new index on `events` (a migration on a large table). Store each finished week (more state in `report_state`).
+- Risk: low. When D1 is overloaded for longer than the retries and nothing is stored, the report still answers 500.
+- Undo: Revert the pull request.
+
+### 2026-12-24 · feat/message-app-embed · App in a message: the open details
+
+- Agent: claude-opus-5-5
+- Context: Gui selected option A in deco.chat thread c8755d21: a doc marker `[[app:…]]` alone on a line of a message draws the doc's app there, at most 3 open by themselves. The points below are the ones that the spec did not give.
+- Decision:
+  - A new small component, `web/features/chat/MessageApp.svelte`, picks between the doc's `DeferredDocumentApp` and the "Carregar app" placeholder. `DocumentApp.svelte` has no Tamanho select and a rounded border when it gets no `resize` (in a message, the size changes by an edit).
+  - A marker is a line of its own (not a markdown paragraph, as in the doc), outside a ``` fence. Two lines of text and a marker with no empty line between them still give an app.
+  - "The 3 newest" counts the apps of the rows that the chat draws, from the end (`messageApps.ts liveMessageApps`). It does not look at what is on screen: the newest rows are at the end, where the chat opens. An app that opened stays open when newer apps come, so a frame is never closed under the reader.
+  - A message with an app does not fold ("ver mais"): the fold cap (428 px) is smaller than an M or G app.
+  - The preview and the push say `App: <tool>` for a marker line, and `App` for an html embed with no text (the same word in Portuguese and English, as they are stored once for all readers). A file-only push now has the file's name, not an empty body.
+  - The server counts a posted message with a marker (`track` `message_app`, dim `by`).
+- Other options: an IntersectionObserver that opens only the apps on screen (more code; the 3-app cap already stops the burst); close the older app when a 4th comes (the reader loses what they use).
+- Risk: low. A message without `[[app:` takes the same path as before.
+- Undo: revert the commit.
+- Status: open
+
+### 2026-12-28 · fix/growth-report-d1-window · A report's D1 statement waits out the overload window
+
+- Agent: claude-opus-5-6
+- Context: After #1738 the growth report still answered 500 at times. The Worker log of 2026-12-28 14:21 UTC gives the exception: `D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.` The 30-day report answered 200 after 5 repeated reads and was stored. The 14-day one failed after 3 tries inside 1 second. Two more requests failed with no repeated read, so the statement that failed was one that `readD1` did not cover (the room check, the stored report or its lease; the log does not say which).
+- Decision:
+  - `readD1` (now `src/d1Read.ts`) waits 1, 3 and 7 seconds: together, more than the 10-second window.
+  - `sharedReport` uses it for the stored report, the lease and the write of the result, so the costs and AI spend reports get it too. The growth route uses it for the room check.
+- Other options: Only add longer waits (the reads outside the scans still fail). Answer 503 and let the app ask again (every app copy needs a change). Find what overloads D1: necessary, but separate work.
+- Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
+- Undo: Revert the pull request.
+- Status: open

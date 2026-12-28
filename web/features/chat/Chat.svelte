@@ -63,6 +63,7 @@
   import { startedThread, THREAD_UNDO_MS } from "./threadUndo";
   import Icon from "../../lib/studio/Icon.svelte";
   import ForwardPicker from "../forward/ForwardPicker.svelte";
+  import { liveMessageApps } from "./messageApps";
   import { forwardable } from "../forward/model";
   import {
     clickForward,
@@ -252,6 +253,8 @@
     );
     return now ? { title: now.task.title, k: now.k, n: now.n } : undefined;
   });
+  // The newest apps of the thread open by themselves; older ones wait for "Carregar app" (no burst of frames).
+  const liveApps = $derived(actions.apps ? liveMessageApps(rows) : undefined);
   /** The rows that <Message> draws (the others are one small line: SystemLine, AskLine, AskRun, CallLine). */
   const isMessage = (row: ChatMessage) =>
     !row.approvals &&
@@ -580,6 +583,7 @@
                 quiet={message.outgoing?.status === "sending" &&
                   rows[i + 1]?.outgoing?.status === "sending"}
                 answered={answered.has(message.id)}
+                {liveApps}
                 onretry={outbox?.retry}
                 ondiscard={outbox?.discard}
               />{/if}

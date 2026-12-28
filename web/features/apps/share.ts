@@ -10,6 +10,7 @@ import {
   ShareState,
 } from "../../../shared/schemas";
 import { writable } from "svelte/store";
+import { appRouteHash } from "./model";
 import { copyChatText } from "../chat/clipboard";
 import type { NoticeAction } from "../room-sidebar/threadActions";
 
@@ -108,9 +109,30 @@ export async function shareRoomApp(
   }
 }
 
+/** The two links of "Compartilhar" on a room app: the room with the app open beside the chat (members only, the room's
+ *  own access page for anyone else), and the app alone, full page. A public app's direct link is its public link
+ *  (/s/<token>, anyone); a private one's is /b/<room>/apps/<name> (src/index.ts: members only). */
+export function appShareLinks(
+  origin: string,
+  roomId: string,
+  tool: string,
+  publicLink: ShareResult | null | undefined,
+) {
+  const room = `${origin}/b/${encodeURIComponent(roomId)}`;
+  return {
+    room: `${room}${appRouteHash({ connection: "room", tool }) ?? ""}`,
+    app: publicLink?.url ?? `${room}/apps/${encodeURIComponent(tool)}`,
+  };
+}
+
 /** The "Privado / Público" select in a room app's top bar: reads the state, Público makes and copies the link,
  *  Privado turns it off (the public page then shows "Ops, nada aqui ainda"). */
 export type AppShare = {
+  roomId: string;
+  /** A Sala privada (shared/privateRoom.ts): its apps never get a public link (src/share.ts), so no "Quem vê". */
+  private: boolean;
+  /** Copies a link and says "Link copiado" (or why not). */
+  copy(url: string): Promise<boolean>;
   state(fileId: string): Promise<ShareResult | null>;
   publish(fileId: string): Promise<ShareResult | null>;
   unpublish(token: string): Promise<boolean>;
@@ -122,11 +144,24 @@ export function createAppShare(
     fetcher?: FetchLike;
     t: (text: string, vars?: Record<string, string | number>) => string;
     say: (text: string, action?: NoticeAction) => void;
+    private?: boolean;
   },
 ): AppShare {
   const api = createShareApi(ports.fetcher);
+  const priv = !!ports.private;
   return {
-    state: (fileId) => api.state(roomId, fileId).catch(() => null),
+    roomId,
+    private: priv,
+    copy: (url) =>
+      copyChatText(url).then(
+        () => (ports.say(ports.t("Link copiado")), true),
+        () => (ports.say(ports.t("Não deu para copiar o link.")), false),
+      ),
+    // A Sala privada's app has no public link: nothing to ask.
+    state: (fileId) =>
+      priv
+        ? Promise.resolve(null)
+        : api.state(roomId, fileId).catch(() => null),
     publish: (fileId) => shareRoomApp(roomId, fileId, ports),
     unpublish: (token) =>
       api.revoke(token).then(
@@ -135,6 +170,28 @@ export function createAppShare(
       ),
   };
 }
+
+/** The "Quem vê este app" choice of the popover: none in a Sala privada (one muted line instead, ShareButton). */
+export const appShareVisibility = (
+  share: Pick<AppShare, "private">,
+  t: (text: string) => string,
+) =>
+  share.private
+    ? []
+    : [
+        {
+          value: "private" as const,
+          icon: "lock-01" as const,
+          label: t("Privado"),
+          hint: t("Só quem está na sala"),
+        },
+        {
+          value: "public" as const,
+          icon: "globe-02" as const,
+          label: t("Público"),
+          hint: t("Qualquer pessoa com o link"),
+        },
+      ];
 
 /** Each app's public link as last seen in this tab, by file id: the card's and the top bar's link buttons read and
  *  write it, so switching one updates the other. `undefined`: not known yet. */

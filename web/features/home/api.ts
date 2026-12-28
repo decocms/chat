@@ -153,11 +153,23 @@ export function createHomeApi(fetcher?: FetchLike) {
       api["smart-inbox"].triage.thread
         .$post({ json: { book_id, thread } }, { init: { signal } })
         .then((response) => read(response, TriageThreadResult)),
-    /** `org`: one of your deco organizations (DecoOrg.id); the room starts private inside it. */
-    startRoom: (text: string, signal?: AbortSignal, org?: string) =>
+    /** `org`: one of your deco organizations (DecoOrg.id); the room starts closed inside it. `priv`: a Sala privada
+     *  (shared/privateRoom.ts). */
+    startRoom: (
+      text: string,
+      signal?: AbortSignal,
+      org?: string,
+      priv?: boolean,
+    ) =>
       api.books.start
         .$post(
-          { json: org ? { text, org_id: org } : { text } },
+          {
+            json: {
+              text,
+              ...(org ? { org_id: org } : {}),
+              ...(priv ? { private: true } : {}),
+            },
+          },
           { init: { signal } },
         )
         .then((response) => read(response, StartRoomResult)),

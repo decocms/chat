@@ -612,7 +612,7 @@ export type RoomPick =
       url: string;
     };
 /** The text a picked room or thread writes into the draft: its plain link. The chat already draws a link to this app
- *  as its chip (rich-text/AppLinkChip: the room's mark and name, or "Sala privada" for someone who can't see it), and
+ *  as its chip (rich-text/AppLinkChip: the room's mark and name, or "Sala sem acesso" for someone who can't see it), and
  *  an agent reading the plain text gets the room id (and the thread id). */
 export function roomReference(pick: RoomPick) {
   switch (pick.kind) {
@@ -699,7 +699,7 @@ export function resolvedFieldLink(
         start,
         end,
         kind: "private",
-        label: t("Sala privada"),
+        label: t("Sala sem acesso"),
         mark: { kind: "lock" },
       };
     default: {

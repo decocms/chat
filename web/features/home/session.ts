@@ -92,8 +92,9 @@ export function createNewRoomSession(
         busy: false,
       }));
     },
-    /** `org`: the deco organization picked in the dialog (none = a room of no organization). */
-    submit(expected?: NewRoomBinding, org?: string) {
+    /** `org`: the deco organization picked in the dialog (none = a room of no organization). `priv`: "Sala privada"
+     *  is on (shared/privateRoom.ts). */
+    submit(expected?: NewRoomBinding, org?: string, priv?: boolean) {
       const binding = get(state).binding;
       if (
         !binding ||
@@ -109,7 +110,7 @@ export function createNewRoomSession(
       }
       state.update((value) => ({ ...value, busy: true, error: "" }));
       return owner.run(
-        (signal) => personal.api.startRoom(text, signal, org),
+        (signal) => personal.api.startRoom(text, signal, org, priv),
         (created) => {
           if (!owns(binding)) return;
           const id = roomId(created.id);

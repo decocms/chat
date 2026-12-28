@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -1915,6 +1915,106 @@ try {
     await desk.screenshot({ path: join(out, "invite-pending-1440.png") });
     shots.push("invite-pending-1440.png");
     await desk.keyboard.press("Escape");
+  }
+  if (flag("private-room")) {
+    // "Sala privada" (shared/privateRoom.ts; Gui, 2026-12-28). The test email makes one in "Nova sala" with its
+    // switch on (the line that it is not end-to-end encrypted), lands in it under its badge, and invites Bruno: the step
+    // that says he reads the whole history and asks for the room's name. Bruno accepts (by the API) and the room says
+    // who joined and who invited. Then the room at 390 px, and Bruno's invite modal (only the owner invites). Light and
+    // dark. The run fails if the badge, the confirmation, the join line or the owner-only notice is missing.
+    const run = Date.now().toString(36);
+    const asPerson = (email: string, path: string, body?: unknown) =>
+      fetch(`${base}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          cookie: `dev_as=${encodeURIComponent(email)}`,
+          origin: base,
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    for (const scheme of ["light", "dark"] as const) {
+      const bruno = `bruno-priv-${scheme}-${run}@example.test`;
+      await asPerson(bruno, "/api/me", { name: "Bruno Teste" });
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      // The owner is the test email (DEV_EMAIL), in the test room: a new person would land in the welcome.
+      await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+      const page = await context.newPage();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+      await page.locator('[data-tour="new"]').first().click();
+      await page.locator("#new-room").fill("RH · Salários: revisão do semestre");
+      const toggle = page.locator("[data-new-room-private]");
+      await toggle.locator('[role="switch"], button').first().click();
+      await page.locator("[data-new-room-private-note]").waitFor();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `private-create-1440-${scheme}.png`) });
+      shots.push(`private-create-1440-${scheme}.png`);
+      await page.getByRole("dialog").locator('button[type="submit"]').click();
+      await page.locator("[data-room-bar-title] [data-private-room-badge]").waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: join(out, `private-room-1440-${scheme}.png`) });
+      shots.push(`private-room-1440-${scheme}.png`);
+      const roomId = new URL(page.url()).pathname.split("/")[2]!;
+      await page.locator("[data-room-invite-button]").first().click();
+      const dialog = page.locator("[data-invite-dialog]");
+      await dialog.waitFor();
+      await dialog.locator("[data-invite-input]").fill(`${bruno} `);
+      await dialog.locator("[data-invite-send]").click();
+      await dialog.locator("[data-private-invite-confirm]").waitFor();
+      assert(
+        await dialog.locator("[data-invite-send]").isDisabled(),
+        "private-room: the invite goes before the name is typed",
+      );
+      await dialog.locator("[data-private-invite-name]").fill("rh · salarios: revisao do semestre");
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(out, `private-invite-confirm-1440-${scheme}.png`) });
+      shots.push(`private-invite-confirm-1440-${scheme}.png`);
+      await dialog.locator("[data-invite-send]").click();
+      await dialog.waitFor({ state: "detached" });
+      const accepted = await asPerson(bruno, `/api/books/${roomId}/invite`, { yes: true });
+      assert(accepted.ok, `private-room: Bruno's yes ${accepted.status}`);
+      await page.locator("[data-chat-message]", { hasText: "a convite de" }).first().waitFor({ timeout: 15_000 });
+      // The "Convite enviado" notice covers the chat's foot: a reload takes it away.
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator("[data-chat-message]", { hasText: "a convite de" }).first().waitFor();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(out, `private-joined-1440-${scheme}.png`) });
+      shots.push(`private-joined-1440-${scheme}.png`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${base}/b/${roomId}?t=main`, { waitUntil: "networkidle" });
+      await page.locator("[data-phone-title] [data-private-room-badge]").waitFor();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(out, `private-room-390-${scheme}.png`) });
+      shots.push(`private-room-390-${scheme}.png`);
+      await context.close();
+      // Bruno is in the room, not its owner: the invite modal says that only the owner invites.
+      const other = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: scheme,
+        locale: "pt-BR",
+      });
+      await other.addCookies([
+        { name: "vb_lang", value: "pt", url: base },
+        { name: "dev_as", value: bruno, url: base },
+      ]);
+      const page2 = await other.newPage();
+      await page2.emulateMedia({ reducedMotion: "reduce" });
+      await page2.goto(`${base}/b/${roomId}`, { waitUntil: "networkidle" });
+      // A new person gets the welcome tour first: "Pular".
+      const skip = page2.getByRole("button", { name: "Pular" });
+      if (await skip.count()) await skip.click();
+      await page2.locator("[data-room-invite-button]").first().click();
+      await page2.locator("[data-invite-dialog] [data-private-owner-only]").waitFor();
+      await page2.waitForTimeout(400);
+      await page2.screenshot({ path: join(out, `private-invite-owner-only-1440-${scheme}.png`) });
+      shots.push(`private-invite-owner-only-1440-${scheme}.png`);
+      await other.close();
+    }
   }
   if (flag("image")) {
     // The full-screen image viewer (Gimenes #5961, option B): fit, a click zooms at the click, ← goes to the
@@ -4351,6 +4451,7 @@ try {
   if (flag("thread-parity")) await threadParityScreens(browser, shots);
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
+  if (flag("message-app")) await messageAppScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("doc-table") || flag("doc-table-before"))
     await docTableScreens(browser, shots);
@@ -6747,6 +6848,154 @@ try {
         0,
         "the DMs tab has Favoritos",
       );
+      await context.close();
+    }
+  }
+  if (flag("app-share")) {
+    // "Compartilhar" in a room app's top bar: the popover with the two links (the app in the room, the app alone)
+    // over "Quem vê este app", at 1440 px light and dark, then "Link copiado" after a click on the room link. The
+    // run fails if a row's link is not the expected URL, or if /b/<room>/apps/<name> does not serve the app.
+    // A room app passes the embed check (src/embed.ts): run the dev server with `DECISION_API=http://127.0.0.1:8898/
+    // api/alpha/decisions` in `.dev.vars`; this run answers it there ("no" to each question).
+    const answerDecisions = async (request: Request) => {
+      const body = (await request.json()) as {
+        questions?: Record<string, unknown>;
+      };
+      return Response.json({
+        answers: Object.fromEntries(
+          Object.keys(body.questions ?? {}).map((key) => [key, { noul: 0 }]),
+        ),
+        usage: { cost: 0 },
+      });
+    };
+    const decisions = Bun.serve({
+      port: Number(process.env.SCREENS_DECISIONS_PORT ?? 8898),
+      hostname: "127.0.0.1",
+      fetch: answerDecisions,
+    });
+    const upload = await fetch(`${base}/api/books/${room}/files`, {
+      method: "POST",
+      headers: {
+        "content-type": "text/html",
+        "x-filename": encodeURIComponent("apps/resumo.html"),
+        origin: base,
+      },
+      body: "<!doctype html><title>Resumo</title><body style='font:16px system-ui;padding:24px'><h1>Resumo da semana</h1><p>Três entregas, um bloqueio.</p></body>",
+    });
+    decisions.stop(true);
+    if (!upload.ok)
+      throw new Error(`upload app: ${upload.status} ${await upload.text()}`);
+    const direct = await fetch(`${base}/b/${room}/apps/resumo`);
+    assert.match(await direct.text(), /Resumo da semana/);
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${room}#app:room/resumo`, {
+        waitUntil: "networkidle",
+      });
+      const button = page.locator("[data-app-bar] [data-app-share]");
+      await button.waitFor();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(out, `app-share-bar-${scheme}.png`) });
+      shots.push(`app-share-bar-${scheme}.png`);
+      await button.click();
+      const roomRow = page.locator('[data-app-share-copy="room"]');
+      await roomRow.waitFor();
+      assert.equal(
+        await roomRow.getAttribute("data-url"),
+        `${base}/b/${room}#app:room/resumo`,
+      );
+      assert.equal(
+        await page
+          .locator('[data-app-share-copy="app"]')
+          .getAttribute("data-url"),
+        `${base}/b/${room}/apps/resumo`,
+      );
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, `app-share-open-${scheme}.png`),
+      });
+      shots.push(`app-share-open-${scheme}.png`);
+      await roomRow.click();
+      await page.getByText("Link copiado").first().waitFor();
+      await page.mouse.move(600, 400);
+      await page.waitForTimeout(500);
+      await page.screenshot({
+        path: join(out, `app-share-copied-${scheme}.png`),
+      });
+      shots.push(`app-share-copied-${scheme}.png`);
+      // A wider panel (dragged to 520 px) has room for the button's name.
+      await page.locator("[data-room-width]").fill("520");
+      await page.mouse.move(600, 400);
+      await page.waitForTimeout(600);
+      await page.screenshot({
+        path: join(out, `app-share-wide-${scheme}.png`),
+      });
+      shots.push(`app-share-wide-${scheme}.png`);
+      await context.close();
+    }
+    // The same app in a Sala privada (shared/privateRoom.ts): no "Privado / Público", one muted line, the button
+    // stays outline. The run fails if a Público or Privado option shows, or the line is missing.
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title: "RH · Salários", private: true }),
+    });
+    if (!made.ok) throw new Error(`private room: ${made.status}`);
+    const { id: privRoom } = (await made.json()) as { id: string };
+    const privDecisions = Bun.serve({
+      port: Number(process.env.SCREENS_DECISIONS_PORT ?? 8898),
+      hostname: "127.0.0.1",
+      fetch: answerDecisions,
+    });
+    const privUpload = await fetch(`${base}/api/books/${privRoom}/files`, {
+      method: "POST",
+      headers: {
+        "content-type": "text/html",
+        "x-filename": encodeURIComponent("apps/resumo.html"),
+        origin: base,
+      },
+      body: "<!doctype html><title>Resumo</title><body style='font:16px system-ui;padding:24px'><h1>Resumo da semana</h1><p>Três entregas, um bloqueio.</p></body>",
+    });
+    privDecisions.stop(true);
+    if (!privUpload.ok)
+      throw new Error(`upload private app: ${privUpload.status}`);
+    for (const scheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      const page = await context.newPage();
+      await page.goto(`${base}/b/${privRoom}#app:room/resumo`, {
+        waitUntil: "networkidle",
+      });
+      const button = page.locator("[data-app-bar] [data-app-share]");
+      await button.waitFor();
+      assert.equal(await button.getAttribute("data-public"), null);
+      await button.click();
+      await page.locator("[data-app-share-private]").waitFor();
+      assert.equal(
+        await page.locator("[data-app-share-option]").count(),
+        0,
+        "app-share: a private room offers Privado / Público",
+      );
+      assert.equal(
+        await page
+          .locator('[data-app-share-copy="app"]')
+          .getAttribute("data-url"),
+        `${base}/b/${privRoom}/apps/resumo`,
+      );
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: join(out, `app-share-private-${scheme}.png`),
+      });
+      shots.push(`app-share-private-${scheme}.png`);
       await context.close();
     }
   }
@@ -10434,6 +10683,94 @@ async function docTableScreens(
     `100 rows scroll (frame p95 ${frames.p95.toFixed(1)} ms)`,
   );
   await phone.close();
+}
+
+/** --message-app: an MCP app in a message (deco.chat thread c8755d21, option A). A room app (apps/vendas.html) posted
+ *  as a doc marker in four messages (an agent's and a person's), sizes P and M. At 1440 px and 390 px, light and dark:
+ *  the newest app drawn in its message, and the oldest one's "Carregar app" placeholder. The run fails if more than 3
+ *  apps open by themselves, if the 4th is not a placeholder, or if its click does not open it. */
+async function messageAppScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala do painel",
+  })) as { room_id: string };
+  await tool.switchOn(room_id);
+  const bars = [62, 80, 45, 92, 70]
+    .map(
+      (h, i) =>
+        `<div style="flex:1;height:${h}%;background:hsl(${210 + i * 25} 70% 55%);border-radius:6px 6px 0 0"></div>`,
+    )
+    .join("");
+  await tool("upload_file", {
+    room_id,
+    filename: "apps/vendas.html",
+    content_type: "text/html",
+    text: `<!doctype html><html><body style="margin:0;font:14px system-ui;padding:16px;color:#888"><b>Vendas da semana</b><div style="display:flex;gap:8px;align-items:flex-end;height:150px;margin-top:12px">${bars}</div></body></html>`,
+  });
+  await tool("post", {
+    room_id,
+    text: "Painel antigo:\n[[app:room/vendas|p]]",
+  });
+  await tool("post", { room_id, text: "Segunda:\n[[app:room/vendas|p]]" });
+  await tool("post", { room_id, text: "[[app:room/vendas|p]]" });
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`message-app: ${text}`);
+    console.log(`message-app: ok: ${text}`);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 400 ? 900 : 844 },
+        ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${base}/b/${room_id}`, { waitUntil: "networkidle" });
+      // The person's own message: the newest app, with text around it.
+      // Then a fresh load: an app that opened stays open, so only a new page shows the 3-app limit.
+      if (scheme === "light" && width === 1440) {
+        await send(
+          page,
+          "Olha o painel de hoje:\n[[app:room/vendas|m]]\nO que acham?",
+        );
+        await page.reload({ waitUntil: "networkidle" });
+      }
+      const chat = page.locator("[data-chat-message]");
+      await chat.locator("[data-document-app] iframe").first().waitFor();
+      await page.waitForTimeout(1500);
+      check(
+        (await chat.locator("[data-document-app]").count()) === 3,
+        `${scheme} ${width}: 3 apps open by themselves`,
+      );
+      const placeholder = chat.locator("[data-message-app-placeholder]");
+      check(
+        (await placeholder.count()) === 1,
+        `${scheme} ${width}: the 4th app waits for "Carregar app"`,
+      );
+      const file = `message-app-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+      await placeholder.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      const wait = `message-app-placeholder-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, wait) });
+      shots.push(wait);
+      await placeholder.getByRole("button", { name: "Carregar app" }).click();
+      await chat.locator("[data-document-app]").nth(3).waitFor();
+      check(
+        (await chat.locator("[data-message-app-placeholder]").count()) === 0,
+        `${scheme} ${width}: "Carregar app" opens it`,
+      );
+      await page.close();
+    }
+  }
 }
 
 /**

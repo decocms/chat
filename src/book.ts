@@ -125,6 +125,8 @@ import {
   storedRefs,
   AccessRequested,
 } from "./bookMessages";
+import { loadText, storeText } from "./roomText";
+import { privateNotice } from "../shared/privateRoom";
 import { cachedTools } from "./mcpTools";
 import {
   MESSAGE_TEXT_LIMIT,
@@ -327,6 +329,7 @@ import {
   ROOM_TAGS,
   tagsOf,
   unsubscribeUrl,
+  privateMail,
 } from "./mentionmail";
 import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
 import {
@@ -373,6 +376,7 @@ import {
   type ActionRoom,
 } from "./routerActions";
 import { track } from "./track";
+import { appMarkerText } from "../shared/appMarker";
 import {
   APPROVE_RULES_MAX,
   matchingRule,
@@ -594,7 +598,8 @@ const DOC_QUIET_MS = 10_000,
   DOC_FORCE_MS = 900_000,
   DOC_VERSIONS_MAX = 200;
 const CLASSIFY_MIN_NEW_MSGS = 3; // after the first classification
-/** A message's first line for the list of rooms: its text, else its card's title, else its first file's name. */
+/** A message's first line for the list of rooms and its push: its text (an app line as "App: <tool>"), else its card's
+ *  title, else its first file's name ("App" for an html embed, not "embed.html"). */
 const parseCard = (json: string): Card | undefined => {
   try {
     return JSON.parse(json) as Card;
@@ -603,17 +608,26 @@ const parseCard = (json: string): Card | undefined => {
 export const previewText = (
   text: string,
   card?: Card,
-  files: readonly Pick<FileMeta, "name">[] = [],
+  files: readonly Pick<FileMeta, "name" | "embed">[] = [],
 ) => {
   const root = card?.elements[card.root]?.props;
   const title = root && "title" in root ? root.title : undefined;
   const line =
-    text.trim() ||
+    appMarkerText(text).trim() ||
     (typeof title === "string" ? title : "") ||
-    files[0]?.name ||
+    (files[0]?.embed ? "App" : files[0]?.name) ||
     "";
   return line.replace(/\s+/g, " ").slice(0, 160);
 };
+/** A thread message's push text, flattened whole (its reader cuts it): a cut first would split a mention link. */
+export const threadPushText = (
+  text: string, // raw-text: flattened here
+  card?: Card,
+  files: readonly Pick<FileMeta, "name" | "embed">[] = [],
+) =>
+  flatText(
+    appMarkerText(text).trim() || previewText("", card, files),
+  ).replace(/\s+/g, " ");
 const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its first message
 
 const AGENT_READ_MAX = 60;
@@ -1327,7 +1341,11 @@ export class Book extends DurableObject<Env> {
   }
   /** The ask of a task that an agent puts in review (src/reviewAskRules.ts askOnReview): the message it names, else its
    *  newest open ask in the thread. Not in main (busy, and its room tasks are unrelated to most posts there). */
-  reviewAskFor(id: string, agent: string, named?: number): number | null | Refused {
+  reviewAskFor(
+    id: string,
+    agent: string,
+    named?: number,
+  ): number | null | Refused {
     const row = this.sql
       .exec<{ epic_id: string; owner: string | null }>(
         `SELECT epic_id, owner FROM tasks WHERE id = ?`,
@@ -1352,7 +1370,12 @@ export class Book extends DurableObject<Env> {
     }
     const owner = row.owner?.toLowerCase() ?? "";
     const asks = this.sql
-      .exec<{ id: number; text: string; choices: string | null; tag: string | null }>(
+      .exec<{
+        id: number;
+        text: string;
+        choices: string | null;
+        tag: string | null;
+      }>(
         `SELECT id, text, choices, tag FROM messages
           WHERE thread = ? AND author = ? AND kind = 'agent' AND COALESCE(deleted, 0) = 0 AND private_to IS NULL
             AND (choices IS NOT NULL OR tag = 'done')
@@ -1400,7 +1423,13 @@ export class Book extends DurableObject<Env> {
   }
   /** An agent's ask in a thread (choices, or a delivery): it becomes the ask of the task it is about (askTarget), and a
    *  newer ask about the same task replaces the older one. Asks about other tasks stay. */
-  reviewAskBind(thread: string, email: string, msgId: number, text: string, task?: string) {
+  reviewAskBind(
+    thread: string,
+    email: string,
+    msgId: number,
+    text: string,
+    task?: string,
+  ) {
     if (thread === "main") return;
     const target = askTarget(this.reviewRows(thread, email), { text, task });
     if (
@@ -1565,7 +1594,11 @@ export class Book extends DurableObject<Env> {
     // A task that an agent put in review waits only with an ask (src/reviewAskRules.ts): until then, no request shows.
     const asking = new Map(
       this.sql
-        .exec<{ id: string; review_by: string | null; review_msg: number | null }>(
+        .exec<{
+          id: string;
+          review_by: string | null;
+          review_msg: number | null;
+        }>(
           `SELECT id, review_by, review_msg FROM tasks WHERE status = 'review'`,
         )
         .toArray()
@@ -1952,7 +1985,12 @@ export class Book extends DurableObject<Env> {
     let files: Map<string, FileMeta> | undefined;
     return this.withReplyThreads(
       storedMessageRows(
-        rows,
+        rows.map((row) => {
+          const text = (row as { text?: unknown } | null)?.text; // raw-text: stored: the seam reads the stored text
+          return typeof text === "string"
+            ? { ...(row as object), text: loadText(text) }
+            : row;
+        }),
         this.get("book_id") ?? "",
         (id) => {
           files ??= new Map(this.files().map((file) => [file.id, file]));
@@ -3279,7 +3317,8 @@ export class Book extends DurableObject<Env> {
    * Re-run over the stored ones on each pass, so a suggestion that became an epic since goes away. Jev down = kept
    * (it's only a suggestion; the word filter in suggestions() still applies). */
   async keepNewSuggestions(list: Suggestion[]): Promise<Suggestion[]> {
-    if (!list.length) return list;
+    // A "Sala privada" sends nothing to a model: every suggestion stays.
+    if (!list.length || (await this.isPrivate())) return list;
     const goal = (id: string) =>
       (this.get(`doc:${id}`) ?? "")
         .match(/\*\*Objetivo:\*\*\s*([^\n]*)/)?.[1]
@@ -3511,13 +3550,15 @@ export class Book extends DurableObject<Env> {
   async presenceLine(bookId: string, event: PresenceEvent) {
     this.bind(bookId);
     if (this.isDm || isRecorder(event.email)) return;
-    // @vibe's posts are off (src/vibePosts.ts): no line, and no stop is held for one.
-    if (!vibeMayPost("presence", this.vibePosts)) return;
+    // @vibe's posts are off (src/vibePosts.ts): no line, and no stop is held for one. In a Sala privada
+    // (shared/privateRoom.ts) everyone always sees who came in, and who invited them.
+    const always = event.t === "join" && (await this.isPrivate());
+    if (!vibeMayPost("presence", this.vibePosts) && !always) return;
     // A stop waits OFF_GRACE (the alarm posts it, presenceOffs); a start in that time cancels it.
     const now = Date.now();
     const { pending, post } = deferOff(this.pendingOffs(), event, now);
     this.set("presence_offs", JSON.stringify(pending));
-    if (post) await this.postPresence(post);
+    if (post) await this.postPresence(post, always);
     else if (event.t === "listen" && !event.on)
       await this.wakeAt(now + OFF_GRACE);
   }
@@ -3544,9 +3585,13 @@ export class Book extends DurableObject<Env> {
         .replace(/[<>\[\]`*_@\p{Cc}]/gu, "")
         .slice(0, 40);
   }
-  private async postPresence(event: PresenceEvent) {
+  /** `always`: a Sala privada's join line, posted with @vibe's posts off too (presenceLine). */
+  private async postPresence(event: PresenceEvent, always = false) {
     const text = presenceText(event, await this.lineName(), this.en);
-    this.vibeSay("presence", "main", text, { tag: "presence", quiet: true });
+    if (always)
+      this.addMessage("main", "ai", text, { tag: "presence", quiet: true });
+    else
+      this.vibeSay("presence", "main", text, { tag: "presence", quiet: true });
   }
   /** A question the plugin's hook asked in the room (permission, AskUserQuestion) that went to the terminal instead:
    *  the hook timed out or Claude Code ended it because the person answered there. Only that person's agent's own
@@ -3873,7 +3918,10 @@ export class Book extends DurableObject<Env> {
         this.set(receiptKey, String(revision));
       } else {
         // A regular system line for every reader. The at sign is an instruction to the reader.
-        const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
+        const who = (names[email] || email.split("@")[0]!).replaceAll(
+          "@",
+          "＠",
+        );
         const text = this.en
           ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
           : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
@@ -4037,27 +4085,38 @@ export class Book extends DurableObject<Env> {
       const db = this.env.DB;
       try {
         await db.batch(
-          rows.flatMap(({ email, thread, marker, dismissed, revision, back, back_at }) => [
-            db
-              .prepare(
-                `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
+          rows.flatMap(
+            ({ email, thread, marker, dismissed, revision, back, back_at }) => [
+              db
+                .prepare(
+                  `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
                ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker,
                  dismissed = excluded.dismissed, revision = excluded.revision, back = excluded.back,
                  back_at = excluded.back_at
                WHERE coalesce(thread_dismissals.revision, thread_dismissals.marker) <= excluded.revision`,
-              )
-              .bind(book, thread, email, marker, dismissed, revision, back, back_at),
-            ...(dismissed
-              ? [
-                  db
-                    .prepare(
-                      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
-                    )
-                    .bind(book, email, unreadWaitRef(thread), revision),
-                ]
-              : []),
-          ]),
+                )
+                .bind(
+                  book,
+                  thread,
+                  email,
+                  marker,
+                  dismissed,
+                  revision,
+                  back,
+                  back_at,
+                ),
+              ...(dismissed
+                ? [
+                    db
+                      .prepare(
+                        `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
+                      )
+                      .bind(book, email, unreadWaitRef(thread), revision),
+                  ]
+                : []),
+            ],
+          ),
         );
       } catch (error) {
         await this.wakeAt(Date.now() + 5_000);
@@ -4449,14 +4508,19 @@ export class Book extends DurableObject<Env> {
     const key = `${msgId}:${email}:${rulesOnly ? 1 : 0}`;
     const known = this.routing.get(key);
     if (known) return known;
-    const p = decideMessage(
-      this.env,
-      this,
-      { email, agent },
-      bookId,
-      msgId,
-      rulesOnly,
-    ).finally(() => setTimeout(() => this.routing.delete(key), 60_000));
+    // A "Sala privada" sends no message to a model: the rules alone (mentions, the address) decide.
+    const p = this.isPrivate()
+      .then((priv) =>
+        decideMessage(
+          this.env,
+          this,
+          { email, agent },
+          bookId,
+          msgId,
+          rulesOnly || priv,
+        ),
+      )
+      .finally(() => setTimeout(() => this.routing.delete(key), 60_000));
     this.routing.set(key, p);
     return p;
   }
@@ -4464,7 +4528,10 @@ export class Book extends DurableObject<Env> {
    *  writes here again. The call ends, the alarm stops, and every socket and doc editor closes as for a removed person
    *  (4003). The room's storage stays (the books row is its tombstone). */
   get deleted() {
-    return !!this.get("deleted");
+    // A purged "Sala privada" (purgePrivate) keeps only the kv mark.
+    return (
+      !!this.get("deleted") || this.ctx.storage.kv.get("deleted") !== undefined
+    );
   }
   /** "Arquivar sala" for everyone (src/rooms.ts archiveRoom): D1's books.archived_at, kept here too, so the room
    *  refuses writes (ROOM_ARCHIVED, 409), pauses its reminders and pushes nothing while it is archived. Its own lines
@@ -4553,14 +4620,43 @@ export class Book extends DurableObject<Env> {
         // Already closing.
       }
     const id = this.get("book_id");
+    const docs = [undefined, ...this.epics().map((e) => e.id)];
     if (id)
       await Promise.all(
-        [undefined, ...this.epics().map((e) => e.id)].map((ep) =>
+        docs.map((ep) =>
           docRoomStub(this.env, id, ep)
             .kickAll()
             .catch(() => {}),
         ),
       );
+    // After the answer to the delete: a purge ends with this object's reset.
+    if (id && (await this.isPrivate()))
+      this.ctx.waitUntil(this.purgePrivate(id, docs));
+  }
+  /** A deleted "Sala privada" leaves no text behind: its docs' editors, its files in R2 and this Book's storage are
+   *  erased. Only the "deleted" mark stays (in the kv storage, read by `deleted`), so the Book refuses every later
+   *  write. The room cannot be restored. */
+  private async purgePrivate(id: string, docs: (string | undefined)[]) {
+    await Promise.all(
+      docs.map((ep) =>
+        docRoomStub(this.env, id, ep)
+          .purge()
+          .catch((e) => console.error("private purge doc", String(e))),
+      ),
+    );
+    // ponytail: 100 pages of 1000 files at most; a bigger room keeps the rest, and the log says so.
+    let cursor: string | undefined;
+    for (let page = 0; page < 100; page++) {
+      const list = await this.env.FILES.list({ prefix: `${id}/`, cursor });
+      if (list.objects.length)
+        await this.env.FILES.delete(list.objects.map((o) => o.key));
+      if (!list.truncated) break;
+      cursor = list.cursor;
+      if (page === 99) console.error("private purge: files left", id);
+    }
+    await this.ctx.storage.deleteAll();
+    this.ctx.storage.kv.put("deleted", Date.now());
+    this.ctx.abort("private room purged");
   }
   /** Who is in the room changed (D1 members, invites): the members' apps refetch, removed people's sockets close,
    *  and the open tabs get the new People. */
@@ -4681,6 +4777,24 @@ export class Book extends DurableObject<Env> {
       .bind(id)
       .all();
     return r.results.map((m) => m.email as string);
+  }
+  /** A "Sala privada" (shared/privateRoom.ts). Set when the room is made and never changed, so the first answer from
+   *  D1 is kept in the room's storage. A failed read is not kept, and counts as not private only this time. */
+  async isPrivate(): Promise<boolean> {
+    const kept = this.get("private");
+    if (kept === "1" || kept === "0") return kept === "1";
+    const id = this.get("book_id");
+    if (!id || isDmId(id) || isSmartInboxId(id) || isChatChannelId(id))
+      return false;
+    const row = await this.env.DB.prepare(
+      `SELECT private FROM books WHERE id = ?`,
+    )
+      .bind(id)
+      .first<{ private: number | null }>()
+      .catch(() => undefined);
+    if (row === undefined || row === null) return false;
+    this.set("private", row.private ? "1" : "0");
+    return !!row.private;
   }
   /** A direct-message room (src/dm.ts): its id says so, no D1 read. A chat channel is one, with chat as its other
    *  side: no threads, no rename, no grade, no presence lines. */
@@ -5267,7 +5381,8 @@ export class Book extends DurableObject<Env> {
     const en = this.en;
     let summary = "",
       cost = 0;
-    if (call.transcript) {
+    // A "Sala privada": no model sums up the call (the transcript file still goes in the room).
+    if (call.transcript && !(await this.isPrivate())) {
       try {
         const { text, usage } = await generateText({
           model: this.model(this.env.MODEL_FAST, true),
@@ -5453,7 +5568,7 @@ export class Book extends DurableObject<Env> {
     );
     this.sql.exec(
       `UPDATE messages SET text = ? WHERE id = ? AND tag = 'call'`,
-      text,
+      storeText(text),
       id,
     );
     this.broadcastAbout(id, { t: "msgEdit", id, text });
@@ -5681,9 +5796,16 @@ export class Book extends DurableObject<Env> {
     );
     // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
     if (!this.env.VAPID_PUBLIC_KEY && !this.env.FCM_SERVICE_ACCOUNT) return;
+    // A "Sala privada" pushes one line, with no author, room title or text (shared/privateRoom.ts).
+    const priv = await this.isPrivate();
+    if (priv) {
+      title = privateNotice;
+      body = "";
+    }
     // A DM's push is titled by who wrote (its stored "A · B" title says nothing more).
-    const room = this.isDm
-      ? null
+    const room =
+      this.isDm || priv
+        ? null
       : ((
           await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
             .bind(bookId)
@@ -6277,7 +6399,7 @@ export class Book extends DurableObject<Env> {
         `INSERT INTO messages (thread, author, text, ts, files, poll, kind, via, tag, reply_to, choices, for_who, card, client_id, private_to, agent_name, agent_kind, shipped, agent_id, sent_via, quiet_line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         thread,
         author,
-        text,
+        storeText(text),
         ts,
         files.length ? JSON.stringify(files) : null,
         extra.poll ?? null,
@@ -6342,6 +6464,17 @@ export class Book extends DurableObject<Env> {
     if (privateTo) this.sendTo(this.socketsOf(privateTo), event);
     else this.broadcast(event);
     this.roomEvent("new", id, privateTo);
+    // An MCP app in the message (a doc marker on its own line): the chat draws it inline.
+    if (appMarkerText(text) !== text)
+      this.ctx.waitUntil(
+        track(this.env, "message_app", {
+          user: author,
+          dims: {
+            book: this.get("book_id") ?? undefined,
+            by: extra.kind ?? "person",
+          },
+        }),
+      );
     // The D1 index keeps the newest id so the agent inbox is one query, not one DO call per room, and which kind
     // spoke last (people vs agents/@vibe) for the switcher's dots. People here now have seen it.
     const byPerson = !extra.kind && author !== "ai";
@@ -7477,6 +7610,26 @@ export class Book extends DurableObject<Env> {
       )
       .toArray();
     if (!rows.length) return;
+    // A "Sala privada": one line and the room's link, from deco.chat (no author, title, text, reply-to or model).
+    if (await this.isPrivate()) {
+      const origin = publicOrigin(this.env);
+      await this.env.EMAIL.send({
+        to,
+        from: { email: mailFrom(this.env, "mention"), name: "deco.chat" },
+        ...privateMail(
+          lang === "en",
+          `${origin}/b/${bookId}`,
+          await unsubscribeUrl(this.env.SESSION_SECRET, origin, to),
+        ),
+      });
+      this.ctx.waitUntil(
+        track(this.env, preview ? "mention_mail_preview" : "mention_mail", {
+          user: to,
+          dims: { book: bookId, n: rows.length, ai: false, private: true },
+        }),
+      );
+      return;
+    }
     const thread = rows.at(-1)!.thread as string;
     const epicRow =
       thread === "main"
@@ -8515,8 +8668,11 @@ export class Book extends DurableObject<Env> {
     return runRouterActions(
       { ...m, text: flatText(m.text) },
       this.actionRoom(),
-      (state, questions) =>
-        jev ? decide(this.env, state, questions) : Promise.resolve(null),
+      // A "Sala privada": only the exact phrases act, no model reads the message.
+      async (state, questions) =>
+        jev && !(await this.isPrivate())
+          ? decide(this.env, state, questions)
+          : null,
       {
         topic:
           m.thread === "main"
@@ -8658,7 +8814,7 @@ export class Book extends DurableObject<Env> {
       this.sql.exec(
         `INSERT INTO doc_versions (doc, text, by, msg_id, ts) VALUES (?, ?, ?, ?, ?)`,
         r.doc,
-        text,
+        storeText(text),
         r.by,
         msg,
         now,
@@ -8888,7 +9044,7 @@ export class Book extends DurableObject<Env> {
     const done = this.sql
       .exec(
         `UPDATE messages SET text = ?1, edited = ?2, refs = NULL WHERE id = ?3 AND deleted IS NULL AND ${OWN_EDIT_SQL} RETURNING id`,
-        text,
+        storeText(text),
         now,
         id,
         by.email,
@@ -9074,6 +9230,18 @@ export class Book extends DurableObject<Env> {
       )
       .toArray()[0];
     return row ? { name: row.name, type: row.type } : null;
+  }
+  /** The newest live version of a room app (apps/<name>.html): its file id, or null. For /b/<room>/apps/<name>. */
+  async liveAppFile(bookId: string, name: string) {
+    this.bind(bookId);
+    return (
+      this.sql
+        .exec<{ id: string }>(
+          `SELECT id FROM files WHERE name = ? AND type = 'text/html' AND deleted IS NULL ORDER BY ts DESC LIMIT 1`,
+          `apps/${name}.html`,
+        )
+        .toArray()[0]?.id ?? null
+    );
   }
   /** A file of a deleted message opens only for the room owner (the /files route and get_file ask). */
   async fileHidden(bookId: string, fileId: string, email: string) {
@@ -10543,8 +10711,12 @@ export class Book extends DurableObject<Env> {
           .toArray()[0];
     if (!epic) return;
     const self = this.sql
-      .exec<{ card: string | null; agent_kind: string | null }>(
-        `SELECT card, agent_kind FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL`,
+      .exec<{
+        card: string | null;
+        agent_kind: string | null;
+        files: string | null;
+      }>(
+        `SELECT card, agent_kind, files FROM messages WHERE id = ? AND deleted IS NULL AND private_to IS NULL`,
         m.id,
       )
       .toArray()[0];
@@ -10609,10 +10781,13 @@ export class Book extends DurableObject<Env> {
           room: null,
           en,
         }),
-      // raw-text: flattened here. A webhook's card with no text pushes its title.
-      body: flatText(
-        m.text || (self.card ? previewText("", parseCard(self.card)) : ""),
-      ).replace(/\s+/g, " "),
+      // raw-text: flattened here. A webhook's card with no text pushes its title; an app alone, "App: <tool>" or "App".
+      // The text goes in whole: previewText's cut would split a mention link before it is flattened.
+      body: threadPushText(
+        m.text ?? "",
+        self.card ? parseCard(self.card) : undefined,
+        storedFileRefs(self.files),
+      ),
       msg: m.id,
     };
     // A reminder is for one person only (its for_who), as its bold is.
@@ -13220,6 +13395,7 @@ export class Book extends DurableObject<Env> {
     quote?: string,
   ): Promise<string | null> {
     if (!this.env.OPENROUTER_API_KEY || !this.env.MODEL_CLASSIFY) return null;
+    if (await this.isPrivate()) return null; // no model names a thread of a "Sala privada"
     try {
       const { output, usage } = await generateText({
         model: this.model(this.env.MODEL_CLASSIFY, true),
@@ -15179,8 +15355,13 @@ export class Book extends DurableObject<Env> {
       const joined = url.searchParams.get("joined");
       await this.membersChanged(joined ? [joined] : []);
       const book = this.get("book_id");
+      const by = url.searchParams.get("by");
       if (joined && book)
-        await this.presenceLine(book, { t: "join", email: joined });
+        await this.presenceLine(book, {
+          t: "join",
+          email: joined,
+          ...(by ? { by } : {}),
+        });
       return new Response("ok");
     }
     const email = req.headers.get("x-email");
@@ -15316,14 +15497,15 @@ export class Book extends DurableObject<Env> {
     const [book, people, requests, names, avatars, handles, uids] =
       await Promise.all([
         this.env.DB.prepare(
-          `SELECT title, folder, summary, owner, dm, archived_at, archived_by FROM books WHERE id = ?`,
+          `SELECT title, folder, summary, owner, dm, archived_at, archived_by, private FROM books WHERE id = ?`,
         )
           .bind(bookId)
           .first<
-            Omit<BookMeta, "dm" | "archived"> & {
+            Omit<BookMeta, "dm" | "archived" | "private"> & {
               dm: string | null;
               archived_at: number | null;
               archived_by: string | null;
+              private: number | null;
             }
           >(),
         this.people(),
@@ -15333,13 +15515,21 @@ export class Book extends DurableObject<Env> {
         this.handles(),
         this.uids(),
       ]);
-    const { dm, archived_at, archived_by, ...rest } = book ?? {
+    const {
+      dm,
+      archived_at,
+      archived_by,
+      private: priv,
+      ...plain
+    } = book ?? {
       title: DEFAULT_TITLE,
       owner: email,
       dm: null,
       archived_at: null,
       archived_by: null,
+      private: null,
     };
+    const rest = priv ? { ...plain, private: true } : plain;
     // D1 is the authority for "Arquivar sala" (src/rooms.ts archiveRoom): the room's copy follows it here.
     const archived =
       archived_at != null ? { at: archived_at, by: archived_by ?? "" } : null;
@@ -16236,6 +16426,7 @@ export class Book extends DurableObject<Env> {
    * land on the tasks/epic (app chips, read_room `vibe_notes`), so whoever picks a task up, person or Claude, sees
    * what's missing before starting. Never writes text and never changes the board. */
   async grade() {
+    if (await this.isPrivate()) return; // no model reads a "Sala privada"
     const seen = new Map(
       this.sql
         .exec<{ id: string; sig: string }>(`SELECT id, sig FROM grades`)
@@ -16424,7 +16615,8 @@ export class Book extends DurableObject<Env> {
    * thread. Asks become D1 `waits` rows for the person (home, rail, MCP `pending`); answers delete them. */
   async findWaits() {
     const bookId = this.get("book_id");
-    if (!bookId) return;
+    // No model reads a "Sala privada".
+    if (!bookId || (await this.isPrivate())) return;
     const last =
       (this.sql.exec(`SELECT max(id) AS id FROM messages`).one()
         .id as number) ?? 0;
@@ -16644,6 +16836,7 @@ export class Book extends DurableObject<Env> {
   /** The classify pass: one call of the cheap model (MODEL_CLASSIFY) for the room's title, folder and summary. Its
    *  answer is stored only when it passes the checks of src/roomSummary.ts. */
   async classifyRoom(bookId: string) {
+    if (await this.isPrivate()) return; // no model titles or sums up a "Sala privada"
     const folders = await this.env.DB.prepare(
       `SELECT DISTINCT b.folder FROM books b JOIN members m ON m.book_id = b.id
        WHERE m.email IN (SELECT email FROM members WHERE book_id = ?) AND b.folder IS NOT NULL`,

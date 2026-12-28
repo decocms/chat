@@ -52,6 +52,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
 import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { BROADCAST_SCHEMA } from "./broadcasts";
@@ -71,6 +72,8 @@ import {
   avatarEmail,
   profileFor,
   uidHandle,
+  USAGE_TOKENS_FILL,
+  USAGE_TOKENS_SCHEMA,
   USER_UID,
 } from "./profile";
 import { UID_RE } from "../shared/inline/urls";
@@ -221,6 +224,8 @@ const SCHEMA = [
   // Tokens spent before the live counter (CLI 1.7.7 scans the machine's old Claude Code transcripts once): per machine and
   // day, kept at the largest value sent, so a rerun never counts twice.
   `CREATE TABLE IF NOT EXISTS usage_backfill (email TEXT, machine TEXT, day TEXT, tokens INTEGER, PRIMARY KEY (email, machine, day))`,
+  // What replaces it (src/profile.ts): per machine, day and provider. Nothing writes usage_backfill now.
+  USAGE_TOKENS_SCHEMA,
   `CREATE TABLE IF NOT EXISTS limit_hits (email TEXT, kind TEXT, reset INTEGER, at INTEGER, PRIMARY KEY (email, kind, reset))`,
   `CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, owner TEXT, created_at INTEGER, updated_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
@@ -347,7 +352,11 @@ const ARCHIVED_BY_ALTER = `ALTER TABLE books ADD COLUMN archived_by TEXT`;
 // The Inbox's read point (src/forYou.ts, for_you.read_id): every for_you write of a room names it, so a swallowed ALTER
 // would stop the Inbox's projection. Checked the same way.
 const FOR_YOU_READ_ALTER = `ALTER TABLE for_you ADD COLUMN read_id INTEGER`;
+// "Sala privada" (shared/privateRoom.ts): search, the ways in and the agents' delivery read it, so a swallowed ALTER
+// must not be marked as done. Checked the same way.
+const PRIVATE_ALTER = `ALTER TABLE books ADD COLUMN private INTEGER`;
 const CHECKED_COLUMNS = [
+  { probe: `SELECT private FROM books LIMIT 0`, alter: PRIVATE_ALTER },
   { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
   { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
   { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
@@ -481,6 +490,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN org_open INTEGER`,
   `ALTER TABLE books ADD COLUMN org_open_by TEXT`,
   `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
+  // 1 = a "Sala privada" (shared/privateRoom.ts): set when the room is made, never changed. Null = an ordinary room.
+  PRIVATE_ALTER,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
@@ -506,6 +517,10 @@ const POST_ALTERS = [
   USERS_DOMAIN_INDEX,
   // Each runner check-in reads its machine's kill list (src/desiredState.ts KILL_SQL).
   AGENTS_KILLING_INDEX,
+  // A "Sala privada" keeps no text in the shared tables, whichever code writes them (after books.private exists).
+  ...PRIVATE_REDACT_TRIGGERS,
+  // usage_backfill's rows into usage_tokens.base, once per row (idempotent).
+  USAGE_TOKENS_FILL,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
@@ -852,6 +867,23 @@ app.get("/settings", async (c) => {
   return email
     ? pageview(c, await shell(c, email), email)
     : c.redirect(`/login?next=${encodeURIComponent("/settings")}`);
+});
+// A room app alone, full page (the app panel's "Compartilhar" → "Link direto do app"): a member gets the newest version
+// of apps/<name>.html through the file route (the same check and headers as "Abrir em outra aba"). Anyone else, and a
+// name the room does not have, goes to the room with the app beside it, so the room's own access page decides.
+app.get("/b/:id/apps/:name", async (c) => {
+  const id = c.req.param("id"),
+    name = c.req.param("name");
+  if (!/^[a-z0-9]{6,40}$/.test(id) || !/^[\w.-]{1,60}$/.test(name))
+    return c.notFound();
+  const email = await identify(c);
+  const fid =
+    email && (await isMember(c.env.DB, id, email))
+      ? await bookStub(c.env, id).liveAppFile(id, name)
+      : null;
+  return c.redirect(
+    fid ? `/api/books/${id}/files/${fid}` : `/b/${id}#app:room/${name}`,
+  );
 });
 // A room link: members get the app; anyone else (and link-preview bots) a page with the room's name and "Pedir
 // acesso". The title is readable by whoever holds the link, on purpose: that's what makes the shared card useful.

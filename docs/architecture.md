@@ -18,6 +18,7 @@ A room has these parts:
 - Documents. The room has one document, and each epic has one document.
 - Files, decisions, reminders, pins and polls.
 - AI-native formats: native cards, HTML embeds, room apps and MCP apps.
+  - An app in a message (Gui, deco.chat thread c8755d21): a line of its own that is a doc marker (`[[app:<connection>/<tool>?a=b|m]]` or `[[app:room/<name>|g]]`, `shared/appMarker.ts`) draws the doc's app there, with the same P/M/G heights (`web/features/chat/MessageApp.svelte`). There is no message field: a person or an agent posts the text. Only the 3 newest apps of a chat open by themselves; the others show "Carregar app". The room list and the push say `App: <tool>` (`previewText`).
 
 ## Runtime parts
 
@@ -250,7 +251,7 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - One D1 batch keeps the `books` row as a tombstone (`deleted_at`, `deleted_by`, `deleted_members`: the members' emails as JSON, for a later restore) and clears `org`, `in_call` and `guide`. It deletes the rows of `members`, `invites`, `access_requests`, `waits`, `digest_items` and `upload_links`, sets `room_agents.removed_at` (agents and channel bots) and `thread_hooks.revoked_at` (webhooks).
 - Then the `Book` gets `/deleted`: it keeps a `deleted` flag, ends the call, deletes its alarm, closes every socket and doc editor (4003) and refuses every later write (`addMessage` throws, `fetch` answers 410). The members and the open invites get `{t: "me", book}` and `{t: "agents", book}`.
 - A client sees what a removed member sees: the room leaves `/api/me`, and `room.get` answers FORBIDDEN. `joinRoom`, `requestAccess`, the company list (`src/orgRooms.ts`) and the room link (`src/access.ts`) treat a deleted room as missing.
-- The `Book` storage and the R2 files stay. A purge of deleted rooms is not done yet.
+- The `Book` storage and the R2 files stay. A purge of deleted rooms is not done yet, except for a private room (see "Private rooms").
 
 ### Archive a room
 
@@ -481,6 +482,17 @@ Viktor, 2026-12-18. A room can belong to an organization of deco Studio. deco.ch
   - The room socket and `room.command` of the content API: a refused command has `data.code` (`Refused.code` in `src/book.ts`; without one, the status's code).
 - "Parece um segredo" (six texts) is `secret`. "Muitas tentativas" (five texts and "rate limited") is `rate_limited`.
 - Add a code only at the end of the list. Do not rename or remove one: the native apps match on them.
+
+### Private rooms ("Sala privada")
+
+- `books.private = 1`, set only when the room is made (`POST /api/books/start` or `POST /api/books` with `private: true`) and never changed (Gui, 2026-12-28: like a browser's private window). `shared/privateRoom.ts` has the one helper (`isPrivateRoom`), the SQL form (`PRIVATE_SQL`) and the name check (`confirmsRoomName`). The `Book` keeps the flag in its storage after the first read (`Book.isPrivate`). `/api/me` (`MeBook.private`) and `room.get` (`book.private`) send it for the badge.
+- Search: `searchRooms` (`src/rooms.ts`) leaves the room out unless its id is given, for the person's Cmd+K and for every agent. The app also leaves it out of Search's room list and recent places.
+- Agents: `seatOn` (`src/delivery.ts`) gives no inherited seat in the room (no seat of its own = off), `canAdopt` (`src/agentEntity.ts`) never adopts there, and `switch_claude` refuses to switch on there: only the person's switch in the app turns an agent on. The agents' `inbox` lists the room only to an agent that is on there; `my_work` never lists it.
+- The ways in: `POST /api/books/:id/members` takes an invite only from the owner, with `confirm` = the room's name (`private_owner_only`, `private_confirm`); `inviteMember` writes no invite without that confirmation; `joinRoom` takes only a person with an open invite; the `invite` tool refuses; `mentionInvites`, `openToMe`, `requestAccess` and `decideRequest` refuse; `POST /api/books/:id/org` and `/org-open` refuse to open it (`private_room`); `roomAccess` (`src/access.ts`) answers `missing` with no title to anybody who is not a member or invited, and no title signed out. The join line ("X entrou na sala a convite de Y.") always posts in a private room, also with @vibe's posts off.
+- No trace outside the room (part 2): D1 triggers (`PRIVATE_REDACT_TRIGGERS` in `shared/privateRoom.ts`, in `POST_ALTERS`) empty the text columns of `waits` (not the `e…`/`c…` markers), `digest_items` (and its author), `for_you.last_text`, `router_log`, `router_cases`, `router_feedback`, `upload_links.message`, and `books.last_text` and `books.summary`, right after any write in a private room. `Book.push` sends only `privateNotice` ("Nova mensagem em uma sala privada"), `Book.mentionMail` sends `privateMail` (no author, title, reply-to or model), the digest shows the same line, and the invite email names the room "Sala privada". `createShare` refuses (`private_share`) and `/s/<token>` answers 404 for a private room.
+- No model reads it by itself: `routeOnce` runs the router with the rules only, `routerActions` without Jev, and `classifyRoom`, `suggestThreadTitle`, `findWaits`, `grade`, `keepNewSuggestions` and the call summary do nothing there. Still on, because a person or an agent asks for them: the reminder's schedule (`reminderFile`, one MODEL_ROUTE call on the reminder text), Jev's safety check of an agent's HTML (`src/embed.ts`), and the voice and call transcripts (Workers AI).
+- Delete: `deleteRoom` also deletes the room's `router_log`, `router_cases` and `router_feedback` rows and empties the tombstone's title. Then `Book.purgePrivate` erases the docs' editors (`DocRoom.purge`), the room's R2 files (`<room>/`, at most 100 pages of 1000) and the Book's storage, keeps only the `deleted` mark (kv storage) and resets the object. Restore is not possible.
+- The text seam (`src/roomText.ts`): new message text (send, edit, call summary) and doc versions go into the Book's SQLite through `storeText`, and `Book.messageRows` reads through `loadText`. Today both return the text as it is. If private rooms get end-to-end encryption later (not decided), the server keeps ciphertext and only these change. Not yet behind the seam: the direct `SELECT text FROM messages` reads (room search, summaries, the router), the doc text in the Book's meta and the doc editor's state. Do not add a server feature that needs a private room's plaintext.
 
 ## Security
 

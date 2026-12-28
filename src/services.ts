@@ -42,6 +42,7 @@ import {
   NotificationLevel,
 } from "../shared/schemas";
 import { startRoom } from "./start-room";
+import { isPrivateRoom } from "../shared/privateRoom";
 import type { OrgsAnswer } from "./studioOrgs";
 import { ORG_MAIN_ROOMS, syncOrgMains } from "./orgMain";
 import { ARCHIVED_DMS_SQL } from "./archived";
@@ -330,7 +331,7 @@ export async function meFor(
     db
       .prepare(
         // raw-text: books.last_text, flattened when written (Book.touch)
-        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.org_id, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, ${AGENT_ON_SQL} AS agent_on, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
+        `SELECT b.id, b.title, b.folder, b.summary, b.owner, b.dm IS NOT NULL AS dm, b.grp AS "group", b.private, b.org_id, b.updated_at, b.created_at, b.icon, b.busy_until, m.position, m.tint, m.rail_folder, m.favorite_at, m.opened_at, ${AGENT_ON_SQL} AS agent_on, coalesce(b.last_human_id, 0) AS last_human_id, coalesce(b.last_agent_id, 0) AS last_agent_id,
          coalesce(b.last_news_id, 0) AS last_news_id,
          coalesce(r.last_id, 0) AS read_id, b.last_by, b.last_text, b.last_deleted, b.last_agent,
          -- The last agent's current name by its id (a rename shows at once), the stored one for a row with no id.
@@ -452,6 +453,8 @@ export async function meFor(
     }
   // `group` is sent only for a group conversation (1): every other room leaves the field out, as older clients expect.
   for (const b of books.results) if (b.group !== 1) delete b.group;
+  // `private` the same way: only a Sala privada (shared/privateRoom.ts) has it.
+  for (const b of books.results) if (b.private !== 1) delete b.private;
   // Every D1 column is nullable: the columns a legacy row may leave empty get their neutral value, then each row is
   // checked on its own. A row that still doesn't fit is dropped and logged (never served or cached unchecked), so one
   // bad row costs that row, not the whole home.
@@ -1002,7 +1005,7 @@ export function services(
         );
       return done;
     },
-    invite: (roomId, who) =>
+    invite: (roomId, who, confirmed) =>
       inviteMember(
         env,
         ctx,
@@ -1011,7 +1014,14 @@ export function services(
         roomId,
         who,
         reqLang(req0),
+        { confirmed },
       ),
+    privateRoom: (roomId) =>
+      env.DB.prepare(
+        `SELECT owner, title FROM books WHERE id = ? AND private = 1 AND deleted_at IS NULL`,
+      )
+        .bind(roomId)
+        .first<{ owner: string; title: string }>(),
     deleteRoom: async (roomId) => {
       const r = await deleteRoom(env, roomId, email, en);
       if (!("ok" in r)) return r;
@@ -1148,7 +1158,9 @@ export function services(
     orgDomain: () => orgDomain(env.DB, email),
     seeOrgRooms: (until) => seeOrgRooms(env.DB, email, until),
     decideRequest: async (roomId, who, approve) => {
-      if (closedRoom(roomId)) return false;
+      // A Sala privada (shared/privateRoom.ts) takes no access request (src/orgRooms.ts requestAccess).
+      if (closedRoom(roomId) || (await isPrivateRoom(env.DB, roomId)))
+        return false;
       const req = await env.DB.prepare(
         `SELECT email FROM access_requests WHERE book_id = ? AND email = ? AND denied = 0`,
       )
@@ -1184,10 +1196,10 @@ export function services(
       });
       return true;
     },
-    createRoom: async (title, orgId) => {
+    createRoom: async (title, orgId, priv) => {
       if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
         return "not_in_org";
-      return createBook(env, email, title, orgId);
+      return createBook(env, email, title, orgId, priv);
     },
     openSmartInbox: () => openSmartInbox(env, email, en, ctx),
     snoozeBrief: async (book, thread, until) => {
@@ -1271,7 +1283,7 @@ export function services(
         );
       return out;
     },
-    startRoom: async (text, orgId) => {
+    startRoom: async (text, orgId, priv) => {
       if (orgId && !(await myOrgs()).some((o) => o.id === orgId))
         return "not_in_org";
       if (!(await env.AI_LIMIT.limit({ key: email })).success) return false;
@@ -1283,6 +1295,7 @@ export function services(
         text,
         reqLang(req0),
         orgId,
+        priv,
       );
       ctx.waitUntil(
         track(env, "book_created", {
@@ -1293,6 +1306,7 @@ export function services(
             invited: out.invited.length,
             unknown: out.unknown.length,
             cost: out.cost,
+            ...(priv ? { private: true } : {}),
           },
         }),
       );
