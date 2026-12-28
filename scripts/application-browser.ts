@@ -10,6 +10,7 @@ import {
   chromium,
   expect as baseExpect,
   type BrowserContext,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import * as z from "zod/mini";
@@ -168,11 +169,14 @@ async function step(name: string, run: () => Promise<void>) {
     item.ms = Date.now() - started;
   }
 }
-async function phoneThemes(page: Page, name: string) {
+async function phoneThemes(page: Page, name: string, surface: Locator) {
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
     }, theme);
+    await settleAnimations(page);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(surface).toBeVisible();
     await page.screenshot({ path: `${output}/${name}-${theme}-390.png` });
   }
   await page.evaluate(() => {
@@ -1150,7 +1154,7 @@ try {
       await tabs.locator('[data-phone-tab="rooms"]').click();
       const home = phone.locator("[data-home-layout=chats]");
       await expect(home.getByRole("heading", { level: 1 })).toBeVisible();
-      await phoneThemes(phone, "mobile-conversations");
+      await phoneThemes(phone, "mobile-conversations", home);
       const dms = home.locator('[data-list-pill="dms"]');
       await dms.click();
       await expect(dms).toHaveAttribute("aria-selected", "true");
@@ -1160,15 +1164,16 @@ try {
       await expect(launcher.locator("[data-new-thread-row]")).toBeVisible();
       await expect(launcher.locator("[data-new-room]")).toBeVisible();
       await expect(launcher.locator("[data-new-broadcast]")).toBeVisible();
-      await phoneThemes(phone, "mobile-new-conversation");
+      await phoneThemes(phone, "mobile-new-conversation", launcher);
       const saved = launcher.locator(`[data-saved-conversation="${roomA}"]`);
       if (!(await saved.isVisible())) {
         await launcher.getByRole("textbox").first().fill(roomTitle);
       }
       await saved.click();
       await expect(phone).toHaveURL(new RegExp(`/b/${roomA}.*threads=1`));
-      await expect(phone.locator("[data-room-threads-panel]")).toBeVisible();
-      await phoneThemes(phone, "mobile-room-threads");
+      const roomThreads = phone.locator("[data-room-threads-panel]");
+      await expect(roomThreads).toBeVisible();
+      await phoneThemes(phone, "mobile-room-threads", roomThreads);
       await phone.goBack();
       await expect(tabs.locator('[data-phone-tab="rooms"]')).toHaveAttribute(
         "aria-current",
@@ -1192,12 +1197,11 @@ try {
         a.locator('[data-room-bar] [data-room-pane-button="doc"]'),
       ).toBeVisible();
       await expect(a.locator("[data-phone-thread-bar]")).toHaveCount(0);
-      await phoneThemes(a, "mobile-thread");
+      await phoneThemes(a, "mobile-thread", a.locator("[data-composer]"));
       await a.locator("[data-phone-thread-details]").click();
-      await expect(
-        a.locator("[data-phone-thread-details-sheet]"),
-      ).toBeVisible();
-      await phoneThemes(a, "mobile-thread-details");
+      const details = a.locator("[data-phone-thread-details-sheet]");
+      await expect(details).toBeVisible();
+      await phoneThemes(a, "mobile-thread-details", details);
       await a.keyboard.press("Escape");
       await expect(a.locator("[data-phone-thread-details-sheet]")).toHaveCount(
         0,

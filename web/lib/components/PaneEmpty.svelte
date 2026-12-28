@@ -38,7 +38,7 @@
       ><span aria-hidden="true" class="font-semibold text-agent-claude-text"
         >✻</span
       ><span
-        ><small class="block text-xs text-muted-foreground">{askLabel}</small
+        ><small class="block text-xs text-foreground">{askLabel}</small
         >“{ask}”</span
       ></button
     >{/if}
