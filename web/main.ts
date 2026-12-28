@@ -2,6 +2,7 @@ import "./styles";
 import { syncThemeColor } from "./features/pwa/themeColor";
 import { readAccountCopy } from "./features/state/accountCache";
 import { preloadedViews } from "./features/deferred-view/preloaded";
+import { loadBootChunk } from "./features/deferred-view/staleBuild";
 
 syncThemeColor(document);
 /** How long the first frame waits at most for the account's saved copy (IndexedDB: a few ms) and, with one, for the
@@ -11,7 +12,9 @@ const ACCOUNT_COPY_WAIT_MS = 600;
 if (document.querySelector('meta[name="vb-page"]')) {
   const target = document.getElementById("app");
   if (!target) throw new Error("Missing page root");
-  const { mountAuthPage } = await import("./features/auth/mount");
+  const { mountAuthPage } = await loadBootChunk(
+    () => import("./features/auth/mount"),
+  );
   mountAuthPage(target, document);
 } else if (
   new URLSearchParams(location.search).get("preview") === "onboarding-flow"
@@ -55,7 +58,7 @@ if (document.querySelector('meta[name="vb-page"]')) {
     })
     .catch(() => {});
   const [{ mountApplication }] = await Promise.all([
-    import("./features/application/mount"),
+    loadBootChunk(() => import("./features/application/mount")),
     Promise.race([
       home,
       new Promise((done) => setTimeout(done, ACCOUNT_COPY_WAIT_MS)),

@@ -45,3 +45,20 @@ export function reloadForNewBuild(
   win.location.reload();
   return true;
 }
+
+/**
+ * Loads a chunk that the page cannot start without (web/main.ts). It runs before mount.ts listens to
+ * `vite:preloadError`, so it handles a stale chunk itself. When the page reloads, the promise never settles: nothing
+ * mounts while the page goes away. When it cannot reload, the import error goes to the caller.
+ */
+export async function loadBootChunk<T>(
+  load: () => Promise<T>,
+  reload: () => boolean = reloadForNewBuild,
+): Promise<T> {
+  try {
+    return await load();
+  } catch (error) {
+    if (isStaleChunk(error) && reload()) return new Promise<never>(() => {});
+    throw error;
+  }
+}
