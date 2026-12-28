@@ -4,7 +4,7 @@
 //   bun test scripts/org-activity.test.ts
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { buildOrgSnapshot, orgActivity, OrgRefused, refreshOrgSnapshots, type StateReader } from "../src/orgActivity";
+import { buildOrgSnapshot, orgActivity, OrgRefused, refreshOrgSnapshots, type StateReader, viewOf } from "../src/orgActivity";
 import { ORG_ACTIVITY_SCHEMA } from "../src/orgActivity";
 
 const DAY = 86_400_000;
@@ -90,7 +90,7 @@ const state: StateReader = async (id, _since, from) => {
     .map(([ago, author, agent, n]) => ({ ts: NOW - ago * DAY, author, agent: agent ? 1 : 0, n }))
     .filter((m) => m.ts >= from)
     .map((m) => ({ day: Math.floor(m.ts / DAY), author: m.author, agent: m.agent, n: m.n, last: m.ts }));
-  return { open: 3, done: 4, tasksPending: id === "rclosed" ? 6 : 2, tasksDone: 5, opened: [1, 2, 3, 3], msgs };
+  return { open: 3, done: 4, tasksPending: id === "rclosed" ? 6 : 2, tasksDone: 5, opened: [1, 2, 3, 3], openedDays: [{ day: Math.floor(NOW / DAY) - 1, n: 1 }], msgs };
 };
 const opts = (waits: Promise<unknown>[] = []) => ({ state, origin: "https://chat.example", now: NOW, waitUntil: (p: Promise<unknown>) => void waits.push(p) });
 
@@ -136,6 +136,29 @@ describe("buildOrgSnapshot", () => {
     const mine = s.rooms.find((r) => r.id === "rmine")!;
     expect(mine.p[30]!.messages).toBe(18);
     expect(mine.p[30]!.done).toBe(3);
+  });
+});
+
+describe("analyses", () => {
+  test("sparklines, deltas, backlog walked back, concentration, pending history", async () => {
+    const db = seeded();
+    const first = await buildOrgSnapshot(db, "acme.com", state, NOW - DAY);
+    const s = await buildOrgSnapshot(db, "acme.com", state, NOW, { prev: first });
+    const v = viewOf(s, new Set(["rmine", "rquiet"]), 7, "movement", "https://x");
+    const mine = v.rooms.find((r) => r.id === "rmine")!;
+    expect(mine.spark).toHaveLength(7);
+    expect(mine.spark!.reduce((a, n) => a + n, 0)).toBe(8);
+    expect(mine.delta).toBe(8 - 4);
+    expect(mine.pendingDelta).toBe(0); // 2 pending yesterday, 2 now
+    expect(v.rooms.find((r) => r.id === "rquiet")!.idleDays).toBe(90);
+    // backlog: 3 open threads in each room that answered (rmine, rclosed; ropen failed) = 6 at the end of today
+    expect(v.daily.at(-1)!.backlog).toBe(6);
+    expect(v.daily.at(-2)!.backlog).toBe(6);
+    expect(v.daily.at(-3)!.backlog).toBe(6 + 2 - 2); // before yesterday: its 2 done were open, its 2 opened were not
+    expect(v.daily.at(-4)!.backlog).toBe(6 + 1); // rclosed's done, two days ago
+    expect(v.daily.at(-1)!.pending).toBe(2 + 6);
+    expect(s.hist.map((h) => h.day)).toEqual([Math.floor(NOW / DAY) - 1, Math.floor(NOW / DAY)]);
+    expect(v.top5Share).toBe(100);
   });
 });
 

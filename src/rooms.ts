@@ -264,7 +264,7 @@ export const bookOrgStats = (env: Env) => (id: string, since: number[], from: nu
   rolloutRpc("orgStats", id, async () => {
     const s = await bookStub(env, id).orgStats(since, from);
     // A Book still on the code before `msgs` (rollout): no message counts rather than zeros.
-    return Array.isArray(s.msgs) ? s : undefined;
+    return Array.isArray(s.msgs) && Array.isArray(s.openedDays) ? s : undefined;
   });
 /** The co-editing relay for a room's doc (epic = "" for the room's own doc). */
 export const docRoomName = (id: string, epic?: string) =>

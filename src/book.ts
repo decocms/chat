@@ -5045,6 +5045,8 @@ export class Book extends DurableObject<Env> {
     tasksPending: number;
     tasksDone: number;
     opened: number[];
+    /** Threads opened per UTC day from `from` on. */
+    openedDays: { day: number; n: number }[];
     msgs: { day: number; author: string; agent: number; n: number; last: number }[];
   }> {
     const cut = since.slice(0, 4).map(Number);
@@ -5098,6 +5100,12 @@ export class Book extends DurableObject<Env> {
       tasksPending: t.n - t.done,
       tasksDone: t.done,
       opened: cut.map((_, i) => e[`o${i}`] ?? 0),
+      openedDays: this.sql
+        .exec<{ day: number; n: number }>(
+          `SELECT ts / 86400000 AS day, count(*) AS n FROM epics WHERE killed IS NULL AND ts >= ? GROUP BY day`,
+          from,
+        )
+        .toArray(),
       msgs,
     };
   }

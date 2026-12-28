@@ -10346,6 +10346,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: medium (the cron trigger and the Book fan-out cost; the counts are new numbers people will read)
 - Undo: remove the trigger and the `ORG_ACTIVITY_CRON` branch in `src/index.ts`, the tool in `src/agent.ts` and the built-in connection in `src/mcpconn.ts`; the `org_activity` table can stay.
 - Status: open
+  - The charts follow decocms/finance-operations (web/STYLE.md §1 and §6: compact KPI tiles with an (i) and a reserved subtitle, dashed grid, the value on top of each bar, one rich tooltip, hover shared by the charts of the same days), in plain SVG: no chart library in the mcp-app bundle. Backlog over time is walked back from the open threads now (approximate when threads are reopened or deleted); pending tasks over time only exist from the first build on (tasks keep no done time); time-to-done is left out until epics keep one.
 
 ### 2026-12-28 · feat/scheduled-messages · "Programar envio": the points that the mock left open
 

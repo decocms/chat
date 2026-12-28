@@ -67,7 +67,7 @@ const MAX_ORGS_PER_TICK = 20;
 
 type Db = D1Database;
 /** One room's Book (Book.orgStats). msgs: per UTC day, author and agent 0/1, the count and the newest ts, from `from` on. */
-export type RoomState = { open: number; done: number; tasksPending: number; tasksDone: number; opened: number[]; msgs: { day: number; author: string; agent: number; n: number; last: number }[] };
+export type RoomState = { open: number; done: number; tasksPending: number; tasksDone: number; opened: number[]; openedDays: { day: number; n: number }[]; msgs: { day: number; author: string; agent: number; n: number; last: number }[] };
 /** undefined = it failed. */
 export type StateReader = (roomId: string, since: number[], from: number) => Promise<RoomState | undefined>;
 /** Threads done per room and UTC day: [room, day, count] from one `epic_status` pass. */
@@ -81,11 +81,18 @@ type StoredRoom = {
   members: number;
   agents: number;
   last: number | null;
-  state: Omit<RoomState, "opened" | "msgs"> | null;
+  /** books.updated_at: a quiet room's last write. */
+  upd: number | null;
+  state: Omit<RoomState, "opened" | "openedDays" | "msgs"> | null;
   p: Partial<Record<Period, Counts>>;
+  /** Messages per day over the window, oldest first; absent when none. */
+  d?: number[];
+  /** Pending tasks at each build, one point per UTC day, the last 31 days. */
+  ph?: [number, number][];
 };
+const SNAP_V = 3;
 export type Snapshot = {
-  v: 2;
+  v: typeof SNAP_V;
   org: string;
   builtAt: number;
   /** UTC day index (ms / DAY) of the build. */
@@ -94,7 +101,9 @@ export type Snapshot = {
   periods: Period[];
   rooms: StoredRoom[];
   /** 2 × the longest period, oldest first. */
-  daily: { day: number; messages: number; agentMessages: number; done: number }[];
+  daily: { day: number; messages: number; agentMessages: number; done: number; opened: number }[];
+  /** Open threads and pending tasks of the whole company at each build, one point per UTC day, the last 60 days. */
+  hist: { day: number; open: number; pending: number }[];
   writers: Partial<Record<Period, number>>;
   people: { email: string; name: string | null; p: Partial<Record<Period, number>> }[];
   coverage: { stateAsked: number; stateFailed: number; stateSkipped: number; quiet: number; doneRows: number };
@@ -125,7 +134,7 @@ export async function buildOrgSnapshot(
   org: string,
   state: StateReader,
   now = Date.now(),
-  o: { periods?: Period[]; done?: DoneRows } = {},
+  o: { periods?: Period[]; done?: DoneRows; prev?: Snapshot | null } = {},
 ): Promise<Snapshot> {
   const periods: Period[] = o.periods?.includes(30) ? [7, 30] : [7];
   const today = Math.floor(now / DAY);
@@ -179,16 +188,16 @@ export async function buildOrgSnapshot(
   );
 
   const zero = (): Counts => ({ messages: 0, prev: 0, agentMessages: 0, writers: 0, opened: 0, prevOpened: 0, done: 0, prevDone: 0 });
-  const daily = Array.from({ length: span }, (_, i) => ({ day: today - span + 1 + i, messages: 0, agentMessages: 0, done: 0 }));
+  const daily = Array.from({ length: span }, (_, i) => ({ day: today - span + 1 + i, messages: 0, agentMessages: 0, done: 0, opened: 0 }));
   const orgWriters = new Map<Period, Set<string>>(periods.map((p) => [p, new Set()]));
   const personN = new Map<string, Partial<Record<Period, number>>>();
-  const byRoom = new Map(rooms.map((r) => [r.id, { p: Object.fromEntries(periods.map((p) => [p, zero()])) as Partial<Record<Period, Counts>>, writers: new Map<Period, Set<string>>(periods.map((p) => [p, new Set()])), last: null as number | null }]));
+  const byRoom = new Map(rooms.map((r) => [r.id, { p: Object.fromEntries(periods.map((p) => [p, zero()])) as Partial<Record<Period, Counts>>, writers: new Map<Period, Set<string>>(periods.map((p) => [p, new Set()])), last: null as number | null, d: new Array<number>(span).fill(0) }]));
   for (const [id, s] of states) {
     const r = byRoom.get(id)!;
     for (const { day: dayRaw, author, agent, n: nRaw, last } of s?.msgs ?? []) {
       const n = num(nRaw), ago = today - num(dayRaw);
       const d = daily[span - 1 - ago];
-      if (d) (d.messages += n), agent && (d.agentMessages += n);
+      if (d) (d.messages += n), agent && (d.agentMessages += n), (r.d[span - 1 - ago] += n);
       r.last = Math.max(r.last ?? 0, num(last));
       for (const p of periods) {
         const c = r.p[p]!;
@@ -206,6 +215,11 @@ export async function buildOrgSnapshot(
       }
     }
   }
+  for (const s of states.values())
+    for (const o of s?.openedDays ?? []) {
+      const d = daily[span - 1 - (today - num(o.day))];
+      if (d) d.opened += num(o.n);
+    }
   for (const e of done) {
     const r = byRoom.get(e.book);
     if (!r) continue;
@@ -218,6 +232,7 @@ export async function buildOrgSnapshot(
     }
   }
 
+  const prevRoom = new Map((o.prev?.v === SNAP_V ? o.prev.rooms : []).map((r) => [r.id, r]));
   const stored: StoredRoom[] = rooms.map((room) => {
     const r = byRoom.get(room.id)!;
     const s = states.get(room.id);
@@ -234,19 +249,31 @@ export async function buildOrgSnapshot(
       members: memberN.get(room.id) ?? 0,
       agents: agentN.get(room.id) ?? 0,
       last: r.last,
+      upd: room.updated_at ?? null,
       state: s ? { open: s.open, done: s.done, tasksPending: s.tasksPending, tasksDone: s.tasksDone } : null,
       p: r.p,
+      ...(r.d.some(Boolean) ? { d: r.d } : {}),
+      ...(() => {
+        const ph = (prevRoom.get(room.id)?.ph ?? []).filter(([day]) => day > today - 31 && day < today);
+        if (s) ph.push([today, s.tasksPending]);
+        return ph.length ? { ph } : {};
+      })(),
     };
   });
+  const withState = stored.filter((r) => r.state);
+  const hist = (o.prev?.v === SNAP_V ? o.prev.hist : []).filter((h) => h.day > today - 60 && h.day < today);
+  if (withState.length)
+    hist.push({ day: today, open: withState.reduce((a, r) => a + r.state!.open, 0), pending: withState.reduce((a, r) => a + r.state!.tasksPending, 0) });
   const top = periods.at(-1)!;
   return {
-    v: 2,
+    v: SNAP_V,
     org,
     builtAt: now,
     today,
     periods,
     rooms: stored,
     daily,
+    hist,
     writers: Object.fromEntries(periods.map((p) => [p, orgWriters.get(p)!.size])),
     people: people
       .filter((p) => personN.has(p.email))
@@ -282,6 +309,19 @@ export function viewOf(s: Snapshot, mine: ReadonlySet<string>, days: Period, sor
     tasksDone: sum(rooms, (r) => r.state?.tasksDone ?? 0),
   });
   const visible = s.rooms.filter((r) => mine.has(r.id) || r.open);
+  // Threads open at the end of each day, walked back from now: open(d - 1) = open(d) - opened(d) + done(d).
+  const backlog: number[] = [];
+  let open = sum(s.rooms, (r) => r.state?.open ?? 0);
+  for (let i = s.daily.length - 1; i >= 0; i--) {
+    backlog[i] = Math.max(open, 0);
+    open += s.daily[i].done - s.daily[i].opened;
+  }
+  const pendingAt = new Map(s.hist.map((h) => [h.day, h.pending]));
+  const byMessages = s.rooms.map((r) => c(r).messages).sort((a, b) => b - a);
+  const pendingDelta = (r: StoredRoom) => {
+    const then = r.ph?.find(([day]) => day >= s.today - days && day < s.today);
+    return r.state && then ? r.state.tasksPending - then[1] : null;
+  };
   const closed = s.rooms.filter((r) => !mine.has(r.id) && !r.open);
   const all = totalsOf(s.rooms);
   const prev = sum(s.rooms, (r) => c(r).prev);
@@ -299,7 +339,17 @@ export function viewOf(s: Snapshot, mine: ReadonlySet<string>, days: Period, sor
       people: s.writers[days] ?? 0,
       agents: sum(s.rooms, (r) => r.agents),
     },
-    daily: s.daily.slice(-days).map((d) => ({ day: dayIso(d.day), messages: d.messages, agentMessages: d.agentMessages, done: d.done })),
+    daily: s.daily.slice(-days).map((d, i, all) => ({
+      day: dayIso(d.day),
+      messages: d.messages,
+      agentMessages: d.agentMessages,
+      done: d.done,
+      opened: d.opened,
+      backlog: backlog[s.daily.length - all.length + i] ?? 0,
+      pending: pendingAt.get(d.day) ?? null,
+    })),
+    /** Share of the period's messages in the 5 busiest rooms (all rooms, closed ones included; no names). */
+    top5Share: all.messages ? Math.round((byMessages.slice(0, 5).reduce((a, n) => a + n, 0) / all.messages) * 100) : null,
     rooms: visible
       .sort((a, b) => metric(b) - metric(a) || c(b).messages - c(a).messages || (b.last ?? 0) - (a.last ?? 0))
       .slice(0, SHOWN_ROOMS)
@@ -323,6 +373,11 @@ export function viewOf(s: Snapshot, mine: ReadonlySet<string>, days: Period, sor
           agents: r.agents,
           writers: k.writers,
           last: r.last,
+          /** Messages per day of the period, oldest first (null: none). */
+          spark: r.d ? r.d.slice(-days) : null,
+          delta: k.messages - k.prev,
+          pendingDelta: pendingDelta(r),
+          idleDays: (r.last ?? r.upd) ? Math.floor((s.builtAt - (r.last ?? r.upd)!) / DAY) : null,
         };
       }),
     closed: totalsOf(closed),
@@ -353,7 +408,9 @@ async function rebuild(db: Db, org: string, state: StateReader, now: number, per
     .run();
   if (!got.meta.changes) return false;
   try {
-    const s = await buildOrgSnapshot(db, org, state, now, { periods, done });
+    const old = await db.prepare(`SELECT data FROM org_activity WHERE org = ?`).bind(org).first<{ data: string | null }>();
+    const prev = old?.data ? (JSON.parse(old.data) as Snapshot) : null;
+    const s = await buildOrgSnapshot(db, org, state, now, { periods, done, prev });
     await db.prepare(`UPDATE org_activity SET data = ?, built_at = ?, lease = NULL, failed_at = NULL WHERE org = ?`).bind(json(s), now, org).run();
     return true;
   } catch (e) {
@@ -408,12 +465,12 @@ export async function orgActivity(
       .bind(org, now, days === 30 ? now : null)
       .run();
   let s = row?.data ? (JSON.parse(row.data) as Snapshot) : null;
-  if (!s || s.v !== 2 || !s.periods.includes(days)) {
+  if (!s || s.v !== SNAP_V || !s.periods.includes(days)) {
     // First look at this company, or at its 30-day view: the only builds on a request.
     await rebuild(db, org, o.state, now, days === 30 ? [7, 30] : periodsOf(row, now));
     row = await db.prepare(ROW_SQL).bind(org).first<Row>();
     s = row?.data ? (JSON.parse(row.data) as Snapshot) : null;
-    if (!s || s.v !== 2 || !s.periods.includes(days)) throw new Error("the activity map is being built or failed to build: try again in a minute");
+    if (!s || s.v !== SNAP_V || !s.periods.includes(days)) throw new Error("the activity map is being built or failed to build: try again in a minute");
   } else if ((row?.built_at ?? 0) < now - STALE_MS) o.waitUntil(rebuild(db, org, o.state, now, periodsOf(row, now)));
   const mine = new Set(
     (await db.prepare(`SELECT book_id FROM members WHERE email = ?`).bind(email).all<{ book_id: string }>()).results.map((r) => r.book_id),
