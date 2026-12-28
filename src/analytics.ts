@@ -6,6 +6,7 @@
 // leaves the country list whole to click through.
 import { isDmId } from "../shared/dm";
 import type { Env } from "./index";
+import { readD1 } from "./d1Read";
 import { isOwnHost } from "./host";
 import { eventDimensions } from "./storedContainers";
 
@@ -154,20 +155,6 @@ const WEEK_MS = 7 * DAY_MS;
 
 const BRT = 3 * 3600_000; // São Paulo, no DST since 2019
 export const RETENTION_WEEKS = 10;
-
-/** Runs a D1 read again (twice at most) when D1 is busy. Only for reads: a write could be applied two times. */
-export async function readD1<T>(read: () => Promise<T>): Promise<T> {
-  for (const wait of [250, 750]) {
-    try {
-      return await read();
-    } catch (error) {
-      if (!/overloaded|queued for too long|timeout|timed out|reset|network connection lost/i.test(String(error))) throw error;
-      console.warn("D1 read again", { error: String(error) });
-      await new Promise<void>((r) => setTimeout(r, wait));
-    }
-  }
-  return read();
-}
 
 export type ActiveDay = { user: string; d: number; ts: number };
 
