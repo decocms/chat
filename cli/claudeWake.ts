@@ -8,6 +8,8 @@
 // (herdr counts its tasks as working). Now: the waker never reads (messages stay unread until the Claude reads them),
 // the runner types after WAKE_BUSY_MS even when busy (Claude Code queues typed text), confirms the text reached the
 // transcript, retries, and after WAKE_TRIES gives the Claude back its own listen.
+// 28/12: typed while a permission dialog showed, the line's "1" and Enter answered Yes for the person. Now the runner
+// types only when the screen ends at Claude Code's normal input box (atClaudeInput); else the wake waits.
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -47,15 +49,46 @@ export const WAKE_TRIES = 3;
 export const WAKE_FAILED_MS = 3600_000;
 export const wakeFailedFile = (home: string, agent: string) => join(home, WAKES, `${agent}.failed`);
 
-/** What the runner does with a pending wake now: type it, wait (busy, or typed and the confirmation window is open),
- *  check the transcript, or give up. `seen`: its nonce is in the transcript. */
-export function wakeStep(w: Wake, o: { free: boolean; seen: boolean; now: number }): "type" | "wait" | "done" | "give up" {
+/** Not at its input this long after the news (a question nobody answers, or a screen we cannot read): the runner gives
+ *  up as after WAKE_TRIES, and the Claude listens by itself. */
+export const WAKE_PROMPT_MS = 15 * 60_000;
+
+/** What the runner does with a pending wake now: type it, wait (busy, or typed and the confirmation window is open, or
+ *  not at its input), check the transcript, or give up. `seen`: its nonce is in the transcript. `input`: the screen shows
+ *  Claude Code's normal input box (atClaudeInput); typed into a question, the line's digits and Enter answer it. */
+export function wakeStep(
+  w: Wake,
+  o: { free: boolean; seen: boolean; input: boolean; now: number },
+): "type" | "wait" | "done" | "give up" {
   if (w.sent_at) {
     if (o.seen) return "done";
     if (o.now - w.sent_at < WAKE_CONFIRM_MS) return "wait";
-    return (w.tries ?? 0) >= WAKE_TRIES ? "give up" : "type";
+    if ((w.tries ?? 0) >= WAKE_TRIES) return "give up";
   }
-  return o.free || o.now - w.at >= WAKE_BUSY_MS ? "type" : "wait";
+  if (!o.input) return o.now - w.at >= WAKE_PROMPT_MS ? "give up" : "wait";
+  return w.sent_at || o.free || o.now - w.at >= WAKE_BUSY_MS ? "type" : "wait";
+}
+
+/** A horizontal rule of Claude Code's input box (the old box's ╭──╮ / ╰──╯ too, once its corners are out). */
+const RULE = /^─{10,}$/;
+/** A row of a question: an option (`❯ 1. Yes`, `2. No`), or the keys of a dialog. */
+const QUESTION_ROW = /^([❯›>]\s*)?\d+\.\s|esc to cancel|enter to (confirm|select)|do you want to/i;
+
+/** Whether the screen ends at Claude Code's normal input box: a rule, the input (`❯ ` or `> `, maybe a draft over a few
+ *  lines), a rule, then only the status lines; no option row and no dialog keys in or below it. A permission dialog, an
+ *  AskUserQuestion box or a confirmation takes the place of that box, so this is false while one shows. False too when
+ *  the screen is empty or has no such box (a state we cannot tell): the runner never types then. */
+export function atClaudeInput(screen: string): boolean {
+  const lines = screen.split("\n").map((l) => l.replace(/[│┃╭╮╰╯]/g, "").trim());
+  let bottom = -1;
+  for (let i = lines.length - 1; i >= 0; i--) if (RULE.test(lines[i])) { bottom = i; break; }
+  if (bottom < 1) return false;
+  let top = -1;
+  for (let i = bottom - 1; i >= 0 && i >= bottom - 12; i--) if (RULE.test(lines[i])) { top = i; break; }
+  if (top < 0 || top === bottom - 1) return false;
+  const box = lines.slice(top + 1, bottom);
+  if (!/^[❯>](\s|$)/.test(box[0])) return false;
+  return !box.some((l) => QUESTION_ROW.test(l)) && !lines.slice(bottom + 1).some((l) => QUESTION_ROW.test(l));
 }
 
 /** The line as typed: with its nonce, which confirms it in the transcript. */
