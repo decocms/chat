@@ -126,6 +126,7 @@ import {
   AccessRequested,
 } from "./bookMessages";
 import { loadText, storeText } from "./roomText";
+import { privateNotice } from "../shared/privateRoom";
 import { cachedTools } from "./mcpTools";
 import {
   MESSAGE_TEXT_LIMIT,
@@ -328,6 +329,7 @@ import {
   ROOM_TAGS,
   tagsOf,
   unsubscribeUrl,
+  privateMail,
 } from "./mentionmail";
 import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
 import { canvasKey } from "../shared/canvas";
@@ -3286,7 +3288,8 @@ export class Book extends DurableObject<Env> {
    * Re-run over the stored ones on each pass, so a suggestion that became an epic since goes away. Jev down = kept
    * (it's only a suggestion; the word filter in suggestions() still applies). */
   async keepNewSuggestions(list: Suggestion[]): Promise<Suggestion[]> {
-    if (!list.length) return list;
+    // A "Sala privada" sends nothing to a model: every suggestion stays.
+    if (!list.length || (await this.isPrivate())) return list;
     const goal = (id: string) =>
       (this.get(`doc:${id}`) ?? "")
         .match(/\*\*Objetivo:\*\*\s*([^\n]*)/)?.[1]
@@ -4462,14 +4465,19 @@ export class Book extends DurableObject<Env> {
     const key = `${msgId}:${email}:${rulesOnly ? 1 : 0}`;
     const known = this.routing.get(key);
     if (known) return known;
-    const p = decideMessage(
-      this.env,
-      this,
-      { email, agent },
-      bookId,
-      msgId,
-      rulesOnly,
-    ).finally(() => setTimeout(() => this.routing.delete(key), 60_000));
+    // A "Sala privada" sends no message to a model: the rules alone (mentions, the address) decide.
+    const p = this.isPrivate()
+      .then((priv) =>
+        decideMessage(
+          this.env,
+          this,
+          { email, agent },
+          bookId,
+          msgId,
+          rulesOnly || priv,
+        ),
+      )
+      .finally(() => setTimeout(() => this.routing.delete(key), 60_000));
     this.routing.set(key, p);
     return p;
   }
@@ -4477,7 +4485,10 @@ export class Book extends DurableObject<Env> {
    *  writes here again. The call ends, the alarm stops, and every socket and doc editor closes as for a removed person
    *  (4003). The room's storage stays (the books row is its tombstone). */
   get deleted() {
-    return !!this.get("deleted");
+    // A purged "Sala privada" (purgePrivate) keeps only the kv mark.
+    return (
+      !!this.get("deleted") || this.ctx.storage.kv.get("deleted") !== undefined
+    );
   }
   /** "Arquivar sala" for everyone (src/rooms.ts archiveRoom): D1's books.archived_at, kept here too, so the room
    *  refuses writes (ROOM_ARCHIVED, 409), pauses its reminders and pushes nothing while it is archived. Its own lines
@@ -4566,14 +4577,43 @@ export class Book extends DurableObject<Env> {
         // Already closing.
       }
     const id = this.get("book_id");
+    const docs = [undefined, ...this.epics().map((e) => e.id)];
     if (id)
       await Promise.all(
-        [undefined, ...this.epics().map((e) => e.id)].map((ep) =>
+        docs.map((ep) =>
           docRoomStub(this.env, id, ep)
             .kickAll()
             .catch(() => {}),
         ),
       );
+    // After the answer to the delete: a purge ends with this object's reset.
+    if (id && (await this.isPrivate()))
+      this.ctx.waitUntil(this.purgePrivate(id, docs));
+  }
+  /** A deleted "Sala privada" leaves no text behind: its docs' editors, its files in R2 and this Book's storage are
+   *  erased. Only the "deleted" mark stays (in the kv storage, read by `deleted`), so the Book refuses every later
+   *  write. The room cannot be restored. */
+  private async purgePrivate(id: string, docs: (string | undefined)[]) {
+    await Promise.all(
+      docs.map((ep) =>
+        docRoomStub(this.env, id, ep)
+          .purge()
+          .catch((e) => console.error("private purge doc", String(e))),
+      ),
+    );
+    // ponytail: 100 pages of 1000 files at most; a bigger room keeps the rest, and the log says so.
+    let cursor: string | undefined;
+    for (let page = 0; page < 100; page++) {
+      const list = await this.env.FILES.list({ prefix: `${id}/`, cursor });
+      if (list.objects.length)
+        await this.env.FILES.delete(list.objects.map((o) => o.key));
+      if (!list.truncated) break;
+      cursor = list.cursor;
+      if (page === 99) console.error("private purge: files left", id);
+    }
+    await this.ctx.storage.deleteAll();
+    this.ctx.storage.kv.put("deleted", Date.now());
+    this.ctx.abort("private room purged");
   }
   /** Who is in the room changed (D1 members, invites): the members' apps refetch, removed people's sockets close,
    *  and the open tabs get the new People. */
@@ -5298,7 +5338,8 @@ export class Book extends DurableObject<Env> {
     const en = this.en;
     let summary = "",
       cost = 0;
-    if (call.transcript) {
+    // A "Sala privada": no model sums up the call (the transcript file still goes in the room).
+    if (call.transcript && !(await this.isPrivate())) {
       try {
         const { text, usage } = await generateText({
           model: this.model(this.env.MODEL_FAST, true),
@@ -5712,9 +5753,16 @@ export class Book extends DurableObject<Env> {
     );
     // Each channel is a no-op without its secret: web push needs the VAPID keys, the Android app FCM_SERVICE_ACCOUNT.
     if (!this.env.VAPID_PUBLIC_KEY && !this.env.FCM_SERVICE_ACCOUNT) return;
+    // A "Sala privada" pushes one line, with no author, room title or text (shared/privateRoom.ts).
+    const priv = await this.isPrivate();
+    if (priv) {
+      title = privateNotice;
+      body = "";
+    }
     // A DM's push is titled by who wrote (its stored "A · B" title says nothing more).
-    const room = this.isDm
-      ? null
+    const room =
+      this.isDm || priv
+        ? null
       : ((
           await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
             .bind(bookId)
@@ -7508,6 +7556,26 @@ export class Book extends DurableObject<Env> {
       )
       .toArray();
     if (!rows.length) return;
+    // A "Sala privada": one line and the room's link, from deco.chat (no author, title, text, reply-to or model).
+    if (await this.isPrivate()) {
+      const origin = publicOrigin(this.env);
+      await this.env.EMAIL.send({
+        to,
+        from: { email: mailFrom(this.env, "mention"), name: "deco.chat" },
+        ...privateMail(
+          lang === "en",
+          `${origin}/b/${bookId}`,
+          await unsubscribeUrl(this.env.SESSION_SECRET, origin, to),
+        ),
+      });
+      this.ctx.waitUntil(
+        track(this.env, preview ? "mention_mail_preview" : "mention_mail", {
+          user: to,
+          dims: { book: bookId, n: rows.length, ai: false, private: true },
+        }),
+      );
+      return;
+    }
     const thread = rows.at(-1)!.thread as string;
     const epicRow =
       thread === "main"
@@ -8547,8 +8615,11 @@ export class Book extends DurableObject<Env> {
     return runRouterActions(
       { ...m, text: flatText(m.text) },
       this.actionRoom(),
-      (state, questions) =>
-        jev ? decide(this.env, state, questions) : Promise.resolve(null),
+      // A "Sala privada": only the exact phrases act, no model reads the message.
+      async (state, questions) =>
+        jev && !(await this.isPrivate())
+          ? decide(this.env, state, questions)
+          : null,
       {
         topic:
           m.thread === "main"
@@ -13321,6 +13392,7 @@ export class Book extends DurableObject<Env> {
     quote?: string,
   ): Promise<string | null> {
     if (!this.env.OPENROUTER_API_KEY || !this.env.MODEL_CLASSIFY) return null;
+    if (await this.isPrivate()) return null; // no model names a thread of a "Sala privada"
     try {
       const { output, usage } = await generateText({
         model: this.model(this.env.MODEL_CLASSIFY, true),
@@ -16362,6 +16434,7 @@ export class Book extends DurableObject<Env> {
    * land on the tasks/epic (app chips, read_room `vibe_notes`), so whoever picks a task up, person or Claude, sees
    * what's missing before starting. Never writes text and never changes the board. */
   async grade() {
+    if (await this.isPrivate()) return; // no model reads a "Sala privada"
     const seen = new Map(
       this.sql
         .exec<{ id: string; sig: string }>(`SELECT id, sig FROM grades`)
@@ -16550,7 +16623,8 @@ export class Book extends DurableObject<Env> {
    * thread. Asks become D1 `waits` rows for the person (home, rail, MCP `pending`); answers delete them. */
   async findWaits() {
     const bookId = this.get("book_id");
-    if (!bookId) return;
+    // No model reads a "Sala privada".
+    if (!bookId || (await this.isPrivate())) return;
     const last =
       (this.sql.exec(`SELECT max(id) AS id FROM messages`).one()
         .id as number) ?? 0;
@@ -16770,6 +16844,7 @@ export class Book extends DurableObject<Env> {
   /** The classify pass: one call of the cheap model (MODEL_CLASSIFY) for the room's title, folder and summary. Its
    *  answer is stored only when it passes the checks of src/roomSummary.ts. */
   async classifyRoom(bookId: string) {
+    if (await this.isPrivate()) return; // no model titles or sums up a "Sala privada"
     const folders = await this.env.DB.prepare(
       `SELECT DISTINCT b.folder FROM books b JOIN members m ON m.book_id = b.id
        WHERE m.email IN (SELECT email FROM members WHERE book_id = ?) AND b.folder IS NOT NULL`,

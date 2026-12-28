@@ -5,7 +5,7 @@
 //   bun test scripts/private-room.test.ts
 import { Database } from "bun:sqlite";
 import { describe, expect, mock, test } from "bun:test";
-import { confirmsRoomName, isPrivateRoom } from "../shared/privateRoom";
+import { confirmsRoomName, isPrivateRoom, privateNotice, PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
 import { presenceText } from "../shared/presenceLine";
 import { openToMe, requestAccess, type MyOrgs } from "../src/orgRooms";
 import { offIn } from "../src/delivery";
@@ -22,6 +22,7 @@ mock.module("cloudflare:workers", () => ({
   },
 }));
 const { mentionInvites } = await import("../src/mentionInvite");
+const { privateMail } = await import("../src/mentionmail");
 
 const SCHEMA = [
   `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, owner TEXT, org TEXT, org_id TEXT, org_open INTEGER, dm TEXT,
@@ -146,5 +147,56 @@ describe("Sala privada", () => {
     expect(presenceText({ t: "join", email: BIA, by: ANA }, name, false)).toBe("bia entrou na sala a convite de ana.");
     expect(presenceText({ t: "join", email: BIA, by: ANA }, name, true)).toBe("bia joined the room, invited by ana.");
     expect(presenceText({ t: "join", email: BIA }, name, false)).toBe("bia entrou na sala.");
+  });
+
+  test("the shared tables keep no text of a private room, whichever code writes them", () => {
+    const db = new Database(":memory:");
+    for (const q of [
+      `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, private INTEGER, last_by TEXT, last_text TEXT, summary TEXT)`,
+      `CREATE TABLE waits (book_id TEXT, ref TEXT, email TEXT, thread TEXT, topic TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (book_id, ref, email))`,
+      `CREATE TABLE digest_items (email TEXT, book_id TEXT, msg_id INTEGER, thread TEXT, author TEXT, text TEXT, ts INTEGER, PRIMARY KEY (email, book_id, msg_id))`,
+      `CREATE TABLE for_you (book_id TEXT, thread TEXT, email TEXT, topic TEXT, last_text TEXT, PRIMARY KEY (book_id, thread, email))`,
+      `CREATE TABLE router_log (book_id TEXT, msg_id INTEGER, email TEXT, text TEXT, PRIMARY KEY (book_id, msg_id, email))`,
+      `CREATE TABLE router_cases (book_id TEXT, msg_id INTEGER, email TEXT, text TEXT, recent TEXT, memory TEXT, PRIMARY KEY (book_id, msg_id, email))`,
+      `CREATE TABLE router_feedback (book_id TEXT, msg_id INTEGER, text TEXT, recent TEXT, memory TEXT, note TEXT)`,
+      `CREATE TABLE upload_links (token TEXT PRIMARY KEY, book_id TEXT, message TEXT)`,
+      ...PRIVATE_REDACT_TRIGGERS,
+    ])
+      db.run(q);
+    const W = "zebralimao";
+    db.run(`INSERT INTO books (id, title, private) VALUES ('p', 'RH', 1), ('o', 'Geral', NULL)`);
+    for (const b of ["p", "o"]) {
+      db.run(`INSERT INTO waits VALUES (?, 'm1', 'a', 'main', 'sala principal', 'bia', ?, 1)`, [b, W]);
+      db.run(`INSERT OR REPLACE INTO waits VALUES (?, 'm2', 'a', 'main', 't', 'bia', ?, 1)`, [b, W]);
+      db.run(`INSERT INTO waits VALUES (?, 'e1', 'a', 'e1', 't', '', 'doing|1/3', 1)`, [b]);
+      db.run(`INSERT OR IGNORE INTO digest_items VALUES ('a', ?, 1, 'main', 'Bia', ?, 1)`, [b, W]);
+      db.run(`INSERT INTO for_you VALUES (?, 'e1', 'a', 'Folha', ?)`, [b, W]);
+      db.run(`INSERT INTO router_log VALUES (?, 1, 'a', ?) ON CONFLICT DO NOTHING`, [b, W]);
+      db.run(`INSERT INTO router_cases VALUES (?, 1, 'a', ?, ?, ?)`, [b, W, W, W]);
+      db.run(`INSERT INTO router_feedback VALUES (?, 1, ?, ?, ?, 'nota')`, [b, W, W, W]);
+      db.run(`INSERT INTO upload_links VALUES (?, ?, ?)`, [`t${b}`, b, W]);
+      db.run(`UPDATE books SET last_by = 'bia', last_text = ?, summary = ? WHERE id = ?`, [W, W, b]);
+      // An upsert's update path, as Book.forYouHead and the waits do.
+      db.run(`INSERT INTO for_you VALUES (?, 'e1', 'a', 'Folha', ?) ON CONFLICT DO UPDATE SET last_text = excluded.last_text`, [b, `${W} 2`]);
+    }
+    const rows = (table: string, book: string) =>
+      JSON.stringify(db.query(`SELECT * FROM ${table} WHERE ${table === "books" ? "id" : "book_id"} = ?`).all(book));
+    for (const t of ["books", "waits", "digest_items", "for_you", "router_log", "router_cases", "router_feedback", "upload_links"]) {
+      expect(rows(t, "p")).not.toContain(W);
+      expect(rows(t, "o")).toContain(W);
+    }
+    // What stays: the references, the titles, a thread wait's marker, the person who wrote last.
+    expect(db.query(`SELECT text FROM waits WHERE book_id = 'p' AND ref = 'e1'`).get()).toEqual({ text: "doing|1/3" });
+    expect(db.query(`SELECT topic FROM for_you WHERE book_id = 'p'`).get()).toEqual({ topic: "Folha" });
+    expect(db.query(`SELECT last_by, last_text FROM books WHERE id = 'p'`).get()).toEqual({ last_by: "bia", last_text: null });
+  });
+
+  test("a private room's push and email say only one line", () => {
+    expect(privateNotice(false)).toBe("Nova mensagem em uma sala privada");
+    expect(privateNotice(true)).toBe("New message in a private room");
+    const m = privateMail(false, "https://chat.decocms.com/b/abc", "https://chat.decocms.com/mail/off");
+    expect(m.subject).toBe("Nova mensagem em uma sala privada");
+    expect(m.text).toContain("https://chat.decocms.com/b/abc");
+    expect(m.html).toContain("Nova mensagem em uma sala privada");
   });
 });

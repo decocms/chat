@@ -1,7 +1,11 @@
 // End-to-end check of "Sala privada" (shared/privateRoom.ts) against a local `bun run dev` (DEV_EMAIL set): a unique
 // word written in the room is found only by the search inside it, every way in but the owner's confirmed invite is
 // refused, and everyone in the room sees who joined and who invited. Test data only (test.chat.decocms.com).
-//   bun scripts/private-room-check.ts [http://127.0.0.1:8797]
+//   DEV_LOG=<the dev server's log> bun scripts/private-room-check.ts [http://127.0.0.1:8797]
+// Part 2 reads the local stores (.wrangler/state/v3, or DEV_STATE): run it from the folder of the dev server.
+import { Database } from "bun:sqlite";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join as pathJoin } from "node:path";
 import { TEST_EMAIL_DOMAIN } from "../shared/testPeople";
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:8797";
@@ -163,6 +167,75 @@ check((await search(bruno)).messages?.length === 0, "Bruno's Cmd+K does not find
 const brunoAgent = await agentOf(bruno);
 const brunoSearch = await brunoAgent("search", { query: WORD });
 check(brunoSearch.out && !brunoSearch.out.messages?.length, "Bruno's agent (not on): search does not find it");
+
+// ---- Part 2: no trace outside the room. Bruno writes the word too, Ana's agent (on) puts it in a doc and an app.
+await post(bruno, `/api/books/${room}/post`, { text: `Ana, veja ${WORD} no doc`, thread: "main" });
+const doc = await anaAgent("update_doc", { room_id: room, markdown: `# Notas\n\n${WORD}` });
+check(!doc.error, `Ana's agent writes the word in the room's doc ${doc.error}`);
+// A text file (an HTML app passes the model's safety check first, which local dev may not have).
+const up = await anaAgent("upload_file", { room_id: room, filename: "notas.txt", content_type: "text/plain", text: WORD });
+check(!up.error, `Ana's agent puts the word in a file (${up.error})`);
+// The share refuses before it looks at the file: any id shows the rule.
+const share = await post(ana, "/api/share", { book: room, fid: "f1" });
+check(share.status === 400 && (await json(share))?.code === "private_share", "a private room's app never gets a public link");
+const mail = await anaAgent("preview_mention_email", { room_id: room });
+check(mail.out?.ok, `the mention email goes (${mail.error})`);
+await Bun.sleep(1500);
+
+// The email that went out, from the dev server's log (wrangler writes each local email to a file).
+const LOG = process.env.DEV_LOG;
+if (LOG) {
+  // wrangler logs each local email: its headers, then the paths of its text and HTML.
+  const block = (await Bun.file(LOG).text()).split("send_email binding called").at(-1) ?? "";
+  const paths = [...block.matchAll(/^(?:Text|HTML): (\S+)$/gm)].map((m) => m[1]!);
+  const last = paths[0];
+  const eml = [block.split(/^Text: /m)[0], ...(await Promise.all(paths.map((f) => Bun.file(f).text())))].join("\n");
+  check(eml.includes("Nova mensagem em uma sala privada") || eml.includes("New message in a private room"), `the email says only "Nova mensagem em uma sala privada" (${last ?? "no email file"})`);
+  check(eml && !eml.includes(WORD) && !eml.includes(title) && !eml.includes("bruno"), "the email has no text, room title or author");
+} else console.log("- DEV_LOG not set: the email is not checked");
+
+// Every row of every local store (D1, the Durable Objects, R2's index), and R2's files.
+const STATE = process.env.DEV_STATE ?? ".wrangler/state/v3";
+const files = (dir: string): string[] =>
+  readdirSync(dir).flatMap((f) => (statSync(pathJoin(dir, f)).isDirectory() ? files(pathJoin(dir, f)) : [pathJoin(dir, f)]));
+/** Where the word is: "<file> <table>.<column>" for each SQLite row, "<file>" for each other file. */
+const traces = (word: string, under: string) =>
+  files(pathJoin(STATE, under)).flatMap((f) => {
+    if (/-(wal|shm)$/.test(f)) return []; // its rows are read through the .sqlite
+    if (!f.endsWith(".sqlite")) return readFileSync(f).includes(word) ? [f] : [];
+    const db = new Database(f); // read only here (a WAL file needs its -shm, so not { readonly })
+    try {
+      const tables = db.query(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[];
+      return tables.flatMap(({ name }) =>
+        (db.query(`PRAGMA table_info("${name}")`).all() as { name: string }[]).flatMap((c) => {
+          try {
+            const n = (db.query(`SELECT count(*) AS n FROM "${name}" WHERE CAST("${c.name}" AS TEXT) LIKE ?`).get(`%${word}%`) as { n: number }).n;
+            return n ? [`${f} ${name}.${c.name}`] : [];
+          } catch {
+            return [];
+          }
+        }),
+      );
+    } finally {
+      db.close();
+    }
+  });
+const inD1 = traces(WORD, "d1");
+check(inD1.length === 0, `no shared table (D1) has the word ${inD1.join(", ")}`);
+const inRoom = traces(WORD, "do");
+check(inRoom.length > 0, `the room's own storage has it (${inRoom.length} places)`);
+check(traces(`${room}/`, "r2").length > 0, "R2 has the room's file");
+
+// ---- Ana deletes the room: no row with the word stays anywhere, and no file of the room in R2.
+const del = await as(ana, `/api/books/${room}`, { method: "DELETE" });
+check(del.status === 200, `Ana deletes the room (${del.status})`);
+await Bun.sleep(3000);
+const left = [...traces(WORD, "d1"), ...traces(WORD, "do"), ...traces(WORD, "r2")];
+check(left.length === 0, `after the delete, the word is nowhere ${left.join(", ")}`);
+const r2Keys = traces(`${room}/`, "r2");
+check(r2Keys.length === 0, `after the delete, R2 has no file of the room ${r2Keys.join(", ")}`);
+const gone = await post(ana, `/api/books/${room}/post`, { text: "depois", thread: "main" });
+check(gone.status >= 400, `the deleted room refuses a post (${gone.status})`);
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);
