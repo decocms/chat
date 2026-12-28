@@ -44,6 +44,29 @@
     agent(2, "Depois disso eu publico a página."),
     msg(3, { author: "bruno@example.test", text: "Vou ver agora." }),
     msg(3, { author: "bruno@example.test", text: "Já respondo." }),
+    // With a reaction row: the row's own mt-2 is the gap, no pb-2 on top of it.
+    {
+      ...agent(4, "Qual cor no botão de assinar?", ["Verde", "Azul"]),
+      reactions: { "👍": ["bruno@example.test"] },
+    },
+    agent(4, "Uso a fonte do site?", ["Sim", "Não"]),
+    // A card ends the body too.
+    {
+      ...agent(5, "Resumo da página"),
+      card: JSON.stringify({
+        root: "c",
+        elements: {
+          c: {
+            type: "Card",
+            props: { title: "Página de preços" },
+            children: ["f"],
+          },
+          f: { type: "Fields", children: ["x"] },
+          x: { type: "Field", props: { label: "Plano", value: "Pro" } },
+        },
+      }),
+    },
+    agent(5, "Publico assim que você aprovar."),
   ];
   const room: Room = {
     id: "fixture",
