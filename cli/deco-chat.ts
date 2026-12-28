@@ -47,6 +47,7 @@ import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
 import { freshDecision, freshRooms, sessionWork } from "./freshSession";
 import {
+  atClaudeInput,
   claudeWakeText,
   ownListenUnder,
   runnerWakesNote,
@@ -54,6 +55,7 @@ import {
   transcriptHas,
   type Wake,
   WAKE_FAILED_MS,
+  WAKE_TRIES,
   WAKE_MAX_AGE_MS,
   wakeFailedFile,
   wakeFile,
@@ -168,8 +170,8 @@ import {
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
 import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.220" */
-const VERSION = "1.10.220";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.221" */
+const VERSION = "1.10.221";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -3336,7 +3338,9 @@ function ensureClaudeWaker(d: DesiredAgent, t: CoreTerminal, e: Tended, label: s
  *  busy: after WAKE_BUSY_MS anyway (Claude Code queues typed text; herdr counts background agents as busy, so a Claude
  *  that delegates was never free and its wakes waited forever, 26/12). Typed with a nonce, the wake stays until the
  *  nonce is in a transcript; not there after WAKE_CONFIRM_MS: typed again; after WAKE_TRIES: the Claude listens by
- *  itself (ensureClaudeWaker). The waker never reads the room, so nothing here can lose a message: they stay unread. */
+ *  itself (ensureClaudeWaker). Only at Claude Code's normal input (atClaudeInput): on a permission dialog or a question
+ *  the typed digits and Enter would answer it, so the wake waits, up to WAKE_PROMPT_MS. The waker never reads the room,
+ *  so nothing here can lose a message: they stay unread. */
 function deliverWakes() {
   const dir = join(HOME, WAKES);
   let names: string[];
@@ -3364,11 +3368,18 @@ function deliverWakes() {
     const e = tended.get(t.address);
     const projects = claudeFiles(homedir(), e?.profile).projects;
     const now = Date.now();
-    const step = wakeStep(w, { free: coreFree(t), seen: !!w.nonce && !!w.sent_at && transcriptHas(projects, w.nonce, w.sent_at), now });
+    // Typed into a permission dialog or a question, the line's digits and Enter answer it for the person: read the
+    // screen first; a question, or a screen that cannot be read, waits (atClaudeInput).
+    let input = false;
+    if (t.status !== "blocked")
+      try {
+        input = atClaudeInput(terms.read(t.address, 30)); // raw-text: a terminal result, not a message
+      } catch {}
+    const step = wakeStep(w, { free: coreFree(t), seen: !!w.nonce && !!w.sent_at && transcriptHas(projects, w.nonce, w.sent_at), input, now });
     if (step === "wait") continue;
     if (step === "done" || step === "give up") {
       // Only when the file still holds this wake: a newer news written meanwhile waits for its own typing.
-      if (readJson<Wake | null>(f, null)?.nonce === w.nonce) rmSync(f, { force: true });
+      if (readJson<Wake | null>(f, null)?.at === w.at) rmSync(f, { force: true });
       if (step === "done") {
         log("info", "claude", `the Claude of terminal ${t.address} got its wake (${Math.round((now - w.at) / 1000)} s after the news, ${w.tries} typing(s))`);
         continue;
@@ -3378,7 +3389,10 @@ function deliverWakes() {
         writeFileSync(wakeFailedFile(HOME, agent), String(now));
       } catch {}
       if (e) e.listener_checked_at = 0;
-      log("warn", "claude", `typed a wake into the Claude of terminal ${t.address} ${w.tries} times and it never reached its transcript: it listens by itself for the next hour (its messages stay unread)`);
+      const why = (w.tries ?? 0) >= WAKE_TRIES
+        ? `typed a wake into the Claude of terminal ${t.address} ${w.tries} times and it never reached its transcript`
+        : `the Claude of terminal ${t.address} was not at its input (a question on screen, or a screen it could not read) for ${Math.round((now - w.at) / 60_000)} min`;
+      log("warn", "claude", `${why}: it listens by itself for the next hour (its messages stay unread)`);
       continue;
     }
     const sent: Wake = { ...w, nonce: w.nonce ?? randomBytes(6).toString("hex"), sent_at: now, tries: (w.tries ?? 0) + 1 };

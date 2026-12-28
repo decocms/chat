@@ -10321,3 +10321,16 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-28 · fix/wake-no-type-on-prompt · Wakes typed only at the normal input box
+
+- Agent: claude-opus-5-5
+- Context: Since #1718 the runner types a Claude's wake (`deliverWakes`, `cli/deco-chat.ts`) after 30 s even when herdr shows it busy. It did not look at the screen. On a permission dialog, the digits of the line and its Enter answer the dialog ("1. Yes" is the default), so the runner could approve a permission for the person. AskUserQuestion and the trust dialog have the same risk.
+- Decision:
+  - Before it types, the runner reads the last 30 lines of the screen. It types only when the screen ends at Claude Code's normal input box (`atClaudeInput`, `cli/claudeWake.ts`): a rule, `❯ ` or `> `, a rule, then status lines, with no option row (`❯ 1.`, `2.`) and no dialog keys ("esc to cancel", "enter to confirm", "Do you want to"). herdr status `blocked`, a screen that cannot be read, an empty screen or an unknown screen also wait. It is an allow list, not a block list: a new dialog that we do not know waits.
+  - A waiting wake stays in its file (not typed, not marked sent, `tries` unchanged) and is typed when the input box comes back. After `WAKE_PROMPT_MS` (15 min) from the news with no input box, the runner gives up as after `WAKE_TRIES`: `wakeFailedFile`, and the Claude listens by itself for an hour.
+  - No change to the text: the line starts with "deco-chat", not a digit, and its Enter would still select the default option. A prefix does not make the typing safe.
+- Other options: Block list of known dialog texts (a new dialog text would be typed into). Wait forever on a question (a screen we cannot read would never get a wake, and nothing would give up). Wait for herdr `idle` only (herdr shows a Claude with background agents as working, the bug of 26/12).
+- Risk: low to medium. A future Claude Code that draws its input box differently makes every wake wait 15 min, then the Claude listens by itself (slower, no loss: messages stay unread). There is a small gap between the read and the typing in which a dialog can open.
+- Undo: Revert the pull request.
+- Status: open
