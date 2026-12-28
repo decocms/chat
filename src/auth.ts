@@ -137,7 +137,8 @@ export async function startSession<E extends { Bindings: Env }>(
 
 // Only follow same-site relative paths after login.
 // /authorize?… is the agent-connect consent page (OAuth), reached through login.
-const safeNext = (next: string | undefined) => (next && /^\/($|\?|b\/[a-z0-9]+|archived(?:$|\?)|authorize\?|api\/books\/[a-z0-9]+\/files\/[a-z0-9]+$)/.test(next) ? next : "/");
+// /s/<token> is a room app's public link (src/share.ts): the growth app's link asks a deco person to sign in.
+const safeNext = (next: string | undefined) => (next && /^\/($|\?|b\/[a-z0-9]+|archived(?:$|\?)|authorize\?|api\/books\/[a-z0-9]+\/files\/[a-z0-9]+$|s\/[A-Za-z0-9_-]{43}$)/.test(next) ? next : "/");
 
 /** The login page for an error or a retry. */
 const loginUrl = (query: string) => `/login${query}`;

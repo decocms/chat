@@ -10321,3 +10321,17 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-28 · feat/growth-share-login · The growth app's public link asks for a deco login
+
+- Agent: Claude Opus 5.5
+- Context: Cecilia chose "Exigir login da deco no link": the public link of the growth app (`/s/<token>`) showed "Não deu pra ler os números (Indisponível num link compartilhado.)", because a shared app gets no tools (`src/share.ts`).
+- Decision:
+  - Only the growth app of a report room (`apps/growth.html`, a room in `METRICS_ROOMS`) is an exception. Every other shared app stays as before: no session read, no tools, `connect-src` not allowed.
+  - The page `/s/<token>` reads the session (`identify`) for that app. A deco person (`isInternalEmail`, `shared/internalPeople.ts`: deco.cx, decocms.com, their subdomains and verified aliases, never a test account) gets the app. Anyone else gets a card in place of the app: signed out, "Entrar com a deco" (`/login?next=/s/<token>`); signed in with another account, "Entrar com outra conta" (`POST /auth/logout` with the same `next`, because Studio can sign the same account in again).
+  - The page's script sends `deco_chat_growth` and `deco_chat_external_people` to two new routes, `GET /s/<token>/growth` and `GET /s/<token>/external-people`. Each call checks the link, the app, the report room and the person again. `external-people` also asks for membership of that report room, as `/api/metrics/external-people`.
+  - `/login` and the login page now accept `/s/<token>` as `next`.
+- Other options: Show the card from the app's tool error (the app shows the app first, then an error with no link). Send the calls to `/api/metrics/*` with the token (those routes check room membership, which a deco viewer does not have).
+- Risk: medium. A public page now reads the session. A deco person with the link sees the growth counts of deco.chat without being a member of the report room.
+- Undo: Revert the pull request.
+- Status: open

@@ -115,7 +115,7 @@ import { connOps } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
-import { aiSpend, infraMonitor, recordSends, sharedGrowth } from "./reports";
+import { aiSpend, infraMonitor, isReportRoom, recordSends, sharedGrowth } from "./reports";
 import { externalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
@@ -1399,11 +1399,7 @@ export function services(
       return { on: preference.results[0]?.enabled === 1 };
     },
     setHandle: (handle) => setHandle(env.DB, email, handle),
-    reportRoom: (room) =>
-      (env.METRICS_ROOMS ?? "")
-        .split(",")
-        .map((x) => x.trim())
-        .includes(room),
+    reportRoom: (room) => isReportRoom(env, room),
     aiSpend: () => aiSpend(env, (p) => ctx.waitUntil(p)),
     infraMonitor: (window) => infraMonitor(env, window),
     recordSends: (sends) => ctx.waitUntil(recordSends(env, email, sends)),
