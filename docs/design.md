@@ -360,6 +360,17 @@ The composer's microphone records a voice message (`web/features/voice`). Dictat
 7. In the chat, `VoiceMessage` shows the player and two lines of the transcript, with "Ver tudo". The dot after the time shows that you did not play it on this device.
 8. Only one sound plays at a time, an attached audio file too. An audio file that a person attaches keeps the browser's player.
 
+## Scheduled messages
+
+"Programar envio" is the last item of the composer's + menu (`web/features/schedule`).
+
+1. With text in the box, it opens the times in the same menu: "Hoje" (the next of 09:00, 13:00 and 18:00 that is 30 minutes away or more), "Amanhã", "Segunda" and "Escolher data e hora". The menu names the time zone of the device.
+2. With an empty box it is disabled ("escreva antes"), or it is "Ver programadas" when something waits. It is also disabled, with the reason, for a file, a text that goes as a file, and the answer to an agent's question.
+3. The box empties only after the room accepted the message. The row in the composer's slot then says how many wait, and the next time.
+4. "Programadas" is a dialog on a computer and a drawer on a phone. Only the author sees it. Each item has its text (press it to edit), its time, "Enviar agora" and "Cancelar", with "Desfazer" for 5 seconds.
+5. A change shows only after the room accepted it. A change that is too late says why.
+6. A message that was sent has no mark. One that was not sent stays in the list with its text, as "Não enviada".
+
 ## The composer's slot
 
 One component (`web/features/composer/ComposerSlot.svelte`) shows everything that asks something of you in a thread, the result of what you did, and the connection. It is the first row in the composer's box. It shows one thing at a time. The pure function `decide` (`composer/slotMachine.ts`) says which one.
@@ -374,7 +385,8 @@ One component (`web/features/composer/ComposerSlot.svelte`) shows everything tha
 | 6   | A review that asks for your ok (`t`)                                                              | It waits, and comes back                                               |
 | 7   | A failure with no end of its own ("Recarregar"), after its 8 seconds at 1                         | It stays until it is solved                                            |
 | 8   | "Reconectando…"                                                                                   | It shows only when nothing else is there                               |
-| 9   | Nothing                                                                                           | There is no row                                                        |
+| 9   | Your scheduled messages in this thread ("Programar envio")                                        | It shows only when nothing else is there                               |
+| 10  | Nothing                                                                                           | There is no row                                                        |
 
 1. Do not add a chip, a toast, a banner or a second row near the composer. Add a state to the slot, or call `snackbar.fail` or `snackbar.notice` (`web/features/snackbar/store.ts`) for a result.
 2. Nothing changes under the finger. The row stays while the request is open, for 1 second after the pointer was on it, and while the keyboard is on it. A change is another row, another request, or the request that opens or folds. For 400 ms after a change, a click, a tap, Enter, space and 1–9 do nothing. A key that is held is one press: its repeats do nothing.

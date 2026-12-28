@@ -99,6 +99,7 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 | `events.since`     | `seq` (0 or more)                                                                          | `{ events, seq, reset }`                                                                               |
 | `room.get`         | `room`, `thread` (`"main"`), `resume?` (`since`, `at`, `eh?`, `rev`)                       | The room socket's `state` event (with `resume`, only what changed)                                     |
 | `room.command`     | `room`, `command` (a room command, `shared/commands.ts`)                                   | `{ events }`: what the room socket sends to your tab alone (files, doc, versions, history, a repeat)   |
+| `scheduled.unsent` | `room`                                                                                     | `{ items }`: the caller's own scheduled messages that were not sent. It does not need membership, and it has nothing of the room |
 | `room.here`        | `room`, `thread` (`"main"`), `here` (`true`), `peek?`, `reads?`, `visible?` (`true`)       | `{ online }`                                                                                           |
 | `call.get`         | `room`                                                                                     | The room socket's `call` event (who is in the call, the ring, the call's thread)                       |
 
