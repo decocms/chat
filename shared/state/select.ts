@@ -174,7 +174,7 @@ export function roomRow(
   return found ? rowOf(facts, found, badge(facts, { room }), open) : null;
 }
 
-/** The room has something to read: its red number, or new messages in its main. "Marcar como lido" is on for it. */
+/** The room has something to read: its red number, or new messages in its main. "Marcar como lida" is its menu item, else "Marcar como não lida". */
 export const roomUnread = (facts: Facts, room: string) =>
   !!roomRow(facts, room)?.unread;
 

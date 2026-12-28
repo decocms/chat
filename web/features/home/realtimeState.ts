@@ -1,5 +1,5 @@
 /** The realtime socket's state (connection.ts), read by the send metrics (composer/sendMetrics.ts) at each submit, and
- *  by the room's connection snackbar (snackbar/connection.ts). */
+ *  by the composer's slot (snackbar/link.ts). */
 export type RealtimeState = "open" | "connecting" | "closed" | "unknown";
 let state: RealtimeState = "unknown";
 let opened = false;
@@ -29,7 +29,7 @@ export function setRealtimeReconnect(next: () => void) {
     if (reconnect === next) reconnect = null;
   };
 }
-/** Connects the realtime socket again now, without the backoff wait ("Tentar de novo" of the connection snackbar). */
+/** Connects the realtime socket again now, without the backoff wait ("Tentar de novo" of the composer's slot). */
 export function reconnectRealtime() {
   reconnect?.();
 }

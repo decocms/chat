@@ -135,7 +135,7 @@
           {#snippet children(rendered)}
             <header
               data-app-bar
-              class="flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2"
+              class="@container flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2"
             >
               <IconButton
                 label={props.t("Voltar para os apps")}
@@ -159,7 +159,9 @@
               {#if props.share && app && "file" in app}<ShareButton
                   share={props.share}
                   fileId={app.file.id}
+                  tool={app.tool}
                   t={props.t}
+                  labeled
                 />{/if}
               <IconButton
                 label={pin ? props.t("Desafixar") : props.t("Fixar na lateral")}

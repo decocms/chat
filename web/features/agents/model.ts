@@ -15,8 +15,6 @@ export const CONNECT_POLL = 4000,
 export const SANDBOX_POLL = 5000,
   AGENT_REQUEST_TIMEOUT = 20_000,
   SETUP_TIMEOUT = 300_000;
-export const connectPrompt = (origin: string, roomId?: string) =>
-  `Read ${origin}/llms.txt and set up deco.chat for this project.${roomId ? ` Room: ${origin}/b/${roomId}` : ""}`;
 /** Every @name you call in this room, one row per name (shared/callable.ts, Gimenes #6546). The server sends it; an
  *  answer from an older server (or a test) gets the same rows from the same function. */
 export const callableOf = (

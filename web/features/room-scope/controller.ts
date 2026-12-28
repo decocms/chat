@@ -8,6 +8,8 @@ import { isSmartInboxId } from "../../../shared/dm";
 import { sendRoomCommandOnceHttp } from "../../app/roomReact";
 import { HomeFailure } from "../home/api";
 import type { InboxBriefPort } from "../smart-inbox/brief";
+import type { TriageRoomPort } from "../smart-inbox/triageReply";
+import { loadLauncherRoom } from "../app-navigation/newThreadRoom";
 import { classify } from "../optimistic";
 import { derived, get, readonly, writable } from "svelte/store";
 import type {
@@ -44,6 +46,7 @@ import {
 import { createChatSurface } from "../chat-viewport/surface";
 import { createChatPresentation } from "../chat-viewport/presentation";
 import { createVoiceApi, VoiceFailure } from "../composer/voiceApi";
+import { speechPrompt } from "../composer/drafts";
 import { createRichFileIndex } from "../rich-text/roomFiles";
 import type { AppsAuthority } from "../apps/authority";
 import { createFilesSession } from "../files/session";
@@ -71,6 +74,7 @@ import {
   THREAD_KILL_UNDO_MS,
   copyThreadLink,
   killThread,
+  renameThread,
   type NoticeAction,
 } from "../room-sidebar/threadActions";
 import { suggestionIdentity, suggestionAt } from "../room-sidebar/model";
@@ -296,9 +300,9 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     attentionElement: HTMLElement | null = null;
   let chatSurface: ReturnType<typeof createChatSurface> | null = null;
   let chatRevision = 0;
-  // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): the last one shown
-  // here goes away with the room.
-  let noticeId: number | null = null;
+  // The room's notices are the app's one snackbar (features/snackbar/, proposta of warnings pass 2): those shown
+  // here go away with the room, so no button of theirs is in another one.
+  const noticeIds: number[] = [];
   let pendingMessage: {
     id: number;
     thread?: string;
@@ -317,12 +321,22 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     count: 0,
     mentions: 0,
   });
+  /** The rows of this thread that its picture had on screen: none of them goes and comes back. */
+  const pictureRows = () => {
+    const shown = services.keptThread.shown,
+      { roomId, thread } = services.rootRoom.read();
+    return shown?.roomId === roomId && shown.thread === thread ? shown.rows : 0;
+  };
   const viewport = createChatViewport({
     current,
-    size: () => (browser.phone?.() ? CHAT_WINDOW_PHONE : CHAT_WINDOW_DRAW),
+    size: () =>
+      browser.phone?.()
+        ? Math.max(CHAT_WINDOW_PHONE, pictureRows())
+        : CHAT_WINDOW_DRAW,
     below: (value) => below.set(value),
     // Your read point in the room as this open found it (the state module's `readPoint`, before this open moves it).
-    readPoint: (roomId) => services.stateModule.openedReadPoint(roomId),
+    readPoint: (roomId, thread) =>
+      services.stateModule.openedReadPoint(roomId, thread),
     send,
     render: (value) => project(value),
     selectThread: (thread) => {
@@ -527,14 +541,14 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       return true;
     return layout.deferNavigation(run);
   }
-  /** A line of the room in the snackbar ("Copiado"; "Thread morta" with "Desfazer"). `text` is already in the
+  /** A line of the room in the snackbar ("Copiado"; "Thread deletada" with "Desfazer"). `text` is already in the
    *  person's language. */
   function showNotice(
     text: string,
     duration = 7000,
     action: NoticeAction | null = null,
   ) {
-    noticeId = snackbar.notice(
+    const id = snackbar.notice(
       text,
       duration,
       action
@@ -546,13 +560,25 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           }
         : undefined,
     );
+    noticeIds.push(id);
+  }
+  /** Closes the open sheet before a navigation; true: the navigation takes its history entry. The
+   *  phone's threads list is the page that slides away: it stays until the route changes, which closes it. */
+  function leaveSheet() {
+    const { route } = get(services.state),
+      list =
+        route.kind === "room" &&
+        !!route.target.threads &&
+        selected() === "main" &&
+        layout.read().mobile &&
+        layout.read().sheet === "side";
+    return !list && layout.takeSheetEntry();
   }
   function pickThread(thread: string) {
     if (!current() || defer(() => pickThread(thread))) return;
     const value = room()!;
     if (!suggestionAt(value, thread) && !roomHasThread(value, thread)) return;
-    const replace = layout.takeSheetEntry();
-    services.actions.selectThread(thread, { replace });
+    services.actions.selectThread(thread, { replace: leaveSheet() });
   }
   function navigateMessage(id: number, thread?: string) {
     if (
@@ -571,7 +597,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
         thread: message?.thread ?? thread ?? selected(),
         messageId: id,
       },
-      layout.takeSheetEntry(),
+      leaveSheet(),
     );
   }
   function openSideFile(file: SideFileInput): boolean {
@@ -610,6 +636,18 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     if (!current() || defer(() => richNavigate(target))) return;
     const thread = target.id ?? selected();
     if (!roomHasThread(room()!, thread)) {
+      // The saved room, before the server's state: only that state says that the thread is gone.
+      if (services.rootRoom.read().phase === "cached") {
+        services.actions.navigate(
+          {
+            roomId: scope.roomId,
+            thread,
+            ...(target.kind === "document" ? { document: true } : {}),
+          },
+          leaveSheet(),
+        );
+        return;
+      }
       showNotice(t("Esta thread não existe mais."));
       return;
     }
@@ -640,69 +678,145 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   /** chat's summary of the day, only in your smart Inbox (web/features/smart-inbox/SmartBrief): it opens, concludes,
    *  snoozes and reminds in your other rooms, through the Inbox's own routes. */
   const briefPort:
-    (InboxBriefPort & { icon(book: string): string | null }) | null =
-    isSmartInboxId(scope.roomId)
-      ? {
-          icon: (book) =>
-            roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
-            null,
-          open: ({ book, thread }) => {
-            const t = thread !== "main" ? thread : undefined;
-            openAppLink({
-              room: book,
-              ...(t ? { thread: t } : {}),
-              path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}`,
-            });
-          },
-          done: async (rows) => {
-            const api = services.personal.api;
-            const threads = await Promise.all(
-              rows
-                .filter((r) => r.thread !== "main")
-                .map((r) =>
-                  api.threadDone(r.book, r.thread).then(
-                    () => true,
-                    // Done already (elsewhere, or by someone else): nothing left to do there.
-                    (e: unknown) =>
-                      e instanceof HomeFailure && e.status === 404,
-                  ),
-                ),
-            );
-            const refs = rows.flatMap((r) =>
-              (r.refs ?? []).map((ref) => ({
-                book_id: r.book,
-                ref,
-                ...(r.thread !== "main" ? { thread: r.thread } : {}),
-              })),
-            );
-            const cleared = refs.length
-              ? await api.resolveMany(refs).then(
+    | (InboxBriefPort & TriageRoomPort & { icon(book: string): string | null })
+    | null = isSmartInboxId(scope.roomId)
+    ? {
+        icon: (book) =>
+          roomIconUrl(book, me()?.books.find((b) => b.id === book)?.icon) ??
+          null,
+        open: ({ book, thread, msg }) => {
+          const t = thread !== "main" ? thread : undefined;
+          openAppLink({
+            room: book,
+            ...(t ? { thread: t } : {}),
+            ...(msg ? { message: msg } : {}),
+            path: `/b/${encodeURIComponent(book)}${t ? `?t=${encodeURIComponent(t)}` : ""}${msg ? `#m${msg}` : ""}`,
+          });
+        },
+        done: async (rows) => {
+          const api = services.personal.api;
+          const threads = await Promise.all(
+            rows
+              .filter((r) => r.thread !== "main")
+              .map((r) =>
+                api.threadDone(r.book, r.thread).then(
                   () => true,
-                  () => false,
-                )
-              : true;
-            if (threads.length || refs.length) void services.personal.refresh();
-            return cleared && threads.every(Boolean);
-          },
-          snooze: (row, until) =>
-            services.personal.api.smartSnooze(row.book, row.thread, until).then(
-              () => true,
-              () => false,
+                  // Done already (elsewhere, or by someone else): nothing left to do there.
+                  (e: unknown) => e instanceof HomeFailure && e.status === 404,
+                ),
+              ),
+          );
+          const refs = rows.flatMap((r) =>
+            (r.refs ?? []).map((ref) => ({
+              book_id: r.book,
+              ref,
+              ...(r.thread !== "main" ? { thread: r.thread } : {}),
+            })),
+          );
+          const cleared = refs.length
+            ? await api.resolveMany(refs).then(
+                () => true,
+                () => false,
+              )
+            : true;
+          if (threads.length || refs.length) void services.personal.refresh();
+          return cleared && threads.every(Boolean);
+        },
+        // The triage's other action on a concluded item: the thread opens again, as the sidebar's "Reabrir thread".
+        reopen: (row) =>
+          sendRoomCommandOnceHttp(row.book, row.thread, {
+            t: "epic.status",
+            id: row.thread,
+            status: "doing",
+          }).then(
+            (ok) => {
+              if (ok) void services.personal.refresh();
+              return ok;
+            },
+            () => false,
+          ),
+        // "Dispensar até precisar de você": a thread is dismissed for you only, with no line in the room (private); a
+        // room's main has no dismissal, so its waits are cleared and its next ask brings it back.
+        dismiss: async (rows, via) => {
+          const api = services.personal.api;
+          const threads = await Promise.all(
+            rows
+              .filter((r) => r.thread !== "main")
+              .map((r) =>
+                sendRoomCommandOnceHttp(r.book, r.thread, {
+                  t: "thread.dismiss",
+                  id: r.thread,
+                  private: true,
+                  ...(via ? { via } : {}),
+                  client_id: crypto.randomUUID(),
+                }).catch(() => false),
+              ),
+          );
+          const refs = rows
+            .filter((r) => r.thread === "main")
+            .flatMap((r) =>
+              (r.refs ?? []).map((ref) => ({ book_id: r.book, ref })),
+            );
+          const cleared = refs.length
+            ? await api.resolveMany(refs).then(
+                () => true,
+                () => false,
+              )
+            : true;
+          if (rows.length) void services.personal.refresh();
+          return cleared && threads.every(Boolean);
+        },
+        snooze: (row, until) =>
+          services.personal.api.smartSnooze(row.book, row.thread, until).then(
+            () => true,
+            () => false,
+          ),
+        keep: (row) =>
+          services.personal.api.smartKeep(row.book, row.thread).then(
+            () => true,
+            () => false,
+          ),
+        peek: (rows) =>
+          services.personal.api
+            .smartTriage(
+              rows.map((r) => ({ book_id: r.book, thread: r.thread })),
+            )
+            .then(
+              (r) => r.items,
+              () => null,
             ),
-          keep: (row) =>
-            services.personal.api.smartKeep(row.book, row.thread).then(
-              () => true,
-              () => false,
-            ),
-          remind: (row, text) =>
-            sendRoomCommandOnceHttp(row.book, row.thread, {
-              t: "msg",
-              thread: row.thread,
-              text,
-              client_id: crypto.randomUUID(),
-            }),
-        }
-      : null;
+        thread: (row) =>
+          services.personal.api
+            .smartTriageThread(row.book, row.thread)
+            .catch(() => null),
+        remind: (row, text) =>
+          sendRoomCommandOnceHttp(row.book, row.thread, {
+            t: "msg",
+            thread: row.thread,
+            text,
+            client_id: crypto.randomUUID(),
+          }),
+        // The triage's "Responder": the room's own composer, bound to the item's room as "Nova thread" binds it.
+        room: async (row) => {
+          const reads = services.actions.newThreadRoom,
+            who = me();
+          if (!who) return null;
+          const got = await loadLauncherRoom(row.book, who.email, {
+            room: reads.read,
+            agents: reads.agents,
+          }).catch(() => null);
+          return got
+            ? {
+                ...got,
+                run: reads.run(row.book),
+                upload: reads.upload(row.book),
+                rooms: mentionRooms(who.books),
+                colleagues: mentionColleagues(who),
+              }
+            : null;
+        },
+      }
+    : null;
   const rich: RichActions = {
     navigate: navigateMessage,
     openAppLink,
@@ -734,7 +848,12 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
   function openAgentDocument(epic: string) {
     if (!current() || defer(() => openAgentDocument(epic))) return;
     if (epic && !room()!.epics.some((entry) => entry.id === epic)) {
-      showNotice(t("Esta thread não existe mais."));
+      // The server checked the thread before it sent this (Book.agentOpenDoc), so the room here is behind it, also when
+      // it is live: the room is read again, and that state says if the thread is gone.
+      services.actions.navigate(
+        { roomId: scope.roomId, thread: epic, document: true },
+        leaveSheet(),
+      );
       return;
     }
     if (epic && selected() !== epic) pickThread(epic);
@@ -1043,10 +1162,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       snapshot.snapshotGeneration === lastGeneration
         ? viewport.historyStart(snapshot.historyPage)
         : undefined;
+    const fresh = lastGeneration !== snapshot.snapshotGeneration;
     synchronizing = true;
     try {
-      const value = snapshot.room,
-        fresh = lastGeneration !== snapshot.snapshotGeneration;
+      const value = snapshot.room;
       suggestionIntent = mutations.suggestionIntent();
       const changed = viewport.sync(
         value,
@@ -1186,7 +1305,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     project(
       viewport.pinned()
         ? undefined
-        : historyStart !== undefined
+        : // The room read again can have messages above the reader that this copy lacked.
+          historyStart !== undefined || fresh
           ? "anchor"
           : "stay",
     );
@@ -1257,6 +1377,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openLink: browser.openExternal,
           share: createAppShare(value.id, {
             fetcher: browser.fetcher,
+            private: !!value.book.private,
             t,
             say: (text, action) => {
               if (current())
@@ -1374,6 +1495,15 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             if (owned()) pickThread(id);
           },
           threadMenu: {
+            unread: (id) => {
+              const one = get(services.personal.facts).conversations.get(
+                `${value.id}/${id}`,
+              );
+              return !!one && threadBold(one);
+            },
+            markRead: (id, read) => {
+              if (owned()) void services.rooms.threadRead(value.id, id, !read);
+            },
             copy: (id) => {
               if (owned())
                 void copyThreadLink(
@@ -1423,6 +1553,19 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 },
               );
             },
+            rename: (id, title) => {
+              if (!owned()) return;
+              void renameThread(
+                mutations,
+                { id },
+                title,
+                (text, action) => {
+                  if (current())
+                    showNotice(text, action ? 8000 : 2500, action ?? null);
+                },
+                t,
+              );
+            },
           },
           draftReply: (draft) => {
             if (owned()) reply(draft.messageId, draft);
@@ -1451,8 +1594,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openApp: (target) => {
             if (owned()) openApp(target);
           },
+          apps: appProps,
           appShare: createAppShare(value.id, {
             fetcher: browser.fetcher,
+            private: !!value.book.private,
             t,
             say: (text, action) => {
               if (current())
@@ -1585,6 +1730,10 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             );
             return !!one && threadBold(one);
           },
+          markRead: (target: string, read: boolean) => {
+            if (current())
+              void services.rooms.threadRead(value.id, target, !read);
+          },
           notificationLevel: () => me()?.notification_level ?? "mentions",
           notice: (text: string, action?: NoticeAction) => {
             // A notice with a button stays long enough to reach it (THREAD_KILL_UNDO_MS).
@@ -1625,7 +1774,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           sidebar: {
             room: value,
             thread,
-            collapsed: display.sidebarCollapsed && !display.mobile,
             roomIcon: icon,
             locale,
             mutations,
@@ -1637,14 +1785,21 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             request,
             friends: (me()?.people ?? []).map((person) => person.email),
             appNavigation: { controller: services.navigation, lang },
-            ontogglerail: () => {
-              if (current()) layout.toggleSidebar();
-            },
+            // The bar closed (B) shows only as a peek: its pin keeps it open again (A).
+            onpin:
+              display.sidebarCollapsed && !display.mobile
+                ? () => {
+                    if (current()) layout.toggleSidebar();
+                  }
+                : undefined,
             onrenameroom: () => {
               if (current()) services.navigation.askRename(value.id);
             },
             onopen: (target) => {
-              if (current()) pickThread(target);
+              if (!current()) return;
+              // A thread picked in the peek: it closes, the thread shows.
+              layout.unpeekSidebar("now");
+              pickThread(target);
             },
             onopenpinfile: (file) => {
               if (current()) openFile(file);
@@ -1707,6 +1862,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                   if (owned()) viewport.loadOlder();
                 },
                 live: snapshot.phase === "live",
+                following: viewport.pinned(),
                 // Your unsent messages of this thread (optimistic send): drawn at its end, only here.
                 outbox: chatOutbox(
                   resources.composer.entry({
@@ -1750,12 +1906,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     if (!owned()) throw new VoiceFailure(0);
                     const latest = room();
                     if (!latest) throw new VoiceFailure(0);
-                    const prompt =
-                      `Conversa no deco.chat, sala ${latest.book.title}. Pessoas: ${latest.members.map((email) => email.split("@")[0]).join(", ")}. Threads: ${latest.epics
-                        .filter((epic) => !epic.done)
-                        .slice(0, 15)
-                        .map((epic) => epic.title)
-                        .join("; ")}.`.slice(0, 600);
+                    const prompt = speechPrompt(latest);
                     try {
                       return await voiceApi.transcribe(
                         scope.roomId,
@@ -1789,10 +1940,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     wait.thread === writesTo &&
                     /^[bmtr]/.test(wait.ref),
                 ),
-                resolveWait: (ref) =>
-                  owned()
-                    ? services.rooms.resolve(scope.roomId, ref)
-                    : undefined,
+                // Not only while this thread is on screen: "✓ Feito" goes to the server when you leave it.
+                resolveWait: (ref) => services.rooms.resolve(scope.roomId, ref),
                 hideWait: (ref) => services.rooms.hide(scope.roomId, ref),
                 navigate: (id) => {
                   if (owned()) navigateMessage(id, writesTo);
@@ -2067,7 +2216,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           ? undefined
           : "stay",
       );
-    } else project(event.t === "older" ? true : "stay");
+    } else if (event.t === "state" && !viewport.pinned()) project("anchor");
+    else project(event.t === "older" ? true : "stay");
   }
   let disposing = false;
   function dispose() {
@@ -2079,8 +2229,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
     direct.dispose();
     richFiles.dispose();
     pendingMessage = null;
-    if (noticeId !== null) snackbar.dismiss({ id: noticeId });
-    noticeId = null;
+    for (const id of noticeIds.splice(0)) snackbar.dismiss({ id });
     detachApplication();
     stopViewerGate();
     stopAgent();
@@ -2198,6 +2347,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       ),
     deferNavigation: (callback) => defer(callback),
     onTarget: target,
+    opensAfter: (thread) => viewport.opensAfter(thread),
+    revealThreads: () => layout.showThreads(),
     onTransition: transition,
     onTerminal: dispose,
   });

@@ -106,7 +106,7 @@ export function inboxProgress(epic: Pick<Epic, "tasks">) {
 }
 
 /**
- * A thread row's task count at the end of its preview line ("3/7"), in place of the progress bar (Pamela, 2026-12-17:
+ * A thread row's task count, for its end slot (rowEnd.ts) ("3/7"), in place of the progress bar (Pamela, 2026-12-17:
  * as the desktop app, chat-desktop `row_count`). None without tasks. `complete`: every task is done on a thread that
  * is still open, drawn in the success green. A done thread keeps its count muted: it has nothing left to mark.
  */
@@ -537,24 +537,6 @@ export function keepForYou<
 }
 const keptCopies = new WeakMap<object, object>();
 
-export type WaitKind =
-  "question" | "review" | "agent" | "thread" | "answer" | "broadcast";
-/** What a wait on you is, from its ref (MeWait.ref): m an ask, t a task in review, a/b your agent waiting, e your open
- *  thread, r an answer to your ask, c a broadcast to mark done. Each kind once. */
-export function waitKinds(waits: readonly { ref: string }[]): WaitKind[] {
-  const kind: Record<string, WaitKind> = {
-    m: "question",
-    t: "review",
-    a: "agent",
-    b: "agent",
-    e: "thread",
-    r: "answer",
-    c: "broadcast",
-  };
-  return [
-    ...new Set(waits.map((w) => kind[w.ref[0] ?? ""]).filter((k) => !!k)),
-  ] as WaitKind[];
-}
 /** The thread's next open task: the first not done, in its order. */
 export const nextTask = (epic: Pick<Epic, "tasks">) =>
   epic.tasks.find((task) => !task.done && task.status !== "done") ?? null;
@@ -564,13 +546,6 @@ export const nextTask = (epic: Pick<Epic, "tasks">) =>
  *  to room. */
 export const INBOX_CHIPS: readonly InboxFilter[] = ["you", "all"];
 export const inboxChips = (): readonly InboxFilter[] => INBOX_CHIPS;
-/** The chip a room opens on: the chip you last picked, but "Todas" when "Pra você" has nothing (Pamela, 2026-12-16).
- *  There is no per-room memory of the chip: the last pick follows you from room to room, as before. */
-export const inboxLanding = (
-  picked: InboxFilter,
-  counts: { you: number },
-): InboxFilter => (picked === "you" && !counts.you ? "all" : picked);
-
 /** One face of the open-threads pill: a person, an agent (by its person and its name) or a bot. */
 export type InboxFace = {
   key: string;

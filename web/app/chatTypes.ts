@@ -29,6 +29,8 @@ export type ChatMessage = Message & {
     status: "sending" | "failed";
     error?: string;
     baseline: number;
+    /** A voice message whose transcript is on its way. */
+    transcribing?: boolean;
   };
 };
 /** The unsent messages of the chat's thread (composer/outbox.ts) and their actions. */
@@ -82,6 +84,8 @@ export type ChatActions = {
     text: string;
   }) => void;
   openApp?: (target: import("../features/apps/model").AppTarget) => void;
+  /** The room's apps, for an app line in a message (chat/MessageApp). None: the line stays text. */
+  apps?: import("../features/apps/types").AppsProps;
   /** The link button on a room app's card: who sees it (web/features/apps/share.ts). None: the card has no button. */
   appShare?: import("../features/apps/share").AppShare;
   /** Iframe geometry/consent/lifetime are component-owned. */
@@ -107,12 +111,18 @@ export type ChatActions = {
   };
   /** Opens a thread of this room (a new one made from a message, Gimenes #4123). */
   openThread?: (id: string) => void;
-  /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Matar thread" for the people
+  /** The menu of a thread's card under its message (ThreadMenu): copy its link, and "Deletar thread" for the people
    *  who can (shared/threadKill.ts). None: the card has no menu. */
   threadMenu?: {
     copy: (id: string) => void;
     dismiss: (id: string, seenId: number) => void;
     kill: (id: string) => void;
+    /** The thread has something new for you (select.ts threadBold): its read item says "Marcar como lida". */
+    unread?: (id: string) => boolean;
+    /** "Marcar como lida" (true) / "Marcar como não lida" (false), for you only. */
+    markRead?: (id: string, read: boolean) => void;
+    /** "Renomear thread" saved in the rename dialog (ThreadRenameDialog): the new title. None: no rename item. */
+    rename?: (id: string, title: string) => void;
   };
   /** A thread marked done from its card under its message (a broadcast's "Marcar como feito"): `done` is the room's
    *  threads done as drawn; `mark` answers false when it was refused. None: no such button. */
@@ -147,6 +157,9 @@ export type ChatProps = {
   onloadolder: () => void;
   /** The room is live (its socket's state), not the copy from IndexedDB: only then do new rows pop in. Default: true. */
   live?: boolean;
+  /** The chat is at its end and follows new messages. False: the reader is further up, so an empty line under a message
+   *  stays (chat/presenceLine.ts). Default: true. */
+  following?: boolean;
   /** Your unsent messages of this thread, drawn at its end. None in a read-only chat. */
   outbox?: ChatOutbox;
   /** Browser RUM times this chat's switches (web/features/rum/nav.ts). Default: true. */

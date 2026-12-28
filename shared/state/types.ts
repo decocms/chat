@@ -46,8 +46,8 @@ export type Conversation = {
   done: boolean;
   dismissed: boolean;
   /** A thread's head, as every list of threads draws it (its title, its last line, why it is for you, its time): an
-   *  Inbox page's (every page of every list merged by key, `Server.threads`), with the open room's newer title and
-   *  last line over it. A thread that only a wait that asks you something knows has one made from that wait. Null
+   *  Inbox page's (every page of every list merged by key, `Server.threads`), with the open room's newer title,
+   *  last line, state and task count over it. A thread that only a wait that asks you something knows has one made from that wait. Null
    *  for a main, and for a thread that no page and no such wait has. */
   head: InboxThread | null;
 };

@@ -231,6 +231,13 @@ export function script(
         { kind: "guide", key: "agentIn" },
         { kind: "guide", key: "showChat" },
       );
+    // "Conectar depois" while waiting for the agent (Pamela, thread 84a670d1): the AI you picked stays picked, and the
+    // guide goes on as on a skip.
+    else if (progress.skipped)
+      lines.push(
+        { kind: "you", text: skipLabel },
+        { kind: "guide", key: "skipped" },
+      );
   } else if (progress.skipped) {
     lines.push(
       { kind: "you", text: skipLabel },

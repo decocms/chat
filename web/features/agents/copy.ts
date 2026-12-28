@@ -1,10 +1,9 @@
 const pt = {
   connectTitle: "Conecte seu agent",
   roomConnectTitle: "Traga seu agent pra esta sala",
-  appBody: "Instale o app deco.chat: cole isto no Terminal do Mac ou do Linux.",
+  appBody:
+    "Cole este prompt numa conversa nova do Claude ou do ChatGPT: ele instala e conecta tudo pra você, sem terminal.",
   appWindows: "Windows: baixar .msi",
-  sessionOnly: "Só esta sessão do Claude Code (avançado)",
-  sessionBody: "Cole no Claude Code, na pasta do projeto.",
   copy: "Copiar",
   copied: "Copiado",
   copyFailed: "Não deu para copiar. Selecione o texto.",
@@ -40,10 +39,8 @@ const en: Record<Key, string> = {
   connectTitle: "Connect your agent",
   roomConnectTitle: "Bring your agent into this room",
   appBody:
-    "Install the deco.chat app: paste this into a Mac or Linux terminal.",
+    "Paste this prompt into a new Claude or ChatGPT conversation: it installs and connects everything for you, no terminal.",
   appWindows: "Windows: download the .msi",
-  sessionOnly: "Only this Claude Code session (advanced)",
-  sessionBody: "Paste into Claude Code, in the project folder.",
   copy: "Copy",
   copied: "Copied",
   copyFailed: "Couldn't copy. Select the text.",

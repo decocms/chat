@@ -14,7 +14,10 @@
     onpick,
     label,
     class: className,
+    still = false,
   }: {
+    /** A picture of the row: its chosen pill is the first one, already in view. */
+    still?: boolean;
     pills: readonly {
       id: Id;
       label: string;
@@ -31,6 +34,7 @@
   let row = $state<HTMLElement | null>(null);
   // The chosen pill scrolls into view when it changes (a pill picked by a stored choice, past the row's edge).
   $effect(() => {
+    if (still) return;
     const chosen = row?.querySelector<HTMLElement>(
       `[data-list-pill="${active}"]`,
     );

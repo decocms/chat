@@ -24,6 +24,7 @@
   import ThreadInbox from "./ThreadInbox.svelte";
   import { inboxThreadRows } from "./threadInbox";
   import { createPinnedThreads } from "./pinnedThreads";
+  import { railNames } from "../app-navigation/railNames";
   let {
     services,
     ago,
@@ -37,6 +38,9 @@
     facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
+  // The rail with names (railNames.ts): the block is the rail's width, the star's row says "Salas fixadas" and each
+  // room's row its name.
+  const named = $derived($railNames);
   const lang = $derived(services.language === "en" ? "en" : "pt");
   const rooms = $derived(favoriteRooms($personal.me?.books ?? []));
   const pinsKey = $derived(`vb:pins-open:${$personal.me?.email ?? ""}`);
@@ -105,7 +109,8 @@
     data-pinned-folder
     data-open={folderOpen || undefined}
     class={cn(
-      "flex w-12 shrink-0 flex-col items-center rounded-[1.0625rem] transition-colors duration-200 ease-out max-md:hidden motion-reduce:transition-none",
+      "flex shrink-0 flex-col rounded-[1.0625rem] transition-colors duration-200 ease-out max-md:hidden motion-reduce:transition-none",
+      named ? "w-full items-stretch" : "w-12 items-center",
       folderOpen ? "bg-sidebar-accent py-1.5" : "bg-transparent",
     )}
   >
@@ -114,6 +119,8 @@
       current={!folderOpen && rooms.some((room) => room.id === here?.roomId)}
       aria-expanded={folderOpen}
       data-pinned-star
+      name={named ? t("Salas fixadas") : undefined}
+      muted
       onclick={toggleFolder}
       ><Icon
         icon="star-01"
@@ -125,7 +132,10 @@
         data-pinned-rooms
         role="list"
         aria-label={t("Salas fixadas")}
-        class="mt-1.5 flex flex-col items-center gap-1.5"
+        class={cn(
+          "mt-1.5 flex flex-col gap-1.5",
+          named ? "items-stretch" : "items-center",
+        )}
       >
         {#each rooms as room (room.id)}<div
             role="listitem"
@@ -153,6 +163,8 @@
                       {room}
                       {lang}
                       tip={false}
+                      {named}
+                      onBlock
                       now={$personal.now}
                       selected={here?.roomId === room.id}
                       news={roomRow($facts, room.id)?.news ?? null}

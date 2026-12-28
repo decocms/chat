@@ -4,12 +4,7 @@ import type { ContentMethod } from "../shared/contentRpc";
 import { AgentDbRow, MachineDbRow, UploadHeaders } from "./apiServerSchemas";
 import { callableRows, rosterOf } from "../shared/callable";
 import { CHANNEL_KIND } from "../shared/channelBot";
-import {
-  APP_FRESH,
-  APP_SQL,
-  MACHINE_FRESH,
-  sandboxMachine,
-} from "./delivery";
+import { APP_FRESH, APP_SQL, MACHINE_FRESH, sandboxMachine } from "./delivery";
 import { agentListens, agentWorking } from "./agentEntity";
 import { ROOM_SESSIONS_SQL } from "./roomAgents";
 import { machineDown, machineDownSince, type HubSocket } from "./agentPresence";
@@ -18,6 +13,7 @@ import { machineUsage } from "../shared/subscriptionUsage";
 import { isKind } from "../shared/agentKinds";
 import { KILL_RETRY, killing, kills, reconciles } from "./desiredState";
 import { AGENT_STAGE_REASONS } from "../shared/agentStage";
+import { readD1 } from "./d1Read";
 
 /** A machine's agent kinds (machines.kinds) for the Agents view; none when an older CLI sent none. */
 const kindsOf = (raw: unknown) => {
@@ -49,6 +45,7 @@ import {
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { closedRoom, isOrgMainId } from "../shared/dm";
+import { confirmsRoomName } from "../shared/privateRoom";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
 import { ARCHIVED_FOR_ALL_SQL, ARCHIVED_SQL } from "./archived";
 import { FAVORITE_SQL } from "./favorite";
@@ -150,6 +147,7 @@ import {
   ArchivedForAll,
   type ArchivedResult,
   EmailBody,
+  InviteBody,
   ConnectBody,
   ConnectResult,
   InviteAnswerBody,
@@ -184,6 +182,7 @@ import {
   TINTS,
   TintBody,
   FavoriteBody,
+  ThreadReadBody,
   ForwardedBody,
   FileSourceBody,
   ShareBody,
@@ -194,6 +193,10 @@ import {
   type SmartInboxResult,
   BriefKeepBody,
   BriefSnoozeBody,
+  TriagePeekBody,
+  type TriagePeekResult,
+  TriageThreadBody,
+  type TriageThreadResult,
   BroadcastPreviewBody,
   type BroadcastPreviewResult,
   BroadcastCreateBody,
@@ -341,6 +344,9 @@ export interface ApiServices {
   roomRead(roomId: string): Promise<void>;
   /** A ✓ on what is unread for you: the room reads that conversation for you (its u wait goes). */
   threadRead(roomId: string, thread: string): Promise<void>;
+  /** "Marcar como não lida": the conversation is unread for you again until you open it (Book.markThreadUnread).
+   *  False: the room has no such conversation. */
+  threadUnread(roomId: string, thread: string): Promise<boolean>;
   /** You cleared one wait (the Inbox's ✓): the room checks if the router read it, for a suggested case (after the response). */
   waitCleared(bookId: string, ref: string): void;
   vapidKey: string | null;
@@ -389,7 +395,10 @@ export interface ApiServices {
   dismiss(email: string): Promise<void>;
   /** Your answer to a room invite; false = no invite waiting. */
   answerInvite(roomId: string, yes: boolean): Promise<boolean>;
-  invite(roomId: string, email: string): Promise<void>;
+  /** `confirmed`: the owner of a Sala privada typed its name for this invite (shared/privateRoom.ts). */
+  invite(roomId: string, email: string, confirmed?: boolean): Promise<void>;
+  /** A Sala privada's owner and name (shared/privateRoom.ts); null for any other room. */
+  privateRoom(roomId: string): Promise<{ owner: string; title: string } | null>;
   /** "Apagar sala" (src/rooms.ts deleteRoom): the owner deletes a room for everyone; its people's apps refetch. */
   deleteRoom(
     roomId: string,
@@ -465,8 +474,6 @@ export interface ApiServices {
   };
   /** Wake the person's listeners for this room (their CLI hub waits on {t:"me", book}). */
   pokeListeners(roomId: string): void;
-  /** The room's ↗: ask this person's CLI hub (any machine) to focus the room's Claude in herdr. */
-  pokeFocus(roomId: string): void;
   /** Ask to join a room: unknown room, already a member, over the rate limit, or asked (the owner is told once). */
   requestAccess(
     roomId: string,
@@ -505,13 +512,27 @@ export interface ApiServices {
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
   decideRequest(roomId: string, email: string, ok: boolean): Promise<boolean>;
   /** A new room; with `orgId`, in that deco organization of yours ("not_in_org": Studio does not list it for you). */
-  createRoom(title?: string, orgId?: string): Promise<string | "not_in_org">;
+  createRoom(
+    title?: string,
+    orgId?: string,
+    priv?: boolean,
+  ): Promise<string | "not_in_org">;
   /** Your smart Inbox's room, made the first time (src/smartInbox.ts). */
   openSmartInbox(): Promise<string>;
   /** "Adiar" in your smart Inbox's summary: hide one row (book/thread) until then (Book.briefSnooze). */
   snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
   /** "Não fechar" in your smart Inbox's summary: that thread is not offered as done again (Book.briefKeep). */
   keepBrief(book: string, thread: string): Promise<boolean>;
+  /** The triage's focus mode: the summary, last lines, pull requests and files of each row (Book.triagePeek), only
+   *  in rooms you are in. One call per room. */
+  triagePeek(
+    items: readonly { book_id: string; thread: string }[],
+  ): Promise<TriagePeekResult>;
+  /** The triage's preview of one row's thread (Book.triageThread); null = you are not in the room. */
+  triageThread(
+    book_id: string,
+    thread: string,
+  ): Promise<TriageThreadResult | null>;
   /** A private group conversation with these people (src/rooms.ts openGroup); null = fewer than two other people. */
   openGroup(emails: string[]): Promise<GroupResult | null>;
   /** The broadcasts you send ("Comunicados", src/broadcasts.ts). Each one is only yours: another person's id is
@@ -546,7 +567,11 @@ export interface ApiServices {
     people(q: string): Promise<BroadcastPeopleResult["people"]>;
   };
   /** One model call turns "what and with whom" into a room + invites; false = over the AI limit. */
-  startRoom(text: string, orgId?: string): Promise<unknown | false | "not_in_org">;
+  startRoom(
+    text: string,
+    orgId?: string,
+    priv?: boolean,
+  ): Promise<unknown | false | "not_in_org">;
   /** The request came from our own pages (no Origin, or ours). */
   sameOrigin: boolean;
   /** Per-person rate limit for pasting secrets (LOGIN_LIMIT): false = over it. */
@@ -698,6 +723,8 @@ export interface ApiServices {
   grants: {
     list(): Promise<AgentGrantsResult>;
     revoke(ids: string[]): Promise<number>;
+    /** Whether the desktop app is signed in and used in the last 30 days (src/grantMetadata.ts usesDesktopApp). */
+    desktop(): Promise<boolean>;
   };
   /** The consent page's context for this request's /authorize query (src/connect.ts consentContext); headers carry the
    *  consent transaction's binding cookie. */
@@ -731,7 +758,11 @@ export interface ApiServices {
   allowSettingsUsage(): Promise<boolean>;
   /** deco.chat's growth, counts only (src/reports.ts growthMetrics), same rooms and people as aiSpend. segment and since
    *  (ms) keep only the external people and the accounts made from then on. */
-  growthMetrics(window: InfraWindow, segment?: GrowthSegment, since?: number | null): Promise<GrowthMetrics>;
+  growthMetrics(
+    window: InfraWindow,
+    segment?: GrowthSegment,
+    since?: number | null,
+  ): Promise<GrowthMetrics>;
   /** The external people one by one, with their e-mails (src/externalPeople.ts), same rooms and people as aiSpend. */
   externalPeople(since: number | null): Promise<ExternalPeople>;
   /** What deco.chat costs, by branch and leaf, per day (src/costs.ts costsReport), same rooms and people as aiSpend. */
@@ -772,7 +803,11 @@ export interface AuthServices {
   appLatest(): Promise<AppRelease | null>;
 }
 export type AuthFail = { error: string; status: 400 | 401 | 403 | 429 | 502 };
-export type ShareFail = { error: string; status: 400 | 403 | 404 | 429 };
+export type ShareFail = {
+  error: string;
+  status: 400 | 403 | 404 | 429;
+  code?: ErrorCode;
+};
 export type AuthCtx = { Variables: { auth: AuthServices } };
 
 /** A JSON body checked against its shared schema; anything else is a 400 { error } before the handler runs. */
@@ -920,19 +955,13 @@ const roomPosts = new Hono<ApiCtx>()
       const r = PostMessageBody.safeParse(value);
       return r.success
         ? r.data
-        : c.json(
-            postFail("invalid message payload"),
-            400,
-          );
+        : c.json(postFail("invalid message payload"), 400);
     }),
     async (c) => {
       const svc = c.get("svc"),
         id = c.req.param("id");
       if (!(await svc.isMember(id)))
-        return c.json(
-          postFail("forbidden", "forbidden"),
-          403,
-        );
+        return c.json(postFail("forbidden", "forbidden"), 403);
       const { text, thread, client_id, routed, files, poll, sent_via, via } =
         c.req.valid("json");
       const out = await svc.humanPost(id, text, thread || "main", client_id, {
@@ -941,11 +970,7 @@ const roomPosts = new Hono<ApiCtx>()
         poll,
         sentVia: humanSentVia(sent_via, via),
       });
-      if (!out.ok)
-        return c.json(
-          postFail(out.error, out.code),
-          400,
-        );
+      if (!out.ok) return c.json(postFail(out.error, out.code), 400);
       svc.track("home_route_sent", { book: id, epic: out.thread !== "main" });
       return c.json(
         {
@@ -1151,6 +1176,28 @@ export const api = roomPosts
     await svc.pokeMe();
     return c.json(ok, 200);
   })
+  // "Marcar como lida" / "Marcar como não lida" in a thread's menu (a room's menu: thread "main"), for you only. Unread
+  // is the u wait a task in review makes (Book.markThreadUnread): bold and in the numbers until you open it.
+  .post(
+    "/api/books/:id/threads/:thread/read",
+    body(ThreadReadBody),
+    async (c) => {
+      const svc = c.get("svc"),
+        id = c.req.param("id"),
+        thread = c.req.param("thread");
+      if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+      const { read } = c.req.valid("json");
+      if (read) await svc.threadRead(id, thread);
+      else if (!(await svc.threadUnread(id, thread)))
+        return c.json({ error: "no thread" } satisfies ErrorBody, 404);
+      await svc.pokeMe();
+      svc.track(read ? "thread_marked_read" : "thread_marked_unread", {
+        book: id,
+        thread: thread === "main" ? "main" : "epic",
+      });
+      return c.json(ok, 200);
+    },
+  )
   // The rail's order, per person (drag a tile).
   .post("/api/rooms/order", body(RoomOrderBody), async (c) => {
     const list = c.req
@@ -1243,7 +1290,10 @@ export const api = roomPosts
       { book, fid } = c.req.valid("json");
     const r = await svc.shareApp(book, fid);
     if ("error" in r)
-      return c.json({ error: r.error } satisfies ErrorBody, r.status);
+      return c.json(
+        { error: r.error, ...(r.code ? { code: r.code } : {}) } satisfies ErrorBody,
+        r.status,
+      );
     svc.track("app_shared", { book, file: fid });
     return c.json(r satisfies ShareResult, 200);
   })
@@ -1281,6 +1331,9 @@ export const api = roomPosts
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { open } = c.req.valid("json");
+    // A Sala privada (shared/privateRoom.ts) never opens to a company or an organization (src/orgRooms.ts openToMe).
+    if (open && (await svc.privateRoom(id)))
+      return c.json(privateNeverOpens(svc.en), 400);
     const r = await svc.setRoomOrg(id, open);
     if (r === "dm")
       return c.json(
@@ -1310,6 +1363,9 @@ export const api = roomPosts
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { open } = c.req.valid("json");
+    // A Sala privada (shared/privateRoom.ts) never opens to a company or an organization (src/orgRooms.ts openToMe).
+    if (open && (await svc.privateRoom(id)))
+      return c.json(privateNeverOpens(svc.en), 400);
     const r = await svc.setRoomOrgOpen(id, open);
     if (r === "dm")
       return c.json(
@@ -1383,6 +1439,27 @@ export const api = roomPosts
     if (!(await svc.keepBrief(book_id, thread))) return c.json(forbidden, 403);
     svc.track("inbox_brief_keep", {});
     return c.json(ok, 200);
+  })
+  // The triage's focus mode (web/features/smart-inbox/TriageFocus.svelte): what it shows of each row, in one request.
+  .post("/api/smart-inbox/triage", body(TriagePeekBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const { items } = c.req.valid("json");
+    const out = await svc.triagePeek(items);
+    svc.track("inbox_triage_peek", { n: out.items.length });
+    return c.json(out satisfies TriagePeekResult, 200);
+  })
+  // The triage's preview of the row on screen: its thread's newest messages, drawn as the room draws them.
+  .post("/api/smart-inbox/triage/thread", body(TriageThreadBody), async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const { book_id, thread } = c.req.valid("json");
+    const out = await svc.triageThread(book_id, thread);
+    if (!out) return c.json(forbidden, 403);
+    svc.track("inbox_triage_thread", { n: out.messages.length });
+    return c.json(out satisfies TriageThreadResult, 200);
   })
   // "Arquivar": scope "room" archives a room for everyone (any member, src/rooms.ts archiveRoom); no scope or "me" is
   // the personal archive (members.archived_at), as the released desktop and iOS apps send it. archived: false restores.
@@ -1614,17 +1691,15 @@ export const accountApi = api
       else if (q.via === "folder")
         c.get("svc").track("pinned_folder_opened", {});
       return c.json(
-        (await c
-          .get("svc")
-          .inboxThreads(
-            q.room || (Number.isFinite(limit) && limit > 0)
-              ? {
-                  limit: Number.isFinite(limit) && limit > 0 ? limit : 10,
-                  cursor: q.cursor,
-                  room: q.room,
-                }
-              : undefined,
-          )) satisfies InboxThreadsResult,
+        (await c.get("svc").inboxThreads(
+          q.room || (Number.isFinite(limit) && limit > 0)
+            ? {
+                limit: Number.isFinite(limit) && limit > 0 ? limit : 10,
+                cursor: q.cursor,
+                room: q.room,
+              }
+            : undefined,
+        )) satisfies InboxThreadsResult,
         200,
       );
     },
@@ -1637,12 +1712,18 @@ export const accountApi = api
       200,
     );
   })
-  // The user center's "Instale o app" row shows while this is false (Gimenes #5843).
+  // The user center's "Instale o app" row shows while `app` is false (Gimenes #5843). `desktop`: the room's "Abrir
+  // links de sala no app?" (web/features/download/DesktopAsk.svelte).
   .get("/api/me/app", async (c) => {
-    const rows = await c
-      .get("svc")
-      .sqlAll(APP_SQL, c.get("email"), Date.now() - APP_FRESH);
-    return c.json({ app: rows.length > 0 } satisfies MeAppResult, 200);
+    const email = c.get("email");
+    const [rows, desktop] = await Promise.all([
+      c.get("svc").sqlAll(APP_SQL, email, Date.now() - APP_FRESH),
+      c
+        .get("svc")
+        .grants.desktop()
+        .catch(() => false),
+    ]);
+    return c.json({ app: rows.length > 0, desktop } satisfies MeAppResult, 200);
   })
   .post("/api/friends", body(ConnectBody, "invalid email"), async (c) => {
     const svc = c.get("svc"),
@@ -1688,7 +1769,7 @@ export const accountApi = api
   })
   .post(
     "/api/books/:id/members",
-    body(EmailBody, "invalid email"),
+    body(InviteBody, "invalid email"),
     async (c) => {
       const svc = c.get("svc"),
         id = c.req.param("id");
@@ -1696,13 +1777,38 @@ export const accountApi = api
       // A DM is for its two people (src/dm.ts): start a room to bring a third.
       const closed = closedRoom(id);
       if (closed) return c.json({ error: closed } satisfies ErrorBody, 400);
-      const who = c.req.valid("json").email.trim().toLowerCase();
+      const { email, confirm } = c.req.valid("json"),
+        who = email.trim().toLowerCase();
       if (!svc.isEmail(who))
         return c.json(
           { error: "invalid email", code: "invalid_email" } satisfies ErrorBody,
           400,
         );
-      await svc.invite(id, who);
+      // A Sala privada (shared/privateRoom.ts): only its owner invites, and only with the room's name typed (the
+      // app's confirmation, which says that the person reads the whole history). An older client sends no name.
+      const priv = await svc.privateRoom(id);
+      if (priv && priv.owner !== c.get("email"))
+        return c.json(
+          {
+            error: svc.en
+              ? "Only the owner invites people to a private room."
+              : "Só o dono convida pessoas para uma sala privada.",
+            code: "private_owner_only",
+          } satisfies ErrorBody,
+          403,
+        );
+      if (priv && !confirmsRoomName(confirm ?? "", priv.title))
+        return c.json(
+          {
+            error: svc.en
+              ? "Type the room's name to confirm the invite."
+              : "Digite o nome da sala para confirmar o convite.",
+            code: "private_confirm",
+          } satisfies ErrorBody,
+          400,
+        );
+      await svc.invite(id, who, !!priv);
+      if (priv) svc.track("private_invite", { book: id });
       return c.json(ok, 200);
     },
   )
@@ -2081,20 +2187,14 @@ export const roomApi = accountApi
       return c.json(
         {
           ok: false as const,
-          error: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+          error: (error instanceof Error ? error.message : String(error)).slice(
+            0,
+            200,
+          ),
         },
         502,
       );
     }
-  })
-  // ↗ through the person's channel to their CLI hub, which asks the local herdr runner: the page never talks to
-  // 127.0.0.1 itself, so the browser's Local Network Access permission isn't needed (Gui, 14/11).
-  .post("/api/books/:id/focus", async (c) => {
-    const svc = c.get("svc"),
-      id = c.req.param("id");
-    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
-    svc.pokeFocus(id);
-    return c.json(ok, 200);
   })
   .post("/api/books/:id/request", async (c) => {
     const r = await c.get("svc").requestAccess(c.req.param("id"));
@@ -2267,6 +2367,13 @@ const notInOrg = (en: boolean) =>
       : "Você não está nessa organização, ou o deco Studio não respondeu. Tente de novo.",
     code: "org_unavailable",
   }) satisfies ErrorBody;
+const privateNeverOpens = (en: boolean) =>
+  ({
+    error: en
+      ? "A private room never opens to a company or an organization."
+      : "Uma sala privada nunca abre para a empresa ou a organização.",
+    code: "private_room",
+  }) satisfies ErrorBody;
 // Your name, new rooms and the home's router. Model answers are parsed with their schema before they leave.
 export const homeApi = roomApi
   .post("/api/me", body(SetNameBody), async (c) => {
@@ -2292,10 +2399,14 @@ export const homeApi = roomApi
   })
   .post("/api/books", body(CreateRoomBody), async (c) => {
     const svc = c.get("svc"),
-      { title, org_id } = c.req.valid("json"),
-      id = await svc.createRoom(title, org_id);
+      { title, org_id, private: priv } = c.req.valid("json"),
+      id = await svc.createRoom(title, org_id, priv);
     if (id === "not_in_org") return c.json(notInOrg(svc.en), 403);
-    svc.track("book_created", { book: id, ...(org_id ? { org: true } : {}) });
+    svc.track("book_created", {
+      book: id,
+      ...(org_id ? { org: true } : {}),
+      ...(priv ? { private: true } : {}),
+    });
     return c.json({ id } satisfies CreateRoomResult, 200);
   })
   .post("/api/groups", body(GroupBody), async (c) => {
@@ -2316,11 +2427,7 @@ export const homeApi = roomApi
   .post("/api/broadcasts/preview", body(BroadcastPreviewBody), async (c) => {
     const svc = c.get("svc"),
       out = await svc.broadcasts.preview(c.req.valid("json").audience);
-    if ("error" in out)
-      return c.json(
-        broadcastFail(out, svc.en),
-        400,
-      );
+    if ("error" in out) return c.json(broadcastFail(out, svc.en), 400);
     return c.json(out satisfies BroadcastPreviewResult, 200);
   })
   // Send: each person gets a thread in their DM with you, in batches. A retry with the same client_id sends nothing new.
@@ -2464,7 +2571,7 @@ export const homeApi = roomApi
         } satisfies ErrorBody,
         400,
       );
-    const out = await svc.startRoom(text, org);
+    const out = await svc.startRoom(text, org, c.req.valid("json").private);
     if (out === false) return c.json(tooManyAsks(svc.en), 429);
     if (out === "not_in_org") return c.json(notInOrg(svc.en), 403);
     return c.json(StartRoomResult.parse(out) satisfies StartRoomResult, 200);
@@ -3017,9 +3124,7 @@ const connFail = (r: ConnFail) =>
     ...(r.sign_in ? { sign_in: true as const } : {}),
     code:
       r.code ??
-      (r.sign_in
-        ? "mcp_sign_in"
-        : (statusErrorCode(r.status) ?? "mcp_failed")),
+      (r.sign_in ? "mcp_sign_in" : (statusErrorCode(r.status) ?? "mcp_failed")),
   }) satisfies ConnectionError;
 const uiQuery = validator("query", (value, c) => {
   const r = ConnectionUiQuery.safeParse(value);
@@ -3430,8 +3535,12 @@ export const meApi = botsApi
       return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
     if (!(await svc.allowSettingsUsage()))
       return c.json({ error: "rate limited" } satisfies ErrorBody, 429);
-    const { section, kind } = c.req.valid("json");
-    svc.track("settings_usage", { section, kind });
+    const usage = c.req.valid("json");
+    svc.track("settings_usage", {
+      section: usage.section,
+      kind: usage.kind,
+      via: "via" in usage ? usage.via : undefined,
+    });
     return c.body(null, 204, noStore);
   })
   .post(
@@ -3666,7 +3775,7 @@ export const uploadsApi = meApi
   .get("/api/metrics/growth", async (c) => {
     const svc = c.get("svc"),
       room = c.req.query("room") ?? "";
-    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+    if (!svc.reportRoom(room) || !(await readD1(() => svc.isMember(room))))
       return c.json(forbidden, 403);
     const days = InfraWindow.safeParse(Number(c.req.query("days") ?? 30));
     if (!days.success)

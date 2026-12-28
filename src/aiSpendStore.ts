@@ -10,6 +10,8 @@
 // report_state: 'spend_rollup' (until: the end of the rollup) and one row per stored result (v: its JSON, until: when
 // it is stale, lease: until when an isolate recomputes it).
 
+import { readD1 } from "./d1Read";
+
 const DAY = 86_400_000;
 export const ROLLUP_GRACE = 3600_000;
 /** In src/index.ts SCHEMA, after router_log. */
@@ -157,30 +159,38 @@ export async function sharedReport<T>(
     sleep?: (ms: number) => Promise<void>;
   } = {},
 ): Promise<T> {
+  // Every statement here runs again when D1 is busy: a failure of one of them loses the report as a failed scan does.
+  // The lease taken two times leaves this call as one that waits; the result stored two times is the same one.
   const read = () =>
-    db
-      .prepare(`SELECT v, until FROM report_state WHERE k = ?1`)
-      .bind(key)
-      .first<{ v: string | null; until: number | null }>();
+    readD1(() =>
+      db
+        .prepare(`SELECT v, until FROM report_state WHERE k = ?1`)
+        .bind(key)
+        .first<{ v: string | null; until: number | null }>(),
+    );
   const now = Date.now();
   const row = await read();
   if (row?.v && (row.until ?? 0) > now) return JSON.parse(row.v) as T;
-  const won = await db
-    .prepare(
-      `INSERT INTO report_state (k, lease) VALUES (?1, ?2)
-       ON CONFLICT (k) DO UPDATE SET lease = excluded.lease WHERE coalesce(lease, 0) < ?3`,
-    )
-    .bind(key, now + LEASE_MS, now)
-    .run();
+  const won = await readD1(() =>
+    db
+      .prepare(
+        `INSERT INTO report_state (k, lease) VALUES (?1, ?2)
+         ON CONFLICT (k) DO UPDATE SET lease = excluded.lease WHERE coalesce(lease, 0) < ?3`,
+      )
+      .bind(key, Date.now() + LEASE_MS, Date.now())
+      .run(),
+  );
   if (won.meta.changes) {
     const run = compute().then(
       async (value) => {
-        await db
-          .prepare(
-            `UPDATE report_state SET v = ?2, until = ?3, lease = NULL WHERE k = ?1`,
-          )
-          .bind(key, JSON.stringify(value), Date.now() + ttl(value))
-          .run();
+        await readD1(() =>
+          db
+            .prepare(
+              `UPDATE report_state SET v = ?2, until = ?3, lease = NULL WHERE k = ?1`,
+            )
+            .bind(key, JSON.stringify(value), Date.now() + ttl(value))
+            .run(),
+        );
         return value;
       },
       async (error: unknown) => {

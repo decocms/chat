@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
   import TaskList from "../../features/tasks/TaskList.svelte";
-  import ChatWorking from "../../features/chat/ChatWorking.svelte";
+  import MessageFooter from "../../features/chat/MessageFooter.svelte";
+  import { withWorkers } from "../../features/chat/presenceLine";
   import { doingTask } from "../../features/tasks/doing";
   import { createApplicationCopy } from "../../features/application/copy";
   import type { Task } from "../../../shared/room";
-  // "Fazendo agora" (deco.chat thread 99c40a62): a thread's task list and the chat's working block with a task in
+  // "Fazendo agora" (deco.chat thread 99c40a62): a thread's task list and the chat's last line with a task in
   // doing, for screenshots and design review (`dev/gallery.html?probe=task-doing&theme=dark&lang=en`). `before=1`
   // draws the same thread with no task in doing (as the app looked before: the list had only boxes).
   const params = new URL(location.href).searchParams;
@@ -22,7 +23,8 @@
     t,
     name: (email: string) => names[email] ?? email.split("@")[0],
     avatarVersion: () => null,
-  };
+    ago: () => "",
+  } as unknown as ComponentProps<typeof MessageFooter>["vb"];
   const task = (
     id: string,
     title: string,
@@ -69,6 +71,12 @@
   const workers = [
     { who: "claude-opus-5-5", email: "bia@example.test", name: "claude" },
   ];
+  const now = doingTask(tasks);
+  const footer = withWorkers(
+    undefined,
+    workers,
+    now ? { title: now.task.title, k: now.k, n: now.n } : undefined,
+  )!;
 </script>
 
 <main
@@ -78,6 +86,6 @@
     <TaskList {room} thread="e1" {vb} send={() => true} />
   </div>
   <div data-task-doing-fixture="chat" class="w-xl">
-    <ChatWorking {workers} doing={doingTask(tasks)} {vb} onopen={() => {}} />
+    <MessageFooter {footer} {vb} />
   </div>
 </main>

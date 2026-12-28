@@ -373,6 +373,8 @@ export function createAppNavigationSession(
     document.addEventListener("visibilitychange", companyBack, true);
   // "Instale o app" (Gimenes #5843): null until known, read once per signed-in person; a failed read stays null.
   const appInstalled = writable<boolean | null>(null);
+  // "Abrir links de sala no app?" (download/DesktopAsk.svelte): the same read's `desktop`.
+  const desktopApp = writable<boolean | null>(null);
   let appEmail = "",
     appLoad: AbortController | null = null;
   const stopApp = personal.state.subscribe((value) => {
@@ -381,12 +383,15 @@ export function createAppNavigationSession(
     appEmail = value.me.email;
     appLoad?.abort();
     appInstalled.set(null);
+    desktopApp.set(null);
     const abort = (appLoad = new AbortController());
     Promise.resolve(abort.signal)
       .then(load)
       .then(
         (result) => {
-          if (appLoad === abort) appInstalled.set(result.app);
+          if (appLoad !== abort) return;
+          appInstalled.set(result.app);
+          desktopApp.set(result.desktop);
         },
         () => {},
       );
@@ -407,6 +412,7 @@ export function createAppNavigationSession(
       callbacks.navigate({ roomId: main });
     },
     appInstalled: { subscribe: appInstalled.subscribe },
+    desktopApp: { subscribe: desktopApp.subscribe },
     joinCompany,
     refreshCompany,
     openCompany,
@@ -575,7 +581,7 @@ export function createAppNavigationSession(
     },
     /** The notice's time is up, or its × closed it. */
     forgetDeleted,
-    /** "Marcar pasta como lida": each of its rooms, as "Marcar como lido" does one. */
+    /** "Marcar pasta como lida": each of its rooms, as "Marcar como lida" does one. */
     markFolderRead(id: string) {
       if (!active) return;
       for (const room of get(personal.state).me?.books ?? [])
@@ -628,6 +634,10 @@ export function createAppNavigationSession(
     /** The room's dot goes now; the server keeps it for your other tabs and devices. */
     markRead(id: string) {
       if (active) void rooms.read(id);
+    },
+    /** "Marcar como não lida": the room's own conversation is unread for you again until you open it. */
+    markUnread(id: string) {
+      if (active) void rooms.threadRead(id, "main", true);
     },
     confirmArchive() {
       const id = get(state).archiveId;

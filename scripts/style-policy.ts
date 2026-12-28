@@ -31,7 +31,22 @@ export const TOUR_PROPERTIES = [
   "--tour-card-x",
   "--tour-card-y",
 ];
+/** The triage's phone sheet (Pamela, thread 2ab5c1c0 m6614): this one file may move the item with the finger the same
+ *  way. Nothing else. */
+export const SWIPE_SOURCE = "web/features/smart-inbox/swipeStyle.ts";
+export const SWIPE_PROPERTIES = ["--swipe-x", "--swipe-r", "--swipe-o"];
+/** The composer's held microphone: this one file may move it with the finger and grow its ring with the voice, the same
+ *  way. Nothing else. */
+export const VOICE_HOLD_SOURCE = "web/features/voice/holdStyle.ts";
+export const VOICE_HOLD_PROPERTIES = [
+  "--hold-x",
+  "--hold-y",
+  "--hold-level",
+  "--hold-rest",
+];
 const STYLE_PROPERTY_SOURCES: Record<string, string[]> = {
+  [VOICE_HOLD_SOURCE]: VOICE_HOLD_PROPERTIES,
+  [SWIPE_SOURCE]: SWIPE_PROPERTIES,
   [HOLO_SOURCE]: HOLO_PROPERTIES,
   [ZOOM_SOURCE]: ZOOM_PROPERTIES,
   [INBOX_WINDOW_SOURCE]: INBOX_WINDOW_PROPERTIES,

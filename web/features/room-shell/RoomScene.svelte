@@ -8,7 +8,11 @@
   import { agentLive, provideAgentRoom } from "../profile/agentLive";
   import type { ApplicationRoomPresentation } from "../application/shellTypes";
   import type { ApplicationRoomScope } from "../application/types";
-  import { createApplicationInbox, INBOX_PAGE } from "../application/inbox";
+  import {
+    createApplicationInbox,
+    INBOX_PAGE,
+    inboxFoot,
+  } from "../application/inbox";
   import type { RoomResources } from "../application/roomResources";
   import type { RoomScope, RoomScopeBrowser } from "../room-scope/types";
   import type { RoomLayoutBrowser } from "../room-layout/types";
@@ -23,6 +27,7 @@
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
   import Composer from "../composer/Composer.svelte";
+  import ComposerSlot from "../composer/ComposerSlot.svelte";
   import SmartComposer from "../smart-inbox/SmartComposer.svelte";
   import DocumentPanel from "../documents/DocumentPanel.svelte";
   import { docDecisionsOpen } from "../documents/decisionsInDoc";
@@ -35,14 +40,13 @@
   import AgentBanners from "../agents/AgentBanners.svelte";
   import WelcomeLanding from "../welcome/WelcomeLanding.svelte";
   import { welcomeLanding } from "../welcome/landing";
-  import AgentTrigger from "../agents/AgentTrigger.svelte";
-  import AccountRow from "../app-navigation/AccountRow.svelte";
   import AgentFoot from "../agents/AgentFoot.svelte";
   import AgentQueue from "../agents/AgentQueue.svelte";
   import UpdateRow from "../user-center/UpdateRow.svelte";
   import ThreadFiles from "../file-viewer/ThreadFiles.svelte";
   import NotifyOffer from "../notifications/NotifyOffer.svelte";
   import AppOffer from "../user-center/AppOffer.svelte";
+  import DesktopAsk from "../download/DesktopAsk.svelte";
   import InboxShortcut from "../user-center/InboxShortcut.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import { roomAvatarVersion } from "../room-scope/model";
@@ -60,7 +64,6 @@
   import { isRecorder, roomHasThread } from "../../../shared/call";
   import SuggestionPreview from "../room-sidebar/SuggestionPreview.svelte";
   import RoomHeader from "./RoomHeader.svelte";
-  import RoomSnackbar from "../snackbar/RoomSnackbar.svelte";
   import { holdNotice } from "../snackbar/store";
   import SidePanelCard from "./SidePanelCard.svelte";
   import SidePanelHeader from "./SidePanelHeader.svelte";
@@ -95,6 +98,7 @@
   import { createDeferredModule } from "../deferred-view/module";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
   import ForwardBar from "../forward/ForwardBar.svelte";
+  import { MOBILE_QUERY } from "../../lib/breakpoints";
   import { dmFoot } from "../application/dmFoot";
   import AgentPresenceRows from "../room-sidebar/AgentPresenceRows.svelte";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
@@ -120,7 +124,8 @@
   const services = untrack(() => presentation.services),
     captured = untrack(() => scope);
   const personal = untrack(() => services.personal.state),
-    appInstalled = untrack(() => services.navigation.appInstalled);
+    appInstalled = untrack(() => services.navigation.appInstalled),
+    desktopApp = untrack(() => services.navigation.desktopApp);
   // A DM, or a group conversation (MeBook.group): drawn with a DM's layout, no room sidebar, the pane closed.
   const conversation = $derived(
     isConversationRoom($personal.me, captured.roomId),
@@ -176,6 +181,8 @@
     ),
     view = owner.state,
     geometry = layout.state;
+  // A phone draws no computer layout first. After the room's own start, which read the link that opened it.
+  if (window.matchMedia(MOBILE_QUERY).matches) layout.startAsPhone();
   // A room archived for everyone (shared/roomArchive.ts): read-only, with who and when on top and "Restaurar" (any
   // member) in the banner and in the composer's place. The room's meta carries it (Book.roomSnapshot, the meta event).
   const archived = $derived($view?.header.room.book.archived ?? null);
@@ -242,6 +249,7 @@
       if (one.room === captured.roomId && one.dismissed) out.add(one.thread);
     return out;
   });
+  // Read with the room, on a phone too, so its threads panel opens with rows.
   const canShowRoomInbox = $derived(
     !conversation &&
       !smartRoom &&
@@ -249,12 +257,8 @@
       !channelRoom &&
       $application.route.kind === "room" &&
       $application.route.target.roomId === captured.roomId &&
-      (!$geometry.mobile ||
-        $geometry.sheet === "side" ||
-        !!$roomInboxView.binding) &&
       !!$view &&
       $view.sidebar.room.members.includes($view.sidebar.room.me) &&
-      !$view.sidebar.collapsed &&
       !!$personal.me &&
       current(),
   );
@@ -311,11 +315,8 @@
                 }
               : undefined,
           retry:
-            $roomInboxView.phase === "error"
-              ? () => {
-                  const binding = get(roomInboxView).binding;
-                  if (binding) void roomInbox.refresh(binding);
-                }
+            $roomInboxView.phase === "error" || $roomInboxView.moreFailed
+              ? () => inboxFoot(roomInbox, get(roomInboxView)).onretry()
               : undefined,
           more:
             $roomInboxView.phase === "ready" && $roomInboxView.next
@@ -671,8 +672,10 @@
   /** The loading dialog shows only when the viewer is slow (400 ms) or failed: a fast load opens the viewer at once. */
   let viewerSlow = $state(false);
   const viewerWaiting = $derived($viewerState.open && !FileViewer);
-  // One snackbar on screen (features/snackbar/): over the composer, else at the foot of the screen (a phone's sheet).
-  const snackbarOverComposer = $derived(!!$view?.composer && !$geometry.sheet);
+  // A phone's sheet covers the composer; the doc's leaves it on screen when there is no foot bar (RoomLayoutFrame).
+  const composerCovered = $derived(
+    !!$geometry.sheet && ($geometry.sheet !== "doc" || threadBarSpace),
+  );
   // FileViewer not loaded yet: the room says "O arquivo não fechou." (catalogue C22) until it is solved.
   $effect(() => {
     if (FileViewer || !$viewerState.closingUnconfirmed) return;
@@ -944,18 +947,16 @@
     onopen={openStage}
     t={services.t}
   />{/snippet}
-{#snippet callPanel(collapsed: boolean)}<CallPanel
+{#snippet callPanel()}<CallPanel
     call={elsewhere?.session ?? call}
     title={elsewhere?.title ?? callTitle}
-    {collapsed}
     onopen={() => openLiveCall()}
     oncamera={() => openLiveCall(true)}
     t={services.t}
   />{/snippet}
-{#snippet callRow(collapsed: boolean)}{#if $view}<CallSidebarRow
+{#snippet callRow()}{#if $view}<CallSidebarRow
       {call}
       peers={$view.header.room.call}
-      {collapsed}
       avatar={(email) =>
         roomAvatarVersion($view?.header.room, $personal.me, email)}
       name={personName}
@@ -993,7 +994,7 @@
         room={$view.sidebar.room.book.title}
       />
     </div>{/if}{/snippet}
-<!-- "Fila e status" at the foot of "Conectar agent": what you asked here that no agent closed, and your rules. -->
+<!-- "Fila e status" at the foot of "Adicionar agent": what you asked here that no agent closed, and your rules. -->
 {#snippet queuePanel()}{#if $view?.agents}<AgentQueue
       {...$view.agents}
     />{/if}{/snippet}
@@ -1103,53 +1104,45 @@
         call={$view.header.room.call?.length ? callRow : undefined}
         callPanel={inCall || elsewhere ? callPanel : undefined}
       >
-        {#snippet footer(collapsed, rows)}{#if !collapsed}<UpdateRow
-              show={!!$personal.updateAvailable}
+        {#snippet footer(rows)}<UpdateRow
+            show={!!$personal.updateAvailable}
+            lang={services.language === "en" ? "en" : "pt"}
+          /><NotifyOffer
+            owner={services.pwa}
+            lang={services.language}
+            row
+          /><AppOffer
+            installed={$appInstalled}
+            lang={services.language === "en" ? "en" : "pt"}
+          />{#if $personal.me}<Requests
+              center
+              invites={$personal.me.invites ?? []}
+              requests={$personal.me.requests}
               lang={services.language === "en" ? "en" : "pt"}
-            />{/if}{#if !collapsed}<NotifyOffer
-              owner={services.pwa}
-              lang={services.language}
-              row
-            /><AppOffer
-              installed={$appInstalled}
+              onjoin={services.navigation.callbacks.answerInvite}
+              onanswer={services.navigation.callbacks.answerRequest}
+            /><InboxShortcut
+              waits={$personal.me.waits}
               lang={services.language === "en" ? "en" : "pt"}
-            />{#if $personal.me}<Requests
-                center
-                invites={$personal.me.invites ?? []}
-                requests={$personal.me.requests}
-                lang={services.language === "en" ? "en" : "pt"}
-                onjoin={services.navigation.callbacks.answerInvite}
-                onanswer={services.navigation.callbacks.answerRequest}
-              /><InboxShortcut
-                waits={$personal.me.waits}
-                lang={services.language === "en" ? "en" : "pt"}
-                onopen={() => {
-                  if (current())
-                    void services.navigation.callbacks
-                      .smartInbox?.()
-                      .catch(() => {});
-                }}
-              />{/if}{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one (collapsed rail: the ✻ alone). -->
-            <div
-              data-document-pane="agents"
-              data-agent-footer
-              class={collapsed ? "flex justify-center" : ""}
-            >
-              {#if collapsed}<AgentTrigger
-                  {...$view.trigger}
-                />{:else}<AgentFoot
-                  owner={$view.trigger.owner}
-                  onopen={$view.trigger.onopen}
-                  origin={$view.trigger.origin ?? ""}
-                  lang={$view.trigger.lang}
-                  queue={$view.trigger.queue}
-                  ago={$view.sidebar.vb.ago}
-                  phone={$geometry.mobile}
-                  {queuePanel}
-                />{/if}
-            </div>{:else}{@render rows?.()}{/if}{#if $personal.me && !collapsed}<AccountRow
-              me={$personal.me}
-            />{/if}{/snippet}
+              onopen={() => {
+                if (current())
+                  void services.navigation.callbacks
+                    .smartInbox?.()
+                    .catch(() => {});
+              }}
+            />{/if}{#if $view?.trigger}<!-- Your agents, at the foot of the sidebar: machines and one-off agents with their delivery switches, or the ways to get one. You are on the rail (AppNavigation). -->
+            <div data-document-pane="agents" data-agent-footer>
+              <AgentFoot
+                owner={$view.trigger.owner}
+                onopen={$view.trigger.onopen}
+                origin={$view.trigger.origin ?? ""}
+                lang={$view.trigger.lang}
+                queue={$view.trigger.queue}
+                ago={$view.sidebar.vb.ago}
+                phone={$geometry.mobile}
+                {queuePanel}
+              />
+            </div>{:else}{@render rows?.()}{/if}{/snippet}
       </Sidebar>{/if}{/snippet}
   {#snippet header()}{#if $view}<RoomHeader
         {presentation}
@@ -1165,9 +1158,6 @@
         agentsOnline={$view.sidebar.presence?.agents.filter(
           (agent) => agent.listening,
         ).length ?? 0}
-        onthreads={() => {
-          if (current()) services.actions.home();
-        }}
         onstartcall={callIdle ? () => call.join() : undefined}
         onstartcallplain={callIdle && $view?.header.room.callRecorded
           ? () => call.join(false, false)
@@ -1198,7 +1188,7 @@
       <div>
         <!-- Phones in the call with the stage closed: the call's panel, to open it again (the drawer has no foot). -->
         {#if $geometry.mobile && inCall && !stageOpen}<div class="px-4 pt-2">
-            {@render callPanel(false)}
+            {@render callPanel()}
           </div>{/if}
         <!-- Desktop, on the stage: it is at the left of the chat (RoomLayout's `stage`), not here. Closed: only its
              toasts and the camera's dialog. -->
@@ -1234,6 +1224,11 @@
                 />{/if}{services.t("Restaurar")}</Button
             >
           </div>{/if}
+        <!-- "Abrir links de sala no app?" (approved mock, thread 93ce4320): a computer only, once. -->
+        {#if !$geometry.mobile}<DesktopAsk
+            desktop={$desktopApp}
+            lang={services.language === "en" ? "en" : "pt"}
+          />{/if}
         <!-- The welcome turned into this room (web/features/welcome/landing.ts): one dialog, "Sua sala está pronta", with
              your agent's call (or @chat's welcome) and who to bring in. Only for the visit that landed. -->
         {#if $welcomeLanding && $welcomeLanding.room === captured.roomId && $view.chat}{@const actions =
@@ -1277,14 +1272,7 @@
         }).outbox}
         onopen={showChat}
       />{/if}{/snippet}
-  {#snippet composer()}{#if $view?.composer}<!-- The room's snackbar (features/snackbar/): over the chat, centered, 16 px above the composer. -->
-      {#if snackbarOverComposer}<div class="relative h-0">
-          <RoomSnackbar
-            t={services.t}
-            class="pointer-events-auto absolute bottom-4 left-1/2 z-40 -translate-x-1/2"
-            chipClass="pointer-events-auto absolute bottom-2 left-1/2 z-40"
-          />
-        </div>{/if}
+  {#snippet composer()}{#if $view?.composer}
       {#if forwarding}<ForwardBar
           count={$forwardSelection?.ids.length ?? 0}
           vb={$view.composer.vb}
@@ -1301,18 +1289,22 @@
             {services.t("Esta conversa é só para receber.")}
           </p>{/if}{:else if archived}{#if !forwarding}<div
             data-archived-composer
-            class="m-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border px-4 py-2"
+            class="m-3 flex min-w-0 flex-col overflow-hidden rounded-lg border border-dashed border-border"
           >
-            <Icon icon="archive" class="shrink-0 text-muted-foreground" />
-            <span class="min-w-0 flex-1 text-sm text-muted-foreground"
-              >{services.t("Sala arquivada: só leitura.")}</span
-            ><Button
-              variant="outline"
-              disabled={restoring}
-              aria-busy={restoring || undefined}
-              onclick={() => void restoreRoom()}
-              >{services.t("Restaurar para escrever")}</Button
-            >
+            <!-- As in a composer: a card at the foot would cover the button on a phone. -->
+            <ComposerSlot t={services.t} covered={composerCovered} />
+            <div class="flex flex-wrap items-center gap-3 px-4 py-2">
+              <Icon icon="archive" class="shrink-0 text-muted-foreground" />
+              <span class="min-w-0 flex-1 text-sm text-muted-foreground"
+                >{services.t("Sala arquivada: só leitura.")}</span
+              ><Button
+                variant="outline"
+                disabled={restoring}
+                aria-busy={restoring || undefined}
+                onclick={() => void restoreRoom()}
+                >{services.t("Restaurar para escrever")}</Button
+              >
+            </div>
           </div>{/if}{:else if smartRoom && $view.trigger}<SmartComposer
           owner={$view.trigger.owner}
           origin={$view.trigger.origin ?? ""}
@@ -1320,14 +1312,17 @@
           phone={$geometry.mobile}
           ago={$view.sidebar.vb.ago}
           t={services.t}
+          covered={composerCovered}
           >{#snippet composer(placeholder)}{#if $view?.composer}<Composer
                 {...$view.composer}
                 {placeholder}
+                covered={composerCovered}
                 hidden={$view.composer.hidden || forwarding}
                 onsend={() => services.pwa.offerOnSend()}
               />{/if}{/snippet}</SmartComposer
         >{:else}<Composer
           {...$view.composer}
+          covered={composerCovered}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
         />{/if}{/if}{/snippet}
@@ -1426,8 +1421,8 @@
           />{/if}
       </div>
       <!-- Equipe beside the chat (desktop), or in the doc sheet (phone), like Discord's member list: each person with
-           their agents as marks on the right of the row, and only "Conectar agent" under yours. A click on your row opens
-           your agents with their switches (mock v4); the queue is in "Conectar agent" (Pamela, mock v3). -->
+           their agents as marks on the right of the row, and only "Adicionar agent" under yours. A click on your row opens
+           your agents with their switches (mock v4); the queue is in "Adicionar agent" (Pamela, mock v3). -->
       {#if $geometry.pane === "people"}<div data-pane-people class="min-h-0">
           <PhoneRoomSection
             part="people"
@@ -1532,13 +1527,6 @@
       }}
       returnFocus={() => inviteTrigger}
     />{/key}
-  <!-- No composer on screen, or the phone's drawer over it (z-50): the snackbar at the foot of the screen, so a thread
-    menu in the drawer says "Copiado" here too. -->
-  {#if !snackbarOverComposer}<RoomSnackbar
-      t={services.t}
-      class="pointer-events-auto fixed bottom-4 left-1/2 z-50 -translate-x-1/2"
-      chipClass="pointer-events-auto fixed bottom-4 left-1/2 z-50"
-    />{/if}
 {/if}
 
 <!-- The smart Inbox's "Seus agents": one dialog, opened from the agents' box, the phone bar or the usage card. -->

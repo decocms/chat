@@ -10,6 +10,7 @@
   import MutationStatus from "../room-sidebar/MutationStatus.svelte";
   import { dmPeer } from "../room-scope/model";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Badge from "../../lib/studio/Badge.svelte";
   import { localTimes } from "../chat/time";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import RoomCrumbLink from "./RoomCrumbLink.svelte";
@@ -41,6 +42,7 @@
     list,
     roomIcon = null,
     lang = "pt",
+    threads,
   }: {
     room: Room;
     thread: string;
@@ -53,6 +55,12 @@
     list?: ApplicationRoomList;
     roomIcon?: string | null;
     lang?: "pt" | "en";
+    /** The threads bar closed (B, RoomHeader): the room's name shows it over the chat when the pointer rests on it. A
+     *  click still opens the room. */
+    threads?: {
+      enter(event: PointerEvent): void;
+      leave(event: PointerEvent): void;
+    };
   } = $props();
   const t = $derived(vb.t);
   const peer = $derived(dmPeer(room));
@@ -135,6 +143,8 @@
       data-inbox-crumb-link={list ? "" : undefined}
       title={room.book.title}
       class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
+      onpointerenter={threads?.enter}
+      onpointerleave={threads?.leave}
       ><RoomAvatar
         title={room.book.title}
         icon={roomIcon}
@@ -162,6 +172,8 @@
   <h2
     data-thread-title
     {title}
+    onpointerenter={roomHeading && !crumb ? threads?.enter : undefined}
+    onpointerleave={roomHeading && !crumb ? threads?.leave : undefined}
     class="m-0 flex min-w-0 items-center gap-2 text-sm font-medium"
   >
     {#if roomHeading && !crumb}<RoomAvatar
@@ -259,6 +271,12 @@
           >{/if}</span
       >{/if}
   </h2>
+  {#if room.book.private}<!-- A Sala privada (shared/privateRoom.ts): said beside its name, in the room and its threads. --><Badge
+      variant="muted"
+      data-private-room-badge
+      title={t("Fora da busca e dos outros agents. Só o dono convida.")}
+      ><Icon icon="lock-01" />{t("Sala privada")}</Badge
+    >{/if}
   {#if roomHeading && !crumb}<StateBadge
       input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
       {t}

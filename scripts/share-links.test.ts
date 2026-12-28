@@ -3,6 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { get } from "svelte/store";
 import {
+  appShareLinks,
+  appShareVisibility,
   askShareLink,
   createAppShare,
   setShareLink,
@@ -76,5 +78,47 @@ describe("askShareLink", () => {
     expect(share.gets).toEqual(["acted"]);
     expect(get(shareLinks).acted).toEqual(link("acted"));
     off();
+  });
+});
+
+// "Compartilhar" in an app's top bar copies these two links (ShareButton). The room link opens the app beside the
+// chat (web/features/app-navigation/router.ts reads #app:room/<name>); the direct link is /b/<room>/apps/<name>
+// (src/index.ts), or the public /s/<token> once the app is public.
+describe("appShareLinks", () => {
+  const origin = "https://chat.decocms.com";
+  test("private app: room link and members-only direct link", () => {
+    expect(appShareLinks(origin, room, "resumo", null)).toEqual({
+      room: `${origin}/b/${room}#app:room/resumo`,
+      app: `${origin}/b/${room}/apps/resumo`,
+    });
+  });
+  test("public app: the direct link is the public link", () => {
+    expect(appShareLinks(origin, room, "resumo", link("x")).app).toBe(
+      link("x").url,
+    );
+  });
+});
+
+// A Sala privada's app never gets a public link (src/share.ts private_share): its popover has no "Privado / Público"
+// and never asks GET /api/share (Gui, 2026-12-28).
+describe("Sala privada", () => {
+  const t = (text: string) => text;
+  test("no Público: the popover has no choice of who sees the app", () => {
+    expect(
+      appShareVisibility({ private: false }, t).map((r) => r.label),
+    ).toEqual(["Privado", "Público"]);
+    expect(appShareVisibility({ private: true }, t)).toEqual([]);
+  });
+  test("the private room's share asks nothing and has no link", async () => {
+    const share = createAppShare(room, {
+      t,
+      say: () => {},
+      private: true,
+      fetcher: async () => {
+        throw Error("a private room asked GET /api/share");
+      },
+    });
+    expect(share.private).toBe(true);
+    expect(await share.state("priv")).toBeNull();
   });
 });

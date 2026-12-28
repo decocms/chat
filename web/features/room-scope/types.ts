@@ -44,7 +44,7 @@ export type RoomScopePresentation = {
   decisions: PanelProps;
   reminders: PanelProps;
   apps: AppsProps;
-  /** "Fila e status" in "Conectar agent" (AgentQueue). */
+  /** "Fila e status" in "Adicionar agent" (AgentQueue). */
   agents: ComponentProps<typeof AgentQueue> | null;
   banners: ComponentProps<typeof AgentBanners> | null;
   trigger: ComponentProps<typeof AgentTrigger> | null;

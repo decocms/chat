@@ -10,7 +10,7 @@
   import { linkResolver } from "./linkResolver";
   /**
    * A link to this app drawn as one line in the text: where it goes (a message, a thread, a room, a DM), or
-   * "Sala privada" when you can't see it, with no name, person or text of it. While the answer comes, or when it
+   * "Sala sem acesso" when you can't see it, with no name, person or text of it. While the answer comes, or when it
    * can't come, the plain link (`plain`) shows instead.
    */
   let {
@@ -88,8 +88,8 @@
     data-app-link="private"
     title={href}
     class="{chip} bg-secondary text-muted-foreground"
-    ><Icon icon="lock-01" size={14} class="shrink-0" /><span class="truncate"
-      >{t("Sala privada")}</span
+    ><Icon icon="eye-off" size={14} class="shrink-0" /><span class="truncate"
+      >{t("Sala sem acesso")}</span
     ></span
   >
 {:else}<a

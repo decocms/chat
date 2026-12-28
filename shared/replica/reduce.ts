@@ -55,6 +55,36 @@ export function wholeThreads(
     return count !== undefined && (held.get(thread) ?? 0) >= count;
   });
 }
+/** An edit or a reaction can bring one old message of a thread that this copy has from a later message on, or not at
+ *  all. Alone it would make a hole: the pages before it come, the ones after it never do. It comes with its page. */
+function leavesHole(room: Room, m: Message): boolean {
+  if (m.id > (room.countsAt ?? 0)) return false;
+  const first = room.messages.find((held) => held.thread === m.thread);
+  return first ? m.id < first.id : !!room.counts?.[m.thread];
+}
+/** The newest messages that a state has of the thread it was asked for (Book.roomWindow). */
+const WINDOW = 60;
+/** The messages of a resume that join the room: not the ones that leave a hole, but the asked thread's window does. */
+function resumedMessages(room: Room, state: Pick<Room, "messages" | "counts">) {
+  const have = new Set(room.messages.map((m) => m.id)),
+    rows = new Map<string, number[]>();
+  for (const m of state.messages)
+    rows.set(m.thread, [...(rows.get(m.thread) ?? []), m.id]);
+  /** Where the window of a thread starts, if the state has that window. */
+  const start = (thread: string) => {
+    const ids = rows.get(thread)!.sort((a, b) => a - b);
+    return ids.length >= Math.min(WINDOW, state.counts?.[thread] ?? 0)
+      ? (ids.at(-WINDOW) ?? ids[0]!)
+      : Infinity;
+  };
+  const from = new Map(
+    [...rows.keys()].map((thread) => [thread, start(thread)]),
+  );
+  return state.messages.filter(
+    (m) =>
+      have.has(m.id) || m.id >= from.get(m.thread)! || !leavesHole(room, m),
+  );
+}
 export function reduceRoom(
   current: Room | null,
   event: RoomEvent,
@@ -72,7 +102,7 @@ export function reduceRoom(
       ...rest
     } = event;
     const messages = new Map(current.messages.map((m) => [m.id, m]));
-    for (const m of event.messages) messages.set(m.id, m);
+    for (const m of resumedMessages(current, event)) messages.set(m.id, m);
     const fresh = new Set((event.acks ?? []).map((a) => a.msg_id));
     // ed=1 resume: only the changed threads came. One the room lacks (it should not happen): keep ours, and no eh,
     // so the next open gets them whole.
@@ -132,6 +162,7 @@ export function reduceRoom(
     }
     case "msg": {
       if (s.messages.some((m) => m.id === event.m.id)) return s;
+      if (leavesHole(s, event.m)) return s;
       // A new line in a thread makes it unread (Book.unreadThreads); the session drops the thread you look at.
       const unread =
         countsAsUnread(event.m, s.me) &&
@@ -139,7 +170,10 @@ export function reduceRoom(
         !s.unread?.includes(event.m.thread)
           ? { unread: [...(s.unread ?? []), event.m.thread] }
           : {};
-      return { ...s, messages: [...s.messages, event.m], ...unread };
+      const messages = [...s.messages, event.m];
+      if (event.m.id < (s.messages.at(-1)?.id ?? 0))
+        messages.sort((a, b) => a.id - b.id);
+      return { ...s, messages, ...unread };
     }
     case "msgCard":
       return {

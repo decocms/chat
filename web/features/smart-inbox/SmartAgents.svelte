@@ -24,7 +24,7 @@
    * "Seus agents" of the smart Inbox (approved mock v5, item 1): the one place for your agents, opened
    * from the "Seu agent" box over your name (desktop) or the bar's agent button (phone), and from the doc's "Uso da
    * semana" (on Uso e ritmo). Agents: today's list of your agents in a room (AgentFoot inline, as in Equipe: each
-   * agent's own logo, its state, its switch for this room, edit, remove and "Conectar agent"), and "Ligar como @nome"
+   * agent's own logo, its state, its switch for this room, edit, remove and "Adicionar agent"), and "Ligar como @nome"
    * for an agent installed on an open computer that never joined. Uso e ritmo: the week of each plan with the mark of the pace, what is left at the week's end, and the 5-hour windows. Each agent shows its own logo (AgentLogo).
    */
   let {
@@ -111,7 +111,7 @@
       </TabsList>
       <TabsContent value="agents" class="flex flex-col gap-4">
         <!-- Today's agents list, as in every room (AgentFoot inline, as in Equipe): each agent with its own logo, its
-             state, its switch for this room, edit and remove, and "Conectar agent" with the wizard. -->
+             state, its switch for this room, edit and remove, and "Adicionar agent" with the wizard. -->
         <div data-smart-agent-list class={cn(CARD, "p-1")}>
           <AgentFoot {owner} onopen={() => {}} {origin} {lang} {phone} inline />
         </div>

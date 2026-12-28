@@ -198,6 +198,7 @@ function install(win: Window & typeof globalThis): Rum {
     afterPaint: (fn) => win.requestAnimationFrame(() => win.setTimeout(fn, 0)),
     started: () => r.navStarted(),
     measured: (kind, src, ms, more) => r.navMeasured(kind, src, ms, more),
+    filled: (src, ms) => r.navFilled(src, ms),
     synced: (kind, fresh) => r.synced(kind, fresh),
   });
   const nav = tracker;

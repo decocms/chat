@@ -10,6 +10,7 @@
   } from "./arrivals";
   import Message from "./Message.svelte";
   import JumpToLatest from "./JumpToLatest.svelte";
+  import DayPill from "./DayPill.svelte";
   import UnreadDivider from "./UnreadDivider.svelte";
   import CallLine from "./CallLine.svelte";
   import SystemLine from "./SystemLine.svelte";
@@ -31,9 +32,10 @@
   import { rowKey, withOutbox, type OutboxItem } from "../composer/outbox";
   import { readable } from "svelte/store";
   import { optimisticReactions } from "./optimisticReactions";
-  import type { ChatProps } from "../../app/chatTypes";
+  import type { ChatMessage, ChatProps } from "../../app/chatTypes";
   import {
     ackStatuses,
+    continues,
     foldMessages,
     newDay,
     dayLabel,
@@ -48,12 +50,20 @@
   import Button from "../../lib/studio/Button.svelte";
   import { productionStatuses } from "./production";
   import { doingTask } from "../tasks/doing";
-  import ChatWorking from "./ChatWorking.svelte";
+  import MessageFooter from "./MessageFooter.svelte";
+  import {
+    createPresenceLines,
+    faceKeys,
+    hasReactions,
+    openRequest,
+    withWorkers,
+  } from "./presenceLine";
   import { dismissedProds, dismissProd, prodCardShown } from "./prodDismiss";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import { startedThread, THREAD_UNDO_MS } from "./threadUndo";
   import Icon from "../../lib/studio/Icon.svelte";
   import ForwardPicker from "../forward/ForwardPicker.svelte";
+  import { liveMessageApps } from "./messageApps";
   import { forwardable } from "../forward/model";
   import {
     clickForward,
@@ -73,6 +83,7 @@
     actions,
     onloadolder,
     live = true,
+    following = true,
     outbox,
     rum = true,
     below,
@@ -101,7 +112,7 @@
     }, 30_000);
     return () => clearInterval(timer);
   });
-  // Your Claude's questions: one that waits is in the composer (ComposerAsk), not here; an answered one is a compact
+  // Your Claude's questions: one that waits is in the composer (AskCard), not here; an answered one is a compact
   // line (AskLine) that also says your answer, so the answer's own message is left out.
   // Your unsent messages (optimistic send, composer/outbox.ts) come last, dimmed, until the room's copy takes their
   // place: the same row (keyed by client_id), so it neither flickers nor pops in again.
@@ -227,7 +238,6 @@
   const acks = $derived(room.acks),
     epics = $derived(room.epics);
   const statuses = $derived(ackStatuses({ acks, epics }, now));
-  const footers = $derived(messageFooters(room, thread, now, statuses));
   const workers = $derived(threadWorkers(room, thread, now));
   const epic = $derived(room.epics.find((e) => e.id === thread));
   /** A sub-thread's origin is a message in its parent thread (Gui #6781): the link names that thread. */
@@ -236,16 +246,86 @@
       ? room.epics.find((e) => e.id === origin.thread)?.title
       : undefined,
   );
-  // Work taken from here to an epic: the banner names that epic (and opens it) instead of "on this".
-  const moved = $derived(
-    workers[0]?.epic && workers.every((w) => w.epic?.id === workers[0].epic?.id)
-      ? workers[0].epic
-      : undefined,
-  );
-  // The task the agent is on (thread 99c40a62): the block names it and its place, "· 3 de 5". None: as before.
-  const doingNow = $derived(
-    doingTask(epic?.tasks ?? (thread === "main" ? (room.roomTasks ?? []) : [])),
-  );
+  // The task the agent is on (thread 99c40a62): the last line names it and its place, "· 3 de 5".
+  const doingNow = $derived.by(() => {
+    const now = doingTask(
+      epic?.tasks ?? (thread === "main" ? (room.roomTasks ?? []) : []),
+    );
+    return now ? { title: now.task.title, k: now.k, n: now.n } : undefined;
+  });
+  // The newest apps of the thread open by themselves; older ones wait for "Carregar app" (no burst of frames).
+  const liveApps = $derived(actions.apps ? liveMessageApps(rows) : undefined);
+  /** The rows that <Message> draws (the others are one small line: SystemLine, AskLine, AskRun, CallLine). */
+  const isMessage = (row: ChatMessage) =>
+    !row.approvals &&
+    !row.system &&
+    row.tag !== "call" &&
+    row.tag !== "presence" &&
+    !askDone(room, row, replies);
+  /** The message a row can follow without its own name: none after a new day or a small line. */
+  const follows = (
+    before: ChatMessage | undefined,
+    row: ChatMessage,
+  ): ChatMessage | undefined =>
+    newDay(before, row) ||
+    before?.system ||
+    before?.tag === "presence" ||
+    (before && askDone(room, before, replies))
+      ? undefined
+      : before;
+  // What is under each message, and which messages keep the line under them (presenceLine.ts). Every agent at work in
+  // the thread is on the last one.
+  const presenceLines = createPresenceLines();
+  const presence = $derived.by(() => {
+    const footers = new Map(
+      messageFooters(
+        room,
+        thread,
+        now,
+        statuses,
+        rows.filter((row) => row.outgoing),
+      ),
+    );
+    const drawn = rows.flatMap((row, i) =>
+      isMessage(row) ? [{ row, key: rowKey(row, room.me), i }] : [],
+    );
+    const last = drawn.at(-1)?.row;
+    if (last) {
+      const footer = withWorkers(footers.get(last.id), workers, doingNow);
+      if (footer) footers.set(last.id, footer);
+    }
+    let run: (string | number)[] = [];
+    const runs = drawn.map(({ row, key, i }) => {
+      run =
+        i && run.length && continues(follows(rows[i - 1], row), row) ? run : [];
+      run.push(key);
+      return run;
+    });
+    const ends = new Set(runs.map((keys) => keys.at(-1)));
+    const asked = new Set(
+      drawn.flatMap(({ row }, at) =>
+        openRequest(room, row, now) ? [runs[at].at(-1)] : [],
+      ),
+    );
+    return {
+      footers,
+      last,
+      ...presenceLines.see(
+        `${room.id}:${thread}`,
+        drawn.map(({ row, key }, at) => ({
+          key,
+          run: runs[at],
+          needed:
+            footers.has(row.id) ||
+            hasReactions(row) ||
+            row.outgoing?.status === "failed" ||
+            (ends.has(key) && asked.has(key)),
+          faces: faceKeys(footers.get(row.id)),
+        })),
+        { following, live },
+      ),
+    };
+  });
   const production = $derived(productionStatuses(room).get(thread));
   // The deploy card's × (prodDismiss.ts): hidden for this deploy, on this device; a new deploy shows it again.
   let dismissedNow = $state<ReadonlySet<string> | null>(null);
@@ -343,6 +423,7 @@
     class="mt-auto flex min-h-full shrink-0 flex-col justify-end pb-6 font-sans text-sm text-foreground"
     oncopy={copySelection}
   >
+    <DayPill {vb} />
     <!-- Older messages: a quiet line, not a button that stands out (Gimenes #6064). It loads them when it comes into
          view (an IntersectionObserver in chat-viewport/surface.ts, Gimenes #6078); a click does too. -->
     <!-- One line per page of history: older messages land under it, and the next page gets a new line over them, so
@@ -419,6 +500,7 @@
              clipped only while it opens. -->
         <div
           data-chat-row={message.id}
+          data-chat-ts={message.ts}
           data-chat-arrive={arriving || undefined}
           class={[
             "grid grid-cols-[minmax(0,1fr)] origin-top",
@@ -450,7 +532,7 @@
                    woke; a hover or a tap opens each line (SystemLine). -->
               <SystemLine
                 lines={message.system}
-                footer={systemFooter(message.system, footers)}
+                footer={systemFooter(message.system, presence.footers)}
                 {statuses}
                 ask={(line) => askDone(room, line, replies)}
                 {vb}
@@ -488,22 +570,20 @@
                   >
                 </p>{/if}{:else}<Message
                 {message}
-                previous={newDay(before, message) ||
-                before?.system ||
-                before?.tag === "presence" ||
-                (before && askDone(room, before, replies))
-                  ? undefined
-                  : before}
+                previous={follows(before, message)}
                 typing={room.typing[message.id]}
                 {vb}
                 {room}
                 {actions}
-                footer={footers.get(message.id)}
+                footer={presence.footers.get(message.id)}
+                line={presence.lines.has(key)}
+                fresh={(face) => presence.fresh.has(`${key}|${face}`)}
                 onpick={(id, shift) => clickForward(pickable, id, shift)}
                 chipMotion={arrived.chips.get(message.id)}
                 quiet={message.outgoing?.status === "sending" &&
                   rows[i + 1]?.outgoing?.status === "sending"}
                 answered={answered.has(message.id)}
+                {liveApps}
                 onretry={outbox?.retry}
                 ondiscard={outbox?.discard}
               />{/if}
@@ -525,13 +605,18 @@
                 "Discussão desta thread. Os agents leem as tarefas, o doc e a sala principal.",
               )}
       </p>{/if}
-    {#if workers.length}<ChatWorking
-        {workers}
-        {moved}
-        doing={doingNow}
-        {vb}
-        onopen={(id) => actions.navigateRich?.({ kind: "thread", id })}
-      />{/if}
+    <!-- An agent works on the message that started the thread, and no message is here yet to carry the line. -->
+    {#if !presence.last && workers.length}<div class="px-3 pl-17">
+        <div class="flex h-6 items-center select-none">
+          <div class="min-w-0 flex-1">
+            <MessageFooter
+              footer={withWorkers(undefined, workers, doingNow)!}
+              {vb}
+              onopen={(id) => actions.navigateRich?.({ kind: "thread", id })}
+            />
+          </div>
+        </div>
+      </div>{/if}
     {#if epic?.done}<div
         data-chat-end
         class="mx-3 mt-4 space-y-1 rounded-surface border border-border p-4"

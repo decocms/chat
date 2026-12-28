@@ -19,7 +19,7 @@ const pt = {
   connectTitle: "Qual IA você usa?",
   viaClaude: "Claude Code ou app do Claude",
   viaCodex: "Codex ou app do ChatGPT",
-  skip: "Nenhuma / pular por agora",
+  skip: "Conectar depois",
   skipped:
     "Sem problema: o deco.chat funciona só com o seu time. Quando quiser, conecte o Claude ou o ChatGPT aqui mesmo.",
   webCopy:
@@ -152,7 +152,7 @@ const en: Record<WelcomeCopyKey, string> = {
   connectTitle: "Which AI do you use?",
   viaClaude: "Claude Code or the Claude app",
   viaCodex: "Codex or the ChatGPT app",
-  skip: "None / skip for now",
+  skip: "Connect later",
   skipped:
     "No problem: deco.chat works with just your team. Whenever you want, connect Claude or ChatGPT right here.",
   webCopy:

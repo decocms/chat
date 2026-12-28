@@ -30,12 +30,13 @@ import {
 } from "../app-navigation/router";
 import {
   createRootRoomSession,
+  lacksThread,
   type RootRoomSnapshot,
 } from "../root-room/session";
 import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
-import type { ContentRpcClient } from "../../../shared/contentRpc";
+import { type ContentRpcClient } from "../../../shared/contentRpc";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
@@ -46,7 +47,10 @@ import {
   dataflowOverride,
   rememberDataflow,
   rememberedDataflow,
+  type DataflowApi,
+  type DataflowHub,
 } from "../ws-me-dataflow/dataflow";
+import { keptThread, type KeptThread } from "../room-shell/keptThread";
 import { ringNotice } from "../call/ring";
 import {
   releaseCallChannel,
@@ -78,6 +82,7 @@ import type { ComposerUpload } from "../composer/types";
 import { createSessionCheck } from "./signedOut";
 import { browserDrafts } from "../composer/draftStore";
 import { browserOutbox } from "../composer/outbox";
+import { browserVoices } from "../voice/store";
 import { optimisticReactions } from "../chat/optimisticReactions";
 import {
   createRoomVisits,
@@ -85,11 +90,21 @@ import {
   resumeRoomThread,
   type RoomVisits,
 } from "../navigation/recent";
-import { goBack } from "../navigation/back";
+import { entryFrom, entryPlace, goBack } from "../navigation/back";
+import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
+/** The picture of a page that slides in on a phone (`pagePreview`, AppShell): a thread's chat or a threads list. */
+export type PagePreview = {
+  roomId: string;
+  thread: string;
+  /** The thread's chat. */
+  saved?: KeptThread;
+  /** The room's threads list. */
+  list?: Room;
+};
 export type ApplicationPwa = Pick<
   PwaService,
   "account" | "beforeLogout" | "dispose" | "alert"
@@ -104,6 +119,8 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   messagesApi?: MessagesApi;
   /** Rooms saved in IndexedDB (cache plan PR 3); without it, rooms live in memory only. */
   roomCache?: RoomCache;
+  /** Deletes what the old thread prefetch saved on this device (room-cache/threadWindows.ts). */
+  dropThreadWindows?: () => void;
   /** The account's copy saved in IndexedDB, read as the page started (state/accountCache.ts); without it, the account
    *  lives in memory only. */
   accountCopy?: AccountCopyRead;
@@ -286,16 +303,30 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       ? me.flags?.dataflow === "wsme"
       : rememberedDataflow(browser.storage);
   };
-  const dataflowApi = options.contentRpc
+  options.dropThreadWindows?.();
+  const dataflowApi: DataflowApi | null = options.contentRpc
     ? createDataflowApi(options.contentRpc)
     : null;
-  const dataflow = dataflowApi
+  const dataflow: DataflowHub | null = dataflowApi
     ? createDataflowHub({
         api: dataflowApi,
         cache: options.roomCache,
         account: () => get(personal.state).me?.email ?? null,
         followingProjected: (book) => personal.followingProjected.set({ book }),
         storage: browser.storage,
+        // The answer in memory can be from before the gap. Each connect reads /api/me again, a reconnect after a
+        // random 0-10 s (personal-channel.ts).
+        unreadRooms: async () => {
+          const me = await personal.nextAnswer(15_000);
+          if (!me) return [];
+          return me.books
+            .filter(
+              (book) =>
+                Math.max(book.last_human_id, book.last_agent_id) > book.read_id,
+            )
+            .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
+            .map((book) => book.id);
+        },
       })
     : null;
   // The app's call follows its room over the data flow (web/features/call/hub.ts), not over /ws/:id?call=1.
@@ -340,7 +371,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   let rootLook = false;
   /** The thread that a computer reopened by itself (roomHome, the rail's cube) for the navigation under way. */
   let resumed: RoomTarget | null = null;
+  /** You did not ask for this target's thread: if the room here does not have it, nothing waits for it. */
+  const reopens = (target: RoomTarget) =>
+    resumed?.roomId === target.roomId && resumed.thread === target.thread;
   const root = createRootRoomSession({
+    // The server answers messages.getMany only with the data flow on.
+    get byIds() {
+      return dataflowApi && dataflowOn() ? dataflowApi.byIds : undefined;
+    },
     url: (id, thread, code, resume, lite) =>
       browser.socketUrl(
         `/ws/${id}?t=${encodeURIComponent(thread)}&ed=1&fp=1${rootLook ? "&peek=1&reads=1" : ""}${lite ? "&lite=1" : ""}${code ? `&rc=${encodeURIComponent(code)}` : ""}${
@@ -361,6 +399,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
                 api: dataflowApi,
                 seen: browser.seen,
                 listenSeen: browser.listenSeen,
+                listed(roomId) {
+                  const { me, fromCopy } = get(personal.state);
+                  if (!me || fromCopy) return null;
+                  const listed = me.books.some((book) => book.id === roomId);
+                  // You left it a moment ago, or you just came in: the next answer decides.
+                  if (listed) void personal.refresh();
+                  return listed;
+                },
                 ...(rootLook ? { peek: true, reads: true } : {}),
               })
             : legacyRoom(linkOptions),
@@ -453,9 +499,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         prior?.adapter.onTerminal(snapshot);
     },
   });
-  const stopRoomFacts = root.state.subscribe((snapshot) =>
-    stateModule.setRoom(snapshot.room),
-  );
+  const stopRoomFacts = root.state.subscribe((snapshot) => {
+    stateModule.setRoom(snapshot.room);
+  });
   const navigation = createAppNavigationSession(
     personal,
     rooms,
@@ -580,6 +626,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         snapshot.roomId !== target.roomId ||
         !snapshot.room ||
         !snapshot.connection ||
+        // A thread that the room here does not have (the Inbox can list it first): the room opens again, so a state
+        // read from now on says if it exists.
+        (!reopens(target) &&
+          lacksThread(snapshot.room, target.thread || "main")) ||
         // Into or out of the Home's list: the room opens again, as a look or as the room (who reads what differs).
         look !== rootLook ||
         // The deprecated room socket does not move a look to another thread (Book thread.open): it opens again.
@@ -592,13 +642,128 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     },
     activate: activateRoute,
   });
+  /** The picture of the page that slides in, over the page on screen, until the page itself is built under it. It is
+   *  only drawn: it opens no room and marks nothing as read. */
+  const pagePreview = writable<PagePreview | null>(null);
+  /** The picture of a thread's chat, or of a room's threads list, when the room is on this phone. Null: the page slides once it is built. */
+  function previewOf(to: ApplicationRoute): PagePreview | null {
+    if (to.kind !== "room") return null;
+    const { roomId, threads, messageId, fileId, document, app } = to.target,
+      thread = to.target.thread || "main",
+      account = answeredAccount();
+    // Only a page that opens as the chat, at its own place, or as the list.
+    const list = !!threads && thread === "main";
+    if (list !== (thread === "main")) return null;
+    if (messageId || fileId || document || app) return null;
+    const open = root.read();
+    if (!account) return null;
+    if (open.roomId === roomId && open.thread === thread) return null;
+    const room = root.kept(roomId, account);
+    if (list)
+      return room &&
+        open.roomId !== roomId &&
+        !isConversationRoom(get(personal.state).me ?? null, roomId) &&
+        !isSmartInboxId(roomId) &&
+        !room.call?.length
+        ? { roomId, thread, list: room }
+        : null;
+    // A draft can be taller than the empty composer, and the thread ends with your unsent messages. The smart Inbox has
+    // its own composer.
+    const key = JSON.stringify([account, roomId, thread]);
+    if (!room || isSmartInboxId(roomId)) return null;
+    if (browserDrafts().read(key) || browserOutbox().read(key).length)
+      return null;
+    const saved = keptThread({
+      room,
+      thread,
+      readFrom:
+        open.roomId === roomId
+          ? currentLease()?.adapter.opensAfter?.(thread)
+          : stateModule.pointNow(roomId, thread),
+    });
+    return saved && { roomId, thread, saved };
+  }
   let transitions = 0;
   /** Runs a navigation; a room switch runs inside a view transition, started
    * before anything changes so the browser captures the screen as it was. */
-  function animated(to: ApplicationRoute, run: () => void) {
+  function animated(
+    to: ApplicationRoute,
+    kind: NavigationKind,
+    change: () => void,
+    still = false,
+  ) {
     const intent = ++transitions;
-    if (!browser.viewTransition || !roomTransition(get(state).route, to))
-      return run();
+    const { route: from, href: shown } = get(state);
+    const run = () => {
+      leaving = null;
+      try {
+        change();
+      } finally {
+        pagePreview.set(null);
+      }
+    };
+    pagePreview.set(null);
+    if (onPhone() && browser.slide) {
+      const motion = pageMotion(from, to, kind);
+      if (from.kind === "home" && to.kind !== "home")
+        browser.listPlace?.leave();
+      if (motion) {
+        leaving = shown;
+        const home = to.kind === "home",
+          // Back at a list as you left it. The page's own top on `up`: no list was left there.
+          atList =
+            motion === "out" &&
+            (home
+              ? kind === "back"
+              : to.kind === "room" && !!to.target.threads);
+        browser.slide(
+          motion,
+          to.kind === "room"
+            ? () => root.warm(to.target.roomId, answeredAccount())
+            : null,
+          () => {
+            // A newer navigation came first: only the latest one runs.
+            if (active && intent === transitions) run();
+          },
+          {
+            still,
+            first() {
+              if (!active || intent !== transitions) return false;
+              if (
+                motion === "out" &&
+                to.kind === "room" &&
+                to.target.threads &&
+                root.read().roomId === to.target.roomId
+              ) {
+                const reveal = currentLease()?.adapter.revealThreads;
+                reveal?.();
+                return !!reveal;
+              }
+              const preview = previewOf(to);
+              pagePreview.set(preview);
+              return !!preview;
+            },
+            drawn() {
+              if (active && intent === transitions && atList && home)
+                browser.listPlace?.restore();
+            },
+            moved() {
+              if (!active || intent !== transitions || !atList) return;
+              if (from.kind === "room")
+                browser.listPlace?.focus(
+                  {
+                    roomId: from.target.roomId,
+                    thread: from.target.thread || "main",
+                  },
+                  home,
+                );
+            },
+          },
+        );
+        return;
+      }
+    }
+    if (!browser.viewTransition || !roomTransition(from, to)) return run();
     browser.viewTransition(() => {
       // A newer navigation came first: only the latest one runs.
       if (!active || intent !== transitions) return;
@@ -606,11 +771,30 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       if (to.kind === "room") return roomReady(to.target.roomId);
     });
   }
-  function pop() {
+  /** A phone's screen: its pages slide, and its lists stay as you left them. */
+  const onPhone = () => browser.phone?.() !== false;
+  /** Whose account it is, once /api/me answered (the saved copy of it does not say so: `whenAccount`). */
+  const answeredAccount = () => {
+    const { me, fromCopy } = get(personal.state);
+    return me && !fromCopy ? me.email : null;
+  };
+  /** The history place of the page on screen, to tell Back from Forward. */
+  let place = entryPlace(browser.history.state);
+  /** The top bar's back is going to the parent route: no page of the app is before this one. */
+  let goingUp = false;
+  function pop(drawn = false) {
     if (!active || sessionDenied) return;
-    animated(applicationRoute(browser.href()), () => {
-      if (active && !sessionDenied) router.pop();
-    });
+    const next = entryPlace(browser.history.state),
+      kind = next > place ? "forward" : "back";
+    place = next;
+    animated(
+      applicationRoute(browser.href()),
+      kind,
+      () => {
+        if (active && !sessionDenied) router.pop();
+      },
+      drawn,
+    );
   }
   /** Settles once the room's state is in (or it is refused, or left). */
   function roomReady(roomId: string) {
@@ -702,8 +886,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     success: () => {
       browserDrafts().clear();
       browserOutbox().clear();
+      browserVoices().clear();
       visits.forgetPlaces(get(personal.state).me?.email);
+      dataflow?.close();
       options.roomCache?.clear();
+      options.dropThreadWindows?.();
       clearCopy();
       browser.navigateDocument("/login?out=1");
     },
@@ -721,8 +908,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   // The room of the address, read again only when the address changes: it is asked thousands of times per room event.
   let lastHref = "",
     lastRoomId: ReturnType<typeof roomIdFromPath> = roomIdFromPath("/");
+  /** The page on screen until its slide starts. On Back, the address is already the next page's: without this, an
+   *  event of the room in that moment draws the room as gone, and that is the picture that slides out. */
+  let leaving: string | null = null;
   function currentRoomId() {
-    const href = browser.href();
+    const href = leaving ?? browser.href();
     if (href !== lastHref) {
       lastHref = href;
       lastRoomId = roomIdFromPath(new URL(href).pathname);
@@ -927,7 +1117,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       // brings the new /api/me; a second fetch here was a duplicate on each room change.
       personal.ensure();
       rootLook = route.target.inbox === true;
-      root.open(route.target.roomId, route.target.thread || "main");
+      root.open(
+        route.target.roomId,
+        route.target.thread || "main",
+        !reopens(route.target),
+      );
     }
   }
   function navigate(
@@ -951,7 +1145,10 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       typeof value === "string"
         ? applicationRoute(new URL(value, browser.href()).href)
         : ({ kind: "room", target: value } as const);
-    animated(to, () => router.go(value, replace, presentationThread));
+    animated(to, goingUp ? "up" : replace ? "replace" : "push", () => {
+      router.go(value, replace, presentationThread);
+      place = entryPlace(browser.history.state);
+    });
   }
   /** A room opened by itself (Salas, the rail, the room grid, the switcher, search) opens on its threads list
    *  (`?threads=1`) on a phone (Gimenes, deco.chat msg 4096; Gui #1512). On a computer it reopens the thread you left
@@ -1002,6 +1199,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     resettingIdentity = true;
     // Another account: the saved copy was not this one's, and this page does not save the new one.
     clearCopy();
+    options.dropThreadWindows?.();
     const intent = ++epoch;
     pending = null;
     channel.resetIdentity();
@@ -1069,7 +1267,9 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   function denySession() {
     if (!active || sessionDenied) return;
     sessionDenied = true;
+    dataflow?.close();
     options.roomCache?.clear();
+    options.dropThreadWindows?.();
     clearCopy();
     // Clear canonical private data and synchronously run the ordinary identity
     // reset before redirecting. These document owners cannot recover from old
@@ -1152,6 +1352,12 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       }
       return authority.owner;
     },
+    /** The picture of the page that slides in on a phone, null when no page slides (AppShell draws it). */
+    pagePreview: readonly(pagePreview),
+    /** The rows that the picture of a thread had on screen, for the first frame of the room that takes its place. */
+    keptThread: {
+      shown: null as { roomId: string; thread: string; rows: number } | null,
+    },
     attachRoom(scope: ApplicationRoomScope, adapter: ApplicationRoomAdapter) {
       if (!owns(scope)) return () => {};
       const prior = detach(),
@@ -1210,7 +1416,17 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
       navigate,
       home: () => navigate("/"),
       /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */
-      back: (fallback: () => void) => goBack(browser.history, fallback),
+      back: (fallback: () => void) =>
+        goBack(browser.history, () => {
+          goingUp = true;
+          try {
+            fallback();
+          } finally {
+            goingUp = false;
+          }
+        }),
+      /** The address that back pops to, when that page is in the app (navigation/back.ts); else null. */
+      cameFrom: () => entryFrom(browser.history.state),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

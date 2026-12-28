@@ -10,7 +10,7 @@
   /**
    * The guide's first ask (Rafael, msg 265; Pamela, Dec 2026: "Qual IA você usa?"): one button per AI (Claude,
    * ChatGPT) with the tool it opens under its name, filled with that agent's color (the avatar tokens:
-   * Claude's orange, Codex black or white by theme) and its tile, then "Pular por agora". Once you picked or skipped, the
+   * Claude's orange, Codex black or white by theme) and its tile, then "Conectar depois". Once you picked or skipped, the
    * card stays in the conversation with your answer marked.
    */
   let {
@@ -36,6 +36,8 @@
   class="flex flex-col gap-4 rounded-2xl bg-card p-5 shadow-edge"
 >
   <h2 class="m-0 text-base font-semibold">{say("connectTitle")}</h2>
+  <!-- The tool under each AI wraps, never cut, and the tile grows with it; the grid row keeps the two tiles one height
+       (Pamela, deco.chat thread 84a670d1: important text gets the height it needs). -->
   <div class="grid grid-cols-2 gap-3 max-md:grid-cols-1">
     {#each WELCOME_AGENTS as agent (agent)}
       {@const chosen = picked === agent}
@@ -46,7 +48,7 @@
         disabled={online}
         onclick={() => onpick(agent)}
         class={cn(
-          "flex h-16 cursor-pointer items-center gap-3 rounded-xl px-3.5 text-left transition-[opacity,transform] duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px disabled:cursor-default",
+          "flex min-h-16 cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left transition-[opacity,transform] duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px disabled:cursor-default",
           // The one you did not pick goes quiet in the card's own colors (an orange tile at 40% turns muddy on dark).
           picked && !chosen
             ? "bg-muted text-muted-foreground"
@@ -64,7 +66,7 @@
         <span class="flex min-w-0 flex-1 flex-col">
           <span class="text-base leading-5 font-semibold">{AI_NAME[agent]}</span
           >
-          <span class="truncate text-xs opacity-80"
+          <span class="text-xs opacity-80"
             >{say(agent === "claude" ? "viaClaude" : "viaCodex")}</span
           >
         </span>
@@ -76,14 +78,13 @@
       </button>
     {/each}
   </div>
-  {#if !picked && !online}<div class="-mt-2 -mb-2 flex justify-end">
-      <Button
-        size="xs"
-        variant="ghost"
-        class="text-muted-foreground hover:text-foreground"
-        aria-pressed={skipped}
-        data-welcome-skip
-        onclick={onskip}>{say("skip")}</Button
-      >
-    </div>{/if}
 </div>
+<!-- "Conectar depois" (Pamela, thread 84a670d1): a secondary button of normal width under the card, weaker than the
+     two AIs. -->
+{#if !picked && !online}<Button
+    variant="secondary"
+    class="mt-3"
+    aria-pressed={skipped}
+    data-welcome-skip
+    onclick={onskip}>{say("skip")}</Button
+  >{/if}

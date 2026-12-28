@@ -27,7 +27,12 @@ import {
 import { createServer } from "node:http";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
-import { scanTranscripts } from "./backfill";
+import {
+  SCAN_DAYS,
+  scanPass,
+  scanTranscripts,
+  type ScanState,
+} from "./backfill";
 import { olderVersion as olderHub } from "./versionOrder";
 import { HUB_GRACE_MS, hubMissing } from "./hubGrace";
 import { connectHubSocket, readHubSession } from "./hubReconnect";
@@ -40,6 +45,23 @@ import {
 import { afterRefresh, refreshAllowed, refreshBackoffLeft, refreshOutcome, type RefreshGate } from "./refreshGate";
 import { menuOf, screenTail } from "./menu";
 import { agentCallEnv, agentCallSession, claudeSettings } from "./agentEnv";
+import { freshDecision, freshRooms, sessionWork } from "./freshSession";
+import {
+  claudeWakeText,
+  ownListenUnder,
+  runnerWakesNote,
+  tokenAgent,
+  transcriptHas,
+  type Wake,
+  WAKE_FAILED_MS,
+  WAKE_MAX_AGE_MS,
+  wakeFailedFile,
+  wakeFile,
+  wakerPidFile,
+  WAKES,
+  wakeStep,
+  wakeTyped,
+} from "./claudeWake";
 import {
   codexDaemonArgs,
   codexResumeHelp,
@@ -93,6 +115,7 @@ import { createContentRpcClient } from "../shared/contentRpc";
 import { commandHelp, helpTopic, parseArgs } from "./args";
 import { appCore } from "./appCore";
 import { placement, type AppSpace } from "./appSpace";
+import { checkProfile, claudeFiles, machineAccount, profileRefusal, profilesSupported, withProfile } from "./claudeProfile";
 import {
   checkFolder,
   claudeProjectDir,
@@ -143,11 +166,10 @@ import {
   shouldRestartHc,
 } from "./hcHolder";
 import { hcTerminals, type TerminalRow, type Terminals } from "./terminals";
-import { COLS, ROWS, nativeTerminals, nativeUnsupported } from "./nativeTerminals";
-import { attach, serveAttach } from "./attach";
+import { nativeTerminals, nativeUnsupported } from "./nativeTerminals";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.196" */
-const VERSION = "1.10.196";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.217" */
+const VERSION = "1.10.217";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -639,21 +661,34 @@ async function session(source?: "socket"): Promise<Session> {
 // transcript: 1M (Claude 5), or DECO_CHAT_CONTEXT_WINDOW.
 const CTX_WINDOW = Number(process.env.DECO_CHAT_CONTEXT_WINDOW) || 1_000_000;
 /** The last `max` bytes of a Claude Code session's transcript, as lines (the first one is usually cut). */
-/** The folder of ~/.claude/projects that holds this Claude conversation, else undefined. */
-function transcriptDir(sid: string): string | undefined {
+/** The folder of ~/.claude/projects (or the profile's) that holds this Claude conversation, else undefined. */
+function transcriptDir(sid: string, profile?: string): string | undefined {
   if (!/^[\w-]{8,80}$/.test(sid)) return;
   try {
-    const root = join(homedir(), ".claude", "projects");
+    const root = claudeFiles(homedir(), profile).projects;
     return readdirSync(root).find((d) =>
       existsSync(join(root, d, `${sid}.jsonl`)),
     );
   } catch {}
 }
-function transcriptTail(sid: string, max = 4 << 20): string[] | undefined {
-  const dir = transcriptDir(sid);
+/** When a session's transcript last changed (ms), else 0. */
+function transcriptMtime(sid: string, profile?: string): number {
+  const dir = transcriptDir(sid, profile);
+  try {
+    return dir ? statSync(join(claudeFiles(homedir(), profile).projects, dir, `${sid}.jsonl`)).mtimeMs : 0;
+  } catch {
+    return 0;
+  }
+}
+function transcriptTail(
+  sid: string,
+  profile?: string,
+  max = 4 << 20,
+): string[] | undefined {
+  const dir = transcriptDir(sid, profile);
   if (!dir) return;
   try {
-    const root = join(homedir(), ".claude", "projects");
+    const root = claudeFiles(homedir(), profile).projects;
     const fd = openSync(join(root, dir, `${sid}.jsonl`), "r");
     const size = fstatSync(fd).size;
     const n = Math.min(size, max);
@@ -665,9 +700,10 @@ function transcriptTail(sid: string, max = 4 << 20): string[] | undefined {
 }
 function sessionContext(
   sid: string,
+  profile?: string,
 ): { tokens: number; window: number } | undefined {
   try {
-    const lines = transcriptTail(sid); // the tail is enough: one usage line per model call
+    const lines = transcriptTail(sid, profile); // the tail is enough: one usage line per model call
     if (!lines) return;
     for (let i = lines.length - 1; i >= 0; i--) {
       if (lines[i].includes('"compact_boundary"'))
@@ -691,10 +727,10 @@ function sessionContext(
  *  profile stats. Read incrementally: ~/.deco-chat/usage/<session>.json keeps the byte offset and the sum, so each call
  *  reads only what the transcript grew. One model call can span several lines with the same message id: counted once. */
 const USAGE = join(HOME, "usage");
-function sessionUsage(sid: string): number | undefined {
+function sessionUsage(sid: string, profile?: string): number | undefined {
   if (!/^[\w-]{8,80}$/.test(sid)) return;
   try {
-    const root = join(homedir(), ".claude", "projects");
+    const root = claudeFiles(homedir(), profile).projects;
     const dir = readdirSync(root).find((d) =>
       existsSync(join(root, d, `${sid}.jsonl`)),
     );
@@ -761,7 +797,10 @@ function statusline() {
       }
       mkdirSync(STATUS, { recursive: true });
       // The account's usage too (not per session): the runner sends it with its report (shared/subscriptionUsage.ts).
-      const usage = claudeUsageFromStatus(j);
+      // Only from ~/.claude: the report names one account, and another CLAUDE_CONFIG_DIR has another account's usage.
+      const usage = machineAccount(process.env.CLAUDE_CONFIG_DIR, homedir())
+        ? claudeUsageFromStatus(j)
+        : undefined;
       if (usage) writeFileSync(CLAUDE_USAGE, JSON.stringify(usage));
       writeFileSync(
         join(STATUS, `${j.session_id}.json`),
@@ -945,13 +984,17 @@ function localUsage(): SubscriptionUsage | undefined {
 const myContext = (): Record<string, string> => {
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
   if (!sid) return codexContext();
-  const c = sessionContext(sid);
+  // This runs inside the Claude: its own environment names its profile.
+  const profile = process.env.CLAUDE_CONFIG_DIR || undefined;
+  const c = sessionContext(sid, profile);
   if (!c) return {};
   const st = sessionStatus(sid);
   const h: Record<string, string> = {
     "x-deco-chat-context": `${c.tokens}/${st?.window ?? c.window}`,
   };
-  const used = sessionUsage(sid);
+  // With the continuous scanner on, it counts this session too (usageScan): the live counter stays off. The scanner
+  // reads only ~/.claude, so a session of another Claude profile keeps the live counter.
+  const used = USAGE_SCAN_ON && !profile ? undefined : sessionUsage(sid, profile);
   if (used !== undefined) h["x-deco-chat-usage"] = `${sid}:${used}`;
   if (st?.limits && Object.keys(st.limits).length)
     h["x-deco-chat-limits"] = JSON.stringify(st.limits);
@@ -1259,6 +1302,12 @@ function readData(): Record<string, unknown> {
   }
 }
 
+/** Rooms whose Claude starts a new conversation once its cache is cold (DECO_CHAT_FRESH_ROOMS, cli/freshSession.ts):
+ *  every room unless it says off or lists rooms. */
+const freshRoom = freshRooms(process.env.DECO_CHAT_FRESH_ROOMS);
+/** The runner wakes its Claudes itself (cli/claudeWake.ts), with no listen inside them. DECO_CHAT_CLAUDE_WAKE=off: the
+ *  Claudes run their own background listen, as before 1.10.208. */
+const CLAUDE_WAKE = !/^(off|0|false|no)$/i.test(process.env.DECO_CHAT_CLAUDE_WAKE?.trim() ?? "");
 /** Context share at which the runner /compacts a free Claude (DECO_CHAT_COMPACT_AT, 0-1). */
 const COMPACT_AT = Number(process.env.DECO_CHAT_COMPACT_AT) || 0.75;
 // The deco-chat plugin that Claude Code has installed (deco-chat@deco-chat). A Claude opened before an update
@@ -1268,13 +1317,11 @@ const MARKETPLACE = "deco-chat";
 const PLUGINS = [`deco-chat@${MARKETPLACE}`];
 function installedPlugin(
   ids: string[],
+  profile?: string,
 ): { id: string; version?: string; installPath?: string } | undefined {
   try {
     const j = JSON.parse(
-      readFileSync(
-        join(homedir(), ".claude", "plugins", "installed_plugins.json"),
-        "utf8",
-      ),
+      readFileSync(claudeFiles(homedir(), profile).plugins, "utf8"),
     );
     for (const id of ids) {
       const p = (j.plugins ?? j)[id]?.[0];
@@ -1286,7 +1333,8 @@ function installedPlugin(
 /** The plugin's version. "" when it is not installed. */
 const pluginVersion = () => String(installedPlugin(PLUGINS)?.version ?? "");
 /** The installed plugin's listen command, or "". */
-const listenCommand = () => (installedPlugin(PLUGINS) ? "/deco-chat:listen" : "");
+const listenCommand = (profile?: string) =>
+  installedPlugin(PLUGINS, profile) ? "/deco-chat:listen" : "";
 const PROJECTS = join(homedir(), "Projects");
 const LISTEN_PROMPT = (vb = CLI_NAME()) => listenPrompt(vb);
 const CODEX_LISTEN_PROMPT = (vb = CLI_NAME()) => codexListenPrompt(vb);
@@ -1362,8 +1410,8 @@ function editJson(
 }
 /** Accept the bypass mode of Claude Code once (`skipDangerousModePermissionPrompt` in ~/.claude/settings.json), so the
  *  first Claude the runner opens does not stop at that question. */
-function acceptBypass() {
-  editJson(join(homedir(), ".claude", "settings.json"), (cfg) => {
+function acceptBypass(profile?: string) {
+  editJson(claudeFiles(homedir(), profile).settings, (cfg) => {
     if (cfg.skipDangerousModePermissionPrompt === true) return false;
     cfg.skipDangerousModePermissionPrompt = true;
     return true;
@@ -1372,17 +1420,17 @@ function acceptBypass() {
 /** Claude Code's statusLine runs `deco-chat statusline [the old command]` (cli/statusline.ts), so the agent's card shows
  *  Claude's plan usage. The deco-chat command's absolute path: Claude Code's shell can lack ~/.local/bin. True when it
  *  changed ~/.claude/settings.json. Throws on a write error. */
-function ensureClaudeStatusLine(): boolean {
+function ensureClaudeStatusLine(profile?: string): boolean {
   const bin = decoChatBin(process.env.PATH, homedir(), COMPILED ? process.execPath : undefined);
-  return !!bin && ensureStatusLine(join(homedir(), ".claude", "settings.json"), bin);
+  return !!bin && ensureStatusLine(claudeFiles(homedir(), profile).settings, bin);
 }
 /** `Bash(deco-chat:*)` in Claude Code's `permissions.allow` (~/.claude/settings.json), so its agents run deco-chat
  *  without a prompt each time. Only with Claude Code on this machine (claudeCodePresent): it makes no ~/.claude for a
  *  person who uses only Codex or Gemini. True when it changed the file. Never throws. */
-function ensureClaudeAllow(): boolean {
+function ensureClaudeAllow(profile?: string): boolean {
   try {
     if (!claudeCodePresent(homedir(), findAgent("claude"))) return false;
-    return ensureDecoChatAllowed(join(homedir(), ".claude", "settings.json"));
+    return ensureDecoChatAllowed(claudeFiles(homedir(), profile).settings);
   } catch {
     return false;
   }
@@ -1392,7 +1440,11 @@ const ALLOW_NOTE =
 /** Mark a room folder as trusted, so the agent that the runner opens there does not stop at "Do you trust the files
  *  in this folder?": Claude Code `projects[folder].hasTrustDialogAccepted` in ~/.claude.json, Codex `[projects."<folder>"]
  *  trust_level = "trusted"` in ~/.codex/config.toml. Only for room folders that the runner linked (.deco-chat). Never throws. */
-function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
+function trustFolder(
+  folder: string,
+  kind: "claude" | "codex",
+  profile?: string,
+): boolean {
   try {
     if (linkedRoom(folder) === undefined) return false;
   } catch {
@@ -1401,9 +1453,9 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
   if (kind === "claude") {
     // No Claude Code here (only Codex, say): no ~/.claude/settings.json or ~/.claude.json is made for it.
     if (!claudeCodePresent(homedir(), findAgent("claude"))) return false;
-    acceptBypass();
+    acceptBypass(profile);
     // true only when the key was written now: an already trusted folder that still asks is not reopened in a loop
-    return editJson(join(homedir(), ".claude.json"), (cfg) => {
+    return editJson(claudeFiles(homedir(), profile).config, (cfg) => {
       const projects = (
         cfg.projects && typeof cfg.projects === "object" ? cfg.projects : {}
       ) as Record<string, Record<string, unknown>>;
@@ -1442,8 +1494,11 @@ function trustFolder(folder: string, kind: "claude" | "codex"): boolean {
 const TRUST_QUESTION =
   /Yes, I trust this folder|Is this a project you created or one you trust|Do you trust the (files|contents) (in|of) this/;
 /** The first prompt of an agent the runner opens: the slash command when the Claude Code plugin is installed, else the same in words. */
-const listenTask = (kind: "claude" | "codex", room: string) =>
-  launchPrompt(kind, room, CLI_NAME(), listenCommand());
+const listenTask = (
+  kind: "claude" | "codex",
+  room: string,
+  profile?: string,
+) => launchPrompt(kind, room, CLI_NAME(), listenCommand(profile));
 // A room's folder name: its first three meaningful words ("Viagem de avião para SP com os dogs" → viagem-aviao-sp).
 const STOP = new Set(
   "a o as os e de da do das dos para pra pro com em no na nos nas um uma por que the of for with and to in on at my our".split(
@@ -1530,9 +1585,14 @@ function writeLink(folder: string, room: string) {
   }
 }
 /** Link the folder to the room (.deco-chat) and trust it for the agent. */
-function linkFolder(folder: string, room: string, kind: "claude" | "codex") {
+function linkFolder(
+  folder: string,
+  room: string,
+  kind: "claude" | "codex",
+  profile?: string,
+) {
   writeLink(folder, room);
-  trustFolder(folder, kind); // the agent opened here next must not stop at the trust question
+  trustFolder(folder, kind, profile); // the agent opened here next must not stop at the trust question
 }
 /** The agent app this CLI runs under (walk up our own parents to an .app): only apps that are an agent themselves,
  *  not terminals or plain editors. Cached per process. */
@@ -1563,9 +1623,8 @@ function hostApp(): string | null {
   } catch {}
   return null;
 }
-/** Local endpoint for the app's "↗" button, its folder hint (GET /where) and the folder a person picks (POST /folder):
- *  the terminal of a room's agent here. Only the deco.chat origin this machine is logged into may call it (CORS + Private
- *  Network Access preflight). */
+/** Local endpoint for the app: its folder hint (GET /where) and the folder a person picks (POST /folder). Only the
+ *  deco.chat origin this machine is logged into may call it (CORS + Private Network Access preflight). */
 function herdrServer() {
   const allowed = new Set([
     readJson<Session | null>(SESSION, null)?.origin ?? DEFAULT_ORIGIN,
@@ -1597,8 +1656,9 @@ function herdrServer() {
     if (u.pathname === "/ping")
       return send(200, { ok: true, rooms: [...roomTerminal.keys()] });
     // Where the runner opens this room's agent (roomFolderNow), how it found it (how = slug: a folder with no repo; new:
-    // that folder does not exist yet), up to 5 folders to offer instead (cli/roomFolder.ts folderSuggestions), and this
-    // machine's id, so the app shows the folder on the agent row of this machine.
+    // that folder does not exist yet), up to 5 folders to offer instead (cli/roomFolder.ts folderSuggestions), this
+    // machine's id, so the app shows the folder on the agent row of this machine, and the room's Claude Code profile
+    // ("" = ~/.claude; no `profile` where the runner has none: the app then shows no field).
     if (u.pathname === "/where") {
       const room = u.searchParams.get("room") ?? "";
       if (!/^[a-z0-9]{6,40}$/.test(room)) return send(400, { error: "room" });
@@ -1618,12 +1678,14 @@ function herdrServer() {
         how,
         suggestions,
         machine: machineId(),
+        ...(profilesSupported() ? { profile: roomProfile(room) ?? "" } : {}),
       });
     }
     // The folder a person picks for the room in the app ({path}): checked (cli/roomFolder.ts checkFolder), linked
     // (.deco-chat) and saved as chosen, so a link found elsewhere does not replace it. `running`: this room's agent runs
     // here in another folder; with {restart: true} the runner closes its terminal and the next pass opens it in the new
-    // folder (cli/reconcile.ts `relocate`).
+    // folder (cli/reconcile.ts `relocate`). {profile} is the Claude Code profile of the room's Claudes
+    // (cli/claudeProfile.ts; "" removes it), with or without {path}. A refusal of it has `field: "profile"`.
     if (u.pathname === "/folder") {
       if (req.method !== "POST") return send(405, { error: "method" });
       const room = u.searchParams.get("room") ?? "";
@@ -1635,29 +1697,48 @@ function herdrServer() {
         if (raw.length > 4096) req.destroy();
       });
       req.on("end", () => {
-        let body: { path?: unknown; restart?: unknown } = {};
+        let body: { path?: unknown; profile?: unknown; restart?: unknown } = {};
         try {
           body = JSON.parse(raw) ?? {};
         } catch {}
-        if (typeof body.path !== "string")
-          return send(400, { error: "absolute" });
-        const r = checkFolder(body.path, homedir(), room);
-        if ("error" in r) return send(400, { error: r.error });
+        const withPath = body.path !== undefined || body.profile === undefined;
+        const r = !withPath
+          ? null
+          : typeof body.path === "string"
+            ? checkFolder(body.path, homedir(), room)
+            : { error: "absolute" };
+        if (r && "error" in r) return send(400, { error: r.error });
+        const p =
+          body.profile === undefined
+            ? null
+            : typeof body.profile === "string" && profilesSupported()
+              ? checkProfile(body.profile, homedir())
+              : { error: "failed" };
+        if (p && "error" in p)
+          return send(400, { error: p.error, field: "profile" });
         try {
-          writeLink(r.folder, room);
-          writePrivate(FOLDERS, {
-            ...readJson<Record<string, unknown>>(FOLDERS, {}),
-            [room]: r.folder,
-          });
-          writePrivate(CHOSEN_FOLDERS, {
-            ...readJson<Record<string, unknown>>(CHOSEN_FOLDERS, {}),
-            [room]: r.folder,
-          });
+          if (r) {
+            writeLink(r.folder, room);
+            writePrivate(FOLDERS, {
+              ...readJson<Record<string, unknown>>(FOLDERS, {}),
+              [room]: r.folder,
+            });
+            writePrivate(CHOSEN_FOLDERS, {
+              ...readJson<Record<string, unknown>>(CHOSEN_FOLDERS, {}),
+              [room]: r.folder,
+            });
+          }
+          if (p) {
+            const all = readJson<Record<string, unknown>>(CLAUDE_PROFILES, {});
+            if (p.profile) all[room] = p.profile;
+            else delete all[room];
+            writePrivate(CLAUDE_PROFILES, all);
+          }
         } catch (e) {
           log(
             "warn",
             "folder",
-            `${roomName(room)}: could not save the folder ${tilde(r.folder)}: ${String((e as Error).message ?? e).slice(0, 120)}`,
+            `${roomName(room)}: could not save ${r ? `the folder ${tilde(r.folder)}` : "the Claude Code profile"}: ${String((e as Error).message ?? e).slice(0, 120)}`,
             { room },
           );
           return send(500, { error: "write" });
@@ -1665,76 +1746,53 @@ function herdrServer() {
         folderMemo.delete(room);
         const terminal = roomTerminal.get(room);
         const cwd = terminal ? roomCwd.get(room) : undefined;
-        const running =
-          !!terminal && (!cwd || realFolder(cwd) !== r.folder);
+        const moved = new Set<string>();
+        if (r && terminal && (!cwd || realFolder(cwd) !== r.folder))
+          moved.add(terminal);
+        if (p)
+          for (const [address, c] of claudeTerminals)
+            if (c.room === room && c.profile !== p.profile) moved.add(address);
+        const running = moved.size > 0;
         const restarting = running && body.restart === true;
-        if (restarting && terminal) relocating.add(terminal);
-        log(
-          "info",
-          "folder",
-          `${roomName(room)}: its folder is now ${tilde(r.folder)} (chosen in the app)${restarting ? `; reopening terminal ${terminal} there` : ""}`,
-          { room },
-        );
-        return send(200, { folder: r.folder, how: "used", running, restarting });
+        if (restarting) for (const address of moved) relocating.add(address);
+        const reopening = restarting
+          ? `; reopening terminal ${[...moved].join(", ")} with it`
+          : "";
+        if (r)
+          log(
+            "info",
+            "folder",
+            `${roomName(room)}: its folder is now ${tilde(r.folder)} (chosen in the app)${reopening}`,
+            { room },
+          );
+        if (p)
+          log(
+            "info",
+            "folder",
+            `${roomName(room)}: its Claude Code profile is now ${p.profile ? tilde(p.profile) : "~/.claude"} (chosen in the app)${reopening}`,
+            { room },
+          );
+        return send(200, {
+          ...(r ? { folder: r.folder, how: "used" } : {}),
+          ...(p ? { profile: p.profile } : {}),
+          running,
+          restarting,
+        });
       });
       return;
     }
-    if (u.pathname !== "/focus") return send(404, { error: "not found" });
-    const room = u.searchParams.get("room") ?? "";
-    const terminal = roomTerminal.get(room);
-    if (!terminal)
-      return send(404, {
-        error: "Nenhum agent aberto pra essa sala nesta máquina.",
-      });
-    // Native terminals: a new window of Terminal runs `deco-chat attach <room>` (macOS); elsewhere the answer says it.
-    if (terms.kind === "native") {
-      const line = [process.execPath, ...SELF, "attach", room].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
-      if (process.platform !== "darwin") return send(404, { error: `deco-chat attach ${room}` });
-      try {
-        execFileSync("osascript", [
-          "-e",
-          `tell application "Terminal" to do script ${JSON.stringify(line)}`,
-          "-e",
-          'tell application "Terminal" to activate',
-        ]);
-        log("info", "focus", `${roomName(room)}: opened Terminal with deco-chat attach (↗ in the app)`, { room, terminal });
-        return send(200, { ok: true });
-      } catch (e) {
-        log("warn", "focus", `could not open Terminal: ${String((e as Error).message ?? e).slice(0, 120)}`);
-        return send(404, { error: `deco-chat attach ${room}` });
-      }
-    }
-    // herdr-core has no window: the Herdr app shows its terminals, when it is installed. Else the answer says how to
-    // look at it from a terminal.
-    try {
-      if (process.platform === "darwin" && findAgent("herdr-app")) {
-        execFileSync("open", ["-a", "Herdr"]);
-        log("info", "focus", `${roomName(room)}: opened Herdr (↗ in the app)`, {
-          room,
-          terminal,
-        });
-        return send(200, { ok: true });
-      }
-      return send(404, { error: `hc attach ${terminal}` });
-    } catch (e) {
-      log(
-        "warn",
-        "focus",
-        `could not open Herdr: ${String((e as Error).message ?? e).slice(0, 120)}`,
-      );
-      return send(500, { error: String((e as Error).message ?? e) });
-    }
+    return send(404, { error: "not found" });
   })
     .on("error", (e) =>
       log(
         "warn",
-        "focus",
-        `the app's ↗ button is off: ${(e as Error).message}`,
+        "local",
+        `the app's local endpoint is off: ${(e as Error).message}`,
         { port },
       ),
     )
     .on("listening", () =>
-      log("debug", "focus", "local endpoint for the app's ↗ button is up", {
+      log("debug", "local", "local endpoint for the app is up", {
         addr: `127.0.0.1:${port}`,
       }),
     )
@@ -1797,6 +1855,78 @@ async function backfill(agent: string, tools: Tool[] | undefined) {
     writeFileSync(file, JSON.stringify({ off: size, total: 0, last: x.last }));
   }
   writePrivate(BACKFILL, { done: Date.now(), days: days.length });
+}
+/** The continuous token scanner (cli/backfill.ts scanPass), Claude Code and Codex, off until the consent PR turns it on
+ *  (DECO_CHAT_USAGE_SCAN=1). Run by `deco-chat maintain` at most once per 15 min, after the one-time backfill: it sends
+ *  each day whose total changed, per provider, with usage_backfill. The server keeps each day at the largest value, so
+ *  every send is the day's whole total, never a delta. A failed send waits 30 min, then 1 h, 2 h… up to a day. */
+const USAGE_SCAN = join(HOME, "usage-scan.json");
+const USAGE_SCAN_ON = process.env.DECO_CHAT_USAGE_SCAN === "1";
+const usageScanDue = () => {
+  const s = readJson<Partial<ScanState>>(USAGE_SCAN, {});
+  return (
+    USAGE_SCAN_ON &&
+    Date.now() - (s.at ?? 0) >= 15 * 60e3 &&
+    Date.now() >= (s.until ?? 0)
+  );
+};
+async function usageScan(agent: string, tools: Tool[] | undefined) {
+  if (!usageScanDue()) return;
+  // One scanner at a time: two would read the same bytes. The state is written only while holding the lock.
+  const lock = `${USAGE_SCAN}.lock`;
+  try {
+    if (Date.now() - statSync(lock).mtimeMs < 10 * 60e3) return;
+    rmSync(lock, { force: true });
+  } catch {}
+  try {
+    writeFileSync(lock, String(process.pid), { flag: "wx" });
+  } catch {
+    return; // another maintain has it
+  }
+  try {
+    const st: ScanState = {
+      days: { claude: {}, codex: {} },
+      sent: { claude: {}, codex: {} },
+      codex: {},
+      ...readJson<Partial<ScanState>>(USAGE_SCAN, {}),
+      at: Date.now(),
+    };
+    const save = () => writePrivate(USAGE_SCAN, st);
+    save();
+    // An older server would add Codex to the Claude rows: only when the tool takes a provider.
+    const t = tools?.find((x) => x.name === "usage_backfill");
+    if (!t?.inputSchema.properties?.provider) return;
+    if (!readJson<{ done?: number }>(BACKFILL, {}).done) return;
+    const claude = join(homedir(), ".claude", "projects");
+    scanPass(st, claude, USAGE, CODEX_SESSIONS, save);
+    save();
+    const oldest = new Date(Date.now() - SCAN_DAYS * 864e5).toISOString().slice(0, 10);
+    const machine = machineId();
+    for (const provider of ["claude", "codex"] as const) {
+      const days = Object.entries(st.days[provider])
+        .filter(([d, n]) => d >= oldest && st.sent[provider][d] !== n)
+        .map(([day, tokens]) => ({ day, tokens }));
+      for (let i = 0; i < days.length; i += 200) {
+        const part = days.slice(i, i + 200);
+        const res = await callTool(
+          "usage_backfill",
+          { machine, provider, days: part },
+          agent,
+          tools,
+        ).catch(() => null);
+        if (!res || res.isError) {
+          st.fail = (st.fail ?? 0) + 1;
+          st.until = Date.now() + Math.min(15 * 60e3 * 2 ** st.fail, 864e5);
+          return save();
+        }
+        for (const d of part) st.sent[provider][d.day] = d.tokens;
+      }
+    }
+    st.fail = 0;
+    save();
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }
 const alive = (pid: number) => {
   try {
@@ -1922,10 +2052,6 @@ async function tailHub() {
           );
         else if (e.kind === "agents")
           log("debug", "hub", "a switch or a listener changed, checking rooms");
-        else if (e.kind === "focus")
-          log("debug", "hub", `${room}: ↗ pressed in the app`, {
-            room: e.book,
-          });
       }
       first = false;
       since = r.seq ?? since;
@@ -1951,13 +2077,20 @@ const loggedInAs = (s: Session | null) =>
 // touched. With the Herdr app open, each terminal also shows there, in its room's space (cli/appSpace.ts: only a label,
 // herdr-core still owns it). Each decision is a line in ~/.deco-chat/runner.log.
 const HERDR_CORE = join(HOME, "herdr-core.json");
-/** The runner's socket for `deco-chat attach` (cli/attach.ts), with native terminals. */
-const ATTACH_SOCKET = join(HOME, "terminals", "attach.sock");
 /** room id → its folder (the one the runner opened its agents in before; else the folder linked to the room). */
 const FOLDERS = join(HOME, "room-folders.json");
 /** room id → the folder a person chose for it in the app (POST /folder). It counts only while FOLDERS has the same
  *  folder for the room. A separate file: an older runner reads FOLDERS as plain strings. */
 const CHOSEN_FOLDERS = join(HOME, "room-folders-chosen.json");
+/** room id → the Claude Code profile (CLAUDE_CONFIG_DIR) a person picked for it in the app (POST /folder,
+ *  cli/claudeProfile.ts). A room that is not here uses ~/.claude. */
+const CLAUDE_PROFILES = join(HOME, "room-claude-profiles.json");
+/** The room's Claude Code profile, else undefined. */
+function roomProfile(room: string): string | undefined {
+  if (!profilesSupported()) return undefined;
+  const p = readJson<Record<string, unknown>>(CLAUDE_PROFILES, {})[room];
+  return typeof p === "string" && p ? p : undefined;
+}
 type CoreTerminal = TerminalRow;
 type Kind = DesiredAgent["kind"];
 /** What the runner keeps about one of its terminals while it runs (memory only). */
@@ -1968,6 +2101,8 @@ type Tended = {
   closing_at?: number;
   blocked_since?: number;
   session?: string;
+  /** The Claude Code profile it was opened with. */
+  profile?: string;
   /** When the runner last checked its Codex's detached listener (ensureCodexListener). */
   listener_checked_at?: number;
   /** What that check found: a listener runs. */
@@ -1978,6 +2113,11 @@ type Tended = {
   codex_pid?: number;
   /** The question that this terminal's menu put in the room (screenAsk), and how to close it there. */
   ask?: { id: number; sig: string; options: string[]; close?: () => void };
+  /** DECO_CHAT_FRESH_ROOMS: the session it cleared last (until the server reports the new one), when, and whether the
+   *  listen words still wait to be typed into the new conversation. */
+  cleared_from?: string;
+  cleared_at?: number;
+  relisten?: boolean;
 };
 const tended = new Map<string, Tended>();
 /** Forget a terminal. Its question in the room closes first: once forgotten nobody answers it, and it held the
@@ -2060,6 +2200,7 @@ function coreArgv(
   o: { session?: string; fresh: boolean },
   includeOnly: string[],
   codexFlags: string[] = [],
+  profile?: string,
 ): string[] {
   const vars: Record<string, string> = {
     DECO_CHAT_ROOM: d.room_id,
@@ -2067,11 +2208,14 @@ function coreArgv(
       ? { DECO_CHAT_AGENT_ID: d.token }
       : {}),
   };
-  const argv = [
-    d.kind,
-    ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
-    listenTask(d.kind, d.room_id),
-  ];
+  const argv = withProfile(
+    [
+      d.kind,
+      ...agentArgs(d.kind, o.session, o.fresh, vars, includeOnly, codexFlags),
+      listenTask(d.kind, d.room_id, profile),
+    ],
+    profile,
+  );
   if (process.platform === "win32") return argv;
   const shell = process.env.SHELL || "/bin/zsh";
   // fish has no "$0"/"$@": the POSIX form ran `exec ""` (exit 127) (Viktor #6423). fish passes the extra arguments in $argv.
@@ -2091,11 +2235,12 @@ function coreArgv(
  *  still has its transcript here; else a new conversation with an id the runner picks. Codex picks its own thread id. */
 /** The conversation to open the agent with: its last one, else a new one. A Claude conversation of another folder (the
  *  room's folder changed in the app, or a repo linked later) is not resumed: `claude --resume` finds only the
- *  conversations of the folder it runs in. A folder name longer than 200 characters is not compared (Claude Code
+ *  conversations of the folder it runs in. The same for a conversation of another profile (`profile`). A folder name longer than 200 characters is not compared (Claude Code
  *  shortens those). */
 function sessionFor(
   d: DesiredAgent,
   folder?: string,
+  profile?: string,
 ): { session?: string; fresh: boolean } {
   const known =
     d.session && /^[\w-]{8,80}$/.test(d.session) ? d.session : undefined;
@@ -2104,7 +2249,7 @@ function sessionFor(
       session: known && !heldElsewhere.has(known) ? known : undefined,
       fresh: false,
     };
-  const dir = known ? transcriptDir(known) : undefined;
+  const dir = known ? transcriptDir(known, profile) : undefined;
   const here =
     !folder ||
     claudeProjectDir(folder).length > 200 ||
@@ -2162,6 +2307,7 @@ function screenAsk(e: Tended, address: string, d: DesiredAgent): boolean {
         room: d.room_id,
         token: d.token,
       });
+      if (e.profile) env.CLAUDE_CONFIG_DIR = e.profile;
       return JSON.parse(
         execFileSync(
           process.execPath,
@@ -2267,6 +2413,7 @@ function liveTerminals(): {
         labels["deco-chat.room"] ??
         t.name?.match(/^vb-([a-z0-9]+)/)?.[1] ??
         null,
+      profile: labels["deco-chat.profile"] || null,
       space: labels["herdr.space"] || null,
     };
   });
@@ -2603,7 +2750,8 @@ async function closeTerminal(t: CoreTerminal, why: string, label: string) {
   }
 }
 let codexReady = false;
-let claudeReady = false;
+/** The Claude Code profiles that the runner set up since it started ("" = ~/.claude). */
+const claudeReady = new Set<string>();
 /** The runner's Codex flags (codexDaemonArgs), read once from a Codex that answered. */
 let codexHelp = "";
 const codexFlags = () =>
@@ -2620,21 +2768,38 @@ async function openAgent(
     codexReady = true;
     ensureCodex();
   }
-  if (d.kind === "claude" && !claudeReady) {
-    claudeReady = true;
+  const profile = d.kind === "claude" ? roomProfile(d.room_id) : undefined;
+  const refusal = profile && profileRefusal(profile, homedir());
+  if (refusal) {
+    // Not ~/.claude in its place: that is another account.
+    lastError.set(
+      d.agent_id,
+      `the Claude Code profile ${tilde(profile)} ${refusal}`,
+    );
+    log(
+      "error",
+      "reconcile",
+      `${agentLabel(d.name)} (${d.title}): could not open a Claude: ${lastError.get(d.agent_id)}`,
+      { room: d.room_id, agent: short(d.agent_id, 10) },
+    );
+    return false;
+  }
+  if (d.kind === "claude" && !claudeReady.has(profile ?? "")) {
+    claudeReady.add(profile ?? "");
+    const settings = tilde(claudeFiles(homedir(), profile).settings);
     try {
-      if (ensureClaudeStatusLine())
-        log("info", "claude", "Claude Code's statusLine now runs deco-chat statusline (~/.claude/settings.json)");
+      if (ensureClaudeStatusLine(profile))
+        log("info", "claude", `Claude Code's statusLine now runs deco-chat statusline (${settings})`);
     } catch (e) {
-      log("warn", "claude", `could not write ~/.claude/settings.json: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
+      log("warn", "claude", `could not write ${settings}: ${String((e as Error).message ?? e).split("\n")[0].slice(0, 100)}`);
     }
-    if (ensureClaudeAllow())
-      log("info", "claude", "Bash(deco-chat:*) added to permissions.allow (~/.claude/settings.json)");
+    if (ensureClaudeAllow(profile))
+      log("info", "claude", `Bash(deco-chat:*) added to permissions.allow (${settings})`);
   }
   const folder = folderFor(d.room_id, d.title);
   try {
-    linkFolder(folder, d.room_id, d.kind);
-    const o = sessionFor(d, folder);
+    linkFolder(folder, d.room_id, d.kind, profile);
+    const o = sessionFor(d, folder, profile);
     const includeOnly =
       d.kind === "codex"
         ? await readCodexIncludeOnly(
@@ -2656,9 +2821,16 @@ async function openAgent(
         "deco-chat.agent": d.agent_id,
         "deco-chat.epoch": String(d.epoch),
         "deco-chat.room": d.room_id,
+        ...(profile ? { "deco-chat.profile": profile } : {}),
         ...(p?.do === "place" ? { "herdr.space": p.space } : {}),
       },
-      argv: coreArgv(d, o, includeOnly, d.kind === "codex" ? codexFlags() : []),
+      argv: coreArgv(
+        d,
+        o,
+        includeOnly,
+        d.kind === "codex" ? codexFlags() : [],
+        profile,
+      ),
       agent: hcApp(d.kind),
     });
     if (p?.do === "place" && spaces) placed(d, address, folder, p, spaces);
@@ -2680,6 +2852,7 @@ async function openAgent(
         epoch: d.epoch,
         terminal: address,
         folder: tilde(folder),
+        ...(profile ? { profile: tilde(profile) } : {}),
       },
     );
     return true;
@@ -2890,8 +3063,9 @@ function codexListenerLive(thread: string, room: string): boolean {
     return false; // no lock, or its process ended (ps exits 1)
   }
 }
-/** The Codex process of a runner terminal (its program, its foreground, or a child of theirs named codex). */
-function terminalCodexPid(address: string): number | undefined {
+/** The Codex (or Claude) process of a runner terminal (its program, its foreground, or a child of theirs with that name).
+ *  A Claude not found by name (an npm install runs as `node`) is the terminal's own program, which lives as long. */
+function terminalCodexPid(address: string, kind: Kind = "codex"): number | undefined {
   const info = terms.get(address) as {
     pid?: unknown;
     foreground?: { pid?: unknown } | null;
@@ -2904,7 +3078,9 @@ function terminalCodexPid(address: string): number | undefined {
       const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
       return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] }] : [];
     });
-  return codexPidIn(rows, [Number(info.foreground?.pid), Number(info.pid)]);
+  const roots = [Number(info.foreground?.pid), Number(info.pid)];
+  if (kind === "codex") return codexPidIn(rows, roots);
+  return codexPidIn(rows, roots, /(^|\/)claude$/i) ?? roots.find((p) => Number.isSafeInteger(p) && p > 1);
 }
 /** A Codex the runner runs has its detached listener (`listen --codex-wake <thread> --codex-pid=<pid>`), the one a
  *  foreground listen inside it would ask the hub for. A resumed Codex often took "listen to the room" as already done
@@ -3004,6 +3180,149 @@ function ensureCodexListener(
   );
   return true;
 }
+/** Whether an agent's Claude waker runs (its pid file names a running `listen --claude-wake`). */
+function claudeWakerLive(agent: string): boolean {
+  try {
+    const pid = Number(readFileSync(wakerPidFile(HOME, agent), "utf8"));
+    return (
+      pid > 1 &&
+      /listen.*--claude-wake/.test(
+        execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+/** Ends an agent's Claude waker, if one runs. */
+function stopClaudeWaker(agent: string) {
+  try {
+    const pid = Number(readFileSync(wakerPidFile(HOME, agent), "utf8"));
+    if (claudeWakerLive(agent)) process.kill(pid, "SIGTERM");
+  } catch {}
+}
+/** Whether a listen of the Claude's own runs under its pid (cli/claudeWake.ts IN_CLAUDE_LISTEN). */
+function inClaudeListen(claudePid: number): boolean {
+  try {
+    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split("\n")
+      .flatMap((line) => {
+        const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+        return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] }] : [];
+      });
+    return ownListenUnder(rows, claudePid);
+  } catch {
+    return false;
+  }
+}
+/** A runner's Claude gets a detached waker (`listen --claude-wake <terminal>`, cli/claudeWake.ts) instead of a listen of
+ *  its own, as a Codex gets its listener (ensureCodexListener): checked at most every 30 s, started when missing. Its
+ *  session is the server's (after /clear the new one, once it called). The waker takes the session's listen lock, so a
+ *  background listen the Claude still runs ends ("outro listen assumiu; não rode de novo"). True when a waker runs. */
+function ensureClaudeWaker(d: DesiredAgent, t: CoreTerminal, e: Tended, label: string): boolean {
+  const session = agentCallSession("claude", e.session, d.session);
+  if (!session || !/^[\w-]{8,80}$/.test(session) || !/^a_[a-f0-9]{32}$/.test(d.agent_id)) return false;
+  if (Date.now() - (e.listener_checked_at ?? 0) < 30_000) return !!e.listener_live;
+  e.listener_checked_at = Date.now();
+  // Its wakes did not reach it lately (deliverWakes gave up): it listens by itself for a while, with no waker.
+  let failed = 0;
+  try {
+    failed = statSync(wakeFailedFile(HOME, d.agent_id)).mtimeMs;
+  } catch {}
+  if (Date.now() - failed < WAKE_FAILED_MS) {
+    stopClaudeWaker(d.agent_id);
+    return (e.listener_live = false);
+  }
+  e.listener_live = claudeWakerLive(d.agent_id);
+  if (e.listener_live) return true;
+  const pid = terminalCodexPid(t.address, "claude");
+  if (!pid) return false;
+  // Its own listen runs (any CLI version): that one listens; a waker would only fight it.
+  if (inClaudeListen(pid)) return false;
+  const env = { ...agentCallEnv(process.env, { kind: "claude", session, room: d.room_id, token: d.token }), DECO_CHAT_HOME: HOME };
+  const out = runnerLog("claude-wake");
+  try {
+    const child = spawn(
+      process.execPath,
+      [...SELF, "listen", "--claude-wake", t.address, `--room=${d.room_id}`, `--agent-pid=${pid}`],
+      { cwd: t.cwd ?? folderFor(d.room_id, d.title), env, detached: true, stdio: ["ignore", out, out] },
+    );
+    child.unref();
+    child.once("error", (err) => {
+      e.listener_live = false;
+      log("warn", "reconcile", `${label}: could not start its Claude waker: ${err.message}`, { room: d.room_id });
+    });
+    e.listener_live = true;
+    log("info", "reconcile", `${label}: started its Claude waker (listen --claude-wake ${t.address}, session ${short(session, 8)})`, {
+      room: d.room_id,
+      pid: child.pid,
+    });
+  } finally {
+    if (out !== "ignore") closeSync(out);
+  }
+  return true;
+}
+/** Type each pending wake (written by a Claude waker) into its Claude, and make sure it got there. Free (herdr): at once;
+ *  busy: after WAKE_BUSY_MS anyway (Claude Code queues typed text; herdr counts background agents as busy, so a Claude
+ *  that delegates was never free and its wakes waited forever, 26/12). Typed with a nonce, the wake stays until the
+ *  nonce is in a transcript; not there after WAKE_CONFIRM_MS: typed again; after WAKE_TRIES: the Claude listens by
+ *  itself (ensureClaudeWaker). The waker never reads the room, so nothing here can lose a message: they stay unread. */
+function deliverWakes() {
+  const dir = join(HOME, WAKES);
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((n) => n.endsWith(".json"));
+  } catch {
+    return;
+  }
+  if (!names.length) return;
+  let rows: CoreTerminal[];
+  try {
+    rows = terms.ls();
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    const f = join(dir, n);
+    const w = readJson<Wake | null>(f, null);
+    const t = w && rows.find((r) => r.address === w.address && r.state === "live");
+    if (!w || !t || typeof w.line !== "string" || Date.now() - w.at > WAKE_MAX_AGE_MS) {
+      rmSync(f, { force: true });
+      log("info", "claude", `dropped a wake for terminal ${w?.address ?? "?"} (${!t ? "terminal gone" : "stale"}): its messages stay unread in the room`);
+      continue;
+    }
+    const e = tended.get(t.address);
+    const projects = claudeFiles(homedir(), e?.profile).projects;
+    const now = Date.now();
+    const step = wakeStep(w, { free: coreFree(t), seen: !!w.nonce && !!w.sent_at && transcriptHas(projects, w.nonce, w.sent_at), now });
+    if (step === "wait") continue;
+    if (step === "done" || step === "give up") {
+      // Only when the file still holds this wake: a newer news written meanwhile waits for its own typing.
+      if (readJson<Wake | null>(f, null)?.nonce === w.nonce) rmSync(f, { force: true });
+      if (step === "done") {
+        log("info", "claude", `the Claude of terminal ${t.address} got its wake (${Math.round((now - w.at) / 1000)} s after the news, ${w.tries} typing(s))`);
+        continue;
+      }
+      const agent = n.slice(0, -".json".length);
+      try {
+        writeFileSync(wakeFailedFile(HOME, agent), String(now));
+      } catch {}
+      if (e) e.listener_checked_at = 0;
+      log("warn", "claude", `typed a wake into the Claude of terminal ${t.address} ${w.tries} times and it never reached its transcript: it listens by itself for the next hour (its messages stay unread)`);
+      continue;
+    }
+    const sent: Wake = { ...w, nonce: w.nonce ?? randomBytes(6).toString("hex"), sent_at: now, tries: (w.tries ?? 0) + 1 };
+    try {
+      terms.send(t.address, wakeTyped(sent));
+    } catch {
+      continue;
+    }
+    // Kept until confirmed. A waker that wrote newer news meanwhile: that file wins and is typed (and confirmed) next.
+    if (readJson<Wake | null>(f, null)?.at === w.at) writePrivate(f, sent);
+    if (e) e.prompted_at = now;
+    log("info", "claude", `typed a wake into the Claude of terminal ${t.address} (try ${sent.tries}, ${coreFree(t) ? "free" : "busy"}, ${Math.round((now - w.at) / 1000)} s after the news)`);
+  }
+}
 /** Why a Codex terminal stopped running its program, for the log: its exit code/signal when herdr-core reports them,
  *  and the last few non-blank lines on its screen (the same screen-read the OPEN_ELSEWHERE match uses). A resume that
  *  died (a daemon holds the conversation, a crash, "press R") can then be told from a clean exit. Read before the
@@ -3032,9 +3351,10 @@ function codexExitReason(t: CoreTerminal): string {
 }
 /** A kept terminal: its agent's program ended (a shell is left), a question nobody sees, a full context, or a free
  *  agent that does not listen. */
-function tend(d: DesiredAgent, t: CoreTerminal) {
-  const e = tended.get(t.address) ?? { opened_at: 0 };
+function tend(d: DesiredAgent, t: CoreTerminal & LiveTerminal) {
+  const e: Tended = tended.get(t.address) ?? { opened_at: 0 };
   tended.set(t.address, e);
+  e.profile = t.profile ?? undefined;
   const label = `${agentLabel(d.name)} (${d.title})`;
   try {
     // A resumed Codex whose conversation another Codex process holds waits for "press R" forever: a new conversation.
@@ -3069,7 +3389,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       );
       const trustAsked = TRUST_QUESTION.test(screen);
       if (trustAsked) {
-        if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind)) {
+        if (trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind, e.profile)) {
           terms.kill(t.address);
           forget(t.address);
           log(
@@ -3101,7 +3421,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
           d.kind === "codex"
             ? codexExitReason(t)
             : trustAsked
-              ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ~/.claude.json`
+              ? `: it still asks "trust this folder?" with ${claudeProjectKey(t.cwd ?? folderFor(d.room_id, d.title))} trusted in ${tilde(claudeFiles(homedir(), e.profile).config)}`
               : "";
         terms.kill(t.address);
         forget(t.address);
@@ -3129,7 +3449,7 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
       e.blocked_since ??= Date.now();
       const screen = terms.read(t.address, 25); // raw-text: a tool or terminal result, not a message
       if (TRUST_QUESTION.test(screen)) {
-        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind))
+        if (!trustFolder(t.cwd ?? folderFor(d.room_id, d.title), d.kind, e.profile))
           return;
         terms.kill(t.address);
         forget(t.address);
@@ -3144,8 +3464,44 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     } else delete e.blocked_since;
     screenAsk(e, t.address, d);
     const sid = e.session ?? d.session ?? undefined;
-    // Context nearly full: /compact while it is free, at most every 15 min.
-    const cx0 = sid && d.kind === "claude" ? sessionContext(sid) : undefined;
+    // DECO_CHAT_FRESH_ROOMS: the listen words go into the new conversation once /clear is done.
+    if (e.relisten && coreFree(t) && Date.now() - (e.cleared_at ?? 0) > 5_000) {
+      e.relisten = false;
+      // With a waker the new conversation needs no listen: the next wake is typed into it (no model turn until then).
+      if (d.kind === "claude" && CLAUDE_WAKE && e.listener_live) return;
+      terms.send(t.address, listenWords(d.kind));
+      e.prompted_at = Date.now();
+      log("info", "claude", `${label}: new conversation asked to listen to the room`, { room: d.room_id });
+      return;
+    }
+    // DECO_CHAT_FRESH_ROOMS: answered, free, cache cold, nothing in flight: a new conversation (cli/freshSession.ts).
+    if (freshRoom(d.room_id) && !e.relisten) {
+      const fresh = freshDecision({
+        optedIn: true,
+        kind: d.kind,
+        free: coreFree(t),
+        listening: d.listening ?? false,
+        session: sid,
+        clearedFrom: e.cleared_from,
+        quietMs: sid ? Date.now() - transcriptMtime(sid, e.profile) : 0,
+        work: () => {
+          const lines = sid ? transcriptTail(sid, e.profile) : undefined;
+          return lines && sessionWork(lines);
+        },
+      });
+      if (fresh.clear && sid) {
+        terms.send(t.address, "/clear");
+        Object.assign(e, { cleared_from: sid, cleared_at: Date.now(), relisten: true, session: undefined });
+        log("info", "claude", `${label}: answered, free and quiet for 55 min (cache cold), sent /clear (a new conversation; DECO_CHAT_FRESH_ROOMS=off stops it)`, {
+          room: d.room_id,
+          session: short(sid, 8),
+        });
+        return;
+      }
+    }
+    // Context nearly full: /compact while it is free, at most every 15 min. Not the session it just cleared.
+    const cx0 =
+      sid && sid !== e.cleared_from && d.kind === "claude" ? sessionContext(sid, e.profile) : undefined;
     const cx =
       cx0 && sid
         ? { ...cx0, window: sessionStatus(sid)?.window ?? cx0.window }
@@ -3169,6 +3525,8 @@ function tend(d: DesiredAgent, t: CoreTerminal) {
     // A Codex's listener is the runner's to start (ensureCodexListener): typed words are only the fallback, when its
     // thread or its pid is not known yet.
     if (d.kind === "codex" && ensureCodexListener(d, t, e, label)) return;
+    // A Claude's waker is the runner's too (ensureClaudeWaker): typed listen words only when it cannot start one.
+    if (d.kind === "claude" && CLAUDE_WAKE && ensureClaudeWaker(d, t, e, label)) return;
     // Free and not listening (its listen ended): ask it to listen again, at most every 3 minutes.
     if (
       !d.listening &&
@@ -3280,11 +3638,13 @@ type RunnerReport = {
   }[];
   usage?: SubscriptionUsage;
 };
-/** The terminal of each room's agent here, for the app's ↗ (herdrServer). */
+/** The terminal of each room's agent here (herdrServer: /ping, /folder). */
 const roomTerminal = new Map<string, string>();
 /** The folder of each room's terminal here (herdr-core's cwd), when known. */
 const roomCwd = new Map<string, string>();
-/** Terminals to reopen because their room's folder changed in the app (POST /folder with restart): gone once closed. */
+/** Each Claude terminal here → its room and the profile it was opened with ("" = ~/.claude). */
+const claudeTerminals = new Map<string, { room: string; profile: string }>();
+/** Terminals to reopen because their room's folder or Claude Code profile changed in the app (POST /folder with restart): gone once closed. */
 const relocating = new Set<string>();
 /** One pass: get the desired list, reconcile, report. */
 async function runnerPass(agent: string, tools: Tool[]) {
@@ -3354,6 +3714,7 @@ async function runnerPass(agent: string, tools: Tool[]) {
   }
   roomTerminal.clear();
   roomCwd.clear();
+  claudeTerminals.clear();
   const map: Record<string, string> = {};
   /** The kill list's outcome per agent: null = gone, else why it still runs. */
   const killed = new Map<string, { epoch: number; error: string | null }>();
@@ -3423,6 +3784,11 @@ async function runnerPass(agent: string, tools: Tool[]) {
       map[a.agent.agent_id] = a.terminal.address;
       roomTerminal.set(a.agent.room_id, a.terminal.address);
       if (t?.cwd) roomCwd.set(a.agent.room_id, t.cwd);
+      if (a.agent.kind === "claude")
+        claudeTerminals.set(a.terminal.address, {
+          room: a.agent.room_id,
+          profile: t?.profile ?? "",
+        });
       pending.agents.push({
         agent_id: a.agent.agent_id,
         epoch: a.agent.epoch,
@@ -3777,8 +4143,6 @@ const HELP = `deco-chat ${VERSION}: your deco.chat rooms from the terminal (for 
                                  --terminals native (or DECO_CHAT_TERMINALS=native; test, macOS and Linux, needs
                                  Bun) the runner hosts the agents' terminals itself instead of herdr-core: they end
                                  with the runner and open again with their conversation
-  deco-chat attach [room]        with native terminals (watch --terminals native): this terminal shows the room's
-                                 agent and types into it; Ctrl-] leaves it running
   deco-chat statusline [command] as Claude Code's statusLine: keeps the session's context window and plan
                                  limits for the room, then runs your own statusline command (if any) with the same input;
                                  the CLI sets it up in ~/.claude/settings.json (your old command is kept inside it)
@@ -4606,20 +4970,11 @@ async function hub() {
           }
           note({ kind: "desired" });
         }
-        if (m.t === "me" || m.t === "agents" || m.t === "focus")
+        if (m.t === "me" || m.t === "agents")
           note({
             kind: m.t,
             book: typeof m.book === "string" && m.book ? m.book : undefined,
           });
-        // The room's ↗ (POST /api/books/:id/focus): hand it to this machine's herdr runner. A machine without the room
-        // answers 404 and nothing happens.
-        if (m.t === "focus" && typeof m.book === "string") {
-          const port = Number(process.env.DECO_CHAT_HERDR_PORT || 47321);
-          fetch(
-            `http://127.0.0.1:${port}/focus?room=${encodeURIComponent(m.book)}`,
-            { headers: { origin: s.origin } },
-          ).catch(() => {});
-        }
       } catch {}
     };
     ws.onclose = again;
@@ -4776,6 +5131,19 @@ async function main() {
       // One-shot: returns when a room has messages this agent hasn't read (run it in the background and start it
       // again after handling). Network trouble waits and retries; only a rejected session stops it.
       const room = flag("room") ?? roomHere(root);
+      // Why this listen ended: one JSON line in ~/.deco-chat/listen-exits.log (thread 56ae7dc4). Each end of a Claude's
+      // listen costs a model turn to start it again (~$0.20 on Opus), and this log says which ends are worth removing.
+      let ended = "error";
+      const listenStart = Date.now();
+      process.on("exit", (code) => {
+        try {
+          const f = join(HOME, "listen-exits.log");
+          if ((statSync(f, { throwIfNoEntry: false })?.size ?? 0) > 1 << 20) renameSync(f, `${f}.1`);
+          const kind = flag("codex-wake") ? "codex-wake" : flag("claude-wake") ? "claude-wake" : "listen";
+          const line = { at: new Date().toISOString(), why: ended, code, kind, room: room ?? "all", agent: agent.slice(0, 10), up_s: Math.round((Date.now() - listenStart) / 1000), v: VERSION };
+          appendFileSync(f, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+        } catch {}
+      });
       // Codex has no background command whose end starts a new turn (Claude Code's run_in_background does): a listen
       // that printed and exited woke nobody, and Codex killed it at the end of the turn (Viktor, 25/11). Inside Codex,
       // listen starts itself detached with --codex-wake and returns at once. That child stays, and on news it queues a
@@ -4839,6 +5207,39 @@ async function main() {
           "deco.chat listen: este Codex não tem `codex queue` (precisa da 0.172 ou mais nova: codex update). Sem ele, ninguém acorda esta conversa quando a sala muda.\n",
         );
       }
+      // The runner's Claude waker (cli/claudeWake.ts): detached, like the Codex waker; on news it leaves a wake file that
+      // the runner types into the Claude (terminal address = --claude-wake). It needs the runner's agent token.
+      const claudeWake = flag("claude-wake");
+      const wakeAgent = tokenAgent(process.env.DECO_CHAT_AGENT_ID);
+      if (claudeWake && !wakeAgent) return die("listen --claude-wake needs DECO_CHAT_AGENT_ID (the runner starts it)");
+      const waker = !!wake || !!claudeWake;
+      // A plain listen inside a Claude that the runner wakes: nothing to wait for here. Its own lock is not taken, so the
+      // waker keeps running.
+      if (!claudeWake && !tid && wakeAgent) {
+        let pid = 0;
+        try {
+          pid = Number(readFileSync(wakerPidFile(HOME, wakeAgent), "utf8"));
+        } catch {}
+        let running = false;
+        try {
+          running =
+            pid > 1 &&
+            /listen.*--claude-wake/.test(
+              execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+            );
+        } catch {}
+        if (running) {
+          ended = "runner wakes";
+          // The waker in this session's listen lock: a Stop hook of an older plugin (Claude Code keeps the hooks it
+          // started with) then sees a live listen and stops asking for one. Before, it asked again on every turn, and
+          // this listen returned at once: a model turn every ~6 s (Dex, 26/12).
+          try {
+            writeFileSync(join(HOME, `listen-${agent}-${room ?? "all"}.pid`), String(pid));
+          } catch {}
+          process.stdout.write(runnerWakesNote(CLI_NAME()));
+          return;
+        }
+      }
       // The shell that started us (a Claude's background task) can be killed while we wait: then nobody reads our
       // output, and before this we listened forever as an orphan (33 of them on one machine, Nov 2026), keeping the
       // agent "ouvindo" in the room. Parent gone: leave. Stopped by a signal: say which, so the Claude knows why.
@@ -4856,24 +5257,36 @@ async function main() {
           }
         })();
       // The Codex it was started for (--codex-pid, from the hub or the runner) still running counts as open too.
-      const codexPid = Number(flag("codex-pid"));
+      const codexPid = Number(flag("codex-pid") ?? flag("agent-pid"));
       let codexSeen = Date.now();
       setInterval(() => {
-        if (!wake && process.ppid !== parent) process.exit(0);
+        if (!waker && process.ppid !== parent) {
+          ended = "parent gone";
+          process.exit(0);
+        }
         if (wake) {
           if (
             (Number.isSafeInteger(codexPid) && codexPid > 1 && pidAlive(codexPid)) ||
             codexOpen()
           )
             codexSeen = Date.now();
-          else if (Date.now() - codexSeen > 15 * 60_000) process.exit(0);
+          else if (Date.now() - codexSeen > 15 * 60_000) {
+            ended = "no codex open";
+            process.exit(0);
+          }
+        }
+        // The Claude waker leaves with its Claude (the runner gives its pid).
+        if (claudeWake && codexPid > 1 && !pidAlive(codexPid)) {
+          ended = "claude gone";
+          process.exit(0);
         }
         let now = born;
         try {
           now = statSync(self).mtimeMs;
         } catch {}
         if (born && now !== born) {
-          if (wake) {
+          ended = "cli updated";
+          if (waker) {
             spawn(process.execPath, [...SELF, ...process.argv.slice(2)], {
               detached: true,
               stdio: "ignore",
@@ -4896,6 +5309,7 @@ async function main() {
         ["SIGTERM", 15],
       ] as const)
         process.on(sig, () => {
+          ended = sig;
           try {
             process.stdout.write(
               `deco.chat listen: parado por ${sig} (rode de novo)\n`,
@@ -4906,6 +5320,7 @@ async function main() {
       // One listener per agent and room: a new one stops the previous one by its pid (SIGUSR2), so nobody needs
       // `pkill -f "deco-chat listen"`, which killed every other room's listener on the machine (exit 144, Nov 2026).
       process.on("SIGUSR2", () => {
+        ended = "replaced";
         try {
           process.stdout.write(
             "deco.chat listen: outro listen deste agent nesta sala assumiu; não rode de novo\n",
@@ -4916,21 +5331,27 @@ async function main() {
       const lock = join(HOME, `listen-${agent}-${room ?? "all"}.pid`);
       try {
         const old = Number(readFileSync(lock, "utf8"));
-        if (
-          old > 1 &&
-          old !== process.pid &&
-          /deco-chat.*listen|cli\.mjs.*listen/.test(
-            execFileSync("ps", ["-p", String(old), "-o", "command="], {
-              encoding: "utf8",
-              stdio: ["ignore", "pipe", "ignore"],
-            }),
-          )
-        )
+        const cmd =
+          old > 1 && old !== process.pid
+            ? execFileSync("ps", ["-p", String(old), "-o", "command="], {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "ignore"],
+              })
+            : "";
+        if (/deco-chat.*listen|cli\.mjs.*listen/.test(cmd)) {
+          // A Claude waker never takes the room from the Claude's own listen: an old one would just be started again
+          // and take it back (the 30 s flapping, 26/12). It leaves; the runner starts none while that listen runs.
+          if (claudeWake && !/--claude-wake/.test(cmd)) {
+            ended = "yields to the Claude's listen";
+            process.exit(0);
+          }
           process.kill(old, "SIGUSR2");
+        }
       } catch {} // the ps check: a pid reused by another program is left alone
       try {
         mkdirSync(HOME, { recursive: true });
         writeFileSync(lock, String(process.pid));
+        if (claudeWake && wakeAgent) writeFileSync(wakerPidFile(HOME, wakeAgent), String(process.pid));
       } catch {}
       const tools = await listTools(agent);
       // --take @claude: this session takes that name in the room; the session that had it is evicted (src/roomAgents.ts).
@@ -4970,7 +5391,11 @@ async function main() {
         const m = readJson<{ at?: number; done?: number }>(f, {});
         return !m.done && Date.now() - (m.at ?? 0) > ms;
       };
-      if (due(UPDATE, 6 * 3600_000) || due(BACKFILL, 3600_000))
+      if (
+        due(UPDATE, 6 * 3600_000) ||
+        due(BACKFILL, 3600_000) ||
+        usageScanDue()
+      )
         spawn(process.execPath, [...SELF, "maintain"], {
           detached: true,
           stdio: "ignore",
@@ -4998,7 +5423,7 @@ async function main() {
         newsKey = "",
         retryWake = false;
       const say = (l: string) =>
-        wake ? lines.push(l) : process.stdout.write(`${l}\n`);
+        waker ? lines.push(l) : process.stdout.write(`${l}\n`);
       // Off in this room (src/delivery.ts): say it once, then keep waiting quietly (it wakes when its human switches it on).
       let toldOff = false,
         selfId = "";
@@ -5039,13 +5464,14 @@ async function main() {
           name?: string;
         };
         // The Codex wake-listener prints nothing below: log which rejection it got, or a restart loop is blind.
-        if (wake) {
+        if (waker) {
           const rejected = codexWakeRejection(out);
           if (rejected) process.stderr.write(rejected);
         }
         // This agent was removed from the room (or its launch token is of an older launch): say why, and do not listen again.
         if (out.removed) {
-          if (!wake)
+          ended = "removed";
+          if (!waker)
             process.stdout.write(
               `deco.chat listen: ${(out.error ?? "this agent was removed from this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 300)}. Este listen saiu; não rode de novo.\n`,
             );
@@ -5054,8 +5480,9 @@ async function main() {
         // Another session of this person took this agent's name here (a new session with its seat, or --take): leave
         // cleanly, and do not listen again.
         if (out.evicted) {
+          ended = "evicted";
           const n = (out.name ?? "").replace(/[^@a-z0-9-]/g, "");
-          if (!wake)
+          if (!waker)
             process.stdout.write(
               `deco.chat listen: outra sessão sua assumiu ${n} nesta sala. Este listen saiu; não rode de novo (para pegar de volta: ${CLI_NAME()} listen --take ${n}).\n`,
             );
@@ -5064,7 +5491,8 @@ async function main() {
         // No agent of this room is this session's (src/agentEntity.ts bindAgent): it is not linked here, has no @name and
         // does not listen. Only an agent made in the app, or an explicit --take, links it: say how, and do not listen again.
         if (out.unlinked) {
-          if (!wake)
+          ended = "unlinked";
+          if (!waker)
             process.stdout.write(
               `deco.chat listen: esta sessão não está vinculada a um agent nesta sala (não vinculada): ela não tem @nome e não ouve aqui. Para vincular, adicione o agent na lista de agents da sala no app (o app do deco.chat abre ele), ou rode \`${CLI_NAME()} listen --take @nome\` aqui para rodar um agent que a sala já lista. / ${(out.error ?? "this session is not linked to an agent in this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 400)} Este listen saiu; não rode de novo até vincular.\n`,
             );
@@ -5077,7 +5505,7 @@ async function main() {
           /^a_[a-f0-9]{32}$/.test(out.agent_id)
         )
           selfId = out.agent_id;
-        if (out.off && !toldOff && !wake) {
+        if (out.off && !toldOff && !waker) {
           toldOff = true;
           process.stdout.write(
             `deco-chat: ${(out.error ?? "this agent is off in this room").replace(/[\p{Cc}`]/gu, " ").slice(0, 300)}. Este listen continua esperando e acorda quando ele for ligado.\n`,
@@ -5085,6 +5513,7 @@ async function main() {
         }
         if (!out.off) toldOff = false;
         if (out.stalled?.length) {
+          ended = "stalled tasks";
           // Nothing new for a while, but tasks of your human sit half done: wake up and weigh them (≤1 an hour).
           const one = (t: string) =>
             (t ?? "")
@@ -5110,6 +5539,7 @@ async function main() {
               .trim()
               .slice(0, 60);
           newsKey = codexNewsKey(out.new, randomUUID);
+          ended = out.new.some((r) => r.brief) ? "news (brief)" : out.new.some((r) => r.renamed_from) ? "news (renamed)" : "news";
           // An agent's @name: only its own characters (the server sends `@<name>`).
           const at = (n: string | undefined) =>
             (n ?? "").replace(/[^@a-z0-9-]/g, "").slice(0, 60);
@@ -5130,7 +5560,29 @@ async function main() {
       let sent = "",
         sentAt = 0;
       const woken = async () => {
-        if (!wake) return true;
+        if (!waker) return true;
+        ended = "error"; // the waker goes on after news: a later end is not that news
+        if (claudeWake && wakeAgent) {
+          // The Claude waker: the wake file for the runner (one per agent). The same news again within 10 minutes is the
+          // Claude still reading it.
+          const key = newsKey || lines.join("\n");
+          if (key !== sent || Date.now() - sentAt > 10 * 60_000) {
+            try {
+              // Never a read_room here: it marks the messages read, and a wake can still fail to reach the Claude (26/12).
+              // The plain line says how many and where; the Claude's own read_room reads them. Newer news replaces a
+              // pending wake: it loses nothing, the room keeps them unread.
+              const w: Wake = { address: claudeWake, line: claudeWakeText(lines, room, CLI_NAME(), flag("model")), at: Date.now() };
+              writePrivate(wakeFile(HOME, wakeAgent), w);
+              sent = key;
+              sentAt = Date.now();
+              process.stdout.write(`${new Date().toISOString()} wake for ${claudeWake}: ${lines.length} line(s)\n`);
+            } catch (e) {
+              process.stdout.write(`${new Date().toISOString()} could not write the wake: ${(e as Error).message}\n`);
+            }
+          }
+          return false;
+        }
+        if (!wake) return false;
         const notice = lines.join("\n");
         const key = newsKey || notice;
         retryWake = false;
@@ -5161,6 +5613,7 @@ async function main() {
             // (5467 failures on one machine, Nov 2026). Leave, as when the Codex pid is gone, so a fresh `listen` can
             // register the live thread. Transient errors (a daemon restart, lock contention) keep retrying.
             if (codexWakePermanent(detail)) {
+              ended = "codex thread gone";
               process.stdout.write(
                 `${new Date().toISOString()} thread ${wake} is unavailable; this wake-listener is leaving (run listen again to re-register)\n`,
               );
@@ -5192,15 +5645,15 @@ async function main() {
         // agent + pid: the hub tells the server which sessions live on this machine while their Claude or Codex
         // lives (src/agentPresence.ts). No claude found above the listen (Windows): its transcript too
         // (cli/clientPid.ts listenerAlive).
-        const client = wake ? undefined : ownAgentPid();
+        const client = waker ? undefined : ownAgentPid();
         const pid = listenerPresencePid(
-          !!wake,
-          flag("codex-pid"),
+          waker,
+          flag("codex-pid") ?? flag("agent-pid"),
           process.pid,
           () => client ?? process.ppid,
         );
         const log =
-          wake || client
+          waker || client
             ? undefined
             : claudeTranscript(process.env.CLAUDE_CODE_SESSION_ID);
         const me = `&agent=${encodeURIComponent(agent)}&pid=${pid}${log ? `&log=${encodeURIComponent(log)}` : ""}`;
@@ -5576,8 +6029,6 @@ async function main() {
         });
         process.on("exit", () => native.closeAll());
         terms = native;
-        if (!flags.once)
-          serveAttach(native, ATTACH_SOCKET, { cols: COLS, rows: ROWS }, (msg) => log("info", "attach", msg));
       }
       log(
         "info",
@@ -5586,6 +6037,13 @@ async function main() {
         { pid: process.pid, verbose: !!flags.verbose || undefined },
       );
       if (terms.kind === "native") await retireHcTerminals();
+      // The Claudes' wakes (cli/claudeWake.ts): typed within ~2 s of the news, not at the next 15 s pass.
+      if (CLAUDE_WAKE && !flags.once)
+        setInterval(() => {
+          try {
+            deliverWakes();
+          } catch {}
+        }, 2_000);
       log("info", "start", `logged in as ${loggedInAs(s) ?? "?"}`, {
         origin: s?.origin.replace(/^https?:\/\//, ""),
       });
@@ -5723,22 +6181,6 @@ async function main() {
         await waitDesired(15_000);
       }
     }
-    case "attach": {
-      // The terminal of a room's agent that the runner hosts (watch --terminals native): Ctrl-] leaves it running.
-      const arg = pos[1] ?? roomHere(root);
-      const room = arg?.match(/(?:\/b\/)?([a-z0-9]{6,40})\/?$/)?.[1];
-      if (!arg || (!room && !/^pty-[0-9a-f]+$/.test(arg)))
-        return die("usage: deco-chat attach <room id or link> (in a room's folder, its room)");
-      if (!process.stdin.isTTY) return die("deco-chat attach needs a terminal");
-      process.stderr.write(`deco-chat attach ${arg}: Ctrl-] sai e deixa o agent rodando / Ctrl-] leaves, the agent goes on\n`);
-      const r = await attach(
-        ATTACH_SOCKET,
-        /^pty-/.test(arg) ? { address: arg } : { room },
-        { stdin: process.stdin, stdout: process.stdout },
-      );
-      process.stderr.write(`\r\n${r.why}\n`);
-      process.exit(r.ok ? 0 : 1);
-    }
     case "upload": {
       const file = pos[1];
       if (!file || !existsSync(file))
@@ -5830,7 +6272,11 @@ async function main() {
     }
     case "maintain":
       await autoUpdate();
-      return backfill(agent, await listTools(agent).catch(() => undefined));
+      {
+        const tools = await listTools(agent).catch(() => undefined);
+        await backfill(agent, tools);
+        return usageScan(agent, tools);
+      }
     case "version":
     case "--version":
       process.stdout.write(`${VERSION}\n`);

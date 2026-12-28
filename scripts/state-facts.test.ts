@@ -342,7 +342,7 @@ describe("roomRows: one row list for rooms and DMs", () => {
       news: null,
       newCount: null,
     });
-    // roomRow is the same row; roomUnread ("Marcar como lido") is its bold.
+    // roomRow is the same row; roomUnread ("Marcar como lida") is its bold.
     for (const [id, row] of rows) {
       expect(roomRow(facts(server()), id)).toEqual(row);
       expect(roomUnread(facts(server()), id)).toBe(row.unread);
@@ -504,6 +504,31 @@ describe("read points", () => {
     expect(state.openedReadPoint(B)).toBe(4); // not the room that opened: the server's
     state.opened("zzzzzzzzzzzz");
     expect(state.openedReadPoint("zzzzzzzzzzzz")).toBeUndefined();
+  });
+  test("a look from the Inbox reads the thread and not the room: the thread's unread line starts at its own point", () => {
+    const { clock } = fakeClock();
+    const state = createState({ clock });
+    state.setMe(fixture);
+    const seen = (id: number, read_id: number) =>
+      state.setThreads([
+        {
+          book_id: A,
+          thread: "tLook",
+          ts: id,
+          done: false,
+          status: "todo",
+          read_id,
+          last: { id, author: "bia@example.com" },
+        } as unknown as InboxThread,
+      ]);
+    seen(18, 17);
+    state.opened(A);
+    expect(state.openedReadPoint(A)).toBe(10);
+    expect(state.openedReadPoint(A, "tLook")).toBe(17);
+    expect(state.pointNow(A, "tLook")).toBe(17);
+    // What this open reads does not move it.
+    seen(18, 18);
+    expect(state.openedReadPoint(A, "tLook")).toBe(17);
   });
   test("a room opened before /api/me came (a reload): the server's read point, without this open's read", () => {
     const { clock } = fakeClock();
@@ -1056,6 +1081,31 @@ describe("one thread map: every list of threads draws its rows from it", () => {
     expect(
       facts(server({ room: older })).conversations.get(`${A}/tA2`)!.head?.last,
     ).toBe(inbox[1]!.last);
+  });
+  test("the open room is newer for its threads' state and task count: 3/7 changes at once in the Inbox", () => {
+    const task = (id: number, status: string) => ({ id, status, done: 0 });
+    const room = {
+      id: A,
+      epics: [
+        {
+          id: "tA2",
+          title: "tA2",
+          status: "review",
+          last: 2000,
+          tasks: [task(1, "done"), task(2, "done"), task(3, "todo")],
+        },
+      ],
+      messages: [],
+      unread: [],
+      dismissedThreads: [],
+    } as unknown as Room;
+    expect(
+      facts(server({ room })).conversations.get(`${A}/tA2`)!.head,
+    ).toMatchObject({
+      status: "review",
+      done: false,
+      tasks: { done: 2, total: 3 },
+    });
   });
   test("pages of every reader merge by key: the newest page's head is every list's", () => {
     const state = createState();

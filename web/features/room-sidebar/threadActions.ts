@@ -5,7 +5,7 @@ import { epicStatus, threadLink, threadMenuStatus } from "./model";
 import type { RoomMutations } from "./session";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 
-/** A notice's button: "Desfazer" after "Matar thread", "Tentar de novo" after a failure. */
+/** A notice's button: "Desfazer" after "Deletar thread", "Tentar de novo" after a failure. */
 export type NoticeAction = { label: string; run: () => void };
 /** "Tentar de novo": a failed action's button in the room's snackbar (the sentence never says "tente de novo"). */
 const again = (t: (text: string) => string, run: () => void): NoticeAction => ({
@@ -136,11 +136,11 @@ export async function renameThread(
   return ok;
 }
 
-/** How long "Thread morta · Desfazer" stays on screen. */
+/** How long "Thread deletada · Desfazer" stays on screen. */
 export const THREAD_KILL_UNDO_MS = 5000;
 
 /**
- * "Matar thread" (shared/threadKill.ts): the thread menu (ThreadMenu: the sidebar's row and the thread's card in the
+ * "Deletar thread" (shared/threadKill.ts): the thread menu (ThreadMenu: the sidebar's row and the thread's card in the
  * chat) and the phone's ⋮ call it. The thread is gone at once (RoomMutations, optimistic), with no confirmation: the
  * notice offers "Desfazer" for THREAD_KILL_UNDO_MS. `leave` runs first when the killed thread is the open one.
  */
@@ -162,11 +162,11 @@ export async function killThread(
           ? say(t("Thread de volta"))
           : say(t("Não deu para desfazer."), again(t, undo)),
       );
-  say(t("Thread morta"), { label: t("Desfazer"), run: undo });
+  say(t("Thread deletada"), { label: t("Desfazer"), run: undo });
   const ok = await sent;
   if (!ok)
     say(
-      t("Não deu para matar a thread."),
+      t("Não deu para deletar a thread."),
       again(t, () => void killThread(owner, epic, via, say, t, leave)),
     );
   return ok;

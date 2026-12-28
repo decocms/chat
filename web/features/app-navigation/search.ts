@@ -99,6 +99,12 @@ export function createSearchSession(
     });
   });
   const link = (query = get(state).query) => linkTarget(query, origin());
+  const hidden = () =>
+    new Set(
+      (get(personal.state).me?.books ?? [])
+        .filter((room) => room.private)
+        .map((room) => room.id),
+    );
   const targets = (): RoomTarget[] => {
     const s = get(state),
       me = get(personal.state).me,
@@ -135,7 +141,12 @@ export function createSearchSession(
         inline,
         query: "",
         selected: 0,
-        recent: only ? [] : recent().slice(0, RECENT_PLACES),
+        // A Sala privada (shared/privateRoom.ts) is not in Search: not among the recent places either.
+        recent: only
+          ? []
+          : recent()
+              .filter((place) => !hidden().has(place.roomId))
+              .slice(0, RECENT_PLACES),
         only,
         result: null,
         loading: false,
@@ -146,6 +157,17 @@ export function createSearchSession(
       cancel();
       owner.dispose();
       state.update((s) => ({ ...s, open: false, loading: false }));
+    },
+    /** The closed search in place again, with the results it had for these words. False: it does not have them. */
+    reopen(query: string) {
+      const last = get(state);
+      if (!active || last.open || last.only) return false;
+      if (last.query !== query || !last.result) return false;
+      cancel();
+      owner.dispose();
+      owner = createAuthOwner(clock);
+      state.set({ ...last, open: true, inline: true, error: "" });
+      return true;
     },
     edit(query: string) {
       const current = get(state);
@@ -212,7 +234,8 @@ export function createSearchSession(
         !targets().some((current) => targetHref(current) === targetHref(target))
       )
         return;
-      this.close();
+      // A phone's slide takes its picture of the results first; the route change then closes the search (syncPath).
+      if (!get(state).inline) this.close();
       navigate(target);
     },
     activate(index = get(state).selected) {
