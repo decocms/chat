@@ -3,7 +3,7 @@
 // nothing stored, the report reads every event one week at a time, and a D1 burst does not fail it.
 //   bun test scripts/growth-cache.test.ts
 import { Database } from "bun:sqlite";
-import { expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, test } from "bun:test";
 import { Hono } from "hono";
 import { AI_SPEND_SCHEMA } from "../src/aiSpendStore";
 import type { ApiCtx, ApiServices } from "../src/api";
@@ -27,6 +27,10 @@ mock.module("cloudflare:workers", () => ({
 }));
 const { uploadsApi } = await import("../src/api");
 const { growthMetrics, sharedGrowth } = await import("../src/reports");
+const { D1_WAITS } = await import("../src/d1Read");
+const WAITS = [...D1_WAITS];
+D1_WAITS.fill(0);
+afterAll(() => void D1_WAITS.splice(0, WAITS.length, ...WAITS));
 
 const SCHEMA = [
   `CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER NOT NULL)`,
@@ -45,13 +49,18 @@ function setup() {
   const raw = new Database(":memory:");
   for (const q of SCHEMA) raw.run(q);
   // failures: how many of the next scans fail (a short burst).
-  const state = { queries: [] as string[], overloaded: false, failures: 0 };
+  // stateFailures: the same for the statements on report_state.
+  const state = { queries: [] as string[], overloaded: false, failures: 0, stateFailures: 0 };
   const read = (sql: string) => {
     state.queries.push(sql);
     if (state.overloaded && SCAN.test(sql)) throw new Error("D1 DB is overloaded");
     if (state.failures > 0 && SCAN.test(sql)) {
       state.failures--;
       throw new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long.");
+    }
+    if (state.stateFailures > 0 && /report_state/.test(sql)) {
+      state.stateFailures--;
+      throw new Error("D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.");
     }
     return raw.query(sql);
   };
@@ -126,7 +135,7 @@ test("D1 overloaded: the stale report is served, and the failed recompute does n
     expect(await sharedGrowth(env, 30, {}, (p) => later.push(p))).toEqual(stored);
     await Promise.all(later);
   }
-  // Each recompute tried its first scan three times.
+  // Each recompute tried its first scan more than once.
   expect(state.queries.filter((q) => SCAN.test(q)).length).toBeGreaterThanOrEqual(6);
 });
 
@@ -211,4 +220,34 @@ test("nothing stored yet: a short D1 burst does not fail the report, a long one 
   state.failures = 2;
   expect((await get("room=report00&days=30")).status).toBe(200);
   expect(state.failures).toBe(0);
+});
+
+test("the waits of a read are longer than D1's window of 10 seconds", () => {
+  expect(WAITS.reduce((a, b) => a + b, 0)).toBeGreaterThan(10_000);
+});
+
+test("a D1 burst on the room check or on the stored report does not fail the route", async () => {
+  const { state, env } = setup();
+  let checks = 0;
+  const svc = {
+    reportRoom: () => true,
+    isMember: async () => {
+      if (checks++ < 2) throw new Error("D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.");
+      return true;
+    },
+    growthMetrics: (window, segment, since) => sharedGrowth(env, window, { segment, since }),
+  } satisfies Partial<ApiServices>;
+  const app = new Hono<ApiCtx>()
+    .use(async (c, next) => {
+      c.set("svc", svc as unknown as ApiServices);
+      await next();
+    })
+    .route("/", uploadsApi);
+  // Computed and stored, then served from the store.
+  for (let i = 0; i < 2; i++) {
+    state.stateFailures = 3;
+    expect((await app.request("/api/metrics/growth?room=report00&days=14")).status).toBe(200);
+    expect(state.stateFailures).toBe(0);
+  }
+  expect(checks).toBe(4);
 });
