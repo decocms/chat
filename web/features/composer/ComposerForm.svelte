@@ -30,6 +30,8 @@
     emojiTyped,
     roomPicks,
     roomReference,
+    itemPicks,
+    itemReference,
     roomLinks,
     mentionFieldLinks,
     mentionInsert,
@@ -250,13 +252,19 @@
       ? roomPicks($draft.text, caret, rooms, room, window.location.origin)
       : null,
   );
-  const emojis = $derived(
+  // `[[ven` suggests the room's apps and files (itemPicks).
+  const things = $derived(
     !hidden && !mentionClosed && !mentions && !places
+      ? itemPicks($draft.text, caret, room, window.location.origin)
+      : null,
+  );
+  const emojis = $derived(
+    !hidden && !mentionClosed && !mentions && !places && !things
       ? emojiTyped($draft.text, caret)
       : null,
   );
   const items = $derived(
-    mentions?.items || places?.items || emojis?.items || [],
+    mentions?.items || places?.items || things?.items || emojis?.items || [],
   );
   const selected = $derived(items.length ? pickAt % items.length : 0);
   $effect(() => {
@@ -341,6 +349,18 @@
       selectionEnd = caret;
       caret = places.start;
       field?.insert(`${roomReference(pick)} `);
+      return;
+    }
+    if (things) {
+      const pick = things.items[index];
+      if (!pick) return;
+      // Replace the typed "[[ven" (from its [[ to the caret) with the app's line or the file's link. Read before the
+      // caret moves: the open list is derived from it.
+      const start = things.start,
+        text = itemReference(pick, $draft.text.slice(0, start));
+      selectionEnd = caret;
+      caret = start;
+      field?.insert(text);
       return;
     }
     const pick = mentions?.items[index];
@@ -568,7 +588,9 @@
         ? vb.t("Emoji")
         : places
           ? vb.t("Mencionar sala")
-          : vb.t("Mencionar")}
+          : things
+            ? vb.t("Apps e arquivos")
+            : vb.t("Mencionar")}
       data-composer-suggestions={suggestions}
       class={suggestions === "below"
         ? "order-last max-h-48 w-full overflow-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-edge-raised"
@@ -634,6 +656,28 @@
               />{/if}<span class="min-w-0 truncate font-medium"
               >{item.title}</span
             ></button
+          >{/each}{:else if things}{#each things.items as item, index}<button
+            id={`${uid}-mention-${index}`}
+            type="button"
+            role="option"
+            aria-selected={selected === index}
+            data-item-pick={item.kind}
+            class={selected === index
+              ? "flex min-h-8 w-full min-w-56 cursor-pointer items-center gap-2 rounded-lg bg-accent px-2 py-1.5 text-left"
+              : "flex min-h-8 w-full min-w-56 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent"}
+            onpointerdown={(event) => {
+              event.preventDefault();
+              choose(index);
+            }}
+            onclick={() => choose(index)}
+            ><Icon
+              icon={item.kind === "app" ? "grid-01" : "file-02"}
+              size={16}
+              class="shrink-0 text-muted-foreground"
+            /><span class="min-w-0 truncate font-medium">{item.name}</span
+            >{#if item.kind === "app"}<small
+                class="ml-auto shrink-0 text-muted-foreground">App</small
+              >{/if}</button
           >{/each}{:else}<MentionOptions
           items={mentions?.items || []}
           {selected}
