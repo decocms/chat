@@ -331,7 +331,19 @@ import {
   unsubscribeUrl,
   privateMail,
 } from "./mentionmail";
-import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
+import {
+  bookStub,
+  DECLINE_HOLD_MS,
+  docRoomStub,
+  isMember,
+  logSlowBook,
+} from "./rooms";
+import {
+  ScheduledMessages,
+  type ScheduledRow,
+  type ScheduledSend,
+} from "./scheduled";
+import { SCHEDULE_REFUSED, type ScheduledItem } from "../shared/schedule";
 import {
   broadcastFanout,
   broadcastTrack,
@@ -966,6 +978,159 @@ export class Book extends DurableObject<Env> {
       )
       .one().t;
     if (due) void ctx.blockConcurrencyWhile(() => this.wakeAt(due));
+    this.scheduled = new ScheduledMessages({
+      sql: this.sql,
+      wakeAt: (at) => this.wakeAt(at),
+      send: (row) => this.sendScheduled(row),
+      posted: (author, id) =>
+        this.sql
+          .exec(
+            `SELECT 1 FROM messages WHERE author = ? AND client_id = ?`,
+            author,
+            id,
+          )
+          .toArray().length > 0,
+      changed: (author) => {
+        this.set("scheduled_rev", String(this.scheduledRev + 1));
+        this.sendToPerson(author, { t: "scheduled", rev: this.scheduledRev });
+      },
+      ended: (row, how, error) =>
+        this.ctx.waitUntil(
+          track(this.env, error ? "schedule_failed" : "schedule_sent", {
+            user: row.author,
+            dims: { book: this.get("book_id") ?? undefined, how, why: error },
+          }),
+        ),
+    });
+    // A run that a restart cut, or an alarm that did not come with the data (as the reminders above).
+    const sends = this.scheduled.next();
+    if (sends !== null)
+      void ctx.blockConcurrencyWhile(() => this.wakeAt(sends));
+  }
+  /** "Programar envio" (src/scheduled.ts): never in the messages, the change log, a snapshot, a search or an agent's
+   *  read before it is sent. */
+  private readonly scheduled: ScheduledMessages;
+  private get scheduledRev() {
+    return Number(this.get("scheduled_rev") ?? 0);
+  }
+  /** The time came, or "Enviar agora": the person's own `msg` command, the one path of a send, after the check that
+   *  a command's route makes (a member of the room). */
+  private async sendScheduled(row: ScheduledRow): Promise<ScheduledSend> {
+    const book = this.get("book_id");
+    if (!book || this.deleted) return { ok: false, error: "error" };
+    if (!(await isMember(this.env.DB, book, row.author)))
+      return { ok: false, error: "not_member" };
+    // No tab waits for the answer.
+    const tab = {
+      readyState: 1,
+      send: () => {},
+      close: () => {},
+    } as unknown as WebSocket;
+    const out = await this.runCommand(tab, row.author, {
+      t: "msg",
+      thread: row.thread,
+      text: row.text, // raw-text: the text as its author wrote it, for the `msg` command
+      files: [],
+      reply_to: row.reply_to,
+      client_id: row.id,
+      ...(row.invite ? { invite: JSON.parse(row.invite) as string[] } : {}),
+      ...(row.sent_via ? { sent_via: row.sent_via } : {}),
+    });
+    if (!(out instanceof Refused)) return { ok: true };
+    return {
+      ok: false,
+      error:
+        out.code === "secret"
+          ? "secret"
+          : out.error === ROOM_ARCHIVED
+            ? "archived"
+            : out.error === "unknown thread"
+              ? "thread_gone"
+              : "error",
+    };
+  }
+  /** What of this person was not sent here, for someone who lost the room (the "no access" screen): their own text and
+   *  nothing of the room. */
+  scheduledUnsent(bookId: string, email: string): ScheduledItem[] {
+    this.bind(bookId);
+    if (this.deleted) return [];
+    return this.scheduled.list(email).filter((item) => item.state === "failed");
+  }
+  /** The `schedule.*` commands. The author is always the signed-in person. */
+  private async scheduleCommand(
+    ws: WebSocket,
+    email: string,
+    m: Extract<RoomCommand, { t: `schedule.${string}` }>,
+  ): Promise<Refused | undefined> {
+    const checked = (raw: string): string | Refused => {
+      const text = raw.trim();
+      if (!text) return new Refused("empty message");
+      if (clipText(text, MESSAGE_TEXT_LIMIT) !== text)
+        return new Refused(SCHEDULE_REFUSED.long);
+      const secret = findSecret(text);
+      return secret
+        ? new Refused(`blocked: ${secret}`, undefined, "secret")
+        : text;
+    };
+    let refused: string | null = null;
+    switch (m.t) {
+      case "schedule.list":
+        break;
+      case "schedule.add": {
+        const text = checked(m.text);
+        if (text instanceof Refused) return text;
+        if (!this.knownThread(m.thread)) return new Refused("unknown thread");
+        refused = await this.scheduled.add(email, {
+          id: m.id,
+          thread: m.thread,
+          text,
+          reply_to: Number(m.reply_to) || null,
+          invite: m.invite?.length ? JSON.stringify(m.invite) : null,
+          sent_via: humanSentVia(m.sent_via) ?? null,
+          at: m.at,
+        });
+        break;
+      }
+      case "schedule.edit": {
+        const text = checked(m.text);
+        if (text instanceof Refused) return text;
+        refused = this.scheduled.edit(email, m.id, text);
+        break;
+      }
+      case "schedule.time":
+        refused = await this.scheduled.retime(email, m.id, m.at);
+        break;
+      case "schedule.now":
+        refused = await this.scheduled.sendNow(email, m.id);
+        break;
+      case "schedule.cancel":
+        refused = await this.scheduled.cancel(email, m.id);
+        break;
+      case "schedule.undo":
+        refused = await this.scheduled.undo(email, m.id);
+        break;
+    }
+    if (m.t !== "schedule.list")
+      this.ctx.waitUntil(
+        track(this.env, "schedule", {
+          user: email,
+          dims: {
+            book: this.get("book_id") ?? undefined,
+            do: m.t.slice("schedule.".length),
+            refused: refused ?? undefined,
+            hours:
+              "at" in m
+                ? Math.round((m.at - Date.now()) / 3_600_000)
+                : undefined,
+          },
+        }),
+      );
+    if (refused) return new Refused(refused);
+    this.sendTo([ws], {
+      t: "scheduled",
+      rev: this.scheduledRev,
+      items: this.scheduled.list(email),
+    });
   }
 
   // ---- storage helpers ----
@@ -1330,7 +1495,11 @@ export class Book extends DurableObject<Env> {
   }
   /** The ask of a task that an agent puts in review (src/reviewAskRules.ts askOnReview): the message it names, else its
    *  newest open ask in the thread. Not in main (busy, and its room tasks are unrelated to most posts there). */
-  reviewAskFor(id: string, agent: string, named?: number): number | null | Refused {
+  reviewAskFor(
+    id: string,
+    agent: string,
+    named?: number,
+  ): number | null | Refused {
     const row = this.sql
       .exec<{ epic_id: string; owner: string | null }>(
         `SELECT epic_id, owner FROM tasks WHERE id = ?`,
@@ -1355,7 +1524,12 @@ export class Book extends DurableObject<Env> {
     }
     const owner = row.owner?.toLowerCase() ?? "";
     const asks = this.sql
-      .exec<{ id: number; text: string; choices: string | null; tag: string | null }>(
+      .exec<{
+        id: number;
+        text: string;
+        choices: string | null;
+        tag: string | null;
+      }>(
         `SELECT id, text, choices, tag FROM messages
           WHERE thread = ? AND author = ? AND kind = 'agent' AND COALESCE(deleted, 0) = 0 AND private_to IS NULL
             AND (choices IS NOT NULL OR tag = 'done')
@@ -1403,7 +1577,13 @@ export class Book extends DurableObject<Env> {
   }
   /** An agent's ask in a thread (choices, or a delivery): it becomes the ask of the task it is about (askTarget), and a
    *  newer ask about the same task replaces the older one. Asks about other tasks stay. */
-  reviewAskBind(thread: string, email: string, msgId: number, text: string, task?: string) {
+  reviewAskBind(
+    thread: string,
+    email: string,
+    msgId: number,
+    text: string,
+    task?: string,
+  ) {
     if (thread === "main") return;
     const target = askTarget(this.reviewRows(thread, email), { text, task });
     if (
@@ -1568,7 +1748,11 @@ export class Book extends DurableObject<Env> {
     // A task that an agent put in review waits only with an ask (src/reviewAskRules.ts): until then, no request shows.
     const asking = new Map(
       this.sql
-        .exec<{ id: string; review_by: string | null; review_msg: number | null }>(
+        .exec<{
+          id: string;
+          review_by: string | null;
+          review_msg: number | null;
+        }>(
           `SELECT id, review_by, review_msg FROM tasks WHERE status = 'review'`,
         )
         .toArray()
@@ -3888,7 +4072,10 @@ export class Book extends DurableObject<Env> {
         this.set(receiptKey, String(revision));
       } else {
         // A regular system line for every reader. The at sign is an instruction to the reader.
-        const who = (names[email] || email.split("@")[0]!).replaceAll("@", "＠");
+        const who = (names[email] || email.split("@")[0]!).replaceAll(
+          "@",
+          "＠",
+        );
         const text = this.en
           ? `${who} is no longer following this thread. ＠Mention them to bring them back.`
           : `${who} não acompanha mais esta thread. Marque a pessoa com ＠ para ela voltar a acompanhar.`;
@@ -4052,27 +4239,38 @@ export class Book extends DurableObject<Env> {
       const db = this.env.DB;
       try {
         await db.batch(
-          rows.flatMap(({ email, thread, marker, dismissed, revision, back, back_at }) => [
-            db
-              .prepare(
-                `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
+          rows.flatMap(
+            ({ email, thread, marker, dismissed, revision, back, back_at }) => [
+              db
+                .prepare(
+                  `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
                SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
                ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker,
                  dismissed = excluded.dismissed, revision = excluded.revision, back = excluded.back,
                  back_at = excluded.back_at
                WHERE coalesce(thread_dismissals.revision, thread_dismissals.marker) <= excluded.revision`,
-              )
-              .bind(book, thread, email, marker, dismissed, revision, back, back_at),
-            ...(dismissed
-              ? [
-                  db
-                    .prepare(
-                      `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
-                    )
-                    .bind(book, email, unreadWaitRef(thread), revision),
-                ]
-              : []),
-          ]),
+                )
+                .bind(
+                  book,
+                  thread,
+                  email,
+                  marker,
+                  dismissed,
+                  revision,
+                  back,
+                  back_at,
+                ),
+              ...(dismissed
+                ? [
+                    db
+                      .prepare(
+                        `DELETE FROM waits WHERE book_id = ? AND email = ? AND ref = ? AND coalesce(last_id, 0) <= ?`,
+                      )
+                      .bind(book, email, unreadWaitRef(thread), revision),
+                  ]
+                : []),
+            ],
+          ),
         );
       } catch (error) {
         await this.wakeAt(Date.now() + 5_000);
@@ -4563,6 +4761,7 @@ export class Book extends DurableObject<Env> {
   }
   async roomDeleted() {
     this.set("deleted", String(Date.now()));
+    this.scheduled.clear();
     if (this.callPeers().length) {
       this.callEnded();
       this.setCall([]);
@@ -5762,11 +5961,11 @@ export class Book extends DurableObject<Env> {
     const room =
       this.isDm || priv
         ? null
-      : ((
-          await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
-            .bind(bookId)
-            .first<{ title: string }>()
-        )?.title ?? "deco.chat");
+        : ((
+            await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
+              .bind(bookId)
+              .first<{ title: string }>()
+          )?.title ?? "deco.chat");
     const url = `/b/${bookId}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${msgId}`;
     const langs = typeof title === "string" ? null : await this.langs(to);
     const groups = langs
@@ -15803,6 +16002,14 @@ export class Book extends DurableObject<Env> {
         await this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
         return;
       }
+      case "schedule.list":
+      case "schedule.add":
+      case "schedule.edit":
+      case "schedule.time":
+      case "schedule.now":
+      case "schedule.cancel":
+      case "schedule.undo":
+        return this.scheduleCommand(ws, email, m);
       case "files.get":
         return this.sendTo([ws], { t: "files", files: this.files() });
       case "doc.get": {
@@ -16703,6 +16910,10 @@ export class Book extends DurableObject<Env> {
   private async alarmWork() {
     // A deleted room does no work: no reminders, mails, nudges or bot retries.
     if (this.deleted) return;
+    // First: a message goes out at its minute, whatever the rest of the alarm takes.
+    await this.scheduled
+      .alarm()
+      .catch((e) => console.error("scheduled messages", String(e)));
     await this.syncThreadDismissals();
     if (this.sql.exec(`SELECT 1 FROM for_you_retry LIMIT 1`).toArray().length) {
       const next = this.forYouQ

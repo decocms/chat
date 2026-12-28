@@ -8,6 +8,10 @@ export const ROOM_ARCHIVED = "this room is archived: restore it to write";
  *  typing, the call, your own settings (approve rules, dismissed briefs) and the sidebar's order still work. */
 export const ARCHIVED_REFUSED_COMMANDS: ReadonlySet<string> = new Set([
   "msg",
+  "schedule.add",
+  "schedule.edit",
+  "schedule.time",
+  "schedule.now",
   "msg.edit",
   "msg.delete",
   "react",
