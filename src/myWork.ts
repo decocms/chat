@@ -84,15 +84,23 @@ async function paceOf(env: Env, email: string, now = Date.now()) {
 
 /** `my_work` for `email`. */
 export async function myWork(env: Env, email: string, origin: string) {
-  const [all, open] = await Promise.all([
+  const [all, open, hidden] = await Promise.all([
     inbox(env, email),
     env.DB.prepare(FOR_YOU_READ_SQL)
       .bind(email, 0, THREADS_MAX)
       .all<ForYouRow>()
       .then((r) => r.results.map(inboxThread))
       .catch(() => []),
+    // A Sala privada (shared/privateRoom.ts) is not in my_work: the smart Inbox's agent is not on there.
+    env.DB.prepare(
+      `SELECT m.book_id AS id FROM members m JOIN books b ON b.id = m.book_id WHERE m.email = ? AND b.private = 1`,
+    )
+      .bind(email)
+      .all<{ id: string }>()
+      .then((r) => new Set(r.results.map((row) => row.id))),
   ]);
-  const elsewhere = (room: string) => !isSmartInboxId(room);
+  const elsewhere = (room: string) =>
+    !isSmartInboxId(room) && !hidden.has(room);
   // The same reading as chat's summary in the Inbox (no person lookup: a stuck thread here is one where your human
   // wrote last 2 days ago or more).
   const brief = classifyBrief({

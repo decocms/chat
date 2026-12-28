@@ -44,6 +44,7 @@ import {
 import { speechAudio } from "./speechToText";
 import { roomSandbox } from "./sandboxRows";
 import { closedRoom, isOrgMainId } from "../shared/dm";
+import { confirmsRoomName } from "../shared/privateRoom";
 import { humanSentVia, type SentVia } from "../shared/sentVia";
 import { ARCHIVED_FOR_ALL_SQL, ARCHIVED_SQL } from "./archived";
 import { FAVORITE_SQL } from "./favorite";
@@ -145,6 +146,7 @@ import {
   ArchivedForAll,
   type ArchivedResult,
   EmailBody,
+  InviteBody,
   ConnectBody,
   ConnectResult,
   InviteAnswerBody,
@@ -392,7 +394,10 @@ export interface ApiServices {
   dismiss(email: string): Promise<void>;
   /** Your answer to a room invite; false = no invite waiting. */
   answerInvite(roomId: string, yes: boolean): Promise<boolean>;
-  invite(roomId: string, email: string): Promise<void>;
+  /** `confirmed`: the owner of a Sala privada typed its name for this invite (shared/privateRoom.ts). */
+  invite(roomId: string, email: string, confirmed?: boolean): Promise<void>;
+  /** A Sala privada's owner and name (shared/privateRoom.ts); null for any other room. */
+  privateRoom(roomId: string): Promise<{ owner: string; title: string } | null>;
   /** "Apagar sala" (src/rooms.ts deleteRoom): the owner deletes a room for everyone; its people's apps refetch. */
   deleteRoom(
     roomId: string,
@@ -506,7 +511,11 @@ export interface ApiServices {
   /** A member approves (invites) or denies a pending request; false = no such pending request. */
   decideRequest(roomId: string, email: string, ok: boolean): Promise<boolean>;
   /** A new room; with `orgId`, in that deco organization of yours ("not_in_org": Studio does not list it for you). */
-  createRoom(title?: string, orgId?: string): Promise<string | "not_in_org">;
+  createRoom(
+    title?: string,
+    orgId?: string,
+    priv?: boolean,
+  ): Promise<string | "not_in_org">;
   /** Your smart Inbox's room, made the first time (src/smartInbox.ts). */
   openSmartInbox(): Promise<string>;
   /** "Adiar" in your smart Inbox's summary: hide one row (book/thread) until then (Book.briefSnooze). */
@@ -560,6 +569,7 @@ export interface ApiServices {
   startRoom(
     text: string,
     orgId?: string,
+    priv?: boolean,
   ): Promise<unknown | false | "not_in_org">;
   /** The request came from our own pages (no Origin, or ours). */
   sameOrigin: boolean;
@@ -1313,6 +1323,9 @@ export const api = roomPosts
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { open } = c.req.valid("json");
+    // A Sala privada (shared/privateRoom.ts) never opens to a company or an organization (src/orgRooms.ts openToMe).
+    if (open && (await svc.privateRoom(id)))
+      return c.json(privateNeverOpens(svc.en), 400);
     const r = await svc.setRoomOrg(id, open);
     if (r === "dm")
       return c.json(
@@ -1342,6 +1355,9 @@ export const api = roomPosts
       id = c.req.param("id");
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const { open } = c.req.valid("json");
+    // A Sala privada (shared/privateRoom.ts) never opens to a company or an organization (src/orgRooms.ts openToMe).
+    if (open && (await svc.privateRoom(id)))
+      return c.json(privateNeverOpens(svc.en), 400);
     const r = await svc.setRoomOrgOpen(id, open);
     if (r === "dm")
       return c.json(
@@ -1745,7 +1761,7 @@ export const accountApi = api
   })
   .post(
     "/api/books/:id/members",
-    body(EmailBody, "invalid email"),
+    body(InviteBody, "invalid email"),
     async (c) => {
       const svc = c.get("svc"),
         id = c.req.param("id");
@@ -1753,13 +1769,38 @@ export const accountApi = api
       // A DM is for its two people (src/dm.ts): start a room to bring a third.
       const closed = closedRoom(id);
       if (closed) return c.json({ error: closed } satisfies ErrorBody, 400);
-      const who = c.req.valid("json").email.trim().toLowerCase();
+      const { email, confirm } = c.req.valid("json"),
+        who = email.trim().toLowerCase();
       if (!svc.isEmail(who))
         return c.json(
           { error: "invalid email", code: "invalid_email" } satisfies ErrorBody,
           400,
         );
-      await svc.invite(id, who);
+      // A Sala privada (shared/privateRoom.ts): only its owner invites, and only with the room's name typed (the
+      // app's confirmation, which says that the person reads the whole history). An older client sends no name.
+      const priv = await svc.privateRoom(id);
+      if (priv && priv.owner !== c.get("email"))
+        return c.json(
+          {
+            error: svc.en
+              ? "Only the owner invites people to a private room."
+              : "Só o dono convida pessoas para uma sala privada.",
+            code: "private_owner_only",
+          } satisfies ErrorBody,
+          403,
+        );
+      if (priv && !confirmsRoomName(confirm ?? "", priv.title))
+        return c.json(
+          {
+            error: svc.en
+              ? "Type the room's name to confirm the invite."
+              : "Digite o nome da sala para confirmar o convite.",
+            code: "private_confirm",
+          } satisfies ErrorBody,
+          400,
+        );
+      await svc.invite(id, who, !!priv);
+      if (priv) svc.track("private_invite", { book: id });
       return c.json(ok, 200);
     },
   )
@@ -2318,6 +2359,13 @@ const notInOrg = (en: boolean) =>
       : "Você não está nessa organização, ou o deco Studio não respondeu. Tente de novo.",
     code: "org_unavailable",
   }) satisfies ErrorBody;
+const privateNeverOpens = (en: boolean) =>
+  ({
+    error: en
+      ? "A private room never opens to a company or an organization."
+      : "Uma sala privada nunca abre para a empresa ou a organização.",
+    code: "private_room",
+  }) satisfies ErrorBody;
 // Your name, new rooms and the home's router. Model answers are parsed with their schema before they leave.
 export const homeApi = roomApi
   .post("/api/me", body(SetNameBody), async (c) => {
@@ -2343,10 +2391,14 @@ export const homeApi = roomApi
   })
   .post("/api/books", body(CreateRoomBody), async (c) => {
     const svc = c.get("svc"),
-      { title, org_id } = c.req.valid("json"),
-      id = await svc.createRoom(title, org_id);
+      { title, org_id, private: priv } = c.req.valid("json"),
+      id = await svc.createRoom(title, org_id, priv);
     if (id === "not_in_org") return c.json(notInOrg(svc.en), 403);
-    svc.track("book_created", { book: id, ...(org_id ? { org: true } : {}) });
+    svc.track("book_created", {
+      book: id,
+      ...(org_id ? { org: true } : {}),
+      ...(priv ? { private: true } : {}),
+    });
     return c.json({ id } satisfies CreateRoomResult, 200);
   })
   .post("/api/groups", body(GroupBody), async (c) => {
@@ -2511,7 +2563,7 @@ export const homeApi = roomApi
         } satisfies ErrorBody,
         400,
       );
-    const out = await svc.startRoom(text, org);
+    const out = await svc.startRoom(text, org, c.req.valid("json").private);
     if (out === false) return c.json(tooManyAsks(svc.en), 429);
     if (out === "not_in_org") return c.json(notInOrg(svc.en), 403);
     return c.json(StartRoomResult.parse(out) satisfies StartRoomResult, 200);

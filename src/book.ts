@@ -3511,13 +3511,15 @@ export class Book extends DurableObject<Env> {
   async presenceLine(bookId: string, event: PresenceEvent) {
     this.bind(bookId);
     if (this.isDm || isRecorder(event.email)) return;
-    // @vibe's posts are off (src/vibePosts.ts): no line, and no stop is held for one.
-    if (!vibeMayPost("presence", this.vibePosts)) return;
+    // @vibe's posts are off (src/vibePosts.ts): no line, and no stop is held for one. In a Sala privada
+    // (shared/privateRoom.ts) everyone always sees who came in, and who invited them.
+    const always = event.t === "join" && (await this.isPrivate());
+    if (!vibeMayPost("presence", this.vibePosts) && !always) return;
     // A stop waits OFF_GRACE (the alarm posts it, presenceOffs); a start in that time cancels it.
     const now = Date.now();
     const { pending, post } = deferOff(this.pendingOffs(), event, now);
     this.set("presence_offs", JSON.stringify(pending));
-    if (post) await this.postPresence(post);
+    if (post) await this.postPresence(post, always);
     else if (event.t === "listen" && !event.on)
       await this.wakeAt(now + OFF_GRACE);
   }
@@ -3544,9 +3546,13 @@ export class Book extends DurableObject<Env> {
         .replace(/[<>\[\]`*_@\p{Cc}]/gu, "")
         .slice(0, 40);
   }
-  private async postPresence(event: PresenceEvent) {
+  /** `always`: a Sala privada's join line, posted with @vibe's posts off too (presenceLine). */
+  private async postPresence(event: PresenceEvent, always = false) {
     const text = presenceText(event, await this.lineName(), this.en);
-    this.vibeSay("presence", "main", text, { tag: "presence", quiet: true });
+    if (always)
+      this.addMessage("main", "ai", text, { tag: "presence", quiet: true });
+    else
+      this.vibeSay("presence", "main", text, { tag: "presence", quiet: true });
   }
   /** A question the plugin's hook asked in the room (permission, AskUserQuestion) that went to the terminal instead:
    *  the hook timed out or Claude Code ended it because the person answered there. Only that person's agent's own
@@ -4681,6 +4687,24 @@ export class Book extends DurableObject<Env> {
       .bind(id)
       .all();
     return r.results.map((m) => m.email as string);
+  }
+  /** A "Sala privada" (shared/privateRoom.ts). Set when the room is made and never changed, so the first answer from
+   *  D1 is kept in the room's storage. A failed read is not kept, and counts as not private only this time. */
+  async isPrivate(): Promise<boolean> {
+    const kept = this.get("private");
+    if (kept === "1" || kept === "0") return kept === "1";
+    const id = this.get("book_id");
+    if (!id || isDmId(id) || isSmartInboxId(id) || isChatChannelId(id))
+      return false;
+    const row = await this.env.DB.prepare(
+      `SELECT private FROM books WHERE id = ?`,
+    )
+      .bind(id)
+      .first<{ private: number | null }>()
+      .catch(() => undefined);
+    if (row === undefined || row === null) return false;
+    this.set("private", row.private ? "1" : "0");
+    return !!row.private;
   }
   /** A direct-message room (src/dm.ts): its id says so, no D1 read. A chat channel is one, with chat as its other
    *  side: no threads, no rename, no grade, no presence lines. */
@@ -15191,8 +15215,13 @@ export class Book extends DurableObject<Env> {
       const joined = url.searchParams.get("joined");
       await this.membersChanged(joined ? [joined] : []);
       const book = this.get("book_id");
+      const by = url.searchParams.get("by");
       if (joined && book)
-        await this.presenceLine(book, { t: "join", email: joined });
+        await this.presenceLine(book, {
+          t: "join",
+          email: joined,
+          ...(by ? { by } : {}),
+        });
       return new Response("ok");
     }
     const email = req.headers.get("x-email");
@@ -15328,14 +15357,15 @@ export class Book extends DurableObject<Env> {
     const [book, people, requests, names, avatars, handles, uids] =
       await Promise.all([
         this.env.DB.prepare(
-          `SELECT title, folder, summary, owner, dm, archived_at, archived_by FROM books WHERE id = ?`,
+          `SELECT title, folder, summary, owner, dm, archived_at, archived_by, private FROM books WHERE id = ?`,
         )
           .bind(bookId)
           .first<
-            Omit<BookMeta, "dm" | "archived"> & {
+            Omit<BookMeta, "dm" | "archived" | "private"> & {
               dm: string | null;
               archived_at: number | null;
               archived_by: string | null;
+              private: number | null;
             }
           >(),
         this.people(),
@@ -15345,13 +15375,21 @@ export class Book extends DurableObject<Env> {
         this.handles(),
         this.uids(),
       ]);
-    const { dm, archived_at, archived_by, ...rest } = book ?? {
+    const {
+      dm,
+      archived_at,
+      archived_by,
+      private: priv,
+      ...plain
+    } = book ?? {
       title: DEFAULT_TITLE,
       owner: email,
       dm: null,
       archived_at: null,
       archived_by: null,
+      private: null,
     };
+    const rest = priv ? { ...plain, private: true } : plain;
     // D1 is the authority for "Arquivar sala" (src/rooms.ts archiveRoom): the room's copy follows it here.
     const archived =
       archived_at != null ? { at: archived_at, by: archived_by ?? "" } : null;

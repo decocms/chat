@@ -48,6 +48,7 @@ import { DECLINE_HOLD_MS } from "./inviteHold";
 import { closedRoom, groupPeople, groupTitle, isChatChannelId, isOrgMainId, isOwnerOnlyId, CHANNEL_REFUSED } from "../shared/dm";
 import { openDm, splitGroup } from "./dm";
 import { openToMe, type MyOrgs } from "./orgRooms";
+import { isPrivateRoom } from "../shared/privateRoom";
 
 // The call's recorder (shared/call.ts) is a member of its own room, with no row: only a link that the Worker
 // signed gives a session for it (src/calls.ts).
@@ -111,12 +112,14 @@ export { DECLINE_HOLD_MS } from "./inviteHold";
 
 /** Puts `who` in the room: they said yes to an invite, or asked to join and were let in. A deleted room (deleteRoom)
  *  takes nobody in, nor does a smart Inbox (its owner's row is made with the room). */
-export async function joinRoom(env: Env, bookId: string, who: string) {
+export async function joinRoom(env: Env, bookId: string, who: string, by?: string) {
   if (isOwnerOnlyId(bookId)) return;
   const [added] = await env.DB.batch([
+    // A Sala privada (shared/privateRoom.ts) takes only someone its owner invited (the invite row, deleted next).
     env.DB.prepare(
       `INSERT OR IGNORE INTO members (book_id, email)
-       SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NOT NULL)`,
+       SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM books WHERE id = ?1 AND (deleted_at IS NOT NULL
+         OR (private = 1 AND NOT EXISTS (SELECT 1 FROM invites i WHERE i.book_id = ?1 AND i.email = ?2 AND i.declined_at IS NULL))))`,
     ).bind(bookId, who),
     env.DB.prepare(`DELETE FROM invites WHERE book_id = ? AND email = ?`).bind(
       bookId,
@@ -124,8 +127,9 @@ export async function joinRoom(env: Env, bookId: string, who: string) {
     ),
   ]);
   // A new member row: the room's presence line says they joined (src/book.ts presenceLine).
+  // `by`: who invited them (answerInvite), for the line's "a convite de".
   const joined = added?.meta.changes
-    ? `?joined=${encodeURIComponent(who)}`
+    ? `?joined=${encodeURIComponent(who)}${by ? `&by=${encodeURIComponent(by)}` : ""}`
     : "";
   await bookStub(env, bookId).fetch(`https://book/members-changed${joined}`, {
     method: "POST",
@@ -166,7 +170,7 @@ export async function answerInvite(
     .bind(bookId, who)
     .first<{ inviter: string }>();
   if (!inv) return false;
-  if (yes) await joinRoom(env, bookId, who);
+  if (yes) await joinRoom(env, bookId, who, inv.inviter);
   else {
     await env.DB.prepare(
       `UPDATE invites SET declined_at = ? WHERE book_id = ? AND email = ?`,
@@ -262,14 +266,15 @@ export const docRoomStub = (env: Env, id: string, epic?: string) =>
   env.DOC_ROOMS.get(env.DOC_ROOMS.idFromName(docRoomName(id, epic)));
 
 /** A new room. `orgId`: one of the person's deco organizations (the caller checks it with Studio); the room starts
- *  private inside it (`org_open` 0: "Aberta para membros da organização" turns it on). */
-export async function createBook(env: Env, email: string, title?: string, orgId?: string) {
+ *  private inside it (`org_open` 0: "Aberta para membros da organização" turns it on). `priv`: a "Sala privada"
+ *  (shared/privateRoom.ts), only now: nothing turns it on or off later. */
+export async function createBook(env: Env, email: string, title?: string, orgId?: string, priv?: boolean) {
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO books (id, title, folder, summary, owner, created_at, updated_at, org_id) VALUES (?, ?, NULL, '', ?, ?, ?, ?)`,
-    ).bind(id, (title || "Nova sala").slice(0, 120), email, now, now, orgId ?? null),
+      `INSERT INTO books (id, title, folder, summary, owner, created_at, updated_at, org_id, private) VALUES (?, ?, NULL, '', ?, ?, ?, ?, ?)`,
+    ).bind(id, (title || "Nova sala").slice(0, 120), email, now, now, orgId ?? null, priv ? 1 : null),
     env.DB.prepare(`INSERT INTO members (book_id, email) VALUES (?, ?)`).bind(
       id,
       email,
@@ -289,10 +294,12 @@ export async function inviteMember(
   bookId: string,
   who: string,
   inviterLang: Lang = "pt",
-  o: { joined?: boolean } = {},
+  o: { joined?: boolean; confirmed?: boolean } = {},
 ) {
-  // The routes refuse first, with the reason. This is the last door: no invite row and no email for a closed room.
+  // The routes refuse first, with the reason. This is the last door: no invite row and no email for a closed room,
+  // nor for a Sala privada unless its owner confirmed this invite in the app (`confirmed`, POST /api/books/:id/members).
   if (closedRoom(bookId)) return;
+  if (!o.confirmed && (await isPrivateRoom(env.DB, bookId))) return;
   if (o.joined) {
     // Let in from an access request: they're a member already, the email only tells them.
   } else if (await isMember(env.DB, bookId, who)) {
@@ -678,7 +685,8 @@ export async function waitCountsFor(db: D1Database, email: string) {
 
 // Search across the person's rooms (⌘K and MCP search): the newest-opened 30 rooms, each asked in parallel
 // (Book.search), merged newest first. A room archived for everyone (books.archived_at) is left out, except when the
-// search names it (`room`): the search inside an archived room still works. Worst case per call: 30 DO calls, no
+// search names it (`room`): the search inside an archived room still works. A "Sala privada" (shared/privateRoom.ts)
+// is left out the same way, also for its members: only the search inside it finds its words. Worst case per call: 30 DO calls, no
 // network or model call behind them.
 // ponytail: fan-out over rooms; a D1 index of messages if people get hundreds of rooms.
 /** `agent`: an agent's search, only in the rooms where it is on (src/delivery.ts). */
@@ -693,7 +701,7 @@ export async function searchRooms(
     await env.DB.prepare(
       `SELECT b.id, b.title FROM books b JOIN members m ON m.book_id = b.id
        LEFT JOIN agents ag ON ag.id = ?3 ${seatJoin("b.id")}
-       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NOT NULL OR b.archived_at IS NULL) AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${seatOn("b.id")} = 1)
+       WHERE m.email = ?1 AND m.archived_at IS NULL AND (?2 IS NOT NULL OR (b.archived_at IS NULL AND coalesce(b.private, 0) = 0)) AND (?2 IS NULL OR b.id = ?2) AND (?3 IS NULL OR ${seatOn("b.id")} = 1)
        ORDER BY coalesce(m.opened_at, 0) DESC, b.updated_at DESC LIMIT 30`,
     )
       .bind(email, room ?? null, agent ?? null)

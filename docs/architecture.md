@@ -482,6 +482,13 @@ Viktor, 2026-12-18. A room can belong to an organization of deco Studio. deco.ch
 - "Parece um segredo" (six texts) is `secret`. "Muitas tentativas" (five texts and "rate limited") is `rate_limited`.
 - Add a code only at the end of the list. Do not rename or remove one: the native apps match on them.
 
+### Private rooms ("Sala privada")
+
+- `books.private = 1`, set only when the room is made (`POST /api/books/start` or `POST /api/books` with `private: true`) and never changed (Gui, 2026-12-28: like a browser's private window). `shared/privateRoom.ts` has the one helper (`isPrivateRoom`), the SQL form (`PRIVATE_SQL`) and the name check (`confirmsRoomName`). The `Book` keeps the flag in its storage after the first read (`Book.isPrivate`). `/api/me` (`MeBook.private`) and `room.get` (`book.private`) send it for the badge.
+- Search: `searchRooms` (`src/rooms.ts`) leaves the room out unless its id is given, for the person's Cmd+K and for every agent. The app also leaves it out of Search's room list and recent places.
+- Agents: `seatOn` (`src/delivery.ts`) gives no inherited seat in the room (no seat of its own = off), `canAdopt` (`src/agentEntity.ts`) never adopts there, and `switch_claude` refuses to switch on there: only the person's switch in the app turns an agent on. The agents' `inbox` lists the room only to an agent that is on there; `my_work` never lists it.
+- The ways in: `POST /api/books/:id/members` takes an invite only from the owner, with `confirm` = the room's name (`private_owner_only`, `private_confirm`); `inviteMember` writes no invite without that confirmation; `joinRoom` takes only a person with an open invite; the `invite` tool refuses; `mentionInvites`, `openToMe`, `requestAccess` and `decideRequest` refuse; `POST /api/books/:id/org` and `/org-open` refuse to open it (`private_room`); `roomAccess` (`src/access.ts`) answers `missing` with no title to anybody who is not a member or invited, and no title signed out. The join line ("X entrou na sala a convite de Y.") always posts in a private room, also with @vibe's posts off.
+
 ## Security
 
 - The session cookie is HttpOnly, Secure, SameSite=Lax and signed with HMAC.

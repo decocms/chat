@@ -14,7 +14,7 @@ import {
 // The tables that the query reads, as src/index.ts makes them (SCHEMA, ALTERS, POST_ALTERS). No ANALYZE: like D1, the
 // planner has no statistics.
 const SCHEMA = [
-  `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, updated_at INTEGER, archived_at INTEGER)`,
+  `CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT, updated_at INTEGER, archived_at INTEGER, private INTEGER)`,
   `CREATE TABLE members (book_id TEXT, email TEXT, archived_at INTEGER, PRIMARY KEY (book_id, email))`,
   `CREATE INDEX members_email ON members (email)`,
   `CREATE TABLE agents (id TEXT PRIMARY KEY, email TEXT, client TEXT, model TEXT, created_at INTEGER, seen_at INTEGER,

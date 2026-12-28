@@ -31,6 +31,8 @@ export const BookMetaSchema = z.object({
   dm: maybe(z.boolean()),
   /** Archived for everyone (shared/roomArchive.ts): when, and the email of the member who did it. Absent = not. */
   archived: maybe(z.object({ at: num, by: str })),
+  /** A "Sala privada" (shared/privateRoom.ts): set when the room is made, never changed. Absent = an ordinary room. */
+  private: maybe(z.boolean()),
 });
 export type BookMeta = z.infer<typeof BookMetaSchema>;
 export const SuggestionSchema = z.object({

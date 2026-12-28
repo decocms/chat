@@ -347,7 +347,11 @@ const ARCHIVED_BY_ALTER = `ALTER TABLE books ADD COLUMN archived_by TEXT`;
 // The Inbox's read point (src/forYou.ts, for_you.read_id): every for_you write of a room names it, so a swallowed ALTER
 // would stop the Inbox's projection. Checked the same way.
 const FOR_YOU_READ_ALTER = `ALTER TABLE for_you ADD COLUMN read_id INTEGER`;
+// "Sala privada" (shared/privateRoom.ts): search, the ways in and the agents' delivery read it, so a swallowed ALTER
+// must not be marked as done. Checked the same way.
+const PRIVATE_ALTER = `ALTER TABLE books ADD COLUMN private INTEGER`;
 const CHECKED_COLUMNS = [
+  { probe: `SELECT private FROM books LIMIT 0`, alter: PRIVATE_ALTER },
   { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
   { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
   { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
@@ -481,6 +485,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN org_open INTEGER`,
   `ALTER TABLE books ADD COLUMN org_open_by TEXT`,
   `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
+  // 1 = a "Sala privada" (shared/privateRoom.ts): set when the room is made, never changed. Null = an ordinary room.
+  PRIVATE_ALTER,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
