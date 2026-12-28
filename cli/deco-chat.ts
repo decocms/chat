@@ -1870,6 +1870,25 @@ const usageScanDue = () => {
     Date.now() >= (s.until ?? 0)
   );
 };
+let maintainAt = 0;
+/** The CLI's own update, the one-time token backfill and the token scanner run in a detached child (`deco-chat
+ *  maintain`): a scan of GBs of transcripts must not keep a listen alive after it returns, nor slow a runner pass. */
+function spawnMaintain() {
+  // A runner calls this every pass (≤15 s): one child per 5 min at most, while the last one writes its state.
+  if (Date.now() - maintainAt < 5 * 60e3) return;
+  const due = (f: string, ms: number) => {
+    const m = readJson<{ at?: number; done?: number }>(f, {});
+    return !m.done && Date.now() - (m.at ?? 0) > ms;
+  };
+  if (!(due(UPDATE, 6 * 3600_000) || due(BACKFILL, 3600_000) || usageScanDue())) return;
+  maintainAt = Date.now();
+  spawn(process.execPath, [...SELF, "maintain"], {
+    detached: true,
+    stdio: "ignore",
+    env: process.env,
+    cwd: process.cwd(),
+  }).unref();
+}
 async function usageScan(agent: string, tools: Tool[] | undefined) {
   if (!usageScanDue()) return;
   // One scanner at a time: two would read the same bytes. The state is written only while holding the lock.
@@ -5385,23 +5404,7 @@ async function main() {
             : `deco.chat: não deu para pegar @${take}; você é ${you} nesta sala.\n`,
         );
       }
-      // The CLI's own update and the one-time token backfill run in a detached child (`deco-chat maintain`): a scan of GBs
-      // of transcripts must not keep this listen alive after it returns, nor slow it.
-      const due = (f: string, ms: number) => {
-        const m = readJson<{ at?: number; done?: number }>(f, {});
-        return !m.done && Date.now() - (m.at ?? 0) > ms;
-      };
-      if (
-        due(UPDATE, 6 * 3600_000) ||
-        due(BACKFILL, 3600_000) ||
-        usageScanDue()
-      )
-        spawn(process.execPath, [...SELF, "maintain"], {
-          detached: true,
-          stdio: "ignore",
-          env: process.env,
-          cwd: process.cwd(),
-        }).unref();
+      spawnMaintain();
       {
         const u = readJson<{ at?: number; latest?: string; told?: number }>(
           UPDATE,
@@ -6151,6 +6154,7 @@ async function main() {
             );
           } // no claude CLI, offline: next hour
         }
+        spawnMaintain(); // a machine with only the runner also counts its tokens
         const t0 = Date.now();
         try {
           await runnerPass(agent, tools);
