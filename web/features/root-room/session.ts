@@ -293,8 +293,7 @@ export function createRootRoomSession(options: {
     }
     // Yours alone, and no part of the room's copy: kept in memory only (schedule/store.ts), never saved.
     if (event.t === "scheduled") {
-      if (previous)
-        scheduled.receive(scheduledKey(previous.me, roomId), event);
+      if (previous) scheduled.receive(scheduledKey(previous.me, roomId), event);
       return;
     }
     if (event.t === "epicsPatch" && previous) {

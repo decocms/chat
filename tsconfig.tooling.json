@@ -62,6 +62,8 @@
     "scripts/composer-paste-browser.ts",
     "scripts/voice-message-browser.ts",
     "scripts/voice-message.test.ts",
+    "scripts/schedule-browser.ts",
+    "scripts/schedule-times.test.ts",
     "scripts/documents-browser.ts",
     "scripts/documents-ownership-browser.ts",
     "scripts/account-browser.ts",
