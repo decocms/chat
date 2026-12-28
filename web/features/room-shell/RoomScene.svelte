@@ -163,6 +163,7 @@
         captured.roomGeneration,
       ]),
       current,
+      initialMobile: window.matchMedia(MOBILE_QUERY).matches,
       documentHidden: untrack(
         () =>
           isConversationRoom(get(personal).me, captured.roomId) ||
@@ -181,8 +182,6 @@
     ),
     view = owner.state,
     geometry = layout.state;
-  // A phone draws no computer layout first. After the room's own start, which read the link that opened it.
-  if (window.matchMedia(MOBILE_QUERY).matches) layout.startAsPhone();
   // A room archived for everyone (shared/roomArchive.ts): read-only, with who and when on top and "Restaurar" (any
   // member) in the banner and in the composer's place. The room's meta carries it (Book.roomSnapshot, the meta event).
   const archived = $derived($view?.header.room.book.archived ?? null);

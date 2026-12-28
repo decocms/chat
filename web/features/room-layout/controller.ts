@@ -115,7 +115,7 @@ export function createRoomLayout(
     sidebarCollapsed:
       options.sidebarCollapsed ?? threadsClosedBefore(browser.storage),
     sidebarPeek: false,
-    mobile: false,
+    mobile: options.initialMobile ?? false,
     closingUnconfirmed: false,
     presentedSheet: null,
     columnSliding: null,
@@ -186,9 +186,6 @@ export function createRoomLayout(
   const controller: RoomLayoutController = {
     state,
     read: () => value,
-    startAsPhone() {
-      if (active && !geometry && !value.mobile) publish({ mobile: true });
-    },
     setPane(requested, flags = {}) {
       // Decisões lives inside the Doc pane (chat-desktop #156): asking for it opens the Doc with the log shown.
       const next = requested === "decisions" ? "doc" : requested;
