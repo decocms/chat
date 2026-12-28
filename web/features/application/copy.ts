@@ -144,7 +144,41 @@ const EN: Readonly<Record<string, string>> = {
   "Escolha uma opção": "Choose an option",
   "Ainda sem confirmação.": "Not confirmed yet.",
   "Ouvindo… Escape para parar.": "Listening… Escape to stop.",
-  "Ditar mensagem": "Dictate message",
+  "Ditar texto": "Dictate text",
+  "Gravar mensagem de voz": "Record voice message",
+  "Gravação de voz": "Voice recording",
+  "Mensagem de voz enviada": "Voice message sent",
+  "Mensagem de voz de {who}, {time}": "Voice message from {who}, {time}",
+  "Enviar mensagem de voz": "Send voice message",
+  "Enviando mensagem de voz…": "Sending voice message…",
+  "A mensagem de voz não foi enviada. Ela está em Nova thread.":
+    "The voice message was not sent. It is in New thread.",
+  "Descartar gravação": "Discard recording",
+  "Pausar gravação": "Pause recording",
+  "Continuar gravando": "Keep recording",
+  "Ouvir gravação": "Listen to the recording",
+  "Deslize para cancelar": "Slide to cancel",
+  Gravando: "Recording",
+  "Gravação pausada": "Recording paused",
+  "Gravação descartada": "Recording discarded",
+  "Gravação cancelada": "Recording canceled",
+  "Gravação travada": "Recording locked",
+  "Gravação curta demais.": "The recording is too short.",
+  "A gravação chegou ao limite de {n} minutos.":
+    "The recording reached the limit of {n} minutes.",
+  "Nenhum microfone encontrado.": "No microphone found.",
+  "Não deu para gravar.": "Couldn't record.",
+  "Não deu para ouvir.": "Couldn't play it.",
+  "Posição do áudio": "Audio position",
+  "{at} de {total}": "{at} of {total}",
+  "Velocidade {speed}": "Speed {speed}",
+  "Não ouvida": "Not played",
+  "Transcrevendo…": "Transcribing…",
+  "Sem transcrição.": "No transcript.",
+  Ouvir: "Play",
+  Transcrição: "Transcript",
+  "Ver tudo": "Show all",
+  voz: "voice",
   Negrito: "Bold",
   Itálico: "Italic",
   Sublinhado: "Underline",
@@ -258,9 +292,17 @@ const EN: Readonly<Record<string, string>> = {
   "Quem vê este app": "Who can see this app",
   "Público: qualquer pessoa com o link": "Public: anyone with the link",
   "Privado: só quem está na sala": "Private: only people in the room",
+  "Sala privada: só membros abrem este app":
+    "Private room: only members open this app",
   "Só quem está na sala": "Only people in the room",
   "Qualquer pessoa com o link": "Anyone with the link",
   "Link público": "Public link",
+  "Link do app na sala": "Link to the app in the room",
+  "Abre a sala com o app ao lado": "Opens the room with the app beside it",
+  "Link direto do app": "Direct link to the app",
+  "Só o app, para qualquer pessoa com o link":
+    "Just the app, for anyone with the link",
+  "Só o app, para quem está na sala": "Just the app, for people in the room",
   "Link desativado": "Link turned off",
   "Link copiado. Qualquer pessoa com o link vê este app.":
     "Link copied. Anyone with the link can see this app.",
@@ -514,6 +556,7 @@ const EN: Readonly<Record<string, string>> = {
   "Voltar para os threads da sala": "Back to the room's threads",
   "Abrir os threads de {name}": "Open the threads of {name}",
   "Voltar para o chat": "Back to the chat",
+  "Voltar para {place}": "Back to {place}",
   "Voltar pro doc": "Back to the doc",
   "Sala principal": "Main thread",
   Hoje: "Today",
@@ -1387,7 +1430,6 @@ const EN: Readonly<Record<string, string>> = {
   "Ver a tela de {name}": "See {name}'s screen",
   "Tela cheia": "Full screen",
   "Call da sala": "The room's call",
-  Gravando: "Recording",
   "Esta call não está sendo gravada": "This call is not being recorded",
   "Gravando: esta call vai para o Grain": "Recording: this call goes to Grain",
   "Microfone desligado": "Microphone off",
@@ -2219,6 +2261,28 @@ const EN: Readonly<Record<string, string>> = {
   "Reconectando…": "Reconnecting…",
   "Sem conexão": "No connection",
   Conectado: "Connected",
+  // "Sala privada" (shared/privateRoom.ts): its badge, its invite step and its refusals.
+  "Sala sem acesso": "Room you can't open",
+  "Fora da busca e dos outros agents. Só o dono convida.":
+    "Left out of search and of other agents. Only the owner invites.",
+  "{name} vai ler todo o histórico desta sala privada.":
+    "{name} will read the whole history of this private room.",
+  "{n} pessoas vão ler todo o histórico desta sala privada.":
+    "{n} people will read the whole history of this private room.",
+  "Mensagens, threads, doc e arquivos, desde o começo. Todos na sala veem quem entrou e quem convidou.":
+    "Messages, threads, doc and files, from the start. Everyone in the room sees who joined and who invited them.",
+  "Digite “{room}” para confirmar": "Type “{room}” to confirm",
+  "Esta é uma sala privada: só o dono convida pessoas.":
+    "This is a private room: only its owner invites people.",
+  "Confirmar convite": "Confirm invite",
+  "Só o dono convida pessoas para uma sala privada.":
+    "Only the owner invites people to a private room.",
+  "Digite o nome da sala para confirmar o convite.":
+    "Type the room's name to confirm the invite.",
+  "Uma sala privada nunca abre para a empresa ou a organização.":
+    "A private room never opens to a company or an organization.",
+  "Um app de sala privada nunca ganha link público.":
+    "An app of a private room never gets a public link.",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

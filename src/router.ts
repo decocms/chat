@@ -103,6 +103,24 @@ async function haiku(
   return { ...output, cost: providerCost(usage) };
 }
 
+/** What the fixed rules read from a routed message, apart from the @names of your agents (they need D1). */
+const ruleInput = (m: Msg, email: string) => ({
+  ...m,
+  reply_own_agent: !!(m.addr?.reply_agent || m.addr?.reply_agent_id),
+  their_agent: m.author !== email && !!m.addr?.at_ids?.length,
+  yours: !!(
+    m.addr?.reply_agent ||
+    m.addr?.reply_agent_id ||
+    m.addr?.thread_owner ||
+    m.addr?.thread_owner_id
+  ),
+});
+
+/** A message the fixed rules decide (skip, ignore or wake) needs no model, so it does not count toward a burst. Read
+ *  without your agents' @names (D1): your message that names one counts, as before. */
+const needsModel = (m: Msg, email: string) =>
+  rule(ruleInput(m, email), email) === null;
+
 /** One message through the router. Never throws: a failure is "wake". */
 async function route(
   env: Env,
@@ -121,7 +139,15 @@ async function route(
   // in router_log (and the Arm type) for the history.
   const arm: Arm = "hybrid";
   try {
-    const j = await jev(env, name, memory, m);
+    const j = await jev(env, name, memory, {
+      ...m,
+      unaddressed:
+        !m.mentions_you &&
+        !addressHandles(m.text).length && // raw-text: the router's message comes flat from Book.routerInput (links read as @names)
+        !ruleInput(m, email).yours &&
+        m.epic_owner !== email &&
+        m.reply_author !== email,
+    });
     if (!j)
       return {
         arm,
@@ -221,9 +247,8 @@ export async function decideMessage(
     : undefined;
   const fixed = rule(
     {
-      ...m,
+      ...ruleInput(m, me.email),
       to_own_agent: !!names && at.some((h) => names.has(h)),
-      reply_own_agent: !!(m.addr?.reply_agent || m.addr?.reply_agent_id),
       tags_people:
         m.author === me.email && peopleTagged(input.name, m.text).length > 0, // raw-text: the router's message comes flat from Book.routerInput
     },
@@ -374,9 +399,12 @@ export async function gate(
         wake = await forMe(idList(known.to_ids));
       continue;
     }
-    // A burst (more than MAX_ROUTED undecided messages) is real work: wake without asking the model about the rest.
-    // One in a loop of agents (src/agentRun.ts) is no work: the rule ignores it, so it does not count.
-    if (!rulesOnly && !m.looped && ++routed > MAX_ROUTED) return { wake: true, upTo };
+    // A burst (more than MAX_ROUTED messages for the model) is real work: wake without asking the model about the
+    // rest. One the fixed rules decide (another person's agent, a loop of agents, a reply to someone else) costs no
+    // model and does not count: in a busy room those alone woke the agent for nothing (Gui, 26/12: 39 of 114 wakes
+    // that did nothing in his room had 9 or more new messages).
+    if (!rulesOnly && needsModel(m, me.email) && ++routed > MAX_ROUTED)
+      return { wake: true, upTo };
     const out = await stub.routeOnce(
       bookId,
       me.email,

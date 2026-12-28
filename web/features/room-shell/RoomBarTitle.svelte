@@ -10,6 +10,7 @@
   import MutationStatus from "../room-sidebar/MutationStatus.svelte";
   import { dmPeer } from "../room-scope/model";
   import Icon from "../../lib/studio/Icon.svelte";
+  import Badge from "../../lib/studio/Badge.svelte";
   import { localTimes } from "../chat/time";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import RoomCrumbLink from "./RoomCrumbLink.svelte";
@@ -270,6 +271,12 @@
           >{/if}</span
       >{/if}
   </h2>
+  {#if room.book.private}<!-- A Sala privada (shared/privateRoom.ts): said beside its name, in the room and its threads. --><Badge
+      variant="muted"
+      data-private-room-badge
+      title={t("Fora da busca e dos outros agents. Só o dono convida.")}
+      ><Icon icon="lock-01" />{t("Sala privada")}</Badge
+    >{/if}
   {#if roomHeading && !crumb}<StateBadge
       input={{ waits: vb.waitsIn("main"), count: vb.needsYouIn("main") }}
       {t}

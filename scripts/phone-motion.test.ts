@@ -7,7 +7,13 @@ import {
   applicationRoute,
   createApplicationRouter,
 } from "../web/features/app-navigation/router";
-import { entryPlace, keepInApp } from "../web/features/navigation/back";
+import {
+  entryFrom,
+  entryPlace,
+  inAppEntry,
+  keepInApp,
+} from "../web/features/navigation/back";
+import { backLabel } from "../web/features/navigation/backLabel";
 import {
   pageMotion,
   type NavigationKind,
@@ -149,5 +155,49 @@ describe("the saved room before its first draw", () => {
       root.open(id, "main");
       expect(root.read().phase).toBe("loading");
     }
+  });
+});
+
+describe("the phone bar's back slot (Escada)", () => {
+  const label = (from: string | null, thread = "main") =>
+    backLabel({
+      from,
+      roomId: ROOM,
+      thread,
+      roomTitle: "Produto",
+      homeTab: "rooms",
+      title: (id) => (id === OTHER ? "Marketing" : undefined),
+      threadTitle: (id) => (id === "t1" ? "Checklist" : undefined),
+      t: (pt) => pt,
+    });
+  test("names the page before", () => {
+    expect(label("/", "t1")).toBe("Salas");
+    expect(label(`/b/${INBOX}`, "t1")).toBe("Inbox");
+    expect(label(`/b/${ROOM}?threads=1`, "t1")).toBe("Produto");
+    expect(label(`/b/${OTHER}`, "t1")).toBe("Marketing");
+    expect(label(`/b/${ROOM}?t=t1`)).toBe("Checklist");
+    expect(label("/settings")).toBe("Voltar");
+  });
+  test("with no page before, names the parent", () => {
+    expect(label(null, "t1")).toBe("Produto");
+    expect(label(null)).toBe("Salas");
+    expect(
+      backLabel({
+        from: null,
+        roomId: INBOX,
+        thread: "t1",
+        roomTitle: "Inbox",
+        homeTab: "threads",
+        title: () => undefined,
+        threadTitle: () => undefined,
+        t: (pt) => pt,
+      }),
+    ).toBe("Inbox");
+  });
+  test("the entry keeps where it came from through a replace", () => {
+    const entry = inAppEntry(null, "/?x");
+    expect(entryFrom(entry)).toBe("/?x");
+    expect(entryFrom(keepInApp(entry))).toBe("/?x");
+    expect(entryFrom({ vbFrom: "/" })).toBeNull();
   });
 });

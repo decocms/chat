@@ -85,7 +85,12 @@ const pt = {
   roomOrg: "Organização",
   roomOrgNone: "Nenhuma",
   roomOrgHelp:
-    "A sala começa privada. Em Pessoas, abra para os membros da organização.",
+    "A sala começa fechada. Em Pessoas, abra para os membros da organização.",
+  privateRoom: "Sala privada",
+  privateRoomHelp:
+    "Fica fora da busca e dos outros agents. Só você convida. Só dá para escolher agora.",
+  privateRoomOn:
+    "Ninguém citado no texto é convidado e nenhum modelo lê a sala. Não é criptografada de ponta a ponta: quem opera o deco.chat tem acesso técnico aos dados.",
   newRoom: "Nova",
   openedBy: "{who} abriu · {n} pessoas",
   openedByOne: "{who} abriu · 1 pessoa",
@@ -389,7 +394,12 @@ const en: Record<keyof typeof pt, string> = {
   roomOrg: "Organization",
   roomOrgNone: "None",
   roomOrgHelp:
-    "The room starts private. In People, open it to the organization's members.",
+    "The room starts closed. In People, open it to the organization's members.",
+  privateRoom: "Private room",
+  privateRoomHelp:
+    "Left out of search and of other agents. Only you invite people. You choose it only now.",
+  privateRoomOn:
+    "Nobody named in the text is invited, and no model reads the room. It is not end-to-end encrypted: the people who operate deco.chat have technical access to the data.",
   newRoom: "New",
   openedBy: "Opened by {who} · {n} people",
   openedByOne: "Opened by {who} · 1 person",

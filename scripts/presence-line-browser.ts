@@ -401,7 +401,7 @@ try {
   const byHand = await connectTestAgent(base, ANA, "Codex");
   await byHand.switchOn(room!);
   const runner = await connectTestAgent(base, ANA, "deco-chat", {
-    "x-deco-chat-cli": "1.10.204",
+    "x-deco-chat-cli": "1.10.217",
   });
   const machine = {
     id: `m_${"ab".repeat(16)}`,
@@ -429,7 +429,7 @@ try {
   const own = await connectTestAgent(base, ANA, "Claude Code", {
     "x-deco-chat-agent": launch.token,
     "x-deco-chat-machine": machine.id,
-    "x-deco-chat-cli": "1.10.204",
+    "x-deco-chat-cli": "1.10.217",
   });
   await own("read_room", { room_id: room });
   const REQUEST = "Publica a versão nova no site de teste?";

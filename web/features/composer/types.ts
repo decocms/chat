@@ -67,6 +67,11 @@ export type ComposerProps = {
   speechFactory?: SpeechFactory | null;
   mediaFactory?: FireCaptureFactory | null;
   voice?: ComposerVoicePort;
+  /** false: the mic records no voice message here (a composer whose send takes only text). */
+  voiceMessages?: boolean;
+  /** For a composer with no chat over it to show an unsent message: a line says that the voice message is going, and
+   *  one that fails comes back to the box; this hears it. */
+  onvoiceback?: () => void;
   /** Where the @, # and : suggestions open. "field" (the room's): over what is above the field. "panel": over what
    *  is above the composer's positioned host (Nova thread's dialog: above the dialog, so its header stays in sight).
    *  "below": in the composer's flow under the field (Nova thread's phone drawer, or a dialog with no room above). */

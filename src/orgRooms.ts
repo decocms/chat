@@ -7,13 +7,15 @@
 //   Who is a member comes from Studio for each person (src/studioOrgs.ts orgsFor), never from D1.
 // A DM never opens. Only D1 here (the organizations come in as a function), so the rules run without the Worker.
 import { closedRoom, isOrgMainId } from "../shared/dm";
+import { isPrivateRoom } from "../shared/privateRoom";
 import { orgDomain } from "./orgDomains";
 import type { OrgRoom, RoomOrgResult } from "../shared/schemas";
 
 /** The ids of your deco organizations (src/studioOrgs.ts orgsFor). Called only when a room needs them. */
 export type MyOrgs = () => Promise<readonly { id: string; name: string }[]>;
 
-/** The room is open to you, and is not a DM: asking to join it makes you a member at once. Open to your email
+/** The room is open to you, and is not a DM nor a Sala privada (shared/privateRoom.ts, never open): asking to join it
+ *  makes you a member at once. Open to your email
  *  domain, or open to the members of its deco organization (a main room always is) and you are one. */
 export async function openToMe(
   db: D1Database,
@@ -24,7 +26,7 @@ export async function openToMe(
   if (closedRoom(roomId)) return false;
   const room = await db
     .prepare(
-      `SELECT org, org_id, org_open FROM books WHERE id = ? AND dm IS NULL AND deleted_at IS NULL`,
+      `SELECT org, org_id, org_open FROM books WHERE id = ? AND dm IS NULL AND deleted_at IS NULL AND coalesce(private, 0) = 0`,
     )
     .bind(roomId)
     .first<{ org: string | null; org_id: string | null; org_open: number | null }>();
@@ -262,6 +264,8 @@ export async function requestAccess(
   )
     return "not_found";
   if (await p.isMember(roomId)) return "member";
+  // A Sala privada (shared/privateRoom.ts) takes no access request: to anyone outside it, it does not exist.
+  if (await isPrivateRoom(p.db, roomId)) return "not_found";
   if (await openToMe(p.db, roomId, email, myOrgs)) {
     await p.join(roomId);
     p.track("org_room_joined", roomId);

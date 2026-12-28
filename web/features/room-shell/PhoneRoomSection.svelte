@@ -55,6 +55,7 @@
         {lang}
         ago={sidebar.vb.ago}
         {phone}
+        onself={email === sidebar.room.me ? onself : undefined}
       />{/snippet}
     {#snippet agents(
       email: string,

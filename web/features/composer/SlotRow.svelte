@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
   import { cn } from "../../lib/studio/utils";
   import type { SlotRowView } from "./slotRows";
@@ -10,14 +11,14 @@
 <div
   data-slot-row
   class={cn(
-    "flex h-15 min-w-0 shrink-0 items-center gap-2 px-3 md:h-13",
+    "flex h-15 min-w-0 shrink-0 items-center gap-2.5 px-3 md:h-13 md:px-2",
     enter && "animate-step-in motion-reduce:animate-none",
   )}
 >
   <span
     aria-hidden="true"
     class={cn(
-      "flex size-6 shrink-0 items-center justify-center rounded-md bg-background",
+      "flex size-9 shrink-0 items-center justify-center rounded-lg bg-input",
       row.tone === "failed"
         ? "text-destructive-text"
         : row.tone === "you"
@@ -26,7 +27,7 @@
     )}
     ><Icon
       icon={row.icon}
-      size={14}
+      size={18}
       class={row.pulse
         ? "animate-pulse-brightness motion-reduce:animate-none"
         : ""}
@@ -46,18 +47,22 @@
           {row.detail}
         </p>{/if}{/key}
   </div>
-  {#if row.actions.length}<div class="flex shrink-0 items-center gap-1">
-      {#each row.actions as action (action.key)}<button
-          type="button"
+  {#if row.actions.length}<div class="flex shrink-0 items-center gap-1.5">
+      {#each row.actions as action (action.key)}<!-- 32 px to see, 44 px to touch. --><Button
+          variant="outline"
           data-slot-action={action.key}
           aria-expanded={action.expanded}
           title={action.hint ?? (action.icon ? action.label : undefined)}
           disabled={action.disabled}
-          class="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-background px-2.5 py-2 font-sans text-sm text-foreground transition-colors hover:border-border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none md:min-h-9 md:px-3"
+          class={cn(
+            "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] motion-reduce:transition-none",
+            action.icon &&
+              "max-md:size-8 max-md:px-0 max-md:after:-inset-x-1.5",
+          )}
           onclick={() => action.run?.()}
           >{#if action.icon}<Icon icon={action.icon} size={16} />{/if}<span
             class={action.icon ? "max-md:sr-only" : ""}>{action.label}</span
-          ></button
+          ></Button
         >{/each}
     </div>{/if}
   {#if row.close}{@const close = row.close}<button

@@ -222,8 +222,42 @@ async function run(width: number, scheme: "light" | "dark") {
           const box = node.getBoundingClientRect();
           const parts = [...node.querySelectorAll("button, [data-slot-title]")];
           const detail = node.querySelector("[data-slot-detail]");
+          const icon = node.firstElementChild!.getBoundingClientRect(),
+            glyph = node.firstElementChild!.querySelector("svg")!,
+            text = node
+              .querySelector("[data-slot-title]")!
+              .getBoundingClientRect();
           return {
             height: box.height,
+            shape: [
+              icon.width,
+              icon.height,
+              glyph.getBoundingClientRect().width,
+              Math.round(icon.left - box.left),
+              Math.round(text.left - icon.right),
+            ],
+            // Each button: its height, and the points 21 px over, under and beside its middle that press it.
+            buttons: [
+              ...node.querySelectorAll<HTMLButtonElement>(
+                "[data-slot-action]:enabled",
+              ),
+            ].map((one) => {
+              const at = one.getBoundingClientRect(),
+                x = at.left + at.width / 2,
+                y = at.top + at.height / 2;
+              return {
+                key: one.dataset.slotAction,
+                height: at.height,
+                touch: [
+                  [0, -21],
+                  [0, 21],
+                  [-21, 0],
+                  [21, 0],
+                ].filter(([dx, dy]) =>
+                  one.contains(document.elementFromPoint(x + dx!, y + dy!)),
+                ).length,
+              };
+            }),
             hidden:
               !!detail &&
               detail.getBoundingClientRect().bottom >
@@ -246,6 +280,16 @@ async function run(width: number, scheme: "light" | "dark") {
     );
     for (const one of found.rows) {
       assert.equal(one.height, phone ? 60 : 52, `${tag} ${step}: row height`);
+      // The icon's square, its glyph, the row's side space and the space to the text.
+      assert.deepEqual(
+        one.shape,
+        [36, 36, 18, phone ? 12 : 8, 10],
+        `${tag} ${step}: the icon`,
+      );
+      for (const { key, height, touch } of one.buttons) {
+        assert.equal(height, 32, `${tag} ${step}: the height of ${key}`);
+        assert.equal(touch, 4, `${tag} ${step}: ${key} is under 44 px`);
+      }
       assert.equal(one.out, 0, `${tag} ${step}: a button is out of the row`);
       assert(one.overflow <= 0, `${tag} ${step}: the row scrolls sideways`);
       assert(!one.hidden, `${tag} ${step}: the title hides the detail`);
@@ -706,6 +750,41 @@ async function run(width: number, scheme: "light" | "dark") {
   await press(button("see"));
   await expect(button("see")).toHaveText("Próximo");
   await shot("10-reviews");
+  // The button under the pointer, with the keyboard's focus, and with reduced motion.
+  step = "the button's states";
+  {
+    const see = button("see"),
+      style = (name: "backgroundColor" | "outline" | "transitionProperty") =>
+        see.evaluate((node, name) => getComputedStyle(node)[name], name);
+    if (!phone) {
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(250);
+      const still = await style("backgroundColor");
+      await see.hover();
+      await page.waitForTimeout(250);
+      assert.notEqual(await style("backgroundColor"), still, `${tag}: hover`);
+      await page.screenshot({ path: `${output}/10-hover-${tag}.png` });
+      await page.mouse.move(5, 5);
+      await field.focus();
+      await page.keyboard.press("Shift+Tab");
+      for (
+        let i = 0;
+        i < 8 && !(await see.evaluate((node) => node.matches(":focus")));
+        i++
+      )
+        await page.keyboard.press("Shift+Tab");
+      await expect(see).toBeFocused();
+      assert.match(await style("outline"), /solid 2px/, `${tag}: focus ring`);
+      await page.screenshot({ path: `${output}/10-focus-${tag}.png` });
+      await field.focus();
+    }
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    assert.equal(await style("transitionProperty"), "none", `${tag}: motion`);
+    await page.emulateMedia({
+      colorScheme: scheme,
+      reducedMotion: "no-preference",
+    });
+  }
 
   // A question arrives as one row, before the message that waits. It opens on a press.
   await open([MESSAGE]);

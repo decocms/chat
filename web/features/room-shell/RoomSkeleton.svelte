@@ -154,11 +154,10 @@
   const statusSlot = $derived(roomBar && thread !== "main");
   // Phone: a thread of a room (the smart Inbox's too): the room's name over the thread's title (RoomHeader's threadBar).
   const phoneThread = $derived(!dm && thread !== "main");
-  // Phone: the foot bar Doc · Threads · Chat · Apps · Arquivos, in a room's threads and its main chat (RoomHeader's
-  // footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes leave the top bar.
+  // Phone: the Escada foot bar, ‹ · Threads · Chat · Doc · Mais in a room's main chat and ‹ · Chat · Doc · Apps · Mais in
+  // its threads (RoomHeader's footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes
+  // leave the top bar.
   const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
-  // The foot bar's panes after Chat (RoomHeader's FOOT_PANES).
-  const FOOT_SKELETON = ["apps", "files"] as const;
 </script>
 
 {#snippet composerIcon(icon: IconName)}<span
@@ -538,30 +537,40 @@
               </div>
             </div>
           </div>{/if}
-        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items: Doc · Threads · Chat · Apps · Arquivos. -->
+        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items. The back slot's
+          name comes with the room. -->
         {#if phoneFoot}{#if !panel}<div
               class={["md:hidden", PHONE_THREAD_BAR_SPACE]}
             ></div>{/if}
           <PhoneBar aria-hidden="true" inert
             ><PhoneBarItem
-              label={paneLabel("doc", en)}
-              icon={paneIcons.doc}
+              label={"\u00a0"}
+              icon="chevron-left"
               {t}
-            /><PhoneBarItem
-              label={t("Threads")}
-              icon="layers-two-01"
-              active={!!panel}
-              {t}
-            /><PhoneBarItem
+              class="my-2 h-10 flex-[1.25] border-r border-border text-foreground"
+            />{#if thread === "main"}<PhoneBarItem
+                label={t("Threads")}
+                icon="layers-two-01"
+                active={!!panel}
+                {t}
+              />{/if}<PhoneBarItem
               label={t("Chat")}
               icon="message-dots-square"
               active={!panel}
               {t}
-            />{#each FOOT_SKELETON as pane (pane)}<PhoneBarItem
-                label={paneLabel(pane, en)}
-                icon={paneIcons[pane]}
+            /><PhoneBarItem
+              label={paneLabel("doc", en)}
+              icon={paneIcons.doc}
+              {t}
+            />{#if thread !== "main"}<PhoneBarItem
+                label={paneLabel("apps", en)}
+                icon={paneIcons.apps}
                 {t}
-              />{/each}</PhoneBar
+              />{/if}<PhoneBarItem
+              label={t("Mais")}
+              icon="dots-horizontal"
+              {t}
+            /></PhoneBar
           >{/if}
       </div>
     </main>

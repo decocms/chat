@@ -188,15 +188,8 @@ export function createDocumentSession(options: Options) {
     accessAbort: AbortController | undefined,
     readRevision = 0,
     writeRevision = 0,
-    localText: string | undefined,
-    // A click on the preview's text (editAt): put the caret there once the editor has the text.
-    caret: { at: number; top: number } | undefined;
+    localText: string | undefined;
   const asked = new Set<string>();
-  function placeCaret() {
-    if (!editor || !caret) return;
-    editor.reveal(caret.at, caret.top);
-    caret = undefined;
-  }
   function remember() {
     if (!value.target) return;
     if (editor)
@@ -384,7 +377,6 @@ export function createDocumentSession(options: Options) {
                   if (position?.selection)
                     editor.setSelection(position.selection);
                   if (position) editor.setScroll(position.scroll);
-                  placeCaret();
                 }
               }
             },
@@ -399,7 +391,6 @@ export function createDocumentSession(options: Options) {
             const position = options.drafts.position(target);
             if (position?.selection) editor.setSelection(position.selection);
             if (position) editor.setScroll(position.scroll);
-            placeCaret();
           }
           editor.focus();
         } catch {
@@ -766,10 +757,7 @@ export function createDocumentSession(options: Options) {
         (mode === "edit" && !owner.authorized())
       )
         return;
-      if (mode === "preview") {
-        caret = undefined;
-        stop();
-      }
+      if (mode === "preview") stop();
       publish({
         mode,
         status: "idle",
@@ -783,15 +771,6 @@ export function createDocumentSession(options: Options) {
       } catch {}
       options.onMode?.(mode);
       if (mode === "edit") mount();
-    },
-    /** Edit with the caret at `at` (a Markdown offset), its line `top` px under the editor's top: a click on the
-     *  preview's text. */
-    editAt(at: number, top: number) {
-      if (!active || value.mode === "edit" || !owner.authorized()) return;
-      caret = { at, top };
-      owner.mode("edit");
-      // mode() may refuse (a stale target): no caret is left waiting.
-      if ((value.mode as DocumentMode) !== "edit") caret = undefined;
     },
     chooseRoom(yes: boolean) {
       if (!owner.authorized() || !room) return;

@@ -46,6 +46,7 @@ import {
 import { createChatSurface } from "../chat-viewport/surface";
 import { createChatPresentation } from "../chat-viewport/presentation";
 import { createVoiceApi, VoiceFailure } from "../composer/voiceApi";
+import { speechPrompt } from "../composer/drafts";
 import { createRichFileIndex } from "../rich-text/roomFiles";
 import type { AppsAuthority } from "../apps/authority";
 import { createFilesSession } from "../files/session";
@@ -1377,6 +1378,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           openLink: browser.openExternal,
           share: createAppShare(value.id, {
             fetcher: browser.fetcher,
+            private: !!value.book.private,
             t,
             say: (text, action) => {
               if (current())
@@ -1595,6 +1597,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           },
           appShare: createAppShare(value.id, {
             fetcher: browser.fetcher,
+            private: !!value.book.private,
             t,
             say: (text, action) => {
               if (current())
@@ -1903,12 +1906,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                     if (!owned()) throw new VoiceFailure(0);
                     const latest = room();
                     if (!latest) throw new VoiceFailure(0);
-                    const prompt =
-                      `Conversa no deco.chat, sala ${latest.book.title}. Pessoas: ${latest.members.map((email) => email.split("@")[0]).join(", ")}. Threads: ${latest.epics
-                        .filter((epic) => !epic.done)
-                        .slice(0, 15)
-                        .map((epic) => epic.title)
-                        .join("; ")}.`.slice(0, 600);
+                    const prompt = speechPrompt(latest);
                     try {
                       return await voiceApi.transcribe(
                         scope.roomId,

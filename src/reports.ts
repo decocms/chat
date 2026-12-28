@@ -13,10 +13,10 @@ import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours }
 import { fitDims } from "./track";
 import { ROUTER, sharedReport, spendRows } from "./aiSpendStore";
 import { rumLine } from "./rum";
-import { retention } from "./analytics";
+import { activeDays, readD1, retention, RETENTION_WEEKS } from "./analytics";
 import type { Env } from "./index";
 import { publicHost } from "./host";
-import { notTestEmail } from "../shared/testPeople";
+import { isTestEmail, notTestEmail } from "../shared/testPeople";
 import { externalEmail } from "../shared/internalPeople";
 import * as z from "zod/mini";
 import { WorkerAnalytics, WorkerDailyAnalytics, KindAnalytics, BytesAnalytics, readAnalyticsResponse, readZoneResponse, parseSpendKey, parseIssueDimensions, reportError } from "./report-analytics";
@@ -127,32 +127,36 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
   const end = yesterday(now).end + DAY; // the end of today
   const from = end - 2 * window * DAY, start = end - window * DAY;
   const bucket = `CAST((ts - ${BRT}) / ${DAY} AS INTEGER)`;
-  const [events, people, active, agentMsgs, totals, rawRefs, utm, ret] = await Promise.all([
+  // dims is parsed only when valid, as in src/externalPeople.ts: one bad row must not fail the whole read.
+  const dim = (key: string) => `CASE WHEN json_valid(dims) THEN json_extract(dims, '$.${key}') END`;
+  // One read after the other, each one read again if D1 is busy: all at once, they were enough to overload D1, and one
+  // failed read loses the whole report.
+  const events = await readD1(() =>
     env.DB.prepare(
       `SELECT ${bucket} AS d, name, count(*) AS n, count(DISTINCT coalesce(nullif(visitor, ''), user)) AS v FROM events
        WHERE name IN (${GROWTH_EVENTS.map(() => "?").join(",")}) AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d, name`,
     )
       .bind(...GROWTH_EVENTS, from, end)
       .all<{ d: number; name: string; n: number; v: number }>(),
-    // The funnel counts people, not events: one person makes many rooms.
+  );
+  // The funnel counts people, not events: one person makes many rooms.
+  const people = await readD1(() =>
     env.DB.prepare(
       `SELECT name, count(DISTINCT user) AS n FROM events
        WHERE name IN ('login', 'signup', 'book_created', 'agent_connected') AND user != '' AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY name`,
     )
       .bind(start, end)
       .all<{ name: string; n: number }>(),
-    env.DB.prepare(
-      `SELECT ${bucket} AS d, count(DISTINCT user) AS n FROM events
-       WHERE ts >= ? AND ts < ? AND user != '' AND name != 'login_code_sent' AND ${NOT_TEST} AND ${PU} GROUP BY d`,
-    )
-      .bind(from, end)
-      .all<{ d: number; n: number }>(),
+  );
+  const agentMsgs = await readD1(() =>
     env.DB.prepare(
       `SELECT ${bucket} AS d, count(*) AS n FROM events
-       WHERE name = 'message' AND json_extract(dims, '$.agent') = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d`,
+       WHERE name = 'message' AND ${dim("agent")} = 1 AND ts >= ? AND ts < ? AND ${NOT_TEST} AND ${PU} GROUP BY d`,
     )
       .bind(from, end)
       .all<{ d: number; n: number }>(),
+  );
+  const totals = await readD1(() =>
     env.DB.prepare(
       `SELECT
          (SELECT count(*) FROM users WHERE ${notTestEmail("email")} AND ${P("email")}) AS people,
@@ -163,18 +167,31 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
     )
       .bind(now - 7 * DAY)
       .first<{ people: number; rooms: number; agent_people: number; app_people: number; cli_people: number }>(),
+  );
+  const rawRefs = await readD1(() =>
     env.DB.prepare(
-      `SELECT json_extract(dims, '$.ref') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 200`,
+      `SELECT ${dim("ref")} AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 200`,
     )
       .bind(start, end)
       .all<{ k: string | null; v: number }>(),
+  );
+  const utm = await readD1(() =>
     env.DB.prepare(
-      `SELECT json_extract(dims, '$.utm') AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND json_extract(dims, '$.utm') IS NOT NULL AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 10`,
+      `SELECT ${dim("utm")} AS k, count(DISTINCT visitor) AS v FROM events WHERE name = 'pageview' AND ts >= ? AND ts < ? AND ${dim("utm")} IS NOT NULL AND ${PU} GROUP BY k ORDER BY v DESC LIMIT 10`,
     )
       .bind(start, end)
       .all<{ k: string | null; v: number }>(),
-    retention(env, P, now),
-  ]);
+  );
+  // One read of every event for the active people of each day and for the retention: 10 weeks cover 2 × 30 days.
+  const seen = await activeDays(env, now - RETENTION_WEEKS * 7 * DAY, end, P);
+  const active = new Map<number, Set<string>>();
+  for (const { user, d, ts } of seen) {
+    if (ts < from || isTestEmail(user)) continue;
+    const users = active.get(d);
+    if (users) users.add(user);
+    else active.set(d, new Set([user]));
+  }
+  const ret = await retention(env, P, now, seen);
   const first = Math.floor((from - BRT) / DAY);
   const days = Array.from({ length: 2 * window }, (_, i) => {
     const d = first + i;
@@ -187,7 +204,7 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
       signups: ev("signup")?.n ?? 0,
       rooms: ev("book_created")?.n ?? 0,
       agents_connected: ev("agent_connected")?.n ?? 0,
-      active: active.results.find((a) => a.d === d)?.n ?? 0,
+      active: active.get(d)?.size ?? 0,
       messages: ev("message")?.n ?? 0,
       agent_messages: agentMsgs.results.find((a) => a.d === d)?.n ?? 0,
       invites: ev("invite_sent")?.n ?? 0,
@@ -223,7 +240,7 @@ export async function growthMetrics(env: Env, window: InfraWindow, now = Date.no
   };
 }
 
-// The growth app reads ~10 scans of events (60 days of every event for a 30-day window, 10 weeks for retention) at once,
+// The growth app read ~10 scans of events (60 days of every event for a 30-day window, 10 weeks for retention) at once,
 // on every open. With D1 "overloaded" (2026-12-21/22) one of them failed and the route answered 500. Like the costs and
 // AI spend reports, the result is stored in D1 for 10 minutes per window, segment and since, recomputed by one isolate
 // at a time (sharedReport), and a stale result is served at once while it is recomputed.
