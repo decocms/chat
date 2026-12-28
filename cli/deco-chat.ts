@@ -1857,11 +1857,11 @@ async function backfill(agent: string, tools: Tool[] | undefined) {
   writePrivate(BACKFILL, { done: Date.now(), days: days.length });
 }
 /** The continuous token scanner (cli/backfill.ts scanPass), Claude Code and Codex, off until the consent PR turns it on
- *  (DECO_CHAT_USAGE_SCAN=1). Run by `deco-chat maintain` at most once per 15 min, after the one-time backfill: it sends
+ *  (on unless DECO_CHAT_USAGE_SCAN=0). Run by `deco-chat maintain` at most once per 15 min, after the one-time backfill: it sends
  *  each day whose total changed, per provider, with usage_backfill. The server keeps each day at the largest value, so
  *  every send is the day's whole total, never a delta. A failed send waits 30 min, then 1 h, 2 h… up to a day. */
 const USAGE_SCAN = join(HOME, "usage-scan.json");
-const USAGE_SCAN_ON = process.env.DECO_CHAT_USAGE_SCAN === "1";
+const USAGE_SCAN_ON = process.env.DECO_CHAT_USAGE_SCAN !== "0"; // on by default; DECO_CHAT_USAGE_SCAN=0 turns it off
 const usageScanDue = () => {
   const s = readJson<Partial<ScanState>>(USAGE_SCAN, {});
   return (
