@@ -260,8 +260,12 @@ export async function rolloutRpc<T>(
   }
 }
 /** Book.orgStats of one room, for the activity map (src/orgActivity.ts); undefined when it fails. */
-export const bookOrgStats = (env: Env) => (id: string, since: number[]) =>
-  rolloutRpc("orgStats", id, () => bookStub(env, id).orgStats(since));
+export const bookOrgStats = (env: Env) => (id: string, since: number[], from: number) =>
+  rolloutRpc("orgStats", id, async () => {
+    const s = await bookStub(env, id).orgStats(since, from);
+    // A Book still on the code before `msgs` (rollout): no message counts rather than zeros.
+    return Array.isArray(s.msgs) ? s : undefined;
+  });
 /** The co-editing relay for a room's doc (epic = "" for the room's own doc). */
 export const docRoomName = (id: string, epic?: string) =>
   epic ? `${id}~${epic}` : id;

@@ -469,6 +469,8 @@ const ALTERS = [
   `ALTER TABLE members ADD COLUMN rail_folder TEXT`,
   `ALTER TABLE books ADD COLUMN in_call TEXT`,
   `ALTER TABLE books ADD COLUMN guide TEXT`,
+  // The 30-day view of the activity map, asked for (src/orgActivity.ts); a table made before it had no such column.
+  `ALTER TABLE org_activity ADD COLUMN wanted30_at INTEGER`,
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
   `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,

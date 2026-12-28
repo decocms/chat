@@ -346,7 +346,7 @@ function renderOrg(d: Org) {
   </div>
   <div class="stack"><div class="card"><h3>Salas por ${SORT_LABEL[sort].toLowerCase()} <small>${d.days}d · clique para abrir · atualizado há ${ago(d.builtAt)}</small></h3>${treemap(d)}
     ${d.closed.rooms ? `<div class="muted" style="margin-top:8px">${closedLabel(d.closed.rooms)}: só nos totais, sem nome (${fmt(d.closed.messages)} mensagens).</div>` : ""}
-    ${d.coverage.noState ? `<div class="muted">${fmt(d.coverage.noState)} salas sem contagem de threads e tarefas (sem movimento recente ou sem resposta).</div>` : ""}</div></div>
+    ${d.coverage.noState ? `<div class="muted">${fmt(d.coverage.noState)} salas sem contagem de mensagens, threads e tarefas (nenhuma escrita no período, ou a sala não respondeu).</div>` : ""}</div></div>
   <div class="stack"><div class="card"><h3>Atividade por dia <small>cada gráfico na sua própria escala</small></h3><div class="multiples">
     ${[["messages", "Mensagens", slot(0)], ["agents", "Mensagens de agents", slot(1)], ["done", "Threads feitas", slot(2)]]
       .map(([k, l, c]) => `<div class="mult"><div class="t"><span><i class="key" style="background:${c}"></i>${l}</span><b class="num">${fmt(series.reduce((a, x) => a + (x.names as Record<string, { events: number }>)[k].events, 0))}</b></div>${bars(series, k, c, l)}</div>`)

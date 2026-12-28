@@ -6,12 +6,16 @@
 // verified alias). Its rooms: owned by one of its people or open to it (books.org), never a DM, a smart Inbox, a chat
 // channel, a guide room or a Sala privada (that one is not even counted).
 //
-// Cost (docs/agents_deliberate_decisions.md): a request reads one snapshot row and the caller's memberships. The cron
-// (src/index.ts scheduled, every 10 minutes) rebuilds the snapshot of each company that someone looked at in the last
-// 7 days. Worst case for one build: 7 D1 queries (the events one reads every message and thread-done event of the last
-// 60 days through events_name_ts) and at most MAX_STATE_CALLS Book calls (8 at a time). Only a company's very first
-// request builds inline; a stale one is served and rebuilt in the background under a lease; a failed build is not
-// tried again for FAIL_MS and never replaces a good snapshot.
+// Cost (D1 was overloaded on 2026-12-28, so no build reads the platform's messages): a request reads one snapshot row
+// and the caller's memberships. The cron (src/index.ts scheduled, every 10 minutes) rebuilds the snapshot of each
+// company that someone looked at in the last 7 days. Messages, threads and tasks come from each room's own Book
+// (Book.orgStats, its own SQLite, not D1), only for rooms whose books.updated_at is inside the window (a room with no
+// write since then has no message in it), at most MAX_STATE_CALLS. D1 per build: 5 queries bounded by the company's
+// people, rooms and memberships. Threads done come from one `epic_status` pass per tick (events_name_ts), shared by
+// every company of the tick. The window is 14 days (the 7-day view and its previous period); 60 only while someone
+// asked for the 30-day view in the last 7 days. Only a company's first request (or first 30-day request) builds
+// inline; a stale one is served and rebuilt in the background under a lease; a failed build is not tried again for
+// FAIL_MS and never replaces a good snapshot.
 import { closedRoom } from "../shared/dm";
 import { orgDomain, orgDomainsOf, USER_DOMAIN } from "./orgDomains";
 
@@ -41,7 +45,8 @@ export const ORG_TOOL = {
   annotations: { readOnlyHint: true },
   _meta: { ui: { resourceUri: ORG_APP_URI } },
 };
-export const ORG_ACTIVITY_SCHEMA = `CREATE TABLE IF NOT EXISTS org_activity (org TEXT PRIMARY KEY, data TEXT, built_at INTEGER, wanted_at INTEGER, lease INTEGER, failed_at INTEGER)`;
+
+export const ORG_ACTIVITY_SCHEMA = `CREATE TABLE IF NOT EXISTS org_activity (org TEXT PRIMARY KEY, data TEXT, built_at INTEGER, wanted_at INTEGER, wanted30_at INTEGER, lease INTEGER, failed_at INTEGER)`;
 
 const DAY = 86_400_000;
 /** The cron's cadence: a snapshot younger than this is not rebuilt. */
@@ -53,16 +58,20 @@ const LEASE_MS = 2 * 60_000;
 const WANTED_MS = 7 * DAY;
 const MAX_PEOPLE = 2000;
 const MAX_ROOMS = 1000;
-/** Book calls per build (threads and tasks live in each room's Durable Object). The busiest rooms first. */
-export const MAX_STATE_CALLS = 150;
+/** Book calls per build: the rooms written in the window, newest first. */
+export const MAX_STATE_CALLS = 250;
 const STATE_CONCURRENCY = 8;
-const MAX_EVENT_ROWS = 100_000;
+const MAX_DONE_ROWS = 50_000;
 const SHOWN_ROOMS = 200;
+const MAX_ORGS_PER_TICK = 20;
 
 type Db = D1Database;
-export type RoomState = { open: number; done: number; tasksPending: number; tasksDone: number; opened: number[] };
-/** One room's Book (Book.orgStats); undefined = it failed. */
-export type StateReader = (roomId: string, since: number[]) => Promise<RoomState | undefined>;
+/** One room's Book (Book.orgStats). msgs: per UTC day, author and agent 0/1, the count and the newest ts, from `from` on. */
+export type RoomState = { open: number; done: number; tasksPending: number; tasksDone: number; opened: number[]; msgs: { day: number; author: string; agent: number; n: number; last: number }[] };
+/** undefined = it failed. */
+export type StateReader = (roomId: string, since: number[], from: number) => Promise<RoomState | undefined>;
+/** Threads done per room and UTC day: [room, day, count] from one `epic_status` pass. */
+export type DoneRows = { book: string; day: number; n: number }[];
 
 type Counts = { messages: number; prev: number; agentMessages: number; writers: number; opened: number; prevOpened: number; done: number; prevDone: number };
 type StoredRoom = {
@@ -72,29 +81,56 @@ type StoredRoom = {
   members: number;
   agents: number;
   last: number | null;
-  state: Omit<RoomState, "opened"> | null;
-  p: Record<Period, Counts>;
+  state: Omit<RoomState, "opened" | "msgs"> | null;
+  p: Partial<Record<Period, Counts>>;
 };
 export type Snapshot = {
-  v: 1;
+  v: 2;
   org: string;
   builtAt: number;
   /** UTC day index (ms / DAY) of the build. */
   today: number;
+  /** The periods built: 7 always, 30 while someone asks for it. */
+  periods: Period[];
   rooms: StoredRoom[];
-  /** 60 days, oldest first. */
+  /** 2 × the longest period, oldest first. */
   daily: { day: number; messages: number; agentMessages: number; done: number }[];
-  writers: Record<Period, number>;
-  people: { email: string; name: string | null; p: Record<Period, number> }[];
-  coverage: { stateAsked: number; stateFailed: number; stateSkipped: number; eventRows: number; truncated: boolean };
+  writers: Partial<Record<Period, number>>;
+  people: { email: string; name: string | null; p: Partial<Record<Period, number>> }[];
+  coverage: { stateAsked: number; stateFailed: number; stateSkipped: number; quiet: number; doneRows: number };
 };
 
 const json = (v: unknown) => JSON.stringify(v);
 const num = (v: unknown) => Number(v) || 0;
+const windowDays = (periods: readonly Period[]) => 2 * Math.max(...periods);
+
+/** The `epic_status` done events since `from` for every room: one pass per tick, shared by the companies it builds.
+ *  Reads the platform's done events of the window through events_name_ts, never a message. */
+export async function doneRows(db: Db, from: number): Promise<DoneRows> {
+  return (
+    await db
+      .prepare(
+        `SELECT json_extract(dims, '$.book') AS book, ts / ${DAY} AS day, count(*) AS n FROM events
+          WHERE name = 'epic_status' AND ts >= ?1 AND json_extract(dims, '$.status') = 'done'
+          GROUP BY book, day LIMIT ?2`,
+      )
+      .bind(from, MAX_DONE_ROWS)
+      .all<{ book: string; day: number; n: number }>()
+  ).results;
+}
 
 /** Builds one company's snapshot. Throws when D1 fails (the caller keeps the old one). */
-export async function buildOrgSnapshot(db: Db, org: string, state: StateReader, now = Date.now()): Promise<Snapshot> {
+export async function buildOrgSnapshot(
+  db: Db,
+  org: string,
+  state: StateReader,
+  now = Date.now(),
+  o: { periods?: Period[]; done?: DoneRows } = {},
+): Promise<Snapshot> {
+  const periods: Period[] = o.periods?.includes(30) ? [7, 30] : [7];
   const today = Math.floor(now / DAY);
+  const span = windowDays(periods);
+  const from = (today - span + 1) * DAY;
   const domains = await orgDomainsOf(db, org);
   const people = (
     await db
@@ -107,95 +143,89 @@ export async function buildOrgSnapshot(db: Db, org: string, state: StateReader, 
   const rooms = (
     await db
       .prepare(
-        `SELECT id, title, owner, org FROM books
+        `SELECT id, title, owner, org, updated_at FROM books
           WHERE dm IS NULL AND deleted_at IS NULL AND archived_at IS NULL AND guide IS NULL AND coalesce(private, 0) = 0
             AND id IN (SELECT book_id FROM members WHERE email IN (SELECT value FROM json_each(?1)) UNION SELECT id FROM books WHERE org = ?2)
           ORDER BY updated_at DESC LIMIT ?3`,
       )
       .bind(json([...emails]), org, MAX_ROOMS)
-      .all<{ id: string; title: string | null; owner: string | null; org: string | null }>()
+      .all<{ id: string; title: string | null; owner: string | null; org: string | null; updated_at: number | null }>()
   ).results.filter((r) => !closedRoom(r.id) && (r.org === org || emails.has(String(r.owner).toLowerCase())));
   const ids = json(rooms.map((r) => r.id));
-  const [members, agents, events] = await Promise.all([
+  const [members, agents, done] = await Promise.all([
     db.prepare(`SELECT book_id, count(*) AS n FROM members WHERE book_id IN (SELECT value FROM json_each(?1)) GROUP BY book_id`).bind(ids).all<{ book_id: string; n: number }>(),
     db
       .prepare(`SELECT book_id, count(*) AS n FROM room_agents WHERE book_id IN (SELECT value FROM json_each(?1)) AND removed_at IS NULL GROUP BY book_id`)
       .bind(ids)
       .all<{ book_id: string; n: number }>(),
-    db
-      .prepare(
-        `SELECT json_extract(dims, '$.book') AS book, ts / ${DAY} AS day, user, name, coalesce(json_extract(dims, '$.agent'), 0) AS agent,
-                count(*) AS n, max(ts) AS last
-           FROM events
-          WHERE name IN ('message', 'epic_status') AND ts >= ?1
-            AND (name = 'message' OR json_extract(dims, '$.status') = 'done')
-            AND json_extract(dims, '$.book') IN (SELECT value FROM json_each(?2))
-          GROUP BY book, day, user, name, agent LIMIT ?3`,
-      )
-      .bind((today - 59) * DAY, ids, MAX_EVENT_ROWS)
-      .all<{ book: string; day: number; user: string | null; name: string; agent: number; n: number; last: number }>(),
+    o.done ? Promise.resolve(o.done) : doneRows(db, from),
   ]);
   const count = (rows: { book_id: string; n: number }[]) => new Map(rows.map((r) => [r.book_id, num(r.n)]));
   const memberN = count(members.results), agentN = count(agents.results);
 
-  const zero = (): Counts => ({ messages: 0, prev: 0, agentMessages: 0, writers: 0, opened: 0, prevOpened: 0, done: 0, prevDone: 0 });
-  const byRoom = new Map(rooms.map((r) => [r.id, { p: { 7: zero(), 30: zero() } as Record<Period, Counts>, writers: { 7: new Set<string>(), 30: new Set<string>() }, last: null as number | null }]));
-  const daily = Array.from({ length: 60 }, (_, i) => ({ day: today - 59 + i, messages: 0, agentMessages: 0, done: 0 }));
-  const orgWriters = { 7: new Set<string>(), 30: new Set<string>() };
-  const personN = new Map<string, Record<Period, number>>();
-  for (const e of events.results) {
-    const r = byRoom.get(e.book);
-    if (!r) continue;
-    const n = num(e.n), ago = today - num(e.day), message = e.name === "message";
-    const d = daily[59 - ago];
-    if (d) message ? ((d.messages += n), e.agent && (d.agentMessages += n)) : (d.done += n);
-    if (message) r.last = Math.max(r.last ?? 0, num(e.last));
-    for (const p of PERIODS) {
-      const c = r.p[p];
-      if (ago < p) {
-        if (!message) c.done += n;
-        else {
-          c.messages += n;
-          if (e.agent) c.agentMessages += n;
-          if (e.user) {
-            r.writers[p].add(e.user);
-            orgWriters[p].add(e.user);
-            if (emails.has(e.user.toLowerCase())) {
-              const k = personN.get(e.user) ?? { 7: 0, 30: 0 };
-              k[p] += n;
-              personN.set(e.user, k);
-            }
-          }
-        }
-      } else if (ago < 2 * p) message ? (c.prev += n) : (c.prevDone += n);
-    }
-  }
-
-  // Threads and tasks: the busiest rooms (most messages in 60 days), at most MAX_STATE_CALLS.
+  // Messages, threads and tasks: each written room's Book. A room not written since `from` has no message there.
+  const written = rooms.filter((r) => num(r.updated_at) >= from);
+  const asked = written.slice(0, MAX_STATE_CALLS);
   const since = [today - 6, today - 13, today - 29, today - 59].map((d) => d * DAY);
-  const busy = rooms
-    .map((r) => ({ id: r.id, n: byRoom.get(r.id)!.p[30].messages + byRoom.get(r.id)!.p[30].prev }))
-    .sort((a, b) => b.n - a.n)
-    .slice(0, MAX_STATE_CALLS);
   const states = new Map<string, RoomState | undefined>();
   let next = 0;
   await Promise.all(
-    Array.from({ length: Math.min(STATE_CONCURRENCY, busy.length) }, async () => {
-      while (next < busy.length) {
-        const id = busy[next++]!.id;
-        states.set(id, await state(id, since).catch(() => undefined));
+    Array.from({ length: Math.min(STATE_CONCURRENCY, asked.length) }, async () => {
+      while (next < asked.length) {
+        const id = asked[next++]!.id;
+        states.set(id, await state(id, since, from).catch(() => undefined));
       }
     }),
   );
 
+  const zero = (): Counts => ({ messages: 0, prev: 0, agentMessages: 0, writers: 0, opened: 0, prevOpened: 0, done: 0, prevDone: 0 });
+  const daily = Array.from({ length: span }, (_, i) => ({ day: today - span + 1 + i, messages: 0, agentMessages: 0, done: 0 }));
+  const orgWriters = new Map<Period, Set<string>>(periods.map((p) => [p, new Set()]));
+  const personN = new Map<string, Partial<Record<Period, number>>>();
+  const byRoom = new Map(rooms.map((r) => [r.id, { p: Object.fromEntries(periods.map((p) => [p, zero()])) as Partial<Record<Period, Counts>>, writers: new Map<Period, Set<string>>(periods.map((p) => [p, new Set()])), last: null as number | null }]));
+  for (const [id, s] of states) {
+    const r = byRoom.get(id)!;
+    for (const { day: dayRaw, author, agent, n: nRaw, last } of s?.msgs ?? []) {
+      const n = num(nRaw), ago = today - num(dayRaw);
+      const d = daily[span - 1 - ago];
+      if (d) (d.messages += n), agent && (d.agentMessages += n);
+      r.last = Math.max(r.last ?? 0, num(last));
+      for (const p of periods) {
+        const c = r.p[p]!;
+        if (ago < p) {
+          c.messages += n;
+          if (agent) c.agentMessages += n;
+          r.writers.get(p)!.add(author);
+          orgWriters.get(p)!.add(author);
+          if (emails.has(author.toLowerCase())) {
+            const k = personN.get(author) ?? {};
+            k[p] = (k[p] ?? 0) + n;
+            personN.set(author, k);
+          }
+        } else if (ago < 2 * p) c.prev += n;
+      }
+    }
+  }
+  for (const e of done) {
+    const r = byRoom.get(e.book);
+    if (!r) continue;
+    const n = num(e.n), ago = today - num(e.day);
+    const d = daily[span - 1 - ago];
+    if (d) d.done += n;
+    for (const p of periods) {
+      if (ago < p) r.p[p]!.done += n;
+      else if (ago < 2 * p) r.p[p]!.prevDone += n;
+    }
+  }
+
   const stored: StoredRoom[] = rooms.map((room) => {
     const r = byRoom.get(room.id)!;
     const s = states.get(room.id);
-    for (const p of PERIODS) r.p[p].writers = r.writers[p].size;
+    for (const p of periods) r.p[p]!.writers = r.writers.get(p)!.size;
     if (s) {
       const [o7, o14, o30, o60] = s.opened;
-      Object.assign(r.p[7], { opened: num(o7), prevOpened: num(o14) - num(o7) });
-      Object.assign(r.p[30], { opened: num(o30), prevOpened: num(o60) - num(o30) });
+      Object.assign(r.p[7]!, { opened: num(o7), prevOpened: num(o14) - num(o7) });
+      if (r.p[30]) Object.assign(r.p[30], { opened: num(o30), prevOpened: num(o60) - num(o30) });
     }
     return {
       id: room.id,
@@ -208,21 +238,28 @@ export async function buildOrgSnapshot(db: Db, org: string, state: StateReader, 
       p: r.p,
     };
   });
-  const failed = [...states.values()].filter((s) => !s).length;
+  const top = periods.at(-1)!;
   return {
-    v: 1,
+    v: 2,
     org,
     builtAt: now,
     today,
+    periods,
     rooms: stored,
     daily,
-    writers: { 7: orgWriters[7].size, 30: orgWriters[30].size },
+    writers: Object.fromEntries(periods.map((p) => [p, orgWriters.get(p)!.size])),
     people: people
       .filter((p) => personN.has(p.email))
       .map((p) => ({ email: p.email, name: p.name, p: personN.get(p.email)! }))
-      .sort((a, b) => b.p[30] - a.p[30])
+      .sort((a, b) => (b.p[top] ?? 0) - (a.p[top] ?? 0))
       .slice(0, 50),
-    coverage: { stateAsked: busy.length, stateFailed: failed, stateSkipped: rooms.length - busy.length, eventRows: events.results.length, truncated: events.results.length >= MAX_EVENT_ROWS },
+    coverage: {
+      stateAsked: asked.length,
+      stateFailed: [...states.values()].filter((s) => !s).length,
+      stateSkipped: written.length - asked.length,
+      quiet: rooms.length - written.length,
+      doneRows: done.length,
+    },
   };
 }
 
@@ -230,23 +267,24 @@ const pct = (now: number, before: number) => (before ? Math.round(((now - before
 const dayIso = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
 
 /** What one person sees: rooms they are in or that are open to the company by name; the others only in the totals and
- *  in one anonymous "closed rooms" line. Pure, so the access rules are tested without D1. */
+ *  in one anonymous "closed rooms" line. Pure, so the access rules are tested without D1. `days` must be built. */
 export function viewOf(s: Snapshot, mine: ReadonlySet<string>, days: Period, sort: Sort, origin: string) {
+  const c = (r: StoredRoom) => r.p[days] ?? { messages: 0, prev: 0, agentMessages: 0, writers: 0, opened: 0, prevOpened: 0, done: 0, prevDone: 0 };
   const metric = (r: StoredRoom) =>
-    sort === "threads" ? r.p[days].opened : sort === "done" ? r.p[days].done : sort === "pending" ? (r.state?.tasksPending ?? 0) : sort === "members" ? r.members : r.p[days].messages;
+    sort === "threads" ? c(r).opened : sort === "done" ? c(r).done : sort === "pending" ? (r.state?.tasksPending ?? 0) : sort === "members" ? r.members : c(r).messages;
   const sum = (rooms: StoredRoom[], f: (r: StoredRoom) => number) => rooms.reduce((a, r) => a + f(r), 0);
   const totalsOf = (rooms: StoredRoom[]) => ({
     rooms: rooms.length,
-    messages: sum(rooms, (r) => r.p[days].messages),
-    threadsOpened: sum(rooms, (r) => r.p[days].opened),
-    threadsDone: sum(rooms, (r) => r.p[days].done),
+    messages: sum(rooms, (r) => c(r).messages),
+    threadsOpened: sum(rooms, (r) => c(r).opened),
+    threadsDone: sum(rooms, (r) => c(r).done),
     tasksPending: sum(rooms, (r) => r.state?.tasksPending ?? 0),
     tasksDone: sum(rooms, (r) => r.state?.tasksDone ?? 0),
   });
   const visible = s.rooms.filter((r) => mine.has(r.id) || r.open);
   const closed = s.rooms.filter((r) => !mine.has(r.id) && !r.open);
   const all = totalsOf(s.rooms);
-  const prev = sum(s.rooms, (r) => r.p[days].prev);
+  const prev = sum(s.rooms, (r) => c(r).prev);
   return {
     org: s.org,
     days,
@@ -254,45 +292,45 @@ export function viewOf(s: Snapshot, mine: ReadonlySet<string>, days: Period, sor
     builtAt: s.builtAt,
     totals: {
       ...all,
-      activeRooms: s.rooms.filter((r) => r.p[days].messages > 0).length,
+      activeRooms: s.rooms.filter((r) => c(r).messages > 0).length,
       prevMessages: prev,
       trend: pct(all.messages, prev),
-      agentMessages: sum(s.rooms, (r) => r.p[days].agentMessages),
-      people: s.writers[days],
+      agentMessages: sum(s.rooms, (r) => c(r).agentMessages),
+      people: s.writers[days] ?? 0,
       agents: sum(s.rooms, (r) => r.agents),
     },
     daily: s.daily.slice(-days).map((d) => ({ day: dayIso(d.day), messages: d.messages, agentMessages: d.agentMessages, done: d.done })),
     rooms: visible
-      .sort((a, b) => metric(b) - metric(a) || b.p[days].messages - a.p[days].messages || (b.last ?? 0) - (a.last ?? 0))
+      .sort((a, b) => metric(b) - metric(a) || c(b).messages - c(a).messages || (b.last ?? 0) - (a.last ?? 0))
       .slice(0, SHOWN_ROOMS)
       .map((r) => {
-        const c = r.p[days];
+        const k = c(r);
         return {
           id: r.id,
           title: r.title,
           url: `${origin}/b/${r.id}`,
           member: mine.has(r.id),
           open: r.open,
-          messages: c.messages,
-          agentMessages: c.agentMessages,
-          trend: pct(c.messages, c.prev),
-          threadsOpened: c.opened,
-          threadsDone: c.done,
+          messages: k.messages,
+          agentMessages: k.agentMessages,
+          trend: pct(k.messages, k.prev),
+          threadsOpened: k.opened,
+          threadsDone: k.done,
           openThreads: r.state?.open ?? null,
           tasksPending: r.state?.tasksPending ?? null,
           tasksDone: r.state?.tasksDone ?? null,
           members: r.members,
           agents: r.agents,
-          writers: c.writers,
+          writers: k.writers,
           last: r.last,
         };
       }),
     closed: totalsOf(closed),
     people: s.people
-      .filter((p) => p.p[days] > 0)
-      .sort((a, b) => b.p[days] - a.p[days])
+      .filter((p) => (p.p[days] ?? 0) > 0)
+      .sort((a, b) => (b.p[days] ?? 0) - (a.p[days] ?? 0))
       .slice(0, 10)
-      .map((p) => ({ name: p.name || p.email.split("@")[0], email: p.email, messages: p.p[days] })),
+      .map((p) => ({ name: p.name || p.email.split("@")[0], email: p.email, messages: p.p[days] ?? 0 })),
     coverage: { ...s.coverage, noState: s.rooms.filter((r) => !r.state).length },
   };
 }
@@ -300,10 +338,11 @@ export type OrgActivity = ReturnType<typeof viewOf>;
 
 export class OrgRefused extends Error {}
 
-type Row = { data: string | null; built_at: number | null; wanted_at: number | null; lease: number | null; failed_at: number | null };
+type Row = { data: string | null; built_at: number | null; wanted_at: number | null; wanted30_at: number | null; lease: number | null; failed_at: number | null };
+const ROW_SQL = `SELECT data, built_at, wanted_at, wanted30_at, lease, failed_at FROM org_activity WHERE org = ?`;
 
 /** Rebuilds under a lease (one build per company at a time). False when another build holds it or one failed lately. */
-async function rebuild(db: Db, org: string, state: StateReader, now = Date.now()) {
+async function rebuild(db: Db, org: string, state: StateReader, now: number, periods: Period[], done?: DoneRows) {
   const got = await db
     .prepare(
       `INSERT INTO org_activity (org, lease) VALUES (?1, ?2)
@@ -314,7 +353,7 @@ async function rebuild(db: Db, org: string, state: StateReader, now = Date.now()
     .run();
   if (!got.meta.changes) return false;
   try {
-    const s = await buildOrgSnapshot(db, org, state, now);
+    const s = await buildOrgSnapshot(db, org, state, now, { periods, done });
     await db.prepare(`UPDATE org_activity SET data = ?, built_at = ?, lease = NULL, failed_at = NULL WHERE org = ?`).bind(json(s), now, org).run();
     return true;
   } catch (e) {
@@ -323,16 +362,29 @@ async function rebuild(db: Db, org: string, state: StateReader, now = Date.now()
     return false;
   }
 }
+const periodsOf = (row: Pick<Row, "wanted30_at"> | null, now: number): Period[] => ((row?.wanted30_at ?? 0) >= now - WANTED_MS ? [7, 30] : [7]);
 
-/** The cron's part: every company someone looked at in the last 7 days, when its snapshot is older than FRESH_MS. */
+/** The cron's part: every company someone looked at in the last 7 days, when its snapshot is older than FRESH_MS. One
+ *  `epic_status` pass for all of them. */
 export async function refreshOrgSnapshots(db: Db, state: StateReader, now = Date.now()) {
-  const due = await db
-    .prepare(`SELECT org FROM org_activity WHERE wanted_at >= ? AND coalesce(built_at, 0) < ? LIMIT 20`)
-    .bind(now - WANTED_MS, now - FRESH_MS)
-    .all<{ org: string }>();
+  const due = (
+    await db
+      .prepare(`SELECT org, wanted30_at FROM org_activity WHERE wanted_at >= ? AND coalesce(built_at, 0) < ? LIMIT ${MAX_ORGS_PER_TICK}`)
+      .bind(now - WANTED_MS, now - FRESH_MS)
+      .all<{ org: string; wanted30_at: number | null }>()
+  ).results;
+  if (!due.length) return { due: 0, built: 0 };
+  const span = Math.max(...due.map((d) => windowDays(periodsOf(d, now))));
+  let done: DoneRows | undefined;
+  try {
+    done = await doneRows(db, (Math.floor(now / DAY) - span + 1) * DAY);
+  } catch (e) {
+    console.error("org_activity done pass", String(e));
+    return { due: due.length, built: 0 };
+  }
   let built = 0;
-  for (const { org } of due.results) if (await rebuild(db, org, state, now)) built++;
-  return { due: due.results.length, built };
+  for (const d of due) if (await rebuild(db, d.org, state, now, periodsOf(d, now), done)) built++;
+  return { due: due.length, built };
 }
 
 /** The tool: the caller's company, from their verified email. Throws OrgRefused for an email on a free provider. */
@@ -347,17 +399,22 @@ export async function orgActivity(
   if (!org) throw new OrgRefused("org_activity is for people with a company email (not a free provider like gmail.com)");
   const days: Period = Number(args.days) === 30 ? 30 : 7;
   const sort: Sort = SORTS.includes(args.sort as Sort) ? (args.sort as Sort) : "movement";
-  let row = await db.prepare(`SELECT data, built_at, wanted_at, lease, failed_at FROM org_activity WHERE org = ?`).bind(org).first<Row>();
-  // Marks the company as looked at (at most once an hour), so the cron keeps it fresh.
-  if (!row || (row.wanted_at ?? 0) < now - 3_600_000)
-    await db.prepare(`INSERT INTO org_activity (org, wanted_at) VALUES (?1, ?2) ON CONFLICT (org) DO UPDATE SET wanted_at = ?2`).bind(org, now).run();
-  if (!row?.data) {
-    // First look at this company: the only build on a request.
-    await rebuild(db, org, o.state, now);
-    row = await db.prepare(`SELECT data, built_at, wanted_at, lease, failed_at FROM org_activity WHERE org = ?`).bind(org).first<Row>();
-    if (!row?.data) throw new Error("the activity map is being built or failed to build: try again in a minute");
-  } else if ((row.built_at ?? 0) < now - STALE_MS) o.waitUntil(rebuild(db, org, o.state, now));
-  const s = JSON.parse(row.data) as Snapshot;
+  let row = await db.prepare(ROW_SQL).bind(org).first<Row>();
+  // Marks the company (and the 30-day view) as looked at, at most once an hour, so the cron keeps it fresh.
+  const mark30 = days === 30 && (row?.wanted30_at ?? 0) < now - 3_600_000;
+  if (!row || (row.wanted_at ?? 0) < now - 3_600_000 || mark30)
+    await db
+      .prepare(`INSERT INTO org_activity (org, wanted_at, wanted30_at) VALUES (?1, ?2, ?3) ON CONFLICT (org) DO UPDATE SET wanted_at = ?2, wanted30_at = coalesce(?3, wanted30_at)`)
+      .bind(org, now, days === 30 ? now : null)
+      .run();
+  let s = row?.data ? (JSON.parse(row.data) as Snapshot) : null;
+  if (!s || s.v !== 2 || !s.periods.includes(days)) {
+    // First look at this company, or at its 30-day view: the only builds on a request.
+    await rebuild(db, org, o.state, now, days === 30 ? [7, 30] : periodsOf(row, now));
+    row = await db.prepare(ROW_SQL).bind(org).first<Row>();
+    s = row?.data ? (JSON.parse(row.data) as Snapshot) : null;
+    if (!s || s.v !== 2 || !s.periods.includes(days)) throw new Error("the activity map is being built or failed to build: try again in a minute");
+  } else if ((row?.built_at ?? 0) < now - STALE_MS) o.waitUntil(rebuild(db, org, o.state, now, periodsOf(row, now)));
   const mine = new Set(
     (await db.prepare(`SELECT book_id FROM members WHERE email = ?`).bind(email).all<{ book_id: string }>()).results.map((r) => r.book_id),
   );

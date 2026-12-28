@@ -58,53 +58,84 @@ function seeded() {
   room("dm0123456789abcdef0123", "dm", "ana@acme.com", ["ana@acme.com", "bob@acme.io"], { dm: "x" });
   room("si0123456789abcdef0123", "Inbox", "ana@acme.com", ["ana@acme.com"]);
   room("rguide", "Guide", "ana@acme.com", ["ana@acme.com"], { guide: "ana@acme.com" });
+  room("rquiet", "Quiet", "ana@acme.com", ["ana@acme.com"], { updated_at: NOW - 90 * DAY });
   db.run(`INSERT INTO room_agents VALUES ('a1', 'rmine', NULL), ('a2', 'rmine', NULL), ('a3', 'rmine', 5)`);
   let id = 0;
   const event = (name: string, book: string, user: string, daysAgo: number, n = 1, dims: Record<string, unknown> = {}) => {
     for (let i = 0; i < n; i++)
       db.run(`INSERT INTO events VALUES (?, ?, ?, ?, ?)`, [++id, name, user, JSON.stringify({ book, ...dims }), NOW - daysAgo * DAY]);
   };
-  event("message", "rmine", "ana@acme.com", 1, 5);
-  event("message", "rmine", "ana@acme.com", 2, 2, { agent: true });
-  event("message", "rmine", "eve@gmail.com", 3, 1);
-  event("message", "rmine", "ana@acme.com", 9, 4); // previous 7 days
-  event("message", "ropen", "bob@acme.io", 0, 3);
-  event("message", "rclosed", "bob@acme.io", 1, 10);
-  event("message", "rpriv", "ana@acme.com", 1, 50);
-  event("message", "rother", "zed@other.com", 1, 7);
-  event("message", "dm0123456789abcdef0123", "ana@acme.com", 1, 9);
+  // Message events exist (the old build read them): the new one must not.
+  event("message", "rmine", "ana@acme.com", 1, 99);
   event("epic_status", "rmine", "ana@acme.com", 1, 2, { status: "done" });
   event("epic_status", "rmine", "ana@acme.com", 1, 1, { status: "doing" });
   event("epic_status", "rclosed", "bob@acme.io", 2, 1, { status: "done" });
+  event("epic_status", "rmine", "ana@acme.com", 20, 1, { status: "done" }); // only in the 30-day view
   return d1(db);
 }
 
+// Each room's Book: its messages as [days ago, author, agent, count].
+const BOOKS: Record<string, [number, string, boolean, number][]> = {
+  rmine: [[1, "ana@acme.com", false, 5], [2, "ana@acme.com", true, 2], [3, "eve@gmail.com", false, 1], [9, "ana@acme.com", false, 4], [20, "bob@acme.io", false, 6]],
+  ropen: [[0, "bob@acme.io", false, 3]],
+  rclosed: [[1, "bob@acme.io", false, 10]],
+  rpriv: [[1, "ana@acme.com", false, 50]],
+  rother: [[1, "zed@other.com", false, 7]],
+};
 const asked: string[] = [];
-const state: StateReader = async (id) => {
+const state: StateReader = async (id, _since, from) => {
   asked.push(id);
   if (id === "ropen") return undefined; // its Book failed
-  return { open: 3, done: 4, tasksPending: id === "rclosed" ? 6 : 2, tasksDone: 5, opened: [1, 2, 3, 3] };
+  const msgs = (BOOKS[id] ?? [])
+    .map(([ago, author, agent, n]) => ({ ts: NOW - ago * DAY, author, agent: agent ? 1 : 0, n }))
+    .filter((m) => m.ts >= from)
+    .map((m) => ({ day: Math.floor(m.ts / DAY), author: m.author, agent: m.agent, n: m.n, last: m.ts }));
+  return { open: 3, done: 4, tasksPending: id === "rclosed" ? 6 : 2, tasksDone: 5, opened: [1, 2, 3, 3], msgs };
 };
 const opts = (waits: Promise<unknown>[] = []) => ({ state, origin: "https://chat.example", now: NOW, waitUntil: (p: Promise<unknown>) => void waits.push(p) });
 
+/** Records every SQL statement a build sends to D1. */
+function spied(db: D1Database) {
+  const sql: string[] = [];
+  return { sql, db: { prepare: (q: string) => (sql.push(q), db.prepare(q)) } as unknown as D1Database };
+}
+
 describe("buildOrgSnapshot", () => {
-  test("counts the company's rooms only, from events and the rooms' Books", async () => {
+  test("7-day build: 14 days of the company's rooms from their Books, no message event read", async () => {
     asked.length = 0;
-    const s = await buildOrgSnapshot(seeded(), "acme.com", state, NOW);
-    expect(s.rooms.map((r) => r.id).sort()).toEqual(["rclosed", "rmine", "ropen"]);
-    expect(asked).not.toContain("rpriv");
+    const { sql, db } = spied(seeded());
+    const s = await buildOrgSnapshot(db, "acme.com", state, NOW);
+    expect(s.periods).toEqual([7]);
+    expect(s.rooms.map((r) => r.id).sort()).toEqual(["rclosed", "rmine", "ropen", "rquiet"]);
+    // only rooms written in the window are asked; never the private room
+    expect(asked.sort()).toEqual(["rclosed", "rmine", "ropen"]);
+    expect(s.coverage.quiet).toBe(1);
+    // D1: no query over message events; the one events query is the epic_status pass
+    const events = sql.filter((q) => /FROM events/.test(q));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toContain("name = 'epic_status'");
     const mine = s.rooms.find((r) => r.id === "rmine")!;
     expect(mine.p[7]).toEqual({ messages: 8, prev: 4, agentMessages: 2, writers: 2, opened: 1, prevOpened: 1, done: 2, prevDone: 0 });
-    expect(mine.p[30].messages).toBe(12);
+    expect(mine.p[30]).toBeUndefined();
     expect(mine.members).toBe(3);
     expect(mine.agents).toBe(2);
     expect(mine.state).toEqual({ open: 3, done: 4, tasksPending: 2, tasksDone: 5 });
     expect(s.rooms.find((r) => r.id === "ropen")!.state).toBeNull();
+    expect(s.rooms.find((r) => r.id === "rquiet")!.state).toBeNull();
     expect(s.coverage.stateFailed).toBe(1);
     // people: the company's only (eve@gmail.com wrote, but is not listed)
     expect(s.people.map((p) => p.email)).toEqual(["bob@acme.io", "ana@acme.com"]);
+    expect(s.daily).toHaveLength(14);
+    expect(s.daily.at(-2)!.messages).toBe(5 + 10); // yesterday: rmine + rclosed, not rpriv
+  });
+
+  test("30-day build: 60 days", async () => {
+    const s = await buildOrgSnapshot(seeded(), "acme.com", state, NOW, { periods: [7, 30] });
+    expect(s.periods).toEqual([7, 30]);
     expect(s.daily).toHaveLength(60);
-    expect(s.daily.at(-2)!.messages).toBe(5 + 10); // yesterday: rmine + rclosed, not rpriv nor the DM
+    const mine = s.rooms.find((r) => r.id === "rmine")!;
+    expect(mine.p[30]!.messages).toBe(18);
+    expect(mine.p[30]!.done).toBe(3);
   });
 });
 
@@ -117,20 +148,21 @@ describe("orgActivity access", () => {
     const out = await orgActivity(seeded(), "ana@acme.com", { days: 7 }, opts());
     const text = JSON.stringify(out);
     expect(out.org).toBe("acme.com");
-    expect(out.rooms.map((r) => r.id).sort()).toEqual(["rmine", "ropen"]);
+    expect(out.rooms.map((r) => r.id).sort()).toEqual(["rmine", "ropen", "rquiet"]);
     for (const hidden of ["rpriv", "HR private", "rclosed", "Secret launch", "rother", "dm0123456789abcdef0123"]) expect(text).not.toContain(hidden);
     expect(out.closed).toEqual({ rooms: 1, messages: 10, threadsOpened: 1, threadsDone: 1, tasksPending: 6, tasksDone: 5 });
-    expect(out.totals.rooms).toBe(3);
-    expect(out.totals.messages).toBe(8 + 3 + 10);
+    expect(out.totals.rooms).toBe(4);
+    expect(out.totals.messages).toBe(8 + 10); // ropen's Book failed: no count, not a zero (state null)
     expect(out.rooms[0]).toMatchObject({ id: "rmine", url: "https://chat.example/b/rmine", member: true, trend: 100 });
     expect(out.rooms[1]).toMatchObject({ id: "ropen", member: false, open: true, tasksPending: null });
   });
 
-  test("an alias email is the same company; bob is in the closed room, so he sees it", async () => {
+  test("an alias email is the same company; bob sees the room he is in; the 30-day view builds on its first ask", async () => {
     const out = await orgActivity(seeded(), "bob@acme.io", { days: 30, sort: "pending" }, opts());
     expect(out.org).toBe("acme.com");
     expect(out.rooms.map((r) => r.id)).toEqual(["rclosed", "rmine", "ropen"]);
-    expect(out.closed.rooms).toBe(0);
+    expect(out.closed.rooms).toBe(1); // rquiet: Ana's, not open
+    expect(out.days).toBe(30);
   });
 
   test("another company's caller gets their own company, never acme's rooms", async () => {
@@ -161,6 +193,22 @@ describe("snapshot cadence", () => {
     expect(await refreshOrgSnapshots(db, state, NOW + 31 * 60_000)).toEqual({ due: 0, built: 0 });
     expect(await refreshOrgSnapshots(db, state, NOW + 45 * 60_000)).toEqual({ due: 1, built: 1 });
     expect(await refreshOrgSnapshots(db, state, NOW + 8 * DAY)).toEqual({ due: 0, built: 0 });
+  });
+
+  test("the 30-day view is built lazily: on its first ask, then by the cron while it is asked for", async () => {
+    const db = seeded();
+    await orgActivity(db, "ana@acme.com", {}, opts());
+    const read = async () => JSON.parse((await db.prepare(`SELECT data FROM org_activity WHERE org = 'acme.com'`).first<{ data: string }>())!.data);
+    expect((await read()).periods).toEqual([7]);
+    const out = await orgActivity(db, "ana@acme.com", { days: 30 }, { ...opts(), now: NOW + 60_000 });
+    expect(out.days).toBe(30);
+    expect((await read()).periods).toEqual([7, 30]);
+    await refreshOrgSnapshots(db, state, NOW + 20 * 60_000);
+    expect((await read()).periods).toEqual([7, 30]);
+    // nobody asked for 30 days in a week: the cron goes back to 14 days
+    await db.prepare(`UPDATE org_activity SET wanted_at = ?`).bind(NOW + 8 * DAY).run();
+    await refreshOrgSnapshots(db, state, NOW + 8 * DAY);
+    expect((await read()).periods).toEqual([7]);
   });
 
   test("a failed build is not retried for 5 minutes and keeps the old snapshot", async () => {
