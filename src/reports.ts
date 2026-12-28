@@ -13,7 +13,8 @@ import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours }
 import { fitDims } from "./track";
 import { ROUTER, sharedReport, spendRows } from "./aiSpendStore";
 import { rumLine } from "./rum";
-import { activeDays, readD1, retention, RETENTION_WEEKS } from "./analytics";
+import { activeDays, retention, RETENTION_WEEKS } from "./analytics";
+import { readD1 } from "./d1Read";
 import type { Env } from "./index";
 import { publicHost } from "./host";
 import { isTestEmail, notTestEmail } from "../shared/testPeople";

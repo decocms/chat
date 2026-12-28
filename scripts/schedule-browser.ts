@@ -428,7 +428,9 @@ try {
     await ana.locator("[data-composer-more]").click();
     await expect(item).toHaveAttribute("aria-disabled", "true");
     await expect(item).toContainText("escreva antes");
-    await ana.keyboard.press("Escape");
+    // Again on the +: a click opened the menu, so the focus is not in it for Escape.
+    await ana.locator("[data-composer-more]").click();
+    await expect(item).toHaveCount(0);
     await textarea(ana).fill("com um arquivo");
     await ana.locator('[data-composer] input[type="file"]').setInputFiles({
       name: "nota.txt",
