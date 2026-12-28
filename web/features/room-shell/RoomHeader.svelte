@@ -146,7 +146,7 @@
     onopenlist?: () => void;
     /** Phone: drawn before the panes (the smart Inbox's "Seus agents" button; a computer has the box over your name). */
     agents?: Snippet;
-    newThread?: Snippet;
+    newThread?: Snippet<[hide: boolean]>;
     threadListHeader?: { collapsed: boolean; hideCreate: boolean };
   } = $props();
   const personal = untrack(() => presentation.services.personal.state),
@@ -571,11 +571,7 @@
   {#key header.thread}<Snapshot value={header.thread}
       >{#snippet children(expectedThread)}<IconButton
           label={t(
-            sheetTitle && !threadsPage
-              ? "Voltar para o chat"
-              : expectedThread === "main"
-                ? "Suas salas"
-                : "Voltar para os threads da sala",
+            sheetTitle && !threadsPage ? "Voltar para o chat" : "Voltar",
           ) + centerLabel}
           tooltipSide="bottom"
           data-phone-back
@@ -968,8 +964,8 @@
           ></IconButton
         >
       {/each}
-      {#if threadsPage && newThread && !threadListHeader?.hideCreate}
-        {@render newThread()}
+      {#if threadsPage && newThread}
+        {@render newThread(threadListHeader?.hideCreate ?? false)}
       {:else if !roomThreads}
         <IconButton
           label={searchLabel}

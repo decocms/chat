@@ -552,7 +552,7 @@
             class={[
               HOME_TOP_NEW,
               hideNew &&
-                "pointer-events-none opacity-0 focus:pointer-events-auto focus:opacity-100",
+                "pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100",
             ]
               .filter(Boolean)
               .join(" ")}><Icon icon="plus" class="size-5" /></Button

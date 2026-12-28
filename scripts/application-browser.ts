@@ -1173,6 +1173,12 @@ try {
       await expect(phone).toHaveURL(new RegExp(`/b/${roomA}.*threads=1`));
       const roomThreads = phone.locator("[data-room-threads-panel]");
       await expect(roomThreads).toBeVisible();
+      const roomNewThread = phone.locator(
+        "[data-room-bar] [data-room-new-thread-open]",
+      );
+      await expect(roomNewThread).toBeVisible();
+      await expect(roomNewThread).toHaveCSS("width", "44px");
+      await expect(roomNewThread).toHaveCSS("height", "44px");
       await phoneThemes(phone, "mobile-room-threads", roomThreads);
       await phone.goBack();
       await expect(tabs.locator('[data-phone-tab="rooms"]')).toHaveAttribute(
@@ -1193,9 +1199,15 @@ try {
       await expect(a.locator("[data-composer] #input")).toHaveValue(
         `Thread draft ${token}`,
       );
+      const docButton = a.locator(
+        '[data-room-bar] [data-room-pane-button="doc"]',
+      );
+      await expect(docButton).toBeVisible();
+      await expect(docButton).toHaveCSS("width", "44px");
+      await expect(docButton).toHaveCSS("height", "44px");
       await expect(
-        a.locator('[data-room-bar] [data-room-pane-button="doc"]'),
-      ).toBeVisible();
+        a.locator("[data-room-bar] [data-phone-back]"),
+      ).toHaveAccessibleName(/^(Back|Voltar)($| · )/);
       await expect(a.locator("[data-phone-thread-bar]")).toHaveCount(0);
       await phoneThemes(a, "mobile-thread", a.locator("[data-composer]"));
       const detailsTrigger = a.locator("[data-phone-thread-details]");

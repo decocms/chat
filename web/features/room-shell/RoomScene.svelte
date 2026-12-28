@@ -1152,8 +1152,9 @@
             </div>{:else}{@render rows?.()}{/if}{/snippet}
       </Sidebar>{/if}{/snippet}
   {#snippet header()}{#if $view}
-      {#snippet roomCreateButton()}{#if $view}<RoomNewThread
+      {#snippet roomCreateButton(hide: boolean)}{#if $view}<RoomNewThread
             header
+            {hide}
             room={$view.sidebar.room.id}
             title={$view.sidebar.room.book.title}
             known={$view.sidebar.room}

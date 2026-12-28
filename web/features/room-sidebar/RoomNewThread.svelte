@@ -17,6 +17,7 @@
     onopen,
     t,
     header = false,
+    hide = false,
   }: {
     room: string;
     title: string;
@@ -26,6 +27,7 @@
     onopen: (thread: string) => void;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     header?: boolean;
+    hide?: boolean;
   } = $props();
   const start = () =>
     openNewThread({ mode: "room", room, title, known, run: request, onopen });
@@ -38,8 +40,22 @@
   aria-haspopup="dialog"
   data-room-new-thread-open
   class={header
-    ? "shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 md:hidden"
+    ? [
+        "group size-(--spacing-touch) rounded-full p-0 hover:bg-transparent md:hidden",
+        hide &&
+          "pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100",
+      ]
+        .filter(Boolean)
+        .join(" ")
     : undefined}
   onclick={start}
-  ><Icon icon="plus" size={header ? 20 : undefined} /></IconButton
 >
+  {#if header}
+    <span
+      class="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground group-hover:bg-primary/90"
+      ><Icon icon="plus" size={20} class="size-5" /></span
+    >
+  {:else}
+    <Icon icon="plus" />
+  {/if}
+</IconButton>

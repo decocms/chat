@@ -172,8 +172,10 @@
 {/snippet}
 
 <!-- The top bar's + (RoomNewThread), inert while the room loads. -->
-{#snippet newThread()}<IconButton size="icon-xs" label={t("Nova thread")}
-    ><Icon icon="plus" /></IconButton
+{#snippet newThread()}<IconButton
+    size="icon-xs"
+    class={HEADER_PHONE_ICON}
+    label={t("Nova thread")}><Icon icon="plus" /></IconButton
   >{/snippet}
 
 {#snippet desktopIcon(icon: IconName, extra = "")}

@@ -35,7 +35,7 @@ export const HEADER_PANEL_TAB_CONTENT = "gap-1.5 pr-7 pl-2.5";
 /** The tab's ×: one place for the real tab (SidePanelHeader) and its loading state (RoomSkeleton). */
 export const HEADER_PANEL_TAB_CLOSE =
   "absolute inset-y-0 right-1 my-auto size-6";
-export const HEADER_PHONE_ICON = "size-10 shrink-0 rounded-full";
+export const HEADER_PHONE_ICON = "size-(--spacing-touch) shrink-0 rounded-full";
 
 /** A message (chat/Message.svelte): the avatar column, then the body. */
 export const MESSAGE_ROW = "flex items-start gap-4";
