@@ -53,6 +53,7 @@
     avatarVersion,
     onopen,
     empty,
+    zero,
     more = false,
     paging = false,
     failed = false,
@@ -84,6 +85,8 @@
     onopen: (row: ThreadInboxRow, event: MouseEvent) => void;
     /** The text when there is no row. */
     empty: string;
+    /** What takes the empty list's place (Conversas: the inbox-zero reward), given the empty text to fall back to. */
+    zero?: Snippet<[Snippet]>;
     /** More rows wait on the server: the foot of the list asks for them (onmore). */
     more?: boolean;
     /** `long`: the last page had no row for the pill, so ask for a longer one. */
@@ -335,13 +338,15 @@
 {#if loading}<ThreadInboxSkeleton
     label={t("Carregando…")}
   />{:else if !lines.length && (failed || (foot && !paused))}<!-- The foot says it. -->
-{:else if !lines.length}<p
-    data-thread-inbox-empty
-    role="status"
-    class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
-  >
-    {empty}
-  </p>{:else}<div
+{:else if !lines.length}{#snippet emptyText()}<p
+      data-thread-inbox-empty
+      role="status"
+      class="m-0 px-4 py-10 text-center text-sm text-muted-foreground"
+    >
+      {empty}
+    </p>{/snippet}{#if zero}{@render zero(
+      emptyText,
+    )}{:else}{@render emptyText()}{/if}{:else}<div
     data-thread-inbox
     bind:this={list}
     class="flex min-w-0 flex-col"

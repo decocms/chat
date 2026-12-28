@@ -8,6 +8,7 @@
   import type { Snippet } from "svelte";
   import type { ApplicationRoomList } from "./shellTypes";
   import HomeDesk from "./HomeDesk.svelte";
+  import InboxZeroReward from "../reward/InboxZeroReward.svelte";
   import ThreadInbox from "./ThreadInbox.svelte";
   import Requests from "../app-navigation/Requests.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
@@ -24,8 +25,8 @@
    * that are for you (ThreadInbox: the room sidebar's rows, with the room's name). It has no room, so it has no
    * scope. On a desktop the list is in the app's sidebar (InboxNav, Gimenes's Inbox v3) and this page is what is
    * beside it (HomeDesk): the thread you opened, or, with none open, the smart Inbox opening (`/` lands there) (the room itself, `room`). On a phone this page
-   * is the list, and a tap opens the thread in its room, which reads it; inbox zero is the reward: the agent's cube
-   * and "All caught up".
+   * is the list, and a tap opens the thread in its room, which reads it; inbox zero is the agent's cube and "All caught
+   * up", or, when you emptied it today, the inbox-zero reward (web/features/reward).
    */
   let {
     owner,
@@ -121,23 +122,33 @@
     {/if}
   {:else if zero}<section
       data-home-inbox-zero
-      class="flex min-h-0 flex-1 animate-in flex-col items-center justify-center overflow-auto px-8 pt-8 pb-[12vh] duration-500 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.97] motion-reduce:animate-none"
+      class="relative flex min-h-0 flex-1 animate-in flex-col items-center justify-center overflow-auto px-8 pt-8 pb-[12vh] duration-500 ease-out [--tw-enter-opacity:0] [--tw-enter-scale:0.97] motion-reduce:animate-none"
     >
-      <canvas
-        bind:this={cube}
-        width="512"
-        height="512"
-        aria-hidden="true"
-        class="size-[200px] shrink-0"
-      ></canvas>
-      <h1
-        class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance"
+      <InboxZeroReward
+        size="large"
+        me={$personal.me?.email ?? ""}
+        open={0}
+        {t}
+        avatarVersion={(email) => personVersion($personal.me ?? null, email)}
+        class="absolute inset-0 pb-24"
+        ><canvas
+          bind:this={cube}
+          width="512"
+          height="512"
+          aria-hidden="true"
+          class="size-[200px] shrink-0"
+        ></canvas>
+        <h1
+          class="m-0 mt-1 text-center text-4xl font-medium tracking-tight text-balance"
+        >
+          {first
+            ? t("Tudo em dia, {name}.", { name: first })
+            : t("Tudo em dia.")}
+        </h1>
+        <p class="m-0 mt-3 max-w-80 text-center text-muted-foreground">
+          {t("Quando alguém precisar de você, aparece aqui.")}
+        </p></InboxZeroReward
       >
-        {first ? t("Tudo em dia, {name}.", { name: first }) : t("Tudo em dia.")}
-      </h1>
-      <p class="m-0 mt-3 max-w-80 text-center text-muted-foreground">
-        {t("Quando alguém precisar de você, aparece aqui.")}
-      </p>
     </section>
   {:else if $inbox.binding}<section
       data-home-phone-inbox
