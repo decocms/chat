@@ -1222,9 +1222,19 @@ export function services(
         until,
       );
     },
-    keepBrief: async (book, thread) => {
+    keepBrief: async (book, thread, undo) => {
       const id = await openSmartInbox(env, email, en);
-      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
+      return bookStub(env, id).briefKeep(
+        id,
+        email,
+        `${book}/${thread}`,
+        Date.now(),
+        undo === true,
+      );
+    },
+    refreshBrief: async () => {
+      const id = await openSmartInbox(env, email, en);
+      return bookStub(env, id).briefRefresh(id, email);
     },
     triagePeek: (items) => triagePeek(env, email, items),
     triageThread: (book_id, thread) =>
