@@ -177,6 +177,8 @@ export type Env = {
   MIN_CLI_VERSION?: string;
   /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
+  /** The team's Feedback room (src/feedback.ts); without it, sends go to ISSUES_ROOM. */
+  FEEDBACK_ROOM?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
   DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
   NATIVE_CALLS?: string; // src/flags.ts: who gets /api/me flags.calls (desktop calls): unset/off nobody, on, or emails

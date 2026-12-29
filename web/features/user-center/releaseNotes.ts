@@ -70,3 +70,18 @@ export function markReleaseNotesSeen(version: string | null) {
     /* Full or blocked storage: the same lines can show again. */
   }
 }
+
+/** The guide menu's "Novidades": the newest version's notes, whatever this browser saw already (null when the read
+ *  fails or there are none). A first step until the "O que há de novo" window (thread 1497d9bb) replaces it. */
+export async function latestReleaseNotes(lang: "pt" | "en") {
+  const release = await fetchAppRelease();
+  const notes = [...(release?.notes ?? [])].sort((a, b) =>
+    newer(a.version, b.version) ? -1 : newer(b.version, a.version) ? 1 : 0,
+  );
+  const top = notes[0];
+  if (!top) return null;
+  return {
+    version: top.version,
+    lines: lang === "en" && top.en.length ? top.en : top.pt,
+  };
+}

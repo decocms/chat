@@ -9,6 +9,8 @@ import { roomListenAt } from "./agentEntity";
 import { agentLoop, type Rows } from "./agentRun";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
+/** Feedback sends an hour from one person (Book.feedbackThread). */
+const FEEDBACK_PER_HOUR = 10;
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
 const HTTP_HERE_MS = 75_000;
 const PARTICIPATION_SQL = `deleted IS NULL AND for_who IS NULL AND quiet_line IS NULL`;
@@ -627,9 +629,10 @@ export const threadPushText = (
   card?: Card,
   files: readonly Pick<FileMeta, "name" | "embed">[] = [],
 ) =>
-  flatText(
-    appMarkerText(text).trim() || previewText("", card, files),
-  ).replace(/\s+/g, " ");
+  flatText(appMarkerText(text).trim() || previewText("", card, files)).replace(
+    /\s+/g,
+    " ",
+  );
 const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its first message
 
 const AGENT_READ_MAX = 60;
@@ -3546,6 +3549,32 @@ export class Book extends DurableObject<Env> {
       quiet: true,
     });
   }
+  /** A person's feedback from the guide menu (src/feedback.ts) in the team's Feedback room: one thread per send, opened
+   *  by chat with the kind, the text and where it came from, no owner (the team's triage picks it up). Who sent it is
+   *  kept (`feedback_from:<thread>`), so the answer can go back to them. `key` (the send's client id) makes a retry
+   *  answer the first thread. At most FEEDBACK_PER_HOUR sends an hour from one person. */
+  feedbackThread(
+    bookId: string,
+    a: { email: string; key: string; title: string; text: string },
+  ):
+    | { ok: true; thread: string; repeat?: true }
+    | { ok: false; error: string; limited?: true } {
+    this.bind(bookId);
+    if (this.archived || this.isDm) return { ok: false, error: ROOM_ARCHIVED };
+    const k = `feedback_key:${a.email}:${a.key}`;
+    const had = this.get(k);
+    if (had) return { ok: true, thread: had, repeat: true };
+    if (!this.hourBudget(`feedback:${a.email}`, FEEDBACK_PER_HOUR))
+      return { ok: false, limited: true, error: "rate limited" };
+    const thread = this.createEpic(a.title, [], [], "", undefined, {
+      by: { author: "ai", kind: "agent" },
+      text: a.text, // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
+      unowned: true,
+    });
+    this.set(k, thread);
+    this.set(`feedback_from:${thread}`, a.email);
+    return { ok: true, thread };
+  }
   /** Someone joined the room, or a person's agent started or stopped listening: one @vibe line in main per event
    *  (tag presence, shared/presenceLine.ts). quiet: no unread, no wake, no push. Not in a DM, not for the call's
    *  recorder. */
@@ -5808,11 +5837,11 @@ export class Book extends DurableObject<Env> {
     const room =
       this.isDm || priv
         ? null
-      : ((
-          await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
-            .bind(bookId)
-            .first<{ title: string }>()
-        )?.title ?? "deco.chat");
+        : ((
+            await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
+              .bind(bookId)
+              .first<{ title: string }>()
+          )?.title ?? "deco.chat");
     const url = `/b/${bookId}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${msgId}`;
     const langs = typeof title === "string" ? null : await this.langs(to);
     const groups = langs
@@ -9356,7 +9385,10 @@ export class Book extends DurableObject<Env> {
     return {
       thread: q.thread,
       messages,
-      acks: this.acksList(messages.map((r) => r.id), viewer),
+      acks: this.acksList(
+        messages.map((r) => r.id),
+        viewer,
+      ),
       more: rows.length > limit,
     };
   }
@@ -9388,7 +9420,10 @@ export class Book extends DurableObject<Env> {
     const found = new Set(messages.map((m) => m.id));
     return {
       messages,
-      acks: this.acksList(messages.map((m) => m.id), viewer),
+      acks: this.acksList(
+        messages.map((m) => m.id),
+        viewer,
+      ),
       missing: want.filter((x) => !found.has(x)),
     };
   }
@@ -12965,9 +13000,7 @@ export class Book extends DurableObject<Env> {
     if (!acks.length) return;
     // What an agent stopped at is its person's alone (acksFor): the room gets the rows without it, its person with it.
     this.broadcast({ t: "ackRows", acks: acksFor(acks, "") });
-    for (const email of new Set(
-      acks.flatMap((a) => (a.note ? [a.email] : [])),
-    ))
+    for (const email of new Set(acks.flatMap((a) => (a.note ? [a.email] : []))))
       this.sendToPerson(email, { t: "ackRows", acks: acksFor(acks, email) });
   }
   /** Who claimed this message (msg 7268, PR 4): the first agent of its person that acked it doing, when it went to

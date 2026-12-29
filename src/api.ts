@@ -150,6 +150,8 @@ import {
   InviteBody,
   ConnectBody,
   ConnectResult,
+  FeedbackBody,
+  type FeedbackResult,
   InviteAnswerBody,
   LoginsResult,
   MeAppResult,
@@ -397,6 +399,13 @@ export interface ApiServices {
   ): Promise<{ id?: string; error?: string; code?: ErrorCode }>;
   /** Decline their message request, or cancel yours. */
   dismiss(email: string): Promise<void>;
+  /** The guide menu's "Mandar feedback" (src/feedback.ts). */
+  feedback(
+    body: FeedbackBody,
+  ): Promise<
+    | { ok: true; inbox?: string }
+    | { ok: false; status: 400 | 429 | 503; error: string }
+  >;
   /** Your answer to a room invite; false = no invite waiting. */
   answerInvite(roomId: string, yes: boolean): Promise<boolean>;
   /** `confirmed`: the owner of a Sala privada typed its name for this invite (shared/privateRoom.ts). */
@@ -1307,7 +1316,10 @@ export const api = roomPosts
     const r = await svc.shareApp(book, fid);
     if ("error" in r)
       return c.json(
-        { error: r.error, ...(r.code ? { code: r.code } : {}) } satisfies ErrorBody,
+        {
+          error: r.error,
+          ...(r.code ? { code: r.code } : {}),
+        } satisfies ErrorBody,
         r.status,
       );
     svc.track("app_shared", { book, file: fid });
@@ -1762,6 +1774,22 @@ export const accountApi = api
       (r.id
         ? { ok: true as const, id: r.id }
         : { ok: true as const }) satisfies ConnectResult,
+      200,
+    );
+  })
+  // The guide menu's "Mandar feedback" (src/feedback.ts): a thread in the team's Feedback room, a copy in your chat.
+  .post("/api/feedback", body(FeedbackBody, "invalid feedback"), async (c) => {
+    const r = await c.get("svc").feedback(c.req.valid("json"));
+    if (!r.ok)
+      return c.json(
+        {
+          error: r.error,
+          code: r.status === 429 ? "rate_limited" : undefined,
+        } satisfies ErrorBody,
+        r.status,
+      );
+    return c.json(
+      { ok: true as const, inbox: r.inbox } satisfies FeedbackResult,
       200,
     );
   })
