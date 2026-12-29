@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import type { IconName } from "../../lib/studio/icons";
   import IconButton from "../../lib/studio/IconButton.svelte";
   import Button from "../../lib/studio/Button.svelte";
   import Input from "../../lib/studio/Input.svelte";
@@ -40,15 +41,14 @@
   } from "./runner";
   import { KIND_NAME, machineLabel, wizardCards } from "./wizard";
   /**
-   * "Adicionar agent" (Pamela, mock v3): a dialog in two steps (a bottom drawer on a phone).
-   * 1. Two ways, one short line and one action each. "No seu computador": one row per computer with the agents
-   *    installed on it (a click on one picks the agent and the computer; an offline computer, or one with no agent, is
-   *    disabled and goes to the end), the onboarding's prompt line (PromptLine: the AI installs and connects it, no
-   *    terminal; Pamela, thread 84a670d1, in place of the setup command and of "Numa sessão aberta"), and the Windows
-   *    installer. "Na nuvem": Configurar. Under them, "Fila e status" when the room has one (`queuePanel`).
-   * 2. The name, filled with the next free one. Adicionar adds the agent (owner.addAgent), on in this room. On the
-   *    computer whose runner answers here (GET /where), also its repo folder: the current one, or the first suggestion
-   *    when the current one has no repo. A changed folder is saved on the runner first (POST /folder).
+   * "Adicionar agent" as 1B (Pamela, thread 0d4fa0f9): a dialog (a bottom drawer on a phone) with one box: this
+   * computer, or the first one that can open an agent, its agent and Trazer, which adds it at once with the next free
+   * name (no name step). Under the box: "Usar o Codex" (the other agent on that computer) and "Outro computador" (the
+   * list: the computers that are on, each with Trazer, and the off ones folded). Under them, "Outras formas": the
+   * prompt sheet (PromptLine and three steps) and "Na nuvem" (what it costs, then Configurar). With no computer that can
+   * open an agent, the box says why (the app closed on it, no AI on it, no app) and waits; on a phone it sends the
+   * room's link. Trazendo spins in the same button; a failure turns it into "Tentar de novo" with the reason under the
+   * box. Then "@nome está chegando", with where it runs folded. "Fila e status" (`queuePanel`) closes step 1.
    * With `edit` (an agent id: the pencil of any agent of yours, AgentRows), one step to edit that agent: its picture
    * and its name, and, when it runs on this computer, the room's repo folder here, filled with the current one. Save
    * saves a changed folder (POST /folder), then a changed name. When the runner's agent runs in another folder, the
@@ -95,7 +95,7 @@
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
   const label = (name: string) => machineLabel(name, lang);
 
-  type Step = "pick" | "name" | "edit" | "added";
+  type Step = "pick" | "list" | "sheet" | "cloud" | "edit" | "added";
   let step = $state<Step>("pick"),
     machine = $state(""),
     kind = $state<AgentKind>("claude"),
@@ -106,6 +106,15 @@
     nameField = $state<HTMLInputElement | null>(null),
     /** The name of the agent just added (step "added"). */
     addedName = $state(""),
+    /** The computer whose Trazer is running (its button spins), and where the last one failed. */
+    bringing = $state(""),
+    failed = $state(""),
+    /** Step 1's agent (Usar o Codex / Usar o Claude Code swaps it). */
+    heroKind = $state<AgentKind>("claude"),
+    /** Outro computador: the computers that are off, folded (Pamela, 2B). */
+    showOff = $state(false),
+    /** Pronto: the technical text of where it runs, folded. */
+    showWhere = $state(false),
     folder = $state(""),
     folderError = $state<FolderError | null>(null),
     /** Edit: the folder was saved while the agent runs in another one (POST /folder `running`). */
@@ -127,6 +136,25 @@
   );
   const cards = $derived(wizardCards(data.machines ?? []));
   const picked = $derived(cards.find((c) => c.machine.id === machine));
+  const ready = $derived(cards.filter((c) => c.state === "ready"));
+  /** Step 1's computer: this one when its runner answered and it can open an agent, else the first one that can. */
+  const hero = $derived(
+    ready.find((c) => onThisComputer($runner, c.machine.id)) ?? ready[0],
+  );
+  const heroKinds = $derived(
+    hero?.agents.filter((a) => a.ok).map((a) => a.kind) ?? [],
+  );
+  const shownKind = $derived<AgentKind>(
+    heroKinds.includes(heroKind) ? heroKind : (heroKinds[0] ?? "claude"),
+  );
+  const offCards = $derived(cards.filter((c) => c.state === "offline"));
+  const emptyCard = $derived(cards.find((c) => c.state === "empty"));
+  const firstOk = (c: (typeof cards)[number]) =>
+    c.agents.find((a) => a.ok)?.kind ?? "claude";
+  const whereOf = (c: (typeof cards)[number]) =>
+    onThisComputer($runner, c.machine.id)
+      ? text("wizHere")
+      : text("wizOn", { machine: label(c.machine.name) });
   const version = $derived(
     picked?.agents.find((a) => a.kind === kind)?.version ?? "",
   );
@@ -168,6 +196,8 @@
         running = false;
         saved = {};
         profile = null;
+        bringing = failed = "";
+        showOff = showWhere = false;
         if (editing) {
           machine = editing.machine ?? "";
           kind = editing.kind;
@@ -182,8 +212,7 @@
   // The runner answered after the dialog opened (the browser asked first): fill the folder once.
   $effect(() => {
     const where = $runner.where;
-    if (!open || !local || filled || (step !== "edit" && step !== "name"))
-      return;
+    if (!open || !local || filled || step !== "edit") return;
     untrack(() => {
       filled = true;
       if (!folder.trim())
@@ -196,22 +225,29 @@
   });
   // Step 2 (and edit) starts in the name, ready to type over the suggestion.
   $effect(() => {
-    if ((step === "name" || step === "edit") && nameField) {
+    if (step === "edit" && nameField) {
       nameField.focus();
       nameField.select();
     }
   });
-  function choose(m: string, k: AgentKind) {
+  /** Trazer (Pamela, 1B): adds the agent on that computer at once, with the next free name and the runner's current
+   *  folder (no name step; the pencil in Seus agents renames it later). */
+  function bring(m: string, k: AgentKind) {
+    if (busy) return;
     machine = m;
     kind = k;
     name = freeName(k, taken);
-    error = "";
-    folder = folderPrefill(get(runner).where);
+    folder = "";
     profile = null;
-    filled = !!folder;
     folderError = profileError = null;
-    step = "name";
+    failed = "";
+    bringing = m;
     ask(m);
+    void add().then(() => {
+      if (!active) return;
+      if (error) failed = m;
+      bringing = "";
+    });
   }
   const errorText = (status: number) =>
     status === 409
@@ -358,10 +394,24 @@
     clearTimeout(timer);
   });
   const CARD = "rounded-2xl bg-card shadow-edge";
+  const LINK =
+    "cursor-pointer border-0 bg-transparent p-0 font-sans text-xs text-muted-foreground underline decoration-current/35 underline-offset-4 hover:text-foreground hover:decoration-current";
+  /** Phone, no computer on: the share sheet with this room's link, so it opens on the computer (Pamela, 1B). */
+  async function sendLink() {
+    const url = location.href;
+    try {
+      if (navigator.share) await navigator.share({ url });
+      else await navigator.clipboard.writeText(url);
+    } catch {
+      // Closed the share sheet: nothing to do.
+    }
+  }
 </script>
 
 {#snippet top()}
-  {#if step === "name"}<div class="flex min-h-7 items-center gap-2 pr-9">
+  {#if step === "list" || step === "sheet" || step === "cloud"}<div
+      class="-mb-2 flex min-h-7 items-center gap-2 pr-9"
+    >
       <IconButton
         variant="ghost"
         size="icon-sm"
@@ -369,7 +419,7 @@
         data-agent-wizard-back
         class="-ml-1.5 rounded-full text-muted-foreground"
         onclick={() => {
-          error = "";
+          error = failed = "";
           step = "pick";
         }}><Icon icon="chevron-left" /></IconButton
       >
@@ -398,11 +448,7 @@
   </div>
 {/snippet}
 
-{#snippet head(
-  icon: "app-laptop" | "copy-01" | "cloud-01",
-  title: string,
-  line: string,
-)}
+{#snippet head(icon: IconName, title: string, line: string)}
   <div class="flex min-w-0 flex-1 items-center gap-3">
     <span
       class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted"
@@ -481,6 +527,72 @@
     >
   </div>{/snippet}
 
+<!-- Outras formas: a row that opens a step (the prompt sheet, the cloud). -->
+{#snippet path(icon: IconName, title: string, line: string, to: Step)}<button
+    type="button"
+    data-agent-path={to}
+    class={cn(
+      CARD,
+      "flex w-full min-w-0 cursor-pointer items-center gap-3 border-0 p-3 text-left font-sans text-foreground hover:bg-accent",
+    )}
+    onclick={() => {
+      error = failed = "";
+      step = to;
+    }}
+    >{@render head(icon, title, line)}<Icon
+      icon="chevron-right"
+      class="size-4 shrink-0 text-muted-foreground"
+    /></button
+  >{/snippet}
+
+<!-- Outro computador: the computer row of before (muted, laptop with its dot, name), with Trazer at the end. -->
+{#snippet machineRow(c: (typeof cards)[number])}
+  {@const off = c.state !== "ready"}
+  <div
+    data-agent-wizard-machine={c.machine.id}
+    data-agent-wizard-machine-state={c.state}
+    class="flex min-h-10 min-w-0 items-center gap-2 rounded-xl bg-muted px-2.5 py-1.5"
+  >
+    <span class={cn("relative flex shrink-0", off && "opacity-55")}
+      ><Icon icon="app-laptop" class="size-4" /><span
+        class={cn(
+          "absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-muted",
+          c.machine.online ? "bg-brand" : "bg-muted-foreground",
+        )}
+      ></span></span
+    ><b
+      class={cn(
+        "min-w-0 flex-1 truncate text-sm font-medium",
+        off && "text-muted-foreground",
+      )}
+      >{label(c.machine.name)}{#if onThisComputer($runner, c.machine.id)}<span
+          class="ml-1.5 text-xs font-normal text-muted-foreground"
+          >{text("wizThisComputer")}</span
+        >{/if}</b
+    >{#if c.state === "offline"}<span
+        class="shrink-0 text-xs text-muted-foreground"
+        >{c.machine.seen_at
+          ? text("wizSeen", { ago: ago(c.machine.seen_at) })
+          : text("agentOffline")}</span
+      >{:else if c.state === "empty"}<span
+        class="shrink-0 text-xs text-muted-foreground"
+        >{text("wizNoAgentMeta")}</span
+      >{:else}<Button
+        size="xs"
+        variant="secondary"
+        class="shrink-0"
+        data-agent-wizard-kind={firstOk(c)}
+        disabled={busy}
+        onclick={() => bring(c.machine.id, firstOk(c))}
+        >{#if bringing === c.machine.id}<Spinner size="xs" />{text(
+            "wizBringing",
+          )}{:else}{text(
+            failed === c.machine.id ? "wizRetry" : "wizBring",
+          )}{/if}</Button
+      >{/if}
+  </div>
+{/snippet}
+
 {#snippet body()}
   {#if step !== "edit" || phone}{@render top()}{/if}
   {#key step}
@@ -489,215 +601,301 @@
     >
       {#if step === "pick"}
         <div class="grid gap-1.5 pr-9">
-          <DialogTitle>{text("connectAgent")}</DialogTitle>
+          <DialogTitle>{text("wizBringTitle")}</DialogTitle>
           <DialogDescription>{text("wizPickDesc")}</DialogDescription>
         </div>
-        <div class="grid grid-cols-1 gap-2.5">
-          <!-- 1. Your computer: its rows (a click on an agent picks it and the computer), the setup command for another
-               computer, and Windows' installer. -->
-          <section
-            data-agent-setup="computer"
-            class={cn(CARD, "grid min-w-0 grid-cols-1 gap-2.5 p-3")}
-          >
-            {@render head(
-              "app-laptop",
-              text("optComputer"),
-              text("optComputerSub"),
-            )}
-            <div data-agent-wizard-machines class="grid gap-1.5">
-              {#if !cards.length}<p
-                  class="m-0 rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground"
-                >
-                  {text("agentNoMachine")}
-                </p>{/if}
-              {#each cards as c (c.machine.id)}
-                {@const off = c.state !== "ready"}
-                <div
-                  data-agent-wizard-machine={c.machine.id}
-                  data-agent-wizard-machine-state={c.state}
-                  aria-disabled={off ? "true" : undefined}
-                  class="grid gap-1 rounded-xl bg-muted px-2.5 py-1.5"
-                >
-                  <div
-                    class="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-                  >
-                    <span
-                      class={cn("relative flex shrink-0", off && "opacity-55")}
-                      ><Icon icon="app-laptop" class="size-4" /><span
-                        class={cn(
-                          "absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-muted",
-                          c.machine.online ? "bg-brand" : "bg-muted-foreground",
-                        )}
-                      ></span></span
-                    ><b
-                      class={cn(
-                        "min-w-24 flex-1 truncate text-sm font-medium",
-                        off && "text-muted-foreground",
-                      )}>{label(c.machine.name)}</b
-                    >{#if c.state === "offline"}<span
-                        class="shrink-0 text-xs text-muted-foreground"
-                        >{c.machine.seen_at
-                          ? text("wizSeen", { ago: ago(c.machine.seen_at) })
-                          : text("agentOffline")}</span
-                      >{:else if c.state === "ready"}{#each c.agents as a (a.kind)}<button
-                          type="button"
-                          disabled={!a.ok}
-                          data-agent-wizard-kind={a.kind}
-                          title={a.version === null
-                            ? text("agentMissing")
-                            : a.version
-                              ? `${KIND_NAME[a.kind]} v${a.version}`
-                              : KIND_NAME[a.kind]}
-                          class="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 font-sans text-xs text-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:text-muted-foreground disabled:opacity-60"
-                          onclick={() => choose(c.machine.id, a.kind)}
-                          ><AgentLogo
-                            kind={a.kind}
-                            size="sm"
-                            dim={!a.ok}
-                          />{KIND_NAME[a.kind]}</button
-                        >{/each}<Icon
-                        icon="chevron-right"
-                        class="size-4 shrink-0 text-muted-foreground"
-                      />{/if}
-                  </div>
-                  {#if c.state === "offline"}<p
-                      class="m-0 text-xs text-muted-foreground"
-                    >
-                      {text("wizOfflineBody")}
-                    </p>{:else if c.state === "empty"}<p
-                      class="m-0 text-xs text-muted-foreground"
-                    >
-                      <b class="font-medium text-foreground"
-                        >{text("wizEmpty")}</b
-                      >. {text("wizEmptyHint")}
-                    </p>{:else if c.oldApp}<p
-                      class="m-0 text-xs text-muted-foreground"
-                    >
-                      {text("agentOldApp")}
-                    </p>{/if}
-                </div>
-              {/each}
-            </div>
-            <!-- The onboarding's prompt line (Pamela, thread 84a670d1): the AI installs and connects everything, no terminal. -->
-            <PromptLine {lang} {prompt} />
-            <p
-              class="m-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-0.5 text-xs text-muted-foreground"
+        <!-- 1B (Pamela, thread 0d4fa0f9): one computer, one button. The box is the "Na nuvem" card of before: icon, two
+             lines and the button on one line. Links, waits and errors sit outside the box, at the dialog's edge. -->
+        <div data-agent-setup="computer" class="grid min-w-0 gap-2">
+          {#if hero}
+            {@const off = bringing === hero.machine.id}
+            <section
+              data-agent-wizard-hero={hero.machine.id}
+              class={cn(CARD, "flex min-w-0 items-center gap-3 p-3")}
             >
-              <span>{text("wizOtherMachine")}</span><a
+              <div class="flex min-w-0 flex-1 items-center gap-3">
+                <AgentLogo kind={shownKind} size="md" /><span
+                  class="grid min-w-0"
+                  ><h3 class="m-0 truncate text-sm font-semibold">
+                    @{freeName(shownKind, taken)}
+                  </h3>
+                  <span class="truncate text-xs text-muted-foreground"
+                    >{KIND_NAME[shownKind]} · {whereOf(hero)} · {text(
+                      "wizOnline",
+                    )}</span
+                  ></span
+                >
+              </div>
+              <Button
+                size="sm"
+                class="shrink-0"
+                data-agent-bring={shownKind}
+                disabled={busy}
+                onclick={() => bring(hero.machine.id, shownKind)}
+                >{#if off}<Spinner size="xs" />{text(
+                    "wizBringing",
+                  )}{:else}{text(
+                    failed === hero.machine.id ? "wizRetry" : "wizBring",
+                  )}{/if}</Button
+              >
+            </section>
+            {#if failed === hero.machine.id && error}<p
+                class="m-0 px-0.5 text-xs text-destructive-text"
+                role="alert"
+              >
+                {error}
+              </p>{:else if off}<p
+                class="m-0 px-0.5 text-xs text-muted-foreground"
+                role="status"
+              >
+                {text("wizBringingLine", { where: whereOf(hero) })}
+              </p>{/if}
+            <p
+              class="m-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-0.5 text-xs"
+            >
+              {#if heroKinds.length > 1}{@const other =
+                  heroKinds.find((k) => k !== shownKind) ?? shownKind}<button
+                  type="button"
+                  data-agent-swap={other}
+                  class={LINK}
+                  onclick={() => (heroKind = other)}
+                  >{text("wizUse", { kind: KIND_NAME[other] })}</button
+                >{/if}{#if cards.length > 1}<button
+                  type="button"
+                  data-agent-wizard-other
+                  class={LINK}
+                  onclick={() => {
+                    error = failed = "";
+                    step = "list";
+                  }}>{text("wizOtherComputer")}</button
+                >{/if}
+            </p>
+          {:else if phone}
+            <section class={cn(CARD, "flex min-w-0 items-center gap-3 p-3")}>
+              {@render head(
+                "share-06",
+                text("wizPhoneBox"),
+                text("wizPhoneSub"),
+              )}
+              <Button
+                size="sm"
+                class="shrink-0"
+                data-agent-send-link
+                onclick={() => void sendLink()}>{text("wizSend")}</Button
+              >
+            </section>
+            <p
+              class="m-0 flex items-center gap-2 px-0.5 text-xs text-muted-foreground"
+            >
+              <Spinner size="2xs" />{text("wizPhoneWait")}
+            </p>
+          {:else if emptyCard}
+            <section
+              data-agent-wizard-empty={emptyCard.machine.id}
+              class={cn(CARD, "flex min-w-0 items-center gap-3 p-3")}
+            >
+              {@render head(
+                "app-laptop",
+                text("wizMissing", { machine: label(emptyCard.machine.name) }),
+                text("wizMissingSub"),
+              )}
+            </section>
+            <p class="m-0 px-0.5 text-xs text-muted-foreground">
+              {text("wizMissingHint")}
+            </p>
+          {:else if offCards.length}
+            {@const last = offCards[0].machine}
+            <section
+              data-agent-wizard-offline={last.id}
+              class={cn(CARD, "flex min-w-0 items-center gap-3 p-3")}
+            >
+              {@render head(
+                "app-laptop",
+                text("wizOpenApp"),
+                last.seen_at
+                  ? `${label(last.name)} · ${text("wizSeen", { ago: ago(last.seen_at) })}`
+                  : label(last.name),
+              )}
+            </section>
+            <p
+              class="m-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-0.5 text-xs text-muted-foreground"
+            >
+              <span class="flex items-center gap-2"
+                ><Spinner size="2xs" />{text("wizOpenAppWait")}</span
+              ><a
                 href="/download"
                 target="_blank"
                 rel="noopener noreferrer"
-                data-agent-windows
-                class="text-muted-foreground underline decoration-current/35 underline-offset-4 hover:text-foreground hover:decoration-current"
-                >{text("wizWindows")}</a
+                class={LINK}>{text("wizNoApp")}</a
               >
             </p>
-          </section>
-          <!-- 2. The cloud: its settings, on this room. -->
-          <section
-            data-agent-setup="sandbox"
-            class={cn(CARD, "flex items-center gap-3 p-3")}
-          >
-            {@render head("cloud-01", text("optCloud"), text("optCloudSub"))}
-            <Button
-              size="sm"
-              variant="secondary"
-              href={cloud}
-              data-agent-cloud
-              class="shrink-0">{text("footSetUp")}</Button
+          {:else}
+            <section
+              data-agent-wizard-noapp
+              class={cn(CARD, "flex min-w-0 items-center gap-3 p-3")}
             >
-          </section>
+              {@render head(
+                "download-01",
+                text("wizGetApp"),
+                text("wizGetAppSub"),
+              )}
+              <Button
+                size="sm"
+                href="/download"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="shrink-0">{text("wizDownload")}</Button
+              >
+            </section>
+          {/if}
+        </div>
+        <div class="grid min-w-0 gap-1.5">
+          <span class="px-0.5 text-xs text-muted-foreground"
+            >{text("wizOtherWays")}</span
+          >
+          {@render path(
+            "copy-01",
+            text("wizPathPrompt"),
+            text("wizPathPromptSub"),
+            "sheet",
+          )}
+          {@render path(
+            "cloud-01",
+            text("optCloud"),
+            text("wizPathCloudSub"),
+            "cloud",
+          )}
         </div>
         {@render queuePanel?.()}
-      {:else if step === "name"}
-        <form
-          data-agent-add
-          class="grid gap-4"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void add();
-          }}
-        >
-          <div class="grid gap-1.5">
-            <DialogTitle>{text("wizNameTitle")}</DialogTitle>
-            <DialogDescription>{text("wizNameDesc")}</DialogDescription>
-          </div>
-          {@render pickedChip()}
-          <label class="grid gap-1.5">
-            <span class="px-0.5 text-xs font-medium text-muted-foreground"
-              >{text("agentName")}</span
-            ><span class="relative block"
-              ><span
-                aria-hidden="true"
-                class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground"
-                >@</span
-              ><Input
-                bind:value={name}
-                bind:ref={nameField}
-                autocomplete="off"
-                spellcheck={false}
-                data-agent-add-name
-                aria-invalid={error ? "true" : undefined}
-                class="pl-7"
-              /></span
-            >
-            <span class="px-0.5 text-xs text-muted-foreground"
-              >{text("agentNameBad")}</span
-            >
-          </label>
-          {#if local}{@render folderField()}{/if}
-          {#if error}<p
-              class="m-0 px-0.5 text-xs text-destructive-text"
-              role="alert"
-            >
-              {error}
-            </p>{/if}
-          <div class="flex items-center justify-end gap-2">
-            <Button
+      {:else if step === "list"}
+        <div class="grid gap-1.5 pr-9">
+          <DialogTitle>{text("wizListTitle")}</DialogTitle>
+          <DialogDescription>{text("wizListDesc")}</DialogDescription>
+        </div>
+        <div data-agent-wizard-machines class="grid min-w-0 gap-1.5">
+          {#each cards.filter((c) => c.state !== "offline") as c (c.machine.id)}
+            {@render machineRow(c)}
+          {/each}
+        </div>
+        {#if failed && error}<p
+            class="m-0 px-0.5 text-xs text-destructive-text"
+            role="alert"
+          >
+            {error}
+          </p>{/if}
+        {#if offCards.length}
+          <div class="grid min-w-0 gap-1.5">
+            <button
               type="button"
-              variant="ghost"
-              onclick={() => {
-                error = "";
-                step = "pick";
-              }}>{text("wizBack")}</Button
-            ><Button
-              type="submit"
-              disabled={busy || !name.trim()}
-              data-agent-add-save
-              >{#if busy}<Spinner size="sm" />{/if}{text("agentSave")}</Button
+              data-agent-wizard-off
+              aria-expanded={showOff}
+              class="flex w-max cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0.5 font-sans text-[0.8125rem] text-muted-foreground hover:text-foreground"
+              onclick={() => (showOff = !showOff)}
+              ><Icon
+                icon={showOff ? "chevron-down" : "chevron-right"}
+                class="size-4"
+              />{text("wizOffCount", { n: offCards.length })}</button
             >
+            {#if showOff}{#each offCards as c (c.machine.id)}
+                {@render machineRow(c)}
+              {/each}{/if}
           </div>
-        </form>
+        {/if}
+      {:else if step === "sheet"}
+        <div class="grid gap-1.5 pr-9">
+          <DialogTitle>{text("wizSheetTitle")}</DialogTitle>
+          <DialogDescription>{text("wizSheetDesc")}</DialogDescription>
+        </div>
+        <PromptLine {lang} {prompt} />
+        <ol class="m-0 grid list-none gap-2 p-0 text-sm">
+          {#each ["wizSheet1", "wizSheet2", "wizSheet3"] as const as key, i (key)}
+            <li class="flex items-start gap-2.5">
+              <span
+                class="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold"
+                >{i + 1}</span
+              ><span class="min-w-0">{text(key)}</span>
+            </li>
+          {/each}
+        </ol>
+        <p
+          class="m-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-0.5 text-xs text-muted-foreground"
+        >
+          <span class="flex items-center gap-2"
+            ><Spinner size="2xs" />{text("wizWaiting")}</span
+          ><a
+            href="/download"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-agent-windows
+            class={LINK}>{text("wizWindows")}</a
+          >
+        </p>
+      {:else if step === "cloud"}
+        <div class="grid gap-1.5 pr-9">
+          <DialogTitle>{text("optCloud")}</DialogTitle>
+          <DialogDescription>{text("wizCloudDesc")}</DialogDescription>
+        </div>
+        <section class={cn(CARD, "grid gap-2 p-3 text-sm")}>
+          <p class="m-0">{text("wizCloud1")}</p>
+          <p class="m-0">{text("wizCloud2")}</p>
+        </section>
+        <div class="flex items-center justify-end gap-2">
+          <Button href={cloud} data-agent-cloud>{text("wizCloudGo")}</Button>
+        </div>
       {:else if step === "added"}
         {@const take = `deco-chat listen --take @${addedName} --room ${owner.roomId}`}
         <div data-agent-added={addedName} class="grid gap-4">
-          <div class="grid gap-1.5">
-            <DialogTitle
-              >{text("wizAddedTitle", { name: addedName })}</DialogTitle
-            >
+          <div class="grid gap-1.5 pr-9">
+            <DialogTitle>{text("wizArrived", { name: addedName })}</DialogTitle>
             <DialogDescription
-              >{text("wizAddedWhere", {
-                machine: label(picked?.machine.name ?? text("computer")),
-              })}</DialogDescription
+              >{text("wizArrivedDesc", { name: addedName })}</DialogDescription
             >
           </div>
-          <p
-            data-agent-added-mac
-            class="m-0 rounded-[0.625rem] bg-muted px-2.5 py-2 text-xs text-muted-foreground"
-          >
-            {text("wizAddedMac")}
-          </p>
-          <div data-agent-added-take class="grid gap-1">
-            <span class="px-0.5 text-xs text-foreground"
-              >{text("wizAddedTake", { name: addedName })}</span
-            >{@render cmd("take", take, text("wizAddedCopy"))}<span
-              class="px-0.5 text-xs text-muted-foreground"
-              >{text("wizAddedTakeWarn")}</span
-            >
+          <div class="grid min-w-0 gap-2">
+            <section class={cn(CARD, "flex min-w-0 items-center gap-3 p-3")}>
+              <div class="flex min-w-0 flex-1 items-center gap-3">
+                <AgentLogo {kind} size="md" /><span class="grid min-w-0"
+                  ><h3 class="m-0 truncate text-sm font-semibold">
+                    @{addedName}
+                  </h3>
+                  <span class="truncate text-xs text-muted-foreground"
+                    >{KIND_NAME[kind]}{picked
+                      ? ` · ${whereOf(picked)}`
+                      : ""}</span
+                  ></span
+                >
+              </div>
+            </section>
+            <p class="m-0 px-0.5 text-xs">
+              <button
+                type="button"
+                data-agent-added-where
+                aria-expanded={showWhere}
+                class={LINK}
+                onclick={() => (showWhere = !showWhere)}
+                >{text("wizWhereRuns")}</button
+              >
+            </p>
+            {#if showWhere}
+              <p class="m-0 px-0.5 text-xs text-muted-foreground">
+                {text("wizAddedWhere", {
+                  machine: label(picked?.machine.name ?? text("computer")),
+                })}
+                {text("wizAddedMac")}
+              </p>
+              <div data-agent-added-take class="grid gap-1">
+                <span class="px-0.5 text-xs text-foreground"
+                  >{text("wizAddedTake", { name: addedName })}</span
+                >{@render cmd("take", take, text("wizAddedCopy"))}<span
+                  class="px-0.5 text-xs text-muted-foreground"
+                  >{text("wizAddedTakeWarn")}</span
+                >
+              </div>
+            {/if}
           </div>
           <div class="flex justify-end">
             <Button data-agent-added-done onclick={() => (open = false)}
-              >{text("wizAddedDone")}</Button
+              >{text("close")}</Button
             >
           </div>
         </div>
