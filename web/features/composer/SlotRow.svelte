@@ -52,16 +52,16 @@
           variant="outline"
           data-slot-action={action.key}
           aria-expanded={action.expanded}
-          title={action.check ? action.label : undefined}
+          title={action.hint ?? (action.icon ? action.label : undefined)}
           disabled={action.disabled}
           class={cn(
             "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] motion-reduce:transition-none",
-            action.check &&
+            action.icon &&
               "max-md:size-8 max-md:px-0 max-md:after:-inset-x-1.5",
           )}
           onclick={() => action.run?.()}
-          >{#if action.check}<Icon icon="check" size={16} />{/if}<span
-            class={action.check ? "max-md:sr-only" : ""}>{action.label}</span
+          >{#if action.icon}<Icon icon={action.icon} size={16} />{/if}<span
+            class={action.icon ? "max-md:sr-only" : ""}>{action.label}</span
           ></Button
         >{/each}
     </div>{/if}

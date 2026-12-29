@@ -1,3 +1,4 @@
+import { knownTint } from "../app-navigation/tints";
 import { rowAgo } from "../room-sidebar/inbox";
 import { CODE_COPY, errorText } from "../snackbar/errors";
 import { badge, readPoint, threadBold } from "../../../shared/state/select";
@@ -105,6 +106,7 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
+import { machineLabel } from "../agents/wizard";
 import {
   agentOfPerson,
   isBotOwner,
@@ -766,15 +768,38 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
           if (rows.length) void services.personal.refresh();
           return cleared && threads.every(Boolean);
         },
-        snooze: (row, until) =>
-          services.personal.api.smartSnooze(row.book, row.thread, until).then(
-            () => true,
+        snooze: (row, until, undo) =>
+          services.personal.api
+            .smartSnooze(row.book, row.thread, until, undefined, undo)
+            .then(
+              () => true,
+              () => false,
+            ),
+        keep: (row, undo) =>
+          services.personal.api
+            .smartKeep(row.book, row.thread, undefined, undo)
+            .then(
+              () => true,
+              () => false,
+            ),
+        // The 5 s "Desfazer" of a private "Dispensar", and "Trazer de volta" in "N dispensadas".
+        undismiss: (row, via) =>
+          sendRoomCommandOnceHttp(row.book, row.thread, {
+            t: "thread.undismiss",
+            id: row.thread,
+            via,
+          }).then(
+            (ok) => {
+              if (ok) void services.personal.refresh();
+              return ok;
+            },
             () => false,
           ),
-        keep: (row) =>
-          services.personal.api.smartKeep(row.book, row.thread).then(
-            () => true,
-            () => false,
+        // The continuous triage: the summary of the day built again; a failure leaves the one on screen.
+        refresh: () =>
+          services.personal.api.smartBrief().then(
+            () => undefined,
+            () => undefined,
           ),
         peek: (rows) =>
           services.personal.api
@@ -1775,6 +1800,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             room: value,
             thread,
             roomIcon: icon,
+            roomTint: knownTint(book?.tint),
             locale,
             mutations,
             presence: data ?? undefined,
@@ -1943,8 +1969,24 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 // Not only while this thread is on screen: "✓ Feito" goes to the server when you leave it.
                 resolveWait: (ref) => services.rooms.resolve(scope.roomId, ref),
                 hideWait: (ref) => services.rooms.hide(scope.roomId, ref),
-                navigate: (id) => {
-                  if (owned()) navigateMessage(id, writesTo);
+                stoppedAgent: (ack) => {
+                  const row = ownAgentRow(ack);
+                  const mine =
+                    agent &&
+                    get(agent.state).data?.mine?.find((p) => p.id === row?.id);
+                  return {
+                    machine: mine?.machine_name
+                      ? machineLabel(mine.machine_name, lang)
+                      : undefined,
+                    retry: mine?.managed
+                      ? () => {
+                          if (owned()) void agent?.restart(mine.id);
+                        }
+                      : undefined,
+                  };
+                },
+                navigate: (id, target = writesTo) => {
+                  if (owned()) navigateMessage(id, target);
                 },
               },
           suggestion: pre

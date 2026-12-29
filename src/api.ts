@@ -192,6 +192,7 @@ import {
   OrgRoomsSeenBody,
   type SmartInboxResult,
   BriefKeepBody,
+  type BriefRefreshResult,
   BriefSnoozeBody,
   TriagePeekBody,
   type TriagePeekResult,
@@ -288,6 +289,10 @@ export interface ApiServices {
   callLeave(roomId: string, session: string): Promise<void>;
   /** A DM's call rings me: I say no (the ring stops; the caller stays in the call). */
   callDecline(roomId: string): Promise<void>;
+  /** Your agent (or all of yours) was turned off here: its "precisa de você" leaves the room. */
+  agentStopped(roomId: string, agent?: string): Promise<void>;
+  /** ✓ on your stopped agent's wait (ref b<message>): its notice leaves the room. */
+  noticeSeen(roomId: string, msgId: number): Promise<void>;
   humanPost(
     roomId: string,
     text: string,
@@ -522,7 +527,9 @@ export interface ApiServices {
   /** "Adiar" in your smart Inbox's summary: hide one row (book/thread) until then (Book.briefSnooze). */
   snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
   /** "Não fechar" in your smart Inbox's summary: that thread is not offered as done again (Book.briefKeep). */
-  keepBrief(book: string, thread: string): Promise<boolean>;
+  keepBrief(book: string, thread: string, undo?: boolean): Promise<boolean>;
+  /** The continuous triage: your smart Inbox's summary of the day, built again now (Book.briefRefresh). */
+  refreshBrief(): Promise<BriefRefreshResult["brief"]>;
   /** The triage's focus mode: the summary, last lines, pull requests and files of each row (Book.triagePeek), only
    *  in rooms you are in. One call per room. */
   triagePeek(
@@ -931,6 +938,16 @@ const readResolved = (
       svc.threadRead(book_id, thread),
     ),
   );
+/** A ✓ on a stopped agent's wait (b<message>) also takes its notice from the room. */
+const noticesSeen = (
+  svc: ApiServices,
+  items: readonly { book_id: string; ref: string }[],
+) =>
+  Promise.all(
+    items
+      .filter((item) => /^b\d+$/.test(item.ref))
+      .map((item) => svc.noticeSeen(item.book_id, Number(item.ref.slice(1)))),
+  );
 const sfuDown = (error: unknown) =>
   ({
     error: (error instanceof Error ? error.message : String(error)).slice(
@@ -1145,6 +1162,7 @@ export const api = roomPosts
       svc = c.get("svc");
     await svc.sqlEach(resolveStatements(c.get("email"), item));
     await readResolved(svc, [item]);
+    await noticesSeen(svc, [item]);
     await reviewsDismissed(svc, [item]);
     await broadcastsChecked(svc, [item]);
     await svc.pokeMe(); // this tab's next read, and your other tabs and devices
@@ -1160,6 +1178,7 @@ export const api = roomPosts
       email = c.get("email");
     await svc.sqlEach(items.flatMap((item) => resolveStatements(email, item)));
     await readResolved(svc, items);
+    await noticesSeen(svc, items);
     await reviewsDismissed(svc, items);
     await broadcastsChecked(svc, items);
     await svc.pokeMe();
@@ -1291,7 +1310,10 @@ export const api = roomPosts
     const r = await svc.shareApp(book, fid);
     if ("error" in r)
       return c.json(
-        { error: r.error, ...(r.code ? { code: r.code } : {}) } satisfies ErrorBody,
+        {
+          error: r.error,
+          ...(r.code ? { code: r.code } : {}),
+        } satisfies ErrorBody,
         r.status,
       );
     svc.track("app_shared", { book, file: fid });
@@ -1426,19 +1448,30 @@ export const api = roomPosts
   // "Adiar" (S) in the summary of your smart Inbox (shared/inboxBrief.ts): the row comes back after `until`.
   .post("/api/smart-inbox/snooze", body(BriefSnoozeBody), async (c) => {
     const svc = c.get("svc"),
-      { book_id, thread, until } = c.req.valid("json");
+      { book_id, thread, until, undo } = c.req.valid("json");
     if (!(await svc.snoozeBrief(book_id, thread, until)))
       return c.json(forbidden, 403);
-    svc.track("inbox_brief_snooze", {});
+    // undo: the triage's 5 s "Desfazer" (until = now), counted apart from a snooze.
+    svc.track(undo ? "inbox_brief_snooze_undo" : "inbox_brief_snooze", {});
     return c.json(ok, 200);
   })
   // "Não fechar" (M) on a "parece concluída" row of your smart Inbox's summary: kept open until a newer line.
   .post("/api/smart-inbox/keep", body(BriefKeepBody), async (c) => {
     const svc = c.get("svc"),
-      { book_id, thread } = c.req.valid("json");
-    if (!(await svc.keepBrief(book_id, thread))) return c.json(forbidden, 403);
-    svc.track("inbox_brief_keep", {});
+      { book_id, thread, undo } = c.req.valid("json");
+    if (!(await svc.keepBrief(book_id, thread, undo)))
+      return c.json(forbidden, 403);
+    svc.track(undo ? "inbox_brief_keep_undo" : "inbox_brief_keep", {});
     return c.json(ok, 200);
+  })
+  // The continuous triage (web/features/smart-inbox/SmartBrief.svelte): the summary of the day again, while it is
+  // open, so a thread that got a new answer joins its queue.
+  .post("/api/smart-inbox/brief", async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const brief = await svc.refreshBrief();
+    return c.json({ brief } satisfies BriefRefreshResult, 200);
   })
   // The triage's focus mode (web/features/smart-inbox/TriageFocus.svelte): what it shows of each row, in one request.
   .post("/api/smart-inbox/triage", body(TriagePeekBody), async (c) => {
@@ -1910,6 +1943,20 @@ export const roomApi = accountApi
         { error: "say which: machine, agent or all" } satisfies ErrorBody,
         400,
       );
+    // Off: an off agent cannot ack, so the room takes its "precisa de você" back here.
+    if (!on)
+      for (const one of all
+        ? [undefined]
+        : agent
+          ? [agent]
+          : (
+              await svc.sqlAll(
+                `SELECT id FROM agents WHERE machine_id = ? AND email = ?`,
+                machine ?? "",
+                email,
+              )
+            ).map((r) => (r as { id: string }).id))
+        await svc.agentStopped(id, one);
     svc.pokeAgents(id);
     if (on) svc.pokeListeners(id);
     await svc.pokeMe(); // agent_on on your rail (src/railActivity.ts)

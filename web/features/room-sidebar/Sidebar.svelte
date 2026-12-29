@@ -57,6 +57,7 @@
     onopenpinapp,
     activePinApp,
     roomIcon,
+    roomTint = null,
     locale,
     mutations,
     presence = { agents: [], sandboxes: [] },
@@ -225,6 +226,9 @@
           ? barActions
           : undefined}
         beforeRows={call ? callBanner : undefined}
+        place={dm
+          ? undefined
+          : { title: room.book.title, tint: roomTint, icon: placeIcon }}
       />
     </div>{/snippet}
   <!-- The top bar's +: Nova thread in this room (msg 4765). While the bar peeks over the chat (B), the pin after it
@@ -248,6 +252,11 @@
       {request}
       onopen={open}
       t={vb.t}
+    />{/snippet}
+  <!-- The room's tile in the header, as the rail draws it (Gui, sidebar "C · topo"). -->
+  {#snippet placeIcon()}<Avatar
+      subject={{ kind: "room", title: room.book.title, picture: roomIcon }}
+      size="sm"
     />{/snippet}
   {#snippet callBanner()}{#if call}<div class="px-2 py-2 max-md:hidden">
         {@render call()}

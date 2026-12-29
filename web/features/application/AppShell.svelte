@@ -1,6 +1,7 @@
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
   import { railNames } from "../app-navigation/railNames";
+  import { placeLook } from "../app-navigation/tints";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -20,6 +21,7 @@
   import RoomSkeleton from "../room-shell/RoomSkeleton.svelte";
   import ThreadsPreview from "../room-shell/ThreadsPreview.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
+  import { historyStep } from "../navigation/historyKeys";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
@@ -563,7 +565,7 @@
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    if ($application.route.kind !== "home") services.actions.home();
+    if ($application.route.kind !== "home") services.actions.upHome();
     else scrollTo({ top: 0 });
   }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
@@ -858,12 +860,22 @@
       event.preventDefault();
       if (!get(newThreadTarget)) openNewThread({ mode: "inbox" });
     };
+    // ⌘[ / ⌘] on a Mac: the history's Back and Forward (Alt+← / Alt+→ stay the browser's).
+    const historyKey = (event: KeyboardEvent) => {
+      const step = current() ? historyStep(event, macKeys) : null;
+      if (!step) return;
+      event.preventDefault();
+      if (step < 0) history.back();
+      else history.forward();
+    };
     document.addEventListener("keydown", newThreadKey);
+    document.addEventListener("keydown", historyKey);
     services.start();
     return () => {
       stopTheme();
       stopNavigation();
       document.removeEventListener("keydown", newThreadKey);
+      document.removeEventListener("keydown", historyKey);
     };
   });
   onDestroy(() => {
@@ -1032,7 +1044,9 @@
           // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are the foot bar's DMs (smartTab), and under the list they
           // jumped down when it loaded (Gimenes, df22340d msg 3296).
           "max-md:group-has-[[data-home-phone-inbox]]/shell:hidden",
-          "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:border-r md:border-border md:bg-sidebar md:px-2 md:py-2",
+          "max-md:group-has-[[data-home-layout=chats]]/shell:hidden col-start-1 row-start-3 min-w-0 px-4 pt-2 pb-8 md:relative md:z-10 md:col-start-2 md:row-start-1 md:my-2 md:ml-px md:flex md:min-h-0 md:flex-col md:overscroll-contain md:rounded-l-surface md:bg-sidebar md:px-2 md:py-2",
+          // The Inbox's list: its whole outline in the Inbox's color (Gui, sidebar "C · topo"); the settings: the divider.
+          settings ? "md:border-r md:border-border" : placeLook("inbox").edge,
           // The settings' sections scroll with the aside; the home's lists scroll themselves (SmartSidebar), one scroll
           // each, with the user center pinned under them.
           settings
@@ -1310,7 +1324,10 @@
           data-room-root
           class="h-full min-h-0 min-w-0 overflow-hidden"
         >
-          {@render roomSnippet({ services })}
+          {@render roomSnippet({
+            services,
+            oninbox: () => pickPhone("inbox"),
+          })}
         </div>{/if}
     </div>
   {/if}

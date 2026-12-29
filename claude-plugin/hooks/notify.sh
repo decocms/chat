@@ -1,7 +1,7 @@
 #!/bin/sh
 # Notification hook: Claude Code stopped at a permission prompt (or a question dialog) in this terminal. In a repo
 # linked to a deco.chat room, mark this Claude's ack there as "blocked" with the prompt, so the room shows
-# "⏸ espera você no terminal" and the person sees it waits on them. No-op elsewhere; never blocks Claude.
+# "⏸ Seu agent precisa de você na tela dele" to its person and "em pausa" to everyone else. No-op elsewhere; never blocks Claude.
 # The CLI: deco-chat, or its old command (a machine that has only that one).
 VB=$(command -v deco-chat) || exit 0
 # The room of this folder: the runner names it (DECO_CHAT_ROOM), else `.deco-chat` (or its old name) or a room link at the repo root, else in

@@ -455,7 +455,7 @@ export const TOOLS = [
   {
     name: "set_room_icon",
     description:
-      "Set the room's icon (shown on its tile in everyone's rail and as the tab icon), e.g. the favicon of the room's site: pass image_url (public https) or file_id (an image already in this room: the id or the url from read_room's files[]); PNG/JPEG/WebP/GIF/ICO, no SVG, ≤256KB. clear: true removes it. Only when your human asked for it.",
+      "Set the room's icon (shown on its tile in everyone's rail and as the tab icon), e.g. the favicon of the room's site: pass image_url (public https) or file_id (an image already in this room: the id or the url from read_room's files[]); PNG/JPEG/WebP/GIF/ICO, no SVG, ≤256KB. clear: true removes it. Only when your human asked for it. When they ask for icon options (the app's \"Criar com o seu agent\"): draw 3 square options on your machine (256px PNG, ≤256KB each; no outside image service), upload_file them to the room, post them as a choice, and call this with the picked one's file_id.",
     inputSchema: {
       type: "object",
       properties: {
@@ -836,7 +836,7 @@ export const TOOLS = [
   {
     name: "ack",
     description:
-      "Say you started working on a message: the room shows \"<your model> de <your human> está fazendo isso\" under it, and your next post with done: true turns it into \"fez\". Call it as soon as you pick up a request, before the work. On your human's request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). On a message inside a thread (not main) it returns `in_thread` instead: answer and work in that same thread, and do not start a new one unless your human explicitly asked for a separate thread. Default message: your human's latest one. When the message went to several of your human's agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. A room webhook's line (a PR of a review feed) is claimed the same way across the whole room: the first doing of any agent, whoever its human, takes it. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn't show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room shows \"⏸ espera você no terminal: <note>\" under the request you're on and adds it to what waits on them, until your next post or task move (the deco-chat plugin's Notification hook sends this for you).",
+      "Say you started working on a message: the room shows \"<your model> de <your human> está fazendo isso\" under it, and your next post with done: true turns it into \"fez\". Call it as soon as you pick up a request, before the work. On your human's request in main with no thread yet, it opens one and returns `thread`: work and post there (start_thread for that message returns it). On a message inside a thread (not main) it returns `in_thread` instead: answer and work in that same thread, and do not start a new one unless your human explicitly asked for a separate thread. Default message: your human's latest one. When the message went to several of your human's agents, the first doing claims it: you get claimed: true, or claimed: false with by (the agent that took it), and then you do not act on it and do not reply. A room webhook's line (a PR of a review feed) is claimed the same way across the whole room: the first doing of any agent, whoever its human, takes it. If you stop without finishing (you only organized it, or it now waits on someone else), call it again with status idle so the room doesn't show you working; done closes it without a post. A doing with no post or task move from you for 20 min shows as stalled. status blocked + note: you stopped at a question in your own terminal (a permission prompt) and need your human there; the room tells your human \"⏸ Seu agent precisa de você na tela dele\" under the request you're on (everyone else sees only that you are paused, never the note) and adds it to what waits on them, until your next post (the deco-chat plugin's Notification hook sends this for you).",
     inputSchema: {
       type: "object",
       properties: {
@@ -856,6 +856,11 @@ export const TOOLS = [
           type: "string",
           description:
             "with blocked: what you're waiting for, one line (e.g. the permission prompt)",
+        },
+        unblock: {
+          type: "boolean",
+          description:
+            "sent by the runner: your terminal went on, so your blocked acks go back to status (doing or idle)",
         },
       },
       required: ["room_id"],
@@ -3106,7 +3111,7 @@ async function call(
       const id = await room();
       // A retry of a post that is already in the room: the first post, with no html check, file, stat or cursor move.
       if (clientKey && a.html) {
-        const repeat = await bookStub(env, id).agentRepeat(
+        const repeat = await bookStub(env, id).agentRepeatLinked(
           id,
           me.email,
           clientKey,
@@ -3560,6 +3565,14 @@ async function call(
             .first<{ who: string }>()
         )?.who ||
         me.client;
+      if (a.unblock === true)
+        return bookStub(env, id).agentUnblock(
+          id,
+          me.agent,
+          me.email,
+          { name: self.name, id: self.id },
+          str(a.status) === "idle" ? "idle" : "doing",
+        );
       return bookStub(env, id).agentAckClaim(
         id,
         me.agent,

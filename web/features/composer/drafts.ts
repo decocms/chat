@@ -148,6 +148,12 @@ export interface ComposerEntry {
    *  MESSAGE_TEXT_LIMIT is uploaded first as `fileName` (LONG_MESSAGE_FILE, translated) and goes as that file
    *  alone, with no text: the box empties when the upload is done. */
   submit(o?: { invite?: readonly string[]; fileName?: string }): Promise<void>;
+  /** "Programar envio": the room keeps the text (its quotes and reply too) and sends it at `at` (UTC, ms). The box
+   *  empties when the room has it, never before. Null: it is scheduled. Else why not (composerError), and the text stays. */
+  schedule(
+    at: number,
+    o?: { invite?: readonly string[] },
+  ): Promise<string | null>;
   /** Sends a voice message, at once and alone: the typed text and its files stay in the box, and the message you
    *  answer goes with it. Its sound stays on this device until the room has it. False: nothing was sent. */
   sendVoice(
@@ -442,12 +448,15 @@ export function createComposerDrafts(
     let live = false;
     // A long text being uploaded as its .md file (submit): a second Enter meanwhile does nothing.
     let converting = false;
+    /** The last "Programar envio" that has no clear answer yet. */
+    let planned: { same: string; id: string } | undefined;
     const keptVoice = writable<VoiceRecording | null>(null);
     /** The room and its ports as they were when you left the thread: a voice message that you sent closes its file
      *  first, and you can be in another thread by then. */
     let left: VoiceRoom | undefined;
     // The transcripts of the unsent voice messages: a retry does not ask (and pay) for one again.
     const spoken = new Map<string, string>();
+    const pendingTranscripts = new Map<string, Promise<string>>();
     const backs = new Map<string, () => void>();
     keptVoice.subscribe((value) => holdPage(keptVoice, !!value));
     const uploadOwners = new Map<number, AbortController>();
@@ -483,6 +492,7 @@ export function createComposerDrafts(
     function dropVoice(item: OutboxItem) {
       if (!item.voice) return;
       spoken.delete(item.clientId);
+      pendingTranscripts.delete(item.clientId);
       if (backs.delete(item.clientId)) holdPage(item.clientId, false);
       voices.store.remove(item.clientId);
     }
@@ -639,8 +649,11 @@ export function createComposerDrafts(
       sound: Blob,
       snapshot: Room,
     ): Promise<string> {
-      const known = spoken.get(item.clientId);
+      const { clientId } = item;
+      const known = spoken.get(clientId);
       if (known !== undefined) return known;
+      const pending = pendingTranscripts.get(clientId);
+      if (pending) return pending;
       const controller = new AbortController();
       controllers.add(controller);
       let deadline: unknown;
@@ -662,7 +675,7 @@ export function createComposerDrafts(
               item.voice.lang,
               controller.signal,
             );
-            spoken.set(item.clientId, text.trim());
+            spoken.set(clientId, text.trim());
             return text.trim();
           } catch (error) {
             if (again || controller.signal.aborted) {
@@ -672,9 +685,13 @@ export function createComposerDrafts(
             await new Promise<void>((resolve) => clock.schedule(resolve, 2000));
           }
       };
+      const current = Promise.race([ask(), late]);
+      pendingTranscripts.set(clientId, current);
       try {
-        return await Promise.race([ask(), late]);
+        return await current;
       } finally {
+        if (pendingTranscripts.get(clientId) === current)
+          pendingTranscripts.delete(clientId);
         clock.cancel(deadline);
         controllers.delete(controller);
       }
@@ -1157,6 +1174,49 @@ export function createComposerDrafts(
         }));
         await deliver(clientId);
       },
+      async schedule(at: number, o?: { invite?: readonly string[] }) {
+        if (!valid() || !request || converting) return "offline";
+        const draft = get(state),
+          text = composedText(draft);
+        if (!text || draft.attachments.length || goesAsFile(text))
+          return "failed";
+        const reply = draft.replyId;
+        // The same press again after an unclear answer is the same message.
+        const same = `${draft.revision}:${at}:${reply ?? ""}`;
+        if (planned?.same !== same) planned = { same, id: crypto.randomUUID() };
+        converting = true;
+        const out = await request({
+          t: "schedule.add",
+          id: planned.id,
+          thread: scope.thread,
+          text,
+          reply_to: reply ?? null,
+          ...(o?.invite?.length ? { invite: [...o.invite] } : {}),
+          at,
+          sent_via: "web",
+        }).catch(() => ({ ok: false as const, error: "failed" }));
+        converting = false;
+        if (!out.ok)
+          return "code" in out && out.code === "secret"
+            ? "blocked:"
+            : `schedule:${out.error}`;
+        planned = undefined;
+        if (!valid()) return null;
+        // Typed while it went: that text stays.
+        state.update((s) =>
+          s.revision === draft.revision
+            ? {
+                ...s,
+                text: "",
+                quotes: [],
+                replyId: undefined,
+                revision: s.revision + 1,
+                notice: "",
+              }
+            : s,
+        );
+        return null;
+      },
       keptVoice,
       sendVoice(recording, o) {
         const at = here() ?? left;
@@ -1292,6 +1352,7 @@ export function createComposerDrafts(
         outbox.set([]);
         keptVoice.set(null);
         spoken.clear();
+        pendingTranscripts.clear();
         for (const id of backs.keys()) holdPage(id, false);
         backs.clear();
         polling.reset(null);

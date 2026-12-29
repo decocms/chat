@@ -3,6 +3,8 @@
   import Button from "../../lib/studio/Button.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
   import RoomSkeleton from "./RoomSkeleton.svelte";
+  import UnsentMessages from "../schedule/UnsentMessages.svelte";
+  import type { ScheduledItem } from "../../../shared/schedule";
   import type { RootRoomSnapshot } from "../root-room/session";
   import type { BrowserApplicationServices } from "../application/browser";
   let {
@@ -31,6 +33,21 @@
       .closest("[data-room-status]")
       ?.getAttribute("data-room-generation") ===
       String(services.rootRoom.read().generation);
+  // A message of yours that waited in this room: it was not sent, and its text is still yours.
+  let unsent = $state<readonly ScheduledItem[]>([]);
+  $effect(() => {
+    const lost =
+      snapshot.phase === "removed" || snapshot.phase === "unavailable"
+        ? roomId
+        : null;
+    unsent = [];
+    if (!lost) return;
+    let current = true;
+    void services.actions.unsentScheduled(lost).then((items) => {
+      if (current) unsent = items;
+    });
+    return () => (current = false);
+  });
   const home = (event: MouseEvent) => {
     if (current(event)) services.actions.home();
   };
@@ -52,6 +69,7 @@
           : "Você não tem acesso a esta sala.",
       )}
     />
+    <UnsentMessages t={services.t} items={unsent} />
     {#if snapshot.phase === "unavailable"}<Button
         variant="outline"
         onclick={(event) => {

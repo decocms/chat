@@ -47,6 +47,10 @@ This file contains only the global rules. Read the specific document before you 
     - Put the scores before and after your change in the "Router bench" part of the pull request (copy the workflow's comment).
     - Every case must pass, and a score must not go down. If a case fails or a score goes down, stop and ask a human.
     - A new router action or a new rule gets new bench cases, both cases that it must catch and cases that it must not catch.
+16. **deco.chat never knows about a specific MCP app, deco Editor included** (Gimenes, deco.chat room c520c345ecef, msg 5600, 2026-12-28). deco.chat is a generic host of MCP apps.
+    - Do not add an allowlist, a reserved address, a special case or a text for one app.
+    - If an app needs a change in the host, make a change that helps every MCP app.
+    - If only one app needs it, make the change in that app or in the sites that it opens.
 
 ## Procedure for a change
 

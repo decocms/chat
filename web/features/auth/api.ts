@@ -8,6 +8,8 @@ import {
   LoginContext,
   OkResult,
 } from "../../../shared/schemas";
+import { createContentRpcClient } from "../../../shared/contentRpc";
+import type { ScheduledItem } from "../../../shared/schedule";
 import type { FetchLike } from "../../app/transport";
 export class AuthFailure extends Error {
   constructor(
@@ -51,7 +53,8 @@ export function oauthQuery(search: string) {
 }
 export function createAuthApi(fetcher?: FetchLike) {
   const auth = authClient("/", fetcher).auth,
-    api = client("/", fetcher).api;
+    api = client("/", fetcher).api,
+    rpc = createContentRpcClient(fetcher ?? fetch);
   return {
     async login(search: string, signal?: AbortSignal) {
       const query = new URLSearchParams(search);
@@ -79,6 +82,13 @@ export function createAuthApi(fetcher?: FetchLike) {
           ),
         ),
       );
+    },
+    /** Your scheduled messages of this room that were not sent. Empty when it cannot be read: the page says the rest. */
+    async unsent(id: string): Promise<readonly ScheduledItem[]> {
+      const out = await rpc
+        .call("scheduled.unsent", { room: id })
+        .catch(() => undefined);
+      return out?.ok ? out.result.items : [];
     },
     async answerInvite(id: string, yes: boolean, signal?: AbortSignal) {
       return OkResult.parse(

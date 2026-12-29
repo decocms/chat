@@ -50,6 +50,12 @@ export type AppNavigationCallbacks = {
    *  the smart Inbox, as `smartInbox` (rejects on failure). */
   cube?: () => Promise<void>;
   rename?: (id: string, title: string) => Promise<CommandOutcome>;
+  /** "Criar com o seu agent" in "Ícone da sala": you send, in the room, a message that asks your own agent for three
+   *  icon options (rooms/iconIdeas.ts iconRequestText). "off": no agent of yours is on there. */
+  askAgentIcon?: (
+    id: string,
+    lang: "pt" | "en",
+  ) => Promise<"sent" | "off" | "failed">;
   /** Answers a message request: accept opens the DM with their first message, decline closes it (rejects on failure). */
   answerRequest?: (email: string, accept: boolean) => Promise<void>;
   /** Answers a room invite: yes joins and opens the room. */
@@ -110,6 +116,9 @@ export function createAppNavigationSession(
     renameBusy: false,
     renameError: "",
     renameSubmitted: false,
+    /** The room whose "Ícone da sala" is open (from "Editar sala…" or the banner of a new room): over the edit
+     *  dialog when that is open too. */
+    iconId: null as string | null,
     /** The folder whose menu is open (a right-click on it, like a room's). */
     folderMenu: null as FolderMenuAnchor | null,
     /** The folder whose name field is open on the rail: "Renomear pasta" (F2, a double click), or a folder just made
@@ -246,6 +255,7 @@ export function createAppNavigationSession(
       renameError: "",
       renameDraft: "",
       renameSubmitted: false,
+      iconId: null,
     }));
   function openEdit(id: string) {
     const room = get(personal.state).me?.books.find((room) => room.id === id);
@@ -684,6 +694,25 @@ export function createAppNavigationSession(
       editAfterOpen = id;
       state.update((s) => ({ ...s, menu: null }));
       callbacks.navigate({ roomId: id });
+    },
+    /** "Ícone da sala" of the open room: "Mudar ícone" in "Editar sala…", or "Ver opções" in the banner. */
+    askIcon(id: string) {
+      if (
+        !active ||
+        get(state).roomId !== id ||
+        !get(personal.state).me?.books.some((room) => room.id === id)
+      )
+        return;
+      state.update((s) => ({ ...s, menu: null, iconId: id }));
+    },
+    /** "Criar com o seu agent": the request to your agent, as a message of yours in the room. */
+    async askAgentIcon(id: string, lang: "pt" | "en") {
+      if (!active || !callbacks.askAgentIcon) return "failed" as const;
+      return callbacks.askAgentIcon(id, lang).catch(() => "failed" as const);
+    },
+    /** Closes "Ícone da sala" only: "Editar sala…" under it stays open. */
+    closeIcon() {
+      state.update((s) => (s.iconId ? { ...s, iconId: null } : s));
     },
     editRename(value: string) {
       state.update((s) => ({ ...s, renameDraft: value }));

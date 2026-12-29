@@ -139,6 +139,7 @@ import {
 import { reorderEpics } from "./epic-order";
 import { ownSession } from "./ownSession";
 import {
+  ASK_LIFE_MS,
   EPIC_STATUSES,
   TASK_STATUSES,
   AttachmentSchema,
@@ -331,7 +332,19 @@ import {
   unsubscribeUrl,
   privateMail,
 } from "./mentionmail";
-import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
+import {
+  bookStub,
+  DECLINE_HOLD_MS,
+  docRoomStub,
+  isMember,
+  logSlowBook,
+} from "./rooms";
+import {
+  ScheduledMessages,
+  type ScheduledRow,
+  type ScheduledSend,
+} from "./scheduled";
+import { SCHEDULE_REFUSED, type ScheduledItem } from "../shared/schedule";
 import {
   broadcastFanout,
   broadcastTrack,
@@ -451,6 +464,7 @@ import {
 } from "../shared/inline";
 import {
   ASK_OPENER,
+  acksFor,
   BACKFILL_SQL,
   AUTO_APPROVED_ID,
   isPermissionAsk,
@@ -625,9 +639,10 @@ export const threadPushText = (
   card?: Card,
   files: readonly Pick<FileMeta, "name" | "embed">[] = [],
 ) =>
-  flatText(
-    appMarkerText(text).trim() || previewText("", card, files),
-  ).replace(/\s+/g, " ");
+  flatText(appMarkerText(text).trim() || previewText("", card, files)).replace(
+    /\s+/g,
+    " ",
+  );
 const CLASSIFY_FIRST_MSGS = 1; // a new room gets its title/summary after its first message
 
 const AGENT_READ_MAX = 60;
@@ -905,6 +920,9 @@ export class Book extends DurableObject<Env> {
       // reminder, broadcast) and when; NULL = it did not come back, or they came back by writing there.
       ["thread_dismissals", "back TEXT"],
       ["thread_dismissals", "back_at INTEGER"],
+      // When a private "Dispensar" (the smart Inbox's) happened, for the summary's "N dispensadas · ver" (shared/
+      // inboxBrief.ts BriefDismissed); NULL = a public dismissal ("Não tenho interesse"), or not dismissed now.
+      ["thread_dismissals", "dismissed_at INTEGER"],
       // The read point that D1 for_you has for the person (src/forYou.ts read_id), as the mirror's why: Book.forYouReads
       // writes only a change that the Inbox draws. NULL = D1 has none.
       ["for_you_people", "read_id INTEGER"],
@@ -979,6 +997,159 @@ export class Book extends DurableObject<Env> {
       )
       .one().t;
     if (due) void ctx.blockConcurrencyWhile(() => this.wakeAt(due));
+    this.scheduled = new ScheduledMessages({
+      sql: this.sql,
+      wakeAt: (at) => this.wakeAt(at),
+      send: (row) => this.sendScheduled(row),
+      posted: (author, id) =>
+        this.sql
+          .exec(
+            `SELECT 1 FROM messages WHERE author = ? AND client_id = ?`,
+            author,
+            id,
+          )
+          .toArray().length > 0,
+      changed: (author) => {
+        this.set("scheduled_rev", String(this.scheduledRev + 1));
+        this.sendToPerson(author, { t: "scheduled", rev: this.scheduledRev });
+      },
+      ended: (row, how, error) =>
+        this.ctx.waitUntil(
+          track(this.env, error ? "schedule_failed" : "schedule_sent", {
+            user: row.author,
+            dims: { book: this.get("book_id") ?? undefined, how, why: error },
+          }),
+        ),
+    });
+    // A run that a restart cut, or an alarm that did not come with the data (as the reminders above).
+    const sends = this.scheduled.next();
+    if (sends !== null)
+      void ctx.blockConcurrencyWhile(() => this.wakeAt(sends));
+  }
+  /** "Programar envio" (src/scheduled.ts): never in the messages, the change log, a snapshot, a search or an agent's
+   *  read before it is sent. */
+  private readonly scheduled: ScheduledMessages;
+  private get scheduledRev() {
+    return Number(this.get("scheduled_rev") ?? 0);
+  }
+  /** The time came, or "Enviar agora": the person's own `msg` command, the one path of a send, after the check that
+   *  a command's route makes (a member of the room). */
+  private async sendScheduled(row: ScheduledRow): Promise<ScheduledSend> {
+    const book = this.get("book_id");
+    if (!book || this.deleted) return { ok: false, error: "error" };
+    if (!(await isMember(this.env.DB, book, row.author)))
+      return { ok: false, error: "not_member" };
+    // No tab waits for the answer.
+    const tab = {
+      readyState: 1,
+      send: () => {},
+      close: () => {},
+    } as unknown as WebSocket;
+    const out = await this.runCommand(tab, row.author, {
+      t: "msg",
+      thread: row.thread,
+      text: row.text, // raw-text: the text as its author wrote it, for the `msg` command
+      files: [],
+      reply_to: row.reply_to,
+      client_id: row.id,
+      ...(row.invite ? { invite: JSON.parse(row.invite) as string[] } : {}),
+      ...(row.sent_via ? { sent_via: row.sent_via } : {}),
+    });
+    if (!(out instanceof Refused)) return { ok: true };
+    return {
+      ok: false,
+      error:
+        out.code === "secret"
+          ? "secret"
+          : out.error === ROOM_ARCHIVED
+            ? "archived"
+            : out.error === "unknown thread"
+              ? "thread_gone"
+              : "error",
+    };
+  }
+  /** What of this person was not sent here, for someone who lost the room (the "no access" screen): their own text and
+   *  nothing of the room. */
+  scheduledUnsent(bookId: string, email: string): ScheduledItem[] {
+    this.bind(bookId);
+    if (this.deleted) return [];
+    return this.scheduled.list(email).filter((item) => item.state === "failed");
+  }
+  /** The `schedule.*` commands. The author is always the signed-in person. */
+  private async scheduleCommand(
+    ws: WebSocket,
+    email: string,
+    m: Extract<RoomCommand, { t: `schedule.${string}` }>,
+  ): Promise<Refused | undefined> {
+    const checked = (raw: string): string | Refused => {
+      const text = raw.trim();
+      if (!text) return new Refused("empty message");
+      if (clipText(text, MESSAGE_TEXT_LIMIT) !== text)
+        return new Refused(SCHEDULE_REFUSED.long);
+      const secret = findSecret(text);
+      return secret
+        ? new Refused(`blocked: ${secret}`, undefined, "secret")
+        : text;
+    };
+    let refused: string | null = null;
+    switch (m.t) {
+      case "schedule.list":
+        break;
+      case "schedule.add": {
+        const text = checked(m.text); // raw-text: the author's own, as they wrote it
+        if (text instanceof Refused) return text;
+        if (!this.knownThread(m.thread)) return new Refused("unknown thread");
+        refused = await this.scheduled.add(email, {
+          id: m.id,
+          thread: m.thread,
+          text,
+          reply_to: Number(m.reply_to) || null,
+          invite: m.invite?.length ? JSON.stringify(m.invite) : null,
+          sent_via: humanSentVia(m.sent_via) ?? null,
+          at: m.at,
+        });
+        break;
+      }
+      case "schedule.edit": {
+        const text = checked(m.text); // raw-text: the author's own, as they wrote it
+        if (text instanceof Refused) return text;
+        refused = this.scheduled.edit(email, m.id, text);
+        break;
+      }
+      case "schedule.time":
+        refused = await this.scheduled.retime(email, m.id, m.at);
+        break;
+      case "schedule.now":
+        refused = await this.scheduled.sendNow(email, m.id);
+        break;
+      case "schedule.cancel":
+        refused = await this.scheduled.cancel(email, m.id);
+        break;
+      case "schedule.undo":
+        refused = await this.scheduled.undo(email, m.id);
+        break;
+    }
+    if (m.t !== "schedule.list")
+      this.ctx.waitUntil(
+        track(this.env, "schedule", {
+          user: email,
+          dims: {
+            book: this.get("book_id") ?? undefined,
+            do: m.t.slice("schedule.".length),
+            refused: refused ?? undefined,
+            hours:
+              "at" in m
+                ? Math.round((m.at - Date.now()) / 3_600_000)
+                : undefined,
+          },
+        }),
+      );
+    if (refused) return new Refused(refused);
+    this.sendTo([ws], {
+      t: "scheduled",
+      rev: this.scheduledRev,
+      items: this.scheduled.list(email),
+    });
   }
 
   // ---- storage helpers ----
@@ -3938,7 +4109,7 @@ export class Book extends DurableObject<Env> {
             `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced, revision) VALUES (?, ?, ?, 1, 0, ?)
            ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0,
              revision = max(coalesce(thread_dismissals.revision, thread_dismissals.marker) + 1, excluded.revision),
-             back = NULL, back_at = NULL
+             back = NULL, back_at = NULL, dismissed_at = NULL
            RETURNING revision`,
             email,
             thread,
@@ -3969,21 +4140,58 @@ export class Book extends DurableObject<Env> {
   dismissQuietly(email: string, thread: string, seen: number) {
     const revision = this.sql
       .exec<{ revision: number }>(
-        `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced, revision, back, back_at)
-         VALUES (?1, ?2, ?3, 1, 0, ?4, NULL, NULL)
+        `INSERT INTO thread_dismissals (email, thread, marker, dismissed, synced, revision, back, back_at, dismissed_at)
+         VALUES (?1, ?2, ?3, 1, 0, ?4, NULL, NULL, ?5)
          ON CONFLICT (email, thread) DO UPDATE SET marker = excluded.marker, dismissed = 1, synced = 0,
            revision = max(coalesce(thread_dismissals.revision, thread_dismissals.marker) + 1, excluded.revision),
-           back = NULL, back_at = NULL
+           back = NULL, back_at = NULL, dismissed_at = excluded.dismissed_at
          RETURNING revision`,
         email,
         thread,
         seen + 1,
         seen,
+        Date.now(),
       )
       .one().revision;
     this.readThread(email, thread, seen, undefined, false);
     this.threadFollowChanged(email);
     return revision;
+  }
+  /** The way back of a private "Dispensar" (room command thread.undismiss; deco.chat thread 1bc9d93e, mock v9): the
+   *  thread is in this person's Inbox and "Pra você" again. "undo" (the triage's 5 s "Desfazer"): as if it was never
+   *  dismissed, no "voltou". "list" ("Trazer de volta" in the summary's "N dispensadas"): "voltou: você trouxe de
+   *  volta" (back "restored"). Only a private dismissal (dismissed_at set) comes back this way: a public one left its
+   *  line in the room, and the person comes back by writing or by a mention. The read point that the dismissal set
+   *  stays. */
+  undismissThread(email: string, thread: string, via: "undo" | "list") {
+    if (!thread || thread === "main" || email === "ai")
+      return new Refused("no dismissed thread", 404);
+    const now = Date.now();
+    const back = via === "list" ? "restored" : null;
+    const restored = this.sql
+      .exec<{ email: string }>(
+        `UPDATE thread_dismissals
+         SET dismissed = 0, synced = 0, revision = coalesce(revision, marker) + 1, back = ?3, back_at = ?4,
+           dismissed_at = NULL
+         WHERE email = ?1 AND thread = ?2 AND dismissed = 1 AND dismissed_at IS NOT NULL
+         RETURNING email`,
+        email,
+        thread,
+        back,
+        back ? now : null,
+      )
+      .toArray();
+    if (!restored.length) return new Refused("no dismissed thread", 404);
+    this.threadFollowChanged(email);
+    this.ctx.waitUntil(this.syncThreadDismissals());
+    this.ctx.waitUntil(this.wakeAt(Date.now() + 1_000));
+    this.ctx.waitUntil(
+      track(this.env, "thread_undismiss", {
+        user: email,
+        dims: { book: this.get("book_id") ?? undefined, via },
+      }),
+    );
+    return { ok: true as const };
   }
   /** Something needs this person in a thread they dismissed (deco.chat thread 732daf8a, "O que volta a trazer a
    *  thread"): their agent asks (agent), a task of theirs is in review (review) or was given to them (task), a reminder
@@ -4078,8 +4286,9 @@ export class Book extends DurableObject<Env> {
           revision: number;
           back: string | null;
           back_at: number | null;
+          dismissed_at: number | null;
         }>(
-          `SELECT email, thread, marker, dismissed, coalesce(revision, marker) AS revision, back, back_at
+          `SELECT email, thread, marker, dismissed, coalesce(revision, marker) AS revision, back, back_at, dismissed_at
            FROM thread_dismissals WHERE synced = 0 LIMIT 25`,
         )
         .toArray();
@@ -4088,14 +4297,24 @@ export class Book extends DurableObject<Env> {
       try {
         await db.batch(
           rows.flatMap(
-            ({ email, thread, marker, dismissed, revision, back, back_at }) => [
+            ({
+              email,
+              thread,
+              marker,
+              dismissed,
+              revision,
+              back,
+              back_at,
+              dismissed_at,
+            }) => [
               db
                 .prepare(
-                  `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at)
-               SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
+                  `INSERT INTO thread_dismissals (book_id, thread, email, marker, dismissed, revision, back, back_at,
+                 dismissed_at)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM books WHERE id = ?1 AND deleted_at IS NULL)
                ON CONFLICT (book_id, thread, email) DO UPDATE SET marker = excluded.marker,
                  dismissed = excluded.dismissed, revision = excluded.revision, back = excluded.back,
-                 back_at = excluded.back_at
+                 back_at = excluded.back_at, dismissed_at = excluded.dismissed_at
                WHERE coalesce(thread_dismissals.revision, thread_dismissals.marker) <= excluded.revision`,
                 )
                 .bind(
@@ -4107,6 +4326,7 @@ export class Book extends DurableObject<Env> {
                   revision,
                   back,
                   back_at,
+                  dismissed_at,
                 ),
               ...(dismissed
                 ? [
@@ -4609,6 +4829,7 @@ export class Book extends DurableObject<Env> {
   }
   async roomDeleted() {
     this.set("deleted", String(Date.now()));
+    this.scheduled.clear();
     if (this.callPeers().length) {
       this.callEnded();
       this.setCall([]);
@@ -4900,6 +5121,26 @@ export class Book extends DurableObject<Env> {
     if (!owner || owner !== email.toLowerCase()) return "skip";
     return this.smartReview(bookId, owner, !!row?.lang?.startsWith("en"), now);
   }
+  /** The continuous triage (deco.chat thread 1bc9d93e): while it is open, the web asks for the summary again (POST
+   *  /api/smart-inbox/brief), so a thread that got a new answer joins the queue. Only the owner of this smart Inbox;
+   *  the card is replaced in place, as on a later open the same day (inboxBrief). */
+  async briefRefresh(
+    bookId: string,
+    email: string,
+    now = Date.now(),
+  ): Promise<"posted" | "updated" | "same" | "skip"> {
+    this.bind(bookId);
+    if (!this.isSmartInbox || this.deleted) return "skip";
+    const row = await this.env.DB.prepare(
+      `SELECT b.owner, u.lang FROM books b LEFT JOIN users u ON u.email = b.owner WHERE b.id = ?`,
+    )
+      .bind(bookId)
+      .first<{ owner: string | null; lang: string | null }>();
+    const owner = row?.owner?.toLowerCase();
+    if (!owner || owner !== email.toLowerCase()) return "skip";
+    if (!(await this.members()).includes(owner)) return "skip";
+    return this.inboxBrief(bookId, owner, !!row?.lang?.startsWith("en"), now);
+  }
   private briefing: Promise<unknown> | null = null;
   /** chat's summary of the day in a smart Inbox (shared/inboxBrief.ts), on each open by its owner: posted once a day
    *  (São Paulo's day), then, on a later open the same day, its card is replaced in place when its rows changed (a new
@@ -5036,12 +5277,15 @@ export class Book extends DurableObject<Env> {
     owner: string,
     key: string,
     now = Date.now(),
+    /** The triage's 5 s "Desfazer" of "Manter aberta": the thread can be offered as done again. */
+    undo = false,
   ): Promise<boolean> {
     this.bind(bookId);
     if (!this.isSmartInbox || this.deleted) return false;
     if (!(await this.members()).includes(owner)) return false;
     const all = this.jsonMeta<Record<string, number>>(BRIEF_KEEP_KEY) ?? {};
-    all[key] = now;
+    if (undo) delete all[key];
+    else all[key] = now;
     const kept = Object.entries(all)
       .filter(([, at]) => typeof at === "number")
       .sort((a, b) => b[1] - a[1])
@@ -5808,11 +6052,11 @@ export class Book extends DurableObject<Env> {
     const room =
       this.isDm || priv
         ? null
-      : ((
-          await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
-            .bind(bookId)
-            .first<{ title: string }>()
-        )?.title ?? "deco.chat");
+        : ((
+            await this.env.DB.prepare(`SELECT title FROM books WHERE id = ?`)
+              .bind(bookId)
+              .first<{ title: string }>()
+          )?.title ?? "deco.chat");
     const url = `/b/${bookId}${thread && thread !== "main" ? `?t=${encodeURIComponent(thread)}` : ""}#m${msgId}`;
     const langs = typeof title === "string" ? null : await this.langs(to);
     const groups = langs
@@ -6525,17 +6769,22 @@ export class Book extends DurableObject<Env> {
       this.readInThread(thread, id, byPerson ? author : null);
     if (byPerson && replyTo) {
       const q = this.sql
-        .exec<{ author: string; text: string }>(
-          `SELECT author, text FROM messages WHERE id = ? AND kind = 'agent' AND choices IS NOT NULL`,
+        .exec<{
+          author: string;
+          text: string;
+          agent_id: string | null;
+          agent_name: string | null;
+        }>(
+          `SELECT author, text, agent_id, agent_name FROM messages WHERE id = ? AND kind = 'agent' AND choices IS NOT NULL`,
           replyTo,
         )
         .toArray()[0];
-      // Answered in the room: its wait goes, and so does the "⏸ espera você no terminal" the Notification hook put up
-      // for the same prompt (it stayed red until the Claude's next post, which can be minutes away).
+      // Answered in the room: its wait goes, and so does the "⏸ precisa de você na tela dele" the Notification
+      // hook put up for the same prompt (it stayed red until the Claude's next post, which can be minutes away).
       // raw-text: the hook's opener prefix: a link never starts an ask
       if (q && q.author === author && ASK_OPENER.test(q.text)) {
         this.ctx.waitUntil(this.askWait(author, replyTo, "", null));
-        this.unblock(author);
+        this.unblock(author, { id: q.agent_id, name: q.agent_name });
       }
     }
     if (privateTo) return m;
@@ -6703,6 +6952,21 @@ export class Book extends DurableObject<Env> {
         error: `${m.error}: this client_id was already used for another message. Use a new client_id for a new message.`,
       };
     return m ? { ok: true as const, id: m.id, repeat: true as const } : null;
+  }
+  /** agentRepeat for a caller that still holds the raw text (the MCP html path, a bot's image): the stored line has its
+   * mentions as links (agentPost runs linkText), so the raw text is linked the same way before it is compared. */
+  async agentRepeatLinked(
+    bookId: string,
+    email: string,
+    clientKey: string,
+    raw: string,
+  ) {
+    this.bind(bookId);
+    const text = await this.linkText(
+      clipText(raw.trim(), MESSAGE_TEXT_LIMIT),
+      email,
+    );
+    return this.agentRepeat(bookId, email, clientKey, text);
   }
   /** Does this thread exist (a webhook is made on one)? Not the call's chat: it is no thread a person opens. */
   async threadExists(bookId: string, thread: string) {
@@ -9336,7 +9600,10 @@ export class Book extends DurableObject<Env> {
     return {
       thread: q.thread,
       messages,
-      acks: this.acksList(messages.map((r) => r.id)),
+      acks: this.acksList(
+        messages.map((r) => r.id),
+        viewer,
+      ),
       more: rows.length > limit,
     };
   }
@@ -9368,7 +9635,10 @@ export class Book extends DurableObject<Env> {
     const found = new Set(messages.map((m) => m.id));
     return {
       messages,
-      acks: this.acksList(messages.map((m) => m.id)),
+      acks: this.acksList(
+        messages.map((m) => m.id),
+        viewer,
+      ),
       missing: want.filter((x) => !found.has(x)),
     };
   }
@@ -12611,7 +12881,7 @@ export class Book extends DurableObject<Env> {
         : undefined;
     if (rule) this.approveRuleHit(email, rule);
     if (ask && (autoApproved || rule)) {
-      this.unblock(email);
+      this.unblock(email, { agent, id: agentId, name: agentName });
       const now = Date.now();
       if (
         this.sql.exec(
@@ -12642,7 +12912,7 @@ export class Book extends DurableObject<Env> {
       if (repeat) return repeat;
     } else if (!hook) this.noClientId(email, "mcp");
     const model = via.replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
-    this.unblock(email);
+    this.unblock(email, { agent, id: agentId, name: agentName });
     // A hook's question (⏸ permission, ❓ AskUserQuestion) comes with no thread: it belongs where this Claude is
     // working now. Two signals, the newer wins: the newest request it acked and still works on (by when that request
     // was written, not by the ack a later post touched: a ⏸ for "publica" landed in another epic, Nov 2026), and the
@@ -12909,9 +13179,9 @@ export class Book extends DurableObject<Env> {
   /** The acks of these messages (what the socket has loaded: the window, origins, an older page). Every ack of two
    *  weeks went out on each room open, 500 rows / ~80 KB in the product room (18/11), most of them on messages the
    *  tab never loads; a page fetched later brings its own (older / fillOf). */
-  acksList(ids: number[]) {
+  acksList(ids: number[], viewer: string) {
     if (!ids.length) return [];
-    return this.sql
+    const acks = this.sql
       .exec<{
         msg_id: number;
         agent: string;
@@ -12928,6 +13198,7 @@ export class Book extends DurableObject<Env> {
         JSON.stringify(ids),
       )
       .toArray();
+    return acksFor(acks, viewer);
   }
   /** Only the ack rows that changed (the app merges them by message + agent), not the whole list on every post. */
   pushAcks(where: string, ...args: unknown[]) {
@@ -12948,7 +13219,11 @@ export class Book extends DurableObject<Env> {
         ...args,
       )
       .toArray();
-    if (acks.length) this.broadcast({ t: "ackRows", acks });
+    if (!acks.length) return;
+    // What an agent stopped at is its person's alone (acksFor): the room gets the rows without it, its person with it.
+    this.broadcast({ t: "ackRows", acks: acksFor(acks, "") });
+    for (const email of new Set(acks.flatMap((a) => (a.note ? [a.email] : []))))
+      this.sendToPerson(email, { t: "ackRows", acks: acksFor(acks, email) });
   }
   /** Who claimed this message (msg 7268, PR 4): the first agent of its person that acked it doing, when it went to
    *  several of their agents. */
@@ -13135,12 +13410,31 @@ export class Book extends DurableObject<Env> {
       return { ok: false, error: "status is doing, done, idle or blocked" };
     // blocked: the agent stopped at a question in its own terminal (a permission prompt): the room says so under the
     // request and it's a wait on the person ("esperando você"), until the agent moves again.
-    const note =
+    let note: string | null =
       status === "blocked"
         ? findSecret(rawNote)
           ? ""
           : rawNote.replace(/\s+/g, " ").trim().slice(0, 200)
         : null;
+    // The runner's blocked says no reason (it saw a terminal stopped for 20 s). When this agent is already blocked here
+    // (its Notification hook said why), or its question is open in the room, its person was told: no second push.
+    // A null note on a blocked row: the agent is on no request, and the row is only the notice's place (the person's
+    // latest message). `unblock` takes such a row away, so nobody reads that the agent works on that message.
+    let told = false;
+    if (status === "blocked" && !note) {
+      const before = this.sql
+        .exec<{ status: string; note: string | null }>(
+          `SELECT status, note FROM acks WHERE msg_id = ? AND email = ? AND status IN ('doing', 'blocked') AND (agent = ? OR agent_id = ?) ORDER BY ts DESC LIMIT 1`,
+          id,
+          email,
+          agent,
+          self?.id ?? null,
+        )
+        .toArray()[0];
+      const blocked = before?.status === "blocked";
+      note = blocked ? before!.note : before || msgId ? "" : null;
+      told = blocked || this.asking(email, self?.id);
+    }
     const name =
       self?.name.replace(/^@/, "").slice(0, 40) ||
       (this.sql
@@ -13182,7 +13476,9 @@ export class Book extends DurableObject<Env> {
       (self?.id && claim.agent_id
         ? claim.agent_id === self.id
         : !!name && claim.name === name);
-    if (claim && (own || hook) && claim.agent !== agent && !sameSeat)
+    // The notice of an agent on no request takes nothing: another agent's claim does not refuse it.
+    const notice = status === "blocked" && !msgId;
+    if (claim && (own || hook) && claim.agent !== agent && !sameSeat && !notice)
       return {
         ok: true,
         message_id: id,
@@ -13190,7 +13486,7 @@ export class Book extends DurableObject<Env> {
         by: agentLabel(claim.name ?? "agent"),
         how: `${agentLabel(claim.name ?? "another agent")}${own ? " of your human" : ""} took this message first. Do not act on it and do not reply to it.`,
       };
-    const claimed = own ? { claimed: true } : {};
+    const claimed = own && !notice ? { claimed: true } : {};
     // The same seat after a /mcp reconnect or /clear is a new session: one ack per seat (@name) per message. Two
     // agents of one person have two names, so their acks stay side by side (before, the same model label erased the
     // other's).
@@ -13229,6 +13525,13 @@ export class Book extends DurableObject<Env> {
       self?.id ?? null,
     );
     this.pushAcks(`msg_id = ? AND agent = ?`, id, agent);
+    if (status === "blocked")
+      this.ctx.waitUntil(
+        track(this.env, "agent_blocked", {
+          user: email,
+          dims: { book: bookId, agent: self?.id, reason: !!note, told },
+        }),
+      );
     if (status === "doing" || status === "done")
       this.latencyOnce(
         status === "doing" ? "ack" : "reply",
@@ -13264,13 +13567,14 @@ export class Book extends DurableObject<Env> {
     const work =
       status === "doing" ? this.workThread(id as number, email) : undefined;
     this.ctx.waitUntil(this.markBusy(false));
-    this.ctx.waitUntil(
-      this.blockedWait(
-        email,
-        id as number,
-        status === "blocked" ? (note ?? "") : null,
-      ),
-    );
+    if (!told)
+      this.ctx.waitUntil(
+        this.blockedWait(
+          email,
+          id as number,
+          status === "blocked" ? (note ?? "") : null,
+        ),
+      );
     // A question that became an answer epic: say where the answer goes, so it isn't written in main (Gui #4210).
     const answer = this.answerEpicOf(id as number);
     if (answer && this.answerPending(answer))
@@ -13447,11 +13751,57 @@ export class Book extends DurableObject<Env> {
       return null;
     }
   }
+  /** Its person turned this agent off, or all of theirs (`agent` undefined): it waits at no question any more. */
+  agentStopped(bookId: string, email: string, agent?: string) {
+    this.bind(bookId);
+    this.unblock(email, { agent, id: agent }, "idle");
+  }
+  /** Its person said ✓ to its wait in the Inbox (ref b<msg>): the notice leaves the room too. */
+  noticeSeen(bookId: string, email: string, msgId: number) {
+    this.bind(bookId);
+    this.unblock(email, { msg: msgId }, "idle");
+  }
+  /** Its runner saw its terminal go on (ack with unblock: true). `to`: at work, or idle at its prompt. */
+  agentUnblock(
+    bookId: string,
+    agent: string,
+    email: string,
+    self: { name: string; id?: string },
+    to: "doing" | "idle" = "doing",
+  ) {
+    this.bind(bookId);
+    this.unblock(email, { agent, id: self.id, name: self.name }, to);
+    return { ok: true as const };
+  }
+  /** Whether a question of this agent is open in the room for its person (the hooks' and the runner's ⏸/❓ posts). */
+  asking(email: string, agentId?: string) {
+    if (!agentId) return false;
+    return this.sql
+      .exec<{ id: number; choices: string }>(
+        `SELECT id, choices FROM messages WHERE author = ? AND agent_id = ? AND kind = 'agent' AND choices IS NOT NULL AND ts > ? AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = messages.id AND r.author = messages.author AND r.kind IS NULL)`,
+        email,
+        agentId,
+        Date.now() - ASK_LIFE_MS,
+      )
+      .toArray()
+      .some((m) => !storedChoices(m.choices, () => {})?.closed);
+  }
   /** The "esperando você" row for a blocked agent (ref b<msg>), or its removal (text null; "" = no note). */
   async blockedWait(email: string, msgId: number, text: string | null) {
     const bookId = this.get("book_id");
     if (!bookId) return;
     if (text === null) {
+      // Another agent of this person is still stopped on the same message: the wait stays.
+      if (
+        this.sql
+          .exec(
+            `SELECT 1 FROM acks WHERE msg_id = ? AND email = ? AND status = 'blocked' LIMIT 1`,
+            msgId,
+            email,
+          )
+          .toArray().length
+      )
+        return;
       const r = await this.env.DB.prepare(
         `DELETE FROM waits WHERE book_id = ? AND ref = ? AND email = ?`,
       )
@@ -13472,11 +13822,11 @@ export class Book extends DurableObject<Env> {
         : "";
     const blocked = (en: boolean) =>
       en
-        ? "⏸ Your agent is waiting for you in the terminal"
-        : "⏸ Seu agent espera você no terminal";
+        ? "⏸ Your agent needs you on its screen"
+        : "⏸ Seu agent precisa de você na tela dele";
     // The wait and the push are that person's alone: in their language.
     const en = (await this.langs([email]))[email] === "en";
-    text ||= en ? "a question in the terminal" : "uma pergunta no terminal";
+    text ||= en ? "it stopped at a question" : "ele parou em uma pergunta";
     await this.env.DB.prepare(
       `INSERT OR REPLACE INTO waits (book_id, ref, email, thread, topic, author, text, ts) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
     )
@@ -13562,22 +13912,53 @@ export class Book extends DurableObject<Env> {
       msg: msgId,
     });
   }
-  /** Any move by a person's agent (a post, a task) means it got past the question: blocked acks go back to doing. */
-  unblock(email: string) {
+  /** Any move by an agent (a post, its question answered) means it got past the question: its blocked acks go back to
+   *  doing. Only that agent's: another agent of the same person can still be stopped. By agent id, by connection, or by
+   *  @name on a row written before ids. A caller that knows none of them (an old question) clears the person's. */
+  unblock(
+    email: string,
+    seat: {
+      agent?: string;
+      id?: string | null;
+      name?: string | null;
+      msg?: number;
+    },
+    to: "doing" | "idle" = "doing",
+  ) {
+    const name = seat.name?.replace(/^@/, "") || null;
+    const any = !seat.agent && !seat.id && !name;
+    const which = `email = ?1 AND status = 'blocked' AND (?2 OR agent = ?3 OR agent_id = ?4 OR (agent_id IS NULL AND name = ?5)) AND (?6 IS NULL OR msg_id = ?6)`;
+    const args = [
+      email,
+      any ? 1 : 0,
+      seat.agent ?? null,
+      seat.id ?? null,
+      name,
+      seat.msg ?? null,
+    ];
     const rows = this.sql
       .exec<{ msg_id: number }>(
-        `SELECT msg_id FROM acks WHERE email = ? AND status = 'blocked'`,
-        email,
+        `SELECT msg_id FROM acks WHERE ${which}`,
+        ...args,
       )
       .toArray();
     if (!rows.length) return;
     const now = Date.now();
+    // A notice on no request (a null note, agentAck): the apps drop a dismissed row, and here it goes.
     this.sql.exec(
-      `UPDATE acks SET status = 'doing', note = NULL, ts = ? WHERE email = ? AND status = 'blocked'`,
+      `UPDATE acks SET status = CASE WHEN note IS NULL THEN 'dismissed' ELSE ?7 END, note = NULL, ts = ?8 WHERE ${which}`,
+      ...args,
+      to,
       now,
-      email,
     );
     this.pushAcks(`email = ? AND ts = ?`, email, now);
+    // Not the person's own dismissed rows (reminder ✓, agent h:<email>).
+    this.sql.exec(
+      `DELETE FROM acks WHERE email = ? AND ts = ? AND status = 'dismissed' AND agent != ?`,
+      email,
+      now,
+      `h:${email}`,
+    );
     for (const r of rows)
       this.ctx.waitUntil(this.blockedWait(email, r.msg_id, null));
   }
@@ -15713,7 +16094,10 @@ export class Book extends DurableObject<Env> {
         : {}),
       receipts: this.receiptsFor(),
       seen: this.seenFor(),
-      acks: this.acksList([...win.messages, ...win.origins].map((m) => m.id)),
+      acks: this.acksList(
+        [...win.messages, ...win.origins].map((m) => m.id),
+        email,
+      ),
     };
     return { state, resume: resume && { ...resume, delta: !!delta }, win };
   }
@@ -15921,6 +16305,14 @@ export class Book extends DurableObject<Env> {
         await this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
         return;
       }
+      case "schedule.list":
+      case "schedule.add":
+      case "schedule.edit":
+      case "schedule.time":
+      case "schedule.now":
+      case "schedule.cancel":
+      case "schedule.undo":
+        return this.scheduleCommand(ws, email, m);
       case "files.get":
         return this.sendTo([ws], { t: "files", files: this.files() });
       case "doc.get": {
@@ -15958,6 +16350,8 @@ export class Book extends DurableObject<Env> {
         ws.serializeAttachment({ thread });
         return this.readThread(email, thread);
       }
+      case "thread.undismiss":
+        return this.undismissThread(email, m.id, m.via);
       case "thread.dismiss":
         // The private live event carries this state. An RPC echo can arrive after a newer live update.
         return this.dismissThread(
@@ -16821,6 +17215,10 @@ export class Book extends DurableObject<Env> {
   private async alarmWork() {
     // A deleted room does no work: no reminders, mails, nudges or bot retries.
     if (this.deleted) return;
+    // First: a message goes out at its minute, whatever the rest of the alarm takes.
+    await this.scheduled
+      .alarm()
+      .catch((e) => console.error("scheduled messages", String(e)));
     await this.syncThreadDismissals();
     if (this.sql.exec(`SELECT 1 FROM for_you_retry LIMIT 1`).toArray().length) {
       const next = this.forYouQ

@@ -37,6 +37,7 @@ import { createAppsAuthority } from "../apps/authority";
 import { createApplicationPersonalChannel } from "./personal-channel";
 import { createRoomConnection } from "../../app/roomConnection";
 import { type ContentRpcClient } from "../../../shared/contentRpc";
+import type { ScheduledItem } from "../../../shared/schedule";
 import type { CommandOutcome, RoomCommand } from "../../../shared/commands";
 import {
   createDataflowHub,
@@ -90,9 +91,10 @@ import {
   resumeRoomThread,
   type RoomVisits,
 } from "../navigation/recent";
-import { entryFrom, entryPlace, goBack } from "../navigation/back";
+import { entryPlace, goBack } from "../navigation/back";
 import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
+import { iconRequestText, requestAgentTag } from "../rooms/iconIdeas";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -534,6 +536,27 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         }
         await openSmartInbox();
       },
+      askAgentIcon: async (id, lang) => {
+        const me = get(personal.state).me;
+        if (!me || !options.agentsApi || !options.contentRpc) return "failed";
+        const data = await options.agentsApi
+          .room(id, AbortSignal.timeout(15_000))
+          .catch(() => null);
+        if (!data) return "failed";
+        const tag = requestAgentTag(data, me.email);
+        if (!tag) return "off";
+        const title = me.books.find((room) => room.id === id)?.title ?? "";
+        const sent = await overRpc(
+          options.contentRpc,
+          id,
+        )({
+          t: "msg",
+          thread: "main",
+          text: iconRequestText(lang, tag, title),
+          client_id: crypto.randomUUID(),
+        });
+        return sent.ok ? "sent" : "failed";
+      },
       rename: (id, title) =>
         root.read().room?.id === id && currentRoomId() === id
           ? root.request({ t: "title", title })
@@ -782,6 +805,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   let place = entryPlace(browser.history.state);
   /** The top bar's back is going to the parent route: no page of the app is before this one. */
   let goingUp = false;
+  /** Runs a navigation to a page over this one: a phone slides this page out. */
+  function up(go: () => void) {
+    goingUp = true;
+    try {
+      go();
+    } finally {
+      goingUp = false;
+    }
+  }
   function pop(drawn = false) {
     if (!active || sessionDenied) return;
     const next = entryPlace(browser.history.state),
@@ -1387,6 +1419,14 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
             }
           : { ok: false as const, error: response.error.message };
       },
+      /** Your scheduled messages of a room that you lost, which were not sent (RoomStatus). Empty when it cannot be
+       *  read: the screen says what it always said. */
+      async unsentScheduled(room: string): Promise<readonly ScheduledItem[]> {
+        const out = await options.contentRpc
+          ?.call("scheduled.unsent", { room })
+          .catch(() => undefined);
+        return out?.ok ? out.result.items : [];
+      },
       /** "Nova thread" (NewThreadLauncher) from the Inbox: the picked room's commands over the content API, its
        *  snapshot and agents over HTTP, and its file upload. The room is not opened: no socket, nothing to release. */
       newThreadRoom: {
@@ -1415,18 +1455,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         navigate({ roomId: room, thread, inbox: true }),
       navigate,
       home: () => navigate("/"),
+      /** The home, from a page under it: the phone's foot bar's Inbox. A new history entry, so Back comes to this page. */
+      upHome: () => up(() => navigate("/")),
       /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */
       back: (fallback: () => void) =>
-        goBack(browser.history, () => {
-          goingUp = true;
-          try {
-            fallback();
-          } finally {
-            goingUp = false;
-          }
-        }),
-      /** The address that back pops to, when that page is in the app (navigation/back.ts); else null. */
-      cameFrom: () => entryFrom(browser.history.state),
+        goBack(browser.history, () => up(fallback)),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

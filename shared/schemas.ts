@@ -1259,13 +1259,23 @@ export const BriefSnoozeBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
   until: z.number(),
+  /** The 5 s "Desfazer" of a snooze (until = now): counted apart (deco.chat thread 1bc9d93e). */
+  undo: z.optional(z.boolean()),
 });
 /** POST /api/smart-inbox/keep: "Não fechar" on a "parece concluída" row of the summary (shared/inboxBrief.ts): that
  *  thread is not offered as done again until it has a newer line. Only in your own smart Inbox. */
 export const BriefKeepBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
+  /** The triage's 5 s "Desfazer" (deco.chat thread 1bc9d93e): the thread can be offered as done again. */
+  undo: z.optional(z.boolean()),
 });
+/** POST /api/smart-inbox/brief: the continuous triage asks for the summary of the day again, so a thread that got a
+ *  new answer joins its queue (Book.briefRefresh). The card changes in place; the answer only says how. */
+export const BriefRefreshResult = z.object({
+  brief: z.enum(["posted", "updated", "same", "skip"]),
+});
+export type BriefRefreshResult = z.infer<typeof BriefRefreshResult>;
 /** POST /api/smart-inbox/triage: what the triage's focus mode shows of each row, in one request (shared/triagePeek.ts).
  *  Only threads of rooms you are in; at most TRIAGE_PEEK_MAX rows. */
 export const TriagePeekBody = z.object({
@@ -1564,13 +1574,17 @@ export const AppRelease = z.object({
   cli: z.optional(z.string()),
   /** What is new, release by release, newest first (decocms/chat-desktop's release.json `notes`: the newest versions up to
    *  this one, 1-3 short lines each in pt and en). The app's update card shows those above the installed version.
-   *  Absent when release.json has none (a tray-v release, an older release, or it could not be read). */
+   *  `pt_desc`/`en_desc` (optional, Pam, thread 1497d9bb): one sentence under each line, by position, for the "O que há
+   *  de novo" dialog; "" or a missing one is a line with no sentence. Absent when release.json has none (a tray-v
+   *  release, an older release, or it could not be read). */
   notes: z.optional(
     z.array(
       z.object({
         version: z.string(),
         pt: z.array(z.string()),
         en: z.array(z.string()),
+        pt_desc: z.optional(z.array(z.string())),
+        en_desc: z.optional(z.array(z.string())),
       }),
     ),
   ),
@@ -2289,6 +2303,13 @@ export const BotAckBody = z.object({
 export type BotAckBody = z.infer<typeof BotAckBody>;
 export const BotPostBody = z.object({
   text: z.string(),
+  thread: z.optional(z.string()),
+  reply_to: z.optional(z.int()),
+  client_id: z.optional(z.string()),
+});
+/** The `meta` field of a channel bot's image (POST /bot/:id/rooms/:room/image): a post's fields, the text is the caption. */
+export const BotImageMeta = z.object({
+  text: z.optional(z.string()),
   thread: z.optional(z.string()),
   reply_to: z.optional(z.int()),
   client_id: z.optional(z.string()),

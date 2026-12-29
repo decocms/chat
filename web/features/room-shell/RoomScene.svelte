@@ -23,6 +23,7 @@
   import { createRoomLayoutBrowser } from "../room-layout/browser";
   import RoomLayout from "../room-layout/RoomLayout.svelte";
   import Sidebar from "../room-sidebar/Sidebar.svelte";
+  import { placeLook } from "../app-navigation/tints";
   import Chat from "../chat/Chat.svelte";
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
@@ -39,6 +40,7 @@
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
   import WelcomeLanding from "../welcome/WelcomeLanding.svelte";
+  import RoomIconHint from "../rooms/RoomIconHint.svelte";
   import { welcomeLanding } from "../welcome/landing";
   import AgentFoot from "../agents/AgentFoot.svelte";
   import AgentQueue from "../agents/AgentQueue.svelte";
@@ -1084,6 +1086,7 @@
   stageOnly={chatHidden}
   {labels}
   noSidebar={conversation || beside || smartRoom}
+  sidebarEdge={$view ? placeLook($view.sidebar.roomTint ?? null).edge : ""}
   idle={$view && panelItems.length ? idle : undefined}
   panelHeader={$view && panelItems.length ? panelHeader : undefined}
   launcher={$view && showLauncher ? launcher : undefined}
@@ -1245,6 +1248,20 @@
             writeDoc={async (text) =>
               (await actions.request({ t: "doc", text })).ok}
           />{/if}
+        <!-- "Dê uma cara pra esta sala" (mock 4): a room you just made with no icon, in its main conversation. -->
+        {#if !archived && !conversation && !smartRoom && $view.header.thread === "main" && $view.sidebar.appNavigation}{@const navigation =
+            $view.sidebar.appNavigation}<RoomIconHint
+            room={$personal.me?.books.find(
+              (book) => book.id === captured.roomId,
+            )}
+            title={$view.header.room.book.title ?? ""}
+            tint={$personal.me?.books.find(
+              (book) => book.id === captured.roomId,
+            )?.tint}
+            me={$personal.me?.email}
+            lang={services.language === "en" ? "en" : "pt"}
+            onopen={() => navigation.controller.askIcon(captured.roomId)}
+          />{/if}
         <div>
           {#if $view.banners}<AgentBanners
               {...$view.banners}
@@ -1319,12 +1336,14 @@
                 covered={composerCovered}
                 hidden={$view.composer.hidden || forwarding}
                 onsend={() => services.pwa.offerOnSend()}
+                scheduling
               />{/if}{/snippet}</SmartComposer
         >{:else}<Composer
           {...$view.composer}
           covered={composerCovered}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
+          scheduling
         />{/if}{/if}{/snippet}
   <!-- Desktop: the panel is a column with its own header (SidePanelHeader: chips, "+", expand, ◫). -->
   {#snippet documentToolbar()}{/snippet}

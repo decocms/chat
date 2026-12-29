@@ -30,8 +30,8 @@
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import KeptThread from "./KeptThread.svelte";
   import SlotRow from "../composer/SlotRow.svelte";
-  import { reviewRow, waitRow } from "../composer/slotRows";
-  import { firstDone, reviewJumps } from "../waits/doneAction";
+  import { reviewRow, stoppedRow } from "../composer/slotRows";
+  import { reviewJumps } from "../waits/doneAction";
   import type { KeptThread as KeptThreadData } from "./keptThread";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
@@ -131,10 +131,10 @@
     const waits = (me?.waits ?? []).filter(
       (wait) => wait.book_id === roomId && wait.thread === thread,
     );
-    const stuck = firstDone(waits, ["b"]),
+    const stuck = waits.find((wait) => wait.ref.startsWith("b")),
       jumps = reviewJumps(waits);
     return stuck
-      ? waitRow(stuck, t)
+      ? stoppedRow(t, { note: stuck.text, done: () => {} })
       : jumps.length
         ? reviewRow(jumps, 0, t)
         : null;
@@ -154,10 +154,11 @@
   const statusSlot = $derived(roomBar && thread !== "main");
   // Phone: a thread of a room (the smart Inbox's too): the room's name over the thread's title (RoomHeader's threadBar).
   const phoneThread = $derived(!dm && thread !== "main");
-  // Phone: the Escada foot bar, ‹ · Threads · Chat · Doc · Mais in a room's main chat and ‹ · Chat · Doc · Apps · Mais in
-  // its threads (RoomHeader's footBar): not a DM, a group, the smart Inbox's main or the chat channel's. Its panes
-  // leave the top bar.
+  // Phone: the room's foot bar, the same in its main chat and its threads (RoomHeader's footBar): not a DM, a group, the
+  // smart Inbox's main or the chat channel's. Its panes leave the top bar.
   const phoneFoot = $derived(!dm && (thread !== "main" || (!solo && !channel)));
+  // As RoomHeader's roomThreads: the smart Inbox and the chat channel have no threads list.
+  const phoneThreads = $derived(!solo && !channel);
 </script>
 
 {#snippet composerIcon(icon: IconName)}<span
@@ -282,6 +283,17 @@
               class="-ml-2 grid size-8 shrink-0 place-items-center text-muted-foreground"
               ><Icon icon="layout-left" size={18} /></span
             >{/if}
+          <!-- ← →, as RoomHeader's HistoryButtons. -->
+          <span
+            class={[
+              "flex shrink-0 text-muted-foreground",
+              half ? "-ml-2" : "",
+            ].join(" ")}
+            >{#each ["arrow-left", "arrow-right"] as const as icon (icon)}<span
+                class="grid size-8 place-items-center"
+                ><Icon {icon} size={18} /></span
+              >{/each}</span
+          >
           <div
             data-header-title
             class={["flex flex-1 basis-0 items-center", HEADER_TITLE_MIN]}
@@ -537,18 +549,17 @@
               </div>
             </div>
           </div>{/if}
-        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items. The back slot's
-          name comes with the room. -->
+        <!-- A phone with the foot bar: the room's place for it, and the bar (RoomHeader) with its items. -->
         {#if phoneFoot}{#if !panel}<div
               class={["md:hidden", PHONE_THREAD_BAR_SPACE]}
             ></div>{/if}
           <PhoneBar aria-hidden="true" inert
             ><PhoneBarItem
-              label={"\u00a0"}
-              icon="chevron-left"
+              label={t("Inbox")}
+              icon="cube"
+              vivid
               {t}
-              class="my-2 h-10 flex-[1.25] border-r border-border text-foreground"
-            />{#if thread === "main"}<PhoneBarItem
+            />{#if phoneThreads}<PhoneBarItem
                 label={t("Threads")}
                 icon="layers-two-01"
                 active={!!panel}
@@ -562,11 +573,7 @@
               label={paneLabel("doc", en)}
               icon={paneIcons.doc}
               {t}
-            />{#if thread !== "main"}<PhoneBarItem
-                label={paneLabel("apps", en)}
-                icon={paneIcons.apps}
-                {t}
-              />{/if}<PhoneBarItem
+            /><PhoneBarItem
               label={t("Mais")}
               icon="dots-horizontal"
               {t}

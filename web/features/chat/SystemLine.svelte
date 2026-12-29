@@ -116,7 +116,7 @@
         : status.kind === "doing"
           ? vb.t("fazendo")
           : status.kind === "blocked"
-            ? vb.t("espera você")
+            ? vb.t("em pausa")
             : vb.t("aguardando");
   const agentName = (row: {
     name?: string | null;

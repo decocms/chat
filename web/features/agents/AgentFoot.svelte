@@ -41,6 +41,7 @@
     agentStatusSummary,
     agentStatusText,
   } from "../../../shared/agentStageText";
+  import { agentStopped, stoppedAgents } from "../chat/stopped";
   import AgentAddWizard from "./AgentAddWizard.svelte";
   import { KIND_NAME, openingClient } from "./wizard";
   import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
@@ -204,13 +205,6 @@
     editing = $state<string | null>(null),
     fresh = $state<string | null>(null),
     active = true;
-  /** "Tentar de novo": off and on again, a new launch (src/seatSwitch.ts): its runner opens it fresh and its
-   *  relaunches start over. */
-  async function retry(agent: string) {
-    if (!owner.current()) return;
-    await owner.delivery({ agent }, false);
-    if (active && owner.current()) await owner.delivery({ agent }, true);
-  }
   const L = (pt: string, en: string) => (lang === "en" ? en : pt);
   /** The agent that answers here (the first row listening, else the first on), for its mark and color: its kind, as
    *  the @ list and its messages show it. */
@@ -224,9 +218,18 @@
       ? L("Seus agents", "Your agents")
       : L("Seu agent", "Your agent"),
   );
+  /** The agents that stopped at a question, from the room (chat/stopped.ts). */
+  const stopped = $derived(
+    $view.room ? stoppedAgents($view.room, $view.now) : new Map(),
+  );
   /** Each of your agents' status (shared/agentStatus.ts), for the line under "Seus agents". */
   const statuses = $derived(
-    (data?.mine ?? []).map((p) => statusOf(p, $view.now)),
+    (data?.mine ?? []).map((p) =>
+      statusOf(
+        { ...p, stopped: agentStopped(stopped, owner.account, p) },
+        $view.now,
+      ),
+    ),
   );
   /** One of your agents needs you: the face's dot is red and the line is strong. */
   const needs = $derived(statuses.some(needsYou));
@@ -240,7 +243,7 @@
         ? text("footListening")
         : `${text("footListening")} · ${p}%`;
     }
-    if (foot === "working" || !statuses.length) return summary;
+    if ((foot === "working" && !needs) || !statuses.length) return summary;
     if (only && only.kind !== "off")
       return agentStatusText(lang, only.kind, {
         agent: KIND_NAME[data?.mine?.[0]?.kind ?? "claude"],
@@ -322,7 +325,7 @@
           {lang}
           {fresh}
           {phone}
-          onretry={(id) => void retry(id)}
+          onretry={(id) => void owner.restart(id)}
           onedit={startEdit}
         />{/if}{@render addRow(text("connectAgent"))}
     </div>
@@ -368,7 +371,7 @@
         {lang}
         {fresh}
         {phone}
-        onretry={(id) => void retry(id)}
+        onretry={(id) => void owner.restart(id)}
         onedit={startEdit}
       />{/if}{@render addRow(text("connectAgent"))}
   </div>
@@ -453,7 +456,7 @@
           {lang}
           {fresh}
           {phone}
-          onretry={(id) => void retry(id)}
+          onretry={(id) => void owner.restart(id)}
           onedit={startEdit}
         />
         {@render addRow(text("agentAdd"))}
@@ -498,7 +501,7 @@
             {lang}
             {fresh}
             {phone}
-            onretry={(id) => void retry(id)}
+            onretry={(id) => void owner.restart(id)}
             onedit={startEdit}
           />
           {@render addRow(text("agentAdd"))}

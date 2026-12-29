@@ -12,6 +12,7 @@
     linkRow,
     resultRow,
     reviewRow,
+    stoppedRow,
     waitRow,
     type SlotRowView,
   } from "../../features/composer/slotRows";
@@ -55,8 +56,20 @@
   const rows: SlotRowView[] = [
     ask("Seu Claude pergunta", "Quais páginas entram na primeira entrega?"),
     ask("Seu Claude pede permissão", "Bash · Publicar a página de preços"),
-    waitRow(wait("b1", "Falta entrar na conta de testes."), t),
-    waitRow(wait("m1", "consegue revisar o texto da página?"), t, "Caio"),
+    stoppedRow(t, {
+      agent: "claude",
+      machine: "servidor-loja",
+      note: "Falta entrar na conta de testes.",
+      retry: () => {},
+      done: () => {},
+    }),
+    waitRow(
+      wait("m1", "consegue revisar o texto da página?"),
+      t,
+      "Caio",
+      () => {},
+      () => {},
+    ),
     reviewRow([review("Página de preços")], 0, t),
     reviewRow([review("Página de preços"), review("Fotos")], 1, t),
     row(bar.show("answer", noop)),

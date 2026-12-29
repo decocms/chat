@@ -25,9 +25,20 @@
     type FocusActions,
     type FocusItem,
   } from "./TriageFocus.svelte";
+  import UndoBar from "./UndoBar.svelte";
   import {
     BOX_ROWS,
+    UNDO_FAILED_MS,
+    UNDO_MS,
     briefGroups,
+    dismissedList,
+    doneToday,
+    growQueue,
+    returnedKeys,
+    sendUndo,
+    undoKey,
+    undoStep,
+    type UndoStep,
     briefKey,
     briefLocal,
     briefRow,
@@ -66,9 +77,13 @@
    * title and "what · since"; a click opens its thread. On a computer, hover or focus shows its actions: Concluir (E),
    * Adiar (S) and Dispensar (D) on what needs you, ✓ and "Não fechar" (M) on what looks done, "Lembrar" on what is
    * stuck. On a phone a long press opens them in a sheet. "Dispensar N paradas…" (deco.chat thread 732daf8a, C) opens a
-   * list to review. Every action goes to the server at once, with no undo; a refused one comes back with its error.
-   * "Triar agora" (T) is a focus mode (TriageFocus). Its end is "Tudo em dia" (Dex, the counts, what comes next; one
-   * line once seen) or, when you stop midway, "X de Y · faltam N" with the rest and "Continuar". No agent needed.
+   * list to review. Every action goes to the server at once; a refused one comes back with its error. Concluir, Adiar,
+   * Dispensar and Manter aberta have 5 s of "Desfazer" (UndoBar, Z or ⌘Z; deco.chat thread 1bc9d93e). "N dispensadas ·
+   * ver" lists what you dismissed today, with "Trazer de volta".
+   * "Triar agora" (T) is a focus mode (TriageFocus), a continuous queue (thread 1bc9d93e, direction B): what gets a new
+   * answer while you triage joins it, next, with "voltou"; the top says "Feito hoje: N · N esperando". Esc goes back to
+   * the summary, where it says "Continuar triagem". It ends when nothing is waiting: "Tudo em dia" (Dex, the counts, what
+   * comes next; one line once seen). No agent needed.
    */
   let {
     brief,
@@ -96,6 +111,11 @@
   const groups = $derived(briefGroups(brief, local.gone));
   const queue = $derived(triageRows(brief, local.gone));
   const sweep = $derived(sweepRows(brief, local.gone));
+  /** "Feito hoje: N": what you did with this summary. */
+  const done = $derived(doneToday(local.receipts));
+  /** "N dispensadas · ver": what you dismissed privately today, with "Trazer de volta". */
+  const dismissed = $derived(dismissedList(brief, local));
+  let showDismissed = $state(false);
   let more = $state({ needs: false, done: false, stuck: false }),
     asking = $state<string | null>(null),
     sending = $state(false),
@@ -166,17 +186,19 @@
         : t("entregue pelo agent");
   /** Why a dismissed thread came back ("voltou: seu Claude pede ok"). */
   const backText = (b: BriefBack) =>
-    b === "agent"
-      ? t("seu agent pede ok")
-      : b === "mention"
-        ? t("mencionaram você")
-        : b === "review"
-          ? t("tarefa sua em revisão")
-          : b === "task"
-            ? t("tarefa atribuída a você")
-            : b === "reminder"
-              ? t("lembrete para você")
-              : t("comunicado para você");
+    b === "restored"
+      ? t("você trouxe de volta")
+      : b === "agent"
+        ? t("seu agent pede ok")
+        : b === "mention"
+          ? t("mencionaram você")
+          : b === "review"
+            ? t("tarefa sua em revisão")
+            : b === "task"
+              ? t("tarefa atribuída a você")
+              : b === "reminder"
+                ? t("lembrete para você")
+                : t("comunicado para você");
   /** Why "Dispensar N paradas…" offers a row. */
   const whyText = (w: BriefSweepWhy) =>
     w === "resolved"
@@ -185,26 +207,57 @@
         ? t("a conversa seguiu sem você")
         : t("você leu e seguiu em frente");
 
-  // ---- actions on the rows: at once to the server, no undo (mock v5). The row leaves now; a refusal brings it back ----
+  // ---- actions on the rows: at once to the server. The row leaves now; a refusal brings it back. One row's Concluir,
+  // Adiar, Dispensar or Manter aberta has 5 s of "Desfazer" (UndoBar) ----
   async function act(
     keys: string[],
     receipts: Receipt[],
     run: () => Promise<boolean>,
     failed: string,
+    row?: BriefRow,
   ) {
     error = null;
     local.gone = [...local.gone, ...keys];
     local.receipts = [...local.receipts, ...receipts];
+    if (row) remember([row]);
     const ok = await run().catch(() => false);
-    if (ok) return;
+    if (ok) {
+      if (row && receipts[0]) offerUndo(row, receipts[0].did);
+      return;
+    }
     const left = new Set(receipts.map((r) => r.key));
     local.gone = local.gone.filter((k) => !keys.includes(k));
     local.receipts = local.receipts.filter((r) => !left.has(r.key));
     error = failed;
   }
-  const one = (row: BriefRow, did: Receipt["did"], until?: number) => [
-    { key: row.key, title: row.title, did, ...(until ? { until } : {}) },
+  /** When you acted, and what needed you then: a later ask or line brings the row back (brief.ts cameBack). */
+  const stampOf = (row: BriefRow) => ({
+    at: Date.now(),
+    ...(row.group === "needs"
+      ? { refs: [...row.refs], ...(row.back ? { back: row.back } : {}) }
+      : {}),
+  });
+  const one = (
+    row: BriefRow,
+    did: Receipt["did"],
+    until?: number,
+  ): Receipt[] => [
+    {
+      key: row.key,
+      title: row.title,
+      did,
+      ...(until ? { until } : {}),
+      ...stampOf(row),
+    },
   ];
+  /** The rows you acted on, as they were: the summary built again no longer has them (the triage's stamps, "N
+   *  dispensadas"). */
+  function remember(rows: readonly BriefRow[]) {
+    if (!rows.length) return;
+    const next = { ...local.rows };
+    for (const r of rows) next[r.key] = $state.snapshot(r) as BriefRow;
+    local.rows = next;
+  }
   const refsOf = (row: BriefRow) => (row.group === "needs" ? row.refs : []);
   function conclude(row: BriefRow) {
     void act(
@@ -213,6 +266,7 @@
       () =>
         port.done([{ book: row.book, thread: row.thread, refs: refsOf(row) }]),
       t("Não deu para concluir."),
+      row,
     );
   }
   function snooze(row: BriefRow) {
@@ -222,6 +276,7 @@
       one(row, "snoozed", until),
       () => port.snooze(row, until),
       t("Não deu para adiar."),
+      row,
     );
   }
   function dismiss(row: BriefRow) {
@@ -234,6 +289,7 @@
           "row",
         ),
       t("Não deu para dispensar."),
+      row,
     );
   }
   /** "Não fechar": this thread is not offered as done again until a newer line. */
@@ -243,6 +299,7 @@
       one(row, "kept"),
       () => port.keep(row),
       t("Não deu para manter aberta."),
+      row,
     );
   }
   function concludeAll() {
@@ -291,6 +348,82 @@
         ),
       t("Não deu para dispensar."),
     );
+  }
+
+  // ---- "Desfazer" (5 s, mock v9): the last action of one row, on the server already, sent back (brief.ts undoStep).
+  // A refusal stays with "Não deu para desfazer." and "Tentar de novo" ----
+  let undo = $state<{
+      id: number;
+      row: BriefRow;
+      did: Receipt["did"];
+      step: UndoStep;
+      state: "ready" | "sending" | "failed";
+    } | null>(null),
+    undoTimer: ReturnType<typeof setTimeout> | undefined,
+    undoIds = 0;
+  function armUndo(ms: number) {
+    clearTimeout(undoTimer);
+    const id = undo?.id;
+    undoTimer = setTimeout(() => {
+      if (undo?.id === id && undo?.state !== "sending") undo = null;
+    }, ms);
+  }
+  function offerUndo(row: BriefRow, did: Receipt["did"]) {
+    const step = undoStep(did, row.thread);
+    if (!step || (step.t === "undismiss" && !port.undismiss)) {
+      closeUndo();
+      return;
+    }
+    undo = { id: ++undoIds, row, did, step, state: "ready" };
+    armUndo(UNDO_MS);
+  }
+  function closeUndo() {
+    clearTimeout(undoTimer);
+    undo = null;
+  }
+  onDestroy(() => clearTimeout(undoTimer));
+  async function runUndo() {
+    const u = undo;
+    if (!u || u.state === "sending") return;
+    clearTimeout(undoTimer);
+    undo = { ...u, state: "sending" };
+    const ok = await sendUndo(port, u.row, u.step);
+    if (!ok) {
+      if (undo?.id === u.id) {
+        undo = { ...u, state: "failed" };
+        armUndo(UNDO_FAILED_MS);
+      }
+      return;
+    }
+    if (undo?.id === u.id) undo = null;
+    // Open again, here and in the triage: it is the item on screen again.
+    Object.assign(local, unsettleLocal(local, u.row.key, null));
+    setFocusError(u.row.key, null);
+    const tr = local.triage;
+    if (tr) {
+      const at = focusItems.findIndex((i) => i.key === u.row.key);
+      if (at >= 0) local.triage = { ...tr, at };
+    } else local.end = false;
+  }
+
+  // ---- "N dispensadas · ver": what you dismissed today; "Trazer de volta" ends the dismissal ("voltou") ----
+  let bringing = $state<string[]>([]);
+  async function bringBack(d: { key: string; book: string; thread: string }) {
+    if (!port.undismiss || bringing.includes(d.key)) return;
+    error = null;
+    bringing = [...bringing, d.key];
+    const ok = await port.undismiss(d, "list").catch(() => false);
+    bringing = bringing.filter((k) => k !== d.key);
+    if (!ok) {
+      error = t("Não deu para trazer de volta.");
+      return;
+    }
+    local.restored = [...(local.restored ?? []), d.key];
+    // Back in the summary at once (its receipt goes); the summary built again draws it with "voltou".
+    if (local.gone.includes(d.key))
+      Object.assign(local, unsettleLocal(local, d.key, null));
+    if (!dismissed.length) showDismissed = false;
+    void port.refresh?.();
   }
 
   // ---- the keys of a focused row: E, S and D on what needs you; E and M on what looks done; J and K move ----
@@ -430,7 +563,13 @@
     local.gone = [...local.gone, row.key];
     local.receipts = [
       ...local.receipts,
-      { key: row.key, title: row.title, did: "reminded", who: row.who.name },
+      {
+        key: row.key,
+        title: row.title,
+        did: "reminded",
+        who: row.who.name,
+        ...stampOf(row),
+      },
     ];
   }
 
@@ -445,7 +584,8 @@
   };
   /** The items whose E, S, D or M is on its way: no stamp yet, and their actions wait for the answer. */
   let saving = $state<string[]>([]);
-  const rowOf = (key: string) => briefRow(brief, key);
+  const rowOf = (key: string) =>
+    briefRow(brief, key) ?? local.rows?.[key] ?? null;
   const focusItems = $derived.by((): FocusItem[] => {
     const tr = local.triage;
     if (!tr) return [];
@@ -455,28 +595,82 @@
       const r = local.gone.includes(key)
         ? [...local.receipts].reverse().find((x) => x.key === key)
         : undefined;
-      return [{ key, row, did: r?.did ?? null }];
+      return [
+        {
+          key,
+          row,
+          did: r?.did ?? null,
+          ...(local.answered?.includes(key) ? { answered: true } : {}),
+        },
+      ];
     });
   });
   const focusAt = $derived(
     Math.max(0, Math.min(local.triage?.at ?? 0, focusItems.length - 1)),
   );
-  /** "Triar agora", or "Continuar (N)" after a stop: the rows still here, in order. A continue keeps its first start. */
-  function startTriage(resume = false) {
+  /** "Triar agora", or "Continuar triagem": the rows still here, in order. The queue then grows as the summary does
+   *  (mergeBrief). */
+  function startTriage() {
     if (!queue.length) return;
     error = null;
     focusErrors = {};
     saving = [];
     sweeping = false;
+    showDismissed = false;
     local.end = false;
     const keys = queue.map((r) => r.key);
-    local.last =
-      resume && local.last
-        ? { ...local.last, took: undefined }
-        : { keys, started: Date.now() };
+    remember(queue);
     local.triage = { keys, at: 0 };
     void loadPeeks(queue);
+    void port.refresh?.();
   }
+  // ---- the continuous queue: while the triage is open the summary is built again (each minute, and soon after each
+  // action), so what got a new answer, and what was past the card's rows, joins the queue, next ----
+  const REFRESH_MS = 60_000,
+    SETTLED_REFRESH_MS = 1_500;
+  let soonTimer: ReturnType<typeof setTimeout> | undefined;
+  function refreshSoon() {
+    if (!port.refresh) return;
+    clearTimeout(soonTimer);
+    soonTimer = setTimeout(() => void port.refresh?.(), SETTLED_REFRESH_MS);
+  }
+  onDestroy(() => clearTimeout(soonTimer));
+  const triaging = $derived(!!local.triage);
+  $effect(() => {
+    if (!triaging || !port.refresh) return;
+    const timer = setInterval(() => void port.refresh?.(), REFRESH_MS);
+    return () => clearInterval(timer);
+  });
+  /** The summary changed (built again): what came back is open again ("voltou: nova resposta"), and in a triage what
+   *  it does not have yet goes next. */
+  function mergeBrief(b: InboxBrief) {
+    const back = returnedKeys(b, local);
+    if (back.length) {
+      local.gone = local.gone.filter((k) => !back.includes(k));
+      local.answered = [
+        ...(local.answered ?? []).filter((k) => !back.includes(k)),
+        ...back,
+      ];
+    }
+    const tr = local.triage;
+    if (!tr) return;
+    const rows = triageRows(b, local.gone);
+    const fresh = rows.filter(
+      (r) => !tr.keys.includes(r.key) || back.includes(r.key),
+    );
+    if (!fresh.length) return;
+    remember(fresh);
+    const next = growQueue(
+      { keys: tr.keys, at: focusAt },
+      fresh.map((r) => r.key),
+    );
+    local.triage = next;
+    void loadPeeks(fresh);
+  }
+  $effect(() => {
+    const b = brief;
+    untrack(() => mergeBrief(b));
+  });
   // What the focus mode shows of each row beyond the brief (summary, PRs, files): one request per triage.
   let peeks = $state<Record<string, TriagePeekItem>>({});
   async function loadPeeks(rows: readonly BriefRow[]) {
@@ -516,10 +710,11 @@
     void loadRoom(focusItems[focusAt]?.row);
     void loadRoom(focusItems[focusAt + 1]?.row);
   });
-  /** On from the current item to the next one still open; none left: the triage ends by itself. */
+  /** On from the current item to the next one still open; none left: the triage ends by itself ("Tudo em dia"). */
   function advance() {
+    if (!local.triage) return;
+    mergeBrief(brief);
     const tr = local.triage;
-    if (!tr) return;
     const keys = focusItems.map((i) => i.key);
     const j = nextOpen(keys, focusAt, (k) => !local.gone.includes(k));
     if (j < 0) {
@@ -547,6 +742,7 @@
         title: row.title,
         did: kind,
         ...(kind === "snoozed" && until ? { until } : {}),
+        ...stampOf(row),
       };
       const steps = settleSteps(
         item.did,
@@ -568,8 +764,10 @@
           );
           if (ok) {
             Object.assign(local, settleLocal(local, receipt));
-            // An answer after you left: the summary shows its receipt and the end.
-            if (!local.triage) local.end = true;
+            offerUndo(row, kind);
+            refreshSoon();
+            // An answer after you left: the summary shows its receipt, and "Tudo em dia" when nothing is left.
+            if (!local.triage && !queue.length) local.end = true;
             if (here) advance();
             return;
           }
@@ -592,10 +790,18 @@
       if (!ok || !row) return;
       Object.assign(
         local,
-        settleLocal(local, { key, title: row.title, did: "replied" }),
+        settleLocal(local, {
+          key,
+          title: row.title,
+          did: "replied",
+          ...stampOf(row),
+        }),
       );
+      // A reply has no "Desfazer": it is in the thread. The one of the action before it goes.
+      closeUndo();
+      refreshSoon();
       if (!local.triage) {
-        local.end = true;
+        if (!queue.length) local.end = true;
         return;
       }
       // The thread again: its copy of your reply takes the sending row's place. Then, once you saw it land, on.
@@ -617,22 +823,16 @@
       if (item) open(item.row);
     },
   };
-  /** Back to the chat: the summary, in place, shows the end. Everything already went to the server, so there is nothing
-   *  to undo here. */
+  /** Back to the chat: the summary, in place. Nothing waiting: "Tudo em dia"; else the summary with "Continuar
+   *  triagem". Everything already went to the server (the last action's "Desfazer" stays its 5 s). */
   function exitTriage() {
     const tr = local.triage;
     if (!tr) return;
     local.triage = null;
-    if (local.last)
-      local.last = {
-        ...local.last,
-        took: Math.max(1, Math.round((Date.now() - local.last.started) / 6e4)),
-      };
-    if (
-      local.receipts.some((r) => tr.keys.includes(r.key)) ||
-      saving.some((k) => tr.keys.includes(k))
-    )
-      local.end = true;
+    local.end =
+      !queue.length &&
+      (local.receipts.some((r) => tr.keys.includes(r.key)) ||
+        saving.some((k) => tr.keys.includes(k)));
   }
   function backToSummary() {
     local.end = false;
@@ -687,18 +887,12 @@
       .filter(Boolean)
       .join(" ") || t("O próximo resumo chega amanhã às 9h."),
   );
-  /** The last triage: its rows, how many were settled, and the ones still here. */
-  const last = $derived.by(() => {
-    const keys = local.last?.keys ?? [];
-    const rest = keys
-      .map((k) => (local.gone.includes(k) ? null : rowOf(k)))
-      .filter((r): r is BriefRow => r !== null);
-    return { total: keys.length, done: keys.length - rest.length, rest };
-  });
+  /** "Tudo em dia": the triage ended with nothing waiting (a row that arrives since takes the summary back). */
+  const allDone = $derived(local.end && !queue.length);
   /** "Tudo em dia" was on screen: from the next time on it is one line (mock v5, note 6). */
   let endShown = false;
   $effect(() => {
-    if (local.end && !last.rest.length && !local.endSeen) endShown = true;
+    if (allDone && !local.endSeen) endShown = true;
   });
   onDestroy(() => {
     if (endShown)
@@ -706,12 +900,20 @@
   });
 
   onMount(() => claimKeys(message.id));
-  /** T (or "Triar agora") opens the triage; inside it, TriageFocus has the keys. */
+  /** T (or "Triar agora") opens the triage; inside it, TriageFocus has the keys. Z (or ⌘Z) is "Desfazer" while it
+   *  shows, in the triage too. */
   function onkey(event: KeyboardEvent) {
-    if (!ownsKeys(message.id) || event.defaultPrevented || local.triage) return;
+    if (!ownsKeys(message.id) || event.defaultPrevented) return;
+    if (undo && undo.state !== "sending" && undoKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      void runUndo();
+      return;
+    }
+    if (local.triage) return;
     if (briefKey(event) !== "t" || !queue.length) return;
     event.preventDefault();
-    startTriage(local.end && last.rest.length > 0);
+    startTriage();
   }
   const ROW =
     "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 py-2 pl-3 text-left text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
@@ -736,6 +938,18 @@
     surface="background"
   />{/snippet}
 
+{#snippet dismissedOpen()}<li>
+    <button
+      type="button"
+      data-brief-dismissed-open
+      class={MORE}
+      onclick={() => (showDismissed = true)}
+      ><Icon icon="eye-off" size={14} />{dismissed.length === 1
+        ? t("1 dispensada · ver")
+        : t("{n} dispensadas · ver", { n: dismissed.length })}</button
+    >
+  </li>{/snippet}
+
 {#snippet moreRow(key: "needs" | "done" | "stuck", n: number)}<li>
     <button
       type="button"
@@ -750,28 +964,28 @@
 
 <div
   data-smart-brief={brief.day}
-  data-triage={local.triage ? "on" : local.end ? "end" : undefined}
+  data-triage={local.triage ? "on" : allDone ? "end" : undefined}
   class="flex max-w-[40rem] flex-col gap-2.5 font-sans text-sm"
 >
   <p
     data-brief-headline
     class={cn(
       "m-0 leading-6",
-      local.end ? "text-muted-foreground" : "text-foreground",
+      allDone ? "text-muted-foreground" : "text-foreground",
     )}
   >
     {hello}{brief.name ? `, ${brief.name}` : ""}.
     {#if parts.length}{#each parts as part, i (part.text)}{#if i > 0}{i ===
           parts.length - 1
             ? ` ${t("e")} `
-            : ", "}{/if}{#if part.strong && !local.end}<b class="font-semibold"
+            : ", "}{/if}{#if part.strong && !allDone}<b class="font-semibold"
             >{part.text}</b
           >{:else}{part.text}{/if}{/each}.{:else}{t(
         "Nada esperando você agora.",
       )}{/if}
   </p>
 
-  {#if local.end && !last.rest.length && local.endSeen}
+  {#if allDone && local.endSeen}
     <!-- "Tudo em dia", once seen: one line. -->
     <p
       data-brief-end="line"
@@ -785,7 +999,7 @@
         onclick={backToSummary}>{t("voltar ao resumo")}</button
       >
     </p>
-  {:else if local.end && !last.rest.length}
+  {:else if allDone}
     <!-- "Tudo em dia" (mock v5, note 6): Dex with no background, the counts and what comes next. No confetti. -->
     <section
       data-brief-end="card"
@@ -806,14 +1020,10 @@
           <b class="block text-base font-semibold tracking-[-0.01em]"
             >{t("Tudo em dia")}</b
           >
-          <span class="block text-[13px] text-muted-foreground"
-            >{last.total
-              ? t("{x} de {y} triados em {m} min", {
-                  x: last.done,
-                  y: last.total,
-                  m: local.last?.took ?? 1,
-                })
-              : ""}</span
+          <span
+            data-brief-done-today
+            class="block text-[13px] text-muted-foreground"
+            >{t("Feito hoje: {n}", { n: done })}</span
           >
           {#if countLine(counts)}<span
               data-brief-counts
@@ -831,7 +1041,16 @@
         >
           <Icon icon="sun" size={16} class="mt-0.5 shrink-0" /><span
             ><b class="font-medium text-foreground">{t("O que vem agora.")}</b>
-            {nextLine}</span
+            {nextLine}{#if dismissed.length && port.undismiss}
+              <button
+                type="button"
+                data-brief-dismissed-link
+                class="cursor-pointer underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                onclick={() => {
+                  backToSummary();
+                  showDismissed = true;
+                }}>{t("Ver as dispensadas")}</button
+              >{/if}</span
           >
         </p>
         <div>
@@ -841,81 +1060,34 @@
         </div>
       </div>
     </section>
-  {:else if local.end}
-    <!-- Stopped midway (mock v5, note 8): the count, what is left (one line each), what was done, and "Continuar". -->
-    <section
-      data-brief-end="partial"
-      aria-label={t("Triagem")}
-      class="overflow-hidden rounded-surface border border-border bg-card"
-    >
-      <p class="m-0 px-3.5 pt-3 pb-2.5 text-muted-foreground">
-        <b class="font-semibold text-foreground"
-          >{t("{x} de {y}", { x: last.done, y: last.total })}</b
-        >
-        · {t("faltam {n}", { n: last.rest.length })}
-      </p>
-      <ul class="m-0 list-none border-t border-border p-0">
-        {#each last.rest as r (r.key)}<li
-            data-brief-rest={r.key}
-            class="flex min-w-0 items-center gap-2 border-b border-border px-3.5 py-1.5 text-[13px]"
-          >
-            {@render avatar(r.book, r.room)}<span
-              class="shrink-0 text-muted-foreground max-md:hidden"
-              >{r.room}</span
-            ><span class="min-w-0 flex-1 truncate">{r.title}</span><span
-              class="shrink-0 text-xs text-muted-foreground"
-              >{r.group === "needs"
-                ? verb(r.verb)
-                : r.group === "done"
-                  ? t("parece concluída")
-                  : r.who
-                    ? t("espera {name}", { name: r.who.name })
-                    : t("parada há {t}", { t: age(r.since) })}</span
-            >
-          </li>{/each}
-      </ul>
-      {#if countLine(counts)}<p
-          data-brief-tally
-          class="m-0 px-3.5 pt-2.5 text-[12.5px] text-muted-foreground"
-        >
-          {t("Feito: {list}", { list: countLine(counts) })}
-        </p>{/if}
-      <div
-        class="flex items-center gap-3.5 px-3.5 py-3 max-md:flex-wrap max-md:[&>button:first-child]:w-full"
-      >
-        <Button data-brief-continue onclick={() => startTriage(true)}
-          >{t("Continuar ({n})", { n: last.rest.length })}<kbd
-            class="rounded border border-primary-foreground/30 px-1 text-[11px] leading-4 max-md:hidden"
-            >T</kbd
-          ></Button
-        ><button
-          type="button"
-          class="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          onclick={backToSummary}>{t("voltar ao resumo")}</button
-        >
-      </div>
-    </section>
   {:else}
     {#if queue.length}<div
         data-brief-cta
         class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-surface border border-border bg-card p-3"
       >
         <Button
-          data-brief-triage
+          data-brief-triage={done ? "continue" : "start"}
           size="lg"
           class="rounded-full"
           onclick={() => startTriage()}
-          ><Icon icon="list" size={14} />{t("Triar agora")}<kbd
+          ><Icon icon="list" size={14} />{done
+            ? t("Continuar triagem")
+            : t("Triar agora")}<kbd
             class="rounded border border-primary-foreground/30 px-1 text-[11px] leading-4 max-md:hidden"
             >T</kbd
           ></Button
         ><span class="text-[13px] text-muted-foreground"
-          >{queue.length === 1
-            ? t("1 item · uns {m} min · opcional", { m: triageMinutes(1) })
-            : t("{n} itens · uns {m} min · opcional", {
+          >{done
+            ? t("Feito hoje: {d} · {n} esperando", {
+                d: done,
                 n: queue.length,
-                m: triageMinutes(queue.length),
-              })}</span
+              })
+            : queue.length === 1
+              ? t("1 item · uns {m} min · opcional", { m: triageMinutes(1) })
+              : t("{n} itens · uns {m} min · opcional", {
+                  n: queue.length,
+                  m: triageMinutes(queue.length),
+                })}</span
         >
       </div>{/if}
 
@@ -1020,6 +1192,66 @@
                     : t("Dispensar {n} paradas…", { n: sweep.length })}</button
                 >
               </li>{/if}
+            {#if dismissed.length && port.undismiss && !showDismissed}{@render dismissedOpen()}{/if}
+          </ul>
+        </section>{:else if dismissed.length && port.undismiss && !showDismissed}<ul
+          class="m-0 list-none p-0"
+        >
+          {@render dismissedOpen()}
+        </ul>{/if}
+
+      {#if showDismissed && dismissed.length && port.undismiss}<section
+          data-brief-dismissed
+          aria-label={t("Dispensadas hoje")}
+          class={BOX}
+        >
+          <div
+            class="flex items-start gap-2 border-b border-border py-2.5 pr-2 pl-3"
+          >
+            <div class="min-w-0 flex-1">
+              <b class="font-semibold">{t("Dispensadas hoje")}</b>
+              <p class="m-0 text-[12.5px] text-muted-foreground">
+                {t(
+                  "Saíram do Inbox só para você. Voltam sozinhas quando alguém precisar de você, ou agora, se trouxer de volta.",
+                )}
+              </p>
+            </div>
+            <IconButton
+              label={t("Fechar")}
+              size="icon-sm"
+              class="text-muted-foreground"
+              data-brief-dismissed-close
+              onclick={() => (showDismissed = false)}
+              ><Icon icon="x" size={16} /></IconButton
+            >
+          </div>
+          <ul class="m-0 flex list-none flex-col divide-y divide-border p-0">
+            {#each dismissed as d (d.key)}<li
+                data-brief-dismissed-row={d.key}
+                class="flex min-w-0 items-center gap-2.5 py-2 pr-2 pl-3"
+              >
+                {@render avatar(d.book, d.room)}<span
+                  class="flex min-w-0 flex-1 flex-col leading-[1.3]"
+                  ><span class="line-clamp-2 md:truncate">{d.title}</span><span
+                    class="truncate text-xs text-muted-foreground"
+                    ><span class="max-md:hidden">{d.room} · </span>{t(
+                      "dispensada há {t}",
+                      { t: age(d.since) },
+                    )}</span
+                  ></span
+                ><Button
+                  variant="outline"
+                  size="xs"
+                  data-brief-bring-back={d.key}
+                  disabled={bringing.includes(d.key)}
+                  onclick={() => void bringBack(d)}
+                  ><Icon
+                    icon="reverse-left"
+                    size={12}
+                    class="max-md:hidden"
+                  />{t("Trazer de volta")}</Button
+                >
+              </li>{/each}
           </ul>
         </section>{/if}
 
@@ -1287,9 +1519,22 @@
     </DrawerContent>
   </Drawer>{/if}
 
+{#if undo}<UndoBar
+    did={undo.did}
+    title={undo.row.title}
+    state={undo.state}
+    {wide}
+    triage={!!local.triage}
+    {t}
+    onundo={() => void runUndo()}
+    onclose={closeUndo}
+  />{/if}
+
 {#if local.triage && focusItems.length}<TriageFocus
     items={focusItems}
     at={focusAt}
+    {done}
+    waiting={queue.length}
     actions={focusActions}
     {t}
     {lang}
