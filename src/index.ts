@@ -96,7 +96,7 @@ import {
   waitsFor,
   openRoom,
 } from "./rooms";
-import { requestContext, track } from "./track";
+import { requestContext, setOtelContext, track } from "./track";
 import { recordOldRoute } from "./legacy";
 import { bookSocketUrl } from "./bookSocket";
 import { callRecorded, recorderLinkValid } from "./calls";
@@ -202,6 +202,9 @@ export type Env = {
   CALL_RECORD_ROOMS?: string;
   /** GB of call traffic in a month after which a screen share goes to Google Meet (default CALL_SCREEN_LIMIT_GB). */
   CALL_SCREEN_LIMIT_GB?: string;
+  /** OTel HTTP endpoint for stats-lake (fans-counter). Set as a secret; missing: no OTel emit. */
+  OTEL_ENDPOINT?: string;
+  OTEL_AUTH_TOKEN?: string;
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
@@ -1701,6 +1704,7 @@ const appHandler: ExportedHandler<Env> = {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    setOtelContext(ctx.waitUntil.bind(ctx), env.OTEL_ENDPOINT, env.OTEL_AUTH_TOKEN);
     const url = new URL(request.url);
     // Plain http (scanners, mostly) made the OAuth provider throw (its resource URL must be https): every Worker
     // exception in Nov 2026 was one of these. Send them to https, and drop "//..." paths (no route starts that way).

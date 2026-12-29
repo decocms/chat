@@ -35,6 +35,67 @@ export function fitDims(dims: Record<string, unknown>, max = 512) {
  *  src/switchSettle.ts) passes that one. */
 export type TrackDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } };
 
+// --- OTel stats-lake emit (fans-counter) ---
+// Module-scoped per-request context: set once at the top of the fetch handler via setOtelContext(),
+// read by track() to fire an OTLP log. No changes to the 60+ track() call sites.
+let _waitUntil: ((p: Promise<unknown>) => void) | null = null;
+let _otelEndpoint: string | null = null;
+let _otelToken: string | null = null;
+
+/** Call once per request in the main fetch handler. DOs don't need this (I/O survives naturally). */
+export function setOtelContext(
+  waitUntil: (p: Promise<unknown>) => void,
+  endpoint?: string,
+  token?: string,
+) {
+  _waitUntil = waitUntil;
+  _otelEndpoint = endpoint ?? null;
+  _otelToken = token ?? null;
+}
+
+function emitOtelLog(name: string, opts: TrackOpts): void {
+  if (!_otelEndpoint || !_otelToken || !_waitUntil) return;
+  const now = Date.now();
+  const attrs: Array<{ key: string; value: { stringValue: string } }> = [
+    { key: "event_name", value: { stringValue: name } },
+  ];
+  if (opts.user) attrs.push({ key: "user_email", value: { stringValue: opts.user } });
+  if (opts.path) attrs.push({ key: "path", value: { stringValue: opts.path } });
+  if (opts.country) attrs.push({ key: "country", value: { stringValue: opts.country } });
+  if (opts.dims) {
+    for (const [k, v] of Object.entries(opts.dims)) {
+      if (v !== undefined) attrs.push({ key: `dims.${k}`, value: { stringValue: String(v) } });
+    }
+  }
+  const body = {
+    resourceLogs: [{
+      resource: {
+        attributes: [
+          { key: "service.name", value: { stringValue: "decochat" } },
+          { key: "deployment.environment", value: { stringValue: "production" } },
+        ],
+      },
+      scopeLogs: [{
+        logRecords: [{
+          timeUnixNano: String(now * 1_000_000),
+          body: { stringValue: name },
+          attributes: attrs,
+          severityText: "INFO",
+        }],
+      }],
+    }],
+  };
+  const p = fetch(`${_otelEndpoint}/v1/logs`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${_otelToken}`,
+    },
+    body: JSON.stringify(body),
+  }).catch(() => {});
+  _waitUntil(p);
+}
+
 export async function track(env: { DB: TrackDb }, name: string, opts: TrackOpts = {}): Promise<void> {
   try {
     const dims = opts.dims ? Object.fromEntries(Object.entries(opts.dims).filter(([, v]) => v !== undefined)) : null;
@@ -49,6 +110,7 @@ export async function track(env: { DB: TrackDb }, name: string, opts: TrackOpts 
         Date.now(),
       )
       .run();
+    emitOtelLog(name, opts);
   } catch (error) {
     console.error("track failed", { name, error: String(error) });
   }
