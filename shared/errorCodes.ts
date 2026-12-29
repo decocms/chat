@@ -52,6 +52,9 @@ export const ERROR_CODES = [
   "private_room",
   /** A Sala privada's apps never get a public link (src/share.ts). */
   "private_share",
+  /** An app (MCP connection): its server refused this person (HTTP 403 or JSON-RPC -32003). `error` is only the server's
+   *  own message, plain text; a client shows it with whom to ask for access. */
+  "mcp_refused",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

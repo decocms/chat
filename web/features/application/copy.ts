@@ -1656,6 +1656,15 @@ const EN: Readonly<Record<string, string>> = {
     "Opening this app may run tools on your account.",
   "App não aberto.": "App not opened.",
   "Entre pra abrir este app": "Sign in to open this app",
+  "Sem acesso a este app": "No access to this app",
+  "{host} respondeu:": "{host} replied:",
+  "Você entrou como {email}.": "You're signed in as {email}.",
+  "Peça acesso a {who}, que conectou {conn} nesta sala.":
+    "Ask {who} for access. They connected {conn} to this room.",
+  "Peça acesso a quem cuida de {host}.": "Ask whoever runs {host} for access.",
+  "{who} fixou este app na sala.": "{who} pinned this app to the room.",
+  "O servidor do app recusou o seu acesso.":
+    "The app's server refused your access.",
   "{conn} pede que você entre com a sua conta do {host}. Depois o app abre aqui.":
     "{conn} asks you to sign in with your {host} account. Then the app opens here.",
   Reabrir: "Reopen",

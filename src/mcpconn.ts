@@ -92,12 +92,25 @@ async function post(url: string, token: string | null, body: unknown, session?: 
   });
   return r;
 }
+/** JSON-RPC "forbidden" (the code servers use for "this identity may not use me"). */
+const RPC_FORBIDDEN = -32003;
+/** The MCP server refused this person (HTTP 403 or JSON-RPC -32003). `server` is only the JSON-RPC `error.message` it
+ *  sent, as plain text (no HTML, no raw body), for the app to show; `message` stays the agents' sentence. */
+export class McpRefused extends Error {
+  constructor(message: string, readonly server: string) { super(message); }
+}
+const rpcErrorText = (x: unknown) =>
+  record(x) && record(x.error) && typeof x.error.message === "string" ? x.error.message.replace(/[\u0000-\u001f\u007f<>]/g, " ").trim().slice(0, 300) : "";
 export async function readMcpAnswer(r: Response, id: number): Promise<unknown> {
   const text = (await r.text()).slice(0, 4_000_000);
   // A server that refuses the identity seal (this person isn't on its list, or it pins another issuer) answers 403: say
   // what to fix instead of a raw status (Gui #3577).
-  if (r.status === 403 && /deco\.chat identity/i.test(text)) throw new Error(`${new URL(r.url || "http://servidor").host || "o servidor"} não aceitou a identidade do deco.chat. Quem cuida dele: veja /mcp-identity.txt`);
-  if (r.status === 403) throw new Error(`o servidor recusou o acesso: ${text.slice(0, 160)}`);
+  if (r.status === 403) {
+    let body: unknown = null; try { body = JSON.parse(text); } catch { /* not JSON: nothing of it reaches the person */ }
+    const server = rpcErrorText(body);
+    if (/deco\.chat identity/i.test(text)) throw new McpRefused(`${new URL(r.url || "http://servidor").host || "o servidor"} não aceitou a identidade do deco.chat. Quem cuida dele: veja /mcp-identity.txt`, server);
+    throw new McpRefused(`o servidor recusou o acesso: ${text.slice(0, 160)}`, server);
+  }
   if (!r.ok) throw new Error(`servidor MCP respondeu ${r.status}${r.status === 401 ? " (token errado ou faltando)" : ""}: ${text.slice(0, 160)}`);
   const msgs = (r.headers.get("content-type") || "").includes("text/event-stream")
     ? text.split(/\r?\n\r?\n/).map((ev) => ev.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("")).filter(Boolean)
@@ -106,7 +119,11 @@ export async function readMcpAnswer(r: Response, id: number): Promise<unknown> {
     let j: unknown; try { j = JSON.parse(m); } catch { continue; }
     const replies: unknown[] = Array.isArray(j) ? j : [j];
     for (const x of replies) if (record(x) && x.id === id) {
-      if (x.error) throw new Error(`MCP: ${String(record(x.error) ? x.error.message : undefined).slice(0, 200)}`);
+      if (x.error) {
+        const message = `MCP: ${String(record(x.error) ? x.error.message : undefined).slice(0, 200)}`;
+        if (record(x.error) && x.error.code === RPC_FORBIDDEN) throw new McpRefused(message, rpcErrorText(x));
+        throw new Error(message);
+      }
       return x.result;
     }
   }
@@ -288,10 +305,15 @@ export function mountConnections(app: Hono<Ctx>, deps: { isMember: (db: D1Databa
 /** The typed routes' side (src/api.ts): the signed-in person's view of a room's connections. Room membership
  *  is checked by the route; a failure is { error, status } (401 + sign_in = sign in on that server first). */
 export type ConnFail = { error: string; status: 400 | 401 | 403 | 404 | 429 | 502; sign_in?: true; code?: ErrorCode };
+/** A failed connection call as the route's answer. A refusal by the MCP server keeps its 403 and only the server's own
+ *  message (the app shows it with whom to ask); anything else is the old 400/502 (src/api.ts connFail adds the code). */
+export const connFailure = (e: unknown, status: 400 | 502 = 502): ConnFail =>
+  e instanceof AuthNeeded ? { error: e.message, status: 401, sign_in: true }
+  : e instanceof McpRefused ? { error: e.server, status: 403, code: "mcp_refused" }
+  : { error: e instanceof Error ? e.message : String(e), status };
 export function connOps(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, email: string, origin: string, track: (env: Env, name: string, o: object) => Promise<unknown>) {
   const who = (room: string): Who => ({ email, room, origin });
-  const fail = (e: unknown, status: 400 | 502 = 502): ConnFail =>
-    e instanceof AuthNeeded ? { error: e.message, status: 401, sign_in: true } : { error: e instanceof Error ? e.message : String(e), status };
+  const fail = (e: unknown, status: 400 | 502 = 502): ConnFail => connFailure(e, status);
   const missing: ConnFail = { error: "conexão não encontrada", status: 404 };
   return {
     async list(room: string) {

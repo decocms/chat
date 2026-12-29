@@ -30,6 +30,7 @@ export const CODE_COPY: Readonly<Partial<Record<ErrorCode, string>>> = {
   broadcast_over: "Pessoas demais para um comunicado.",
   broadcast_daily: "Comunicados demais em 24 horas.",
   mcp_sign_in: "Entre no app primeiro.",
+  mcp_refused: "O servidor do app recusou o seu acesso.",
   org_unavailable: "Não deu para abrir essa organização.",
   key_invalid: "Chave inválida.",
   key_refused: "Chave recusada.",

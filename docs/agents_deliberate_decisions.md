@@ -10494,3 +10494,18 @@ an image somewhere else.
 - Risk: low
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-29 · fix/mcp-app-no-access · Show an MCP server's refusal in the app
+
+- Agent: claude-opus-5-5
+- Context: Gui asked that a room member whose identity an app's MCP server refuses (HTTP 403, JSON-RPC -32003 "Sem acesso ao MCP do BRIO.") sees the server's message, the email they are signed in as and whom to ask, not "Não deu para abrir o app." + "Tentar de novo". Some details were not given.
+- Decision:
+  - This is the one exception to "the server's text is never shown" (`web/features/snackbar/errors.ts`): only the `error.message` of the MCP server's JSON-RPC answer, as text. The raw body of a 403 (HTML, a WAF page) never reaches the person. Control characters, `<` and `>` become spaces, and the message stops at 300 characters.
+  - A refusal is an HTTP 403 (any body), or a JSON-RPC error with the code -32003 in a 200 answer. Other JSON-RPC errors stay a 502 with the action's sentence.
+  - The route answers `403` with the new code `mcp_refused` (added at the end of `shared/errorCodes.ts`). The old answer was a `502` with `mcp_failed`. `AppsFailure.membershipDenied` ignores `mcp_refused`, so an MCP server that answers "forbidden" does not remove the person from the room.
+  - Whom to ask: the connection's owner when it is not the person, with the person who pinned the app when that is a third person. When the person owns the connection, "Peça acesso a quem cuida de {host}." A name shows with its email, because the person must find them.
+  - "Tentar de novo" in the app's error stays only for a failure with no answer (network, a failed bundle load) or an answer of 500 and above. A 4xx (404, 429) has no button now. "O app foi fechado." keeps its button.
+- Other options: show the raw 403 body (can be HTML or internal text); keep 502 and add only a code (native clients cannot tell a refusal from a crash by status); a second pinned-by field in the connection list (the room's pins already carry `author`).
+- Risk: low. A native client that reads only `code` and does not know `mcp_refused` shows its generic text, as before.
+- Undo: revert the pull request.
+- Status: open

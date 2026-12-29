@@ -5,7 +5,7 @@
   import { appInput } from "../../../shared/appArgs";
   import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
   import type { AppsProps, AppBridgeModule } from "./types";
-  import { APP_FILE_TIMEOUT, AppsFailure } from "./api";
+  import { APP_FILE_TIMEOUT, AppsFailure, retryable } from "./api";
   import { failureText, isRateLimited } from "../snackbar/model";
   import { snackbar } from "../snackbar/store";
   import { appIdentity, roomApps, signinUrl } from "./model";
@@ -49,6 +49,8 @@
     active = true,
     error = $state(""),
     loading = $state(true),
+    retry = $state(true),
+    refused: string | null = $state(null),
     declined = $state(false),
     signinNeeded = $state(false);
   const selected = untrack(() => get(props.owner.state).target),
@@ -94,6 +96,34 @@
       conn: connection?.title || selected.connection,
       // Whose account it is (e.g. studio.decocms.com): people read "entre" as deco.chat's own login otherwise.
       host: connection?.host || selected.connection,
+    };
+  });
+  // The app's server refused this person (HTTP 403): its message, who they are here and whom to ask, no "Tentar de novo".
+  const refusal = $derived.by(() => {
+    if (refused === null || !selected || selected.connection === "room")
+      return null;
+    const connection = get(props.owner.state).connections?.find(
+        (item) => item.id === selected.connection,
+      ),
+      ref = `${selected.connection}/${selected.tool}`,
+      pinner = props.room.pins?.find(
+        (pin) =>
+          pin.kind === "app" &&
+          (pin.ref === ref || pin.ref.startsWith(ref + "?")),
+      )?.author,
+      who = (email: string) => {
+        const name = props.name(email);
+        return name && name !== email ? `${name} (${email})` : email;
+      },
+      me = props.room.me,
+      owner = connection?.owner;
+    return {
+      message: refused,
+      me,
+      conn: connection?.title || selected.connection,
+      host: connection?.host || selected.connection,
+      owner: owner && owner !== me ? who(owner) : null,
+      pinner: pinner && pinner !== me && pinner !== owner ? who(pinner) : null,
     };
   });
   // A document marker is another person's content, not this reader's Open action.
@@ -329,9 +359,11 @@
         if (failure instanceof AppsFailure && failure.signIn)
           signinNeeded = true;
         loading = false;
-        // Never the server's text (the warnings standard): it goes to the console.
+        // Never the server's text (the warnings standard), except an MCP server's own refusal (refusal, above).
         console.warn("app failed to load", failure);
         error = props.t(failureText(failure, "Não deu para abrir o app."));
+        retry = retryable(failure);
+        if (failure instanceof AppsFailure) refused = failure.refusal;
       }
     }
   }
@@ -378,17 +410,57 @@
         }}
       />
     </div>
+  {:else if refusal}<div
+      role="alert"
+      class="flex flex-1 items-center justify-center"
+    >
+      <EmptyState icon={lockIcon} title={props.t("Sem acesso a este app")}>
+        <div
+          class="flex w-full max-w-sm flex-col gap-2 px-4 text-center text-sm"
+        >
+          {#if refusal.message}<p class="text-muted-foreground">
+              {props.t("{host} respondeu:", { host: refusal.host })}
+            </p>
+            <blockquote
+              class="m-0 whitespace-pre-wrap break-words rounded-control border border-border bg-muted p-2 text-foreground"
+            >
+              {refusal.message}
+            </blockquote>{/if}
+          <p class="text-muted-foreground">
+            {props.t("Você entrou como {email}.", { email: refusal.me })}
+          </p>
+          <p class="text-foreground">
+            {refusal.owner
+              ? props.t(
+                  "Peça acesso a {who}, que conectou {conn} nesta sala.",
+                  {
+                    who: refusal.owner,
+                    conn: refusal.conn,
+                  },
+                )
+              : props.t("Peça acesso a quem cuida de {host}.", {
+                  host: refusal.host,
+                })}
+          </p>
+          {#if refusal.pinner}<p class="text-muted-foreground">
+              {props.t("{who} fixou este app na sala.", {
+                who: refusal.pinner,
+              })}
+            </p>{/if}
+        </div>
+      </EmptyState>
+    </div>
   {:else if error}<div
       role="alert"
       class="space-y-2 p-3 text-sm text-destructive-text"
     >
       <p>{error}</p>
-      <Button
-        variant="outline"
-        onclick={(event) => {
-          if (connected(event)) props.owner.reload();
-        }}>{props.t("Tentar de novo")}</Button
-      >
+      {#if retry}<Button
+          variant="outline"
+          onclick={(event) => {
+            if (connected(event)) props.owner.reload();
+          }}>{props.t("Tentar de novo")}</Button
+        >{/if}
     </div>{/if}
   {#if declined}<div role="status" class="space-y-2 p-3">
       <p>{props.t("App não aberto.")}</p>
@@ -441,6 +513,6 @@
     class={inline
       ? "min-h-0 w-full flex-1 border-0 bg-background"
       : "min-h-80 w-full flex-1 border-0 bg-background"}
-    hidden={!!signin || !!error || declined || !!$openingQuestion}
+    hidden={!!signin || !!refusal || !!error || declined || !!$openingQuestion}
   ></iframe>
 </div>

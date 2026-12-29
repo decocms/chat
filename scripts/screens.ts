@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-place] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--app-refused] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-place] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4542,6 +4542,7 @@ try {
   if (flag("kill-thread")) await killThreadScreens(browser, shots);
   if (flag("doc-message")) await docMessageScreens(browser, shots);
   if (flag("message-app")) await messageAppScreens(browser, shots);
+  if (flag("app-refused")) await appRefusedScreens(browser, shots);
   if (flag("doc-click")) await docClickScreens(browser, shots);
   if (flag("doc-table") || flag("doc-table-before"))
     await docTableScreens(browser, shots);
@@ -10926,6 +10927,108 @@ async function messageAppScreens(
         (await chat.locator("[data-message-app-placeholder]").count()) === 0,
         `${scheme} ${width}: "Carregar app" opens it`,
       );
+      await page.close();
+    }
+  }
+}
+
+/** --app-refused: a room app whose MCP server refuses this person (HTTP 403, JSON-RPC -32003, BRIO's case). The Apps tab
+ *  shows the server's message, the signed-in email and whom to ask, with no "Tentar de novo". The connection list and
+ *  the app's /ui are faked (no MCP server runs). At 1440 px and 390 px, light and dark. */
+async function appRefusedScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  const { room_id } = (await tool("create_room", {
+    title: "Sala do BRIO",
+  })) as { room_id: string };
+  const cid = "b0b0b0b0b0b0",
+    owner = "rui@example.test";
+  const connection = {
+    id: cid,
+    title: "BRIO",
+    host: "mcp.brio.example",
+    scope: "room",
+    owner,
+    mine: false,
+    created_at: Date.now(),
+    auth: "identity",
+    signed_in: false,
+    apps: [{ tool: "painel", title: "Painel", description: "", screen: true }],
+    tools: [],
+    context: {},
+  };
+  const check = (ok: boolean, text: string) => {
+    if (!ok) throw new Error(`app-refused: ${text}`);
+    console.log(`app-refused: ok: ${text}`);
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 400 ? 900 : 844 },
+        ...(width < 400 ? { isMobile: true, hasTouch: true } : {}),
+        locale: "pt-BR",
+        colorScheme: scheme,
+      });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.route(/\/api\/books\/[^/]+\/connections(\?|$)/, (route) =>
+        route.fulfill({ json: { connections: [connection] } }),
+      );
+      await page.route(/\/api\/books\/[^/]+\/connections\/[^/]+\/ui/, (route) =>
+        route.fulfill({
+          status: 403,
+          json: { error: "Sem acesso ao MCP do BRIO.", code: "mcp_refused" },
+        }),
+      );
+      await page.goto(`${base}/b/${room_id}#app:${cid}/painel`, {
+        waitUntil: "networkidle",
+      });
+      // A phone opens no side panel from the link: Mais → Apps → the app.
+      if (width < 400) {
+        await page.getByRole("button", { name: "Mais", exact: true }).click();
+        await page
+          .locator("[role=menu], [role=dialog]")
+          .getByText("Apps", { exact: true })
+          .click();
+        const frame = page.locator("[data-app-frame]");
+        await frame.waitFor({ timeout: 3_000 }).catch(async () => {
+          await page.getByText("Painel", { exact: true }).first().click();
+        });
+      }
+      const allow = page.getByRole("button", { name: "Permitir" });
+      if (await allow.isVisible().catch(() => false)) await allow.click();
+      const alert = page.locator("[data-app-frame] [role=alert]");
+      await alert.waitFor({ timeout: 15_000 }).catch(async (e: unknown) => {
+        await page.screenshot({
+          path: join(out, `app-refused-${width}-${scheme}-fail.png`),
+        });
+        throw e;
+      });
+      const text = await alert.innerText();
+      check(
+        text.includes("Sem acesso ao MCP do BRIO."),
+        `${scheme} ${width}: the server's message`,
+      );
+      check(text.includes(email), `${scheme} ${width}: the signed-in email`);
+      check(text.includes(owner), `${scheme} ${width}: whom to ask`);
+      check(
+        !text.includes("Não deu para abrir o app."),
+        `${scheme} ${width}: not the generic failure`,
+      );
+      check(
+        (await alert
+          .getByRole("button", { name: "Tentar de novo" })
+          .count()) === 0,
+        `${scheme} ${width}: no "Tentar de novo"`,
+      );
+      await page.waitForTimeout(300);
+      const file = `app-refused-${width}-${scheme}.png`;
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
       await page.close();
     }
   }
