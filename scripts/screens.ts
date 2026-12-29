@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4512,6 +4512,7 @@ try {
   if (flag("topbar-cls")) await topbarClsScreens(browser, shots);
   if (flag("phone-cls")) await phoneClsScreens(browser, shots);
   if (flag("back")) await backScreens(browser, shots);
+  if (flag("history-buttons")) await historyButtonsScreens(browser, shots);
   if (flag("pwa-nav")) await pwaNavScreens(browser, shots);
   if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
@@ -15704,6 +15705,108 @@ async function phoneClsScreens(
  *  and 390 px: Home → room → thread → ← (the room comes back with its sidebar's scroll, and no entry is added),
  *  Inbox → thread → ← (the Inbox, not the room), and a link straight to a thread → ← (the room's main chat). The run
  *  fails if a step lands on another page or if ← adds a history entry. */
+/** ← → of the history in a computer's top bar (navigation/HistoryButtons.svelte, Hugo msg 10382): room → thread A →
+ *  thread B, then ← goes to A (→ turns on), → to B, and ⌘[ (a Mac, also in the composer) to A again. At 1440 px in light
+ *  and dark, with the tooltip of each. A phone has no pair. Fails if a button goes to the wrong place or is on when there
+ *  is nowhere to go. */
+async function historyButtonsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 700 },
+  });
+  const id = await threadRoom(
+    "Sala do histórico",
+    [
+      { id: "a0000001", title: "Thread de teste A" },
+      { id: "a0000002", title: "Thread de teste B" },
+    ],
+    setup,
+    `bia@${domain}`,
+  );
+  await setup.close();
+  const go = (page: Page, href: string) =>
+    page.evaluate((target) => {
+      const link = document.createElement("a");
+      link.href = target;
+      link.dataset.nav = "";
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }, href);
+  const thread = (page: Page) =>
+    page.evaluate(() => new URL(location.href).searchParams.get("t"));
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 700 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    // A Mac, so the app takes ⌘[ / ⌘] (shortcut.ts reads the platform when it loads).
+    await context.addInitScript(() =>
+      Object.defineProperty(Navigator.prototype, "platform", {
+        get: () => "MacIntel",
+      }),
+    );
+    const page = await context.newPage();
+    const back = page.locator("[data-history-back]:visible");
+    const forward = page.locator("[data-history-forward]:visible");
+    await page.goto(`${base}/b/${id}?t=a0000001`, { waitUntil: "networkidle" });
+    await go(page, `/b/${id}?t=a0000002`);
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000002");
+    await back.waitFor();
+    await page.waitForTimeout(400);
+    if (!(await forward.isDisabled()))
+      throw new Error("history: → is on with no page after");
+    await back.hover();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(out, `history-back-${scheme}.png`) });
+    shots.push(`history-back-${scheme}.png`);
+    await back.click();
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000001");
+    await page.waitForTimeout(400);
+    if (await forward.isDisabled())
+      throw new Error("history: → is off after ←");
+    await forward.hover();
+    await page.waitForTimeout(600);
+    await page.screenshot({
+      path: join(out, `history-forward-${scheme}.png`),
+    });
+    shots.push(`history-forward-${scheme}.png`);
+    await forward.click();
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000002");
+    // ⌘[ from the composer goes back, and ⌘] forward.
+    await page.locator("textarea:visible").first().click();
+    await page.keyboard.press("Meta+BracketLeft");
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000001");
+    await page.keyboard.press("Meta+BracketRight");
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000002");
+    if ((await thread(page)) !== "a0000002")
+      throw new Error("history: ⌘] did not come back to thread B");
+    await context.close();
+  }
+  // A phone: no pair (its top bar has ←).
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  const page = await phone.newPage();
+  await page.goto(`${base}/b/${id}?t=a0000001`, { waitUntil: "networkidle" });
+  await page.locator("[data-phone-back]:visible").waitFor();
+  if (await page.locator("[data-history-back]:visible").count())
+    throw new Error("history: a phone shows the ← → pair");
+  await page.screenshot({ path: join(out, "history-phone-390.png") });
+  shots.push("history-phone-390.png");
+  await phone.close();
+}
+
 async function backScreens(
   browser: import("playwright").Browser,
   shots: string[],

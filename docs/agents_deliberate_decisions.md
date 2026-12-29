@@ -10417,3 +10417,17 @@ an image somewhere else.
 - Risk: low. A room menu on the top bar's name is new. The banner shows in every room that a person makes, also rooms that tests make.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-29 · feat/nav-history · Back and Forward buttons and keys
+
+- Agent: claude-opus-5-5
+- Context: Hugo asked for Back and Forward with a button and a key, as other chats have (deco.chat msg 10382). The router already pushes a history entry for each room, thread, doc, file, message and app, so nothing had to change there.
+- Decision:
+  - ← → only on a computer, in a room's top bar after ◧. A phone keeps its ← and the system's back gesture; a forward button there costs space for a rare action.
+  - The Navigation API turns a button off when there is no page to go to. Without it both stay on. The in-app mark (`navigation/back.ts`) was not used: a file or a sheet entry can change the state, and it only answers for Back.
+  - Alt+← / Alt+→ are left to the browser (it has them in a tab and in the installed app). The app adds only ⌘[ / ⌘] on a Mac, also in the composer, because it has no edit for them; the doc's editor keeps them (indent).
+  - No `track()` event: the buttons call no API, and the app has no client event endpoint. Adding one only for this is more cost than signal.
+- Other options: A stack of our own (the request said no). Buttons on the phone too. Take Alt+arrows in the app (same effect as the browser's, with a risk of two steps where the browser does not let the page prevent it).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

@@ -34,6 +34,7 @@
   import Icon from "../../lib/studio/Icon.svelte";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import RoomCrumbLink from "./RoomCrumbLink.svelte";
+  import HistoryButtons from "../navigation/HistoryButtons.svelte";
   import {
     epicStatus,
     isThreadDoneKey,
@@ -765,6 +766,11 @@
           if (live(event)) toggleThreads();
         }}><Icon icon="layout-left" size={18} /></IconButton
       >{/if}
+    <!-- ← → of the history, after ◧ (a phone has its own ← and the system's back). -->
+    <HistoryButtons
+      {t}
+      class={["hidden md:flex", threadsBar ? "" : "-ml-2"].join(" ")}
+    />
     <div
       data-header-title
       class={["hidden flex-1 basis-0 md:flex", HEADER_TITLE_MIN]}

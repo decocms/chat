@@ -20,6 +20,7 @@
   import RoomSkeleton from "../room-shell/RoomSkeleton.svelte";
   import ThreadsPreview from "../room-shell/ThreadsPreview.svelte";
   import { watchKeyboard } from "../app-navigation/keyboard";
+  import { historyStep } from "../navigation/historyKeys";
   import DmNav from "../app-navigation/DmNav.svelte";
   import PaneLoading from "../../lib/components/PaneLoading.svelte";
   import ErrorState from "../../lib/components/ErrorState.svelte";
@@ -858,12 +859,22 @@
       event.preventDefault();
       if (!get(newThreadTarget)) openNewThread({ mode: "inbox" });
     };
+    // ⌘[ / ⌘] on a Mac: the history's Back and Forward (Alt+← / Alt+→ stay the browser's).
+    const historyKey = (event: KeyboardEvent) => {
+      const step = current() ? historyStep(event, macKeys) : null;
+      if (!step) return;
+      event.preventDefault();
+      if (step < 0) history.back();
+      else history.forward();
+    };
     document.addEventListener("keydown", newThreadKey);
+    document.addEventListener("keydown", historyKey);
     services.start();
     return () => {
       stopTheme();
       stopNavigation();
       document.removeEventListener("keydown", newThreadKey);
+      document.removeEventListener("keydown", historyKey);
     };
   });
   onDestroy(() => {
