@@ -77,20 +77,23 @@ function computer(name: string, o: { /** On PATH; `shell`: only on the login she
   writeFileSync(join(deco, "machine.json"), JSON.stringify({ id: machine }));
   const events = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Start);
   const starts = () => events().filter((e) => e.event === "start");
+  /** The calls that the server got. */
+  const calls: Record<string, unknown>[] = [];
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(req) {
       if (new URL(req.url).pathname !== "/mcp" || req.method !== "POST") return new Response("no", { status: 404 });
-      const m = (await req.json()) as { id?: number; method: string; params?: { name?: string } };
+      const m = (await req.json()) as { id?: number; method: string; params?: { name?: string; arguments?: Record<string, unknown> } };
+      if (m.method === "tools/call") calls.push({ tool: m.params?.name ?? "", ...m.params?.arguments });
       const desired = [
         { agent_id: AGENT, room_id: ROOM, title: "Teste", name: "teste", kind: "claude", machine, token: `${AGENT}:${"3".repeat(32)}`, epoch: 1, session: starts().at(-1)?.session ?? null },
       ];
       const result =
         m.method === "tools/list"
-          ? { tools: [{ name: "claude_rooms", description: "", inputSchema: { type: "object", properties: {} } }] }
+          ? { tools: ["claude_rooms", "ack"].map((name) => ({ name, description: "", inputSchema: { type: "object", properties: {} } })) }
           : m.method === "tools/call"
-            ? { content: [{ type: "text", text: m.params?.name === "claude_rooms" ? JSON.stringify({ desired, kill: [] }) : "{}" }] }
+            ? { content: [{ type: "text", text: m.params?.name === "claude_rooms" ? JSON.stringify({ desired, kill: [] }) : m.params?.name === "ack" ? '{"ok":true}' : "{}" }] }
             : { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "fake", version: "1" } };
       return Response.json({ jsonrpc: "2.0", id: m.id ?? null, result });
     },
@@ -159,7 +162,7 @@ function computer(name: string, o: { /** On PATH; `shell`: only on the login she
     writeFileSync(hcFile, `#!/bin/sh\nREAL='${real}'\n${body}\n`);
     chmodSync(hcFile, 0o755);
   };
-  return { home, deco, env, hcFile, fakeHc, events, starts, start, hc, log: () => (existsSync(join(deco, "runner.log")) ? readFileSync(join(deco, "runner.log"), "utf8") : ""), registry: () => (existsSync(join(deco, "terminals")) ? [...new Bun.Glob("pty-*.json").scanSync(join(deco, "terminals"))] : []), running, end: () => void server.stop(true) };
+  return { home, deco, env, calls, hcFile, fakeHc, events, starts, start, hc, log: () => (existsSync(join(deco, "runner.log")) ? readFileSync(join(deco, "runner.log"), "utf8") : ""), registry: () => (existsSync(join(deco, "terminals")) ? [...new Bun.Glob("pty-*.json").scanSync(join(deco, "terminals"))] : []), running, end: () => void server.stop(true) };
 }
 
 // hc on Windows looks a program up in the PATH of the person's registry, not in its caller's. (This runs on CI only.)
@@ -228,6 +231,8 @@ for (const [how, argv, bun] of [
     const again = c.start([...argv]);
     await started(c, again, 2);
     expect(resumed(c), "with its conversation");
+    // The runner before may have told the room that the agent needs its person: that screen is gone.
+    await until("the notice of the runner before is taken back", () => c.calls.some((x) => x.tool === "ack" && x.unblock === true));
     await again.stop();
   });
 

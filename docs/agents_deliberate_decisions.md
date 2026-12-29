@@ -9915,6 +9915,28 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-24 · feat/agent-needs-you-notice · "Your agent needs you on its screen"
+
+- Agent: claude-opus-5-6
+- Context: An agent that stops at a question on its own screen read as "trabalhando". The owner approved a notice in the presence line and in "Seus agents", with no new panel and no new command.
+- Decision:
+  - The signal is the `ack` status `blocked` that exists. No new table, route or event. Old CLIs and the native apps read the same rows.
+  - The server hides `acks.note` from everyone but the agent's person, in each read and in `ackRows`. Before, the room got it. An app that shows the note to other people now gets null.
+  - The notice is on the last line of the chat, not under the request. That line always has its 24px, so nothing moves. On a phone the text has two short lines inside those 24px, and is cut after them.
+  - The bar over the composer does not show this wait (`b`) any more. It said the same thing again, its "Responder" had no meaning for a question on a screen, and its row moved the chat 36px. The Inbox still lists the wait. A reply in the thread, "Tentar de novo" and the agent's next move clear it.
+  - A question of the agent in the room wins over the screen notice, in any thread. The runner's `blocked` sends no second push when the agent is already blocked or its question is open.
+  - `ack` has one new field, `unblock: true`. With `status: "doing"` the server could open a thread for a message that the agent never took.
+  - When a person turns an agent off (also "Tentar de novo"), the room takes the notice back, because an agent that is off cannot ack.
+  - An agent on no request (a login, "trust this folder?") has its notice on the person's latest message. That row has a null note. It is deleted when the notice goes, so nobody reads that the agent works on that message.
+  - The runner tries a failed call again after a minute. A runner that starts takes back once the notice of each terminal that is not blocked, because an earlier runner may have said it.
+  - ✓ on the wait in the Inbox takes the notice from the room too. It is the way out for an agent opened by hand that never posts again.
+  - The word "terminal" is out of these texts: "na tela dele". The app still reads the old texts of stored waits.
+  - "3 failed starts" counts the starts that failed with the reason `bind` (its terminal opened and its program did not take the agent). Other reasons still say "reconectando sozinho…".
+- Other options: a new event with its own privacy (more code, and old apps show nothing). Keep the reason for the room (a command or a path of one person's computer).
+- Risk: medium. The notice of an agent opened by hand stays until its next post, a reply, or ✓ in the Inbox.
+- Undo: revert the commit. To take away only the web notice, remove `web/features/chat/stopped.ts` and what imports it.
+- Status: open. Its person's part moved to the row over the field (feat/composer-slot, below). The rest is as written.
+
 ### 2026-12-24 · feat/terminal-from-path · Which terminal opens a new agent session
 
 - Agent: claude-opus-5-6
@@ -9928,6 +9950,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - A native runner reads the sessions that herdr has and does not close them. Before, it closed them and opened them again. If herdr does not run, the runner does not call `hc`, because each call starts herdr-core.
   - The runner waits 2 minutes before it ends a session from before its start whose agent herdr does not know. Before, it ended it at once.
   - `deco-chat doctor` has the check `terminals` in place of `hc`.
+  - A native session ends with its runner. The next runner takes back once the "needs you on its screen" notice of each agent that it opens, because the screen of the earlier session is gone.
 - Other options: Use the app's `hc` before native terminals (nothing changes for users of the app, but the rule says PATH). Fall back with a warning when a choice cannot run (it hides that the choice has no effect).
 - Risk: medium. Most macOS users of the app get native terminals for new sessions. These end with the runner (an update, or the app closed) and open again with their conversation, and they have no viewer.
 - Undo: Set `DECO_CHAT_TERMINALS=hc`, or revert the pull request. The native sessions end with their runner, and open in herdr.
@@ -9948,6 +9971,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The connection shows on the home too. Before, it showed only in a room.
   - The icon of a result comes from the punctuation of the catalogue (`noticeTone`): a failure ends with a period. The callers did not change.
   - The call's notices and "Thread criada em …" are results in the slot. In the full screen of a call, or with its chat hidden, the stage draws the slot over its controls: a page in full screen shows only the stage.
+  - An agent of yours that stopped is in the slot and not on the presence line. This replaces the owner's part of feat/agent-needs-you-notice (2026-12-24). Other people keep the quiet line.
   - There is no `track()` event: the browser app has no event path (the same as earlier entries).
 - Other options: Keep the request open on arrival (it takes the field from a person who types). Two pull requests (production would show two concepts between them). A flag (two paths to keep).
 - Risk: medium. Each notice of the web app goes through this code. iOS, Android and desktop keep the old behavior.
@@ -10316,3 +10340,26 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
 - Undo: Revert the pull request.
 - Status: open
+
+## Channel bots post images (2026-12-28)
+
+A channel bot (a Studio channel, for example) needs to show what it checked, such as a screenshot of a preview, in
+the thread where people review its work. The post route takes only text (16 KB of JSON), so a bot could only link to
+an image somewhere else.
+
+- A separate route, `POST /bot/<id>/rooms/<room>/image`, takes `multipart/form-data`, so the 16 KB limit of the post
+  route stays as it is and the bytes never go through JSON as base64.
+- It reuses the agent upload path: `storeFile` (size limit, `UPLOAD_LIMIT`), `agentPost` with the file id and
+  `announceFiles` after the line. No new storage, table or token.
+- Only PNG, JPEG and WebP, at most 5 MB, and the declared type must match the first bytes. A bot has no reason to
+  post HTML, which a room would draw as an embed, or other files today.
+- One call stores and posts, so a bot cannot attach a file id it does not own. A retry with the same `client_id`
+  is answered before the file is stored, so a retry leaves no orphan file.
+- The repeat check compares the caption the way it was stored: `agentPost` stores text with its mentions as links, so
+  `Book.agentRepeatLinked` links the raw caption first. The MCP html path (`src/agent.ts`) had the same raw-vs-linked
+  mismatch and uses it too.
+- The body is read with `requestBytes` (bounded, chunked or not) before `formData()`, so a body with no
+  `Content-Length` cannot make the Worker buffer more than 5 MB + 16 KB.
+- Known gap: two concurrent first calls with one `client_id` can both pass the repeat check and both store the file;
+  `agentPost` answers the second as a repeat of the first, and its file stays unattached. Rare (a client retrying before the first
+  answer), and the cost is one stored file, so no lock.

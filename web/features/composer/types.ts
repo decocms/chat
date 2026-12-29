@@ -1,4 +1,4 @@
-import type { Room } from "../../../shared/room";
+import type { Ack, Room } from "../../../shared/room";
 import type { TypingCommand } from "./typing";
 import type { UploadFileResult, AgentsResult } from "../../../shared/schemas";
 import type { ChatBridge } from "../../app/chatTypes";
@@ -48,7 +48,7 @@ export type ComposerProps = {
   drafts: ComposerDrafts;
   request: RequestRoomCommand;
   upload: ComposerUpload;
-  navigate: (id: number) => void;
+  navigate: (id: number, thread?: string) => void;
   agents?: readonly ComposerAgent[];
   /** The room's agents by full form (shared/refs agentFullForms, from the roster): `@<handle>-<agent>` and the old
    *  order are tinted as the chat's chips are. */
@@ -87,6 +87,9 @@ export type ComposerProps = {
   hideWait?: (ref: string) => {
     settle(outcome: "ok" | "refused" | "lost"): void;
   };
+  /** An agent of yours that stopped (chat/stopped.ts): its machine's name, when it is known, and "Tentar de novo" (off
+   *  and on again), when its machine's runner opens it. */
+  stoppedAgent?: (ack: Ack) => { machine?: string; retry?: () => void };
   /** What waits for you here, for the slot over the field (Composer.svelte makes it), and the open request. */
   needs?: readonly SlotNeedView[];
   card?: Snippet<[SlotCard]>;

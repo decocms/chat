@@ -105,6 +105,7 @@ import {
   permissionAsk,
 } from "../chat/privacy";
 import { canAnswer, choicesOf } from "../chat-interactive/eligibility";
+import { machineLabel } from "../agents/wizard";
 import {
   agentOfPerson,
   isBotOwner,
@@ -1943,8 +1944,24 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
                 // Not only while this thread is on screen: "✓ Feito" goes to the server when you leave it.
                 resolveWait: (ref) => services.rooms.resolve(scope.roomId, ref),
                 hideWait: (ref) => services.rooms.hide(scope.roomId, ref),
-                navigate: (id) => {
-                  if (owned()) navigateMessage(id, writesTo);
+                stoppedAgent: (ack) => {
+                  const row = ownAgentRow(ack);
+                  const mine =
+                    agent &&
+                    get(agent.state).data?.mine?.find((p) => p.id === row?.id);
+                  return {
+                    machine: mine?.machine_name
+                      ? machineLabel(mine.machine_name, lang)
+                      : undefined,
+                    retry: mine?.managed
+                      ? () => {
+                          if (owned()) void agent?.restart(mine.id);
+                        }
+                      : undefined,
+                  };
+                },
+                navigate: (id, target = writesTo) => {
+                  if (owned()) navigateMessage(id, target);
                 },
               },
           suggestion: pre

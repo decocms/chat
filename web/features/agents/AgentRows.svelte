@@ -14,6 +14,7 @@
   } from "../../../shared/schemas";
   import type { RoomAgentSession } from "./room";
   import { callableOf } from "./model";
+  import { agentStopped, stoppedAgents } from "../chat/stopped";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import AgentLogo from "./AgentLogo.svelte";
   import { agentAvatarUrl } from "../../../shared/avatar";
@@ -63,6 +64,10 @@
   /** The room's clock (it ticks every 10 s): the opening stages' time limits read it. */
   const view = untrack(() => owner.state);
   const now = $derived($view.now);
+  /** The agents that stopped at a question, from the room (chat/stopped.ts). */
+  const stopped = $derived(
+    $view.room ? stoppedAgents($view.room, now) : new Map(),
+  );
   const text = (key: RoomAgentCopyKey, vars?: Record<string, string>) =>
     roomAgentText(lang, key).replace(/\{(\w+)\}/g, (_, k) => vars?.[k] ?? "");
   /** Your rows in the room's list (shared/callable.ts): this list, the @ list and the sidebar read the same ones. */
@@ -143,7 +148,10 @@
     /** Opened by hand, its session gone: no switch can bring it back (owner, msg 7481), only edit and remove. */
     down: boolean;
   } => {
-    const st = statusOf(p, now);
+    const st = statusOf(
+      { ...p, stopped: agentStopped(stopped, owner.account, p) },
+      now,
+    );
     return {
       label: agentStatusText(lang, st.kind, {
         agent: KIND_NAME[p.kind],
