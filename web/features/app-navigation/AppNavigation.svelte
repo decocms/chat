@@ -58,6 +58,9 @@
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuTrigger from "../../lib/studio/DropdownMenuTrigger.svelte";
+  import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
+  import FeedbackDialog from "../feedback/FeedbackDialog.svelte";
+  import NewsDialog from "../feedback/NewsDialog.svelte";
   import { badge, roomRows } from "../../../shared/state/select";
   import { createNavigationPresentation } from "./presentation";
   import DeferredViewStatus from "../deferred-view/DeferredViewStatus.svelte";
@@ -106,6 +109,9 @@
     company = $derived(controller.company),
     orgs = $derived(controller.orgs);
   const appText = $derived(createApplicationCopy(lang === "en" ? "en" : "pt"));
+  // The guide menu's "Novidades" and "Mandar feedback" (deco.chat thread b4b2017f).
+  let newsOpen = $state(false),
+    feedbackOpen = $state(false);
   const text = (
     key: Parameters<typeof homeText>[1],
     vars?: Record<string, string | number>,
@@ -786,13 +792,13 @@
           controller.openSearch(event.currentTarget);
       }}
     />
-    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. Its menu also
-      shows the onboarding's tour again, as the deco.chat app's 📖 menu does. -->
+    <!-- The guide is a room of your own (src/guide.ts): /guide makes or updates it and opens it. Its menu (the "?",
+      Pamela in thread b4b2017f) also shows the onboarding's tour again, what is new and a way to send feedback. -->
     <DropdownMenu>
       <DropdownMenuTrigger>
         {#snippet child({ props })}<RailButton
             {...props}
-            icon="book-open-01"
+            icon="help-circle"
             label={text("guide")}
             side={named ? "top" : "right"}
             data-tour="guide"
@@ -803,7 +809,7 @@
         align={named ? "start" : "end"}
         sideOffset={8}
         data-guide-menu
-        class={cn(studioType, "w-48")}
+        class={cn(studioType, "w-52")}
       >
         <DropdownMenuItem onSelect={() => window.location.assign("/guide")}
           ><Icon icon="book-open-01" />{appText(
@@ -821,8 +827,30 @@
             "Rever onboarding",
           )}</DropdownMenuItem
         >
+        <DropdownMenuSeparator />
+        <DropdownMenuItem data-guide-news onSelect={() => (newsOpen = true)}
+          ><Icon icon="stars-01" />{appText("Novidades")}</DropdownMenuItem
+        >
+        <DropdownMenuItem
+          data-guide-feedback
+          onSelect={() => (feedbackOpen = true)}
+          ><Icon icon="message-dots-square" />{appText(
+            "Mandar feedback",
+          )}</DropdownMenuItem
+        >
       </DropdownMenuContent>
     </DropdownMenu>
+    <NewsDialog bind:open={newsOpen} lang={lang === "en" ? "en" : "pt"} />
+    <FeedbackDialog
+      bind:open={feedbackOpen}
+      lang={lang === "en" ? "en" : "pt"}
+      onSeeInChat={controller.callbacks.smartInbox
+        ? () =>
+            void controller.callbacks
+              .smartInbox?.()
+              .catch(() => controller.callbacks.home())
+        : undefined}
+    />
     <RailButton
       icon="plus"
       label={text("new")}

@@ -9,6 +9,8 @@ import { roomListenAt } from "./agentEntity";
 import { agentLoop, type Rows } from "./agentRun";
 import { dataflowOn, dataflowPeople } from "./flags";
 import type { PersonEvent } from "../shared/person";
+/** Feedback sends an hour from one person (Book.feedbackThread). */
+const FEEDBACK_PER_HOUR = 10;
 /** room.here lasts this long without a heartbeat (the app sends one every 30 s). */
 const HTTP_HERE_MS = 75_000;
 const PARTICIPATION_SQL = `deleted IS NULL AND for_who IS NULL AND quiet_line IS NULL`;
@@ -3714,6 +3716,43 @@ export class Book extends DurableObject<Env> {
       tag: "issue",
       quiet: true,
     });
+  }
+  /** A person's feedback from the guide menu (src/feedback.ts) in the team's Feedback room: one thread per send, opened
+   *  by chat with the kind, the text and where it came from, no owner (the team's triage picks it up). Who sent it is
+   *  kept (`feedback_from:<thread>`), so the answer can go back to them. `key` (the send's client id) makes a retry
+   *  answer the first thread. At most FEEDBACK_PER_HOUR sends an hour from one person. */
+  feedbackThread(
+    bookId: string,
+    a: {
+      email: string;
+      key: string;
+      title: string;
+      text: string;
+      files?: string[];
+    },
+  ):
+    | { ok: true; thread: string; repeat?: true }
+    | { ok: false; error: string; limited?: true } {
+    this.bind(bookId);
+    if (this.archived || this.isDm) return { ok: false, error: ROOM_ARCHIVED };
+    const k = `feedback_key:${a.email}:${a.key}`;
+    const had = this.get(k);
+    if (had) return { ok: true, thread: had, repeat: true };
+    if (!this.hourBudget(`feedback:${a.email}`, FEEDBACK_PER_HOUR))
+      return { ok: false, limited: true, error: "rate limited" };
+    // The first message carries the prints and videos (sent before, POST /api/feedback/files, into this room).
+    const files = a.files?.length
+      ? this.files().filter((f) => a.files?.includes(f.id))
+      : [];
+    const origin = this.addMessage("main", "ai", a.text, { files }); // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
+    const thread = this.createEpic(a.title, [], [], "", undefined, {
+      from: origin.id,
+      by: { author: "ai", kind: "agent" },
+      unowned: true,
+    });
+    this.set(k, thread);
+    this.set(`feedback_from:${thread}`, a.email);
+    return { ok: true, thread };
   }
   /** Someone joined the room, or a person's agent started or stopped listening: one @vibe line in main per event
    *  (tag presence, shared/presenceLine.ts). quiet: no unread, no wake, no push. Not in a DM, not for the call's
