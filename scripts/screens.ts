@@ -930,7 +930,6 @@ try {
       const phone = width < 900;
       const context = await browser.newContext({
         viewport: { width, height },
-        locale: "pt-BR",
         ...(phone ? { isMobile: true, hasTouch: true } : {}),
       });
       const page = await context.newPage();
@@ -988,10 +987,6 @@ try {
         name,
       });
       let added: ReturnType<typeof own> | null = null;
-      // Which computers the faked answer has: all four, or one of the "Nenhum ligado" cases (1B, thread 0d4fa0f9).
-      let mode: "all" | "offline" | "empty" | "none" = "all";
-      // The first Trazer waits and fails (Trazendo, then Não deu); the retry adds it.
-      let tries = 0;
       await page.route(/\/api\/books\/[^/]+\/agents(\?|$)/, async (route) => {
         const response = await route.fetch();
         const data = (await response.json()) as Record<string, unknown>;
@@ -1005,22 +1000,15 @@ try {
               proc("s_" + "1".repeat(32), "claude", "a_claude"),
               proc("s_" + "3".repeat(32), "claude-2", "a_hand"),
             ],
-            machines:
-              mode === "offline"
-                ? [machine("d", "dev-box", false, { codex: "0.68.2" })]
-                : mode === "empty"
-                  ? [machine("c", "Mac Studio", true, {})]
-                  : mode === "none"
-                    ? []
-                    : [
-                        machine("d", "dev-box", false, { codex: "0.68.2" }),
-                        machine("a", "MacBook de Ana", true, {
-                          claude: "2.1.4",
-                          codex: "0.71.0",
-                        }),
-                        machine("c", "Mac Studio", true, {}),
-                        machine("b", "Mac mini", true, { claude: "2.0.9" }),
-                      ],
+            machines: [
+              machine("d", "dev-box", false, { codex: "0.68.2" }),
+              machine("a", "MacBook de Ana", true, {
+                claude: "2.1.4",
+                codex: "0.71.0",
+              }),
+              machine("c", "Mac Studio", true, {}),
+              machine("b", "Mac mini", true, { claude: "2.0.9" }),
+            ],
             mine: [
               {
                 ...own(
@@ -1057,20 +1045,7 @@ try {
           kind: string;
           machine: string;
         };
-        tries += 1;
-        if (tries === 1) {
-          await new Promise((done) => setTimeout(done, 2500));
-          await route.fulfill({ status: 500, json: { error: "failed" } });
-          return;
-        }
-        added = own(
-          "a_new",
-          body.name,
-          body.kind,
-          "a",
-          "MacBook de Ana",
-          false,
-        );
+        added = own("a_new", body.name, body.kind, "b", "Mac mini", false);
         await route.fulfill({
           json: { ok: true, id: "a_new", name: body.name },
         });
@@ -1091,25 +1066,10 @@ try {
         await shot("collapsed");
         await foot.locator("[data-agent-summary]").click();
       }
-      await page.locator('[data-agent="a_codex"]').waitFor();
+      await foot.locator('[data-agent="a_codex"]').waitFor();
       await shot("expanded");
-      await page.locator("[data-agent-new]:visible").click();
+      await foot.locator("[data-agent-new]").click();
       const wizard = page.locator("[data-agent-wizard]");
-      // 1B: one box with this computer (or the first one that can) and Trazer; the rest under Outras formas.
-      await wizard.locator("[data-agent-wizard-hero]").waitFor();
-      assert.equal(
-        await wizard
-          .locator("[data-agent-wizard-hero]")
-          .getAttribute("data-agent-wizard-hero"),
-        id("a"),
-        "agents-wizard: the first computer that can open an agent is the one in the box",
-      );
-      await shot("step1");
-      await wizard.locator('[data-agent-swap="codex"]').click();
-      await wizard.locator('[data-agent-bring="codex"]').waitFor();
-      await shot("codex");
-      await wizard.locator('[data-agent-swap="claude"]').click();
-      await wizard.locator("[data-agent-wizard-other]").click();
       await wizard.locator("[data-agent-wizard-machines]").waitFor();
       const states = await wizard
         .locator("[data-agent-wizard-machine-state]")
@@ -1118,67 +1078,47 @@ try {
         );
       assert.deepEqual(
         states,
-        ["ready", "ready", "empty"],
-        "agents-wizard: the computers that are on, the ones you can use first; the off ones folded",
+        ["ready", "ready", "offline", "empty"],
+        "agents-wizard: the computers you can use come first",
       );
-      await shot("list");
-      await wizard.locator("[data-agent-wizard-off]").click();
-      await wizard
-        .locator('[data-agent-wizard-machine-state="offline"]')
-        .waitFor();
-      await shot("list-off");
-      await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator('[data-agent-path="sheet"]').click();
-      await wizard.locator("[data-welcome-prompt]").waitFor();
-      await shot("sheet");
-      await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator('[data-agent-path="cloud"]').click();
-      await wizard.locator("[data-agent-cloud]").waitFor();
-      await shot("cloud");
-      await wizard.locator("[data-agent-wizard-back]").click();
-      await wizard.locator('[data-agent-bring="claude"]').click();
-      await page.waitForTimeout(300);
-      await shot("bringing");
-      await wizard.locator('[role="alert"]').waitFor({ timeout: 10_000 });
-      await shot("failed");
-      await wizard.locator('[data-agent-bring="claude"]').click();
-      await wizard.locator("[data-agent-added]").waitFor();
       assert.equal(
         await wizard
-          .locator("[data-agent-added]")
-          .getAttribute("data-agent-added"),
-        "claude-3",
-        "agents-wizard: Trazer uses the next free name",
+          .locator(
+            `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="codex"]`,
+          )
+          .isDisabled(),
+        true,
+        "agents-wizard: an agent that is not installed is disabled",
       );
-      await shot("arrived");
-      await wizard.locator("[data-agent-added-where]").click();
-      await wizard.locator("[data-agent-added-take]").waitFor();
-      await shot("arrived-where");
-      await wizard.locator("[data-agent-added-done]").click();
+      await shot("step1");
+      await wizard
+        .locator(
+          `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`,
+        )
+        .click();
+      const name = wizard.locator("[data-agent-add-name]");
+      await name.waitFor();
+      assert.equal(
+        await name.inputValue(),
+        "claude-3",
+        "agents-wizard: the name is the next free one",
+      );
+      await shot("name");
+      await wizard.locator("[data-agent-wizard-back]").click();
+      await wizard.locator('[data-agent-setup="computer"]').waitFor();
+      await wizard
+        .locator(
+          `[data-agent-wizard-machine="${id("b")}"] [data-agent-wizard-kind="claude"]`,
+        )
+        .click();
+      await wizard.locator("[data-agent-add-save]").click();
       await wizard.waitFor({ state: "detached" });
-      await page.locator('[data-agent="a_new"]').waitFor();
+      await foot.locator('[data-agent="a_new"]').waitFor();
       await shot("added");
       // A minute later it has not listened: its line says it is still opening, no help block (thread 7320b629).
       await page.clock.fastForward(61_000);
-      await page.locator('[data-agent="a_new"] [data-agent-status]').waitFor();
+      await foot.locator('[data-agent="a_new"] [data-agent-status]').waitFor();
       await shot("error");
-      // No computer can open an agent: the app is closed on it, it has no AI, or there is no app at all.
-      for (const m of ["offline", "empty", "none"] as const) {
-        mode = m;
-        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-        await foot.locator("[data-agent-summary]").click();
-        await page.locator("[data-agent-new]:visible").click();
-        await wizard
-          .locator(
-            m === "offline"
-              ? "[data-agent-wizard-offline]"
-              : m === "empty"
-                ? "[data-agent-wizard-empty]"
-                : "[data-agent-wizard-noapp]",
-          )
-          .waitFor();
-        await shot(`none-${m}`);
-      }
       await context.close();
     }
   }
