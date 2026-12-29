@@ -39,6 +39,7 @@
   import type { SendRoomCommand } from "../../../shared/commands";
   import AgentBanners from "../agents/AgentBanners.svelte";
   import WelcomeLanding from "../welcome/WelcomeLanding.svelte";
+  import RoomIconHint from "../rooms/RoomIconHint.svelte";
   import { welcomeLanding } from "../welcome/landing";
   import AgentFoot from "../agents/AgentFoot.svelte";
   import AgentQueue from "../agents/AgentQueue.svelte";
@@ -1244,6 +1245,20 @@
             onconnect={() => pickPanel("people")}
             writeDoc={async (text) =>
               (await actions.request({ t: "doc", text })).ok}
+          />{/if}
+        <!-- "Dê uma cara pra esta sala" (mock 4): a room you just made with no icon, in its main conversation. -->
+        {#if !archived && !conversation && !smartRoom && $view.header.thread === "main" && $view.sidebar.appNavigation}{@const navigation =
+            $view.sidebar.appNavigation}<RoomIconHint
+            room={$personal.me?.books.find(
+              (book) => book.id === captured.roomId,
+            )}
+            title={$view.header.room.book.title ?? ""}
+            tint={$personal.me?.books.find(
+              (book) => book.id === captured.roomId,
+            )?.tint}
+            me={$personal.me?.email}
+            lang={services.language === "en" ? "en" : "pt"}
+            onopen={() => navigation.controller.askIcon(captured.roomId)}
           />{/if}
         <div>
           {#if $view.banners}<AgentBanners
