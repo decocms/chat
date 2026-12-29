@@ -39,12 +39,7 @@
   });
 </script>
 
-<TitledDialog
-  bind:open
-  title={t.title}
-  closeLabel={t.close}
-  class="max-w-md"
->
+<TitledDialog bind:open title={t.title} closeLabel={t.close} class="max-w-md">
   <div class="grid gap-4" data-news>
     {#if notes === undefined}
       <div class="flex justify-center py-6"><Spinner /></div>

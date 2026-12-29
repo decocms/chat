@@ -1,5 +1,5 @@
 import { dataflowOn, meFlags } from "./flags";
-import { sendFeedback } from "./feedback";
+import { sendFeedback, storeFeedbackFile } from "./feedback";
 import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
@@ -908,6 +908,8 @@ export function services(
     // someone you can DM (a room in common, a connection, yourself) → the DM opens now; anyone else → a message request
     // that waits for their yes. The answer never says whether that email has an account.
     feedback: (body) => sendFeedback(env, ctx, email, body),
+    feedbackFile: (type, body, name) =>
+      storeFeedbackFile(env, email, type, body, name, en),
     connect: async (who, text) => {
       const msg = (text ?? "").trim().slice(0, 2000);
       if (msg && findSecret(msg))

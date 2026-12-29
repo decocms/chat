@@ -3555,7 +3555,13 @@ export class Book extends DurableObject<Env> {
    *  answer the first thread. At most FEEDBACK_PER_HOUR sends an hour from one person. */
   feedbackThread(
     bookId: string,
-    a: { email: string; key: string; title: string; text: string },
+    a: {
+      email: string;
+      key: string;
+      title: string;
+      text: string;
+      files?: string[];
+    },
   ):
     | { ok: true; thread: string; repeat?: true }
     | { ok: false; error: string; limited?: true } {
@@ -3566,9 +3572,14 @@ export class Book extends DurableObject<Env> {
     if (had) return { ok: true, thread: had, repeat: true };
     if (!this.hourBudget(`feedback:${a.email}`, FEEDBACK_PER_HOUR))
       return { ok: false, limited: true, error: "rate limited" };
+    // The first message carries the prints and videos (sent before, POST /api/feedback/files, into this room).
+    const files = a.files?.length
+      ? this.files().filter((f) => a.files?.includes(f.id))
+      : [];
+    const origin = this.addMessage("main", "ai", a.text, { files }); // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
     const thread = this.createEpic(a.title, [], [], "", undefined, {
+      from: origin.id,
       by: { author: "ai", kind: "agent" },
-      text: a.text, // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
       unowned: true,
     });
     this.set(k, thread);

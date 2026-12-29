@@ -3,9 +3,9 @@
 // report_issue goes too), and the person gets their own copy in their Inbox's chat. The thread's status is the
 // follow-up; who sent it is kept on the thread (Book.feedbackThread) for the answer back.
 import type { Env } from "./index";
-import type { FeedbackBody } from "../shared/schemas";
+import { isFeedbackFileType, type FeedbackBody } from "../shared/schemas";
 import { isTestEmail } from "../shared/testPeople";
-import { bookStub } from "./rooms";
+import { bookStub, storeFile } from "./rooms";
 import { inboxRoomOf } from "./smartInbox";
 import { track } from "./track";
 
@@ -47,8 +47,9 @@ export function feedbackTitle(b: Pick<FeedbackBody, "kind" | "text">) {
 /** The thread's first message: kind and who, the text quoted, then where it came from. */
 export function feedbackText(b: FeedbackBody, email: string) {
   const where = [
+    b.system && plain(b.system),
     b.version && `versão ${plain(b.version)}`,
-    b.via && plain(b.via),
+    !b.system && b.via && plain(b.via), // the system line already says web or app
     b.page && plain(b.page),
   ].filter(Boolean);
   const input = b.text; // raw-text: the person's input from the dialog, not a stored message
@@ -57,16 +58,22 @@ export function feedbackText(b: FeedbackBody, email: string) {
 
 /** The person's own copy in their Inbox's chat. */
 export function noticeText(
-  b: Pick<FeedbackBody, "kind" | "text">,
+  b: Pick<FeedbackBody, "kind" | "text" | "files">,
   en: boolean,
 ) {
   const kind = en
     ? KINDS[b.kind].en.toLowerCase()
     : KINDS[b.kind].pt.toLowerCase();
   const said = quote(b.text); // raw-text: the person's input from the dialog, not a stored message
+  const n = b.files?.length ?? 0;
+  const attached = n
+    ? en
+      ? `\n\n📎 ${n} ${n === 1 ? "attachment" : "attachments"}`
+      : `\n\n📎 ${n} ${n === 1 ? "anexo" : "anexos"}`
+    : "";
   return en
-    ? `Got your feedback (${kind}). The team reads every one, and I'll tell you here when there is news.\n\n${said}`
-    : `Recebemos seu feedback (${kind}). A equipe lê todos, e eu te aviso aqui quando tiver novidade.\n\n${said}`;
+    ? `Got your feedback (${kind}). The team reads every one, and I'll tell you here when there is news.\n\n${said}${attached}`
+    : `Recebemos seu feedback (${kind}). A equipe lê todos, e eu te aviso aqui quando tiver novidade.\n\n${said}${attached}`;
 }
 
 export async function sendFeedback(
@@ -90,6 +97,7 @@ export async function sendFeedback(
           key,
           title: feedbackTitle(b),
           text: feedbackText(b, email),
+          files: b.files,
         });
   if (!posted.ok)
     return {
@@ -126,4 +134,46 @@ export async function sendFeedback(
     }),
   );
   return { ok: true, inbox };
+}
+
+/** A print or a video for a feedback send, before the send (POST /api/feedback/files): it goes into the Feedback room,
+ *  whose member the person need not be, and the send names it. Only images and videos; the room's size limit. */
+export async function storeFeedbackFile(
+  env: Env,
+  email: string,
+  type: string,
+  body: ArrayBuffer,
+  name: string,
+  en: boolean,
+): Promise<
+  | { ok: true; id: string }
+  | { ok: false; status: 400 | 415 | 503; error: string }
+> {
+  const room = feedbackRoom(env);
+  if (!room) return { ok: false, status: 503, error: "feedback is off" };
+  if (!isFeedbackFileType(type))
+    return {
+      ok: false,
+      status: 415,
+      error: en ? "Only prints and videos." : "Só prints e vídeos.",
+    };
+  try {
+    const meta = await storeFile(
+      env,
+      room,
+      email,
+      type,
+      body,
+      name,
+      undefined,
+      en,
+    );
+    return { ok: true, id: meta.id };
+  } catch (e) {
+    return {
+      ok: false,
+      status: 400,
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
 }

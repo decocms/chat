@@ -406,6 +406,15 @@ export interface ApiServices {
     | { ok: true; inbox?: string }
     | { ok: false; status: 400 | 429 | 503; error: string }
   >;
+  /** A print or a video for a feedback send, before it (src/feedback.ts storeFeedbackFile). */
+  feedbackFile(
+    type: string,
+    body: ArrayBuffer,
+    name: string,
+  ): Promise<
+    | { ok: true; id: string }
+    | { ok: false; status: 400 | 415 | 503; error: string }
+  >;
   /** Your answer to a room invite; false = no invite waiting. */
   answerInvite(roomId: string, yes: boolean): Promise<boolean>;
   /** `confirmed`: the owner of a Sala privada typed its name for this invite (shared/privateRoom.ts). */
@@ -1778,6 +1787,40 @@ export const accountApi = api
     );
   })
   // The guide menu's "Mandar feedback" (src/feedback.ts): a thread in the team's Feedback room, a copy in your chat.
+  // A print or a video for the feedback dialog: the body is the file, its type and name in the headers (as
+  // /api/books/:id/files), stored in the Feedback room; the send names it.
+  .post(
+    "/api/feedback/files",
+    validator("header", (value, c) => {
+      const r = UploadHeaders.safeParse(value);
+      const svc: ApiServices = c.get("svc");
+      return r.success
+        ? r.data
+        : c.json({ error: svc.typesError } satisfies ErrorBody, 415);
+    }),
+    async (c) => {
+      const svc = c.get("svc"),
+        h = c.req.valid("header"),
+        name = decodeURIComponent(h["x-filename"] ?? ""),
+        type = uploadType(h["content-type"], name);
+      let bytes: ArrayBuffer;
+      try {
+        bytes = await requestBytes(c.req.raw, svc.maxBytes(type));
+      } catch (e) {
+        return c.json(
+          {
+            error: svc.sizeError(type),
+            code: "file_too_big",
+          } satisfies ErrorBody,
+          e instanceof RequestBytesError && e.reason === "limit" ? 413 : 400,
+        );
+      }
+      const r = await svc.feedbackFile(type, bytes, name);
+      if (!r.ok)
+        return c.json({ error: r.error } satisfies ErrorBody, r.status);
+      return c.json({ ok: true as const, id: r.id }, 200);
+    },
+  )
   .post("/api/feedback", body(FeedbackBody, "invalid feedback"), async (c) => {
     const r = await c.get("svc").feedback(c.req.valid("json"));
     if (!r.ok)
