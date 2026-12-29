@@ -93,8 +93,14 @@ export function createNewRoomSession(
       }));
     },
     /** `org`: the deco organization picked in the dialog (none = a room of no organization). `priv`: "Sala privada"
-     *  is on (shared/privateRoom.ts). */
-    submit(expected?: NewRoomBinding, org?: string, priv?: boolean) {
+     *  is on (shared/privateRoom.ts). `made`: called with the new room's id before the app opens it (the icon picked
+     *  in "Nova sala" uploads then). */
+    submit(
+      expected?: NewRoomBinding,
+      org?: string,
+      priv?: boolean,
+      made?: (id: string) => void,
+    ) {
       const binding = get(state).binding;
       if (
         !binding ||
@@ -117,6 +123,7 @@ export function createNewRoomSession(
           if (get(personal.draft).create.trim() === text)
             personal.editCreate("");
           if (created.unknown.length) personal.notice(id, created.unknown);
+          made?.(id);
           state.set({
             open: false,
             inline: false,

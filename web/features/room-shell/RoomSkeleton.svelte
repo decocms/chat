@@ -283,6 +283,17 @@
               class="-ml-2 grid size-8 shrink-0 place-items-center text-muted-foreground"
               ><Icon icon="layout-left" size={18} /></span
             >{/if}
+          <!-- ← →, as RoomHeader's HistoryButtons. -->
+          <span
+            class={[
+              "flex shrink-0 text-muted-foreground",
+              half ? "-ml-2" : "",
+            ].join(" ")}
+            >{#each ["arrow-left", "arrow-right"] as const as icon (icon)}<span
+                class="grid size-8 place-items-center"
+                ><Icon {icon} size={18} /></span
+              >{/each}</span
+          >
           <div
             data-header-title
             class={["flex flex-1 basis-0 items-center", HEADER_TITLE_MIN]}

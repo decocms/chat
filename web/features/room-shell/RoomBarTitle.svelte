@@ -18,6 +18,10 @@
   import type { ApplicationRoomList } from "../application/shellTypes";
   import { targetHref } from "../home/model";
   import {
+    roomMenuTrigger,
+    type OpenRoomMenu,
+  } from "../app-navigation/roomMenuTrigger";
+  import {
     canRenameThread,
     renamedTitle,
     renameThread,
@@ -43,6 +47,7 @@
     roomIcon = null,
     lang = "pt",
     threads,
+    onmenu,
   }: {
     room: Room;
     thread: string;
@@ -61,6 +66,9 @@
       enter(event: PointerEvent): void;
       leave(event: PointerEvent): void;
     };
+    /** A right-click, a long press or Shift+F10 on the room's name opens the room's menu, the rail's RoomMenu
+     *  (Pamela, mock 4, deco.chat room b1e9be13fb69, thread 13af137f, msg 10221): "Editar sala…" is there. */
+    onmenu?: OpenRoomMenu;
   } = $props();
   const t = $derived(vb.t);
   const peer = $derived(dmPeer(room));
@@ -137,33 +145,38 @@
   class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
 >
   {#if crumb}<!-- The room's icon and name open the room, on its threads list, as a tap on a room does (Gimenes, msg
-       4096). The phone's top bar uses the same link on the room's icon (RoomCrumbLink). --><RoomCrumbLink
-      roomId={room.id}
-      data-room-home
-      data-inbox-crumb-link={list ? "" : undefined}
-      title={room.book.title}
-      class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
-      onpointerenter={threads?.enter}
-      onpointerleave={threads?.leave}
-      ><RoomAvatar
+       4096). The phone's top bar uses the same link on the room's icon (RoomCrumbLink). --><span
+      class="contents"
+      data-room-bar-menu
+      use:roomMenuTrigger={onmenu}
+      ><RoomCrumbLink
+        roomId={room.id}
+        data-room-home
+        data-inbox-crumb-link={list ? "" : undefined}
         title={room.book.title}
-        icon={roomIcon}
-        {lang}
-        size="xs"
-        surface="background"
-      /><span
-        data-inbox-crumb-room
-        data-main-unread={mainUnread ? "" : undefined}
-        class={["min-w-0 truncate px-1", mainUnread && "font-bold"]}
-        >{room.book.title}</span
-      >{#if mainDraft}<span
-          data-main-draft
-          role="img"
-          aria-label={t("Rascunho não enviado")}
-          class="flex shrink-0 text-warning"
-          ><Icon icon="pencil-01" size={14} /></span
-        >{/if}<!-- No red badge on the room's crumb, in the room or the Inbox (Gimenes, 2026-12-18): the thread rows
+        class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
+        onpointerenter={threads?.enter}
+        onpointerleave={threads?.leave}
+        ><RoomAvatar
+          title={room.book.title}
+          icon={roomIcon}
+          {lang}
+          size="xs"
+          surface="background"
+        /><span
+          data-inbox-crumb-room
+          data-main-unread={mainUnread ? "" : undefined}
+          class={["min-w-0 truncate px-1", mainUnread && "font-bold"]}
+          >{room.book.title}</span
+        >{#if mainDraft}<span
+            data-main-draft
+            role="img"
+            aria-label={t("Rascunho não enviado")}
+            class="flex shrink-0 text-warning"
+            ><Icon icon="pencil-01" size={14} /></span
+          >{/if}<!-- No red badge on the room's crumb, in the room or the Inbox (Gimenes, 2026-12-18): the thread rows
         and the rail carry it. --></RoomCrumbLink
+      ></span
     ><Icon
       icon="chevron-right"
       size={14}
@@ -171,6 +184,8 @@
     />{/if}
   <h2
     data-thread-title
+    data-room-bar-menu={roomHeading && !crumb && onmenu ? "" : undefined}
+    use:roomMenuTrigger={roomHeading && !crumb ? onmenu : undefined}
     {title}
     onpointerenter={roomHeading && !crumb ? threads?.enter : undefined}
     onpointerleave={roomHeading && !crumb ? threads?.leave : undefined}

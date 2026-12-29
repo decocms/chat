@@ -701,6 +701,7 @@ const EN: Readonly<Record<string, string>> = {
   "Salas que você arquivou. Elas continuam existindo pra quem está nelas.":
     "Rooms you archived. They're still there for everyone else in them.",
   Voltar: "Back",
+  Avançar: "Forward",
   "arquivada {ago}": "archived {ago} ago",
   abrir: "open",
   Restaurar: "Restore",
@@ -2344,7 +2345,38 @@ const EN: Readonly<Record<string, string>> = {
   "Uma sala privada nunca abre para a empresa ou a organização.":
     "A private room never opens to a company or an organization.",
   "Um app de sala privada nunca ganha link público.":
-    "An app of a private room never gets a public link.",
+    "An app of a private room never gets a public link.", // Ícone da sala (mock 4).
+  "Ícone da sala": "Room icon",
+  "Solte para enviar": "Drop to upload",
+  "Prévia · salve para usar": "Preview · save to use it",
+  "Todos da sala veem este ícone": "Everyone in the room sees this icon",
+  "Sem ícone por enquanto": "No icon yet",
+  "Criar com o seu agent": "Create with your agent",
+  "Ele desenha 3 opções na sua máquina e posta aqui.":
+    "It draws 3 options on your machine and posts them here.",
+  "Pedir opções": "Ask for options",
+  "Nenhum agent seu está conectado. Conecte em Seus agents.":
+    "None of your agents is connected. Connect one in Your agents.",
+  "Seu agent está desligado nesta sala.": "Your agent is off in this room.",
+  "Ideias pra esta sala": "Ideas for this room",
+  Iniciais: "Initials",
+  "Gerar outras": "More ideas",
+  "Enviar imagem": "Upload image",
+  "Usar este ícone": "Use this icon",
+  "Trocar ícone": "Change icon",
+  "Escolher ícone": "Choose icon",
+  opcional: "optional",
+  "A sala foi criada sem ícone. Escolha um em Editar sala.":
+    "The room was created without an icon. Choose one in Edit room.",
+  "Pedido enviado ao seu agent": "Request sent to your agent",
+  "Seu agent não está ligado nesta sala. Ligue e tente de novo.":
+    "Your agent is not on in this room. Turn it on and try again.",
+  "Não deu para mandar o pedido ao seu agent.":
+    "Couldn't send the request to your agent.",
+  "Dê uma cara pra esta sala": "Give this room a face",
+  "Escolha um ícone. Todos da sala veem.":
+    "Pick an icon. Everyone in the room sees it.",
+  "Ver opções": "See options",
 };
 export function createApplicationCopy(language: ApplicationLanguage) {
   return (pt: string, vars?: CopyVars): string => {

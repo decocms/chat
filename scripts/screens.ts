@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4512,6 +4512,7 @@ try {
   if (flag("topbar-cls")) await topbarClsScreens(browser, shots);
   if (flag("phone-cls")) await phoneClsScreens(browser, shots);
   if (flag("back")) await backScreens(browser, shots);
+  if (flag("history-buttons")) await historyButtonsScreens(browser, shots);
   if (flag("pwa-nav")) await pwaNavScreens(browser, shots);
   if (flag("side-panel")) await sidePanelScreens(browser, shots);
   if (flag("choices")) await choicesScreens(browser, shots);
@@ -4582,6 +4583,7 @@ try {
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   if (flag("desktop-ask")) await desktopAskScreens(browser, shots, room);
+  if (flag("room-icon")) await roomIconScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -15703,6 +15705,108 @@ async function phoneClsScreens(
  *  and 390 px: Home → room → thread → ← (the room comes back with its sidebar's scroll, and no entry is added),
  *  Inbox → thread → ← (the Inbox, not the room), and a link straight to a thread → ← (the room's main chat). The run
  *  fails if a step lands on another page or if ← adds a history entry. */
+/** ← → of the history in a computer's top bar (navigation/HistoryButtons.svelte, Hugo msg 10382): room → thread A →
+ *  thread B, then ← goes to A (→ turns on), → to B, and ⌘[ (a Mac, also in the composer) to A again. At 1440 px in light
+ *  and dark, with the tooltip of each. A phone has no pair. Fails if a button goes to the wrong place or is on when there
+ *  is nowhere to go. */
+async function historyButtonsScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const domain =
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+    ).email.split("@")[1] ?? "";
+  const setup = await browser.newPage({
+    viewport: { width: 1440, height: 700 },
+  });
+  const id = await threadRoom(
+    "Sala do histórico",
+    [
+      { id: "a0000001", title: "Thread de teste A" },
+      { id: "a0000002", title: "Thread de teste B" },
+    ],
+    setup,
+    `bia@${domain}`,
+  );
+  await setup.close();
+  const go = (page: Page, href: string) =>
+    page.evaluate((target) => {
+      const link = document.createElement("a");
+      link.href = target;
+      link.dataset.nav = "";
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }, href);
+  const thread = (page: Page) =>
+    page.evaluate(() => new URL(location.href).searchParams.get("t"));
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 700 },
+      locale: "pt-BR",
+      colorScheme: scheme,
+    });
+    // A Mac, so the app takes ⌘[ / ⌘] (shortcut.ts reads the platform when it loads).
+    await context.addInitScript(() =>
+      Object.defineProperty(Navigator.prototype, "platform", {
+        get: () => "MacIntel",
+      }),
+    );
+    const page = await context.newPage();
+    const back = page.locator("[data-history-back]:visible");
+    const forward = page.locator("[data-history-forward]:visible");
+    await page.goto(`${base}/b/${id}?t=a0000001`, { waitUntil: "networkidle" });
+    await go(page, `/b/${id}?t=a0000002`);
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000002");
+    await back.waitFor();
+    await page.waitForTimeout(400);
+    if (!(await forward.isDisabled()))
+      throw new Error("history: → is on with no page after");
+    await back.hover();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(out, `history-back-${scheme}.png`) });
+    shots.push(`history-back-${scheme}.png`);
+    await back.click();
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000001");
+    await page.waitForTimeout(400);
+    if (await forward.isDisabled())
+      throw new Error("history: → is off after ←");
+    await forward.hover();
+    await page.waitForTimeout(600);
+    await page.screenshot({
+      path: join(out, `history-forward-${scheme}.png`),
+    });
+    shots.push(`history-forward-${scheme}.png`);
+    await forward.click();
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000002");
+    // ⌘[ from the composer goes back, and ⌘] forward.
+    await page.locator("textarea:visible").first().click();
+    await page.keyboard.press("Meta+BracketLeft");
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000001");
+    await page.keyboard.press("Meta+BracketRight");
+    await page.waitForURL((url) => url.searchParams.get("t") === "a0000002");
+    if ((await thread(page)) !== "a0000002")
+      throw new Error("history: ⌘] did not come back to thread B");
+    await context.close();
+  }
+  // A phone: no pair (its top bar has ←).
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "pt-BR",
+  });
+  const page = await phone.newPage();
+  await page.goto(`${base}/b/${id}?t=a0000001`, { waitUntil: "networkidle" });
+  await page.locator("[data-phone-back]:visible").waitFor();
+  if (await page.locator("[data-history-back]:visible").count())
+    throw new Error("history: a phone shows the ← → pair");
+  await page.screenshot({ path: join(out, "history-phone-390.png") });
+  shots.push("history-phone-390.png");
+  await phone.close();
+}
+
 async function backScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -25831,5 +25935,209 @@ async function desktopAskScreens(
     );
     await shot(yes.page, `desktop-ask-settings-${scheme}.png`);
     await yes.context.close();
+  }
+}
+
+/** --room-icon: "Ícone da sala" (Pamela, mock 4, deco.chat room b1e9be13fb69, thread 13af137f). In light and dark: at
+ *  1440 px, a new room's banner, the room menu from a right-click on the room's name in the top bar, "Editar sala…"
+ *  and its icon row, the dialog with the agent switched off, after "Gerar outras", an idea picked and saved (the
+ *  banner goes); "Nova sala" with its row empty, its dialog, an idea picked, and the room made with that icon; then
+ *  the dialog with a test agent switched on, and its request sent to that agent. At 360 px: the banner, the menu from
+ *  the room's name, the dialog from "Ver opções" and after "Gerar outras", and "Nova sala" empty and with an icon.
+ *  The run fails if the banner, the menu, a dialog state or the saved icon is missing, or if the banner stays. */
+async function roomIconScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const make = async (title: string) => {
+    const response = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    assert(response.ok, `room-icon: create room ${response.status}`);
+    return ((await response.json()) as { id: string }).id;
+  };
+  const iconOf = async (id: string) =>
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as {
+        books: { id: string; icon?: number | null }[];
+      }
+    ).books.find((book) => book.id === id)?.icon ?? 0;
+  const waitIcon = async (id: string) => {
+    for (let i = 0; i < 40 && !(await iconOf(id)); i++)
+      await new Promise((done) => setTimeout(done, 250));
+    assert((await iconOf(id)) > 0, `room-icon: room ${id} has no icon`);
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const open = async (
+    width: number,
+    scheme: "light" | "dark",
+    phone = false,
+  ) => {
+    const context = await browser.newContext({
+      viewport: { width, height: phone ? 780 : 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+    const page = await context.newPage();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    return { context, page };
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    // Computer.
+    {
+      const { context, page } = await open(1440, scheme);
+      const id = await make("Aurora Casa · lançamento");
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await page.locator("[data-room-icon-hint]").waitFor();
+      await shot(page, `room-icon-banner-1440-${scheme}.png`);
+      await page
+        .locator("[data-room-bar-title] [data-room-bar-menu]")
+        .first()
+        .click({ button: "right" });
+      await page.locator(`[data-room-menu="${id}"]`).waitFor();
+      await shot(page, `room-icon-title-menu-1440-${scheme}.png`);
+      await page.locator("[data-room-menu-edit]").click();
+      await page.locator("[data-room-icon-field]").waitFor();
+      await shot(page, `room-icon-edit-1440-${scheme}.png`);
+      await page.locator("[data-room-icon-open]").click();
+      const dialog = page.locator('[data-room-icon-dialog="room"]');
+      await dialog.waitFor();
+      await dialog.locator('[data-room-icon-agent="off"]').waitFor();
+      await shot(page, `room-icon-modal-agent-off-1440-${scheme}.png`);
+      const before = await dialog
+        .locator("[data-room-icon-idea]")
+        .allInnerTexts();
+      await dialog.locator("[data-room-icon-more]").click();
+      await page.waitForTimeout(200);
+      assert.notDeepEqual(
+        await dialog.locator("[data-room-icon-idea]").allInnerTexts(),
+        before,
+        "room-icon: Gerar outras kept the same ideas",
+      );
+      await shot(page, `room-icon-modal-more-1440-${scheme}.png`);
+      await dialog.locator("[data-room-icon-idea]").first().click();
+      await dialog
+        .locator('[data-room-icon-idea][aria-pressed="true"]')
+        .waitFor();
+      await shot(page, `room-icon-modal-picked-1440-${scheme}.png`);
+      await dialog.locator("[data-room-icon-save]").click();
+      await dialog.waitFor({ state: "detached", timeout: 15_000 });
+      await waitIcon(id);
+      await page.locator("[data-room-icon-field] img").first().waitFor();
+      await shot(page, `room-icon-saved-1440-${scheme}.png`);
+      await page.keyboard.press("Escape");
+      await page
+        .locator("[data-room-icon-hint]")
+        .waitFor({ state: "detached" });
+      // "Nova sala": the row, its dialog with no room yet, an idea, and the room made with that icon.
+      await page.locator('[data-tour="new"]').first().click();
+      await page.locator("#new-room").fill("Lançamento do app, com a Bia");
+      await page.locator('[data-new-room-icon="empty"]').waitFor();
+      await shot(page, `room-icon-new-room-empty-1440-${scheme}.png`);
+      await page.locator("[data-new-room-icon]").click();
+      const draft = page.locator('[data-room-icon-dialog="draft"]');
+      await draft.waitFor();
+      await shot(page, `room-icon-new-room-modal-1440-${scheme}.png`);
+      await draft.locator('[data-room-icon-idea="initials"]').click();
+      await draft
+        .locator('[data-room-icon-idea][aria-pressed="true"]')
+        .waitFor();
+      await draft.locator("[data-room-icon-save]").click();
+      await page.locator('[data-new-room-icon="picked"]').waitFor();
+      await shot(page, `room-icon-new-room-picked-1440-${scheme}.png`);
+      await page.getByRole("dialog").locator('button[type="submit"]').click();
+      await page.waitForURL(
+        (url) =>
+          url.pathname.startsWith("/b/") &&
+          !url.pathname.startsWith(`/b/${id}`),
+        { timeout: 20_000 },
+      );
+      const made = new URL(page.url()).pathname.split("/")[2]!;
+      await waitIcon(made);
+      await page.waitForTimeout(800);
+      assert.equal(
+        await page.locator("[data-room-icon-hint]").count(),
+        0,
+        "room-icon: a room made with an icon shows the banner",
+      );
+      await shot(page, `room-icon-new-room-created-1440-${scheme}.png`);
+      await context.close();
+    }
+    // Phone.
+    {
+      const { context, page } = await open(360, scheme, true);
+      const id = await make("Aurora Casa · lançamento");
+      await page.goto(`${base}/b/${id}?t=main`, { waitUntil: "networkidle" });
+      await page.locator("[data-room-icon-hint]").waitFor();
+      await shot(page, `room-icon-banner-360-${scheme}.png`);
+      await page
+        .locator("[data-phone-title]")
+        .first()
+        .dispatchEvent("contextmenu", { clientX: 140, clientY: 30 });
+      await page.locator(`[data-room-menu="${id}"]`).waitFor();
+      await shot(page, `room-icon-title-menu-360-${scheme}.png`);
+      await page.keyboard.press("Escape");
+      await page.locator(`[data-room-menu="${id}"]`).waitFor({
+        state: "detached",
+      });
+      await page.locator("[data-room-icon-hint-open]").click();
+      const dialog = page.locator('[data-room-icon-dialog="room"]');
+      await dialog.waitFor();
+      await shot(page, `room-icon-modal-360-${scheme}.png`);
+      await dialog.locator("[data-room-icon-more]").click();
+      await shot(page, `room-icon-modal-more-360-${scheme}.png`);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await page.locator("[data-home-new]").click();
+      await page.locator("[data-new-room]").click();
+      await page.locator("#new-room").fill("Lançamento do app, com a Bia");
+      await page.locator('[data-new-room-icon="empty"]').waitFor();
+      await shot(page, `room-icon-new-room-empty-360-${scheme}.png`);
+      await page.locator("[data-new-room-icon]").click();
+      const draft = page.locator('[data-room-icon-dialog="draft"]');
+      await draft.waitFor();
+      await draft.locator("[data-room-icon-idea]").first().click();
+      await draft
+        .locator('[data-room-icon-idea][aria-pressed="true"]')
+        .waitFor();
+      await draft.locator("[data-room-icon-save]").click();
+      await page.locator('[data-new-room-icon="picked"]').waitFor();
+      await shot(page, `room-icon-new-room-picked-360-${scheme}.png`);
+      await context.close();
+    }
+  }
+  // Your agent switched on: "Criar com o seu agent", and its request in the room.
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  for (const scheme of ["light", "dark"] as const) {
+    const id = await make("Aurora Casa · lançamento");
+    await tool.switchOn(id);
+    const { context, page } = await open(1440, scheme);
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await page.locator("[data-room-icon-hint-open]").click();
+    const dialog = page.locator('[data-room-icon-dialog="room"]');
+    await dialog.locator('[data-room-icon-agent="on"]').waitFor({
+      timeout: 15_000,
+    });
+    await shot(page, `room-icon-modal-agent-on-1440-${scheme}.png`);
+    await dialog.locator("[data-room-icon-agent-ask]").click();
+    await dialog.waitFor({ state: "detached", timeout: 15_000 });
+    await page
+      .locator("[data-chat-message]", { hasText: "set_room_icon" })
+      .first()
+      .waitFor({ timeout: 15_000 });
+    await shot(page, `room-icon-agent-asked-1440-${scheme}.png`);
+    await context.close();
   }
 }

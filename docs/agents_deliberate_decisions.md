@@ -10417,3 +10417,35 @@ an image somewhere else.
 - Risk: medium. The refresh runs `buildBrief` (a few D1 reads) each minute while a triage is open, and after each action. An undone Concluir leaves its waits cleared, so the row may not come back in "Precisa de você" until a new ask. Native clients (desktop, iOS, Android) do not send `thread.undismiss` and do not draw `InboxBrief.dismissed` or "restored" yet.
 - Undo: Revert the pull request. The `dismissed_at` columns stay, unused.
 - Status: open
+
+### 2026-12-29 · feat/room-icon-flow · The room's icon: dialog, agent request, banner
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock 4 (deco.chat room b1e9be13fb69, thread 13af137f): "Ícone da sala" with "Criar com o seu agent" first, ideas, upload; a banner in a new room; a row in "Nova sala"; right-click on the room's name in the top bar opens the room menu. The mock left some points open.
+- Decision:
+  - "Criar com o seu agent" is a message of the person in the room's main thread. It @mentions their agent by its full form (the roster's `handle`): a mention always wakes that agent. The text says what to make and to call `set_room_icon` with `file_id`. deco.chat makes no image and calls no tool of the person (AGENTS.md rule 1). The plugin and `llms.txt` get the rule `room-icon`; the description of `set_room_icon` names it too. The server behavior of `set_room_icon` does not change.
+  - "On" is `/api/me` `books[].agent_on`, as the rail and Cmd+K read it. When it is off, the row's button is "Ligar agent" (the `agentOn` of Cmd+K). The agent option is a row like the other offers (AppOffer): a glyph, "Criar com o seu agent" with one line, and a small button ("Pedir opções") on the right, not a full-width button (Pamela on chat#1759). If the switch finds no agent of the person, the line under it says to connect one in "Seus agents".
+  - "Nova sala" has no agent button: the room does not exist yet, so the agent has no room to post in. The banner of the new room offers it.
+  - The ideas are an emoji and the initials on the six room colors. There is no "Logo do site" idea, because no favicon endpoint exists (follow-up). The emoji in an idea is content, like an emoji reaction, not an icon of the interface (rule 13). The canvas reads each color from its design-system class, so there is no hard-coded color.
+  - A pick (an idea or a file) is a preview until "Salvar", as in the mock. "Tirar ícone" applies at once, as before.
+  - The banner shows for the room's owner (`books[].owner`) in a room (not a DM or a group) with no icon, for 7 days after the room was made, in the main thread, until its ✕. The ✕ is kept per device in `localStorage` (`vb.roomIconHint`, the newest 200). A room made in "Nova sala" with a picked icon never shows it.
+  - Right-click on the room's name in the top bar: #1065 (Gimenes msg 10178) took the menu off the room's name on top of the sidebar. The top bar's title is another place, and Pamela chose it (msg 10221). The sidebar's name keeps no menu.
+  - No `track()` event: the browser has no event path. The upload keeps the Worker's `room_icon` event, and `set_room_icon` keeps its own.
+- Other options: an image model on the server (it adds cost and needs a human); a request through a new server route (not needed: the message is the request); a banner kept in D1 for all devices (a schema change for a hint).
+- Risk: low. A room menu on the top bar's name is new. The banner shows in every room that a person makes, also rooms that tests make.
+- Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-29 · feat/nav-history · Back and Forward buttons and keys
+
+- Agent: claude-opus-5-5
+- Context: Hugo asked for Back and Forward with a button and a key, as other chats have (deco.chat msg 10382). The router already pushes a history entry for each room, thread, doc, file, message and app, so nothing had to change there.
+- Decision:
+  - ← → only on a computer, in a room's top bar after ◧. A phone keeps its ← and the system's back gesture; a forward button there costs space for a rare action.
+  - The Navigation API turns a button off when there is no page to go to. Without it both stay on. The in-app mark (`navigation/back.ts`) was not used: a file or a sheet entry can change the state, and it only answers for Back.
+  - Alt+← / Alt+→ are left to the browser (it has them in a tab and in the installed app). The app adds only ⌘[ / ⌘] on a Mac, also in the composer, because it has no edit for them; the doc's editor keeps them (indent).
+  - No `track()` event: the buttons call no API, and the app has no client event endpoint. Adding one only for this is more cost than signal.
+- Other options: A stack of our own (the request said no). Buttons on the phone too. Take Alt+arrows in the app (same effect as the browser's, with a risk of two steps where the browser does not let the page prevent it).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

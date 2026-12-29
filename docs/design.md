@@ -10,7 +10,7 @@ The room screen has five areas, from left to right.
 | --------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rail      | `AppNavigation`                                 | The cube (Início: the home's DM list, with the Inbox's red number), the star with your starred rooms in its folder (`PinnedRooms`), your rooms, search, new room, ◧ (the rooms' names), then you at its foot (`AccountRow rail`: your face with the online dot, opens Settings).                                                                    |
 | Sidebar   | `Sidebar` (room-sidebar)                        | The top bar (`ListTopBar`) has the search, always open (`/`), and + (Nova thread in this room). Under it, the pills (`ListPills`): Pra você, Todas, Não lidas and Fixados. A done thread stays in Todas, muted. The thread list (`InboxList`) goes above the user center (`UserCenter`). ◧ closes it and pins it open again: see "The threads bar". |
-| Top bar   | `RoomHeader` (room-shell)                       | ◧ (the threads bar), the room name and thread breadcrumb, view controls, room actions, invite, call and panel button. See "The side panel" for pane buttons.                                                                                                                                                                                        |
+| Top bar   | `RoomHeader` (room-shell)                       | ◧ (the threads bar), ← → (the history's Back and Forward), the room name and thread breadcrumb, view controls, room actions, invite, call and panel button. See "The side panel" for pane buttons and "Back and Forward".                                                                                                                                     |
 | Main view | `RoomScene`                                     | The chat of a thread.                                                                                                                                                                                                                                                                                                                               |
 | Pane      | `SidePanelCard`, `SidePanelHeader` and the pane | No pane open: a card with every pane. A pane open: a full-height column with its own header (chips, "+", expand, ✕), then the doc, the files, the apps or Equipe.                                                                                                                                                                                   |
 
@@ -42,6 +42,15 @@ The rule on a phone (Gui #1512; Gimenes, deco.chat msg 4096). A computer reopens
 3. A link to a thread, a message, a file or a pane goes where it says. A new room opens on its main chat. A DM, a group, a chat channel and the smart Inbox have no threads list.
 4. Back is the history's back. From a thread opened from the list, Back goes to the list. From the list, Back goes to the page before. The room's icon or name in a thread is a link, so it adds a history entry. A link straight to a thread has no page before in the app: ← there goes to the room's threads list.
 5. Computer only (`MOBILE_QUERY` does not match; Viktor, 2026-12-21): a room opened by itself reopens the thread you had open when you left it (`resumeRoomThread`, the visits' `last` on this device). When you left it on main, or the thread is gone or done, it opens as in item 1, with no notice. The room that is already open, and a room's icon or name in its own thread, open the threads list. The rail's cube, out of your DMs, reopens the DM or group you had open last, on its thread (`resumeConversation`); in a DM, in the smart Inbox, or when the smart Inbox was the last one, it opens the smart Inbox. A phone does not change.
+
+## Back and Forward
+
+Hugo asked for Back and Forward buttons and keys, as other chats have (deco.chat msg 10382). They are the browser's history: the app keeps no second stack. The router pushes an entry for each room, thread, doc, file, message and app (`app-navigation/router.ts`), and a phone's sheet and the file viewer push their own (`room-layout/history.ts`, `file-viewer/history.ts`).
+
+1. Computer: ← and → are in a room's top bar (`RoomHeader`, `navigation/HistoryButtons.svelte`), after ◧ (first when there is no ◧: a DM, a group, the smart Inbox, a thread beside the Inbox's list). Their tooltips say "Voltar (Alt+←)" and "Avançar (Alt+→)", "⌘[" and "⌘]" on a Mac. They are most useful in the installed app, which has no browser bar.
+2. Where the browser has the Navigation API, a button is off when there is no page to go to (`navigation.canGoBack`, `canGoForward`). Elsewhere both stay on.
+3. Keys: Alt+← and Alt+→ are the browser's and the app does not take them. ⌘[ and ⌘] on a Mac go back and forward from anywhere, the composer too (`navigation/historyKeys.ts`). The doc's editor keeps them for its indent.
+4. A phone has no ← → pair: its top bar has ← (`data-phone-back`) and the system has its back gesture.
 
 ## Obvious before clean
 
@@ -209,6 +218,7 @@ Every control in the desktop top bar is our default `Button` size, 32px: `size="
 Its parts are in this order (Gimenes #6099, #6113, #6122):
 
 1. The room's name and icon (`RoomBarTitle`). In a thread, click the room name to open the room on its threads list (see "A room opens on its threads list").
+   - A right-click, a long press or Shift+F10 on the room's name opens the room's menu, the same `RoomMenu` as the rail (Pamela, mock 4, deco.chat room b1e9be13fb69, thread 13af137f, msg 10221). "Editar sala…" is there. The phone's top bar does the same on a long press. A DM, a group and the room beside the Inbox's list have no menu there. The name on top of the sidebar still has no menu (Gimenes msg 10178).
 2. In a thread, the thread title and its status. A DM keeps the person's name.
    - A member of the room clicks the pencil right after the epic's title to rename it in place (Viktor, Gimenes #12194). The pencil shows on hover of the title and on keyboard focus. Its space is always kept, so nothing moves. In the room a click on the title renames it too, with the text cursor (Gimenes #12231). Beside the Inbox's list a click on the title opens the thread in its room, and only the pencil renames. The title becomes a field with the same font and place, plain text with a caret (no ring, border or background), with all of its text selected. Enter or a click outside saves, Esc puts the old title back. An empty title or the same title is not sent. The new title shows at once and goes back if the room refuses it (`epic.rename`, `renameThread`). The main thread, the call's chat and a suggestion have no title to rename.
    - A device with no hover (`@media (hover: none)`, for example a tablet) has no pencil. Its ⋮ has "Renomear thread", which opens the same dialog as the phone's.
@@ -343,6 +353,16 @@ While a person is in the room's call, the call takes the view (`CallStage`, the 
 6. Phones: the stage is above the chat.
 7. A person who is not in a call that is on gets one line above the chat: who is there, and "Entrar na call (n)".
 8. The "Mais opções" menu of the controls has the microphone and the audio output of this device ("Microfone", "Saída de áudio"), as radio items. It shows the output list only if the browser can change the output (`setSinkId`). Safari and Firefox do not show it.
+
+### The room's icon
+
+Pamela approved mock 4 (deco.chat room b1e9be13fb69, thread 13af137f).
+
+1. "Ícone da sala" (`RoomIconDialog`) has, from top to bottom: the icon (or the picked one) with the room's name, "Criar com o seu agent", three ideas and "Gerar outras", then "Enviar imagem" and "Tirar ícone". A pick is a preview. "Salvar" saves it.
+2. "Criar com o seu agent" sends a message of the person in the room. The message @mentions their own agent and asks for three options. The agent draws them on its machine and calls `set_room_icon` with the pick. deco.chat makes no image. With no agent of theirs on in the room, the button switches it on.
+3. The ideas are an emoji and the room's initials on the room colors (`rooms/iconIdeas.ts`). The browser draws the PNG and sends it as an upload.
+4. "Editar sala…" opens the dialog from its icon row. "Nova sala" has one row, "Escolher ícone · opcional". The picked image goes up after the room is made.
+5. A room that you made less than 7 days ago with no icon shows "Dê uma cara pra esta sala" over its main conversation (`RoomIconHint`). Its ✕ hides it for you in that room on that device.
 
 ### What does not go in the top bar
 
