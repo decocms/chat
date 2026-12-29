@@ -701,6 +701,7 @@ const EN: Readonly<Record<string, string>> = {
   "Salas que você arquivou. Elas continuam existindo pra quem está nelas.":
     "Rooms you archived. They're still there for everyone else in them.",
   Voltar: "Back",
+  Avançar: "Forward",
   "arquivada {ago}": "archived {ago} ago",
   abrir: "open",
   Restaurar: "Restore",
