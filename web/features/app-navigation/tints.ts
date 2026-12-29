@@ -25,6 +25,14 @@ export function tintDot(tint: RoomTint): string {
   }
 }
 
+/** The text on a room color, for AA contrast (axe in `test:application:ci`): white only on purple, the one room color
+ *  dark enough for it; dark on the others, where white is 1.8:1 (yellow) to 3.8:1 (blue). An idea of "Ícone da sala"
+ *  (rooms/IconIdeaTile.svelte, rooms/images.ts). */
+export function tintInk(tint: RoomTint): string {
+  if (tint === null) return "text-foreground";
+  return tint === "purple" ? "text-room-tint-foreground" : "text-room-tint-ink";
+}
+
 /** The color's name, in Portuguese; the caller translates it. */
 export function tintName(tint: RoomTint): string {
   switch (tint) {
