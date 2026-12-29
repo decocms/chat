@@ -33,6 +33,7 @@
     "scripts/studio-browser.ts",
     "scripts/application-browser-types.ts",
     "scripts/application-profiles.ts",
+    "scripts/phone-room-bar-browser.ts",
     "scripts/browser-fixtures.ts",
     "scripts/tasks-browser.ts",
     "scripts/terminals-e2e/*.ts",

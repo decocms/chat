@@ -1,7 +1,7 @@
 <script lang="ts">
   // One item of the phone's bar (PhoneBar): its icon over its label. Open (`active`): the icon filled, the label in
   // the foreground colour and the desktop rail's 24×3 bar under it (Gimenes, df22340d); else an outline, muted.
-  // `icon: "cube"` is the smart Inbox's cube, grey and faded when not open. A number is the sidebar's red badge.
+  // `icon: "cube"` is the smart Inbox's cube, grey and faded when not open (unless `vivid`). A number is the sidebar's red badge.
   import type { HTMLButtonAttributes } from "svelte/elements";
   import type { IconName } from "../../lib/studio/icons";
   import Icon from "../../lib/studio/Icon.svelte";
@@ -17,6 +17,7 @@
     face,
     pending = false,
     active = false,
+    vivid = false,
     count = 0,
     t,
     class: className,
@@ -29,6 +30,8 @@
     /** A placeholder where the face lands, while it loads. */
     pending?: boolean;
     active?: boolean;
+    /** The cube keeps its colour when it is not open: a room's bar, where Inbox is a way out and never the open item. */
+    vivid?: boolean;
     count?: number;
     /** For the number's screen-reader label (StateBadge). */
     t: (pt: string, vars?: Record<string, string | number>) => string;
@@ -57,7 +60,7 @@
         class="size-6 rounded-full"
       />{:else if icon === "cube"}<VibeCube
         size="xs"
-        class={active ? undefined : "opacity-55 grayscale"}
+        class={active || vivid ? undefined : "opacity-55 grayscale"}
       />{:else}<Icon
         {icon}
         size={24}

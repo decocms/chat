@@ -557,7 +557,6 @@ const EN: Readonly<Record<string, string>> = {
   "Voltar para os threads da sala": "Back to the room's threads",
   "Abrir os threads de {name}": "Open the threads of {name}",
   "Voltar para o chat": "Back to the chat",
-  "Voltar para {place}": "Back to {place}",
   "Voltar pro doc": "Back to the doc",
   "Sala principal": "Main thread",
   Hoje: "Today",

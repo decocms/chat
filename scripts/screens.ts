@@ -181,13 +181,11 @@ async function threadRoom(
   return id;
 }
 
-/** A phone: the room's threads. The room's main has Threads in its bar; a thread has it in Mais (Escada). */
+/** A phone: the room's threads, from the foot bar of the room or of a thread. */
 async function phoneThreads(page: Page) {
-  const bar = page.locator("[data-phone-thread-bar]");
-  const item = bar.locator('[data-phone-thread-item="threads"]');
-  if (await item.count()) return item.tap();
-  await bar.locator('[data-phone-thread-item="mais"]').tap();
-  await page.locator('[data-phone-mais-item="threads"]').tap();
+  await page
+    .locator('[data-phone-thread-bar] [data-phone-thread-item="threads"]')
+    .tap();
 }
 const browser = await chromium.launch();
 const shots: string[] = [];
@@ -1947,17 +1945,25 @@ try {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
       await page.locator('[data-tour="new"]').first().click();
-      await page.locator("#new-room").fill("RH · Salários: revisão do semestre");
+      await page
+        .locator("#new-room")
+        .fill("RH · Salários: revisão do semestre");
       const toggle = page.locator("[data-new-room-private]");
       await toggle.locator('[role="switch"], button').first().click();
       await page.locator("[data-new-room-private-note]").waitFor();
       await page.waitForTimeout(400);
-      await page.screenshot({ path: join(out, `private-create-1440-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-create-1440-${scheme}.png`),
+      });
       shots.push(`private-create-1440-${scheme}.png`);
       await page.getByRole("dialog").locator('button[type="submit"]').click();
-      await page.locator("[data-room-bar-title] [data-private-room-badge]").waitFor({ timeout: 20_000 });
+      await page
+        .locator("[data-room-bar-title] [data-private-room-badge]")
+        .waitFor({ timeout: 20_000 });
       await page.waitForTimeout(800);
-      await page.screenshot({ path: join(out, `private-room-1440-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-room-1440-${scheme}.png`),
+      });
       shots.push(`private-room-1440-${scheme}.png`);
       const roomId = new URL(page.url()).pathname.split("/")[2]!;
       await page.locator("[data-room-invite-button]").first().click();
@@ -1970,26 +1976,46 @@ try {
         await dialog.locator("[data-invite-send]").isDisabled(),
         "private-room: the invite goes before the name is typed",
       );
-      await dialog.locator("[data-private-invite-name]").fill("rh · salarios: revisao do semestre");
+      await dialog
+        .locator("[data-private-invite-name]")
+        .fill("rh · salarios: revisao do semestre");
       await page.waitForTimeout(400);
-      await page.screenshot({ path: join(out, `private-invite-confirm-1440-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-invite-confirm-1440-${scheme}.png`),
+      });
       shots.push(`private-invite-confirm-1440-${scheme}.png`);
       await dialog.locator("[data-invite-send]").click();
       await dialog.waitFor({ state: "detached" });
-      const accepted = await asPerson(bruno, `/api/books/${roomId}/invite`, { yes: true });
+      const accepted = await asPerson(bruno, `/api/books/${roomId}/invite`, {
+        yes: true,
+      });
       assert(accepted.ok, `private-room: Bruno's yes ${accepted.status}`);
-      await page.locator("[data-chat-message]", { hasText: "a convite de" }).first().waitFor({ timeout: 15_000 });
+      await page
+        .locator("[data-chat-message]", { hasText: "a convite de" })
+        .first()
+        .waitFor({ timeout: 15_000 });
       // The "Convite enviado" notice covers the chat's foot: a reload takes it away.
       await page.reload({ waitUntil: "networkidle" });
-      await page.locator("[data-chat-message]", { hasText: "a convite de" }).first().waitFor();
+      await page
+        .locator("[data-chat-message]", { hasText: "a convite de" })
+        .first()
+        .waitFor();
       await page.waitForTimeout(600);
-      await page.screenshot({ path: join(out, `private-joined-1440-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-joined-1440-${scheme}.png`),
+      });
       shots.push(`private-joined-1440-${scheme}.png`);
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(`${base}/b/${roomId}?t=main`, { waitUntil: "networkidle" });
-      await page.locator("[data-phone-title] [data-private-room-badge]").waitFor();
+      await page.goto(`${base}/b/${roomId}?t=main`, {
+        waitUntil: "networkidle",
+      });
+      await page
+        .locator("[data-phone-title] [data-private-room-badge]")
+        .waitFor();
       await page.waitForTimeout(600);
-      await page.screenshot({ path: join(out, `private-room-390-${scheme}.png`) });
+      await page.screenshot({
+        path: join(out, `private-room-390-${scheme}.png`),
+      });
       shots.push(`private-room-390-${scheme}.png`);
       await context.close();
       // Bruno is in the room, not its owner: the invite modal says that only the owner invites.
@@ -2009,9 +2035,13 @@ try {
       const skip = page2.getByRole("button", { name: "Pular" });
       if (await skip.count()) await skip.click();
       await page2.locator("[data-room-invite-button]").first().click();
-      await page2.locator("[data-invite-dialog] [data-private-owner-only]").waitFor();
+      await page2
+        .locator("[data-invite-dialog] [data-private-owner-only]")
+        .waitFor();
       await page2.waitForTimeout(400);
-      await page2.screenshot({ path: join(out, `private-invite-owner-only-1440-${scheme}.png`) });
+      await page2.screenshot({
+        path: join(out, `private-invite-owner-only-1440-${scheme}.png`),
+      });
       shots.push(`private-invite-owner-only-1440-${scheme}.png`);
       await other.close();
     }
@@ -3472,7 +3502,7 @@ try {
         await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
         // A fresh computer opens the panel with the Doc only: Equipe is then in its "+".
         const people = page.locator('[data-room-pane-button="people"]:visible');
-        // A phone (the Escada bar, #1728): Equipe is in Mais.
+        // A phone: Equipe is in Mais.
         if (size === "390") {
           await page.locator('[data-phone-thread-item="mais"]:visible').click();
           await page.locator('[data-phone-mais-item="people"]').click();
@@ -5073,10 +5103,10 @@ try {
       );
       assert.equal(
         await bar
-          .locator('[data-phone-thread-item="mais"]')
+          .locator('[data-phone-thread-item="threads"]')
           .getAttribute("aria-current"),
         "page",
-        "threads panel: Mais is not the open item",
+        "threads panel: Threads is not the open item",
       );
       assert.equal(
         await panel.locator("[data-list-pill=pins]").count(),
@@ -5443,13 +5473,13 @@ try {
   }
   if (flag("phone-thread-bar")) {
     // A thread on a phone (A, Gimenes df22340d msg 2985): the foot bar is the thread's, the same bar as the tabs
-    // (PhoneBar), one order, all direct actions (msgs 3268, 3272, 3279): Doc · Threads · Chat · Apps · Arquivos (msgs 5130, 5160), in a room's
-    // thread and in the smart Inbox's; Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has
+    // (PhoneBar), one order: Inbox · Threads · Chat · Doc · Mais in a room's thread, with no Threads in the smart Inbox's
+    // (it has no threads panel); Link is ⋮'s (Gimenes, deco.chat thread 08810332 msg 4125). The top bar has ←, the title, Busca and ⋮; ⋮ has
     // sections: the thread's, the call's, then the panes not in the bar (Equipe in a room, Lembretes). At 390 px, light and dark, a room's
-    // thread and an Inbox thread, with Chat open, Doc, Apps and Arquivos open and each ⋮ pane open. The run fails if a tap on the composer moves it
+    // thread and an Inbox thread, with Chat open, Doc open and each ⋮ pane open. The run fails if a tap on the composer moves it
     // or hides the bar, the bar shows over a (faked) keyboard or does not come back when it goes without a blur,
     // anything is typed (msg 3238), if the open item is not filled or has no bar, another item is filled or has a bar,
-    // a bar pane opens a menu and not its pane, ⋮ has a bar pane, misses Lembretes, its items or sections are out of
+    // Doc opens a menu and not its pane, ⋮ misses Lembretes, its items or sections are out of
     // order, or one does not open its pane, the bar has Link, ⋮'s Link does not say "Copiado", the top bar has other buttons than Busca and ⋮ after the title, a tap on
     // the title opens anything (no threads panel, msg 3135; light and dark, `phone-title-tap-*`), a ⋮ item is under
     // 44 px tall (msg 3266, `phone-more-*`), or the composer is not right on the bar.
@@ -5488,8 +5518,13 @@ try {
     await seed.close();
     for (const scheme of ["light", "dark"] as const)
       for (const [where, room, id, left] of [
-        ["room", product, thread.room, ["chat", "doc", "apps", "mais"]],
-        ["inbox", inbox, thread.inbox, ["chat", "doc", "apps", "mais"]],
+        [
+          "room",
+          product,
+          thread.room,
+          ["inbox", "threads", "chat", "doc", "mais"],
+        ],
+        ["inbox", inbox, thread.inbox, ["inbox", "chat", "doc", "mais"]],
       ] as const) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
@@ -5654,9 +5689,9 @@ try {
           },
         });
         shots.push(`phone-more-${where}-${scheme}-390.png`);
-        // Threads is not ⋮'s (Gimenes, df22340d msg 3325). In a room's thread it is in Mais (Escada): it opens the room's
-        // threads in the panel (msg 3364) with this thread marked, and Mais is the open item; Back closes it. In the smart
-        // Inbox (no room panel: its thread list is the Inbox) the back slot goes back to the Inbox's list.
+        // Threads is not ⋮'s (Gimenes, df22340d msg 3325). In a room's thread the bar's Threads opens the room's threads in
+        // the panel (msg 3364) with this thread marked, and it is the open item; Back closes it. The smart Inbox has no
+        // room panel. The bar's Inbox goes to the Inbox's list.
         assert.equal(
           await page.locator('[data-phone-more-item="threads"]').count(),
           0,
@@ -5665,8 +5700,7 @@ try {
         await page.keyboard.press("Escape");
         await page.waitForTimeout(300);
         if (where === "room") {
-          await bar.locator('[data-phone-thread-item="mais"]').click();
-          await page.locator('[data-phone-mais-item="threads"]').click();
+          await bar.locator('[data-phone-thread-item="threads"]').click();
           const panel = page.locator("[data-room-threads-panel]");
           await panel.waitFor();
           await page.waitForTimeout(500);
@@ -5680,10 +5714,10 @@ try {
           );
           assert.equal(
             await bar
-              .locator('[data-phone-thread-item="mais"]')
+              .locator('[data-phone-thread-item="threads"]')
               .getAttribute("aria-current"),
             "page",
-            `${where}: Mais is not the open item with the panel open`,
+            `${where}: Threads is not the open item with the panel open`,
           );
           await page.screenshot({
             path: join(out, `phone-thread-bar-threads-${scheme}-390.png`),
@@ -5697,12 +5731,7 @@ try {
             `${where}: Back does not close the threads panel`,
           );
         } else {
-          assert.equal(
-            await bar.locator("[data-phone-back-slot]").textContent(),
-            "Inbox",
-            `${where}: the back slot does not say Inbox`,
-          );
-          await bar.locator("[data-phone-back-slot]").click();
+          await bar.locator('[data-phone-thread-item="inbox"]').click();
           await page.locator("[data-phone-tabs]").waitFor();
           await page.waitForTimeout(500);
           await page.screenshot({
@@ -5722,17 +5751,16 @@ try {
           Math.abs(composer.y + composer.height - box.y) <= 2,
           `${where}: the composer is ${box.y - composer.y - composer.height}px over the bar`,
         );
-        // The foot bar's Apps opens its pane (Escada; Gimenes, df22340d msgs 3268, 5130). ⋮ has sections (msg 5130):
-        // the thread's (Link, Status, Renomear, Deletar), the call's (the call and "Call sem gravar", where the room can
-        // start one), then the panes not in the bar (Arquivos, Equipe in a room, msg 5160; Lembretes), which Mais lights.
-        const barPanes = ["apps"];
+        // ⋮ has sections (Gimenes, df22340d msg 5130): the thread's (Link, Status, Renomear, Deletar), the call's (the call
+        // and "Call sem gravar", where the room can start one), then the panes not in the bar (Apps, Arquivos, Equipe in a
+        // room, msg 5160; Lembretes), which Mais lights.
         const others =
           where === "room"
-            ? ["files", "people", "reminders"]
-            : ["files", "reminders"];
-        for (const open of ["chat", "doc", ...barPanes, ...others] as const) {
+            ? ["apps", "files", "people", "reminders"]
+            : ["apps", "files", "reminders"];
+        for (const open of ["chat", "doc", ...others]) {
           const lit = others.includes(open) ? "mais" : open;
-          if (open === "doc" || barPanes.includes(open)) {
+          if (open === "doc") {
             await bar.locator(`[data-phone-thread-item="${open}"]`).click();
             await page.waitForTimeout(700);
             assert.equal(
@@ -5788,12 +5816,6 @@ try {
               ["status", "thread", ...(call ? ["call"] : []), "panes"],
               `${where}: ⋮'s sections (msgs 5130, 5173)`,
             );
-            for (const pane of barPanes)
-              assert.equal(
-                await menu.locator(`[data-phone-more-item="${pane}"]`).count(),
-                0,
-                `${where}: ${pane} is under ⋮, not in the foot bar`,
-              );
             if (open === others[0]) {
               await page.screenshot({
                 path: join(
@@ -5992,8 +6014,7 @@ try {
         }
         if (where === "room") {
           // The room's main (Gimenes, df22340d msgs 3279, 3283, 3328; Gui msg 3327): the title stays plain, the top
-          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's: Doc · Threads · Chat ·
-          // Apps · Arquivos with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
+          // bar is ← title · Busca · ⋮ (no Threads button), and the foot bar is the thread's with Chat open; ⋮'s Link is the room's. Threads opens the panel with the room's threads, and a
           // thread's row there opens the thread.
           await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
           const mainBar = page.locator("[data-phone-thread-bar]");
@@ -6006,8 +6027,8 @@ try {
                   item.getAttribute("data-phone-thread-item"),
                 ),
               ),
-            ["threads", "chat", "doc", "mais"],
-            "main: the foot bar's items (Escada: ‹ · Threads · Chat · Doc · Mais)",
+            ["inbox", "threads", "chat", "doc", "mais"],
+            "main: the foot bar's items (Inbox · Threads · Chat · Doc · Mais)",
           );
           assert.equal(
             await mainBar
@@ -12468,14 +12489,12 @@ async function inboxBriefScreens(
     }
 }
 
-/** The Escada bar (--escada; Gui, 2026-12-27, the approved demo): on a phone the bar in a room and a thread is
- *  `[‹ back] [views of this place] [Mais]`, and the home's is Inbox · Salas · DMs · Você. At 390 px, light and dark: the
- *  home (Inbox), the room on Threads and on Chat, its Mais sheet, a thread opened from the room (‹ the room's name) and
- *  its Mais, the room after going up (‹ Salas), a thread opened from the Inbox (‹ Inbox) and the Inbox after going up,
- *  and a thread opened by a link (‹ the room, then ‹ Inbox). The run fails if the home bar is
- *  not Inbox · Salas · DMs · Você, the room bar is not ‹ · Threads · Chat · Doc · Mais, the thread bar is not ‹ · Chat
- *  · Doc · Apps · Mais, Mais misses a pane that left the bar, a level change does not slide, or a back slot says or
- *  goes to the wrong place. */
+/** The phone's bars (--escada): the home's is Inbox · Salas · DMs · Você, and a room and its threads have one bar,
+ *  Inbox · Threads · Chat · Doc · Mais. At 390 px, light and dark: the home (Inbox), the room on Threads and on Chat, its
+ *  Mais sheet, a thread opened from the room and its Mais, the room after ← from the thread, the Inbox after the bar's
+ *  Inbox in a thread with its Doc open, and a thread opened from the Inbox and by a link. The run fails if a bar has
+ *  other items, Mais misses a pane, a level change does not slide, Inbox does not go to the Inbox, or Back from there
+ *  does not come to the thread. */
 async function escadaScreens(
   browser: import("playwright").Browser,
   shots: string[],
@@ -12533,7 +12552,8 @@ async function escadaScreens(
       );
     const page = await context.newPage();
     const bar = page.locator("[data-phone-thread-bar]");
-    const backSlot = bar.locator("[data-phone-back-slot]");
+    const back = page.locator("[data-room-bar] [data-phone-back]");
+    const BAR = ["inbox", "threads", "chat", "doc", "mais"];
     const where = () =>
       page.evaluate(() => location.pathname + location.search);
     const at = async (step: string, want: string) => {
@@ -12555,25 +12575,15 @@ async function escadaScreens(
       await page.screenshot({ path: join(out, file) });
       shots.push(file);
     };
-    const order = async (step: string, want: string[]) => {
+    const order = async (step: string) => {
       const got = await bar.evaluate((nav) =>
         [...nav.querySelectorAll<HTMLElement>("button")]
           .filter((item) => item.checkVisibility())
-          .map((item) =>
-            item.hasAttribute("data-phone-back-slot")
-              ? "back"
-              : (item.getAttribute("data-phone-thread-item") ?? "?"),
-          ),
+          .map((item) => item.getAttribute("data-phone-thread-item") ?? "?"),
       );
-      assert.deepEqual(got, want, `escada ${tag} ${step}: the bar's order`);
+      assert.deepEqual(got, BAR, `escada ${tag} ${step}: the bar's order`);
     };
-    const label = async (step: string, want: string) =>
-      assert.equal(
-        (await backSlot.textContent())?.trim(),
-        want,
-        `escada ${tag} ${step}: the back slot`,
-      );
-    const mais = async (step: string, want: string[]) => {
+    const mais = async (step: string) => {
       await bar.locator('[data-phone-thread-item="mais"]').tap();
       const sheet = page.locator("[data-phone-mais-sheet]");
       await sheet.waitFor();
@@ -12582,7 +12592,11 @@ async function escadaScreens(
         .evaluateAll((items) =>
           items.map((item) => item.getAttribute("data-phone-mais-item")),
         );
-      assert.deepEqual(got, want, `escada ${tag} ${step}: Mais`);
+      assert.deepEqual(
+        got,
+        ["apps", "files", "people", "reminders"],
+        `escada ${tag} ${step}: Mais`,
+      );
       await shot(`escada-${step}-mais-${tag}.png`);
       await page.keyboard.press("Escape");
       await sheet.waitFor({ state: "detached" });
@@ -12613,68 +12627,72 @@ async function escadaScreens(
       (await slides()) > before,
       `escada ${tag}: going down to the room did not slide`,
     );
-    await order("room", ["back", "threads", "chat", "doc", "mais"]);
-    await label("room from Salas", "Salas");
+    await order("room");
     await shot(`escada-room-threads-${tag}.png`);
     await bar.locator('[data-phone-thread-item="chat"]').tap();
     await at("room's Chat", `/b/${id}`);
-    await order("room's Chat", ["back", "threads", "chat", "doc", "mais"]);
+    await order("room's Chat");
     await shot(`escada-room-chat-${tag}.png`);
-    await mais("room", ["apps", "files", "people", "reminders"]);
-    // Threads → a thread: ‹ the room's name.
+    await mais("room");
+    // Threads → a thread, then ←: up to the room.
+    const row = page.locator(
+      `[data-room-threads-panel] [data-inbox-row="${thread}"]`,
+    );
     await bar.locator('[data-phone-thread-item="threads"]').tap();
-    await page
-      .locator(`[data-room-threads-panel] [data-inbox-row="${thread}"]`)
-      .tap();
+    await row.tap();
     await at("thread from the room", `/b/${id}?t=${thread}`);
-    await order("thread", ["back", "chat", "doc", "apps", "mais"]);
-    await label("thread from the room", title);
+    await order("thread");
     await shot(`escada-thread-from-room-${tag}.png`);
-    await mais("thread", ["threads", "files", "people", "reminders"]);
-    // Doc open, then ‹: up to the room, not only out of the doc.
-    await bar.locator('[data-phone-thread-item="doc"]').tap();
-    await page.waitForTimeout(500);
+    await mais("thread");
     const up = await slides();
-    await backSlot.tap();
+    await back.tap();
     await at("up from the thread", `/b/${id}?threads=1`);
     assert.ok(
       (await slides()) > up,
       `escada ${tag}: going up to the room did not slide`,
     );
-    await label("room after going up", "Salas");
     await shot(`escada-up-room-${tag}.png`);
-    await backSlot.tap();
-    await at("up from the room", "/");
-    // The Inbox → a thread: ‹ Inbox, and back to the Inbox.
-    await tabs.locator('[data-phone-tab="inbox"]').tap();
+    // The bar's Inbox, from a thread with its Doc open: the Inbox, not the page before; Back comes to the thread.
+    await row.tap();
+    await at("thread again", `/b/${id}?t=${thread}`);
+    await bar.locator('[data-phone-thread-item="doc"]').tap();
+    await page.waitForTimeout(500);
+    await bar.locator('[data-phone-thread-item="inbox"]').tap();
+    const onInbox = async (step: string) => {
+      await at(step, "/");
+      await page.locator("[data-home-tab=threads]").waitFor();
+      assert.equal(
+        await tabs
+          .locator('[data-phone-tab="inbox"]')
+          .getAttribute("aria-current"),
+        "page",
+        `escada ${tag} ${step}: not on the Inbox`,
+      );
+    };
+    await onInbox("the bar's Inbox");
+    await shot(`escada-bar-inbox-${tag}.png`);
+    await page.goBack();
+    await at("Back from the Inbox", `/b/${id}?t=${thread}`);
+    await bar.locator('[data-phone-thread-item="inbox"]').tap();
+    await onInbox("the bar's Inbox again");
+    // The Inbox → a thread, and ← back to the Inbox.
     await page
       .locator(`[data-thread-inbox-row="${id}/${thread}"]`)
       .first()
       .tap();
     await at("thread from the Inbox", `/b/${id}?t=${thread}`);
-    await label("thread from the Inbox", "Inbox");
     await shot(`escada-thread-from-inbox-${tag}.png`);
-    await backSlot.tap();
-    await at("up from the Inbox's thread", "/");
-    await page.locator("[data-home-tab=threads]").waitFor();
-    assert.equal(
-      await tabs
-        .locator('[data-phone-tab="inbox"]')
-        .getAttribute("aria-current"),
-      "page",
-      `escada ${tag}: back from the Inbox's thread is not on the Inbox`,
-    );
-    await shot(`escada-up-inbox-${tag}.png`);
-    // A link straight to the thread (no page before): ‹ the room, then ‹ Inbox (the home's list).
+    await back.tap();
+    await onInbox("up from the Inbox's thread");
+    // A link straight to the thread (no page before): ← goes to the room, then to the home.
     await page.goto(`${base}/b/${id}?t=${thread}`, {
       waitUntil: "networkidle",
     });
     await bar.waitFor();
-    await label("thread from a link", title);
-    await backSlot.tap();
+    await order("thread from a link");
+    await back.tap();
     await at("up from the linked thread", `/b/${id}?threads=1`);
-    await label("room from a link", "Inbox");
-    await backSlot.tap();
+    await back.tap();
     await at("up from the linked room", "/");
     await context.close();
   }
@@ -15634,7 +15652,10 @@ async function phoneClsScreens(
         await page.locator('[data-phone-thread-item="doc"]').tap();
       else if (pane === "search")
         await page.locator("[data-phone-search]:visible").tap();
-      else await page.locator('[data-phone-thread-item="apps"]').tap();
+      else {
+        await page.locator('[data-phone-thread-item="mais"]').tap();
+        await page.locator('[data-phone-mais-item="apps"]').tap();
+      }
       await page.waitForTimeout(1200);
       release();
       await page.waitForLoadState("networkidle");
