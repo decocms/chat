@@ -10430,6 +10430,22 @@ an image somewhere else.
 - Other options: A stack of our own (the request said no). Buttons on the phone too. Take Alt+arrows in the app (same effect as the browser's, with a risk of two steps where the browser does not let the page prevent it).
 - Risk: low
 - Undo: Revert the pull request.
+- Status: open
+
+### 2026-12-29 · feat/agent-bring-1b · "Adicionar agent" as 1B: open points
+
+- Agent: claude-opus-5-5
+- Context: The owner approved the 1B mock of "Adicionar agent" (deco.chat b1e9be13fb69, thread 0d4fa0f9, msgs 10459 and 10527): one box with one computer and Trazer, the rest under "Outras formas", every state with the pieces of the dialog of before. Some points of the mock did not map one to one.
+- Decision:
+  - Trazer adds the agent at once with the next free name and the runner's current folder. The name step is gone; the pencil in "Seus agents" still renames it and changes its folder.
+  - The prompt sheet shows the prompt in a box two lines high that scrolls, with "Copiar prompt" over its corner (the owner chose it over the one-line `PromptLine`, msg 10589). It is `PromptLine`'s new `box` option, so the copy, its "Copiado" and its fallback stay one component.
+  - "Esquecer" on an off computer (2B) is not here: the server has no way to delete a computer yet. The off computers are only folded.
+  - The last state says "@nome está chegando", not "chegou": the dialog closes before the runner opens the agent, and the list in "Seus agents" shows when it listens.
+  - The cloud step drops the mock's line "Desliga sozinho depois de 24 h sem uso": nothing in the code checks it.
+  - The phone's "Mandar" opens the share sheet with the room's link, or copies it where there is no share sheet.
+- Other options: Keep the name step after Trazer (one more click, which 1B removes). A second prompt component for the box. Show "Esquecer" disabled.
+- Risk: low. Only this dialog changes; adding, renaming and removing an agent use the same calls.
+- Undo: Revert the pull request.
 
 ### 2026-12-29 · feat/whats-new-dialog · "O que há de novo" dialog for the update row
 
