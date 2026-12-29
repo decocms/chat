@@ -1259,13 +1259,23 @@ export const BriefSnoozeBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
   until: z.number(),
+  /** The 5 s "Desfazer" of a snooze (until = now): counted apart (deco.chat thread 1bc9d93e). */
+  undo: z.optional(z.boolean()),
 });
 /** POST /api/smart-inbox/keep: "Não fechar" on a "parece concluída" row of the summary (shared/inboxBrief.ts): that
  *  thread is not offered as done again until it has a newer line. Only in your own smart Inbox. */
 export const BriefKeepBody = z.object({
   book_id: z.string().check(z.minLength(1), z.maxLength(64)),
   thread: z.string().check(z.minLength(1), z.maxLength(128)),
+  /** The triage's 5 s "Desfazer" (deco.chat thread 1bc9d93e): the thread can be offered as done again. */
+  undo: z.optional(z.boolean()),
 });
+/** POST /api/smart-inbox/brief: the continuous triage asks for the summary of the day again, so a thread that got a
+ *  new answer joins its queue (Book.briefRefresh). The card changes in place; the answer only says how. */
+export const BriefRefreshResult = z.object({
+  brief: z.enum(["posted", "updated", "same", "skip"]),
+});
+export type BriefRefreshResult = z.infer<typeof BriefRefreshResult>;
 /** POST /api/smart-inbox/triage: what the triage's focus mode shows of each row, in one request (shared/triagePeek.ts).
  *  Only threads of rooms you are in; at most TRIAGE_PEEK_MAX rows. */
 export const TriagePeekBody = z.object({
