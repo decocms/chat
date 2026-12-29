@@ -1,7 +1,8 @@
 <script lang="ts">
   // "Mandar feedback" in the guide menu, as the approved mock (Pamela, deco.chat b1e9be13fb69 thread b4b2017f,
   // msgs 10620 and 10716): kind, text, prints and videos, "Incluir versão e sistema"; then the same dialog shows Dex
-  // (the one image, Pamela msg 10736: the dialog stays the DS default), and "Ver no chat" opens your copy.
+  // edge to edge on top, as the mock (Pamela msg 10806), and "Ver no chat" opens your copy. Prints and videos: a
+  // button while there are none, then a "+" tile after the thumbnails (Slack, Linear, Notion); paste and drop work too.
   import Dialog from "../../lib/studio/Dialog.svelte";
   import DialogContent from "../../lib/studio/DialogContent.svelte";
   import DialogDescription from "../../lib/studio/DialogDescription.svelte";
@@ -18,6 +19,7 @@
   import ToggleGroup from "../../lib/studio/ToggleGroup.svelte";
   import ToggleGroupItem from "../../lib/studio/ToggleGroupItem.svelte";
   import { studioType } from "../../lib/components/type";
+  import { cn } from "../../lib/studio/utils";
   import {
     FEEDBACK_FILES_MAX,
     FEEDBACK_TEXT_MAX,
@@ -169,19 +171,23 @@
     closeLabel={t.close}
     preventScroll={false}
     preventOverflowTextSelection={false}
-    class={studioType}
+    class={cn(studioType, phase === "sent" && "overflow-hidden pt-0")}
+    closeButtonClassName={phase === "sent"
+      ? "bg-background/90 text-foreground shadow-edge hover:bg-background"
+      : undefined}
   >
     {#if phase === "sent"}
-      <DialogHeader>
-        <DialogTitle>{t.receivedTitle}</DialogTitle>
-      </DialogHeader>
+      <!-- As the mock: Dex across the top, edge to edge, then the title, the text and the buttons. -->
       <img
         src="/feedback/dex.jpg"
         alt={t.dexAlt}
-        class="aspect-[16/10] w-full rounded-xl object-cover"
+        class="-mx-6 aspect-[12/5] w-[calc(100%+3rem)] max-w-none object-cover"
         data-feedback-sent
       />
-      <p class="m-0 text-sm text-muted-foreground">{t.received}</p>
+      <DialogHeader>
+        <DialogTitle>{t.receivedTitle}</DialogTitle>
+        <DialogDescription>{t.received}</DialogDescription>
+      </DialogHeader>
       <div class="flex justify-end gap-2">
         {#if onSeeInChat}<Button
             variant="outline"
@@ -197,7 +203,27 @@
         <DialogTitle>{t.title}</DialogTitle>
         <DialogDescription>{t.description}</DialogDescription>
       </DialogHeader>
-      <form class="grid gap-4" onsubmit={send} data-feedback-form>
+      <form
+        class="grid gap-4"
+        onsubmit={send}
+        onpaste={(event) => {
+          const pasted = event.clipboardData?.files;
+          if (pasted?.length) {
+            event.preventDefault();
+            void add(pasted);
+          }
+        }}
+        ondragover={(event) => {
+          if (event.dataTransfer?.types.includes("Files"))
+            event.preventDefault();
+        }}
+        ondrop={(event) => {
+          if (!event.dataTransfer?.files.length) return;
+          event.preventDefault();
+          void add(event.dataTransfer.files);
+        }}
+        data-feedback-form
+      >
         <ToggleGroup
           type="single"
           variant="segmented"
@@ -223,31 +249,20 @@
           class="min-h-24"
         />
         <div class="grid gap-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <input
-              bind:this={picker}
-              type="file"
-              accept="image/*,video/*"
-              multiple
-              class="hidden"
-              data-feedback-file
-              onchange={(event) => {
-                void add(event.currentTarget.files);
-                event.currentTarget.value = "";
-              }}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={phase === "sending" ||
-                files.length >= FEEDBACK_FILES_MAX}
-              onclick={() => picker?.click()}
-              ><Icon icon="paperclip" />{t.attach}</Button
-            >
-            <span class="text-xs text-muted-foreground">{t.attachHint}</span>
-          </div>
+          <input
+            bind:this={picker}
+            type="file"
+            accept="image/*,video/*"
+            multiple
+            class="hidden"
+            data-feedback-file
+            onchange={(event) => {
+              void add(event.currentTarget.files);
+              event.currentTarget.value = "";
+            }}
+          />
           {#if files.length}
+            <!-- After the first file the button gives way to a "+" tile at the end of the row (Slack, Linear, Notion). -->
             <ul class="m-0 flex list-none flex-wrap gap-2 p-0">
               {#each files as file (file.key)}
                 <li
@@ -278,14 +293,40 @@
                     type="button"
                     size="icon-xs"
                     variant="secondary"
-                    class="absolute top-0.5 right-0.5"
+                    class="absolute top-1 right-1 size-5 rounded-full [&_svg]:size-3"
                     label={t.remove}
                     onclick={() => remove(file.key)}
                     ><Icon icon="x" /></IconButton
                   >
                 </li>
               {/each}
+              {#if files.length < FEEDBACK_FILES_MAX}
+                <li>
+                  <button
+                    type="button"
+                    class="flex size-16 cursor-pointer items-center justify-center rounded-lg border border-dashed border-muted-foreground/50 text-muted-foreground transition-colors hover:border-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+                    aria-label={t.attachMore}
+                    title={t.attachMore}
+                    disabled={phase === "sending"}
+                    onclick={() => picker?.click()}
+                    data-feedback-add
+                    ><Icon icon="plus" class="size-5" /></button
+                  >
+                </li>
+              {/if}
             </ul>
+          {:else}
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={phase === "sending"}
+                onclick={() => picker?.click()}
+                ><Icon icon="paperclip" />{t.attach}</Button
+              >
+              <span class="text-xs text-muted-foreground">{t.attachHint}</span>
+            </div>
           {/if}
           <Label class="flex items-center gap-2 font-normal"
             ><Checkbox bind:checked={withSystem} />{t.includeSystem}
