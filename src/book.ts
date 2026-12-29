@@ -332,7 +332,19 @@ import {
   unsubscribeUrl,
   privateMail,
 } from "./mentionmail";
-import { bookStub, DECLINE_HOLD_MS, docRoomStub, logSlowBook } from "./rooms";
+import {
+  bookStub,
+  DECLINE_HOLD_MS,
+  docRoomStub,
+  isMember,
+  logSlowBook,
+} from "./rooms";
+import {
+  ScheduledMessages,
+  type ScheduledRow,
+  type ScheduledSend,
+} from "./scheduled";
+import { SCHEDULE_REFUSED, type ScheduledItem } from "../shared/schedule";
 import {
   broadcastFanout,
   broadcastTrack,
@@ -979,6 +991,159 @@ export class Book extends DurableObject<Env> {
       )
       .one().t;
     if (due) void ctx.blockConcurrencyWhile(() => this.wakeAt(due));
+    this.scheduled = new ScheduledMessages({
+      sql: this.sql,
+      wakeAt: (at) => this.wakeAt(at),
+      send: (row) => this.sendScheduled(row),
+      posted: (author, id) =>
+        this.sql
+          .exec(
+            `SELECT 1 FROM messages WHERE author = ? AND client_id = ?`,
+            author,
+            id,
+          )
+          .toArray().length > 0,
+      changed: (author) => {
+        this.set("scheduled_rev", String(this.scheduledRev + 1));
+        this.sendToPerson(author, { t: "scheduled", rev: this.scheduledRev });
+      },
+      ended: (row, how, error) =>
+        this.ctx.waitUntil(
+          track(this.env, error ? "schedule_failed" : "schedule_sent", {
+            user: row.author,
+            dims: { book: this.get("book_id") ?? undefined, how, why: error },
+          }),
+        ),
+    });
+    // A run that a restart cut, or an alarm that did not come with the data (as the reminders above).
+    const sends = this.scheduled.next();
+    if (sends !== null)
+      void ctx.blockConcurrencyWhile(() => this.wakeAt(sends));
+  }
+  /** "Programar envio" (src/scheduled.ts): never in the messages, the change log, a snapshot, a search or an agent's
+   *  read before it is sent. */
+  private readonly scheduled: ScheduledMessages;
+  private get scheduledRev() {
+    return Number(this.get("scheduled_rev") ?? 0);
+  }
+  /** The time came, or "Enviar agora": the person's own `msg` command, the one path of a send, after the check that
+   *  a command's route makes (a member of the room). */
+  private async sendScheduled(row: ScheduledRow): Promise<ScheduledSend> {
+    const book = this.get("book_id");
+    if (!book || this.deleted) return { ok: false, error: "error" };
+    if (!(await isMember(this.env.DB, book, row.author)))
+      return { ok: false, error: "not_member" };
+    // No tab waits for the answer.
+    const tab = {
+      readyState: 1,
+      send: () => {},
+      close: () => {},
+    } as unknown as WebSocket;
+    const out = await this.runCommand(tab, row.author, {
+      t: "msg",
+      thread: row.thread,
+      text: row.text, // raw-text: the text as its author wrote it, for the `msg` command
+      files: [],
+      reply_to: row.reply_to,
+      client_id: row.id,
+      ...(row.invite ? { invite: JSON.parse(row.invite) as string[] } : {}),
+      ...(row.sent_via ? { sent_via: row.sent_via } : {}),
+    });
+    if (!(out instanceof Refused)) return { ok: true };
+    return {
+      ok: false,
+      error:
+        out.code === "secret"
+          ? "secret"
+          : out.error === ROOM_ARCHIVED
+            ? "archived"
+            : out.error === "unknown thread"
+              ? "thread_gone"
+              : "error",
+    };
+  }
+  /** What of this person was not sent here, for someone who lost the room (the "no access" screen): their own text and
+   *  nothing of the room. */
+  scheduledUnsent(bookId: string, email: string): ScheduledItem[] {
+    this.bind(bookId);
+    if (this.deleted) return [];
+    return this.scheduled.list(email).filter((item) => item.state === "failed");
+  }
+  /** The `schedule.*` commands. The author is always the signed-in person. */
+  private async scheduleCommand(
+    ws: WebSocket,
+    email: string,
+    m: Extract<RoomCommand, { t: `schedule.${string}` }>,
+  ): Promise<Refused | undefined> {
+    const checked = (raw: string): string | Refused => {
+      const text = raw.trim();
+      if (!text) return new Refused("empty message");
+      if (clipText(text, MESSAGE_TEXT_LIMIT) !== text)
+        return new Refused(SCHEDULE_REFUSED.long);
+      const secret = findSecret(text);
+      return secret
+        ? new Refused(`blocked: ${secret}`, undefined, "secret")
+        : text;
+    };
+    let refused: string | null = null;
+    switch (m.t) {
+      case "schedule.list":
+        break;
+      case "schedule.add": {
+        const text = checked(m.text); // raw-text: the author's own, as they wrote it
+        if (text instanceof Refused) return text;
+        if (!this.knownThread(m.thread)) return new Refused("unknown thread");
+        refused = await this.scheduled.add(email, {
+          id: m.id,
+          thread: m.thread,
+          text,
+          reply_to: Number(m.reply_to) || null,
+          invite: m.invite?.length ? JSON.stringify(m.invite) : null,
+          sent_via: humanSentVia(m.sent_via) ?? null,
+          at: m.at,
+        });
+        break;
+      }
+      case "schedule.edit": {
+        const text = checked(m.text); // raw-text: the author's own, as they wrote it
+        if (text instanceof Refused) return text;
+        refused = this.scheduled.edit(email, m.id, text);
+        break;
+      }
+      case "schedule.time":
+        refused = await this.scheduled.retime(email, m.id, m.at);
+        break;
+      case "schedule.now":
+        refused = await this.scheduled.sendNow(email, m.id);
+        break;
+      case "schedule.cancel":
+        refused = await this.scheduled.cancel(email, m.id);
+        break;
+      case "schedule.undo":
+        refused = await this.scheduled.undo(email, m.id);
+        break;
+    }
+    if (m.t !== "schedule.list")
+      this.ctx.waitUntil(
+        track(this.env, "schedule", {
+          user: email,
+          dims: {
+            book: this.get("book_id") ?? undefined,
+            do: m.t.slice("schedule.".length),
+            refused: refused ?? undefined,
+            hours:
+              "at" in m
+                ? Math.round((m.at - Date.now()) / 3_600_000)
+                : undefined,
+          },
+        }),
+      );
+    if (refused) return new Refused(refused);
+    this.sendTo([ws], {
+      t: "scheduled",
+      rev: this.scheduledRev,
+      items: this.scheduled.list(email),
+    });
   }
 
   // ---- storage helpers ----
@@ -4609,6 +4774,7 @@ export class Book extends DurableObject<Env> {
   }
   async roomDeleted() {
     this.set("deleted", String(Date.now()));
+    this.scheduled.clear();
     if (this.callPeers().length) {
       this.callEnded();
       this.setCall([]);
@@ -16003,6 +16169,14 @@ export class Book extends DurableObject<Env> {
         await this.wakeAt(Date.now() + CLASSIFY_DELAY_MS);
         return;
       }
+      case "schedule.list":
+      case "schedule.add":
+      case "schedule.edit":
+      case "schedule.time":
+      case "schedule.now":
+      case "schedule.cancel":
+      case "schedule.undo":
+        return this.scheduleCommand(ws, email, m);
       case "files.get":
         return this.sendTo([ws], { t: "files", files: this.files() });
       case "doc.get": {
@@ -16903,6 +17077,10 @@ export class Book extends DurableObject<Env> {
   private async alarmWork() {
     // A deleted room does no work: no reminders, mails, nudges or bot retries.
     if (this.deleted) return;
+    // First: a message goes out at its minute, whatever the rest of the alarm takes.
+    await this.scheduled
+      .alarm()
+      .catch((e) => console.error("scheduled messages", String(e)));
     await this.syncThreadDismissals();
     if (this.sql.exec(`SELECT 1 FROM for_you_retry LIMIT 1`).toArray().length) {
       const next = this.forYouQ

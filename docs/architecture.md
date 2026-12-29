@@ -239,6 +239,24 @@ A send can become "not confirmed" (a timeout, a dropped socket, a server error) 
 - Polls (`poll.create`) do not have a `client_id`.
 - The `msg` event and the room history carry `client_id` when the message has one. The composer settles its send by that ID first (also before the room's answer), and by its content only for a message without an ID. The chat keys your own rows by that ID, so the room's copy takes the place of the unsent row.
 
+### Scheduled messages
+
+"Programar envio" keeps a text until its time. The room sends it, thus the app can be closed. The code is `src/scheduled.ts` (the rows and their states), `Book.scheduleCommand` and `Book.sendScheduled` (`src/book.ts`), and `shared/schedule.ts` (the limits and the item).
+
+- The rows are in the table `scheduled` of the room's `Book`: the author, the thread, the text, the reply, the time in UTC, and the state (`waiting`, `sending`, `failed`, `cancelled`). They are not in `messages`, in the change log or in D1. Thus a snapshot, a search, `read_room`, a push, an email, the Inbox and a model never have them before the send.
+- The commands are `schedule.list`, `schedule.add`, `schedule.edit`, `schedule.time`, `schedule.now`, `schedule.cancel` and `schedule.undo` (`shared/commands.ts`). The author is always the signed-in person. No command takes the name of another person. There is no agent tool.
+- The room answers the tab that asked with `{ t: "scheduled", rev, items }`. The other tabs of the same person get only `{ t: "scheduled", rev }`, and read the list again. Other people get nothing.
+- The room refuses a past time, a time more than 366 days ahead, more than 50 items of one person in one room, an empty text, a text above the message limit, and a text that looks like a secret.
+- The first step of the room's one alarm (`alarmWork`) sends what is due, the oldest first. `wakeAt` keeps the earliest time, thus the other users of the alarm keep theirs. The constructor sets the alarm again after a restart.
+- One message, always:
+  - `claim` changes the row to `sending` in one synchronous `UPDATE … RETURNING`. The alarm and "Enviar agora" cannot both get it. The text is the text of that moment. An edit, a new time or a cancel after it gets the refusal "already sent", and the app reads the list again.
+  - The row's id is the `client_id` of the message. Before each run, and after each error, the room looks for that message. A run that a restart cut finds it or sends it, and never sends it twice (see "One send, one message").
+- The send is the person's own `msg` command. Mentions, replies, notifications, unread state and the reopening of a done thread are those of a normal message. Before it, the room checks that the person is still a member.
+- A failure for a passing reason runs again after 10 s, 30 s, 1 min and 5 min. Then, or for a reason that does not pass, the row is `failed` and keeps its text. The reasons are `ScheduleErrorSchema`: not a member, room archived, thread gone, a secret, more than 1 hour late, or another error. A failed row never goes out by itself. Its author sends it, gives it a new time or cancels it.
+- A cancel applies at once. The row stays for 60 seconds, for "Desfazer".
+- A person who lost the room reads their own failed texts with `scheduled.unsent` ([content-rpc.md](content-rpc.md)). The "no access" screen of the app and the access page of the room's link show them.
+- Delete a room: the `Book` deletes the rows. Archive a room: a row that comes due fails with `archived`.
+
 ### Edit and delete
 
 - The author edits a message (`msg.edit`, agent tool `edit_message`). The author deletes it (`msg.delete`, `delete_message`). A person also deletes the messages of their own agents (`author` = their email, `kind = 'agent'`). Nobody deletes the message of another person, also not the room or DM owner (P0, Gimenes #2958). The `UPDATE` itself has the ownership condition (`OWN_DELETE_SQL` in `src/book.ts`): 0 rows changed gives 403, no message gives 404. An agent changes only the messages that it posted. A thread (`epic.del`) is deleted only when all its messages are from the caller or vibe (`ai`).

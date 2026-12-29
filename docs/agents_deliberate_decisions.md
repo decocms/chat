@@ -10329,6 +10329,24 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: revert the commit.
 - Status: open
 
+### 2026-12-28 · feat/scheduled-messages · "Programar envio": the points that the mock left open
+
+- Agent: claude-opus-5-6
+- Context: The owner approved a mock of scheduled messages. The mock did not show the server's rules, or what happens when the person, the thread or the room changes before the time.
+- Decision:
+  - The rows live in the room's `Book`, in their own table, and the send is the person's own `msg` command. There is no D1 table and no new binding.
+  - A person can have 50 items in a room, at most 366 days ahead.
+  - More than 1 hour late (the server was away) is a failure, not a late message. The author decides.
+  - A person who is removed keeps the row. At its time it fails. If the person comes back later, the row is "Não enviada" and nothing goes by itself.
+  - An archived room and a deleted thread make it fail. A done thread opens again, and a reply to a deleted message goes as in a normal send.
+  - The first version takes text, mentions and a reply. A file cannot wait, because an upload shows at once in the room's files. An answer to an agent's question and a text that goes as a file cannot wait either.
+  - The list belongs to a thread. The failed items of a deleted thread show in the main chat.
+  - An edit in the list has no @ picker. The names in the text become mentions at the send.
+- Other options: A D1 table with a cron (the rows of a private room would be in a shared table). Keep the time in the browser (nothing goes with the app closed). A notice in the Inbox for a person who lost the room (a follow-up).
+- Risk: medium. The room's alarm has one more user, and its step runs first.
+- Undo: Revert the pull request. The table stays empty or unread in each room.
+- Status: open
+
 ### 2026-12-28 · fix/growth-report-d1-window · A report's D1 statement waits out the overload window
 
 - Agent: claude-opus-5-6
