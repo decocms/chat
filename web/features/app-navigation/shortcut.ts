@@ -23,3 +23,6 @@ export const newThreadShortcut = macKeys ? "⌥⌘N" : "Ctrl+Alt+N";
 export const threadsBarShortcut = macKeys ? "⌘\\" : "Ctrl+\\";
 /** The keys that show or hide the rooms' names on the rail (railNames.ts), as this computer writes them. */
 export const railNamesShortcut = macKeys ? "⌘⇧D" : "Ctrl+Shift+D";
+/** The keys of the history's Back and Forward (navigation/historyKeys.ts), as this computer writes them. */
+export const backShortcut = macKeys ? "⌘[" : "Alt+←";
+export const forwardShortcut = macKeys ? "⌘]" : "Alt+→";

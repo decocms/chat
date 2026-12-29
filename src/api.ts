@@ -150,6 +150,8 @@ import {
   InviteBody,
   ConnectBody,
   ConnectResult,
+  FeedbackBody,
+  type FeedbackResult,
   InviteAnswerBody,
   LoginsResult,
   MeAppResult,
@@ -192,6 +194,7 @@ import {
   OrgRoomsSeenBody,
   type SmartInboxResult,
   BriefKeepBody,
+  type BriefRefreshResult,
   BriefSnoozeBody,
   TriagePeekBody,
   type TriagePeekResult,
@@ -397,6 +400,22 @@ export interface ApiServices {
   ): Promise<{ id?: string; error?: string; code?: ErrorCode }>;
   /** Decline their message request, or cancel yours. */
   dismiss(email: string): Promise<void>;
+  /** The guide menu's "Mandar feedback" (src/feedback.ts). */
+  feedback(
+    body: FeedbackBody,
+  ): Promise<
+    | { ok: true; inbox?: string }
+    | { ok: false; status: 400 | 429 | 503; error: string }
+  >;
+  /** A print or a video for a feedback send, before it (src/feedback.ts storeFeedbackFile). */
+  feedbackFile(
+    type: string,
+    body: ArrayBuffer,
+    name: string,
+  ): Promise<
+    | { ok: true; id: string }
+    | { ok: false; status: 400 | 415 | 503; error: string }
+  >;
   /** Your answer to a room invite; false = no invite waiting. */
   answerInvite(roomId: string, yes: boolean): Promise<boolean>;
   /** `confirmed`: the owner of a Sala privada typed its name for this invite (shared/privateRoom.ts). */
@@ -526,7 +545,9 @@ export interface ApiServices {
   /** "Adiar" in your smart Inbox's summary: hide one row (book/thread) until then (Book.briefSnooze). */
   snoozeBrief(book: string, thread: string, until: number): Promise<boolean>;
   /** "Não fechar" in your smart Inbox's summary: that thread is not offered as done again (Book.briefKeep). */
-  keepBrief(book: string, thread: string): Promise<boolean>;
+  keepBrief(book: string, thread: string, undo?: boolean): Promise<boolean>;
+  /** The continuous triage: your smart Inbox's summary of the day, built again now (Book.briefRefresh). */
+  refreshBrief(): Promise<BriefRefreshResult["brief"]>;
   /** The triage's focus mode: the summary, last lines, pull requests and files of each row (Book.triagePeek), only
    *  in rooms you are in. One call per room. */
   triagePeek(
@@ -1307,7 +1328,10 @@ export const api = roomPosts
     const r = await svc.shareApp(book, fid);
     if ("error" in r)
       return c.json(
-        { error: r.error, ...(r.code ? { code: r.code } : {}) } satisfies ErrorBody,
+        {
+          error: r.error,
+          ...(r.code ? { code: r.code } : {}),
+        } satisfies ErrorBody,
         r.status,
       );
     svc.track("app_shared", { book, file: fid });
@@ -1442,19 +1466,30 @@ export const api = roomPosts
   // "Adiar" (S) in the summary of your smart Inbox (shared/inboxBrief.ts): the row comes back after `until`.
   .post("/api/smart-inbox/snooze", body(BriefSnoozeBody), async (c) => {
     const svc = c.get("svc"),
-      { book_id, thread, until } = c.req.valid("json");
+      { book_id, thread, until, undo } = c.req.valid("json");
     if (!(await svc.snoozeBrief(book_id, thread, until)))
       return c.json(forbidden, 403);
-    svc.track("inbox_brief_snooze", {});
+    // undo: the triage's 5 s "Desfazer" (until = now), counted apart from a snooze.
+    svc.track(undo ? "inbox_brief_snooze_undo" : "inbox_brief_snooze", {});
     return c.json(ok, 200);
   })
   // "Não fechar" (M) on a "parece concluída" row of your smart Inbox's summary: kept open until a newer line.
   .post("/api/smart-inbox/keep", body(BriefKeepBody), async (c) => {
     const svc = c.get("svc"),
-      { book_id, thread } = c.req.valid("json");
-    if (!(await svc.keepBrief(book_id, thread))) return c.json(forbidden, 403);
-    svc.track("inbox_brief_keep", {});
+      { book_id, thread, undo } = c.req.valid("json");
+    if (!(await svc.keepBrief(book_id, thread, undo)))
+      return c.json(forbidden, 403);
+    svc.track(undo ? "inbox_brief_keep_undo" : "inbox_brief_keep", {});
     return c.json(ok, 200);
+  })
+  // The continuous triage (web/features/smart-inbox/SmartBrief.svelte): the summary of the day again, while it is
+  // open, so a thread that got a new answer joins its queue.
+  .post("/api/smart-inbox/brief", async (c) => {
+    const svc = c.get("svc");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    const brief = await svc.refreshBrief();
+    return c.json({ brief } satisfies BriefRefreshResult, 200);
   })
   // The triage's focus mode (web/features/smart-inbox/TriageFocus.svelte): what it shows of each row, in one request.
   .post("/api/smart-inbox/triage", body(TriagePeekBody), async (c) => {
@@ -1762,6 +1797,56 @@ export const accountApi = api
       (r.id
         ? { ok: true as const, id: r.id }
         : { ok: true as const }) satisfies ConnectResult,
+      200,
+    );
+  })
+  // The guide menu's "Mandar feedback" (src/feedback.ts): a thread in the team's Feedback room, a copy in your chat.
+  // A print or a video for the feedback dialog: the body is the file, its type and name in the headers (as
+  // /api/books/:id/files), stored in the Feedback room; the send names it.
+  .post(
+    "/api/feedback/files",
+    validator("header", (value, c) => {
+      const r = UploadHeaders.safeParse(value);
+      const svc: ApiServices = c.get("svc");
+      return r.success
+        ? r.data
+        : c.json({ error: svc.typesError } satisfies ErrorBody, 415);
+    }),
+    async (c) => {
+      const svc = c.get("svc"),
+        h = c.req.valid("header"),
+        name = decodeURIComponent(h["x-filename"] ?? ""),
+        type = uploadType(h["content-type"], name);
+      let bytes: ArrayBuffer;
+      try {
+        bytes = await requestBytes(c.req.raw, svc.maxBytes(type));
+      } catch (e) {
+        return c.json(
+          {
+            error: svc.sizeError(type),
+            code: "file_too_big",
+          } satisfies ErrorBody,
+          e instanceof RequestBytesError && e.reason === "limit" ? 413 : 400,
+        );
+      }
+      const r = await svc.feedbackFile(type, bytes, name);
+      if (!r.ok)
+        return c.json({ error: r.error } satisfies ErrorBody, r.status);
+      return c.json({ ok: true as const, id: r.id }, 200);
+    },
+  )
+  .post("/api/feedback", body(FeedbackBody, "invalid feedback"), async (c) => {
+    const r = await c.get("svc").feedback(c.req.valid("json"));
+    if (!r.ok)
+      return c.json(
+        {
+          error: r.error,
+          code: r.status === 429 ? "rate_limited" : undefined,
+        } satisfies ErrorBody,
+        r.status,
+      );
+    return c.json(
+      { ok: true as const, inbox: r.inbox } satisfies FeedbackResult,
       200,
     );
   })

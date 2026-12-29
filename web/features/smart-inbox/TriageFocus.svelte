@@ -5,6 +5,8 @@
     key: string;
     row: BriefRow;
     did: Receipt["did"] | null;
+    /** It came back with a new answer after you acted on it (brief.ts cameBack): "voltou: nova resposta". */
+    answered?: boolean;
   };
   /** What the triage asks of the summary (SmartBrief owns the state and the server). */
   export type FocusActions = {
@@ -61,7 +63,8 @@
   import { triageDrafts, triageRequest, type TriageRoom } from "./triageReply";
   /**
    * "Triar agora" as a focus mode (mock v8, deco.chat thread 2ab5c1c0; spec chat-ux inbox.triage-focus): one item at a
-   * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ dots › "k de n", "esc Sair". Center: the
+   * time over the whole frame, the rail still beside it. Top: "Triagem", ‹ "Feito hoje: N · N esperando" › (a
+   * continuous queue: what gets a new answer joins it, next; deco.chat thread 1bc9d93e, direction B), "esc Sair". Center: the
    * room and what to do, the title and "Resumo da thread". Right: the thread, its newest messages drawn as the room draws
    * them (chat/Message.svelte, `still`: no actions), scrolled to the newest, with a quiet "Mensagens anteriores estão
    * na thread" at the top when it has older ones (the header's "Abrir a thread" opens it), and the room's own composer
@@ -69,8 +72,8 @@
    * thread at once, dimmed with "enviando…" until the thread's copy takes its place (Pamela, m7815 and m7825).
    * E concluir, S adiar (Amanhã 9h, Segunda 9h, Escolher…), R responder (Enter sends and goes on), M manter aberta on a
    * "parece concluída" (shown on every item, off with its reason elsewhere), D dispensar até precisar de você (private;
-   * deco.chat thread 732daf8a), J/K and ← → move, Esc leaves. The dots are one colour: done and current filled, the
-   * current one wider (mock v5). Each action goes to the server at once (no undo on exit); while it
+   * deco.chat thread 732daf8a), J/K and ← → move, Esc leaves. Each action goes to the server at once, with 5 s of
+   * "Desfazer" (SmartBrief's UndoBar, Z); while it
    * is on its way the item's actions wait, and its stamp shows once the server took it. Back on a settled item (‹ or K)
    * its stamp shows and another action can take its place (canSettle; a concluded thread opens again). On a phone (max-md): a full-screen sheet, swipe to move, buttons for the keys. It draws and listens; SmartBrief keeps the
    * state.
@@ -78,6 +81,8 @@
   let {
     items,
     at,
+    done = 0,
+    waiting = 0,
     actions,
     t,
     lang,
@@ -96,6 +101,10 @@
   }: {
     items: FocusItem[];
     at: number;
+    /** "Feito hoje: N": what you did with today's summary. */
+    done?: number;
+    /** "N esperando": what is still open in the queue, the item on screen included. */
+    waiting?: number;
     actions: FocusActions;
     t: (pt: string, vars?: Record<string, string | number>) => string;
     lang: "pt" | "en";
@@ -483,41 +492,25 @@
     <IconButton
       label={t("Anterior (K)")}
       size="icon-sm"
-      class="rounded-full text-muted-foreground"
+      class="rounded-full text-muted-foreground max-md:hidden"
       disabled={at === 0}
       data-triage-prev
       onclick={() => go(at - 1)}
       ><Icon icon="chevron-left" size={16} /></IconButton
     >
-    <span class="flex items-center gap-1" aria-hidden="true"
-      >{#each items as it, i (it.key)}<button
-          type="button"
-          tabindex="-1"
-          data-triage-dot={i}
-          aria-label={t("{i} de {n}", { i: i + 1, n: items.length })}
-          class={cn(
-            "group/dot grid h-3 cursor-pointer place-items-center",
-            i === at ? "w-7 max-md:w-5" : "w-4 max-md:w-2.5",
-          )}
-          onclick={() => go(i)}
-          ><i
-            class={cn(
-              "block h-1 rounded-full transition-[width,background-color]",
-              i === at ? "w-7 max-md:w-5" : "w-4 max-md:w-2.5",
-              i === at || it.did
-                ? "bg-foreground"
-                : "bg-accent group-hover/dot:bg-subtle-foreground",
-            )}
-          ></i></button
-        >{/each}</span
-    >
-    <span data-triage-position class="whitespace-nowrap"
-      >{t("{i} de {n}", { i: at + 1, n: items.length })}</span
+    <span
+      data-triage-position
+      class="flex items-center gap-1.5 whitespace-nowrap"
+      aria-live="polite"
+      ><span class="text-foreground">{t("Feito hoje: {n}", { n: done })}</span
+      ><span aria-hidden="true">·</span><span
+        >{t("{n} esperando", { n: waiting })}</span
+      ></span
     >
     <IconButton
       label={t("Próxima (J)")}
       size="icon-sm"
-      class="rounded-full text-muted-foreground"
+      class="rounded-full text-muted-foreground max-md:hidden"
       disabled={at >= items.length - 1}
       data-triage-next
       onclick={() => go(at + 1)}
@@ -525,7 +518,7 @@
     >
   </div>{/snippet}
 
-{#snippet head(r: BriefRow, did: Receipt["did"] | null)}<div
+{#snippet head(r: BriefRow, did: Receipt["did"] | null, answered = false)}<div
     class="flex items-center gap-2 text-xs text-muted-foreground"
   >
     <RoomAvatar
@@ -535,12 +528,18 @@
       size="2xs"
       surface="background"
     /><span class="min-w-0 truncate">{r.room} · {place(r)}</span>
-    {#if r.group === "needs" && r.back && !did}<span
-        data-triage-back={r.back}
+    {#if !did && (answered || (r.group === "needs" && r.back))}<span
+        data-triage-back={answered
+          ? "answer"
+          : r.group === "needs"
+            ? r.back
+            : undefined}
         class="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-link/15 px-1.5 text-[11px] leading-4 text-link"
-        ><Icon icon="reverse-left" size={11} />{t("voltou")}: {back(
-          r.back,
-        )}</span
+        ><Icon icon="reverse-left" size={11} />{t("voltou")}: {answered
+          ? t("nova resposta")
+          : r.group === "needs" && r.back
+            ? back(r.back)
+            : ""}</span
       >{/if}
     {#if did}{@const s = stamp(did)}<Badge
         variant="secondary"
@@ -805,7 +804,11 @@
                   data-triage-saving={saving ? "" : undefined}
                   class="mx-auto flex max-w-[42.5rem] animate-in flex-col gap-4.5 px-10 pt-8 pb-6 duration-150 fade-in-0 slide-in-from-right-4"
                 >
-                  {@render head(row, item?.did ?? null)}
+                  {@render head(
+                    row,
+                    item?.did ?? null,
+                    item?.answered ?? false,
+                  )}
                 </div>{/key}{/if}
           </div>
           <footer
@@ -952,7 +955,7 @@
                     "transition-[transform,opacity] duration-200 ease-out",
                 )}
               >
-                {@render head(row, item?.did ?? null)}
+                {@render head(row, item?.did ?? null, item?.answered ?? false)}
                 <div class="flex flex-col gap-2">
                   <span class={LABEL}>{t("Thread")}</span>
                   {@render thread(row)}

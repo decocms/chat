@@ -285,7 +285,11 @@
           "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip bg-sidebar text-sidebar-foreground",
           peeking
             ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mb-2 ml-px justify-self-start rounded-tr-xl rounded-bl-surface shadow-lg outline-1 outline-hairline animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
-            : "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px rounded-l-surface border-r border-border",
+            : [
+                "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px rounded-l-surface",
+                // In its room's color, the whole outline (Gui, sidebar "C · topo"); no color: the divider.
+                props.sidebarEdge || "border-r border-border",
+              ],
           closedBar && !peeking ? "hidden" : "flex",
           (focus || (staged && props.stageFull)) && "hidden!",
         ]}
