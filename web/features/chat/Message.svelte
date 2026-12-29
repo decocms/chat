@@ -546,6 +546,11 @@
       : continuous
         ? "group relative rounded-control pt-0 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55"
         : "group relative mt-5 rounded-control pt-1 pr-3 pb-0 font-sans text-[0.875rem] text-foreground max-md:text-[1.0625rem] transition-[color,background-color,padding-left] duration-150 motion-reduce:transition-none pointer-fine:hover:bg-accent/55",
+    // A body that ends in a block (an agent's choices, a card, a poll) with no reaction row under it keeps 8px (pb-2)
+    // below the block. Without it the next follow-up's text touched the buttons, like one more line of them (Pamela,
+    // deco.chat acd72dc6). With a reaction row the row's own mt-2 is the gap. Text under text stays tight.
+    !compact &&
+      "[&:not(:has([data-reaction-row])):has([data-message-fold-content]>[data-interactive-state]:last-child)]:pb-2",
     // The checkbox column: 32px more at the left while selection mode is on.
     selecting ? "pl-11 select-none" : "pl-3",
     pickable ? "cursor-pointer" : "",
