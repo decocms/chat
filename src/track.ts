@@ -36,70 +36,58 @@ export function fitDims(dims: Record<string, unknown>, max = 512) {
 export type TrackDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } };
 
 // --- OTel stats-lake emit (fans-counter) ---
-// Module-scoped per-request context: set once at the top of the fetch handler via setOtelContext(),
-// read by track() to fire an OTLP log. No changes to the 60+ track() call sites.
-let _waitUntil: ((p: Promise<unknown>) => void) | null = null;
-let _otelEndpoint: string | null = null;
-let _otelToken: string | null = null;
+// Reads OTEL_ENDPOINT and OTEL_AUTH_TOKEN from the env that track() already receives,
+// so it works in Worker fetch, Durable Objects and scheduled — no module-scoped state.
+// Only the events fans-counter needs are emitted; free-text dims are dropped.
 
-/** Call once per request in the main fetch handler. DOs don't need this (I/O survives naturally). */
-export function setOtelContext(
-  waitUntil: (p: Promise<unknown>) => void,
-  endpoint?: string,
-  token?: string,
-) {
-  _waitUntil = waitUntil;
-  _otelEndpoint = endpoint ?? null;
-  _otelToken = token ?? null;
-}
+const OTEL_EVENTS = new Set([
+  "message", "login", "signup", "ai_run", "agent_call",
+  "book_created", "file_uploaded", "invite_sent",
+]);
 
-function emitOtelLog(name: string, opts: TrackOpts): void {
-  if (!_otelEndpoint || !_otelToken || !_waitUntil) return;
+type OtelEnv = { OTEL_ENDPOINT?: string; OTEL_AUTH_TOKEN?: string; DECO_ENV_NAME?: string };
+
+function emitOtelLog(env: OtelEnv, name: string, user: string | null | undefined): Promise<void> {
+  if (!env.OTEL_ENDPOINT || !env.OTEL_AUTH_TOKEN) return Promise.resolve();
+  if (!OTEL_EVENTS.has(name) || !user) return Promise.resolve();
   const now = Date.now();
-  const attrs: Array<{ key: string; value: { stringValue: string } }> = [
-    { key: "event_name", value: { stringValue: name } },
-  ];
-  if (opts.user) attrs.push({ key: "user_email", value: { stringValue: opts.user } });
-  if (opts.path) attrs.push({ key: "path", value: { stringValue: opts.path } });
-  if (opts.country) attrs.push({ key: "country", value: { stringValue: opts.country } });
-  if (opts.dims) {
-    for (const [k, v] of Object.entries(opts.dims)) {
-      if (v !== undefined) attrs.push({ key: `dims.${k}`, value: { stringValue: String(v) } });
-    }
-  }
   const body = {
     resourceLogs: [{
       resource: {
         attributes: [
           { key: "service.name", value: { stringValue: "decochat" } },
-          { key: "deployment.environment", value: { stringValue: "production" } },
+          { key: "deployment.environment", value: { stringValue: env.DECO_ENV_NAME ?? "production" } },
         ],
       },
       scopeLogs: [{
         logRecords: [{
           timeUnixNano: String(now * 1_000_000),
           body: { stringValue: name },
-          attributes: attrs,
+          attributes: [
+            { key: "decochat.event_name", value: { stringValue: name } },
+            { key: "decochat.user_email", value: { stringValue: user } },
+          ],
           severityText: "INFO",
+          severityNumber: 9,
         }],
       }],
     }],
   };
-  const p = fetch(`${_otelEndpoint}/v1/logs`, {
+  return fetch(`${env.OTEL_ENDPOINT}/v1/logs`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${_otelToken}`,
+      authorization: `Bearer ${env.OTEL_AUTH_TOKEN}`,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(3000),
   }).then(
     (r) => { if (!r.ok) console.error("otel emit", r.status); r.body?.cancel(); },
     () => {},
   );
-  _waitUntil(p);
 }
 
-export async function track(env: { DB: TrackDb }, name: string, opts: TrackOpts = {}): Promise<void> {
+export async function track(env: { DB: TrackDb } & Partial<OtelEnv>, name: string, opts: TrackOpts = {}): Promise<void> {
   try {
     const dims = opts.dims ? Object.fromEntries(Object.entries(opts.dims).filter(([, v]) => v !== undefined)) : null;
     await env.DB.prepare(`INSERT INTO events (name, path, visitor, country, user, dims, ts) VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -113,7 +101,7 @@ export async function track(env: { DB: TrackDb }, name: string, opts: TrackOpts 
         Date.now(),
       )
       .run();
-    emitOtelLog(name, opts);
+    await emitOtelLog(env, name, opts.user);
   } catch (error) {
     console.error("track failed", { name, error: String(error) });
   }
