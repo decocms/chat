@@ -2,6 +2,7 @@
 // tests read the same rules as the dialog (scripts/agents.test.ts).
 import { isKind, type AgentKind } from "../../../shared/agentKinds";
 import type { RoomMachine } from "../../../shared/schemas";
+import { freeName } from "../../../shared/agentNames";
 
 /** The kinds the runner can open now. Antigravity and OpenCode come later: the wizard does not show them yet. */
 export const RUNS: readonly AgentKind[] = ["claude", "codex"];
@@ -72,4 +73,18 @@ export function wizardCards(machines: readonly RoomMachine[]): WizardCard[] {
     ...cards.filter((c) => c.state === "ready"),
     ...cards.filter((c) => c.state !== "ready"),
   ];
+}
+
+/**
+ * The agent you can bring here in one click (Pamela, thread 0d4fa0f9: the room's card 3B and the sidebar's foot): the
+ * first computer of yours that can open one, its first agent and the next free name. Null when no computer can.
+ */
+export function bringOffer(
+  machines: readonly RoomMachine[],
+  taken: Iterable<string>,
+): { machine: RoomMachine; kind: AgentKind; name: string } | null {
+  const card = wizardCards(machines).find((c) => c.state === "ready");
+  const kind = card?.agents.find((a) => a.ok)?.kind;
+  if (!card || !kind) return null;
+  return { machine: card.machine, kind, name: freeName(kind, taken) };
 }

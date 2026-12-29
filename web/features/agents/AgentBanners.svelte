@@ -10,8 +10,13 @@
   import { registerDialog } from "../../lib/studio/dialogController";
   import SetupInstructions from "./SetupInstructions.svelte";
   import type { RoomAgentSession } from "./room";
-  import { agentPresence } from "./model";
+  import { agentPresence, callableOf } from "./model";
   import { roomAgentText } from "./roomCopy";
+  import IconButton from "../../lib/studio/IconButton.svelte";
+  import Icon from "../../lib/studio/Icon.svelte";
+  import Spinner from "../../lib/studio/Spinner.svelte";
+  import AgentLogo from "./AgentLogo.svelte";
+  import { bringOffer, machineLabel } from "./wizard";
   let {
     owner,
     origin,
@@ -63,6 +68,44 @@
   function open() {
     if (owner.current()) onopen();
   }
+  /** Your names here: none = no agent of yours in this room yet; also what the next free name skips. */
+  const mineHere = $derived(
+    $view.data
+      ? callableOf($view.data, owner.account).filter(
+          (row) => row.email === owner.account,
+        )
+      : [],
+  );
+  /** 3B (Pamela, thread 0d4fa0f9): no agent of yours here, a computer of yours that can open one: "Trazer seu @claude
+   *  pra esta sala?", one click, the same as the wizard's Trazer. Its ✕ hides it in this room only. */
+  const offer = $derived(
+    $view.data &&
+      $view.room &&
+      !$view.room.book.dm &&
+      !isSmartInboxId($view.room.id) &&
+      !start &&
+      !$view.bringDismissed &&
+      !mineHere.some((row) => row.source === "agent")
+      ? bringOffer($view.data.machines ?? [], [
+          ...($view.data.mine ?? []).map((p) => p.name),
+          ...mineHere.map((row) => row.name),
+        ])
+      : null,
+  );
+  let bringing = $state(false),
+    bringFailed = $state(false),
+    /** The name just brought: "@claude está chegando" until its row shows up. */
+    arriving = $state("");
+  async function bring() {
+    if (!offer || bringing || !owner.current()) return;
+    const { machine, kind, name } = offer;
+    bringing = true;
+    bringFailed = false;
+    const status = await owner.addAgent({ machine: machine.id, kind, name });
+    bringing = false;
+    if (status !== null) bringFailed = true;
+    else arriving = name;
+  }
 </script>
 
 <div data-agent-banners class="space-y-3 font-sans text-sm text-foreground">
@@ -72,6 +115,50 @@
     >
       ✻ {text($view.setupFeedback ? "setupDone" : "listeningDone")}
     </p>{/if}
+  {#if arriving && !mineHere.some((row) => row.listening)}<p
+      role="status"
+      data-agent-bring-card="arriving"
+      class="mx-4 my-0 flex items-center gap-2 text-xs text-muted-foreground"
+    >
+      <Spinner size="2xs" />{text("wizArrived").replace("{name}", arriving)}
+    </p>{:else if offer && !arriving}<div
+      data-agent-bring-card
+      class="mx-4 flex min-w-0 items-center gap-3 rounded-2xl bg-card p-3 shadow-edge"
+    >
+      <AgentLogo kind={offer.kind} size="md" />
+      <div class="grid min-w-0 flex-1">
+        <strong class="truncate text-sm font-semibold"
+          >{text("bringCardTitle").replace("{name}", offer.name)}</strong
+        ><span
+          class={bringFailed
+            ? "truncate text-xs text-destructive-text"
+            : "truncate text-xs text-muted-foreground"}
+          role={bringFailed ? "alert" : undefined}
+          >{bringFailed
+            ? text("agentFailed")
+            : text("bringCardLine").replace(
+                "{machine}",
+                machineLabel(offer.machine.name, lang),
+              )}</span
+        >
+      </div>
+      <Button
+        size="sm"
+        class="shrink-0"
+        data-agent-bring-card-go
+        disabled={bringing}
+        onclick={bring}
+        >{#if bringing}<Spinner size="xs" />{text("wizBringing")}{:else}{text(
+            bringFailed ? "wizRetry" : "wizBring",
+          )}{/if}</Button
+      ><IconButton
+        size="icon-sm"
+        label={text("bringLater")}
+        data-agent-bring-card-close
+        onclick={() => owner.dismissBanner("bring")}
+        ><Icon icon="x" /></IconButton
+      >
+    </div>{/if}
   {#if start && $view.room}<div
       class="mx-4 flex items-start gap-3 rounded-surface border border-border p-3"
     >

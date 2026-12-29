@@ -43,7 +43,9 @@
   } from "../../../shared/agentStageText";
   import { agentStopped, stoppedAgents } from "../chat/stopped";
   import AgentAddWizard from "./AgentAddWizard.svelte";
-  import { KIND_NAME, openingClient } from "./wizard";
+  import { KIND_NAME, bringOffer, openingClient } from "./wizard";
+  import AgentLogo from "./AgentLogo.svelte";
+  import Spinner from "../../lib/studio/Spinner.svelte";
   import { agentMark as AGENT_MARK_OF } from "../../lib/components/agent";
   import { roomAgentText, type RoomAgentCopyKey } from "./roomCopy";
   import type { AgentsResult } from "../../../shared/schemas";
@@ -250,6 +252,29 @@
       });
     return agentStatusSummary(lang, agentStatusCounts(statuses)) ?? summary;
   });
+  /** 5A (Pamela, thread 0d4fa0f9): no agent here and a computer of yours that can open one: "Seu @claude · não está
+   *  nesta sala" and Trazer, one click (the wizard's Trazer). One line, cut with … on a phone. */
+  const offer = $derived(
+    empty && data
+      ? bringOffer(machines, [
+          ...(data.mine ?? []).map((p) => p.name),
+          ...rows.map((row) => row.name),
+        ])
+      : null,
+  );
+  let bringing = $state(false);
+  async function bringHere() {
+    if (!offer || bringing || !owner.current()) return;
+    bringing = true;
+    const status = await owner.addAgent({
+      machine: offer.machine.id,
+      kind: offer.kind,
+      name: offer.name,
+    });
+    bringing = false;
+    // Refused: the wizard, which says why and offers the other ways.
+    if (status !== null && active) startAdd();
+  }
   function startAdd() {
     editing = null;
     mine = false;
@@ -382,12 +407,30 @@
     data-agent-status={foot}
     class="flex min-w-0 animate-in items-center gap-1 duration-150 fade-in motion-reduce:animate-none"
   >
-    <div class={cn(FOOT_ROW, "flex-1")}>
-      {@render face()}
-    </div>
-    <Button size="xs" data-agent-connect onclick={startAdd}
-      >{text("connectShort")}</Button
-    >
+    {#if offer}<div class={cn(FOOT_ROW, "flex-1")} data-agent-foot-bring>
+        <AgentLogo kind={offer.kind} dim /><span class={FOOT_TEXT}
+          ><span data-foot-title class={FOOT_TITLE}
+            >{L("Seu", "Your")} @{offer.name}</span
+          ><span data-foot-sub class={cn(FOOT_SUB, "text-muted-foreground")}
+            >{text("bringFootSub")}</span
+          ></span
+        >
+      </div>
+      <Button
+        size="xs"
+        class="shrink-0"
+        data-agent-bring-foot
+        disabled={bringing}
+        onclick={bringHere}
+        >{#if bringing}<Spinner size="2xs" />{text("wizBringing")}{:else}{text(
+            "wizBring",
+          )}{/if}</Button
+      >{:else}<div class={cn(FOOT_ROW, "flex-1")}>
+        {@render face()}
+      </div>
+      <Button size="xs" data-agent-connect onclick={startAdd}
+        >{text("connectShort")}</Button
+      >{/if}
   </div>
 {:else if onsummary}
   <div

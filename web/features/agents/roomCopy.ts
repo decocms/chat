@@ -222,6 +222,10 @@ const pt = {
   wizArrivedDesc:
     "Ele está abrindo no computador e começa ouvindo esta sala. Chame com @{name}.",
   wizWhereRuns: "Ver onde ele roda",
+  bringCardTitle: "Trazer seu @{name} pra esta sala?",
+  bringCardLine: "Ele está online em {machine} e entra aqui com um clique.",
+  bringFootSub: "não está nesta sala",
+  bringLater: "Agora não",
   wizPickDesc: "Ele ouve esta sala e responde quando alguém chama.",
   wizAddedTitle: "@{name} foi adicionado",
   wizAddedWhere:
@@ -476,6 +480,10 @@ const en: Record<RoomAgentCopyKey, string> = {
   wizArrivedDesc:
     "It is opening on the computer and starts listening to this room. Call it with @{name}.",
   wizWhereRuns: "See where it runs",
+  bringCardTitle: "Bring your @{name} to this room?",
+  bringCardLine: "It is online on {machine} and joins here in one click.",
+  bringFootSub: "not in this room",
+  bringLater: "Not now",
   wizPickDesc: "It listens to this room and answers when someone asks.",
   wizAddedTitle: "@{name} was added",
   wizAddedWhere:

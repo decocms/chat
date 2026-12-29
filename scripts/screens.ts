@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-bring] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -914,6 +914,136 @@ try {
       shots.push(settings);
       await context.close();
     }
+  }
+  if (flag("agent-bring")) {
+    // 3B and 5A (Pamela, deco.chat thread 0d4fa0f9): no agent of yours in this room, a computer of yours that can open
+    // one (faked: the room's agents with none of yours and one computer on). The room shows "Trazer seu @claude pra
+    // esta sala?" and the sidebar's foot "Seu @claude · não está nesta sala · Trazer" in one line; Trazer adds it with
+    // the next free name ("@claude está chegando"); the card's ✕ hides it in this room only. Light and dark, 1440 and 390.
+    for (const scheme of ["light", "dark"] as const)
+      for (const [width, height] of [
+        [1440, 900],
+        [390, 844],
+      ] as const) {
+        const phone = width < 900;
+        const context = await browser.newContext({
+          viewport: { width, height },
+          locale: "pt-BR",
+          colorScheme: scheme,
+          ...(phone ? { isMobile: true, hasTouch: true } : {}),
+        });
+        await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+        // The room's "Começando a sala" card is closed, as in a room you already use.
+        await context.addInitScript(
+          (id) => localStorage.setItem(`vb.start.${id}`, "off"),
+          room,
+        );
+        let added: string | null = null;
+        await context.route(
+          /\/api\/books\/[^/]+\/agents(\?|$)/,
+          async (route) => {
+            if (route.request().method() !== "GET") return route.continue();
+            const response = await route.fetch();
+            const data = (await response.json()) as Record<string, unknown>;
+            await route.fulfill({
+              response,
+              json: {
+                ...data,
+                agents: [],
+                callable: undefined,
+                mine: added
+                  ? [
+                      {
+                        id: "a_new",
+                        name: added,
+                        kind: "claude",
+                        machine: "m_" + "a".repeat(32),
+                        machine_name: "MacBook de Ana",
+                        managed: true,
+                        online: true,
+                        on: true,
+                        listening: false,
+                      },
+                    ]
+                  : [],
+                machines: [
+                  {
+                    id: "m_" + "a".repeat(32),
+                    name: "MacBook de Ana",
+                    kind: "herdr-app",
+                    online: true,
+                    seen_at: Date.now(),
+                    on: true,
+                    kinds: { claude: "2.1.4", codex: "0.71.0" },
+                  },
+                ],
+              },
+            });
+          },
+        );
+        await context.route(
+          /\/api\/books\/[^/]+\/room-agents$/,
+          async (route) => {
+            const body = route.request().postDataJSON() as { name: string };
+            await new Promise((done) => setTimeout(done, 1200));
+            added = body.name;
+            await route.fulfill({
+              json: { ok: true, id: "a_new", name: body.name },
+            });
+          },
+        );
+        const page = await context.newPage();
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        const tag = `${width}-${scheme}`;
+        const shot = async (step: string) => {
+          await page.waitForTimeout(500);
+          const file = `agent-bring-${step}-${tag}.png`;
+          await page.screenshot({ path: join(out, file) });
+          shots.push(file);
+        };
+        const card = page.locator("[data-agent-bring-card]:visible").first();
+        await card.waitFor({ timeout: 20_000 });
+        assert.match(
+          (await card.textContent()) ?? "",
+          /Trazer seu @claude pra esta sala\?/,
+          "agent-bring: the card names the agent with its free name",
+        );
+        if (!phone) {
+          await page.locator("[data-agent-foot-bring]").waitFor();
+          await shot("card");
+        } else {
+          await shot("card");
+          await page.locator('[data-phone-thread-item="mais"]:visible').click();
+          await page
+            .locator("[data-agent-foot-bring]:visible")
+            .first()
+            .waitFor();
+          await shot("foot");
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(400);
+        }
+        await card.locator("[data-agent-bring-card-go]").click();
+        await shot("bringing");
+        await page
+          .locator('[data-agent-bring-card="arriving"]:visible')
+          .waitFor({ timeout: 10_000 });
+        await shot("arriving");
+        // A room where you close the card: it stays closed after a reload.
+        added = null;
+        await page.reload({ waitUntil: "networkidle" });
+        await page
+          .locator("[data-agent-bring-card-close]:visible")
+          .first()
+          .click();
+        await page.reload({ waitUntil: "networkidle" });
+        await page.waitForTimeout(800);
+        assert.equal(
+          await page.locator("[data-agent-bring-card]:visible").count(),
+          0,
+          "agent-bring: the ✕ hides the card in this room",
+        );
+        await context.close();
+      }
   }
   if (flag("agents-wizard")) {
     // "Seus agents" opens in place (an accordion), and "Adicionar agent" is a dialog in two steps (a bottom drawer on

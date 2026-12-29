@@ -34,6 +34,8 @@ export type RoomAgentState = {
   now: number;
   hasAgent: boolean | null;
   startDismissed: boolean;
+  /** The room's "Trazer seu @claude pra esta sala?" card (3B) was closed here: its ✕ hides it in this room only. */
+  bringDismissed: boolean;
   welcome: boolean;
   setupFeedback: boolean;
   listeningFeedback: boolean;
@@ -86,6 +88,7 @@ export function createRoomAgentSession(
     now: clock.now(),
     hasAgent: null,
     startDismissed: stored(`vb.start.${roomId}`, "off"),
+    bringDismissed: stored(`vb.bring.${roomId}`, "off"),
     welcome: false,
     setupFeedback: false,
     listeningFeedback: false,
@@ -611,9 +614,9 @@ export function createRoomAgentSession(
     setRequest(send: RequestRoomCommand) {
       if (active) request = send;
     },
-    dismissBanner(_kind: "start") {
+    dismissBanner(kind: "start" | "bring") {
       if (!current()) return;
-      const key = `vb.start.${roomId}`;
+      const key = `vb.${kind}.${roomId}`;
       try {
         options.storage?.setItem(key, "off");
       } catch {
@@ -621,7 +624,9 @@ export function createRoomAgentSession(
       }
       state.update((value) => ({
         ...value,
-        startDismissed: true,
+        ...(kind === "start"
+          ? { startDismissed: true }
+          : { bringDismissed: true }),
       }));
     },
     closeWelcome() {
