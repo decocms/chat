@@ -317,3 +317,19 @@ describe("the first seen rows come from thread_reads", () => {
     expect(t.b.get("seen_seed_v1")).toBe("1");
   });
 });
+
+describe("the triage shows a thread without reading it (Dex)", () => {
+  test("its preview of the thread and a peek look move no read and no seen", async () => {
+    const t = book();
+    await post(t, BIA, "t1");
+    t.b.triageThread(ROOM, "t1", ANA);
+    t.b.roomHere(ROOM, ANA, "t1", true, true); // a peek (the Home's look), not a reading one
+    await t.settle();
+    await post(t, BIA, "t1"); // a message while the triage shows it
+    expect(seenOf(t.b, ANA)).toEqual({});
+    expect(legacyOf(t.b, ANA)).toBe(0);
+    expect(
+      t.b.sql.exec(`SELECT 1 FROM thread_reads WHERE email = ?`, ANA).toArray(),
+    ).toHaveLength(0);
+  });
+});
