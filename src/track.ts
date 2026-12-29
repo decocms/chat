@@ -92,7 +92,10 @@ function emitOtelLog(name: string, opts: TrackOpts): void {
       authorization: `Bearer ${_otelToken}`,
     },
     body: JSON.stringify(body),
-  }).catch(() => {});
+  }).then(
+    (r) => { if (!r.ok) console.error("otel emit", r.status); r.body?.cancel(); },
+    () => {},
+  );
   _waitUntil(p);
 }
 
