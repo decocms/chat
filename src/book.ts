@@ -14,6 +14,8 @@ const HTTP_HERE_MS = 75_000;
 const PARTICIPATION_SQL = `deleted IS NULL AND for_who IS NULL AND quiet_line IS NULL`;
 /** The most read points (src/forYou.ts read_id) that one for_you batch writes (Book.forYouFlush). */
 const FOR_YOU_READS_MAX = 100;
+/** The people's "seen" rows that seenFor sends for one thread (newest first); the room has no cap of its own. */
+const SEEN_PER_THREAD = 50;
 const INBOX_PREVIEW_SQL = `${PARTICIPATION_SQL} AND private_to IS NULL
   AND (tag IS NULL OR tag NOT IN ('issue', 'call', 'presence'))`;
 /** One person's room open over HTTP (room.here): the thread, until when, and whether it is only a look from the Home.
@@ -984,6 +986,14 @@ export class Book extends DurableObject<Env> {
     if (this.get("private_asks_v1") !== "1") {
       for (const q of BACKFILL_SQL) this.sql.exec(q);
       this.set("private_asks_v1", "1");
+    }
+    // TEMPORARY (remove in a follow-up pull request once every room ran it, docs/housekeeping.md): the first seen rows
+    // come from each person's per-thread read point (thread_reads). Without them, the web drops the p: person rows as
+    // soon as `seen` is in the snapshot, and every message lost its faces until someone looked at its thread again
+    // (review of #1627).
+    if (this.get("seen_seed_v1") !== "1") {
+      this.seedSeen();
+      this.set("seen_seed_v1", "1");
     }
     // One send = one message: a retry with the same client_id finds the first one (byClientId).
     this.sql.exec(
@@ -14020,12 +14030,42 @@ export class Book extends DurableObject<Env> {
   /** What each person saw, per thread (the "Lido" under the messages): the newest message of that thread they looked
    *  at, with the tab shown and focused (seenIn). An agent's read is never here: it is the agent's own receipt. */
   seenFor(): NonNullable<Room["seen"]> {
+    // The cap is per thread, not per room: with one cap for the room, a busy room (10 people x 21 threads) dropped
+    // every row of its older threads, and the web drew no person's "Lido" there (review of #1627).
     return this.sql
       .exec<{ email: string; thread: string; read: number; ts: number }>(
-        `SELECT email, thread, read, ts FROM receipts WHERE ts > ? AND substr(agent, 1, 2) = 's:' AND thread IS NOT NULL ORDER BY ts DESC LIMIT 200`,
+        `SELECT email, thread, read, ts FROM (
+           SELECT email, thread, read, ts, ROW_NUMBER() OVER (PARTITION BY thread ORDER BY ts DESC) AS n
+           FROM receipts WHERE ts > ? AND substr(agent, 1, 2) = 's:' AND thread IS NOT NULL
+         ) WHERE n <= ? ORDER BY ts DESC`,
+        Date.now() - 14 * 864e5,
+        SEEN_PER_THREAD,
+      )
+      .toArray();
+  }
+  /** TEMPORARY (see the constructor): one s:<thread>:<email> row per person and thread from thread_reads, with the ts
+   *  of the message read (the look was at or after it). Rows older than seenFor's 14 days are not written. An s: row
+   *  that exists stays. */
+  seedSeen() {
+    const rows = this.sql
+      .exec<{ email: string; thread: string; read: number; ts: number }>(
+        `SELECT r.email AS email, r.thread AS thread, r.last_id AS read, m.ts AS ts
+         FROM thread_reads r JOIN messages m ON m.id = r.last_id
+         WHERE r.last_id > 0 AND m.ts > ?`,
         Date.now() - 14 * 864e5,
       )
       .toArray();
+    for (const r of rows)
+      if (r.email !== "ai" && !isRecorder(r.email) && r.email.includes("@"))
+        this.sql.exec(
+          `INSERT OR IGNORE INTO receipts (agent, email, who, read, delivered, ts, thread) VALUES (?, ?, '', ?, ?, ?, ?)`,
+          `s:${r.thread}:${r.email}`,
+          r.email,
+          r.read,
+          r.read,
+          r.ts,
+          r.thread,
+        );
   }
   async pushReceipts() {
     this.broadcast({
@@ -14039,21 +14079,35 @@ export class Book extends DurableObject<Env> {
    *  forward; a push only when it moved. */
   seenIn(email: string, thread: string, upto: number) {
     if (email === "ai" || isRecorder(email) || !email.includes("@")) return;
-    const moved =
+    const key = `s:${thread}:${email}`;
+    const before =
       this.sql
-        .exec(
-          `INSERT INTO receipts (agent, email, who, read, delivered, ts, thread) VALUES (?, ?, '', ?, ?, ?, ?)
-           ON CONFLICT(agent) DO UPDATE SET read = excluded.read, delivered = excluded.delivered, ts = excluded.ts
-           WHERE receipts.read < excluded.read RETURNING agent`,
-          `s:${thread}:${email}`,
-          email,
-          upto,
-          upto,
-          Date.now(),
-          thread,
-        )
-        .toArray().length > 0;
-    if (!moved) return;
+        .exec<{
+          read: number;
+        }>(`SELECT read FROM receipts WHERE agent = ?`, key)
+        .toArray()[0]?.read ?? 0;
+    // Each look refreshes ts, also when read does not move: a quiet thread that people still open keeps its faces past
+    // the 14 days of seenFor (review of #1627). p:<email> too, as markRead refreshed it on each open before.
+    const now = Date.now();
+    this.sql.exec(
+      `INSERT INTO receipts (agent, email, who, read, delivered, ts, thread) VALUES (?, ?, '', ?, ?, ?, ?)
+       ON CONFLICT(agent) DO UPDATE SET read = max(read, excluded.read), delivered = max(delivered, excluded.delivered),
+         ts = excluded.ts`,
+      key,
+      email,
+      upto,
+      upto,
+      now,
+      thread,
+    );
+    if (upto <= before) {
+      this.sql.exec(
+        `UPDATE receipts SET ts = ? WHERE agent = ?`,
+        now,
+        `p:${email}`,
+      );
+      return;
+    }
     this.receipt({
       agent: `p:${email}`,
       email,

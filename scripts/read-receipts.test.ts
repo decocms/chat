@@ -241,3 +241,79 @@ describe("an older server (no seen)", () => {
     expect(footerReceipts({ receipts }, "t1")).toEqual(receipts);
   });
 });
+
+describe("seen in a busy room", () => {
+  test("every thread keeps its people's seen past 200 (person, thread) pairs", async () => {
+    const t = book();
+    const threads = Array.from({ length: 21 }, (_, i) => `b${i}`);
+    const people = Array.from({ length: 11 }, (_, i) => `p${i}@x.com`);
+    for (const thread of threads) {
+      const id = await post(t, BIA, thread);
+      for (const email of people) t.b.seenIn(email, thread, id);
+    }
+    const seen = t.b.seenFor();
+    for (const thread of threads)
+      expect(
+        seen.filter((s) => s.thread === thread && s.email !== BIA),
+      ).toHaveLength(people.length);
+  });
+
+  test("a look that moves nothing keeps the thread's seen past 14 days", async () => {
+    const t = book();
+    const id = await post(t, BIA, "t1");
+    t.b.seenIn(ANA, "t1", id);
+    const old = Date.now() - 15 * 864e5;
+    t.b.sql.exec(
+      `UPDATE receipts SET ts = ? WHERE agent = ?`,
+      old,
+      `s:t1:${ANA}`,
+    );
+    t.b.sql.exec(`UPDATE receipts SET ts = ? WHERE agent = ?`, old, `p:${ANA}`);
+    expect(seenOf(t.b, ANA)).toEqual({});
+    t.b.seenIn(ANA, "t1", id); // Ana opens t1 again; nothing new there
+    expect(seenOf(t.b, ANA)).toEqual({ t1: id });
+    expect(legacyOf(t.b, ANA)).toBe(id);
+  });
+});
+
+describe("the first seen rows come from thread_reads", () => {
+  test("old messages keep their faces after the deploy", async () => {
+    const t = book();
+    const id = await post(t, BIA, "t1");
+    // A room from before seen: per-thread read points, no s: rows.
+    t.b.sql.exec(`DELETE FROM receipts WHERE substr(agent, 1, 2) = 's:'`);
+    for (const email of [ANA, "ai", "rec@call-recorder.invalid"])
+      t.b.sql.exec(
+        `INSERT OR REPLACE INTO thread_reads (email, thread, last_id) VALUES (?, 't1', ?)`,
+        email,
+        id,
+      );
+    t.b.seedSeen();
+    expect(seenOf(t.b, ANA)).toEqual({ t1: id });
+    expect(
+      t.b
+        .seenFor()
+        .map((s) => s.email)
+        .sort(),
+    ).toEqual([ANA, BIA].sort());
+    const room = { receipts: t.b.receiptsFor(), seen: t.b.seenFor() };
+    expect(footerReceipts(room, "t1").find((r) => r.email === ANA)?.read).toBe(
+      id,
+    );
+  });
+
+  test("a seen row that exists stays, and the room seeds once", async () => {
+    const t = book();
+    const a = await post(t, BIA, "t1");
+    const b = await post(t, BIA, "t1");
+    t.b.seenIn(ANA, "t1", b);
+    t.b.sql.exec(
+      `INSERT OR REPLACE INTO thread_reads (email, thread, last_id) VALUES (?, 't1', ?)`,
+      ANA,
+      a,
+    );
+    t.b.seedSeen();
+    expect(seenOf(t.b, ANA)).toEqual({ t1: b });
+    expect(t.b.get("seen_seed_v1")).toBe("1");
+  });
+});
