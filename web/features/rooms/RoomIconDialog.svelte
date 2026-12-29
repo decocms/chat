@@ -130,7 +130,7 @@
     if (!next) onclose();
   }}
   {returnFocus}
-  class="sm:max-w-md"
+  class="md:max-w-md"
 >
   <div data-room-icon-dialog={draft ? "draft" : "room"} class="space-y-4">
     <div class="flex min-w-0 items-center gap-3">
