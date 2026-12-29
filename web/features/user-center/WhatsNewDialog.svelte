@@ -71,7 +71,7 @@
         </li>{/each}
     </ul>
     <div
-      class="flex shrink-0 justify-end gap-2 border-t border-border px-4 py-3 max-md:flex-col-reverse max-md:px-6 max-md:pb-6"
+      class="flex shrink-0 justify-end gap-2 border-t border-border px-4 py-3 max-md:flex-col-reverse max-md:px-6 max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
     >
       <Button
         variant="secondary"
