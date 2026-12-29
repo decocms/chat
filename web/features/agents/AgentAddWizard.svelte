@@ -45,7 +45,7 @@
    * computer, or the first one that can open an agent, its agent and Trazer, which adds it at once with the next free
    * name (no name step). Under the box: "Usar o Codex" (the other agent on that computer) and "Outro computador" (the
    * list: the computers that are on, each with Trazer, and the off ones folded). Under them, "Outras formas": the
-   * prompt sheet (PromptLine and three steps) and "Na nuvem" (what it costs, then Configurar). With no computer that can
+   * prompt sheet (PromptLine as a two-line box, and three steps) and "Na nuvem" (what it costs, then Configurar). With no computer that can
    * open an agent, the box says why (the app closed on it, no AI on it, no app) and waits; on a phone it sends the
    * room's link. Trazendo spins in the same button; a failure turns it into "Tentar de novo" with the reason under the
    * box. Then "@nome está chegando", with where it runs folded. "Fila e status" (`queuePanel`) closes step 1.
@@ -806,7 +806,7 @@
           <DialogTitle>{text("wizSheetTitle")}</DialogTitle>
           <DialogDescription>{text("wizSheetDesc")}</DialogDescription>
         </div>
-        <PromptLine {lang} {prompt} />
+        <PromptLine {lang} {prompt} box />
         <ol class="m-0 grid list-none gap-2 p-0 text-sm">
           {#each ["wizSheet1", "wizSheet2", "wizSheet3"] as const as key, i (key)}
             <li class="flex items-start gap-2.5">
