@@ -82,9 +82,7 @@
   import { threadsBarShortcut } from "../app-navigation/shortcut";
   import { userCenterCount } from "../user-center/count";
   import { badge } from "../../../shared/state/select";
-  import { backLabel } from "../navigation/backLabel";
   import type { IconName } from "../../lib/studio/icons";
-  import { keptPhoneTab } from "../home/PhoneTabs.svelte";
   import Drawer from "../../lib/studio/Drawer.svelte";
   import DrawerContent from "../../lib/studio/DrawerContent.svelte";
   import SheetTitle from "../../lib/studio/SheetTitle.svelte";
@@ -426,18 +424,16 @@
   // thread's bar instead of the tabs, Chat always the main item (back to the conversation). The top
   // bar has ←, the title (the room over the thread's title), Busca and ⋮ (msg 3279).
   const threadBar = $derived($geometry.mobile && roomCrumb);
-  // The foot bar (Doc · Threads · Chat · Apps · Arquivos) is a room's thread's and its main chat's too (Gimenes, df22340d
-  // msg 3328): Chat is the open item there. Not a DM, a group, the smart Inbox's main (its home has the tabs) or the
-  // chat channel's.
+  // The foot bar is a room's thread's and its main chat's too (Gimenes, df22340d msg 3328). Not a DM, a group, the smart
+  // Inbox's main (its home has the tabs) or the chat channel's.
   const footBar = $derived(
     $geometry.mobile &&
       !conversation &&
       (header.thread !== "main" || (!solo && !isChatChannelId(header.room.id))),
   );
-  // The Escada bar (Gui, 2026-12-27, the approved demo): `[‹ back] [views of this place] [Mais]`, one rule in a room
-  // and a thread. A room's main: Threads · Chat · Doc (the list before the chat, one level deeper). A thread: Chat ·
-  // Doc · Apps. The call is in ⋮'s Chamada section (Gimenes msg 5130). Mais (a sheet) and ⋮ hold the panes that are not
-  // in the bar, in the Apps, Files, Team, Reminders order (msg 3325), then the side file.
+  // One bar in a room and in its threads (b1e9be13fb69, thread 4d776949, the approved prototype): Inbox · Threads · Chat
+  // · Doc · Mais. Mais (a sheet) and ⋮ hold the panes that are not in the bar, in the Apps, Files, Team, Reminders order
+  // (df22340d msg 3325), then the side file. The call is in ⋮'s Chamada section (msg 5130).
   const MENU_ORDER: readonly DocumentPane[] = [
     "apps",
     "files",
@@ -446,43 +442,18 @@
   ];
   const rank = (pane: DocumentPane) =>
     MENU_ORDER.includes(pane) ? MENU_ORDER.indexOf(pane) : MENU_ORDER.length;
-  const barOthers = $derived(
+  const menuPanes = $derived(
     panes
       .filter((item) => item.pane !== "doc")
       .sort((a, b) => rank(a.pane) - rank(b.pane)),
   );
-  const footPanes = $derived(
-    header.thread === "main"
-      ? []
-      : barOthers.filter((item) => item.pane === "apps"),
-  );
-  const menuPanes = $derived(
-    barOthers.filter((item) => !footPanes.includes(item)),
-  );
   let maisOpen = $state(false);
-  // The back slot names where it goes: the page before in the app, else the parent (backLabel). The history's entry
-  // changes with the address.
-  const appState = untrack(() => presentation.services.state);
-  const backTo = $derived.by(() => {
-    void $appState.href;
-    return backLabel({
-      from: presentation.services.actions.cameFrom(),
-      roomId: header.room.id,
-      thread: header.thread,
-      roomTitle: header.room.book.title ?? "",
-      homeTab: keptPhoneTab(),
-      title: (id) =>
-        $personal.me?.books.find((book) => book.id === id)?.title ?? undefined,
-      threadTitle: (id) => threadTitle(header.room, id),
-      t,
-    });
-  });
+  // The bar's Inbox goes to the Inbox itself, wherever you came from; ← in the top bar is the history's back.
+  const openInbox = () => presentation.oninbox?.();
   // The foot bar's Threads opens the room's threads panel (msg 3364) in a room, not in the smart Inbox, a DM or a group.
   const roomThreads = $derived(
     !solo && !header.room.book.dm && !group && !isChatChannelId(header.room.id),
   );
-  // The foot bar's Threads (msgs 3325, 3364): a room's threads panel; in the smart Inbox, whose thread list is the Inbox
-  // itself, back to the Inbox's list.
   const threadsOpen = $derived($geometry.sheet === "side");
   // The main chat's threads list is the room's page on a phone (`?threads=1`, Gui a7a426c0): Chat swaps it for the
   // main chat in place, and ← leaves the room. Over a thread it is a panel, closed as the others.
@@ -1009,7 +980,7 @@
       >{/if}
   </div>
 </header>
-{#snippet paneItem(item: (typeof barOthers)[number])}<DropdownMenuItem
+{#snippet paneItem(item: (typeof menuPanes)[number])}<DropdownMenuItem
     data-phone-more-item={item.pane}
     aria-current={sheetPane === item.pane ? "page" : undefined}
     class="aria-[current=page]:bg-accent"
@@ -1108,32 +1079,28 @@
           >{/each}{/if}</DropdownMenuGroup
     >{/if}{/snippet}
 
-{#if footBar}<!-- The Escada bar (Gui, 2026-12-27): ‹ back, this place's views, Mais. The same bar as the home's tabs
-    (PhoneBar). It hides while the keyboard is open (`data-keyboard`, watchKeyboard: not the focus, Gimenes msg 3238); the
-    room keeps its place under the composer (RoomScene's tabbar). A level change slides the whole page, bar too
-    (navigation/slide.ts, off with prefers-reduced-motion). --><PhoneBar
+{#if footBar}<!-- The room's bar: the same in a room and in its threads, and the same component as the home's tabs. It hides
+    while the keyboard is open (`data-keyboard`, watchKeyboard: not the focus, Gimenes msg 3238); the room keeps its
+    place under the composer (RoomScene's tabbar). --><PhoneBar
     data-phone-thread-bar
     aria-label={t("Barra da thread")}
     class="[:root[data-keyboard]_&]:hidden"
-    >{#key header.thread}<Snapshot value={header.thread}
-        >{#snippet children(expectedThread)}<PhoneBarItem
-            data-phone-back-slot
-            label={backTo}
-            aria-label={t("Voltar para {place}", { place: backTo })}
-            icon="chevron-left"
-            {t}
-            class="my-2 h-10 flex-[1.25] border-r border-border font-semibold text-foreground"
-            onclick={(event) => {
-              if (!live(event) || !current()) return;
-              // Up a level, not out of a pane: a pane's own entry closes first, then back runs.
-              if ($geometry.sheet && !threadsPage) {
-                layout.closeSheet();
-                if (layout.deferNavigation(() => back(expectedThread))) return;
-              }
-              back(expectedThread);
-            }}
-          />{/snippet}</Snapshot
-      >{/key}{#if header.thread === "main"}<PhoneBarItem
+    ><PhoneBarItem
+      data-phone-thread-item="inbox"
+      label={t("Inbox")}
+      icon="cube"
+      vivid
+      {t}
+      onclick={(event) => {
+        if (!live(event) || !current()) return;
+        // A pane's own entry closes first, so Back from the Inbox comes to the conversation.
+        if ($geometry.sheet && !threadsPage) {
+          layout.closeSheet();
+          if (layout.deferNavigation(openInbox)) return;
+        }
+        openInbox();
+      }}
+    />{#if roomThreads}<PhoneBarItem
         data-phone-thread-item="threads"
         label={t("Threads")}
         icon="layers-two-01"
@@ -1163,25 +1130,11 @@
         onclick={(event) => {
           if (live(event) && current()) onPane?.("doc");
         }}
-      />{/if}{#each footPanes as item (item.pane)}<PhoneBarItem
-        data-phone-thread-item={item.pane}
-        data-room-pane-button={item.pane}
-        label={item.label}
-        icon={item.icon}
-        active={sheetPane === item.pane}
-        {t}
-        onclick={(event) => {
-          if (live(event) && current()) onPane?.(item.pane);
-        }}
-      />{/each}<PhoneBarItem
+      />{/if}<PhoneBarItem
       data-phone-thread-item="mais"
       label={t("Mais")}
       icon="dots-horizontal"
-      active={maisOpen ||
-        (!!sheetPane &&
-          sheetPane !== "doc" &&
-          !footPanes.some((item) => item.pane === sheetPane)) ||
-        (threadsOpen && !threadsPage && header.thread !== "main")}
+      active={maisOpen || (!!sheetPane && sheetPane !== "doc")}
       {t}
       onclick={(event) => {
         if (live(event) && current()) maisOpen = true;
@@ -1194,17 +1147,7 @@
       data-phone-mais-sheet
       class="gap-1 overflow-y-auto px-3 font-sans text-sm"
       ><SheetTitle class="sr-only">{t("Mais")}</SheetTitle>
-      <div
-        aria-hidden="true"
-        class="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-border"
-      ></div>
-      {#if header.thread !== "main" && roomThreads}{@render maisRow(
-          "threads",
-          t("Threads"),
-          "layers-two-01",
-          threadsOpen,
-          () => header.onopenside(),
-        )}{/if}{#each menuPanes as item (item.pane)}{@render maisRow(
+      {#each menuPanes as item (item.pane)}{@render maisRow(
           item.pane,
           item.label,
           item.icon,

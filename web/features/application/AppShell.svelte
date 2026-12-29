@@ -563,7 +563,7 @@
     } catch {
       /* No storage: the tab resets on the next load. */
     }
-    if ($application.route.kind !== "home") services.actions.home();
+    if ($application.route.kind !== "home") services.actions.upHome();
     else scrollTo({ top: 0 });
   }
   // Phones: Settings has only a back in its bar (Gimenes #4068). It returns to the page you came
@@ -1310,7 +1310,10 @@
           data-room-root
           class="h-full min-h-0 min-w-0 overflow-hidden"
         >
-          {@render roomSnippet({ services })}
+          {@render roomSnippet({
+            services,
+            oninbox: () => pickPhone("inbox"),
+          })}
         </div>{/if}
     </div>
   {/if}
