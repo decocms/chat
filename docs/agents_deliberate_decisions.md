@@ -9915,6 +9915,47 @@ so the bot needs no state; the first `text` goes with a new thread only.
 - Undo: Revert the commit.
 - Status: open
 
+### 2026-12-24 · feat/agent-needs-you-notice · "Your agent needs you on its screen"
+
+- Agent: claude-opus-5-6
+- Context: An agent that stops at a question on its own screen read as "trabalhando". The owner approved a notice in the presence line and in "Seus agents", with no new panel and no new command.
+- Decision:
+  - The signal is the `ack` status `blocked` that exists. No new table, route or event. Old CLIs and the native apps read the same rows.
+  - The server hides `acks.note` from everyone but the agent's person, in each read and in `ackRows`. Before, the room got it. An app that shows the note to other people now gets null.
+  - The notice is on the last line of the chat, not under the request. That line always has its 24px, so nothing moves. On a phone the text has two short lines inside those 24px, and is cut after them.
+  - The bar over the composer does not show this wait (`b`) any more. It said the same thing again, its "Responder" had no meaning for a question on a screen, and its row moved the chat 36px. The Inbox still lists the wait. A reply in the thread, "Tentar de novo" and the agent's next move clear it.
+  - A question of the agent in the room wins over the screen notice, in any thread. The runner's `blocked` sends no second push when the agent is already blocked or its question is open.
+  - `ack` has one new field, `unblock: true`. With `status: "doing"` the server could open a thread for a message that the agent never took.
+  - When a person turns an agent off (also "Tentar de novo"), the room takes the notice back, because an agent that is off cannot ack.
+  - An agent on no request (a login, "trust this folder?") has its notice on the person's latest message. That row has a null note. It is deleted when the notice goes, so nobody reads that the agent works on that message.
+  - The runner tries a failed call again after a minute. A runner that starts takes back once the notice of each terminal that is not blocked, because an earlier runner may have said it.
+  - ✓ on the wait in the Inbox takes the notice from the room too. It is the way out for an agent opened by hand that never posts again.
+  - The word "terminal" is out of these texts: "na tela dele". The app still reads the old texts of stored waits.
+  - "3 failed starts" counts the starts that failed with the reason `bind` (its terminal opened and its program did not take the agent). Other reasons still say "reconectando sozinho…".
+- Other options: a new event with its own privacy (more code, and old apps show nothing). Keep the reason for the room (a command or a path of one person's computer).
+- Risk: medium. The notice of an agent opened by hand stays until its next post, a reply, or ✓ in the Inbox.
+- Undo: revert the commit. To take away only the web notice, remove `web/features/chat/stopped.ts` and what imports it.
+- Status: open. Its person's part moved to the row over the field (feat/composer-slot, below). The rest is as written.
+
+### 2026-12-24 · feat/terminal-from-path · Which terminal opens a new agent session
+
+- Agent: claude-opus-5-6
+- Context: The product owner decided the rule: a new session uses the `hc` (herdr) on PATH, else the runner's own PTY where it can run. The person's choice always wins, and a session that runs keeps its host. The rule does not say what to do in the cases below. It replaces the choice of #1610.
+- Decision:
+  - The `hc` that the app ships is not "on PATH". On macOS, a person with no `hc` of their own gets native terminals. The `.deb` puts its `hc` in `/usr/bin`, so there it is on PATH.
+  - An app opened from Finder has a short PATH. "On PATH" is then: that PATH, the folders where CLIs install, and what the login shell finds.
+  - An `hc` on PATH that does not answer, or that has not the arguments that the runner uses, counts as "none", with a warning. If the runner's agents run in it now, `watch` does not start, because each agent would run twice.
+  - "It cannot be known" is not "no agents": if that `hc` does not answer and the process list cannot be read, `watch` does not start, and a native runner opens nothing and tries again. On Linux with no `ps`, the list comes from `/proc`.
+  - A choice (`--terminals`, `DECO_CHAT_TERMINALS`) that cannot run is an error. Before, the other host took its place with a warning. An unknown value is an error too. An `hc` that is too old is also an error when native terminals cannot run, because each open would fail.
+  - A native runner reads the sessions that herdr has and does not close them. Before, it closed them and opened them again. If herdr does not run, the runner does not call `hc`, because each call starts herdr-core.
+  - The runner waits 2 minutes before it ends a session from before its start whose agent herdr does not know. Before, it ended it at once.
+  - `deco-chat doctor` has the check `terminals` in place of `hc`.
+  - A native session ends with its runner. The next runner takes back once the "needs you on its screen" notice of each agent that it opens, because the screen of the earlier session is gone.
+- Other options: Use the app's `hc` before native terminals (nothing changes for users of the app, but the rule says PATH). Fall back with a warning when a choice cannot run (it hides that the choice has no effect).
+- Risk: medium. Most macOS users of the app get native terminals for new sessions. These end with the runner (an update, or the app closed) and open again with their conversation, and they have no viewer.
+- Undo: Set `DECO_CHAT_TERMINALS=hc`, or revert the pull request. The native sessions end with their runner, and open in herdr.
+- Status: open
+
 ### 2026-12-24 · feat/composer-slot · One slot over the field, one thing at a time
 
 - Agent: claude-opus-5-6
@@ -9930,6 +9971,7 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - The connection shows on the home too. Before, it showed only in a room.
   - The icon of a result comes from the punctuation of the catalogue (`noticeTone`): a failure ends with a period. The callers did not change.
   - The call's notices and "Thread criada em …" are results in the slot. In the full screen of a call, or with its chat hidden, the stage draws the slot over its controls: a page in full screen shows only the stage.
+  - An agent of yours that stopped is in the slot and not on the presence line. This replaces the owner's part of feat/agent-needs-you-notice (2026-12-24). Other people keep the quiet line.
   - There is no `track()` event: the browser app has no event path (the same as earlier entries).
 - Other options: Keep the request open on arrival (it takes the field from a person who types). Two pull requests (production would show two concepts between them). A flag (two paths to keep).
 - Risk: medium. Each notice of the web app goes through this code. iOS, Android and desktop keep the old behavior.
@@ -10314,5 +10356,46 @@ so the bot needs no state; the first `text` goes with a new thread only.
   - `sharedReport` uses it for the stored report, the lease and the write of the result, so the costs and AI spend reports get it too. The growth route uses it for the room check.
 - Other options: Only add longer waits (the reads outside the scans still fail). Answer 503 and let the app ask again (every app copy needs a change). Find what overloads D1: necessary, but separate work.
 - Risk: low. With D1 busy and nothing stored, a request can wait more than 10 seconds for each statement that fails. An overload that lasts longer still answers 500. This does not reduce the load on D1.
+- Undo: Revert the pull request.
+- Status: open
+
+## Channel bots post images (2026-12-28)
+
+A channel bot (a Studio channel, for example) needs to show what it checked, such as a screenshot of a preview, in
+the thread where people review its work. The post route takes only text (16 KB of JSON), so a bot could only link to
+an image somewhere else.
+
+- A separate route, `POST /bot/<id>/rooms/<room>/image`, takes `multipart/form-data`, so the 16 KB limit of the post
+  route stays as it is and the bytes never go through JSON as base64.
+- It reuses the agent upload path: `storeFile` (size limit, `UPLOAD_LIMIT`), `agentPost` with the file id and
+  `announceFiles` after the line. No new storage, table or token.
+- Only PNG, JPEG and WebP, at most 5 MB, and the declared type must match the first bytes. A bot has no reason to
+  post HTML, which a room would draw as an embed, or other files today.
+- One call stores and posts, so a bot cannot attach a file id it does not own. A retry with the same `client_id`
+  is answered before the file is stored, so a retry leaves no orphan file.
+- The repeat check compares the caption the way it was stored: `agentPost` stores text with its mentions as links, so
+  `Book.agentRepeatLinked` links the raw caption first. The MCP html path (`src/agent.ts`) had the same raw-vs-linked
+  mismatch and uses it too.
+- The body is read with `requestBytes` (bounded, chunked or not) before `formData()`, so a body with no
+  `Content-Length` cannot make the Worker buffer more than 5 MB + 16 KB.
+- Known gap: two concurrent first calls with one `client_id` can both pass the repeat check and both store the file;
+  `agentPost` answers the second as a repeat of the first, and its file stays unattached. Rare (a client retrying before the first
+  answer), and the cost is one stored file, so no lock.
+
+### 2026-12-29 · feat/phone-room-bar · The phone's room bar: open points
+
+- Agent: claude-opus-5-6
+- Context: The owner approved a prototype (deco.chat b1e9be13fb69, thread 4d776949): on a phone, a room and its threads have one bar, Inbox · Threads · Chat · Doc · Mais, and a room opens on Threads. This replaces the back slot of the Escada bar (feat/phone-escada-bar). The prototype left some points open in this app.
+- Decision:
+  - A DM and a group do not change: a tap opens the conversation, with no foot bar. They have no threads list and no Doc.
+  - A room with no threads opens on Threads too, with its empty state, and Chat is one tap away. In the prototype, Chat is off until a thread is open. Here Chat then opens the room's main chat, as before.
+  - A room that you just joined, a new room and a room link in a message keep their target, the main chat. A tap on a room in a list was on Threads already (`roomHome`).
+  - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread.
+  - A thread of the smart Inbox has no Threads item: the smart Inbox has no threads panel.
+  - Inbox adds a history entry. It has no number, as in the prototype. The cube keeps its colour, as in the prototype, although the home's bar draws it grey when it is not open: grey and faded, it was hard to see in the light theme.
+  - Mais drew two drag handles. It now has only the drawer's own.
+  - The name of the page before (`navigation/backLabel.ts` and `vbFrom` in the history state) had no other user, so it is deleted.
+- Other options: Turn Chat off with no thread open (the main chat would have no way in). Open Chat when a room has no threads (a room would open in two ways). Go back through the history until the Inbox (it loses the thread for Back).
+- Risk: low. The bar no longer names the page before; the top bar's ← still goes there.
 - Undo: Revert the pull request.
 - Status: open

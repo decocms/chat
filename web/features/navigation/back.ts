@@ -5,8 +5,6 @@
 const MARK = "vbInApp";
 /** The entry's place in the app's history: Back has a lower one, Forward a higher one (navigation/motion.ts). */
 const PLACE = "vbAt";
-/** The address of the entry under this one (path, query and hash), for the phone bar's back label. */
-const FROM = "vbFrom";
 
 const fields = (state: unknown): Record<string, unknown> =>
   state && typeof state === "object" && !Array.isArray(state)
@@ -19,33 +17,17 @@ export const entryPlace = (state: unknown): number => {
   return typeof at === "number" ? at : 0;
 };
 
-/** The state of a new entry that the app pushes over the one with `state`, which is at `from`. */
-export const inAppEntry = (
-  state: unknown,
-  from?: string,
-): Record<string, unknown> => ({
+/** The state of a new entry that the app pushes over the one with `state`. */
+export const inAppEntry = (state: unknown): Record<string, unknown> => ({
   [MARK]: true,
   [PLACE]: entryPlace(state) + 1,
-  ...(from ? { [FROM]: from } : {}),
 });
 
-/** The state for replaceState on the current entry: the mark (and where it came from) stays if it was there. */
+/** The state for replaceState on the current entry: the mark stays if it was there. */
 export function keepInApp(state: unknown): Record<string, unknown> | null {
   const kept = fields(state);
   return kept[MARK] === true
-    ? {
-        [MARK]: true,
-        [PLACE]: entryPlace(state),
-        ...(typeof kept[FROM] === "string" ? { [FROM]: kept[FROM] } : {}),
-      }
-    : null;
-}
-
-/** The address of the page that back pops to, when it is a page of this app; else null. */
-export function entryFrom(state: unknown): string | null {
-  const kept = fields(state);
-  return kept[MARK] === true && typeof kept[FROM] === "string"
-    ? kept[FROM]
+    ? { [MARK]: true, [PLACE]: entryPlace(state) }
     : null;
 }
 

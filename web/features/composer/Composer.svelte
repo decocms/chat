@@ -16,10 +16,12 @@
   } from "./asks";
   import {
     reviewRow,
+    stoppedRow,
     waitRow,
     type SlotCard,
     type SlotNeedView,
   } from "./slotRows";
+  import { ownStopped, stoppedAgents, stoppedWait } from "../chat/stopped";
   import { SNACK_COPY } from "../snackbar/model";
   import { snackbar } from "../snackbar/store";
   import { firstDone, reviewJumps, type DoneWait } from "../waits/doneAction";
@@ -37,7 +39,7 @@
   import { whenText } from "../schedule/times";
   /**
    * The composer of a thread: the field, and what waits for you here as one row over it (ComposerSlot): your Claude's
-   * questions, your agent stuck in the terminal, a message for you, a review. A question opens under its row (AskCard).
+   * questions, your agent that stopped, a message for you, a review. A question opens under its row (AskCard).
    * Its last option, "Outra coisa…", hands over to the field: what you type there is a reply to the question, so it
    * answers it. An answer or a close the room took drops its question at once; the room's update confirms it.
    */
@@ -246,25 +248,36 @@
   // "Desfazer" goes: its time ended, ✕, a second ✓ Feito, or you left the thread.
   const UNDO_MS = 5_000;
   let undo: number | undefined;
+  let cleared = $state<string[]>([]);
   const settleUndo = () => {
     if (undo !== undefined) snackbar.dismiss({ id: undo });
     undo = undefined;
   };
-  function finish(wait: DoneWait) {
+  /** `done`: what else shows it (an agent that stopped, from the room's acks) leaves with it. */
+  function finish(wait: DoneWait, done?: string) {
     settleUndo();
+    if (done) cleared = [...cleared, done];
+    const back = () => (cleared = cleared.filter((key) => key !== done));
     const hold = props.hideWait?.(wait.ref),
       // This room's resolve: the composer may show another room when Desfazer's time is up.
       resolveWait = props.resolveWait;
     undo = snackbar.notice(
       t("Feito"),
       UNDO_MS,
-      { label: t("Desfazer"), run: () => hold?.settle("refused") },
+      {
+        label: t("Desfazer"),
+        run: () => {
+          back();
+          hold?.settle("refused");
+        },
+      },
       {
         tone: "done",
         onend: () =>
-          void Promise.resolve(resolveWait?.(wait.ref)).then((ok) =>
-            hold?.settle(ok ? "ok" : "refused"),
-          ),
+          void Promise.resolve(resolveWait?.(wait.ref)).then((ok) => {
+            if (!ok) back();
+            hold?.settle(ok ? "ok" : "refused");
+          }),
       },
     );
   }
@@ -435,31 +448,67 @@
       },
     };
   });
-  const needs = $derived.by((): SlotNeedView[] => {
-    const wait = (kind: "b" | "m"): SlotNeedView[] => {
-      const one = firstDone(waits, [kind]);
-      if (!one) return [];
-      // The agent's own line, or who wrote the message.
-      const from =
-        kind === "m" ? one.author_name || props.vb.name(one.author) : "";
+  // An agent of yours that stopped (chat/stopped.ts): "Tentar de novo" opens it again. ✓ Feito resolves its wait (b),
+  // which takes the notice from the room too: the way out for an agent opened by hand. Its question may be in another
+  // thread: "Responder" goes there.
+  const stopped = $derived.by((): SlotNeedView[] => {
+    if (props.hidden) return [];
+    const wait = waits.find((one) => one.ref.startsWith("b"));
+    // The wait can come before the room's ack: the picture of the thread (RoomSkeleton) has only the wait.
+    if (
+      wait &&
+      ![...stoppedAgents(props.room, now).values()].some(
+        (at) => at.ask || at.ack?.email === props.room.me,
+      )
+    )
       return [
         {
-          ...waitRow(
-            one,
-            t,
-            from,
-            () => reply(one),
-            () => finish(one),
-          ),
-          id: one.ref,
-          kind: kind === "b" ? "stuck" : "message",
+          ...stoppedRow(t, { note: wait.text, done: () => finish(wait) }),
+          id: wait.ref,
+          kind: "stuck",
         },
       ];
-    };
+    return ownStopped(props.room, props.thread, now).flatMap(({ ack, ask }) => {
+      const key = `stopped:${ack.agent_id ?? ack.name ?? ack.who}:${ack.ts}`;
+      if (cleared.includes(key)) return [];
+      const { machine, retry } = props.stoppedAgent?.(ack) ?? {},
+        own = stoppedWait(waits, ack);
+      return [
+        {
+          ...stoppedRow(t, {
+            agent: ack.name || ack.who,
+            machine,
+            note: ack.note,
+            ...(ask
+              ? { answer: () => props.navigate(ask.id, ask.thread) }
+              : { retry, done: own && (() => finish(own, key)) }),
+          }),
+          id: key,
+          kind: "stuck" as const,
+        },
+      ];
+    });
+  });
+  const needs = $derived.by((): SlotNeedView[] => {
+    const message = firstDone(waits, ["m"]);
     return [
       ...(askNeed ? [askNeed] : []),
-      ...wait("b"),
-      ...wait("m"),
+      ...stopped,
+      ...(message
+        ? [
+            {
+              ...waitRow(
+                message,
+                t,
+                message.author_name || props.vb.name(message.author),
+                () => reply(message),
+                () => finish(message),
+              ),
+              id: message.ref,
+              kind: "message" as const,
+            },
+          ]
+        : []),
       ...(jumps.length
         ? [
             {

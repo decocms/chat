@@ -91,7 +91,7 @@ import {
   resumeRoomThread,
   type RoomVisits,
 } from "../navigation/recent";
-import { entryFrom, entryPlace, goBack } from "../navigation/back";
+import { entryPlace, goBack } from "../navigation/back";
 import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
@@ -783,6 +783,15 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
   let place = entryPlace(browser.history.state);
   /** The top bar's back is going to the parent route: no page of the app is before this one. */
   let goingUp = false;
+  /** Runs a navigation to a page over this one: a phone slides this page out. */
+  function up(go: () => void) {
+    goingUp = true;
+    try {
+      go();
+    } finally {
+      goingUp = false;
+    }
+  }
   function pop(drawn = false) {
     if (!active || sessionDenied) return;
     const next = entryPlace(browser.history.state),
@@ -1424,18 +1433,11 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
         navigate({ roomId: room, thread, inbox: true }),
       navigate,
       home: () => navigate("/"),
+      /** The home, from a page under it: the phone's foot bar's Inbox. A new history entry, so Back comes to this page. */
+      upHome: () => up(() => navigate("/")),
       /** The top bar's back: the page before, if it is in the app; else `fallback`, the parent route. */
       back: (fallback: () => void) =>
-        goBack(browser.history, () => {
-          goingUp = true;
-          try {
-            fallback();
-          } finally {
-            goingUp = false;
-          }
-        }),
-      /** The address that back pops to, when that page is in the app (navigation/back.ts); else null. */
-      cameFrom: () => entryFrom(browser.history.state),
+        goBack(browser.history, () => up(fallback)),
       archived: () => navigate("/archived"),
       openAccount,
       logout,

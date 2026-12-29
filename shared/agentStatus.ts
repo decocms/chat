@@ -5,7 +5,8 @@
 //
 // It reads only what the room's agents answer has (GET /api/books/:id/agents, RoomAgentRow): the stage now
 // (shared/agentStage.ts), and for a runner's agent that failed since it last listened, `retries` and `fail_reason`.
-// A login screen or a question in the terminal has no signal in that answer yet: no status for them (follow-up).
+// `stopped` is not in that answer: it comes from the room's acks (the app's own reading, web/features/chat/stopped.ts).
+// A login screen has no signal yet: no status for it (follow-up).
 
 import { agentStage, RELAUNCH_MAX, type StageInput } from "./agentStage";
 import type { AgentStageReason } from "./agentStage";
@@ -29,6 +30,10 @@ export type AgentStatusKind =
   | "update"
   /** Its machine does not have its client. */
   | "install"
+  /** It stopped at something only its own screen can answer, or its program did not start START_FAILS times in a row. */
+  | "needs"
+  /** Its question waits for its person in the room. */
+  | "asked"
   /** A session opened by hand whose terminal closed: only its person opens it again, in a terminal. It has no switch
    *  (owner, msg 7481: "o switch on só funciona para managed"), only edit and remove. */
   | "closed"
@@ -59,6 +64,8 @@ const TONE: Record<AgentStatusKind, AgentStatusTone> = {
   stuck: "bad",
   update: "bad",
   install: "bad",
+  needs: "bad",
+  asked: "bad",
   closed: "bad",
   off: "off",
 };
@@ -66,7 +73,11 @@ const ACTION: Partial<Record<AgentStatusKind, AgentStatusAction>> = {
   stuck: "retry",
   update: "update",
   install: "install",
+  needs: "retry",
 };
+/** After this many failed starts in a row (its terminal opened, its program never took the agent) the line stops saying
+ *  "reconectando sozinho…": what stops it is on its screen. The server still tries (RELAUNCH_MAX). */
+export const START_FAILS = 3;
 const of = (kind: AgentStatusKind): AgentStatus => ({
   kind,
   tone: TONE[kind],
@@ -78,6 +89,8 @@ export type AgentStatusInput = StageInput & {
   retries?: number;
   /** Why its last start failed (RoomAgentRow.fail_reason); sent with retries. */
   fail_reason?: AgentStageReason;
+  /** It stopped at a question: on its own screen, or in the room. */
+  stopped?: "screen" | "room";
 };
 
 /** The status of one agent at `now` (the app's clock). Pure (tested in scripts/agent-status.test.ts). */
@@ -91,9 +104,17 @@ export function agentStatus(p: AgentStatusInput, now: number): AgentStatus {
   )
     return s.stage === "off" ? { kind: "closed", tone: "off" } : of("closed");
   if (s.stage === "off") return of("off");
+  const asleep = s.stage === "reconnecting" || s.reason === "offline";
+  // Opened by hand: no switch starts its session again, so no "Tentar de novo".
+  if (p.stopped && !asleep)
+    return p.stopped === "room"
+      ? of("asked")
+      : p.managed === false
+        ? { kind: "needs", tone: "bad" }
+        : of("needs");
   if (s.stage === "listening") return of("listening");
   if (s.stage === "working") return of("working");
-  if (s.stage === "reconnecting" || s.reason === "offline") return of("asleep");
+  if (asleep) return of("asleep");
   if (s.reason === "cli") return of("update");
   // Opened by hand: no runner opens it again. Waiting for its session, or its terminal closed.
   if (p.managed === false)
@@ -101,6 +122,7 @@ export function agentStatus(p: AgentStatusInput, now: number): AgentStatus {
   const retries = p.retries ?? 0;
   // Its runner reported that its machine does not have the client: it is parked at once (src/desiredState.ts gave_up).
   if (p.fail_reason === "missing" && retries > 0) return of("install");
+  if (p.fail_reason === "bind" && retries >= START_FAILS) return of("needs");
   // Past RELAUNCH_MAX the server stops opening it (DESIRED_SQL) until its person, a wake, or a listen.
   if (retries > RELAUNCH_MAX) return of("stuck");
   // A stage that failed here is opened again by the server's next settle; a relaunch waits (switched_at in the future).

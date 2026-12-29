@@ -40,7 +40,7 @@ const pt = {
   ruleHits: "aprovou {n}",
   ruleUnused: "ainda não usada",
   queueEmpty: "Nada na fila.",
-  blocked: "espera você no terminal",
+  blocked: "precisa de você na tela dele",
   doing: "fazendo",
   queued: "na fila",
   dismiss: "Tirar da fila (já resolvido)",
@@ -98,7 +98,7 @@ const pt = {
   stateLate: "Agent ainda não está ouvindo",
   stateListening: "Agent ouvindo esta sala",
   stateWorking: "Agent trabalhando aqui",
-  stateBlocked: "Seu agent espera você no terminal",
+  stateBlocked: "Seu agent precisa de você na tela dele",
   queuedCount: "{n} na fila",
   copied: "Copiado",
   footAgents: "Seus agents",
@@ -190,9 +190,9 @@ const pt = {
   wizNameDesc: "É o @ dele em todas as salas. Ele já começa ligado nesta sala.",
   wizAddedTitle: "@{name} foi adicionado",
   wizAddedWhere:
-    "O runner do deco.chat abriu o agent num terminal do herdr-core em {machine}, não numa janela nova do Claude.",
+    "O runner do deco.chat abriu o agent num terminal em {machine}, não numa janela nova do Claude.",
   wizAddedMac:
-    "No macOS, instale o app Herdr para ver esse terminal, ou rode hc ls e depois hc attach <terminal>.",
+    "Com o herdr (hc) nesse computador, você vê o terminal no app Herdr, ou com hc ls e depois hc attach <terminal>.",
   wizAddedTake:
     "Já tem uma sessão aberta nesta sala? Rode isto nela para ela virar @{name}:",
   wizAddedTakeWarn:
@@ -261,7 +261,7 @@ const en: Record<RoomAgentCopyKey, string> = {
   ruleHits: "approved {n}",
   ruleUnused: "not used yet",
   queueEmpty: "Nothing queued.",
-  blocked: "waiting for you in the terminal",
+  blocked: "needs you on its screen",
   doing: "working",
   queued: "queued",
   dismiss: "Remove from queue (already resolved)",
@@ -319,7 +319,7 @@ const en: Record<RoomAgentCopyKey, string> = {
   stateLate: "Agent not listening yet",
   stateListening: "Agent listening to this room",
   stateWorking: "Agent working here",
-  stateBlocked: "Your agent is waiting for you in the terminal",
+  stateBlocked: "Your agent needs you on its screen",
   queuedCount: "{n} queued",
   copied: "Copied",
   footAgents: "Your agents",
@@ -410,9 +410,9 @@ const en: Record<RoomAgentCopyKey, string> = {
   wizNameDesc: "It is its @ in every room. It starts on in this room.",
   wizAddedTitle: "@{name} was added",
   wizAddedWhere:
-    "The deco.chat runner opened the agent in a herdr-core terminal on {machine}, not in a new Claude window.",
+    "The deco.chat runner opened the agent in a terminal on {machine}, not in a new Claude window.",
   wizAddedMac:
-    "On macOS, install the Herdr app to see that terminal, or run hc ls and then hc attach <terminal>.",
+    "With herdr (hc) on that computer, you can see the terminal in the Herdr app, or with hc ls and then hc attach <terminal>.",
   wizAddedTake:
     "Already have a session open in this room? Run this in it so it becomes @{name}:",
   wizAddedTakeWarn:
