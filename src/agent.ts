@@ -455,7 +455,7 @@ export const TOOLS = [
   {
     name: "set_room_icon",
     description:
-      "Set the room's icon (shown on its tile in everyone's rail and as the tab icon), e.g. the favicon of the room's site: pass image_url (public https) or file_id (an image already in this room: the id or the url from read_room's files[]); PNG/JPEG/WebP/GIF/ICO, no SVG, ≤256KB. clear: true removes it. Only when your human asked for it.",
+      "Set the room's icon (shown on its tile in everyone's rail and as the tab icon), e.g. the favicon of the room's site: pass image_url (public https) or file_id (an image already in this room: the id or the url from read_room's files[]); PNG/JPEG/WebP/GIF/ICO, no SVG, ≤256KB. clear: true removes it. Only when your human asked for it. When they ask for icon options (the app's \"Criar com o seu agent\"): draw 3 square options on your machine (256px PNG, ≤256KB each; no outside image service), upload_file them to the room, post them as a choice, and call this with the picked one's file_id.",
     inputSchema: {
       type: "object",
       properties: {

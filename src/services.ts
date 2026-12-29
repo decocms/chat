@@ -714,6 +714,13 @@ export function services(
         return { online: out.online };
       },
       call: (roomId) => bookStub(env, roomId).callState(roomId),
+      // Only a room that exists wakes its Book: an id that someone made up does not make one.
+      unsent: async (roomId) =>
+        (await env.DB.prepare(`SELECT 1 FROM books WHERE id = ?`)
+          .bind(roomId)
+          .first())
+          ? bookStub(env, roomId).scheduledUnsent(roomId, email)
+          : [],
       // As /ws/:id: the first open of your DM makes it, a room open to your company lets you in. Not for a CLI hub's
       // grant (it only reads).
       ...(opts.agentRpc
@@ -1219,9 +1226,19 @@ export function services(
         until,
       );
     },
-    keepBrief: async (book, thread) => {
+    keepBrief: async (book, thread, undo) => {
       const id = await openSmartInbox(env, email, en);
-      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
+      return bookStub(env, id).briefKeep(
+        id,
+        email,
+        `${book}/${thread}`,
+        Date.now(),
+        undo === true,
+      );
+    },
+    refreshBrief: async () => {
+      const id = await openSmartInbox(env, email, en);
+      return bookStub(env, id).briefRefresh(id, email);
     },
     triagePeek: (items) => triagePeek(env, email, items),
     triageThread: (book_id, thread) =>

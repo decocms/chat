@@ -18,6 +18,7 @@ import {
 } from "../../../shared/replica/sync";
 import { classify, createOverlay } from "../optimistic";
 import { roomOpened, roomRead, roomSynced } from "../rum/browser";
+import { scheduled, scheduledKey } from "../schedule/store";
 import {
   pruneTypers,
   sameTypers,
@@ -290,6 +291,11 @@ export function createRootRoomSession(options: {
       if (event.t === "typingStart") pruneLater(ticket, connection);
       return;
     }
+    // Yours alone, and no part of the room's copy: kept in memory only (schedule/store.ts), never saved.
+    if (event.t === "scheduled") {
+      if (previous) scheduled.receive(scheduledKey(previous.me, roomId), event);
+      return;
+    }
     if (event.t === "epicsPatch" && previous) {
       const known = new Set([
         ...previous.epics.map((epic) => epic.id),
@@ -308,6 +314,7 @@ export function createRootRoomSession(options: {
         options.persist?.clear();
       }
       account = event.me;
+      scheduled.expire(scheduledKey(event.me, roomId));
     }
     const shown = options.thread?.() ?? before.thread;
     const value = (options.byIds ? reduceState : reduceRoom)(

@@ -542,6 +542,10 @@ export function composerError(
   if (error.startsWith("blocked:")) return t("Segredos não entram na sala.");
   if (error.startsWith("file-size:")) return t("Arquivo grande demais.");
   if (error.startsWith("file-empty:")) return t("Arquivo vazio.");
+  if (error.startsWith("schedule:"))
+    return t(
+      failureText(error.slice("schedule:".length), "Não deu para programar."),
+    );
   // Never the server's or the exception's text (the warnings standard): the code's or refusal's line, "too many", else
   // the action's (snackbar/errors.ts).
   return t(failureText(error, "Não deu para enviar."));
