@@ -3,8 +3,9 @@
  *
  *  Alt+← / Alt+→ are the browser's, in a tab and in the installed app (PWA): the app does not take them, so they keep
  *  their native behavior and a text field keeps Option+arrows (a word) on a Mac. ⌘[ / ⌘] are the browser's on a Mac
- *  too, but not in every window without its bar (Safari's web app): the app does them. An editor that binds them (the
- *  doc's CodeMirror: indent) handles the key first and prevents it, so the key stays an edit there.
+ *  too, but not in every window without its bar (Safari's web app): the app does them. In the doc's editor, ⌘[ ⌘]
+ *  (indent) and, on Windows and Linux, Alt+←/→ stay the editor's: CodeMirror's defaultKeymap handles them first and
+ *  prevents them.
  *
  *  -1 is Back, 1 is Forward, null is not a history key. */
 export function historyStep(
