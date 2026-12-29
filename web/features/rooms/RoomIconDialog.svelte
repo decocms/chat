@@ -161,44 +161,49 @@
       </div>
     </div>
 
-    {#if agent}<div
+    {#if agent}<!-- The agent's row, like the other offers (AppOffer): a glyph, what it does in one line, and a small
+      button on the right. It comes first, so it stays the main way. -->
+      <div
         data-room-icon-agent={agent}
-        class="flex flex-col gap-1.5 rounded-lg border border-border p-3"
+        class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border px-3 py-2.5"
       >
+        <span
+          aria-hidden="true"
+          class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
+          ><Icon icon="stars-01" size={16} /></span
+        >
+        <div class="grid min-w-0 flex-1 basis-44">
+          <span class="text-sm font-medium break-words"
+            >{t("Criar com o seu agent")}</span
+          >
+          <span class="text-xs break-words text-muted-foreground"
+            >{agent === "on"
+              ? t("Ele desenha 3 opções na sua máquina e posta aqui.")
+              : agentMissing
+                ? t("Nenhum agent seu está conectado. Conecte em Seus agents.")
+                : t("Seu agent está desligado nesta sala.")}</span
+          >
+        </div>
         {#if agent === "on"}<Button
             data-room-icon-agent-ask
-            class="w-full"
+            size="sm"
+            class="ml-auto"
             disabled={agentBusy || busy}
             aria-busy={agentBusy || undefined}
             onclick={() => onagent?.()}
-            >{#if agentBusy}<Spinner size="xs" />{:else}<Icon
-                icon="stars-01"
-              />{/if}{t("Criar com o seu agent")}</Button
-          >
-          <p class="m-0 text-xs text-muted-foreground">
-            {t(
-              "Seu agent desenha 3 opções na sua máquina e posta aqui pra você escolher.",
-            )}
-          </p>{:else}<Button
+            >{#if agentBusy}<Spinner size="xs" />{/if}{t(
+              "Pedir opções",
+            )}</Button
+          >{:else}<Button
             data-room-icon-agent-on
+            size="sm"
+            class="ml-auto"
             variant="outline"
-            class="w-full"
             disabled={agentBusy || busy}
             aria-busy={agentBusy || undefined}
             onclick={() => onagenton?.()}
-            >{#if agentBusy}<Spinner size="xs" />{:else}<Icon
-                icon="stars-01"
-              />{/if}{t("Ligar agent pra criar o ícone")}</Button
-          >
-          <p class="m-0 text-xs text-muted-foreground">
-            {agentMissing
-              ? t(
-                  "Nenhum agent seu está conectado. Conecte o seu em Seus agents e volte aqui.",
-                )
-              : t(
-                  "Seu agent está desligado nesta sala. Ligue para ele desenhar opções.",
-                )}
-          </p>{/if}
+            >{#if agentBusy}<Spinner size="xs" />{/if}{t("Ligar agent")}</Button
+          >{/if}
       </div>{/if}
 
     <div class="space-y-2">

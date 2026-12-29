@@ -2289,13 +2289,12 @@ const EN: Readonly<Record<string, string>> = {
   "Todos da sala veem este ícone": "Everyone in the room sees this icon",
   "Sem ícone por enquanto": "No icon yet",
   "Criar com o seu agent": "Create with your agent",
-  "Seu agent desenha 3 opções na sua máquina e posta aqui pra você escolher.":
-    "Your agent draws 3 options on your machine and posts them here for you to pick.",
-  "Ligar agent pra criar o ícone": "Turn on your agent to create it",
-  "Nenhum agent seu está conectado. Conecte o seu em Seus agents e volte aqui.":
-    "None of your agents is connected. Connect yours in Your agents and come back.",
-  "Seu agent está desligado nesta sala. Ligue para ele desenhar opções.":
-    "Your agent is off in this room. Turn it on so it can draw options.",
+  "Ele desenha 3 opções na sua máquina e posta aqui.":
+    "It draws 3 options on your machine and posts them here.",
+  "Pedir opções": "Ask for options",
+  "Nenhum agent seu está conectado. Conecte em Seus agents.":
+    "None of your agents is connected. Connect one in Your agents.",
+  "Seu agent está desligado nesta sala.": "Your agent is off in this room.",
   "Ideias pra esta sala": "Ideas for this room",
   Iniciais: "Initials",
   "Gerar outras": "More ideas",
