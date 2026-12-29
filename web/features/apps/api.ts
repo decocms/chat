@@ -1,6 +1,7 @@
 import { client, coded } from "../../lib/client/api";
 import type { FetchLike } from "../../app/transport";
 import { AUDIO_TYPES } from "../../../shared/composition";
+import type { ErrorCode } from "../../../shared/errorCodes";
 import {
   UNAUTHENTICATED,
   AiSpend,
@@ -28,8 +29,18 @@ export class AppsFailure extends Error {
   ) {
     super(message);
   }
+  /** The route's stable code (read() adds it): "mcp_refused" is the app's own server, not this room. */
+  declare readonly code?: ErrorCode;
   get membershipDenied() {
-    return this.status === 403 && this.message === "forbidden";
+    return (
+      this.status === 403 &&
+      this.message === "forbidden" &&
+      this.code !== "mcp_refused"
+    );
+  }
+  /** The app's server refused this person: its own message (plain text, may be empty), else null. */
+  get refusal(): string | null {
+    return this.code === "mcp_refused" ? this.message : null;
   }
   get sessionDenied() {
     return (
@@ -42,6 +53,9 @@ export class AppsFailure extends Error {
     return this.membershipDenied || this.sessionDenied;
   }
 }
+/** "Tentar de novo" after an app failed to open: only when no answer came (network) or the server failed (5xx). */
+export const retryable = (failure: unknown) =>
+  !(failure instanceof AppsFailure) || failure.status >= 500;
 async function read<T>(
   response: { ok: boolean; status: number; json(): Promise<unknown> },
   schema: { parse(input: unknown): T },
