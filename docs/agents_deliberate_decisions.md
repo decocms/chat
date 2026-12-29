@@ -10344,3 +10344,20 @@ an image somewhere else.
 - Known gap: two concurrent first calls with one `client_id` can both pass the repeat check and both store the file;
   `agentPost` answers the second as a repeat of the first, and its file stays unattached. Rare (a client retrying before the first
   answer), and the cost is one stored file, so no lock.
+
+### 2026-12-29 · feat/phone-room-bar · The phone's room bar: open points
+
+- Agent: claude-opus-5-6
+- Context: The owner approved a prototype (deco.chat b1e9be13fb69, thread 4d776949): on a phone, a room and its threads have one bar, Inbox · Threads · Chat · Doc · Mais, and a room opens on Threads. This replaces the back slot of the Escada bar (feat/phone-escada-bar). The prototype left some points open in this app.
+- Decision:
+  - A DM and a group do not change: a tap opens the conversation, with no foot bar. They have no threads list and no Doc.
+  - A room with no threads opens on Threads too, with its empty state, and Chat is one tap away. In the prototype, Chat is off until a thread is open. Here Chat then opens the room's main chat, as before.
+  - A room that you just joined, a new room and a room link in a message keep their target, the main chat. A tap on a room in a list was on Threads already (`roomHome`).
+  - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread.
+  - A thread of the smart Inbox has no Threads item: the smart Inbox has no threads panel.
+  - Inbox adds a history entry. It has no number, as in the prototype. The cube is grey while it is not the open item, as on the home's bar.
+  - The name of the page before (`navigation/backLabel.ts` and `vbFrom` in the history state) had no other user, so it is deleted.
+- Other options: Turn Chat off with no thread open (the main chat would have no way in). Open Chat when a room has no threads (a room would open in two ways). Go back through the history until the Inbox (it loses the thread for Back).
+- Risk: low. The bar no longer names the page before; the top bar's ← still goes there.
+- Undo: Revert the pull request.
+- Status: open
