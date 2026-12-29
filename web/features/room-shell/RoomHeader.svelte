@@ -1089,6 +1089,7 @@
       data-phone-thread-item="inbox"
       label={t("Inbox")}
       icon="cube"
+      vivid
       {t}
       onclick={(event) => {
         if (!live(event) || !current()) return;
@@ -1146,10 +1147,6 @@
       data-phone-mais-sheet
       class="gap-1 overflow-y-auto px-3 font-sans text-sm"
       ><SheetTitle class="sr-only">{t("Mais")}</SheetTitle>
-      <div
-        aria-hidden="true"
-        class="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-border"
-      ></div>
       {#each menuPanes as item (item.pane)}{@render maisRow(
           item.pane,
           item.label,

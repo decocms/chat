@@ -10355,7 +10355,8 @@ an image somewhere else.
   - A room that you just joined, a new room and a room link in a message keep their target, the main chat. A tap on a room in a list was on Threads already (`roomHome`).
   - Threads over a thread is the panel that Mais › Threads opened. Chat, ← and Back come back to the thread.
   - A thread of the smart Inbox has no Threads item: the smart Inbox has no threads panel.
-  - Inbox adds a history entry. It has no number, as in the prototype. The cube is grey while it is not the open item, as on the home's bar.
+  - Inbox adds a history entry. It has no number, as in the prototype. The cube keeps its colour, as in the prototype, although the home's bar draws it grey when it is not open: grey and faded, it was hard to see in the light theme.
+  - Mais drew two drag handles. It now has only the drawer's own.
   - The name of the page before (`navigation/backLabel.ts` and `vbFrom` in the history state) had no other user, so it is deleted.
 - Other options: Turn Chat off with no thread open (the main chat would have no way in). Open Chat when a room has no threads (a room would open in two ways). Go back through the history until the Inbox (it loses the thread for Back).
 - Risk: low. The bar no longer names the page before; the top bar's ← still goes there.

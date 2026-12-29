@@ -546,6 +546,7 @@
             ><PhoneBarItem
               label={t("Inbox")}
               icon="cube"
+              vivid
               {t}
             />{#if phoneThreads}<PhoneBarItem
                 label={t("Threads")}

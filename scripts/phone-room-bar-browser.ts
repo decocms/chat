@@ -149,7 +149,11 @@ export async function auditPhoneRoomBar(
           ),
         ["apps", "files", "people", "reminders"],
       );
-      if (picture) await shot(page, picture);
+      if (picture) {
+        // No row under the pointer.
+        await page.mouse.move(195, 40);
+        await shot(page, picture);
+      }
       await sheet.locator(`[data-phone-mais-item="${pane}"]`).click();
       await expect(sheet).toHaveCount(0);
       await expect(layout).toHaveAttribute("data-sheet", "doc");
