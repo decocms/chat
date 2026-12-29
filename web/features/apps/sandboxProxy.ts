@@ -27,8 +27,9 @@ export function sandboxBase(
     };
   return { scheme: "https", host: APPS_SANDBOX_HOST };
 }
+/** allow-popups*: a link with target="_blank" opens a browser tab (the proxy's inner frame needs them too). */
 export const SANDBOX_PROXY_ATTRS =
-  "allow-scripts allow-same-origin allow-forms";
+  "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox";
 const PROXY_READY = "ui/notifications/sandbox-proxy-ready";
 const RESOURCE_READY = "ui/notifications/sandbox-resource-ready";
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
