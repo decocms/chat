@@ -4582,6 +4582,7 @@ try {
   if (flag("avatar-parity")) await avatarParityScreens(browser, shots);
   if (flag("prodcard")) await prodCardScreens(browser, shots);
   if (flag("desktop-ask")) await desktopAskScreens(browser, shots, room);
+  if (flag("room-icon")) await roomIconScreens(browser, shots);
   for (const [path, file] of [
     [`/b/${room}`, "room-390.png"],
     ["/", "home-390.png"],
@@ -25831,5 +25832,209 @@ async function desktopAskScreens(
     );
     await shot(yes.page, `desktop-ask-settings-${scheme}.png`);
     await yes.context.close();
+  }
+}
+
+/** --room-icon: "Ícone da sala" (Pamela, mock 4, deco.chat room b1e9be13fb69, thread 13af137f). In light and dark: at
+ *  1440 px, a new room's banner, the room menu from a right-click on the room's name in the top bar, "Editar sala…"
+ *  and its icon row, the dialog with the agent switched off, after "Gerar outras", an idea picked and saved (the
+ *  banner goes); "Nova sala" with its row empty, its dialog, an idea picked, and the room made with that icon; then
+ *  the dialog with a test agent switched on, and its request sent to that agent. At 360 px: the banner, the menu from
+ *  the room's name, the dialog from "Ver opções" and after "Gerar outras", and "Nova sala" empty and with an icon.
+ *  The run fails if the banner, the menu, a dialog state or the saved icon is missing, or if the banner stays. */
+async function roomIconScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const email = (
+    (await (await fetch(`${base}/api/me`)).json()) as { email: string }
+  ).email;
+  const make = async (title: string) => {
+    const response = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    assert(response.ok, `room-icon: create room ${response.status}`);
+    return ((await response.json()) as { id: string }).id;
+  };
+  const iconOf = async (id: string) =>
+    (
+      (await (await fetch(`${base}/api/me`)).json()) as {
+        books: { id: string; icon?: number | null }[];
+      }
+    ).books.find((book) => book.id === id)?.icon ?? 0;
+  const waitIcon = async (id: string) => {
+    for (let i = 0; i < 40 && !(await iconOf(id)); i++)
+      await new Promise((done) => setTimeout(done, 250));
+    assert((await iconOf(id)) > 0, `room-icon: room ${id} has no icon`);
+  };
+  const shot = async (page: Page, file: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, file) });
+    shots.push(file);
+  };
+  const open = async (
+    width: number,
+    scheme: "light" | "dark",
+    phone = false,
+  ) => {
+    const context = await browser.newContext({
+      viewport: { width, height: phone ? 780 : 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+      ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    });
+    await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+    const page = await context.newPage();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    return { context, page };
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    // Computer.
+    {
+      const { context, page } = await open(1440, scheme);
+      const id = await make("Aurora Casa · lançamento");
+      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await page.locator("[data-room-icon-hint]").waitFor();
+      await shot(page, `room-icon-banner-1440-${scheme}.png`);
+      await page
+        .locator("[data-room-bar-title] [data-room-bar-menu]")
+        .first()
+        .click({ button: "right" });
+      await page.locator(`[data-room-menu="${id}"]`).waitFor();
+      await shot(page, `room-icon-title-menu-1440-${scheme}.png`);
+      await page.locator("[data-room-menu-edit]").click();
+      await page.locator("[data-room-icon-field]").waitFor();
+      await shot(page, `room-icon-edit-1440-${scheme}.png`);
+      await page.locator("[data-room-icon-open]").click();
+      const dialog = page.locator('[data-room-icon-dialog="room"]');
+      await dialog.waitFor();
+      await dialog.locator('[data-room-icon-agent="off"]').waitFor();
+      await shot(page, `room-icon-modal-agent-off-1440-${scheme}.png`);
+      const before = await dialog
+        .locator("[data-room-icon-idea]")
+        .allInnerTexts();
+      await dialog.locator("[data-room-icon-more]").click();
+      await page.waitForTimeout(200);
+      assert.notDeepEqual(
+        await dialog.locator("[data-room-icon-idea]").allInnerTexts(),
+        before,
+        "room-icon: Gerar outras kept the same ideas",
+      );
+      await shot(page, `room-icon-modal-more-1440-${scheme}.png`);
+      await dialog.locator("[data-room-icon-idea]").first().click();
+      await dialog
+        .locator('[data-room-icon-idea][aria-pressed="true"]')
+        .waitFor();
+      await shot(page, `room-icon-modal-picked-1440-${scheme}.png`);
+      await dialog.locator("[data-room-icon-save]").click();
+      await dialog.waitFor({ state: "detached", timeout: 15_000 });
+      await waitIcon(id);
+      await page.locator("[data-room-icon-field] img").first().waitFor();
+      await shot(page, `room-icon-saved-1440-${scheme}.png`);
+      await page.keyboard.press("Escape");
+      await page
+        .locator("[data-room-icon-hint]")
+        .waitFor({ state: "detached" });
+      // "Nova sala": the row, its dialog with no room yet, an idea, and the room made with that icon.
+      await page.locator('[data-tour="new"]').first().click();
+      await page.locator("#new-room").fill("Lançamento do app, com a Bia");
+      await page.locator('[data-new-room-icon="empty"]').waitFor();
+      await shot(page, `room-icon-new-room-empty-1440-${scheme}.png`);
+      await page.locator("[data-new-room-icon]").click();
+      const draft = page.locator('[data-room-icon-dialog="draft"]');
+      await draft.waitFor();
+      await shot(page, `room-icon-new-room-modal-1440-${scheme}.png`);
+      await draft.locator('[data-room-icon-idea="initials"]').click();
+      await draft
+        .locator('[data-room-icon-idea][aria-pressed="true"]')
+        .waitFor();
+      await draft.locator("[data-room-icon-save]").click();
+      await page.locator('[data-new-room-icon="picked"]').waitFor();
+      await shot(page, `room-icon-new-room-picked-1440-${scheme}.png`);
+      await page.getByRole("dialog").locator('button[type="submit"]').click();
+      await page.waitForURL(
+        (url) =>
+          url.pathname.startsWith("/b/") &&
+          !url.pathname.startsWith(`/b/${id}`),
+        { timeout: 20_000 },
+      );
+      const made = new URL(page.url()).pathname.split("/")[2]!;
+      await waitIcon(made);
+      await page.waitForTimeout(800);
+      assert.equal(
+        await page.locator("[data-room-icon-hint]").count(),
+        0,
+        "room-icon: a room made with an icon shows the banner",
+      );
+      await shot(page, `room-icon-new-room-created-1440-${scheme}.png`);
+      await context.close();
+    }
+    // Phone.
+    {
+      const { context, page } = await open(360, scheme, true);
+      const id = await make("Aurora Casa · lançamento");
+      await page.goto(`${base}/b/${id}?t=main`, { waitUntil: "networkidle" });
+      await page.locator("[data-room-icon-hint]").waitFor();
+      await shot(page, `room-icon-banner-360-${scheme}.png`);
+      await page
+        .locator("[data-phone-title]")
+        .first()
+        .dispatchEvent("contextmenu", { clientX: 140, clientY: 30 });
+      await page.locator(`[data-room-menu="${id}"]`).waitFor();
+      await shot(page, `room-icon-title-menu-360-${scheme}.png`);
+      await page.keyboard.press("Escape");
+      await page.locator(`[data-room-menu="${id}"]`).waitFor({
+        state: "detached",
+      });
+      await page.locator("[data-room-icon-hint-open]").click();
+      const dialog = page.locator('[data-room-icon-dialog="room"]');
+      await dialog.waitFor();
+      await shot(page, `room-icon-modal-360-${scheme}.png`);
+      await dialog.locator("[data-room-icon-more]").click();
+      await shot(page, `room-icon-modal-more-360-${scheme}.png`);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await page.goto(`${base}/`, { waitUntil: "networkidle" });
+      await page.locator("[data-home-new]").click();
+      await page.locator("[data-new-room]").click();
+      await page.locator("#new-room").fill("Lançamento do app, com a Bia");
+      await page.locator('[data-new-room-icon="empty"]').waitFor();
+      await shot(page, `room-icon-new-room-empty-360-${scheme}.png`);
+      await page.locator("[data-new-room-icon]").click();
+      const draft = page.locator('[data-room-icon-dialog="draft"]');
+      await draft.waitFor();
+      await draft.locator("[data-room-icon-idea]").first().click();
+      await draft
+        .locator('[data-room-icon-idea][aria-pressed="true"]')
+        .waitFor();
+      await draft.locator("[data-room-icon-save]").click();
+      await page.locator('[data-new-room-icon="picked"]').waitFor();
+      await shot(page, `room-icon-new-room-picked-360-${scheme}.png`);
+      await context.close();
+    }
+  }
+  // Your agent switched on: "Criar com o seu agent", and its request in the room.
+  const tool = await connectAgent(base, email, "Claude Code (test)");
+  for (const scheme of ["light", "dark"] as const) {
+    const id = await make("Aurora Casa · lançamento");
+    await tool.switchOn(id);
+    const { context, page } = await open(1440, scheme);
+    await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await page.locator("[data-room-icon-hint-open]").click();
+    const dialog = page.locator('[data-room-icon-dialog="room"]');
+    await dialog.locator('[data-room-icon-agent="on"]').waitFor({
+      timeout: 15_000,
+    });
+    await shot(page, `room-icon-modal-agent-on-1440-${scheme}.png`);
+    await dialog.locator("[data-room-icon-agent-ask]").click();
+    await dialog.waitFor({ state: "detached", timeout: 15_000 });
+    await page
+      .locator("[data-chat-message]", { hasText: "set_room_icon" })
+      .first()
+      .waitFor({ timeout: 15_000 });
+    await shot(page, `room-icon-agent-asked-1440-${scheme}.png`);
+    await context.close();
   }
 }

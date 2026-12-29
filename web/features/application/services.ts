@@ -93,6 +93,7 @@ import {
 import { entryPlace, goBack } from "../navigation/back";
 import { pageMotion, type NavigationKind } from "../navigation/motion";
 import { overRpc, type RunRoomCommand } from "../app-navigation/newThread";
+import { iconRequestText, requestAgentTag } from "../rooms/iconIdeas";
 import { isRoomMember, roomHasThread } from "../../../shared/call";
 import type { Room } from "../../../shared/room";
 
@@ -533,6 +534,27 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
           return;
         }
         await openSmartInbox();
+      },
+      askAgentIcon: async (id, lang) => {
+        const me = get(personal.state).me;
+        if (!me || !options.agentsApi || !options.contentRpc) return "failed";
+        const data = await options.agentsApi
+          .room(id, AbortSignal.timeout(15_000))
+          .catch(() => null);
+        if (!data) return "failed";
+        const tag = requestAgentTag(data, me.email);
+        if (!tag) return "off";
+        const title = me.books.find((room) => room.id === id)?.title ?? "";
+        const sent = await overRpc(
+          options.contentRpc,
+          id,
+        )({
+          t: "msg",
+          thread: "main",
+          text: iconRequestText(lang, tag, title),
+          client_id: crypto.randomUUID(),
+        });
+        return sent.ok ? "sent" : "failed";
       },
       rename: (id, title) =>
         root.read().room?.id === id && currentRoomId() === id

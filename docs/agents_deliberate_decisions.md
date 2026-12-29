@@ -10381,3 +10381,21 @@ an image somewhere else.
 - Risk: low. The bar no longer names the page before; the top bar's ← still goes there.
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-29 · feat/room-icon-flow · The room's icon: dialog, agent request, banner
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved mock 4 (deco.chat room b1e9be13fb69, thread 13af137f): "Ícone da sala" with "Criar com o seu agent" first, ideas, upload; a banner in a new room; a row in "Nova sala"; right-click on the room's name in the top bar opens the room menu. The mock left some points open.
+- Decision:
+  - "Criar com o seu agent" is a message of the person in the room's main thread. It @mentions their agent by its full form (the roster's `handle`): a mention always wakes that agent. The text says what to make and to call `set_room_icon` with `file_id`. deco.chat makes no image and calls no tool of the person (AGENTS.md rule 1). The plugin and `llms.txt` get the rule `room-icon`; the description of `set_room_icon` names it too. The server behavior of `set_room_icon` does not change.
+  - "On" is `/api/me` `books[].agent_on`, as the rail and Cmd+K read it. When it is off, the button is "Ligar agent pra criar o ícone" (the `agentOn` of Cmd+K). If the switch finds no agent of the person, the line under it says to connect one in "Seus agents".
+  - "Nova sala" has no agent button: the room does not exist yet, so the agent has no room to post in. The banner of the new room offers it.
+  - The ideas are an emoji and the initials on the six room colors. There is no "Logo do site" idea, because no favicon endpoint exists (follow-up). The emoji in an idea is content, like an emoji reaction, not an icon of the interface (rule 13). The canvas reads each color from its design-system class, so there is no hard-coded color.
+  - A pick (an idea or a file) is a preview until "Salvar", as in the mock. "Tirar ícone" applies at once, as before.
+  - The banner shows for the room's owner (`books[].owner`) in a room (not a DM or a group) with no icon, for 7 days after the room was made, in the main thread, until its ✕. The ✕ is kept per device in `localStorage` (`vb.roomIconHint`, the newest 200). A room made in "Nova sala" with a picked icon never shows it.
+  - Right-click on the room's name in the top bar: #1065 (Gimenes msg 10178) took the menu off the room's name on top of the sidebar. The top bar's title is another place, and Pamela chose it (msg 10221). The sidebar's name keeps no menu.
+  - No `track()` event: the browser has no event path. The upload keeps the Worker's `room_icon` event, and `set_room_icon` keeps its own.
+- Other options: an image model on the server (it adds cost and needs a human); a request through a new server route (not needed: the message is the request); a banner kept in D1 for all devices (a schema change for a hint).
+- Risk: low. A room menu on the top bar's name is new. The banner shows in every room that a person makes, also rooms that tests make.
+- Undo: Revert the pull request.
+- Status: open

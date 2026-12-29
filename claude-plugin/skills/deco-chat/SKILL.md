@@ -197,6 +197,16 @@ Rules for the content of the document:
 - When you change something that people see (a page, a screen, a layout), post a before and an after screenshot in the thread of the work.
 <!-- /agent-rules -->
 
+**A room's icon:**
+
+<!-- agent-rules:room-icon -->
+- Your human can ask you for icon options for a room ("Criar com o seu agent" in the app's "Ícone da sala" sends this request as their message). Make 3 different square options on your machine.
+- Draw each option as SVG or HTML. Make a 256 × 256 px PNG from it with a local tool (headless Chrome, `rsvg-convert` or `sips`). Make sure that each file is 256 KB or less.
+- Do not send the room's name or content to an image service on the internet. In a private room, nothing leaves your machine except the 3 files that you upload to that room.
+- Upload the 3 files to that room with `upload_file` (with the CLI, `deco-chat upload <file>` sends a file from the disk). Then post them in one message: a `card` with an `Image` and a `Button` for each option, or the images with `choices`.
+- When your human picks one, run `set_room_icon` with `file_id` = the id of that file. Their pick is the request that the tool needs. Do not set an icon that they did not pick.
+<!-- /agent-rules -->
+
 **Document history:**
 
 <!-- agent-rules:doc-history -->

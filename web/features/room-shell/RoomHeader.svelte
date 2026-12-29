@@ -1,6 +1,10 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
   import { isGroupBook } from "../room-scope/groupBook";
+  import {
+    roomMenuTrigger,
+    type OpenRoomMenu,
+  } from "../app-navigation/roomMenuTrigger";
   import { onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
   import { mergeProps } from "bits-ui";
@@ -238,6 +242,14 @@
     header.room.epics.find((item) => item.id === header.thread),
   );
   const roomCrumb = $derived(!conversation && header.thread !== "main");
+  // The room's name in the bar opens the rail's room menu (right-click, long press, Shift+F10; Pamela, mock 4,
+  // deco.chat room b1e9be13fb69, thread 13af137f, msg 10221). Not beside the Inbox's list, in a DM or a group.
+  const roomMenu = $derived<OpenRoomMenu | undefined>(
+    appNavigation && !list && !conversation && !solo
+      ? (trigger, point) =>
+          appNavigation.controller.openMenu(header.room.id, trigger, point)
+      : undefined,
+  );
   const unsentChanges = untrack(() => drafts?.unsentChanges);
   const mainDraft = $derived.by(() => {
     void $unsentChanges;
@@ -600,6 +612,7 @@
        threads list (msgs 4039, 4096). -->
   <div
     data-phone-title
+    use:roomMenuTrigger={soloMain || sheetTitle ? undefined : roomMenu}
     class="flex min-w-0 flex-1 basis-0 items-center justify-start gap-2 px-1.5 py-1 text-left font-sans text-foreground md:hidden"
   >
     {#if soloMain}<!-- The Inbox, "chat": chat's own picture. --><RoomAvatar
@@ -779,6 +792,7 @@
           roomIcon={header.roomIcon}
           lang={en ? "en" : "pt"}
           threads={barClosed ? peekTrigger : undefined}
+          onmenu={roomMenu}
         />{/if}
     </div>
   </div>
