@@ -17,7 +17,7 @@ const pt = {
   limited: "Muitos envios agora. Tente daqui a pouco.",
   receivedTitle: "Recebido!",
   received:
-    "Obrigada! A equipe lê todos. Uma cópia foi pro seu chat, e é lá que a gente te avisa quando tiver novidade.",
+    "Valeu! A equipe lê todos. Uma cópia foi pro seu chat, e é lá que a gente te avisa quando tiver novidade.",
   seeInChat: "Ver no chat",
   close: "Fechar",
   dexAlt: "O Dex pegando um aviãozinho de papel",
