@@ -10413,3 +10413,16 @@ an image somewhere else.
 - Risk: low
 - Undo: Revert the pull request.
 - Status: open
+
+### 2026-12-29 · feat/one-app-card · app_open's card drawn as the app card
+
+- Agent: claude-opus-5-5
+- Context: Pam (deco.chat b1e9be13fb69, thread 67ed84b9, msg 10661) asked for one pattern for an app in the chat. An uploaded room app showed the attachment card, and `app_open` posted a generic card with an "Abrir <app>" button. She did not say how the two become one.
+- Decision:
+  - `app_open` still stores the same card spec (now made by `shared/appCard.ts` `appOpenCard`). The web reads it with `appOpenCardOf` and draws `web/features/chat/AppCard.svelte`, the card of an uploaded room app, as it does for the smart Inbox brief and the broadcast tracker. Old `app_open` messages get the new card too. The other clients keep the generic card until they read it with the same test.
+  - A connection's app gets the same card with "App · <connection>" and no Compartilhar (only a room app's file has a public link). Expandir now works for any app (`appFocusRequest` holds `<connection>/<tool>`).
+  - The agent rule no longer asks for `app_open` after an upload of `apps/<name>.html`: the upload already posts the card and opens the app.
+- Other options: A new message field or card element for an app (all four clients and the replica change at once, and old clients draw nothing). Attach the app's file to the `app_open` message (it does not work for a connection's app).
+- Risk: low
+- Undo: Revert the pull request.
+- Status: open

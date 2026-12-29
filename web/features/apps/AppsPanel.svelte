@@ -95,7 +95,7 @@
       opened = target;
     if (!wanted || !opened) return;
     appFocusRequest.set(null);
-    if (opened.connection === "room" && opened.tool === wanted && current())
+    if (`${opened.connection}/${opened.tool}` === wanted && current())
       untrack(() => expand(true));
   });
 </script>
