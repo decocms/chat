@@ -1,12 +1,11 @@
-// The runner hosts its agents' terminals itself (deco.chat thread 44271470, wave 1: opt-in with
-// `deco-chat watch --terminals native` or DECO_CHAT_TERMINALS=native). Each agent runs in a PTY of Bun
+// The runner can host its own terminals (deco.chat thread 44271470). Each native session uses a Bun PTY
 // (`Bun.spawn({ terminal })`), and a headless xterm (`@xterm/headless`) keeps its screen, so the runner reads menus and
 // the trust question the way it read them from herdr-core. A file per terminal in ~/.deco-chat/terminals/ says what runs
 // (pid, room, folder, state).
 // Limits of this first version:
 // - The PTYs live in the runner's process. When the runner ends (an update of the CLI, `watch` stopped), its agents end
 //   too, and its next start opens them again with --resume (the conversation is kept).
-// - Bun only (the PTY is Bun's), and not on Windows: the runner falls back to herdr-core there.
+// - Bun only (the PTY is Bun's), and not on Windows: `watch` uses herdr-core there (cli/terminalHost.ts).
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -202,7 +201,7 @@ export async function nativeTerminals(o: {
   const env = () => {
     const out: Record<string, string | undefined> = { ...process.env, TERM: "xterm-256color" };
     // The runner's own variables are not the agent's (an agent is not the runner, and not inside herdr-core).
-    for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE", "DECO_CHAT_RUNNER", "DECO_CHAT_TERMINALS"])
+    for (const k of ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE", "DECO_CHAT_RUNNER", "DECO_CHAT_TERMINALS", "DECO_CHAT_HC"])
       delete out[k];
     return out;
   };

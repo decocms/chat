@@ -35,6 +35,7 @@
     "scripts/application-profiles.ts",
     "scripts/browser-fixtures.ts",
     "scripts/tasks-browser.ts",
+    "scripts/terminals-e2e/*.ts",
     "scripts/board-browser.ts",
     "scripts/navigation.test.ts",
     "scripts/needs-you.test.ts",
