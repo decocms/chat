@@ -1,4 +1,4 @@
-import { tintDot } from "../app-navigation/tints";
+import { tintDot, tintInk } from "../app-navigation/tints";
 import type { IconIdea } from "./iconIdeas";
 /** Image processing only: preserve the original icon's aspect ratio on transparent PNG. */
 export async function roomIconPng(file: File): Promise<Blob> {
@@ -61,7 +61,7 @@ export async function ideaPng(idea: IconIdea): Promise<Blob> {
   const font = getComputedStyle(document.body).fontFamily;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillStyle = tokenColor("text-room-tint-foreground", "color");
+  context.fillStyle = tokenColor(tintInk(idea.tint), "color");
   context.font =
     idea.kind === "emoji"
       ? `${Math.round(size * 0.56)}px ${font}`
