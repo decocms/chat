@@ -4752,74 +4752,148 @@ try {
     await context.close();
   }
   if (flag("release-notes")) {
-    // "Nova versão" with what is new (thread d0c3fe39), as the desktop app's update card: /api/me says another
-    // version and /auth/app's newest release has notes (chat-desktop's release-notes/1.11.161.json; test data only).
-    // At 1440 px, light and dark, pt and en, closed and open: the room with the user center's row and a close view.
-    const notes = [
+    // "Nova versão" and its "O que há de novo" dialog (Pam, thread 1497d9bb): /api/me says another version and
+    // /auth/app's newest release has notes with a sentence per line (test data only). At 1440 px and 390 px, light and
+    // dark (and English at 1440 px): the row, the dialog (a bottom sheet at 390 px), the dialog with eight items (the
+    // list scrolls, the art and the buttons stay), and the row with no notes (the version under the title).
+    const few = {
+      version: "1.11.222",
+      pt: [
+        "Links de sala abrem no app",
+        "Conectar um app já abre o login",
+        "App que não carregou tem Tentar de novo",
+        "Sala privada não gera link público",
+      ].slice(0, 3),
+      en: [
+        "Room links open in the app",
+        "Connecting an app opens its sign-in",
+        "An app that failed to load has Try again",
+      ],
+      pt_desc: [
+        "Clicou num link de sala no navegador? Ele abre direto no deco.chat do computador.",
+        "Ao adicionar um app na sala, a tela de login dele aparece na hora.",
+        "Se um app da sala não carregar, um botão tenta de novo sem recarregar a página.",
+      ],
+      en_desc: [
+        "A room link clicked in the browser opens straight in the desktop app.",
+        "Adding an app to a room shows its sign-in right away.",
+        "If a room app does not load, a button tries again without a reload.",
+      ],
+    };
+    const more = [
+      few,
       {
-        version: "1.11.161",
+        version: "1.11.221",
         pt: [
-          "Resumo do dia no Inbox, com triagem",
-          "Inbox junta threads e DMs, não lidas primeiro",
-          "Canal oficial do chat e links públicos de apps",
+          "Sala privada não gera link público",
+          "Salas grandes sem travar",
+          "Botões de app nos docs",
         ],
         en: [
-          "Daily summary in your Inbox, with triage",
-          "Inbox mixes threads and DMs, unread first",
-          "Official chat channel and public app links",
+          "A private room makes no public link",
+          "Big rooms without lag",
+          "App buttons in docs",
+        ],
+        pt_desc: [
+          "Em sala privada, o link de um app fica só pra quem está na sala.",
+          "Salas com milhares de mensagens rolam lisas, no computador e no celular.",
+          "Um doc pode ter botões que abrem o app certo da sala.",
+        ],
+      },
+      {
+        version: "1.11.220",
+        pt: ["Triagem no Inbox", "Citar trecho do doc"],
+        en: ["Triage in the Inbox", "Quote a line of a doc"],
+        pt_desc: [
+          "O resumo do dia separa o que espera você do que é só pra acompanhar.",
+          "Selecione um trecho do doc e responda citando ele no chat.",
         ],
       },
     ];
-    for (const [scheme, locale] of [
-      ["light", "pt-BR"],
-      ["dark", "pt-BR"],
-      ["light", "en-US"],
+    for (const [scheme, locale, width] of [
+      ["light", "pt-BR", 1440],
+      ["dark", "pt-BR", 1440],
+      ["light", "en-US", 1440],
+      ["light", "pt-BR", 390],
+      ["dark", "pt-BR", 390],
     ] as const) {
-      const context = await browser.newContext({
-        viewport: { width: 1440, height: 900 },
-        colorScheme: scheme,
-        locale,
-      });
-      const wide = await context.newPage();
-      await wide.route(/\/api\/me(\?|$)/, async (route) => {
-        const response = await route.fetch();
-        const me = (await response.json()) as Record<string, unknown>;
-        await route.fulfill({ response, json: { ...me, v: "screens-new" } });
-      });
-      await wide.route(/\/auth\/app(\?|$)/, (route) =>
-        route.fulfill({
-          json: {
-            version: "1.11.161",
-            tag: "v1.11.161",
-            assets: {},
-            notes,
-          },
-        }),
-      );
-      await wide.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
-      const row = wide.locator("[data-user-center] [data-view='update']");
-      const toggle = row.locator("[data-release-toggle]");
-      await toggle.waitFor();
-      await wide.waitForTimeout(500);
-      const tag = `${scheme}${locale === "en-US" ? "-en" : ""}`;
-      // Closed (as it comes), then open on "Ver novidades".
-      for (const state of ["closed", "open"] as const) {
-        if (state === "open") {
-          await toggle.click();
-          await row.locator("[data-release-notes]").waitFor();
-          await wide.mouse.move(700, 300);
-          await wide.waitForTimeout(300);
-        }
-        await wide.screenshot({
-          path: join(out, `release-notes-${state}-${tag}-1440.png`),
+      for (const kind of ["few", "many", "none"] as const) {
+        const context = await browser.newContext({
+          viewport: { width, height: width > 500 ? 900 : 844 },
+          ...(width > 500 ? {} : { isMobile: true, hasTouch: true }),
+          colorScheme: scheme,
+          locale,
         });
-        shots.push(`release-notes-${state}-${tag}-1440.png`);
+        const page = await context.newPage();
+        // "few" shows the newest version's items (nothing seen yet); "many" has seen 1.11.219, so three versions.
+        if (kind === "many")
+          await page.addInitScript(() =>
+            localStorage.setItem("vb-release-notes-seen", "1.11.219"),
+          );
+        await page.route(/\/api\/me(\?|$)/, async (route) => {
+          const response = await route.fetch();
+          const me = (await response.json()) as Record<string, unknown>;
+          await route.fulfill({ response, json: { ...me, v: "screens-new" } });
+        });
+        await page.route(/\/auth\/app(\?|$)/, (route) =>
+          route.fulfill({
+            json: {
+              version: "1.11.222",
+              tag: "v1.11.222",
+              assets: {},
+              ...(kind === "none"
+                ? {}
+                : { notes: kind === "many" ? more : [few] }),
+            },
+          }),
+        );
+        await page.goto(width > 500 ? `${base}/b/${room}` : `${base}/`, {
+          waitUntil: "networkidle",
+        });
+        const row = page
+          .locator("[data-user-center] [data-view='update']:visible")
+          .first();
+        await row.waitFor();
+        await page.waitForTimeout(600);
+        const tag = `${kind}-${scheme}${locale === "en-US" ? "-en" : ""}-${width}`;
         await row.screenshot({
-          path: join(out, `release-notes-row-${state}-${tag}-1440.png`),
+          path: join(out, `release-notes-row-${tag}.png`),
         });
-        shots.push(`release-notes-row-${state}-${tag}-1440.png`);
+        shots.push(`release-notes-row-${tag}.png`);
+        const link = row.locator("[data-release-toggle]");
+        if (kind === "none") {
+          if (await link.count())
+            throw new Error(
+              "release-notes: a row with no notes has the What's new link",
+            );
+          await context.close();
+          continue;
+        }
+        await link.click();
+        const dialog = page.locator("[data-view='whats-new']");
+        await dialog.waitFor();
+        await page.waitForTimeout(500);
+        const count = await dialog.locator("[data-whats-new-list] li").count();
+        if (count !== (kind === "many" ? 8 : 3))
+          throw new Error(
+            `release-notes: ${count} items in the ${kind} dialog`,
+          );
+        await page.screenshot({
+          path: join(out, `release-notes-dialog-${tag}.png`),
+        });
+        shots.push(`release-notes-dialog-${tag}.png`);
+        if (kind === "many") {
+          const list = dialog.locator("[data-whats-new-list]");
+          const scrolls = await list.evaluate(
+            (el) => el.scrollHeight > el.clientHeight + 4,
+          );
+          if (!scrolls && width < 500)
+            throw new Error(
+              "release-notes: eight items do not scroll in the phone's sheet",
+            );
+        }
+        await context.close();
       }
-      await context.close();
     }
   }
   if (flag("mention-badge")) {

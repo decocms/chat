@@ -10430,4 +10430,18 @@ an image somewhere else.
 - Other options: A stack of our own (the request said no). Buttons on the phone too. Take Alt+arrows in the app (same effect as the browser's, with a risk of two steps where the browser does not let the page prevent it).
 - Risk: low
 - Undo: Revert the pull request.
+
+### 2026-12-29 · feat/whats-new-dialog · "O que há de novo" dialog for the update row
+
+- Agent: claude-opus-5-5
+- Context: Pam asked for a cleaner update row with an optional "ver o que há de novo" that opens a dialog with more detail, and approved the mock after seven rounds (thread 1497d9bb, msgs 10096 to 10583). Some details of the build were left to the agent.
+- Decision:
+  - The sentence under each item comes from optional `pt_desc` and `en_desc` arrays in each release's notes, by position with `pt` and `en`. They are parallel arrays, not objects in `pt`, so an older client, the desktop's `notes_between` and the tray answer's cache stay the same. A line that `notesOf` leaves out takes its sentence with it.
+  - The dialog lists at most 12 items of every version above the seen one (the row had 3). The list scrolls inside the dialog. The art and the buttons stay in place.
+  - The phone shows the same `Dialog` as a bottom sheet (classes at `max-md`), not the `Drawer`. The dialog has no drag to close. It has "Depois" and the ×.
+  - The art is one WebP (`public/whats-new/dex-launch.webp`, 66 KB). It was made in Figma AI in Figueiredo's style. The sky is extended to the left so the title sits on plain sky. The title uses `text-brand-foreground` in both themes, because the art is light in both themes.
+  - No `track()` event. The browser has no event path (the same as the earlier entries).
+- Other options: objects `{title, desc}` in `pt` and `en` (this breaks older readers); a `Drawer` on a phone; the 3-line cap in the dialog.
+- Risk: low. The server change is additive and optional. A release with no sentences shows the titles only.
+- Undo: Revert the commit.
 - Status: open
