@@ -148,6 +148,12 @@ export interface ComposerEntry {
    *  MESSAGE_TEXT_LIMIT is uploaded first as `fileName` (LONG_MESSAGE_FILE, translated) and goes as that file
    *  alone, with no text: the box empties when the upload is done. */
   submit(o?: { invite?: readonly string[]; fileName?: string }): Promise<void>;
+  /** "Programar envio": the room keeps the text (its quotes and reply too) and sends it at `at` (UTC, ms). The box
+   *  empties when the room has it, never before. Null: it is scheduled. Else why not (composerError), and the text stays. */
+  schedule(
+    at: number,
+    o?: { invite?: readonly string[] },
+  ): Promise<string | null>;
   /** Sends a voice message, at once and alone: the typed text and its files stay in the box, and the message you
    *  answer goes with it. Its sound stays on this device until the room has it. False: nothing was sent. */
   sendVoice(
@@ -442,6 +448,8 @@ export function createComposerDrafts(
     let live = false;
     // A long text being uploaded as its .md file (submit): a second Enter meanwhile does nothing.
     let converting = false;
+    /** The last "Programar envio" that has no clear answer yet. */
+    let planned: { same: string; id: string } | undefined;
     const keptVoice = writable<VoiceRecording | null>(null);
     /** The room and its ports as they were when you left the thread: a voice message that you sent closes its file
      *  first, and you can be in another thread by then. */
@@ -1165,6 +1173,49 @@ export function createComposerDrafts(
           notice: "",
         }));
         await deliver(clientId);
+      },
+      async schedule(at: number, o?: { invite?: readonly string[] }) {
+        if (!valid() || !request || converting) return "offline";
+        const draft = get(state),
+          text = composedText(draft);
+        if (!text || draft.attachments.length || goesAsFile(text))
+          return "failed";
+        const reply = draft.replyId;
+        // The same press again after an unclear answer is the same message.
+        const same = `${draft.revision}:${at}:${reply ?? ""}`;
+        if (planned?.same !== same) planned = { same, id: crypto.randomUUID() };
+        converting = true;
+        const out = await request({
+          t: "schedule.add",
+          id: planned.id,
+          thread: scope.thread,
+          text,
+          reply_to: reply ?? null,
+          ...(o?.invite?.length ? { invite: [...o.invite] } : {}),
+          at,
+          sent_via: "web",
+        }).catch(() => ({ ok: false as const, error: "failed" }));
+        converting = false;
+        if (!out.ok)
+          return "code" in out && out.code === "secret"
+            ? "blocked:"
+            : `schedule:${out.error}`;
+        planned = undefined;
+        if (!valid()) return null;
+        // Typed while it went: that text stays.
+        state.update((s) =>
+          s.revision === draft.revision
+            ? {
+                ...s,
+                text: "",
+                quotes: [],
+                replyId: undefined,
+                revision: s.revision + 1,
+                notice: "",
+              }
+            : s,
+        );
+        return null;
       },
       keptVoice,
       sendVoice(recording, o) {

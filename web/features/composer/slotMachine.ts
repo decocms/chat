@@ -12,9 +12,10 @@
  *  6. a review that asks for your ok
  *  7. a result with no end of its own ("Recarregar"), once it had its time at 1
  *  8. "Reconectando…"
+ *  9. your scheduled messages: they can wait for days, so everything else goes before them
  */
 export type SlotLink = "hidden" | "reconnecting" | "offline" | "back";
-export type SlotNeedKind = "ask" | "stuck" | "message" | "review";
+export type SlotNeedKind = "ask" | "stuck" | "message" | "review" | "scheduled";
 export type SlotNeed = {
   id: string;
   kind: SlotNeedKind;
@@ -78,14 +79,15 @@ export function rank(world: SlotWorld): string[] {
       .map((result) => resultKey(result.id));
   const link = (...phases: SlotLink[]) =>
     phases.includes(world.link) ? [linkKey(world.link)] : [];
+  const needs = (kind: SlotNeedKind) =>
+    world.needs.filter((need) => need.kind === kind).map((need) => need.id);
   return [
     ...results(false),
     ...link("offline", "back"),
-    ...NEEDS.flatMap((kind) =>
-      world.needs.filter((need) => need.kind === kind).map((need) => need.id),
-    ),
+    ...NEEDS.flatMap(needs),
     ...results(true),
     ...link("reconnecting"),
+    ...needs("scheduled"),
   ];
 }
 

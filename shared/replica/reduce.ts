@@ -254,6 +254,9 @@ export function reduceRoom(
       return { ...s, docNotes: event.notes };
     case "briefs":
       return { ...s, briefs: event.briefs };
+    // Not a part of the room's copy: your scheduled messages have their own store (web/features/schedule/store.ts).
+    case "scheduled":
+      return s;
     case "approveRules":
       return { ...s, approveRules: event.rules };
     case "doc": {

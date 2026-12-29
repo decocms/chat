@@ -18,6 +18,7 @@ import {
 import type { Message, Ack } from "../shared/room";
 import type { PersonEvent } from "../shared/person";
 import type { RoomCommand } from "../shared/commands";
+import type { ScheduledItem } from "../shared/schedule";
 
 export type ContentPorts = {
   isMember(room: string): Promise<boolean>;
@@ -43,6 +44,8 @@ export type ContentPorts = {
   here(room: string, thread: string, here: boolean, peek: boolean, reads?: boolean, visible?: boolean): Promise<{ online: string[] }>;
   /** Book.callState: the room's `call` event. */
   call(room: string): Promise<unknown>;
+  /** Book.scheduledUnsent: the caller's own, of a room that exists. No membership (shared/contentRpc.ts). */
+  unsent(room: string): Promise<ScheduledItem[]>;
   /** Not a member: your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom, as
    *  /ws/:id). Only for room.get, and only for the app (a CLI hub's grant has none). True when you are a member now. */
   openRoom?(room: string): Promise<boolean>;
@@ -125,6 +128,9 @@ const handlers: Handlers = {
   async "room.here"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);
     return ports.here(p.room, p.thread, p.here, p.peek ?? false, (p.peek && p.reads) ?? false, p.visible ?? true);
+  },
+  async "scheduled.unsent"(p, ports) {
+    return { items: await ports.unsent(p.room) };
   },
   async "call.get"(p, ports) {
     if (!(await ports.isMember(p.room))) throw forbidden(p.room);

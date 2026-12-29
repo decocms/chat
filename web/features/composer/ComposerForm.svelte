@@ -82,6 +82,7 @@
     card,
     answering = false,
     covered = false,
+    schedule,
   }: ComposerProps = $props();
   const entry = untrack(() =>
     drafts.entry({ account: room.me, roomId: room.id, thread }),
@@ -233,6 +234,32 @@
   // Any link to this app in the draft asks the chat's resolver where it goes, so the field draws its chip (the plain
   // link shows until the answer comes). A link still being typed at the end of the text waits for what comes after
   // it; a paste or a drop asks at once.
+  /** "Programar envio": why what is in the box cannot wait for a time, or nothing. */
+  const scheduleOff = $derived(
+    answering
+      ? vb.t("responda agora")
+      : $draft.attachments.length
+        ? vb.t("sem anexos por enquanto")
+        : asFile
+          ? vb.t("texto longo demais")
+          : /\S/.test(composedText($draft)) || schedule?.count
+            ? undefined
+            : vb.t("escreva antes"),
+  );
+  async function scheduleAt(at: number): Promise<string | null> {
+    if (!canInteract() || scheduleOff) return scheduleOff ?? "";
+    typingSender.stop();
+    const invite = mentionInvitesIn($draft.text, invitePicks, room);
+    const refused = await entry.schedule(at, { invite });
+    if (refused) return composerError(refused, vb.t);
+    if (!active) return null;
+    if (invite.length) invitePicks = new Map();
+    schedule?.scheduled(at);
+    // On a touch screen the focus opens the keyboard over the messages.
+    if (!window.matchMedia("(pointer: coarse)").matches) void field?.focus();
+    return null;
+  }
+  $effect(() => schedule?.attach(scheduleAt));
   let linkText = "";
   $effect(() => {
     const text = $draft.text,
@@ -849,6 +876,20 @@
           mentionClosed = false;
         }}
         onpoll={() => (poll = true)}
+        schedule={schedule && {
+          locale: vb.locale || "pt-BR",
+          off: scheduleOff,
+          list:
+            !scheduleOff && !/\S/.test(composedText($draft))
+              ? schedule.openList
+              : undefined,
+          pick: (at) =>
+            void scheduleAt(at).then((refused) => {
+              if (refused)
+                snackbar.show("generic", undefined, refused, { field: true });
+            }),
+          custom: schedule.openPicker,
+        }}
       />{/snippet}
   </ChatField>
   <input
