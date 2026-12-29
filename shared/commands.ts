@@ -43,6 +43,31 @@ export const RoomCommandSchema = z.discriminatedUnion("t", [
     // The older name of the Android Auto app's sent_via: "car" is "android-auto". Nothing else reads it.
     via: z.optional(z.string()),
   }),
+  // "Programar envio" (shared/schedule.ts): your messages that wait for their time. Each one answers with your whole
+  // list (the `scheduled` event, to this tab only). `id` is made once per message, as a send's client_id, and is the
+  // client_id of the message that goes out. `at` is UTC in ms.
+  z.object({ t: z.literal("schedule.list") }),
+  z.object({
+    t: z.literal("schedule.add"),
+    id: ClientIdSchema,
+    thread: z.string(),
+    text: z.string(),
+    reply_to: z.optional(z.nullable(num)),
+    invite: z.optional(
+      z.array(z.string().check(z.maxLength(320))).check(z.maxLength(5)),
+    ),
+    at: num,
+    sent_via: z.optional(z.string()),
+  }),
+  z.object({
+    t: z.literal("schedule.edit"),
+    id: ClientIdSchema,
+    text: z.string(),
+  }),
+  z.object({ t: z.literal("schedule.time"), id: ClientIdSchema, at: num }),
+  z.object({ t: z.literal("schedule.now"), id: ClientIdSchema }),
+  z.object({ t: z.literal("schedule.cancel"), id: ClientIdSchema }),
+  z.object({ t: z.literal("schedule.undo"), id: ClientIdSchema }),
   z.object({ t: z.literal("files.get") }),
   z.object({
     t: z.literal("doc.get"),

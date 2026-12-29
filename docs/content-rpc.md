@@ -91,16 +91,17 @@ JSON-RPC 2.0 (<https://www.jsonrpc.org/specification>) over `POST /api/rpc`, wit
 
 ### Methods
 
-| Method             | Params                                                                                     | Result                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `messages.get`     | `room`, `id`                                                                               | `{ item, acks }`                                                                                       |
-| `messages.getMany` | `room`, `ids` (1 to 100)                                                                   | `{ items, acks, missing }`. `items` are in id order. `missing` are the ids that are not there for you. |
-| `messages.list`    | `room`, `thread` (`"main"`), `cursor?`, `direction` (`"before"`), `limit` (1 to 100, `50`) | `{ items, acks, nextCursor, hasMore }`                                                                 |
-| `events.since`     | `seq` (0 or more)                                                                          | `{ events, seq, reset }`                                                                               |
-| `room.get`         | `room`, `thread` (`"main"`), `resume?` (`since`, `at`, `eh?`, `rev`)                       | The room socket's `state` event (with `resume`, only what changed)                                     |
-| `room.command`     | `room`, `command` (a room command, `shared/commands.ts`)                                   | `{ events }`: what the room socket sends to your tab alone (files, doc, versions, history, a repeat)   |
-| `room.here`        | `room`, `thread` (`"main"`), `here` (`true`), `peek?`, `reads?`, `visible?` (`true`)       | `{ online }`                                                                                           |
-| `call.get`         | `room`                                                                                     | The room socket's `call` event (who is in the call, the ring, the call's thread)                       |
+| Method             | Params                                                                                     | Result                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `messages.get`     | `room`, `id`                                                                               | `{ item, acks }`                                                                                                                 |
+| `messages.getMany` | `room`, `ids` (1 to 100)                                                                   | `{ items, acks, missing }`. `items` are in id order. `missing` are the ids that are not there for you.                           |
+| `messages.list`    | `room`, `thread` (`"main"`), `cursor?`, `direction` (`"before"`), `limit` (1 to 100, `50`) | `{ items, acks, nextCursor, hasMore }`                                                                                           |
+| `events.since`     | `seq` (0 or more)                                                                          | `{ events, seq, reset }`                                                                                                         |
+| `room.get`         | `room`, `thread` (`"main"`), `resume?` (`since`, `at`, `eh?`, `rev`)                       | The room socket's `state` event (with `resume`, only what changed)                                                               |
+| `room.command`     | `room`, `command` (a room command, `shared/commands.ts`)                                   | `{ events }`: what the room socket sends to your tab alone (files, doc, versions, history, a repeat)                             |
+| `scheduled.unsent` | `room`                                                                                     | `{ items }`: the caller's own scheduled messages that were not sent. It does not need membership, and it has nothing of the room |
+| `room.here`        | `room`, `thread` (`"main"`), `here` (`true`), `peek?`, `reads?`, `visible?` (`true`)       | `{ online }`                                                                                                                     |
+| `call.get`         | `room`                                                                                     | The room socket's `call` event (who is in the call, the ring, the call's thread)                                                 |
 
 - `room.get` makes your DM when you open it for the first time, and lets you into a room open to your company (`openRoom` in `src/rooms.ts`, as `/ws/:id` does). Only for the app: a CLI hub's grant does not make DMs or join rooms.
 - `room.here` with `peek: true` is a look at the room from the Home (the Inbox's open item). You get the live events of the room. You are not online, and the room does not read for you. A look never replaces the room that is open in a tab of the same person.

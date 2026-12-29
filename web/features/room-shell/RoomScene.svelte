@@ -1334,12 +1334,14 @@
                 covered={composerCovered}
                 hidden={$view.composer.hidden || forwarding}
                 onsend={() => services.pwa.offerOnSend()}
+                scheduling
               />{/if}{/snippet}</SmartComposer
         >{:else}<Composer
           {...$view.composer}
           covered={composerCovered}
           hidden={$view.composer.hidden || forwarding}
           onsend={() => services.pwa.offerOnSend()}
+          scheduling
         />{/if}{/if}{/snippet}
   <!-- Desktop: the panel is a column with its own header (SidePanelHeader: chips, "+", expand, ◫). -->
   {#snippet documentToolbar()}{/snippet}

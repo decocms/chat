@@ -25,6 +25,7 @@ import {
   TaskSchema,
 } from "./room";
 import { ApproveRuleSchema } from "./approveRules";
+import { ScheduledItemSchema } from "./schedule";
 
 const str = z.string();
 const num = z.number();
@@ -101,6 +102,12 @@ export const RoomEventSchemas = {
   }),
   // Your "Aprovar sempre" rules in this room (shared/approveRules.ts), whole, after a change or an ask they approved.
   approveRules: event("approveRules", { rules: z.array(ApproveRuleSchema) }),
+  // Your scheduled messages here (shared/schedule.ts). `items` only in the answer to your own schedule.* command. The live
+  // event to your other tabs has no text and no list, only that there is a newer one (`rev`): they ask for it.
+  scheduled: event("scheduled", {
+    rev: num,
+    items: z.optional(z.array(ScheduledItemSchema)),
+  }),
   docVersion: event("docVersion", {
     id: num,
     epic: str,

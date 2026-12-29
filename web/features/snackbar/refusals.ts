@@ -48,6 +48,13 @@ export const REFUSALS: readonly (readonly [server: string, copy: string])[] = [
     "only the room owner sees a message's history",
     "Só o dono da sala vê o histórico.",
   ],
+  ["that time is already past", "Esse horário já passou."],
+  ["that time is too far ahead", "Escolha um dia em até um ano."],
+  ["too many scheduled messages", "Já são 50 mensagens programadas, o máximo."],
+  ["scheduled message too long", "Texto longo demais para programar."],
+  ["this scheduled message was already sent", "Essa mensagem já foi enviada."],
+  ["no such scheduled message", "Essa mensagem não está mais programada."],
+  ["the scheduled message could not be sent now", "Não deu para enviar."],
   ["suggestion changed", "A sugestão mudou."],
 ];
 /** The known refusal's sentence (a `t()` key), or undefined: never the server's text. */
