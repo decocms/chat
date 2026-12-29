@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-place] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4604,6 +4604,7 @@ try {
   if (flag("dmunread")) await dmUnreadScreens(browser, shots, room);
   if (flag("sent-via")) await sentViaScreens(browser, shots);
   if (flag("favorites")) await favoritesScreens(browser, shots, room);
+  if (flag("sidebar-place")) await sidebarPlaceScreens(browser, shots);
   if (flag("pinned")) await pinnedScreens(browser, shots, room);
   if (flag("folders")) await foldersScreens(browser, shots, room);
   if (flag("quiet-rooms")) await quietRoomsScreens(browser, shots, room);
@@ -20878,6 +20879,102 @@ async function foldersScreens(
     await post("/api/rail", {
       items: [{ room }, ...ids.map((id) => ({ room: id })), ...others],
     });
+  }
+}
+
+/** --sidebar-place: the sidebar's header names its place (the Inbox or a room) in that place's color, and its outline
+ *  is that color (Gui, sidebar "C · topo"). At 1440 px, light and dark: the Inbox (brand purple), an orange room and a
+ *  room with no color (the neutral divider). The run fails if the header does not show the place's name or the outline
+ *  is not the place's color. */
+async function sidebarPlaceScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const make = async (title: string, tint: string | null) => {
+    const made = await fetch(`${base}/api/books`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ title }),
+    });
+    const { id } = (await made.json()) as { id: string };
+    if (tint) {
+      const set = await fetch(`${base}/api/books/${id}/tint`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ tint }),
+      });
+      assert.ok(set.ok, `tint ${tint}: ${set.status}`);
+    }
+    return id;
+  };
+  const orange = await make("Lançamento loja", "orange");
+  const plain = await make("Geral", null);
+  // A token's color as the page computes it, to compare with the outline.
+  const token = (page: Page, name: string) =>
+    page.evaluate((name) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }, name);
+  const outline = (page: Page, selector: string) =>
+    page.locator(selector).evaluate((element) => {
+      const style = getComputedStyle(element);
+      return style.outlineStyle === "none" || style.outlineWidth === "0px"
+        ? null
+        : style.outlineColor;
+    });
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+    });
+    const page = await context.newPage();
+    const check = async (
+      file: string,
+      sidebar: string,
+      title: string,
+      color: string | null,
+    ) => {
+      const name = page.locator(`${sidebar} [data-place-name]`);
+      await name.waitFor();
+      assert.equal((await name.textContent())?.trim(), title, `${file}: name`);
+      assert.equal(
+        await outline(page, sidebar),
+        color && (await token(page, color)),
+        `${file}: outline`,
+      );
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(out, file) });
+      shots.push(file);
+    };
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
+    await check(
+      `sidebar-place-inbox-${scheme}-1440.png`,
+      "aside[data-home-dms]",
+      "Inbox",
+      "--vb-brand-purple-light",
+    );
+    await page.goto(`${base}/b/${orange}`, { waitUntil: "networkidle" });
+    await check(
+      `sidebar-place-orange-${scheme}-1440.png`,
+      "aside[data-room-sidebar]",
+      "Lançamento loja",
+      "--vb-room-tint-orange",
+    );
+    await page.goto(`${base}/b/${plain}`, { waitUntil: "networkidle" });
+    await check(
+      `sidebar-place-plain-${scheme}-1440.png`,
+      "aside[data-room-sidebar]",
+      "Geral",
+      null,
+    );
+    await context.close();
   }
 }
 

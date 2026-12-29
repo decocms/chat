@@ -1,3 +1,4 @@
+import { knownTint } from "../app-navigation/tints";
 import { rowAgo } from "../room-sidebar/inbox";
 import { CODE_COPY, errorText } from "../snackbar/errors";
 import { badge, readPoint, threadBold } from "../../../shared/state/select";
@@ -1799,6 +1800,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             room: value,
             thread,
             roomIcon: icon,
+            roomTint: knownTint(book?.tint),
             locale,
             mutations,
             presence: data ?? undefined,

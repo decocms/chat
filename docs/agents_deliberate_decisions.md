@@ -10479,3 +10479,18 @@ an image somewhere else.
 - Risk: low. The server change is additive and optional. A release with no sentences shows the titles only.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-29 · feat/sidebar-place-color · Sidebar header and edge in the place's color
+
+- Agent: claude-opus-5-5
+- Context: Gui picked the sidebar design "C · topo" (deco-chat-unified/mocks/sidebar-aba.html) with the sidebar's edge in the room's color, so a person sees whose sidebar it is: the Inbox's, or which room's. Some details were not given.
+- Decision:
+  - The sidebar's top row (52 px, beside the chat's top bar) is the place: its 36 px icon (the rail's cube for the Inbox, the room's tile for a room), its name and the +. The search moves to a row under it. No second line ("5 threads · 6 pessoas" in the mock): the row keeps the top bar's height.
+  - The color shows as a 12% wash on the header, the header's hairline, and the sidebar's whole outline (`placeLook` in `web/features/app-navigation/tints.ts`). The name stays `text-sidebar-foreground`, so its contrast is the same in light and dark on every color.
+  - The Inbox's color is the brand purple (`brand-purple`), the cube's top face and the mock's Inbox color in option B. The lime is the other cube color, but a lime line on the light sidebar has almost no contrast.
+  - A room with no color keeps the neutral divider (`border-r border-border`) and has no wash; its header still has the icon and the name.
+  - Not changed: the threads bar while it peeks over the chat (its own hairline and shadow), the room's loading skeleton (neutral until the room comes), the settings' list, and the phone (its threads panel has no sidebar header).
+- Other options: the name in the room's color (yellow and orange text fail AA on the light sidebar); a 2 px edge or a solid header (louder than the content, Gui asked for subtle); the lime for the Inbox (no contrast on light).
+- Risk: low
+- Undo: revert the pull request.
+- Status: open
