@@ -50,6 +50,8 @@ import {
   claudeWakeText,
   ownListenUnder,
   runnerWakesNote,
+  type HubWaits,
+  staleListen,
   tokenAgent,
   transcriptHas,
   type Wake,
@@ -183,8 +185,8 @@ import {
   type HostChoice,
 } from "./terminalHost";
 
-/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.226" */
-const VERSION = "1.10.226";
+/*! CLIs 1.7.7 to 1.9.1 look for this line in the served cli.mjs to update themselves: const VERSION = "1.10.227" */
+const VERSION = "1.10.227";
 /** The CLI's folder: DECO_CHAT_HOME, else ~/.deco-chat. */
 const HOME = process.env.DECO_CHAT_HOME || join(homedir(), ".deco-chat");
 /** The file that links a folder to a room (`room_id=<id>`). */
@@ -3259,8 +3261,8 @@ function stopClaudeWaker(agent: string) {
     if (claudeWakerLive(agent)) process.kill(pid, "SIGTERM");
   } catch {}
 }
-/** Whether a listen of the Claude's own runs under its pid (cli/claudeWake.ts IN_CLAUDE_LISTEN). */
-function inClaudeListen(claudePid: number): boolean {
+/** The pid of a listen of the Claude's own under its pid, else 0 (cli/claudeWake.ts IN_CLAUDE_LISTEN). */
+function inClaudeListen(claudePid: number): number {
   try {
     const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
       .split("\n")
@@ -3270,13 +3272,24 @@ function inClaudeListen(claudePid: number): boolean {
       });
     return ownListenUnder(rows, claudePid);
   } catch {
-    return false;
+    return 0;
+  }
+}
+/** What the hub saw of the listens (GET /waits), read once per runner pass; null: no hub, or an older one. */
+let hubWaits: HubWaits | null = null;
+async function readHubWaits(port: number): Promise<HubWaits | null> {
+  try {
+    const r = (await (await hubFetch(port, "/waits", { signal: AbortSignal.timeout(3_000) })).json()) as Partial<HubWaits>;
+    return typeof r.up === "number" && r.waits && typeof r.waits === "object" ? (r as HubWaits) : null;
+  } catch {
+    return null;
   }
 }
 /** A runner's Claude gets a detached waker (`listen --claude-wake <terminal>`, cli/claudeWake.ts) instead of a listen of
  *  its own, as a Codex gets its listener (ensureCodexListener): checked at most every 30 s, started when missing. Its
- *  session is the server's (after /clear the new one, once it called). The waker takes the session's listen lock, so a
- *  background listen the Claude still runs ends ("outro listen assumiu; não rode de novo"). True when a waker runs. */
+ *  session is the server's (after /clear the new one, once it called). A listen of the Claude's own keeps the room
+ *  while it is healthy (cli/claudeWake.ts staleListen); a stale one gets SIGUSR2 ("outro listen assumiu; não rode de
+ *  novo", only that listen process) and the waker starts. True when a waker runs. */
 function ensureClaudeWaker(d: DesiredAgent, t: CoreTerminal, e: Tended, label: string): boolean {
   const session = agentCallSession("claude", e.session, d.session);
   if (!session || !/^[\w-]{8,80}$/.test(session) || !/^a_[a-f0-9]{32}$/.test(d.agent_id)) return false;
@@ -3295,8 +3308,17 @@ function ensureClaudeWaker(d: DesiredAgent, t: CoreTerminal, e: Tended, label: s
   if (e.listener_live) return true;
   const pid = terminalCodexPid(t.address, "claude");
   if (!pid) return false;
-  // Its own listen runs (any CLI version): that one listens; a waker would only fight it.
-  if (inClaudeListen(pid)) return false;
+  // Its own listen runs: a healthy one listens, and a waker would only fight it. A stale one (an older CLI, or quiet on
+  // the hub) does not hear the room: stop that listen (never the Claude) and start the waker.
+  const own = inClaudeListen(pid);
+  if (own) {
+    const why = staleListen(hubWaits, own, VERSION, Date.now());
+    if (!why) return false;
+    try {
+      process.kill(own, "SIGUSR2");
+    } catch {}
+    log("info", "reconcile", `${label}: replaced a stale listen (${why}) with the waker`, { room: d.room_id, pid: own });
+  }
   const env = { ...agentCallEnv(process.env, { kind: "claude", session, room: d.room_id, token: d.token }), DECO_CHAT_HOME: HOME };
   const out = runnerLog("claude-wake");
   try {
@@ -3715,6 +3737,7 @@ const relocating = new Set<string>();
 /** One pass: get the desired list, reconcile, report. */
 async function runnerPass(agent: string, tools: Tool[]) {
   const port = await ensureHub().catch(() => null);
+  hubWaits = port ? await readHubWaits(port) : null;
   let list: DesiredAgent[] | null = null;
   let kill: KillAgent[] = [];
   if (port) {
@@ -4482,6 +4505,9 @@ async function hub() {
     if (listeners.length) live.set(id, listeners);
   }
   const stopped: { agent: string; book: string; at: number }[] = [];
+  // Each listen's last /wait, by its own pid, with its CLI version (GET /waits): the runner replaces a stale one.
+  const hubUp = Date.now();
+  const listenWaits = new Map<number, { at: number; v?: string }>();
   let sentLive = "",
     sock: WebSocket | null = null;
   const saveLive = () => {
@@ -4510,6 +4536,7 @@ async function hub() {
     } catch {}
   };
   setInterval(() => {
+    for (const [p, w] of listenWaits) if (Date.now() - w.at > 3600_000) listenWaits.delete(p);
     let changed = false;
     for (const [id, listeners] of live) {
       const now = Date.now();
@@ -4796,6 +4823,11 @@ async function hub() {
       });
       return;
     }
+    if (u.pathname === "/waits") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ up: hubUp, waits: Object.fromEntries(listenWaits) }));
+      return;
+    }
     if (u.pathname === "/events") {
       const asked = Number(u.searchParams.get("since") ?? -1);
       const after = asked > evSeq ? -1 : asked; // a seq this hub never had: the caller knew an older hub, send it all
@@ -4834,7 +4866,11 @@ async function hub() {
     )
       void replica.follow(book);
     const lid = u.searchParams.get("agent"),
-      lpid = Number(u.searchParams.get("pid"));
+      lpid = Number(u.searchParams.get("pid")),
+      proc = Number(u.searchParams.get("proc")),
+      pv = u.searchParams.get("v") ?? "";
+    if (Number.isSafeInteger(proc) && proc > 1)
+      listenWaits.set(proc, { at: Date.now(), ...(/^\d+\.\d+\.\d+$/.test(pv) ? { v: pv } : {}) });
     const self =
       /^a_[a-f0-9]{32}$/.test(u.searchParams.get("self") ?? "") && book !== "*"
         ? u.searchParams.get("self")!
@@ -5748,7 +5784,7 @@ async function main() {
           waker || client
             ? undefined
             : claudeTranscript(process.env.CLAUDE_CODE_SESSION_ID);
-        const me = `&agent=${encodeURIComponent(agent)}&pid=${pid}${log ? `&log=${encodeURIComponent(log)}` : ""}`;
+        const me = `&agent=${encodeURIComponent(agent)}&pid=${pid}&proc=${process.pid}&v=${VERSION}${log ? `&log=${encodeURIComponent(log)}` : ""}`;
         const wait = async (since: number) =>
           (await (
             await hubFetch(
