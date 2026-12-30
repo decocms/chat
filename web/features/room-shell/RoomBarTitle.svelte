@@ -178,17 +178,17 @@
         onpointerenter={threads?.enter}
         onpointerleave={threads?.leave}
         >{#if !list}{@render pill()}{:else}<RoomAvatar
-          title={room.book.title}
-          icon={roomIcon}
-          {lang}
-          size="xs"
-          surface="background"
-        /><span
-          data-inbox-crumb-room
-          data-main-unread={mainUnread ? "" : undefined}
-          class={["min-w-0 truncate px-1", mainUnread && "font-bold"]}
-          >{room.book.title}</span
-        >{/if}{#if mainDraft}<span
+            title={room.book.title}
+            icon={roomIcon}
+            {lang}
+            size="xs"
+            surface="background"
+          /><span
+            data-inbox-crumb-room
+            data-main-unread={mainUnread ? "" : undefined}
+            class={["min-w-0 truncate px-1", mainUnread && "font-bold"]}
+            >{room.book.title}</span
+          >{/if}{#if mainDraft}<span
             data-main-draft
             role="img"
             aria-label={t("Rascunho não enviado")}

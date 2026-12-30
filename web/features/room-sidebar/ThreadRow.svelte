@@ -131,7 +131,11 @@
         data-row-icon="thread"
         class="relative block size-8 max-md:size-10"
         ><Avatar
-          subject={{ kind: "room", title: roomTile.title, picture: roomTile.icon }}
+          subject={{
+            kind: "room",
+            title: roomTile.title,
+            picture: roomTile.icon,
+          }}
           size="xs"
           class="absolute top-0 left-0 size-[21px] rounded-md max-md:size-[26px]"
         /><Avatar

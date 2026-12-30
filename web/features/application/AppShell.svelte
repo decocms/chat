@@ -1,6 +1,7 @@
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
   import { railNames } from "../app-navigation/railNames";
+  import { isThreadsBoxShortcut, threadsBox } from "../room-layout/threadsBox";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -743,9 +744,26 @@
       !welcomeShown &&
       !welcomeFirstRun,
   );
+  // ◫ closes that box and gives its place to the page; the top bar's ◫ (RoomHeader) opens it again. A page with no top bar
+  // (the Inbox did not open) keeps the list.
+  const listClosed = $derived(
+    listBeside &&
+      $threadsBox &&
+      smartLanding !== "failed" &&
+      $homeInboxModuleView.phase !== "error",
+  );
+  $effect(() => {
+    if (listBeside) threadsBox.sync();
+  });
+  function listBoxKey(event: KeyboardEvent) {
+    if (!listBeside || event.defaultPrevented || !isThreadsBoxShortcut(event))
+      return;
+    event.preventDefault();
+    threadsBox.toggle();
+  }
   // The Inbox's list as a box under the top bar (the room's threads box, RoomLayoutFrame).
   const LIST_BOX =
-    "md:mt-[calc(var(--spacing-room-header)+1rem)] md:mb-2 md:ml-2 md:rounded-xl md:border md:border-border md:bg-background md:p-2";
+    "md:mt-[calc(var(--spacing-room-header)+1rem)] md:mb-4 md:ml-2 md:rounded-xl md:border md:border-border md:bg-background md:p-2";
   // A phone's first run: the conversation alone, without the top bar, the DMs under it or the tabs.
   const phoneWelcome = $derived(phone.current && welcomeShown);
   // The welcome's end (web/features/welcome/landing.ts): it turns into the room you made or picked, and the app comes in
@@ -934,7 +952,12 @@
 {/snippet}
 
 <!-- The room the Inbox opened, beside its list (HomeDesk): the same room view as a room route. -->
-<svelte:window onkeydown={smartKeys} />
+<svelte:window
+  onkeydown={(event) => {
+    smartKeys(event);
+    listBoxKey(event);
+  }}
+/>
 <!-- Beside the Inbox's list with no thread open, on a computer: the smart Inbox opening (`/` lands there), or why it
   could not open, with a retry. No old landing (HomeNotice). -->
 {#snippet smartLandingView()}{#if smartLanding === "failed"}<div
@@ -1020,6 +1043,7 @@
     {#if $personal.me}<AppNavigation
         controller={services.navigation}
         inRoom={roomPage}
+        inInbox={listBeside}
         accountCurrent={settings}
         away={reveal === 0 || phoneWelcome}
         onback={settings ? settingsBack : undefined}
@@ -1030,6 +1054,7 @@
         >{#snippet pinned()}<PinnedRooms
             {services}
             {ago}
+            inInbox={listBeside}
           />{/snippet}</AppNavigation
       >{:else if homeInbox}<!-- A phone's Inbox while your account loads: the bar's row (56px), so the list does not move
            down when the bar lands (Gimenes, df22340d msg 3296). -->
@@ -1054,6 +1079,7 @@
         class={[
           phoneWelcome && "max-md:hidden",
           settings || dmRoute ? "hidden md:flex" : "",
+          listClosed && "md:hidden!",
           // Nor under the phone's Threads (HomeInbox, `/?inbox`): the DMs are the foot bar's DMs (smartTab), and under the list they
           // jumped down when it loaded (Gimenes, df22340d msg 3296).
           "max-md:group-has-[[data-home-phone-inbox]]/shell:hidden",
@@ -1084,6 +1110,7 @@
             mode={smartMode}
             t={services.t}
             onpick={pickSmart}
+            onclose={listBeside ? threadsBox.toggle : undefined}
             counts={smartCounts}
             top={welcome && $welcomeView ? welcomeTop : undefined}
             search={inboxSearch}
@@ -1195,6 +1222,7 @@
         class={[
           "hidden md:col-start-2 md:row-start-1 md:flex md:min-h-0 md:flex-col md:overflow-hidden",
           LIST_BOX,
+          listClosed && "md:hidden!",
         ]}
       >
         <div inert class="flex min-h-0 flex-1 flex-col">
@@ -1224,6 +1252,7 @@
     <div
       data-application-route
       data-list-beside={listBeside ? "" : undefined}
+      data-list-open={listBeside && !listClosed ? "" : undefined}
       class={roomPage
         ? [
             "col-start-1 row-start-1 h-full min-h-0 min-w-0 overflow-hidden",

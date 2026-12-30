@@ -6,9 +6,9 @@ import { inboxChips } from "./inbox";
 import type { RoomPill } from "../list-pills/model";
 
 /** ListTopBar's place in a room's sidebar: the sidebar's own padding, on a phone too. */
-export const ROOM_TOP_BAR = "mx-0! px-3! max-md:px-1!";
+export const ROOM_TOP_BAR = "mx-0! px-2! max-md:px-1!";
 /** ListPills' place under it. */
-export const ROOM_PILLS = "px-3 pt-2 pb-1 max-md:px-1";
+export const ROOM_PILLS = "px-2 pt-2 pb-1 max-md:px-1";
 
 /** Each pill's label and tooltip (pt; the app's `t` translates them). Done threads stay in Todas (Gimenes: no Done
  *  chip). */

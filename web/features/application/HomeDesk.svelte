@@ -139,8 +139,8 @@
     data-item={open?.key}
     class={[
       "min-h-0 min-w-0 flex-1",
-      // Nothing open: right of the Inbox's box, which the page runs under (AppShell `data-list-beside`).
-      !(open && room) && "my-2 mr-2 in-data-list-beside:ml-[281px]",
+      // Nothing open: right of the Inbox's box, which the page runs under (AppShell `data-list-open`).
+      !(open && room) && "my-2 mr-2 in-data-list-open:ml-[281px]",
     ]}
   >
     {#if open && list && room}<div

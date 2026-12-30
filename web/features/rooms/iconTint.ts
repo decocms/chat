@@ -2,6 +2,7 @@ import { nearestTint, nearestTintOfColors } from "../../../shared/roomTint";
 import { knownTint } from "../app-navigation/tints";
 import { marble } from "../../lib/components/boring";
 import type { RoomTint } from "../home/api";
+import { readable, type Readable } from "svelte/store";
 
 /**
  * A room's color when no member picked one (Pamela, deco.chat thread a2bc8406, mock "sidebar-box"): the room color
@@ -76,3 +77,21 @@ export const storedRoomTint = (
   tint: string | null | undefined,
   iconTint: string | null | undefined,
 ): RoomTint => knownTint(tint) ?? knownTint(iconTint);
+
+/** The color a room shows, as it is known: the member's pick or the icon's stored one at once, else the one the page
+ *  works out from the icon, or from the marble of a room with no icon. `icon`: the icon's URL. */
+export function shownRoomTint(
+  known: RoomTint,
+  room: { title: string; icon: string | null | undefined },
+): Readable<RoomTint> {
+  if (known) return readable(known);
+  const url = room.icon;
+  if (!url) return readable(marbleTint(room.title));
+  return readable<RoomTint>(null, (set) => {
+    let live = true;
+    void guessIconTint(url).then((tint) => {
+      if (live) set(tint);
+    });
+    return () => (live = false);
+  });
+}

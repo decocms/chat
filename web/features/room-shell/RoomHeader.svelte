@@ -2,6 +2,7 @@
   import Avatar from "../../lib/components/Avatar.svelte";
   import PlacePill from "./PlacePill.svelte";
   import VibeCube from "../home/VibeCube.svelte";
+  import { threadsBox } from "../room-layout/threadsBox";
   import { isGroupBook } from "../room-scope/groupBook";
   import {
     roomMenuTrigger,
@@ -202,6 +203,7 @@
   const inboxPlace = $derived(
     !$geometry.mobile && (!!list || solo || conversation),
   );
+  const listClosed = $derived(inboxPlace && $threadsBox);
   // A tap on ◧ shows the bar over the chat; a click pins it (A). The pointer's kind comes with pointerdown.
   let toggleTouch = false;
   const peekTrigger = {
@@ -773,11 +775,24 @@
         onclick={(event: MouseEvent) => {
           if (live(event)) toggleThreads();
         }}><Icon icon="layout-left" size={18} /></IconButton
+      >{:else if listClosed}<!-- The Inbox's box (AppShell) closed: the same ◫, at the same place. It has no peek. --><IconButton
+        label={`${t("Mostrar threads")} (${threadsBarShortcut})`}
+        tooltipSide="bottom"
+        size={HEADER_ICON_BUTTON}
+        data-threads-toggle
+        data-closed=""
+        aria-expanded={false}
+        class="relative -ml-2 hidden shrink-0 text-muted-foreground md:inline-flex"
+        onclick={(event: MouseEvent) => {
+          if (live(event)) threadsBox.toggle();
+        }}><Icon icon="layout-left" size={18} /></IconButton
       >{/if}
     <!-- ← → of the history, after ◧ (a phone has its own ← and the system's back). -->
     <HistoryButtons
       {t}
-      class={["hidden md:flex", barClosed ? "" : "-ml-2"].join(" ")}
+      class={["hidden md:flex", barClosed || listClosed ? "" : "-ml-2"].join(
+        " ",
+      )}
     />
     {#if inboxPlace}<!-- Beside the Inbox's list: the bar starts with the Inbox, then the room and the thread (Pamela, thread
          a2bc8406: "Inbox › sala › thread"). --><span

@@ -2,7 +2,8 @@
   import type { Snippet } from "svelte";
   import type { RoomTint } from "../home/api";
   import { placePill } from "../app-navigation/tints";
-  import { guessIconTint, marbleTint } from "../rooms/iconTint";
+  import { shownRoomTint } from "../rooms/iconTint";
+  import { readable } from "svelte/store";
   /**
    * Where you are, once, at the start of the top bar (Pamela, deco.chat thread a2bc8406, mock "sidebar-box"): the
    * place's icon with a ring in its color and its name, on a wash of that color. The Inbox (its cube, purple) or a
@@ -29,24 +30,10 @@
     class?: string;
     [key: `data-${string}`]: string | undefined;
   } = $props();
-  let guessed = $state<RoomTint>(null);
-  $effect(() => {
-    if (tint || !guess) {
-      guessed = null;
-      return;
-    }
-    const url = guess.icon;
-    if (!url) {
-      guessed = marbleTint(title);
-      return;
-    }
-    let live = true;
-    void guessIconTint(url).then((value) => {
-      if (live) guessed = value;
-    });
-    return () => (live = false);
-  });
-  const shown = $derived(tint ?? guessed);
+  const tintStore = $derived(
+    guess ? shownRoomTint(tint, { title, icon: guess.icon }) : readable(tint),
+  );
+  const shown = $derived($tintStore);
   const look = $derived(placePill(shown));
 </script>
 

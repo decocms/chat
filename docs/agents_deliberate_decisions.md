@@ -10544,17 +10544,19 @@ an image somewhere else.
 
 ### 2026-12-30 · feat/sidebar-box · The threads box, the place pill, the 50/50 row icon and the icon's color
 
-- Agent: claude-opus-5-5
+- Agent: claude-opus-5-5, then claude-opus-5-6
 - Context: Pamela approved the interactive mock "sidebar-box" (deco.chat b1e9be13fb69, thread a2bc8406, msg 11355). It replaces "C · topo" (#1770). Some details were not given.
 - Decision:
   - The box is the room sidebar's 272 px (not the mock's 288 px), 8 px from the frame. The Inbox's list keeps the shell's 273 px column; the page beside it spans that column and keeps 281 px free under its top bar (`data-list-space`), so the bar runs over the list.
-  - The Inbox's list does not close: it had no ◧ before, and the mock's ◫ on it is not done here.
+  - The Inbox's box closes with ◫ and ⌘\, as in the mock, and shares the rooms' kept choice (`vb.threadsClosed`). It has no peek: the mock has none, and the list is the shell's, not the room's.
+  - The open tile on the rail gets the mock's ring in the pill's color. The black edge mark stays, because it is the rail's mark for every place. The rail with names has no ring: its open row already has a fill.
   - While the closed box peeks, its ◫ pins it open (the old pin's job, the same icon as ◫).
   - The thread's title in the top bar has no face: the mock has none; the row shows who opened it.
   - The Inbox's pill is the static cube (`VibeCube`) on the purple room color, as in the mock.
   - The icon's color is worked out in the browser that uploads it (`x-icon-tint`, kept in `books.icon_tint`): a Worker cannot decode PNG, JPEG, WebP, GIF or ICO without a new dependency. An icon an agent set, or one from before, has no stored color: the page reads it from the picture once per page load, and a room with no icon takes its marble's color.
+  - New components: `PlacePill` (no pill had a place's icon, name and color), `RailRing` (its ring on the rail) and the store `threadsBox` (the shell's list is outside a room's layout controller).
   - The person's half of the 50/50 icon is rung in the background color, the hover mix or the selected row's accent.
-- Other options: compute the color on the server with an image decoder (a new dependency); add a close to the Inbox's list (more scope); keep the face before the thread's title.
+- Other options: compute the color on the server with an image decoder (a new dependency); a peek for the Inbox's closed box (more scope); keep the face before the thread's title.
 - Risk: low. The server change is one nullable column and one optional header.
 - Undo: revert the pull request; the column can stay.
 - Status: open

@@ -20938,7 +20938,7 @@ async function sidebarBoxScreens(
       await page.goto(
         `${base}/api/dev/as?email=${encodeURIComponent(thread.by)}`,
       );
-      await page.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+      await page.goto(`${base}/b/${id}`, { waitUntil: "load" });
       const epic = crypto.randomUUID().slice(0, 8);
       await commands(page, id, [
         { t: "epic", title: thread.title, id: epic },
@@ -20950,7 +20950,7 @@ async function sidebarBoxScreens(
     // Back to the test person, who answers in each thread, so the Inbox lists it.
     const back = await browser.newPage();
     await back.goto(`${base}/api/dev/as?email=${encodeURIComponent(me)}`);
-    await back.goto(`${base}/b/${id}`, { waitUntil: "networkidle" });
+    await back.goto(`${base}/b/${id}`, { waitUntil: "load" });
     await commands(
       back,
       id,
@@ -20995,7 +20995,7 @@ async function sidebarBoxScreens(
       shots.push(file);
     };
     // A room's thread, the box open.
-    await page.goto(`${base}/b/${loja.id}?t=${site}`, { waitUntil: "networkidle" });
+    await page.goto(`${base}/b/${loja.id}?t=${site}`, { waitUntil: "load" });
     const box = page.locator("aside[data-room-sidebar]");
     // Todas: every thread of the room, not only the ones for you.
     const all = async () => {
@@ -21049,7 +21049,7 @@ async function sidebarBoxScreens(
     await page.mouse.move(720, 890);
     await page.waitForTimeout(400);
     // The other room, its color from its icon in the page.
-    await page.goto(`${base}/b/${alug.id}?t=${alug.ids[0]}`, { waitUntil: "networkidle" });
+    await page.goto(`${base}/b/${alug.id}?t=${alug.ids[0]}`, { waitUntil: "load" });
     await all();
     if (!before) {
       await page
@@ -21059,7 +21059,7 @@ async function sidebarBoxScreens(
     }
     await shot(`sidebar-box-green-${tag}-${scheme}-1440.png`);
     // The Inbox, a room's thread beside its list.
-    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.goto(`${base}/`, { waitUntil: "load" });
     await page.waitForURL(/\/b\/si[0-9a-f]{20}/);
     const list = page.locator("[data-home-sidebar]:visible");
     const row = list.locator(`[data-thread-inbox-row="${loja.id}/${site}"]`);
@@ -21081,9 +21081,67 @@ async function sidebarBoxScreens(
         (await list.locator("[data-thread-inbox-row] [data-row-icon=thread]").count()) > 0,
         "the Inbox's thread rows have not the 50/50 icon",
       );
+      const rings = page.locator("[data-app-navigation] [data-rail-ring]:visible");
+      check(
+        (await rings.count()) === 1 &&
+          (await rings.first().getAttribute("data-rail-ring")) === "purple" &&
+          (await page.locator("[data-app-navigation] [aria-current=page] [data-rail-ring]").count()) <= 1,
+        "the rail's ring is not only on the Inbox's cube",
+      );
     }
     await shot(`sidebar-box-inbox-${tag}-${scheme}-1440.png`);
+    if (!before) {
+      // ◫ closes the Inbox's box too, and gives the page its place; ⌘\\ opens it again.
+      await list.locator("[data-threads-close]").click();
+      await list.waitFor({ state: "hidden" });
+      const toggle = page.locator("[data-room-header]:visible [data-threads-toggle]");
+      check((await toggle.count()) === 1, "◫ is not in the Inbox's top bar with its box closed");
+      await shot(`sidebar-box-inbox-closed-${tag}-${scheme}-1440.png`);
+      await page.keyboard.press("ControlOrMeta+Backslash");
+      await list.waitFor();
+      check((await toggle.count()) === 0, "◫ stays in the Inbox's top bar with its box open");
+      // The narrowest computer window: the box, the bar and the chat do not run past it.
+      await page.setViewportSize({ width: 901, height: 700 });
+      await shot(`sidebar-box-inbox-${tag}-${scheme}-901.png`);
+    }
     await context.close();
+    // A phone: its lists and its room as before, with the 50/50 icon on the rows; nothing runs past the screen.
+    const phone = await browser.newContext({
+      viewport: { width: 360, height: 740 },
+      colorScheme: scheme,
+      locale: "pt-BR",
+      hasTouch: true,
+      isMobile: true,
+    });
+    await phone.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+    const small = await phone.newPage();
+    for (const [name, path, ready] of [
+      ["phone-inbox", "/?inbox=1", "[data-thread-inbox-row]:visible"],
+      ["phone-threads", `/b/${loja.id}?threads=1`, "[data-room-threads-panel] [data-list-pill=all]"],
+      ["phone-room", `/b/${loja.id}?t=${site}`, "[data-chat-message]:visible"],
+    ] as const) {
+      await small.goto(`${base}${path}`, { waitUntil: "load" });
+      await small.locator(ready).first().waitFor();
+      if (name === "phone-threads") {
+        await small.locator(ready).first().click();
+        await small.locator("[data-room-threads-panel] [data-inbox-row]").first().waitFor();
+      }
+      await small.waitForTimeout(700);
+      check(
+        await small.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        `${name} runs past 360 px`,
+      );
+      check(
+        (await small.locator("[data-place-pill]:visible, [data-threads-close]:visible").count()) === 0,
+        `${name} has the computer's pill or ◫`,
+      );
+      const file = `sidebar-box-${name}-${tag}-${scheme}-360.png`;
+      await small.screenshot({ path: join(out, file) });
+      shots.push(file);
+    }
+    await phone.close();
   }
 }
 

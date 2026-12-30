@@ -13,6 +13,8 @@
     type RoomTarget,
   } from "../home/model";
   import RailPill from "./RailPill.svelte";
+  import RailRing from "./RailRing.svelte";
+  import { storedRoomTint } from "../rooms/iconTint";
   import type { RoomRow } from "../../../shared/state/select";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
@@ -124,7 +126,10 @@
                   : "font-medium",
               )}>{title}</span
             >{:else}
-            <RailPill state={pill} />
+            <RailPill state={pill} />{#if selected}<RailRing
+                tint={storedRoomTint(room.tint, room.icon_tint)}
+                room={{ title, icon }}
+              />{/if}
             <RoomAvatar {title} {icon} {lang} {busy} {waiting} {call} rail />
           {/if}
         </a>
