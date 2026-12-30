@@ -137,6 +137,7 @@
   const ago = (ts: number) => `${Math.round((now - ts) / 60_000)} min`;
   const foot = $derived(inboxFoot(owner, $view));
   const room = {
+    book: { title: "Site" },
     id: "fixture",
     title: "Site",
     me: ME,
