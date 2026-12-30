@@ -101,7 +101,7 @@ async function phoneMoreLink(
     await page.screenshot({ path: shot });
   }
   await link.click();
-  await page.getByText("Copiado").first().waitFor({ timeout: 20_000 });
+  await page.getByText("Copiado").first().waitFor({ timeout: 3000 });
   await page.waitForTimeout(300);
 }
 /** Room commands over the room's own socket (JSON-RPC, shared/jsonRpc.ts), from the page: it has the session. */
@@ -2418,7 +2418,7 @@ try {
             "[data-day-pill-label][data-shown]:visible",
           );
           if (!before) {
-            await pill.waitFor({ timeout: 20_000 });
+            await pill.waitFor({ timeout: 3000 });
             const text = (await pill.innerText()).trim();
             assert.ok(
               text && text !== "Hoje" && text !== "Ontem",
@@ -10465,7 +10465,7 @@ async function docClickScreens(
     });
     shots.push(`doc-click-hover-${scheme}-1440.png`);
     await copy.click();
-    await desk.getByText("Copiado").first().waitFor({ timeout: 20_000 });
+    await desk.getByText("Copiado").first().waitFor({ timeout: 3000 });
     check(
       (await desk.evaluate(() => navigator.clipboard.readText())) === doc,
       `${scheme}: copy puts the doc's Markdown on the clipboard`,
@@ -10507,7 +10507,7 @@ async function docClickScreens(
     await desk.mouse.move(line.x + line.width - 1, middle, { steps: 8 });
     await desk.mouse.up();
     const quote = desk.locator("[data-doc-quote] button");
-    await quote.waitFor({ timeout: 20_000 });
+    await quote.waitFor({ timeout: 3000 });
     await desk.waitForTimeout(400);
     await desk.screenshot({
       path: join(out, `doc-click-select-${scheme}-1440.png`),
@@ -10515,7 +10515,7 @@ async function docClickScreens(
     shots.push(`doc-click-select-${scheme}-1440.png`);
     await quote.click();
     const chip = desk.locator("[data-composer-quote]");
-    await chip.waitFor({ timeout: 20_000 });
+    await chip.waitFor({ timeout: 3000 });
     check(
       (await chip.getAttribute("title"))?.startsWith("> Pôr a 1.11") === true,
       `${scheme}: the composer has the passage as a quote`,
@@ -16868,7 +16868,7 @@ async function broadcastScreens(
   const skipTour = async (page: Page) => {
     const skip = page.getByRole("button", { name: /^(Pular|Skip)$/ }).first();
     try {
-      await skip.waitFor({ timeout: 20_000 });
+      await skip.waitFor({ timeout: 3000 });
       await skip.click();
       await skip.waitFor({ state: "hidden" });
     } catch {}
