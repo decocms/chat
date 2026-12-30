@@ -108,9 +108,14 @@
     structuredClone(briefLocal(untrack(() => `${roomId}:${message.id}`))),
   );
   $effect(() => saveBriefLocal(id, $state.snapshot(local)));
+  /** Items waiting for the server, including when you leave the triage and return to the summary. */
+  let saving = $state<string[]>([]);
+  const canAct = (key: string) =>
+    !saving.includes(key) && !local.gone.includes(key);
   const groups = $derived(briefGroups(brief, local.gone));
+  const doneForBatch = $derived(groups.done.filter((r) => canAct(r.key)));
   const queue = $derived(triageRows(brief, local.gone));
-  const sweep = $derived(sweepRows(brief, local.gone));
+  const sweep = $derived(sweepRows(brief, [...local.gone, ...saving]));
   /** "Feito hoje: N": what you did with this summary. */
   const done = $derived(doneToday(local.receipts));
   /** "N dispensadas · ver": what you dismissed privately today, with "Trazer de volta". */
@@ -216,14 +221,21 @@
     failed: string,
     row?: BriefRow,
   ) {
+    if (keys.some((key) => !canAct(key))) return;
+    saving = [...saving, ...keys];
     error = null;
     local.gone = [...local.gone, ...keys];
     local.receipts = [...local.receipts, ...receipts];
     if (row) remember([row]);
-    const ok = await run().catch(() => false);
-    if (ok) {
-      if (row && receipts[0]) offerUndo(row, receipts[0].did);
-      return;
+    try {
+      if (await run()) {
+        if (row && receipts[0]) offerUndo(row, receipts[0].did);
+        return;
+      }
+    } catch {
+      // A request that throws also restores its rows.
+    } finally {
+      saving = saving.filter((k) => !keys.includes(k));
     }
     const left = new Set(receipts.map((r) => r.key));
     local.gone = local.gone.filter((k) => !keys.includes(k));
@@ -303,7 +315,7 @@
     );
   }
   function concludeAll() {
-    const rows = groups.done;
+    const rows = doneForBatch;
     if (!rows.length) return;
     void act(
       rows.map((r) => r.key),
@@ -323,15 +335,16 @@
   // ---- "Dispensar N paradas…" (C): a list to review, every row checked; uncheck what stays ----
   let sweeping = $state(false),
     picked = $state<string[]>([]);
+  const pickedSweep = $derived(sweep.filter((s) => picked.includes(s.key)));
   function openSweep() {
     picked = sweep.map((s) => s.key);
     sweeping = true;
   }
-  function confirmSweep() {
-    const rows = sweep.filter((s) => picked.includes(s.key));
+  async function confirmSweep() {
+    const rows = pickedSweep;
     sweeping = false;
     if (!rows.length) return;
-    void act(
+    await act(
       rows.map((r) => r.key),
       [
         {
@@ -550,27 +563,34 @@
       ? t("{tag} consegue dar uma olhada aqui?", { tag: remindTag(row.who) })
       : "";
   async function remind(row: BriefRow) {
-    if (row.group !== "stuck" || !row.who || sending) return;
+    if (row.group !== "stuck" || !row.who || sending || !canAct(row.key))
+      return;
+    const { key, title, who } = row;
+    saving = [...saving, key];
     sending = true;
     error = null;
-    const ok = await port.remind(row, remindText(row)).catch(() => false);
-    sending = false;
-    asking = null;
-    if (!ok) {
-      error = t("Não deu para enviar.");
-      return;
+    try {
+      if (await port.remind(row, remindText(row))) {
+        Object.assign(
+          local,
+          settleLocal(local, {
+            key,
+            title,
+            did: "reminded",
+            who: who.name,
+            ...stampOf(row),
+          }),
+        );
+        return;
+      }
+    } catch {
+      // A request that throws uses the same error as a refused reminder.
+    } finally {
+      saving = saving.filter((k) => k !== key);
+      sending = false;
+      asking = null;
     }
-    local.gone = [...local.gone, row.key];
-    local.receipts = [
-      ...local.receipts,
-      {
-        key: row.key,
-        title: row.title,
-        did: "reminded",
-        who: row.who.name,
-        ...stampOf(row),
-      },
-    ];
+    error = t("Não deu para enviar.");
   }
 
   // ---- the triage: a focus mode over the frame (TriageFocus); each action goes to the server at once, as a reply does.
@@ -582,8 +602,6 @@
     const { [key]: _, ...rest } = focusErrors;
     focusErrors = text ? { ...rest, [key]: text } : rest;
   };
-  /** The items whose E, S, D or M is on its way: no stamp yet, and their actions wait for the answer. */
-  let saving = $state<string[]>([]);
   const rowOf = (key: string) =>
     briefRow(brief, key) ?? local.rows?.[key] ?? null;
   const focusItems = $derived.by((): FocusItem[] => {
@@ -614,7 +632,6 @@
     if (!queue.length) return;
     error = null;
     focusErrors = {};
-    saving = [];
     sweeping = false;
     showDismissed = false;
     local.end = false;
@@ -1157,6 +1174,7 @@
                     label={t("Concluir (E)")}
                     tooltipSide="top"
                     data-brief-need-conclude={n.key}
+                    disabled={!canAct(n.key)}
                     class="text-success hover:text-success"
                     onclick={() => conclude(row)}
                     ><Icon icon="check" size={16} /></IconButton
@@ -1164,6 +1182,7 @@
                     label={t("Adiar até amanhã 9h (S)")}
                     tooltipSide="top"
                     data-brief-need-snooze={n.key}
+                    disabled={!canAct(n.key)}
                     class="text-muted-foreground"
                     onclick={() => snooze(row)}
                     ><Icon icon="clock" size={16} /></IconButton
@@ -1171,6 +1190,7 @@
                     label={t("Dispensar até precisar de você (D)")}
                     tooltipSide="top"
                     data-brief-need-dismiss={n.key}
+                    disabled={!canAct(n.key)}
                     class="text-muted-foreground"
                     onclick={() => dismiss(row)}
                     ><Icon icon="bell-off-01" size={16} /></IconButton
@@ -1303,9 +1323,9 @@
             ><Button
               size="sm"
               data-brief-sweep-confirm
-              disabled={!picked.length}
+              disabled={!pickedSweep.length}
               onclick={confirmSweep}
-              >{t("Dispensar {n}", { n: picked.length })}</Button
+              >{t("Dispensar {n}", { n: pickedSweep.length })}</Button
             >
           </div>
         </section>{/if}
@@ -1325,6 +1345,7 @@
               variant="outline"
               size="xs"
               data-brief-conclude
+              disabled={!doneForBatch.length}
               onclick={concludeAll}>{t("Concluir todas")}</Button
             >
           </div>
@@ -1352,6 +1373,7 @@
                     label={t("Concluir (E)")}
                     tooltipSide="top"
                     data-brief-done-conclude={d.key}
+                    disabled={!canAct(d.key)}
                     class="text-success hover:text-success"
                     onclick={() => conclude(row)}
                     ><Icon icon="check" size={16} /></IconButton
@@ -1359,6 +1381,7 @@
                     label={t("Não fechar (M)")}
                     tooltipSide="top"
                     data-brief-done-keep={d.key}
+                    disabled={!canAct(d.key)}
                     class="text-muted-foreground"
                     onclick={() => keep(row)}
                     ><Icon icon="x" size={16} /></IconButton
@@ -1403,6 +1426,7 @@
                         variant="outline"
                         size="xs"
                         data-brief-remind={s.key}
+                        disabled={!canAct(s.key)}
                         onclick={() => {
                           error = null;
                           asking = s.key;
@@ -1427,7 +1451,7 @@
                       onclick={() => (asking = null)}>{t("Cancelar")}</Button
                     ><Button
                       size="sm"
-                      disabled={sending}
+                      disabled={sending || !canAct(s.key)}
                       data-brief-remind-send
                       onclick={() => void remind({ group: "stuck", ...s })}
                       >{t("Enviar")}</Button
