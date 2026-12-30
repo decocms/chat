@@ -10567,7 +10567,7 @@ an image somewhere else.
 - Other options: Move edit and remove into the card (two clicks). An empty gauge for unknown usage (it reads as 0%).
 - Risk: low. Only the look of the list changes. The routes and the switch are the same.
 - Undo: Revert the commit.
-- Status: reverted on 2026-12-30: Gimenes did not like how it looked in production
+- Status: reverted on 2026-12-30 (https://github.com/decocms/chat/pull/1795), then back with a new look in feat/agent-rows-lime
 
 ### 2026-12-30 · fix/agent-row-working · An agent that took a request is "working"
 
@@ -10577,4 +10577,14 @@ an image somewhere else.
 - Other options: Use the recent calls in the row too (it says "working" after the work ends).
 - Risk: low. An agent that works without an acknowledgement says "listening".
 - Undo: Revert the commit.
-- Status: reverted on 2026-12-30: Gimenes did not like how it looked in production
+- Status: reverted on 2026-12-30 (https://github.com/decocms/chat/pull/1795), then back with a new look in feat/agent-rows-lime
+
+### 2026-12-30 · feat/agent-rows-lime · The lime ring has low contrast on the light theme
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes asked for the brand lime in place of green in the usage ring, with no number in it (deco.chat room b1e9be13fb69, msgs 11657 and 11660).
+- Decision: Use `--vb-brand` as it is. The ring has a grey track, its accessible name says the percentage, and the row's title and card show it.
+- Other options: `--vb-brand-lime-text` on the light theme (a dark olive, not the lime of the mock).
+- Risk: low. On the light theme the filled part is hard to see for some people.
+- Undo: Change `low` in web/features/agents/AgentGauge.svelte.
+- Status: open
