@@ -137,6 +137,20 @@ export function resolveRefs(
   return out;
 }
 
+/** Does `text` mention the person `email`, as resolveRefs reads it: a person link by its uid (never by its label), a
+ *  plain @tag by resolveTag. `room`: @room, @sala and @todos count too (a person's message, not an agent's or @vibe's).
+ *  Give the raw text: flattened, a link to a channel bot named like a person (`[@dex](…/a/<id>)`) reads as `@dex`, the
+ *  person's @handle (src/book.ts routerInput and readRoom `mentions_you`). */
+export function mentionsPerson(
+  text: string,
+  ctx: RefCtx,
+  email: string,
+  room = false,
+): boolean {
+  const refs = resolveRefs(text, ctx, email);
+  return refs.people.some((p) => p.email === email) || (room && !!refs.room);
+}
+
 /** The agents a message's refs address (unquoted, by their human or one of its agents): the router's @ step by id
  *  (src/router-rule.ts address). null = no refs (not written yet, or unreadable): the step reads @names. */
 export function addressedIds(

@@ -220,6 +220,39 @@ const jevMod = (await import("../src/router-jev")) as Partial<
 >;
 // A base from before the reply rule has no peopleTagged: its rule() does not read tags_people.
 const jevPeople = jevMod.peopleTagged;
+// mentions_you of a `linked` case, as src/book.ts routerInput reads it: by id from the links (shared/refs mentionsPerson),
+// so a link to a channel bot named like the person is not the person. The seed's people are its link uids (one per
+// name in scripts/router-cases.json), each with their name as @handle. A base without mentionsPerson reads the flat
+// text, as it always did.
+const SEED_UIDS: Record<string, string> = {
+  "0a7a1a2c3d4e5f60718293a4b5": "ana",
+  "0b5e1a2c3d4e5f60718293a4b5": "bruno",
+};
+const seedEmail = (name: string) => `${name.toLowerCase()}@seed`;
+const linkedMentionsYou = (c: Case, linked: string) => {
+  const names = [
+    ...new Set(
+      [c.name, c.sender, ...Object.values(SEED_UIDS)].map((n) =>
+        n.toLowerCase(),
+      ),
+    ),
+  ];
+  const byEmail = Object.fromEntries(names.map((n) => [seedEmail(n), n]));
+  return refsMod.mentionsPerson!(
+    linked,
+    {
+      members: names.map(seedEmail),
+      names: byEmail,
+      handles: byEmail,
+      uids: Object.fromEntries(
+        Object.entries(SEED_UIDS).map(([uid, n]) => [uid, seedEmail(n)]),
+      ),
+      agents: [],
+    },
+    seedEmail(c.name),
+    !c.agent,
+  );
+};
 const toTally = { right: 0, n: 0 };
 let d1n = 0;
 for (const c of cases) {
@@ -235,7 +268,9 @@ for (const c of cases) {
   const to_own_agent =
     c.own && addressHandles(c.text).some((h) => ownNames.has(h));
   const mentions_you =
-    /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text);
+    c.linked && refsMod.mentionsPerson
+      ? linkedMentionsYou(c, c.linked)
+      : /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text);
   // As src/router.ts ruleInput: it answers one of your agents or sits in its thread.
   const yours = !!(c.reply_agent || c.thread_owner);
   const fixed = rule(
