@@ -68,7 +68,7 @@ export function gitUsable(): boolean {
 /** The Command Line Tools (or Xcode) are there, so /usr/bin/git runs a real git. `xcode-select -p` only prints. */
 function macDevTools(): boolean {
   if (existsSync("/Library/Developer/CommandLineTools/usr/bin/git")) return true;
-  const r = spawnSync("/usr/bin/xcode-select", ["-p"], { encoding: "utf8", timeout: 3000 });
+  const r = spawnSync("/usr/bin/xcode-select", ["-p"], { windowsHide: true, encoding: "utf8", timeout: 3000 });
   const dir = r.status === 0 ? String(r.stdout).trim() : "";
   return !!dir && existsSync(join(dir, "usr", "bin", "git"));
 }
@@ -228,12 +228,12 @@ export async function checks(ctx: DoctorContext): Promise<Check[]> {
 /** `bin args` with its output on stderr, up to 3 minutes. True when it exited 0. */
 function agentFix(bin: string, args: string[]): boolean {
   const a = agentCmd(bin, args);
-  return spawnSync(a.file, a.args, { stdio: ["ignore", 2, 2], timeout: 180_000, shell: a.shell }).status === 0;
+  return spawnSync(a.file, a.args, { windowsHide: true, stdio: ["ignore", 2, 2], timeout: 180_000, shell: a.shell }).status === 0;
 }
 
 /** Runs one fix with its output on stderr (stdout is for the report). True when it exited 0. */
 function fix(fixer: Fixer, ctx: DoctorContext): boolean {
-  const sh = (line: string) => spawnSync("sh", ["-c", line], { stdio: ["ignore", 2, 2] }).status === 0;
+  const sh = (line: string) => spawnSync("sh", ["-c", line], { windowsHide: true, stdio: ["ignore", 2, 2] }).status === 0;
   const say = (s: string) => process.stderr.write(`\n→ ${s}\n`);
   switch (fixer) {
     case "claude":
