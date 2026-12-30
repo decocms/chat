@@ -114,3 +114,29 @@ test("the retry runs no DDL when another isolate finished the migration", async 
   expect(failed.batches()).toBe(1);
   expect(failed.ran).toEqual([]);
 });
+
+test("a read of the mark that fails for a moment runs no DDL: the isolate waits, then reads it again", async () => {
+  const raw = new Database(":memory:");
+  await (await isolate("marked")).ensureSchema(d1(raw, () => false).db);
+  let down = true;
+  const d = d1(raw, (sql) => down && sql.startsWith("SELECT v FROM schema_v"));
+  const { ensureSchema } = await isolate("read");
+  await expect(ensureSchema(d.db)).rejects.toThrow("overloaded");
+  expect(d.batches()).toBe(0);
+  expect(d.ran).toEqual([]);
+  down = false;
+  await Bun.sleep(1_100);
+  await ensureSchema(d.db);
+  expect(d.batches()).toBe(0);
+  expect(d.ran).toEqual([]);
+});
+
+test("a new database has no mark table: the first request migrates it", async () => {
+  const raw = new Database(":memory:");
+  const d = d1(raw, () => false);
+  await (await isolate("new")).ensureSchema(d.db);
+  expect(d.batches()).toBe(1);
+  expect(
+    raw.query(`SELECT v FROM schema_v WHERE k = 'main'`).get(),
+  ).not.toBeNull();
+});
