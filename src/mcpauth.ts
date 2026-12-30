@@ -57,8 +57,8 @@ const okUrl = (env: Env, raw: string) => {
   if ("error" in r) throw new Error(`OAuth: ${r.error}`);
   return r.url;
 };
-async function getJson(env: Env, url: string): Promise<unknown> {
-  const r = await fetch(okUrl(env, url), { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+async function getJson(env: Env, url: string, ms = 10_000): Promise<unknown> {
+  const r = await fetch(okUrl(env, url), { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(ms) });
   if (!r.ok) { await r.body?.cancel(); return null; }
   return r.json().catch(() => null);
 }
@@ -86,7 +86,8 @@ const takers = new Set<string>();
 export async function takesTokensOf(env: Env, issuer: string, resource: string) {
   if (takers.has(resource)) return true;
   const u = new URL(resource), path = u.pathname.replace(/\/$/, "");
-  const prm = protectedResourceMetadata(await getJson(env, `${u.origin}/.well-known/oauth-protected-resource${path}`));
+  // 4 seconds: a renewal after it can take 15 (src/studioOrgs.ts renewTokens), and the page gives the whole call 20.
+  const prm = protectedResourceMetadata(await getJson(env, `${u.origin}/.well-known/oauth-protected-resource${path}`, 4_000));
   const takes = prm?.resource === u.origin + path && !!prm.authorization_servers?.some((s) => s.replace(/\/$/, "") === issuer);
   if (takes) takers.add(resource);
   return takes;

@@ -4,7 +4,7 @@
 // nothing goes out before "Permitir". It saves a picture of the question, of a cut one and of the Apps tab.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { chromium, expect as baseExpect } from "@playwright/test";
+import { chromium, expect as baseExpect, type Page } from "@playwright/test";
 import {
   STUDIO_SESSION_HEADER,
   type Connection,
@@ -67,6 +67,12 @@ const { id: room } = await post("/api/books", { title: "Projeto Aurora" });
 const connections = `/api/books/${room}/connections`;
 const address = ({ id, apps }: Connection, args: string) =>
   `${base}/b/${room}#app:${id}/${apps[0]!.tool}?${args}`;
+// More text than the question shows.
+const long = "Texto+de+teste+".repeat(20);
+await post(`/api/books/${room}/post`, {
+  text: `Olha este cartão: ${address(board, `title=${long}&text=${long}`)}`,
+  thread: "main",
+});
 
 async function run(width: number, colorScheme: "light" | "dark") {
   const phone = width < 500;
@@ -81,10 +87,9 @@ async function run(width: number, colorScheme: "light" | "dark") {
     { name: "dev_as", value: encodeURIComponent(ANA), url: base },
     { name: "vb_lang", value: "pt", url: base },
   ]);
-  const page = await context.newPage();
   /** The requests for a linked server, and which of them may carry the person's session. */
   const sent: string[] = [];
-  await page.route(
+  await context.route(
     (url) => url.pathname.startsWith(connections),
     (route) => {
       const request = route.request(),
@@ -109,51 +114,65 @@ async function run(width: number, colorScheme: "light" | "dark") {
       return route.fulfill({ json: answers[kind] ?? { ok: true } });
     },
   );
-  const question = page.getByRole("region", { name: "Permissão do app" }),
-    card = ({ id }: Connection) =>
-      page.locator(`[data-connection-card="${id}"]`);
-  const picture = (name: string) =>
-    page.screenshot({ path: `${output}/${name}-${colorScheme}-${width}.png` });
-  const asks = async (text: string) => {
-    await expect(question).toContainText(
+  const question = (page: Page) =>
+    page.getByRole("region", { name: "Permissão do app" });
+  /** The question is there and nothing went out: a picture of it. */
+  const asks = async (page: Page, text: string, name: string) => {
+    await expect(question(page)).toContainText(
       "usar move_card em Quadro (quadro.example.test)",
     );
-    await expect(question).toContainText(text);
+    await expect(question(page)).toContainText(text);
     await page.waitForTimeout(800);
     assert.deepEqual(sent, [], "a request went out before the answer");
+    await picture(page, name);
   };
-  const opens = async (requests: string[]) => {
+  const picture = (page: Page, name: string) =>
+    page.screenshot({ path: `${output}/${name}-${colorScheme}-${width}.png` });
+  const opens = async (page: Page, requests: string[]) => {
     await expect.poll(() => sent.length).toBe(requests.length);
     assert.deepEqual(sent.splice(0), requests);
-    await expect(question).toHaveCount(0);
+    await expect(question(page)).toHaveCount(0);
   };
   const session = ["ui with the session", "call with the session"];
 
-  // Someone sent this address: the page loads on it.
+  // The page loads on an address that someone sent.
+  const page = await context.newPage();
   await page.goto(address(board, "card=42&column=Feito"));
-  await asks('{"card":"42","column":"Feito"}');
-  await picture("question");
-  await question.getByRole("button", { name: "Permitir" }).click();
-  await opens(session);
+  await asks(page, '{"card":"42","column":"Feito"}', "question");
+  await question(page).getByRole("button", { name: "Permitir" }).click();
+  await opens(page, session);
 
   // The Apps tab says whose account it is, and a click on its list opens at once.
   await page.getByRole("button", { name: "Voltar para os apps" }).click();
+  const card = ({ id }: Connection) =>
+    page.locator(`[data-connection-card="${id}"]`);
   const account = "Os apps daqui usam a sua conta do deco Studio.";
   await expect(card(board)).toContainText(account);
   await expect(card(poll)).not.toContainText(account);
-  await picture("apps");
+  await picture(page, "apps");
   await card(board).getByRole("button", { name: "Quadro" }).click();
-  await opens(session);
+  await opens(page, session);
+  await page.close();
 
-  // An address followed inside the app, with more text than the question shows.
-  const long = "Texto+de+teste+".repeat(20);
-  await page.goto(address(board, `title=${long}&note=${long}`));
-  await asks("O texto foi cortado. Só o começo aparece aqui.");
-  await picture("question-cut");
+  // A link in a message opens a tab, which asks too.
+  const chat = await context.newPage();
+  await chat.goto(`${base}/b/${room}`);
+  const [tab] = await Promise.all([
+    context.waitForEvent("page"),
+    chat.locator('[data-chat-message] a[href*="#app:"]').first().click(),
+  ]);
+  await asks(
+    tab,
+    "O texto foi cortado. Só o começo aparece aqui.",
+    "question-cut",
+  );
+  await tab.close();
+  await chat.close();
 
   // Any other server opens as before.
-  await page.goto(address(poll, "id=7"));
-  await opens(["ui", "identity", "call"]);
+  const other = await context.newPage();
+  await other.goto(address(poll, "id=7"));
+  await opens(other, ["ui", "identity", "call"]);
   await context.close();
 }
 

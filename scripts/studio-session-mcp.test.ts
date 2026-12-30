@@ -3,7 +3,7 @@
 // internet are faked, and each request that leaves is kept with the token it carried.
 //   bun test scripts/studio-session-mcp.test.ts
 import { Database } from "bun:sqlite";
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import type { Env } from "../src/index";
@@ -415,7 +415,11 @@ test("the list says which connections carry it, for the person who asks", async 
   answers[`${LOGIN}${wellKnown}/api/example/mcp/quiet`] = () => {
     throw new DOMException("no answer in time", "TimeoutError");
   };
+  const limit = spyOn(AbortSignal, "timeout");
   expect(await carry(ana)).toEqual([true, undefined, true]);
+  // With a renewal after it (15 seconds), a call still answers before the page gives up (20).
+  expect(limit.mock.calls).toEqual([[4_000]]);
+  limit.mockRestore();
 });
 
 test("after Sair the calls carry the session again, and the list says so", async () => {
