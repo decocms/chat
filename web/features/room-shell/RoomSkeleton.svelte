@@ -292,7 +292,8 @@
         aria-hidden="true"
         class={[
           HEADER_CONTAINER,
-          "pointer-events-none hidden min-w-0 items-center gap-1 border-b border-border pr-3 pl-5 md:col-start-1 md:col-end-3 md:row-start-1 md:flex",
+          // `isolate` and `overflow-clip`: the place's glow (PlacePill) is behind the bar's content and ends with the bar.
+          "pointer-events-none isolate hidden min-w-0 items-center gap-1 overflow-clip border-b border-border pr-3 pl-5 md:col-start-1 md:col-end-3 md:row-start-1 md:flex",
         ]}
       >
         <!-- The title in a box that may shrink under its minimum, as RoomHeader's: in a narrow bar the slots keep the bar's
