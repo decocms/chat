@@ -35,8 +35,6 @@
     lang,
     ondm,
     label,
-    title,
-    side = "bottom",
     class: className = "",
     children,
   }: {
@@ -53,10 +51,6 @@
     ondm?: (email: string) => void;
     /** The control's name for a screen reader (an avatar has no text of its own). */
     label?: string;
-    /** The trigger's tooltip. */
-    title?: string;
-    /** Where the card opens on a computer: under the trigger, or beside it (a row at the foot of the sidebar). */
-    side?: "bottom" | "right";
     /** For a box (an avatar): `inline-flex` keeps it the avatar's size. A name or a chip passes none. */
     class?: string;
     children: Snippet;
@@ -106,7 +100,6 @@
   role="button"
   tabindex="0"
   aria-label={label}
-  {title}
   aria-haspopup="dialog"
   aria-expanded={open}
   class={["cursor-pointer", className]}
@@ -136,8 +129,8 @@
   </Drawer>{:else}<Popover bind:open
     >{#if open}<PopoverContent
         customAnchor={anchor}
-        {side}
-        align={side === "right" ? "end" : "start"}
+        side="bottom"
+        align="start"
         sideOffset={6}
         trapFocus={false}
         onOpenAutoFocus={(event) => event.preventDefault()}

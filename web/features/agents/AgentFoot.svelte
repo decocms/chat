@@ -311,7 +311,6 @@
       {lang}
       {fresh}
       {phone}
-      {ago}
       onretry={(id) => void owner.restart(id)}
       onedit={startEdit}
     />{/if}{/snippet}
