@@ -7,6 +7,7 @@ import { emailHtml, escapeHtml } from "./auth";
 import { mailFrom, publicOrigin } from "./host";
 import type { Env } from "./index";
 import { DIGEST_LAST_SQL } from "./eventTotals";
+import { LAST_SQL, checked, sameLast } from "./productData";
 import { unsubscribeUrl } from "./mentionmail";
 import { waitsFor } from "./rooms";
 import { threadWait, threadWaitLine } from "../shared/threadWait";
@@ -57,7 +58,12 @@ export async function sendDigests(env: Env, now = Date.now(), only?: string) {
   ).results;
   let sent = 0;
   for (const p of people) {
-    const last = (await db.prepare(DIGEST_LAST_SQL).bind(p.email).first<{ ts: number | null }>())?.ts ?? 0;
+    const [mail, old] = await Promise.all([
+      db.prepare(LAST_SQL).bind(p.email, "digest_mail").first<{ ts: number }>(),
+      db.prepare(DIGEST_LAST_SQL).bind(p.email).first<{ ts: number | null }>(),
+    ]);
+    const kept = mail?.ts ?? 0, was = old?.ts ?? 0;
+    const last = checked("digest_mail", kept, was, sameLast("digest_mail", kept, was));
     const items = (
       await db
         .prepare(DIGEST_MENTIONS_SQL)

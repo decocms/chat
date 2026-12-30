@@ -5,6 +5,7 @@
 // (src/eventRetention.ts); last seen and "connected an agent" also read what the retention folded (event_totals).
 import type { ExternalPeople, ExternalPerson } from "../shared/schemas";
 import { EVENTS_KEEP_DAYS } from "./eventRetention";
+import { checked, sameLast } from "./productData";
 import { personFilter } from "./reports";
 
 const DAY = 86_400_000;
@@ -24,7 +25,7 @@ export async function externalPeople(env: { DB: Db }, since: number | null = nul
   const day = `CAST((ts - ${BRT}) / ${DAY} AS INTEGER)`;
   // dims is parsed only when valid: one bad row must not fail the whole read (see src/reports.ts issuesLine).
   const dim = (key: string) => `CASE WHEN json_valid(dims) THEN json_extract(dims, '$.${key}') END`;
-  const [users, events, folded, rooms, agents] = await Promise.all([
+  const [users, events, folded, kept, rooms, agents] = await Promise.all([
     env.DB.prepare(`SELECT email, name, created_at FROM users WHERE ${who("email")} ORDER BY created_at DESC LIMIT ?`)
       .bind(EXTERNAL_PEOPLE_LIMIT)
       .all<{ email: string; name: string | null; created_at: number | null }>(),
@@ -44,6 +45,8 @@ export async function externalPeople(env: { DB: Db }, since: number | null = nul
       .all<{ user: string; human: number; agent: number; calls: number; connected: number; created: number; last: number | null; d7: number; d14: number }>(),
     env.DB.prepare(`SELECT user, name, last FROM event_totals WHERE name IN ('*', 'agent_connected') AND k = '' AND ${who("user")}`)
       .all<{ user: string; name: string; last: number | null }>(),
+    env.DB.prepare(`SELECT email, what, ts FROM person_last WHERE what IN ('seen', 'agent_connected') AND ${who("email")}`)
+      .all<{ email: string; what: string; ts: number }>(),
     // Not the DMs, the smart Inbox (si…) or the chat channel (ch…): each person gets those without doing anything.
     env.DB.prepare(
       `SELECT m.email, count(*) AS n FROM members m JOIN books b ON b.id = m.book_id
@@ -59,20 +62,27 @@ export async function externalPeople(env: { DB: Db }, since: number | null = nul
   const everConnected = new Set(folded.results.filter((r) => r.name === "agent_connected").map((r) => r.user));
   const roomCount = new Map(rooms.results.map((r) => [r.email, r.n]));
   const agentOf = new Map(agents.results.map((r) => [r.email, r]));
+  const keptOf = (what: string) => new Map(kept.results.filter((r) => r.what === what).map((r) => [r.email, r.ts]));
+  const keptSeen = keptOf("seen");
+  const keptAgent = keptOf("agent_connected");
   const people = users.results.map((u): ExternalPerson => {
     const e = ev.get(u.email);
     const n = roomCount.get(u.email) ?? 0;
     const agent = agentOf.get(u.email);
     const human = e?.human ?? 0,
       agentMsgs = e?.agent ?? 0;
+    const oldConnected = !!e?.connected || everConnected.has(u.email);
+    const connected = checked("agent_connected", keptAgent.has(u.email), oldConnected, keptAgent.has(u.email) === oldConnected);
     const reached = [
       true,
       n > 0 || !!e?.created,
       human > 0,
-      !!agent || !!e?.connected || everConnected.has(u.email),
+      !!agent || connected,
       agentMsgs > 0 || (e?.calls ?? 0) > 0,
     ];
-    const last = Math.max(e?.last ?? 0, lastSeen.get(u.email)?.last ?? 0);
+    const oldLast = Math.max(e?.last ?? 0, lastSeen.get(u.email)?.last ?? 0);
+    const newLast = keptSeen.get(u.email) ?? 0;
+    const last = checked("seen", newLast, oldLast, sameLast("seen", newLast, oldLast));
     return {
       email: u.email,
       name: u.name ?? null,

@@ -22,6 +22,9 @@ export async function ensureUser(
     env.DB.prepare(`INSERT INTO users (email, created_at, name, uid) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING`).bind(email, now, name, uid),
     // Only when the row is the one made above: its uid is ours.
     env.DB.prepare(`INSERT INTO events (name, user, ts) SELECT 'signup', email, ?2 FROM users WHERE email = ?1 AND uid = ?3`).bind(email, now, uid),
+    // The event's product row, as track() writes it for the others (src/productData.ts).
+    env.DB.prepare(`INSERT INTO person_last (email, what, ts) SELECT email, 'seen', ?2 FROM users WHERE email = ?1 AND uid = ?3
+      ON CONFLICT (email, what) DO UPDATE SET ts = max(ts, excluded.ts)`).bind(email, now, uid),
     env.DB.prepare(`UPDATE users SET name = ?1 WHERE email = ?2 AND name IS NULL AND ?1 IS NOT NULL`).bind(name, email),
     env.DB.prepare(`SELECT uid FROM users WHERE email = ?`).bind(email),
   ]);

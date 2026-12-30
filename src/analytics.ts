@@ -4,6 +4,7 @@
 // aggregated in JS. That makes cross-filtering free: each ranking respects every
 // active filter EXCEPT its own, so clicking "BR" filters pages and sources but
 // leaves the country list whole to click through.
+import { checked, sameLast } from "./productData";
 import { isDmId } from "../shared/dm";
 import type { Env } from "./index";
 import { readD1 } from "./d1Read";
@@ -231,10 +232,12 @@ export async function adminOverview(env: Pick<Env, "DB">, daysIn?: number) {
         `SELECT u.email, u.name, u.created_at, (SELECT count(*) FROM members m WHERE m.email = u.email) AS books,
            -- With what the cron folded into event_totals (src/eventRetention.ts) before it deleted the rows.
            nullif(max(coalesce((SELECT max(ts) FROM events e WHERE e.user = u.email), 0), coalesce((SELECT last FROM event_totals t WHERE t.name = '*' AND t.user = u.email AND t.k = ''), 0)), 0) AS last_seen,
-           nullif(max(coalesce((SELECT max(ts) FROM events e WHERE e.user = u.email AND e.name = 'agent_connected'), 0), coalesce((SELECT last FROM event_totals t WHERE t.name = 'agent_connected' AND t.user = u.email AND t.k = ''), 0)), 0) AS agent_at
+           nullif(max(coalesce((SELECT max(ts) FROM events e WHERE e.user = u.email AND e.name = 'agent_connected'), 0), coalesce((SELECT last FROM event_totals t WHERE t.name = 'agent_connected' AND t.user = u.email AND t.k = ''), 0)), 0) AS agent_at,
+           (SELECT ts FROM person_last p WHERE p.email = u.email AND p.what = 'seen') AS kept_seen,
+           (SELECT ts FROM person_last p WHERE p.email = u.email AND p.what = 'agent_connected') AS kept_agent
          FROM users u ORDER BY u.created_at DESC LIMIT 20`,
       )
-      .all(),
+      .all<{ last_seen: number | null; agent_at: number | null; kept_seen: number | null; kept_agent: number | null }>(),
     db
       .prepare(
         `SELECT b.id, b.title, b.folder, b.owner, b.created_at, b.updated_at,
@@ -366,7 +369,11 @@ export async function adminOverview(env: Pick<Env, "DB">, daysIn?: number) {
     })),
     latestBooks: latestBooks.results.map((b) => ({ ...b, messages: msgsByBook.get(String(b.id)) ?? 0 })),
     logins: rank(events.filter((e) => e.name === "login"), (e) => str(e.dims.method) || "(?)", (e) => e.user, 5),
-    users: recentUsers.results,
+    users: recentUsers.results.map(({ kept_seen, kept_agent, ...u }) => ({
+      ...u,
+      last_seen: checked("seen", kept_seen, u.last_seen, sameLast("seen", kept_seen ?? 0, u.last_seen ?? 0)),
+      agent_at: checked("agent_connected", kept_agent, u.agent_at, sameLast("agent_connected", kept_agent ?? 0, u.agent_at ?? 0)),
+    })),
     books: topBooks.results.map((b) => ({ ...b, messages: msgsByBook.get(String(b.id)) ?? 0 })),
   };
 }

@@ -241,6 +241,7 @@ import {
 } from "../shared/errorCodes";
 import type { RoomStateEvent } from "../shared/events";
 import { LOGINS_SQL } from "./eventTotals";
+import { SIGN_INS_SQL, checked } from "./productData";
 import { parseSince } from "../shared/internalPeople";
 import { RUM_BODY_MAX, RumReportBody } from "../shared/rum";
 import { LIVE_SEAT } from "./liveSeat";
@@ -1757,9 +1758,19 @@ export const accountApi = api
   )
   .get("/api/me/logins", async (c) => {
     const svc = c.get("svc");
-    const rows = await svc.sqlAll(LOGINS_SQL, c.get("email"));
+    const [now, old] = (
+      await Promise.all([
+        svc.sqlAll(SIGN_INS_SQL, c.get("email")),
+        svc.sqlAll(LOGINS_SQL, c.get("email")),
+      ])
+    ).map((rows) => LoginsResult.parse({ logins: rows }));
     return c.json(
-      LoginsResult.parse({ logins: rows }) satisfies LoginsResult,
+      checked(
+        "login",
+        now!,
+        old!,
+        JSON.stringify(now) === JSON.stringify(old),
+      ) satisfies LoginsResult,
       200,
     );
   })

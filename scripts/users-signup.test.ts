@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { Env } from "../src/index";
+import { PRODUCT_SCHEMA } from "../src/productData";
 import { syncStudioAvatar } from "../src/studioAvatar";
 import { ensureUser, seeUser } from "../src/users";
 
@@ -47,6 +48,7 @@ beforeEach(() => {
   db = new Database(":memory:");
   db.run(`CREATE TABLE users (email TEXT PRIMARY KEY, created_at INTEGER, name TEXT, avatar INTEGER, avatar_src TEXT, uid TEXT)`);
   db.run(`CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT, path TEXT, visitor TEXT, country TEXT, user TEXT, dims TEXT, ts INTEGER)`);
+  for (const q of PRODUCT_SCHEMA) db.run(q);
   db.run(`CREATE TABLE invite_used (sig TEXT PRIMARY KEY, ts INTEGER)`);
   pending = [];
   files = [];
@@ -142,6 +144,13 @@ test("a native app's token: its first request makes the account", async () => {
   expect(who).toBe(email);
   await Promise.all([seeUser(env, who!), seeUser(env, who!)]);
   expect(events()).toEqual(["signup"]);
+  // "Last seen" has the signup too; a later look at a row that exists changes nothing.
+  const seen = () => db.query(`SELECT ts FROM person_last WHERE email = ? AND what = 'seen'`).get(email);
+  const at = db.query(`SELECT ts FROM events`).get();
+  expect(seen()).toEqual(at);
+  await Bun.sleep(2);
+  await ensureUser(env, email);
+  expect(seen()).toEqual(at);
 });
 
 test("the picture's copy alone makes the account too, and never replaces an upload", async () => {

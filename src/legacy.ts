@@ -4,6 +4,7 @@
 // Only low-cardinality dims (kind, v, client). The person is the `user` column, as in every other event.
 import { LEGACY_CLIENTS, LEGACY_EVENT, type LegacyClient, type LegacyKind } from "../shared/legacy";
 import type { Env } from "./index";
+import { lastWrite } from "./productData";
 
 export type LegacyUse = { kind: LegacyKind; v?: string; client?: LegacyClient };
 export type LegacyWho = { user?: string | null; visitor?: string | null };
@@ -29,12 +30,16 @@ export async function recordLegacy(env: Pick<Env, "DB">, use: LegacyUse, who: Le
   // Always in this order: the D1 check compares the JSON text.
   const dims = JSON.stringify({ kind: use.kind, ...(use.v ? { v: use.v } : {}), ...(use.client ? { client: use.client } : {}) });
   try {
-    await env.DB.prepare(
+    const r = await env.DB.prepare(
       `INSERT INTO events (name, visitor, user, dims, ts) SELECT ?1, ?2, ?3, ?4, ?5
        WHERE NOT EXISTS (SELECT 1 FROM events WHERE name = ?1 AND ts >= ?6 AND ts < ?6 + 86400000 AND coalesce(user, visitor) = ?7 AND dims = ?4)`,
     )
       .bind(LEGACY_EVENT, who.user ? null : (who.visitor ?? null), who.user ?? null, dims, now, dayStart(now), id)
       .run();
+    if (who.user && r.meta.changes) {
+      const last = lastWrite(who.user, "seen", now);
+      await env.DB.prepare(last.sql).bind(...last.binds).run();
+    }
   } catch (error) {
     seen.delete(key);
     console.error("legacy track failed", { kind: use.kind, error: String(error) });

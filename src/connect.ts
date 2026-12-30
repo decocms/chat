@@ -1,6 +1,7 @@
 // Connecting an agent: OAuth 2.1 (DCR + CIMD + PKCE, via workers-oauth-provider) in front of /mcp.
 // /authorize signs the person in with the normal deco.chat session and asks for consent; the grant's
 // props carry only their email. The app lists and revokes grants through /api/agents.
+import { LAST_SQL, checked, sameLast } from "./productData";
 import { reqLang } from "./lang";
 import { authPage, consentLoginUrl } from "./auth-page";
 import {
@@ -227,11 +228,25 @@ export function grantOps(
   return {
     async list(): Promise<AgentGrantsResult> {
       const { items } = await env.OAUTH_PROVIDER.listUserGrants(email);
-      const last = await env.DB.prepare(
-        `SELECT max(ts) AS ts FROM events WHERE user = ? AND name = 'agent_call' AND ts > ?`,
-      )
-        .bind(email, Date.now() - 90 * 86_400_000)
-        .first<{ ts: number | null }>();
+      const since = Date.now() - 90 * 86_400_000;
+      const [kept, old] = await Promise.all([
+        env.DB.prepare(LAST_SQL)
+          .bind(email, "agent_call")
+          .first<{ ts: number }>(),
+        env.DB.prepare(
+          `SELECT max(ts) AS ts FROM events WHERE user = ? AND name = 'agent_call' AND ts > ?`,
+        )
+          .bind(email, since)
+          .first<{ ts: number | null }>(),
+      ]);
+      const now = kept && kept.ts > since ? kept.ts : 0;
+      const was = old?.ts ?? 0;
+      const last = checked(
+        "agent_call",
+        now,
+        was,
+        sameLast("agent_call", now, was),
+      );
       // Last use per grant: handleAgentMcp stamps D1 grant_seen with the grant's gid (grants since Nov 2026) or
       // "g:<grant id>" from the token (older ones); an old grant not used since that change stays unknown.
       const grants = items.map((g) => ({
@@ -264,7 +279,7 @@ export function grantOps(
             used_at: metadata.gid ? (ts ?? null) : ts,
           };
         }),
-        last_used: last?.ts ?? null,
+        last_used: last || null,
       };
     },
     desktop: () =>

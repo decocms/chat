@@ -68,6 +68,7 @@ import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
 import { seeUser } from "./users";
 import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
+import { PRODUCT_SCHEMA, pruneMentionMails } from "./productData";
 import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { BROADCAST_SCHEMA } from "./broadcasts";
@@ -264,6 +265,8 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS events_ts ON events (ts)`,
   `CREATE INDEX IF NOT EXISTS events_name_ts ON events (name, ts)`,
   `CREATE INDEX IF NOT EXISTS events_user_ts ON events (user, ts)`,
+  // Product data that is not metrics (src/productData.ts).
+  ...PRODUCT_SCHEMA,
   // What each person's agent already read in each room (the agent inbox counts from here).
   `CREATE TABLE IF NOT EXISTS agent_cursors (email TEXT, book_id TEXT, last_id INTEGER, PRIMARY KEY (email, book_id))`,
   // Per-person key for /api/notify (push to the agent's client: "room X has news", no content).
@@ -1812,6 +1815,12 @@ export default {
         .then(() => pruneEvents(env))
         .then((n) => console.log("events pruned", { n }))
         .catch((e) => console.error("events prune", String(e))),
+    );
+    // mention_mails keeps two days (src/productData.ts).
+    ctx.waitUntil(
+      ensureSchema(env.DB)
+        .then(() => pruneMentionMails(env.DB))
+        .catch((e) => console.error("mention mails prune", String(e))),
     );
     // Browser RUM keeps RUM_KEEP_DAYS (src/rum.ts).
     ctx.waitUntil(

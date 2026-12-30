@@ -390,6 +390,7 @@ import {
   type ActionMessage,
   type ActionRoom,
 } from "./routerActions";
+import { MENTION_MAILS_SQL, checked } from "./productData";
 import { track } from "./track";
 import { appMarkerText } from "../shared/appMarker";
 import {
@@ -7711,7 +7712,7 @@ export class Book extends DurableObject<Env> {
           to,
           ids.at(-1)!,
         );
-      const [read, user, sentToday] = await Promise.all([
+      const [read, user, sentToday, sentOld] = await Promise.all([
         db
           .prepare(
             `SELECT last_id FROM human_reads WHERE email = ? AND book_id = ?`,
@@ -7727,6 +7728,11 @@ export class Book extends DurableObject<Env> {
             lang: string | null;
           }>(),
         db
+          .prepare(MENTION_MAILS_SQL)
+          .bind(to, now - 864e5)
+          .first<{ n: number }>()
+          .catch(() => null), // no table yet: an alarm just after a deploy
+        db
           .prepare(
             `SELECT count(*) AS n FROM events WHERE name = 'mention_mail' AND ts > ? AND user = ?`,
           )
@@ -7740,7 +7746,12 @@ export class Book extends DurableObject<Env> {
         drop();
         continue;
       }
-      if ((sentToday?.n ?? 0) >= MAIL_DAY_MAX) {
+      const mailed = sentToday?.n ?? 0;
+      const mailedOld = sentOld?.n ?? 0;
+      if (
+        checked("mention_mail", mailed, mailedOld, mailed === mailedOld) >=
+        MAIL_DAY_MAX
+      ) {
         drop();
         this.ctx.waitUntil(
           track(this.env, "mention_mail_skipped", {
