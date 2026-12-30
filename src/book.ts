@@ -9659,11 +9659,12 @@ export class Book extends DurableObject<Env> {
     const want = [
       ...new Set(ids.map((x) => Math.trunc(x)).filter((x) => x > 0)),
     ].slice(0, 100);
+    // The ids go as one JSON parameter: a Durable Object's SQLite takes at most 100, and the viewer is one more.
     const rows = want.length
       ? this.sql
           .exec(
-            `SELECT * FROM messages WHERE id IN (${want.map(() => "?").join(",")}) AND ${VISIBLE_SQL()} ORDER BY id`,
-            ...want,
+            `SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND ${VISIBLE_SQL()} ORDER BY id`,
+            JSON.stringify(want),
             viewer,
           )
           .toArray()
