@@ -1,9 +1,10 @@
 <script lang="ts">
   import { cn } from "../../lib/studio/utils";
   import { gaugeTone, type GaugeTone } from "./model";
-  /** How much of its plan's week an agent used, in its row of "Seus agents": a ring with the percentage in it, green
-   *  while it is low, amber, then red near the end (Gimenes, thread 0d4fa0f9 msgs 11528, 11545). Grey (`quiet`) when
-   *  the agent is off or its computer is offline. The same numbers as its card (usageMeters). */
+  /** How much of its plan's week an agent used, in its row of "Seus agents": a ring with the percentage in it, grey
+   *  while it is low, amber, then red near the end (Gimenes, thread 0d4fa0f9 msgs 11528, 11545; grey and not green:
+   *  Viktor, thread b801d056 msg 11618). Its number is grey too (`quiet`) when the agent is off or its computer is
+   *  offline. The same numbers as its card (usageMeters). */
   let {
     pct,
     quiet = false,
@@ -11,7 +12,7 @@
     class: className = "",
   }: { pct: number; quiet?: boolean; label: string; class?: string } = $props();
   const TONE: Record<GaugeTone, string> = {
-    low: "text-success dark:brightness-150",
+    low: "text-muted-foreground",
     high: "text-warning",
     full: "text-destructive",
   };
