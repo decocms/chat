@@ -44,13 +44,13 @@ export type SidebarProps = {
   room: Room;
   thread: string;
   roomIcon?: string;
-  /** The room's color (its rail tile's): the sidebar's header and edge (Gui, sidebar "C · topo"). */
-  roomTint?: import("../features/home/api").RoomTint;
   locale?: string;
   mutations?: import("../features/room-sidebar/session").RoomMutations;
   presence?: import("../features/room-sidebar/model").Presence;
   /** Desktop, the threads bar peeking over the chat (B): the pin in its top bar keeps it open (A). */
   onpin?: () => void;
+  /** Desktop, the threads bar open: ◫ in its top row closes it (Pamela, deco.chat thread a2bc8406). */
+  onclosebar?: () => void;
   onrenameroom?: () => void;
   /** The room's call while one is on: a row under the room's name. */
   call?: import("svelte").Snippet;

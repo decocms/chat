@@ -1,3 +1,4 @@
+import { iconTintHeader } from "../rooms/iconTint";
 import { client, coded } from "../../lib/client/api";
 import { createRoomApi, type FetchLike } from "../../app/transport";
 import { mediaType } from "../composer/model";
@@ -273,13 +274,15 @@ export function createHomeApi(fetcher?: FetchLike) {
       room.tint
         .$post({ param: param(id), json: { tint } }, { init: { signal } })
         .then((response) => read(response, OkResult)),
-    icon: (id: string, bytes: Blob | null, signal?: AbortSignal) =>
+    // The icon's room color goes with it (rooms/iconTint.ts), so the server keeps it on the room (thread a2bc8406).
+    icon: async (id: string, bytes: Blob | null, signal?: AbortSignal) =>
       room.icon
         .$post(
           {
             param: param(id),
             header: {
               "content-type": bytes ? "image/png" : "application/json",
+              ...(await iconTintHeader(bytes)),
             },
           },
           { init: { signal, body: bytes ?? "{}" } },
