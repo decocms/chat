@@ -3,7 +3,8 @@
 // EVENTS_KEEP_DAYS covers the longest window that reads `events` (the admin traffic and the agents' last use: 90 days).
 // What some readers need for all time is folded into `event_totals` in the same transaction that deletes the rows:
 // - login (per person and method: count, last): GET /api/me/logins.
-// - the cost events (COST_EVENTS, per event and model: count, cost, first): aiSpend's totals.
+// - the cost events (COST_EVENTS, per event and model: count, cost, first): the AI spend's totals before its rollup
+//   (src/aiSpendStore.ts reads them once, when the rollup starts).
 // - digest_mail (per person: last): the catch-up e-mail sends only what is new since the last one.
 // - agent_connected and '*' (any event; per person: last): the admin's newest people, "last seen".
 import { COST_EVENTS } from "./reports";

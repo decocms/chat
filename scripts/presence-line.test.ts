@@ -1,141 +1,240 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import type { Ack, Message, Room } from "../shared/room";
+import { messageFooters, RESUME_WAIT } from "../web/features/chat/model";
 import {
-  deferOff,
-  dueOffs,
-  GONE_AFTER,
-  OFF_GRACE,
-  startLine,
-  presenceText,
-  type PresenceEvent,
-} from "../shared/presenceLine";
-import { unreadLine } from "../shared/threadForYou";
+  createPresenceLines,
+  openRequest,
+  withWorkers,
+} from "../web/features/chat/presenceLine";
 
-const NAMES: Record<string, string> = {
-  "ana@x.test": "Ana",
-  "bia@x.test": "Bia",
-  "caio@x.test": "Caio",
-};
-const name = (email: string) => NAMES[email] ?? email;
-const on = (email: string, agent = "claude"): PresenceEvent => ({
-  t: "listen",
+// The line under a message (docs/agents_deliberate_decisions.md, feat/presence-reserved-line).
+const NOW = new Date(2026, 0, 15, 12).getTime();
+const ANA = "ana@example.test",
+  BRUNO = "bruno@example.test";
+const msg = (id: number, extra: Partial<Message> = {}): Message => ({
+  id,
+  thread: "main",
+  author: ANA,
+  text: `m${id}`,
+  ts: NOW - 60_000 + id * 1000,
+  ...extra,
+});
+const ack = (msg_id: number, extra: Partial<Ack> = {}): Ack => ({
+  msg_id,
+  email: ANA,
+  who: "claude",
+  name: "claude",
+  kind: "claude",
+  agent_id: "a_1",
+  status: "doing",
+  ts: NOW - 1000,
+  ...extra,
+});
+const roomOf = (messages: Message[], extra: Partial<Room> = {}) =>
+  ({
+    id: "r",
+    me: ANA,
+    members: [ANA, BRUNO],
+    messages,
+    acks: [],
+    receipts: [],
+    epics: [],
+    ...extra,
+  }) as unknown as Room;
+const person = (email: string, read: number) => ({
   email,
-  agent,
-  on: true,
+  who: email,
+  person: true,
+  read,
+  delivered: read,
 });
-const off = (email: string, agent = "claude"): PresenceEvent => ({
-  t: "listen",
-  email,
-  agent,
-  on: false,
-});
-const join = (email: string): PresenceEvent => ({ t: "join", email });
-
-test("a join is its own line", () => {
-  expect(presenceText(join("ana@x.test"), name, false)).toBe(
-    "Ana entrou na sala.",
-  );
-  expect(presenceText(join("bia@x.test"), name, true)).toBe(
-    "Bia joined the room.",
-  );
-});
-
-test("an agent's start and stop, with a full-width ＠ that mentions nobody", () => {
-  expect(presenceText(on("ana@x.test"), name, false)).toBe(
-    "＠claude de Ana começou a ouvir.",
-  );
-  expect(presenceText(off("ana@x.test"), name, false)).toBe(
-    "＠claude de Ana parou de ouvir.",
-  );
-  expect(presenceText(on("ana@x.test", "codex"), name, true)).toBe(
-    "Ana's ＠codex started listening.",
-  );
-  expect(presenceText(off("ana@x.test"), name, true)).toBe(
-    "Ana's ＠claude stopped listening.",
-  );
-  expect(presenceText(on("ana@x.test"), name, false)).not.toContain("@");
-});
-
-test("events close together are still one line each: Bia joined, Caio joined, Ana's agent started", () => {
-  let pending = {};
-  const lines: string[] = [];
-  for (const [i, e] of [
-    join("bia@x.test"),
-    join("caio@x.test"),
-    on("ana@x.test"),
-  ].entries()) {
-    const r = deferOff(pending, e, i);
-    pending = r.pending;
-    if (r.post) lines.push(presenceText(r.post, name, false));
-  }
-  expect(lines).toEqual([
-    "Bia entrou na sala.",
-    "Caio entrou na sala.",
-    "＠claude de Ana começou a ouvir.",
-  ]);
-});
-
-test("an on, off, on flap shows the start once", () => {
-  let pending = {};
-  const posted: PresenceEvent[] = [];
-  for (const [i, e] of [
-    on("ana@x.test"),
-    off("ana@x.test"),
-    on("ana@x.test"),
-  ].entries()) {
-    const r = deferOff(pending, e, i * 1000);
-    pending = r.pending;
-    if (r.post) posted.push(r.post);
-  }
-  expect(posted).toEqual([on("ana@x.test")]);
-  expect(dueOffs(pending, 10 * OFF_GRACE).due).toEqual([]);
-});
-
-test("a stop waits its grace: a start in time cancels it, else the alarm posts it", () => {
-  const stop = deferOff({}, off("ana@x.test"), 100);
-  expect(stop.post).toBeNull();
-  // The listener woke to read the room and listens again: nothing to show.
-  expect(deferOff(stop.pending, on("ana@x.test"), 200)).toEqual({
-    pending: {},
-    post: null,
+/** Rows as Chat.svelte gives them: each list is a run; `!` marks a message with something under it. */
+const rows = (...runs: string[][]) =>
+  runs.flatMap((run) => {
+    const keys: string[] = [];
+    return run.map((item) => {
+      const key = item.replace("!", "");
+      keys.push(key);
+      return { key, run: keys, needed: item.endsWith("!"), faces: [] };
+    });
   });
-  // A start with no stop waiting shows; a join is never held.
-  expect(deferOff({}, on("ana@x.test"), 200).post).toEqual(on("ana@x.test"));
-  expect(
-    deferOff(stop.pending, { t: "join", email: "bia@x.test" }, 200).post,
-  ).toEqual({ t: "join", email: "bia@x.test" });
-  expect(dueOffs(stop.pending, 100 + OFF_GRACE - 1)).toEqual({
-    due: [],
-    pending: stop.pending,
-    next: 100 + OFF_GRACE,
+const lines = (
+  see: ReturnType<typeof createPresenceLines>["see"],
+  ...args: Parameters<typeof see>
+) => [...see(...args).lines];
+
+describe("which messages have the line", () => {
+  test("the last message always, another one only with content", () => {
+    const { see } = createPresenceLines();
+    expect(lines(see, "r", rows(["a!"], ["b"], ["c"]))).toEqual(["a", "c"]);
+    expect(lines(see, "r", [])).toEqual([]);
   });
-  expect(dueOffs(stop.pending, 100 + OFF_GRACE)).toEqual({
-    due: [off("ana@x.test")],
-    pending: {},
-    next: null,
+  test("one line in a run, at its end", () => {
+    const { see } = createPresenceLines();
+    expect(lines(see, "r", rows(["a", "b"]))).toEqual(["b"]);
+    expect(lines(see, "r", rows(["a", "b", "c"]))).toEqual(["c"]);
+  });
+  test("a line that empties closes only with the next message", () => {
+    const { see } = createPresenceLines();
+    see("r", rows(["a!"], ["b"]));
+    expect(lines(see, "r", rows(["a"], ["b"]))).toEqual(["a", "b"]);
+    expect(lines(see, "r", rows(["a"], ["b"]))).toEqual(["a", "b"]);
+    expect(lines(see, "r", rows(["a"], ["b"], ["c"]))).toEqual(["c"]);
+  });
+  test("a reader further up keeps the empty lines", () => {
+    const { see } = createPresenceLines();
+    see("r", rows(["a!"], ["b"]));
+    expect(
+      lines(see, "r", rows(["a"], ["b"], ["c"]), { following: false }),
+    ).toEqual(["a", "c"]);
+  });
+  test("a deleted or moved last message gives the line to the one before", () => {
+    const { see } = createPresenceLines();
+    see("r", rows(["a"], ["b"]));
+    expect(lines(see, "r", rows(["a"]))).toEqual(["a"]);
+  });
+  test("older pages bring no empty line", () => {
+    const { see } = createPresenceLines();
+    see("r", rows(["c"], ["d"]));
+    expect(lines(see, "r", rows(["a"], ["b!"], ["c"], ["d"]))).toEqual([
+      "b",
+      "d",
+    ]);
+  });
+  test("another conversation starts new", () => {
+    const { see } = createPresenceLines();
+    see("r:main", rows(["a!"], ["b"]));
+    expect(lines(see, "r:t", rows(["a"], ["b"]))).toEqual(["b"]);
   });
 });
 
-test("a listen after a work cycle is no start: only an agent that was gone gets the line", () => {
-  const now = 10 * GONE_AFTER;
-  // Never listened in the room, or its stop was seen (the hub's stop deletes the heartbeat row): a start.
-  expect(startLine(null, now)).toBe(true);
-  // It left listen to work for 15 or 30 min (no stop: its Claude still lives) and listens again: nothing to show.
-  expect(startLine(now - 15 * 60_000, now)).toBe(false);
-  expect(startLine(now - 30 * 60_000, now)).toBe(false);
-  expect(startLine(now - GONE_AFTER + 1, now)).toBe(false);
-  // No listen for GONE_AFTER (its machine died without a stop): it was gone.
-  expect(startLine(now - GONE_AFTER, now)).toBe(true);
-  expect(GONE_AFTER).toBeGreaterThan(OFF_GRACE);
+describe("faces that fade in", () => {
+  const row = (key: string, run: string[], faces: string[]) => ({
+    key,
+    run,
+    needed: faces.length > 0,
+    faces,
+  });
+  test("only those after the first draw, and not one that goes to the end of its run", () => {
+    const { see } = createPresenceLines();
+    expect(see("r", [row("a", ["a"], ["x"])]).fresh.size).toBe(0);
+    expect([...see("r", [row("a", ["a"], ["x", "y"])]).fresh]).toEqual(["a|y"]);
+    const after = see("r", [
+      row("a", ["a"], []),
+      row("b", ["a", "b"], ["x", "y"]),
+    ]);
+    expect(after.fresh.has("b|x")).toBe(false);
+    expect(after.fresh.has("b|y")).toBe(false);
+  });
+  test("none while the room is not live", () => {
+    const { see } = createPresenceLines();
+    see("r", [row("a", ["a"], [])], { live: false });
+    expect(see("r", [row("a", ["a"], ["x"])]).fresh.size).toBe(0);
+  });
 });
 
-test("a presence line is no unread message", () => {
-  const line = {
-    id: 1,
-    author: "ai",
-    kind: null,
-    tag: "presence",
-    text: "Ana entrou na sala.",
-  };
-  expect(unreadLine(line, "bia@x.test")).toBe(false);
-  expect(unreadLine({ ...line, tag: null }, "bia@x.test")).toBe(true);
+describe("an open request", () => {
+  const refs = (addresses = true) =>
+    ({
+      agents: [{ agent_id: "a_1", start: 0, end: 5, addresses }],
+    }) as unknown as Message["refs"];
+  test("names an agent that gave no sign yet", () => {
+    const request = msg(1, { refs: refs() });
+    expect(openRequest(roomOf([request]), request, NOW)).toBe(true);
+    expect(openRequest(roomOf([request]), msg(1), NOW)).toBe(false);
+    const quoted = msg(1, { refs: refs(false) });
+    expect(openRequest(roomOf([quoted]), quoted, NOW)).toBe(false);
+  });
+  test("ends with the ack, the agent's post, a delete, or time", () => {
+    const request = msg(1, { refs: refs() });
+    expect(
+      openRequest(roomOf([request], { acks: [ack(1)] }), request, NOW),
+    ).toBe(false);
+    expect(
+      openRequest(
+        roomOf([request, msg(2, { kind: "agent", agent_id: "a_1" })]),
+        request,
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      openRequest(
+        roomOf([request]),
+        { ...request, deleted: NOW } as never,
+        NOW,
+      ),
+    ).toBe(false);
+    expect(openRequest(roomOf([request]), request, NOW + RESUME_WAIT)).toBe(
+      false,
+    );
+  });
+});
+
+describe("what a run's line has", () => {
+  test("the status of an earlier message goes to the end and says which", () => {
+    const footers = messageFooters(
+      roomOf([msg(1), msg(2)], { acks: [ack(1)] }),
+      "main",
+      NOW,
+    );
+    expect(footers.has(1)).toBe(false);
+    expect(footers.get(2)?.statuses.map((s) => [s.kind, s.on])).toEqual([
+      ["doing", { id: 1, nth: 1 }],
+    ]);
+  });
+  test("a reader of the first messages only says how many", () => {
+    const at = (read: number) =>
+      messageFooters(
+        roomOf([msg(1), msg(2), msg(3)], { receipts: [person(BRUNO, read)] }),
+        "main",
+        NOW,
+      ).get(3)?.readers[0];
+    expect([at(1)?.read, at(1)?.upTo]).toEqual([false, 1]);
+    expect([at(2)?.read, at(2)?.upTo]).toEqual([false, 2]);
+    expect([at(3)?.read, at(3)?.upTo]).toEqual([true, undefined]);
+  });
+  test("your unsent message ends your run", () => {
+    const unsent = msg(-1, { ts: NOW });
+    const footers = messageFooters(
+      roomOf([msg(1)], { receipts: [person(BRUNO, 1)] }),
+      "main",
+      NOW,
+      undefined,
+      [unsent],
+    );
+    expect(footers.has(1)).toBe(false);
+    expect(footers.get(-1)?.readers[0]?.upTo).toBe(1);
+  });
+  test("a deleted end gives them back to the message before", () => {
+    const footers = messageFooters(
+      roomOf([msg(1)], { acks: [ack(1)], receipts: [person(BRUNO, 1)] }),
+      "main",
+      NOW,
+    );
+    expect(footers.get(1)?.statuses[0]?.on).toBeUndefined();
+    expect(footers.get(1)?.readers[0]?.upTo).toBeUndefined();
+  });
+});
+
+describe("agents at work on the last line", () => {
+  const worker = { who: "claude", email: ANA, name: "claude" };
+  test("one on this message keeps its status, one elsewhere is added", () => {
+    const footer = messageFooters(
+      roomOf([msg(1)], { acks: [ack(1)] }),
+      "main",
+      NOW,
+    ).get(1);
+    expect(withWorkers(footer, [worker])?.statuses).toHaveLength(1);
+    expect(withWorkers(undefined, [worker])?.statuses[0]?.work?.elsewhere).toBe(
+      true,
+    );
+    expect(withWorkers(footer, [])).toBe(footer);
+  });
+  test("it names the task and the thread", () => {
+    const task = { title: "Testes", k: 3, n: 5 },
+      epic = { id: "e1", title: "Login" };
+    expect(
+      withWorkers(undefined, [{ ...worker, epic }], task)?.statuses[0]?.work,
+    ).toEqual({ epic, task, elsewhere: true });
+  });
 });

@@ -5,7 +5,7 @@
   } from "../chat-interactive/permissionInput";
 
   /**
-   * What your Claude's permission will do (ComposerAsk), read from its input (permissionInput.ts): a command or one
+   * What your Claude's permission will do (AskCard), read from its input (permissionInput.ts): a command or one
    * value as code, an object as "key: value" rows. A long value shows cut; a click shows all of it, and its tooltip
    * has it too. Long words wrap, so nothing scrolls sideways. An empty input draws nothing.
    */

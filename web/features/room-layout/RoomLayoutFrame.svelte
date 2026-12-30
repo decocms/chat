@@ -1,14 +1,33 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import Drawer from "../../lib/studio/Drawer.svelte";
-  import DrawerContent from "../../lib/studio/DrawerContent.svelte";
+  import { tick, untrack } from "svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
   import { paneFocus } from "./focus";
+  import { holdNotice } from "../snackbar/store";
   import type { RoomLayoutProps, RoomLayoutCells } from "./types";
   let props: RoomLayoutProps = $props();
   const owner = untrack(() => props.controller),
     view = owner.state;
+  // The browser did not confirm the page's change, or the layout did not start: the app's snackbar, until it is solved
+  // (warnings pass 2), not a box of its own.
+  $effect(() => {
+    if (!$view.closingUnconfirmed) return;
+    return untrack(() =>
+      holdNotice(props.labels.historyUnconfirmed, {
+        label: props.labels.historyRetry,
+        run: () => owner.retryHistory(),
+      }),
+    );
+  });
+  $effect(() => {
+    if (!$view.animationUnavailable) return;
+    return untrack(() =>
+      holdNotice(props.labels.animationUnavailable, {
+        label: props.labels.reload,
+        run: () => location.reload(),
+      }),
+    );
+  });
   let root = $state<HTMLDivElement>(),
     viewport = $state<HTMLDivElement>(),
     header = $state<HTMLElement>(),
@@ -17,25 +36,114 @@
     chat = $state<HTMLDivElement>(),
     composer = $state<HTMLDivElement>(),
     documentToolbar = $state<HTMLDivElement>(),
-    documentCell = $state<HTMLElement>();
+    documentCell = $state<HTMLElement>(),
+    documentContent = $state<HTMLDivElement>();
+  // The column's width (geometry.ts seeks it). ◫ does not animate it: the column fades and slides in and out instead.
   const widthClass = $derived(
     $view.sidebarCollapsed
-      ? "animate-room-document-width-rail"
+      ? "animate-room-document-width-closed"
       : "animate-room-document-width",
   );
+  // Desktop, the threads bar closed (B): 0 px wide, and over the chat while it peeks (hover on ◧ or the room's name,
+  // a tap, the keyboard). The rest of the room does not move (Pamela's mock "J evoluída").
+  const threadsBar = $derived(!$view.mobile && !props.noSidebar);
+  const closedBar = $derived(threadsBar && $view.sidebarCollapsed);
+  const peeking = $derived(closedBar && $view.sidebarPeek);
+  let sidebarCell = $state<HTMLElement>();
+  const toggleButton = () =>
+    root?.querySelector<HTMLElement>("[data-threads-toggle]") ?? null;
+  function closePeek(focusToggle: boolean) {
+    owner.unpeekSidebar("now");
+    if (focusToggle) toggleButton()?.focus({ preventScroll: true });
+  }
+  // ⌘\ (Ctrl+\) closes the bar or pins it open again; with the bar closed, "/" opens it on its search (the search's
+  // own "/", ListTopBar, skips a field that is not drawn).
+  function keys(event: KeyboardEvent) {
+    if (event.defaultPrevented || !threadsBar || !$view.active) return;
+    if (
+      event.key === "\\" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      event.preventDefault();
+      owner.toggleSidebar();
+      return;
+    }
+    if (
+      !closedBar ||
+      event.key !== "/" ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      (event.target instanceof Element &&
+        event.target.closest(
+          "input, textarea, select, [contenteditable=true], [contenteditable=''], [role=dialog]",
+        ))
+    )
+      return;
+    event.preventDefault();
+    owner.peekSidebar("now");
+    void tick().then(() =>
+      sidebarCell
+        ?.querySelector<HTMLInputElement>("[data-list-top-bar] input")
+        ?.focus(),
+    );
+  }
+  // A tap or a click away from the peek (and from ◧, which has its own) closes it.
+  function away(event: PointerEvent) {
+    if (!peeking || !(event.target instanceof Node)) return;
+    if (sidebarCell?.contains(event.target)) return;
+    if (toggleButton()?.contains(event.target)) return;
+    owner.unpeekSidebar("now");
+  }
   // The phone room's bottom bar: a sixth grid row, absent on desktop.
   const tabs = $derived($view.mobile && !!props.tabbar);
   // Phone: the doc leaves the composer's row free, so the same message box stays under it (Gui #11950).
   const overComposer = $derived($view.mobile && $view.pane === "doc" && !tabs);
+  // A phone keeps the threads panel under the thread it opened, so Back finds its rows, its scroll and its pill.
+  const threadsShown = $derived($view.active && $view.sheet === "side");
+  let threadsOpened = $state(false);
+  $effect(() => {
+    if (threadsShown) threadsOpened = true;
+  });
   const docPresented = $derived($view.presentedSheet === "doc");
   const docLive = $derived(!$view.mobile || $view.sheet === "doc");
+  // A phone builds the sheet's content when it first opens, then keeps its state. The cells around it are always there:
+  // the geometry reads them.
+  const documentRequested = $derived(docLive || docPresented);
+  let documentOpened = $state(false);
+  $effect(() => {
+    if (documentRequested) documentOpened = true;
+  });
   const rightVisible = $derived($view.documentVisible);
+  // A column that slides shut stays drawn until it is gone, so the chat widens with it.
+  const columnShown = $derived(
+    rightVisible || (!$view.mobile && $view.columnSliding === "close"),
+  );
+  // The column has opened or shut once: from then on the card fades in when it comes back (not on the first draw).
+  let columnMoved = $state(false);
+  $effect(() => {
+    if ($view.columnSliding) columnMoved = true;
+  });
   // Desktop: one frame (sidebar, chat and the open pane on one surface, hairlines
   // between them); with the pane open the top bar runs across chat and pane.
-  const split = $derived(!$view.mobile && rightVisible && !props.overlayOpen);
-  const people = $derived($view.pane === "people");
+  const split = $derived(!$view.mobile && columnShown && !props.overlayOpen);
+  // The panel open is always a column of its own, the launcher too (◫ with no tab, Valls): its header (+, ◫) and the
+  // panes as colored tiles in its middle. With the panel closed and no tab, the card beside the chat lists them.
+  const columned = $derived(split);
+  // Desktop, no pane open: the card with the panel's items sits inside the chat's surface, at its top right, under the
+  // top bar (Valls, mock 1-so-chat). The surface and the bar run over its column.
+  const cardAvailable = $derived(
+    !!props.idle && !$view.mobile && !props.overlayOpen && !props.stage,
+  );
+  const carded = $derived(cardAvailable && !columnShown);
+  // Keep the card's minimum column width during the slide on rooms that show it.
+  const reserveCardWidth = $derived(
+    cardAvailable && $view.columnSliding !== null,
+  );
   // Expand: the pane fills the room and the composer floats over its foot.
-  const focus = $derived($paneFocus && split);
+  const focus = $derived($paneFocus && columned);
   // The call's stage takes the left of the chat column; the chat cells keep a fixed column at its right.
   const staged = $derived(!$view.mobile && !!props.stage);
   const beside = $derived(
@@ -72,10 +180,10 @@
               widthClass,
             ]
           : [
-              "col-start-3 row-start-2 row-end-6 mr-2 mb-2 rounded-br-surface border-l border-border",
+              // A column of its own, from the top of the room to its foot, beside the chat (Valls, mock 6-coluna-ref): its
+              // header (the panel's chips, expand, ◫) lines up with the room's top bar, which ends at its left border.
+              "col-start-3 row-start-1 row-end-6 my-2 mr-2 rounded-r-surface border-l border-border",
               widthClass,
-              // A member list is a column of names: it never needs more than this, whatever width the pane was dragged to (Valls).
-              people && "max-w-[330px]!",
             ],
   );
   function widthInput(node: HTMLInputElement) {
@@ -91,7 +199,8 @@
       !chat ||
       !composer ||
       !documentToolbar ||
-      !documentCell
+      !documentCell ||
+      !documentContent
     )
       return;
     const cells: RoomLayoutCells = {
@@ -104,6 +213,7 @@
       composer,
       documentToolbar,
       document: documentCell,
+      documentContent,
     };
     const stop = owner.mount(cells);
     const stopChat = untrack(() => props.onChatSurface?.(cells.chat)),
@@ -115,6 +225,8 @@
     };
   });
 </script>
+
+<svelte:window onkeydown={keys} onpointerdown={away} />
 
 <div
   bind:this={root}
@@ -129,7 +241,7 @@
   <div
     bind:this={viewport}
     class={[
-      "relative grid w-full min-w-0 animate-room-viewport grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden [container-type:size]",
+      "relative grid w-full min-w-0 animate-room-viewport grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden [container-type:size] [container-name:room-layout]",
       tabs && "grid-rows-[auto_auto_auto_minmax(0,1fr)_auto_auto]!",
       $view.mobile
         ? "grid-cols-[0_minmax(0,1fr)_0] [&_input]:text-[16px] [&_textarea]:text-[17px] [&_select]:text-[16px]"
@@ -138,41 +250,72 @@
     ]}
   >
     {#if $view.mobile}
-      <!-- Phones: the threads are a drawer from the top, the same Drawer as every phone drawer (Gimenes #6221).
-           Closing it goes through the room's history, so Back closes it too. -->
-      <Drawer
-        open={$view.active && $view.sheet === "side"}
-        onOpenChange={(open) => {
-          if (!open) owner.closeSheet();
-        }}
-      >
-        <DrawerContent
-          side="top"
-          fill
-          closeLabel={props.labels.closeSidebar}
-          aria-label={props.labels.closeSidebar}
-          data-room-sidebar
-          overlayProps={{
-            "data-room-scrim": "",
-            "aria-label": props.labels.closeSheet,
-          }}
-          surfaceClass="bg-sidebar text-sidebar-foreground"
+      <!-- Phones: the room's threads are a panel, as the doc and the other panes (Gimenes, df22340d msg 3364): it takes
+           the chat's place under the top bar, the foot bar stays, and the top bar names it ("Threads", the room under
+           it) with ← to close. The foot bar's Threads opens it. Closing it goes through the room's history, so Back
+           closes it too. -->
+      {#if threadsShown || (threadsOpened && $view.active)}<section
+          data-room-sidebar={threadsShown ? "" : undefined}
+          data-room-threads-panel={threadsShown ? "" : undefined}
+          data-room-threads-kept={threadsShown ? undefined : ""}
+          inert={!threadsShown}
+          aria-label={props.labels.threads}
+          class={[
+            "z-20 col-start-2 row-start-3 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background",
+            !threadsShown && "invisible",
+            tabs ? "row-end-6" : "row-end-6 pb-[env(safe-area-inset-bottom)]",
+          ]}
         >
+          <!-- The rows sit 16 px in from the edges, as the home's Threads list (HomePanel). -->
           <div
-            class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+            class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4"
           >
             {@render props.sidebar()}
           </div>
-        </DrawerContent>
-      </Drawer>
+        </section>{/if}
     {:else if !props.noSidebar}
+      <!-- Closed (B), the bar stays mounted but not drawn, so its list, search and scroll are as you left them when it
+           peeks: then it is over the chat, under the top bar, and leaving it closes it after a grace. -->
       <aside
+        bind:this={sidebarCell}
         data-room-sidebar
+        data-threads-peek={peeking ? "" : undefined}
+        aria-label={peeking ? props.labels.threads : undefined}
         class={[
-          "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px flex min-h-0 min-w-0 flex-col overflow-hidden overflow-x-clip rounded-l-surface border-r border-border bg-sidebar text-sidebar-foreground",
-          $view.sidebarCollapsed ? "w-room-sidebar-rail" : "w-room-sidebar",
+          "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip bg-sidebar text-sidebar-foreground",
+          peeking
+            ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mb-2 ml-px justify-self-start rounded-tr-xl rounded-bl-surface shadow-lg outline-1 outline-hairline animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
+            : [
+                "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px rounded-l-surface",
+                // In its room's color, the whole outline (Gui, sidebar "C · topo"); no color: the divider.
+                props.sidebarEdge || "border-r border-border",
+              ],
+          closedBar && !peeking ? "hidden" : "flex",
           (focus || (staged && props.stageFull)) && "hidden!",
         ]}
+        onpointerenter={() => {
+          if (closedBar) owner.peekSidebar();
+        }}
+        onpointerleave={(event) => {
+          if (closedBar && event.pointerType !== "touch") owner.unpeekSidebar();
+        }}
+        onkeydown={(event) => {
+          if (peeking && event.key === "Escape" && !event.defaultPrevented) {
+            event.preventDefault();
+            closePeek(true);
+          }
+        }}
+        onfocusout={(event) => {
+          // The keyboard left the peek (Tab past its end, a click elsewhere): it closes. Back to ◧ keeps it.
+          const next = event.relatedTarget;
+          if (
+            peeking &&
+            next instanceof Node &&
+            !sidebarCell?.contains(next) &&
+            !toggleButton()?.contains(next)
+          )
+            owner.unpeekSidebar("now");
+        }}
       >
         <div
           class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
@@ -181,29 +324,46 @@
         </div>
       </aside>
     {/if}
+    {#if closedBar && !peeking}<!-- B: the chat's left edge, 8 px, peeks too (the same wait, so the pointer on its way to the
+         rail does not open it). -->
+      <div
+        aria-hidden="true"
+        data-threads-edge
+        class="z-20 col-start-2 row-start-2 row-end-6 mb-2 w-2 justify-self-start"
+        onpointerenter={(event) => {
+          if (event.pointerType !== "touch") owner.peekSidebar();
+        }}
+        onpointerleave={() => owner.unpeekSidebar()}
+      ></div>{/if}
     {#if !$view.mobile}<div
         aria-hidden="true"
         data-room-surface="chat"
         class={[
           "pointer-events-none col-start-1 row-start-1 row-end-6 my-2 mr-2 bg-background",
-          // Beside the app shell's list, that surface's right half: its frame and corners are the shell's.
+          // Beside the app shell's list (the Inbox, a DM, a group), that surface's right half: its corners are the shell's.
+          // Its edge too: this room's own bg-sidebar covers the shell surface's ring, so it draws the ring on its top,
+          // right and bottom (the left one falls outside the room and is cut; the list's border-r is that side), as a
+          // room's surface and the desktop app have it (Pamela, deco.chat thread fec75e0e).
           props.noSidebar
-            ? "rounded-r-surface"
+            ? "rounded-r-surface shadow-edge"
             : "ml-px rounded-surface shadow-edge",
-          split || props.overlayOpen ? "col-end-4" : "col-end-3",
+          split || props.overlayOpen || carded ? "col-end-4" : "col-end-3",
         ]}
       ></div>{/if}
     <div
       bind:this={header}
-      inert={$view.mobile && $view.sheet === "side"}
       data-room-header
       class={[
-        "relative z-30 col-start-2 row-start-1 min-w-0",
+        // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
+        "relative z-30 col-start-2 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
-              "mt-2 mr-2 flex h-[52px] items-center rounded-tr-surface border-b border-border pr-3 pl-5",
-              (split || props.overlayOpen) && "col-end-4",
+              "mt-2 flex h-room-header items-center border-b border-border pr-3 pl-5",
+              // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
+              // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
+              (props.overlayOpen || (carded && !split)) && "col-end-4",
+              columned ? "mr-0" : "mr-2 rounded-tr-surface",
               (focus || (staged && props.stageFull)) && "hidden!",
             ],
       ]}
@@ -239,7 +399,7 @@
         $view.mobile
           ? "max-h-[30cqh] overflow-y-auto overscroll-contain"
           : // With the pane open its border is the edge: the banner runs up to it.
-            split
+            columned
             ? "px-2"
             : "mr-2 px-2",
         beside,
@@ -311,30 +471,69 @@
     >
       {@render props.documentToolbar()}
     </div>
+    {#if carded || reserveCardWidth}<!-- No pane open: the card with every item of the panel, inside the chat's surface. A narrow room
+        keeps only the top bar's panel button. Once the column has shut it fades in (its content faded out). -->
+      <div
+        data-room-side-card={carded ? "" : undefined}
+        inert={!carded}
+        class={[
+          "z-10 col-start-3 row-start-2 row-end-6 mt-4 mr-6 hidden w-60 self-start @6xl:block",
+          !carded && "invisible",
+          carded &&
+            columnMoved &&
+            "animate-in duration-150 [--tw-enter-opacity:0] motion-reduce:animate-none",
+        ]}
+      >
+        {#if carded}{@render props.idle!()}{/if}
+      </div>{/if}
     <section
       bind:this={documentCell}
-      inert={props.overlayOpen || !docLive}
+      inert={props.overlayOpen || !docLive || $view.columnSliding === "close"}
       data-room-document
+      data-column-sliding={$view.columnSliding ?? undefined}
       class={[
-        "relative min-h-0 min-w-0 flex-col overflow-hidden",
+        "relative",
+        "min-h-0 min-w-0 flex-col overflow-hidden",
         $view.mobile && "bg-background",
-        rightVisible ? "flex" : "hidden",
+        columnShown ? "flex" : "hidden",
         paneClass,
+        // Desktop, ◫: translate and opacity only, so the compositor runs it and the chat has no layout on each frame. It
+        // comes in from @starting-style; on close it stays drawn until this transition ends (geometry.ts).
+        !$view.mobile && [
+          "transition-[translate,opacity] duration-200 ease-out starting:translate-x-6 starting:opacity-0 motion-reduce:transition-none",
+          $view.columnSliding === "close" && "translate-x-6 opacity-0 ease-in",
+        ],
         props.overlayOpen || ($view.mobile && !docPresented)
           ? "invisible"
           : "visible",
       ]}
     >
+      <!-- The column's content, at the column's width. -->
       <div
-        class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
+        bind:this={documentContent}
+        data-room-document-content
+        class={["flex min-h-0 w-full shrink-0 flex-1 flex-col"]}
       >
-        {@render props.document()}
+        {#if props.panelHeader && !$view.mobile && columnShown}{@render props.panelHeader()}{/if}
+        {#if props.launcher && !$view.mobile && columnShown}<div
+            class="flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain"
+          >
+            {@render props.launcher()}
+          </div>{/if}
+        <!-- The pane stays mounted under the launcher, so its state is kept for the next pick. -->
+        <div
+          class={[
+            "min-h-0 flex-1 flex-col overflow-auto overscroll-contain",
+            props.launcher && !$view.mobile && columnShown ? "hidden" : "flex",
+          ]}
+        >
+          {#if documentOpened || documentRequested}{@render props.document()}{/if}
+        </div>
       </div>
     </section>
     {#if tabs}<div
         data-room-tabbar
-        inert={$view.sheet === "side"}
-        class="z-30 col-start-2 row-start-6 min-w-0 [[data-room-layout]:has([data-room-composer]:focus-within)_&]:hidden"
+        class="pointer-events-none z-30 col-start-2 row-start-6 min-w-0 [:root[data-keyboard]_&]:hidden"
       >
         {@render props.tabbar?.()}
       </div>{/if}
@@ -361,28 +560,9 @@
       disabled={!$view.active || props.overlayOpen}
       aria-label={props.labels.documentWidth}
       data-room-width
-      class={!props.overlayOpen &&
-      !people &&
-      !focus &&
-      !$view.mobile &&
-      rightVisible
-        ? "z-30 col-start-3 row-start-2 row-end-6 mb-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
+      class={!props.overlayOpen && !focus && !$view.mobile && rightVisible
+        ? "z-30 col-start-3 row-start-1 row-end-6 my-2 -ml-1 h-auto w-2 cursor-col-resize touch-none appearance-none rounded-full border-0 bg-transparent bg-clip-content px-[3px] py-0 outline-none transition-colors duration-150 hover:bg-ring/50 focus-visible:bg-ring [&::-moz-range-thumb]:size-0 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-0 [&::-webkit-slider-thumb]:appearance-none"
         : "hidden"}
     />
   </div>
-  {#if $view.closingUnconfirmed}<div
-      role="status"
-      class="absolute inset-x-4 bottom-4 z-50 rounded-control border border-border bg-popover p-3 text-popover-foreground"
-    >
-      <p>{props.labels.historyUnconfirmed}</p>
-      <Button variant="outline" onclick={() => owner.retryHistory()}
-        >{props.labels.historyRetry}</Button
-      >
-    </div>{/if}
-  {#if $view.animationUnavailable}<p
-      role="alert"
-      class="absolute inset-x-4 bottom-4 z-50 rounded-control bg-destructive p-3 text-destructive-foreground"
-    >
-      {props.labels.animationUnavailable}
-    </p>{/if}
 </div>

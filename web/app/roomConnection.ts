@@ -116,7 +116,11 @@ export function createRoomConnection(options: RoomConnectionOptions) {
         return;
       }
       lastCode = String(event.code || "");
-      retry = schedule(connect, Math.min(30_000, 1000 * 2 ** tries++));
+      // Jittered (x0.5-1.5): a deploy closes every room socket at once; spread their return.
+      retry = schedule(
+        connect,
+        Math.min(30_000, 1000 * 2 ** tries++) * (0.5 + Math.random()),
+      );
     };
   };
   return {

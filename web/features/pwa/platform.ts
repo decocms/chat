@@ -1,4 +1,4 @@
-import type { SentVia } from "../../../shared/sentVia";
+import { browserAppOffer } from "../download/platform";
 export type InstallEvent = Event & {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -12,6 +12,8 @@ export function platform() {
     Reflect.get(navigator, "standalone") === true;
   return {
     ios,
+    /** Android, where the install offer opens the Play listing (installOffer). */
+    android: browserAppOffer() === "android",
     standalone,
     iosWeb: ios && !standalone,
     coarse: matchMedia("(pointer: coarse)").matches,
@@ -22,15 +24,6 @@ export function platform() {
           navigator.userAgent,
         )),
   };
-}
-/** The app this page sends a message from (shared/sentVia.ts): the installed web app (display-mode standalone), else
- *  the web. The desktop app is native (decocms/chat-desktop), not this page: it sends its own. */
-export function sentViaHere(): Extract<SentVia, "pwa" | "web"> {
-  try {
-    return platform().standalone ? "pwa" : "web";
-  } catch {
-    return "web"; // no navigator or matchMedia (a test, a worker)
-  }
 }
 export function installEvent(event: Event): event is InstallEvent {
   return (
@@ -49,26 +42,29 @@ export function installOutcome(value: unknown): "accepted" | "dismissed" {
     throw new Error("invalid-install-result");
   return value.outcome;
 }
-export const stored = (key: string) => {
+/** A flag kept for this tab's visit only (sessionStorage): it is gone on the next visit. */
+export const storedForVisit = (key: string) => {
   try {
-    return localStorage.getItem(key) === "1";
+    return sessionStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 };
-export function store(key: string, enabled: boolean) {
+export function storeForVisit(key: string, enabled: boolean) {
   try {
-    localStorage.setItem(key, enabled ? "1" : "");
+    sessionStorage.setItem(key, enabled ? "1" : "");
     return true;
   } catch {
     return false;
   }
 }
-/** The install offer of a phone (InstallCard): not installed yet, not closed, a touch screen. */
-export function installOffer(view: {
-  standalone: boolean;
-  dismissed: boolean;
-  coarse: boolean;
-}) {
-  return !view.standalone && !view.dismissed && view.coarse;
+/**
+ * The app offer of a phone (InstallCard): only on Android, where it opens the Play listing. Never on iPhone or iPad:
+ * the iOS app is not in the App Store yet, so the web offers nothing there (Pamela, deco.chat thread bb0e1b19,
+ * 2026-12-21). On Android the Play app is always the best option (Pamela, 2026-12-21): the offer also shows when the
+ * web is installed to the home screen (standalone), and × hides it only for this visit (`dismissed`, kept in
+ * sessionStorage), so it shows again on the next visit.
+ */
+export function installOffer(view: { android: boolean; dismissed: boolean }) {
+  return view.android && !view.dismissed;
 }

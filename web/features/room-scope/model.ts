@@ -8,6 +8,12 @@ import {
   isChatChannelId,
 } from "../../../shared/dm";
 import { newestVersion, personVersion } from "../home/model";
+import type { AgentsResult } from "../../../shared/schemas";
+import { rosterAll } from "../../../shared/callable";
+import { agentTagOf } from "../../../shared/refs";
+import { WEBHOOK_KIND } from "../../../shared/webhookBot";
+import { rosterAgents } from "../chat/model";
+import { callableAgents } from "../agents/model";
 export function roomMessages(room: Room): Message[] {
   if (!room.origins?.length) return [...room.messages];
   const loaded = new Set(room.messages.map((message) => message.id));
@@ -80,7 +86,11 @@ export function mentionColleagues(
       (person) =>
         person.email !== me.email && corporateDomain(person.email) === domain,
     )
-    .map((person) => ({ email: person.email, name: person.name }));
+    .map((person) => ({
+      email: person.email,
+      name: person.name,
+      handle: person.handle ?? null,
+    }));
 }
 /** The rooms `#` suggests in the composer: your rooms (not DMs), the ones you opened last first. */
 export function mentionRooms(books: MeResult["books"]): ComposerRoom[] {
@@ -94,4 +104,33 @@ export function mentionRooms(books: MeResult["books"]): ComposerRoom[] {
       title: book.title ?? "",
       icon: book.icon ?? 0,
     }));
+}
+/** A room's agents read (AgentsResult) as the chat and the composer use it: the roster by id and by full form (the
+ *  chat's chips), the composer's @ list (your agents here that are on, by @name, #290; then every other person's live
+ *  agent in the roster, by its full form, refs plan) and its tint by full form (your sandboxes have no seat in the
+ *  roster, so theirs are added with no id). The room view and Nova thread's composer read the same. */
+export function composerAgents(
+  data: AgentsResult | null,
+  account: string,
+  handles: Readonly<Record<string, string>> = {},
+) {
+  const roster = rosterAgents(rosterAll(data), handles);
+  const own = data ? callableAgents(data, account) : [];
+  const agentsByFull = {
+    ...roster.agentsByFull,
+    ...Object.fromEntries(
+      own
+        .filter((a) => a.sandbox)
+        .map((a) => [agentTagOf(a.name, a.email, handles), ""]),
+    ),
+  };
+  const agents = data
+    ? [
+        ...own,
+        ...(data.roster ?? []).filter(
+          (r) => r.email !== account && !!r.agent_id && r.kind !== WEBHOOK_KIND,
+        ),
+      ]
+    : [];
+  return { roster, agents, agentsByFull };
 }

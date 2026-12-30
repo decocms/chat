@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { failureText } from "../snackbar/model";
+  import InlineFailure from "../../lib/components/InlineFailure.svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
   import { onDestroy, untrack } from "svelte";
   import type { Room, Message, Poll } from "../../../shared/room";
@@ -213,17 +215,17 @@
             }
           }}>{vb.t("Encerrar votação")}</Button
         >{/if}
-      {#if status.phase !== "idle"}<p
-          role={status.phase === "error" ? "alert" : "status"}
+      {#if status.phase === "error"}<InlineFailure
+          text={vb.t(
+            failureText(status.error, "Não deu para registrar o voto."),
+          )}
+        />{:else if status.phase !== "idle"}<p
+          role="status"
           class="m-0 text-xs text-muted-foreground"
         >
           {status.phase === "pending"
             ? vb.t("Enviando…")
-            : status.phase === "unconfirmed"
-              ? vb.t(
-                  "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
-                )
-              : status.error}
+            : vb.t("Ainda sem confirmação.")}
         </p>{/if}
     </section>{/snippet}
 </CardBox>
@@ -233,7 +235,9 @@
   confirmLabel={vb.t("Confirmar")}
   cancelLabel={vb.t("Cancelar")}
   busy={status.phase === "pending"}
-  error={status.phase === "error" ? status.error : ""}
+  error={status.phase === "error"
+    ? vb.t(failureText(status.error, "Não deu para encerrar a votação."))
+    : ""}
   onconfirm={close}
   onOpenChange={(open) => {
     if (!open) closing = false;

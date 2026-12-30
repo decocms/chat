@@ -34,11 +34,10 @@
     /** After the click (Cmd+K gives the focus back to its field). */
     ontoggle?: () => void;
   } = $props();
-  const personal = $derived(controller.personal.state),
-    starred = $derived(controller.rooms.starred);
+  const personal = $derived(controller.personal.state);
   const t = $derived(createApplicationCopy(lang));
   const room = $derived($personal.me?.books.find((room) => room.id === roomId));
-  const on = $derived(!!room && isFavorite(room, $starred));
+  const on = $derived(!!room && isFavorite(room));
 </script>
 
 {#if room && !room.dm}<IconButton

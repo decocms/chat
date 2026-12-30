@@ -46,6 +46,15 @@ export const AGENT_NAMES: Record<AgentProvider, string> = {
   copilot: "text-agent-copilot-text",
   opencode: "text-agent-opencode-text",
 };
+/** A light wash of an agent's color behind something it is doing now (a task row in doing, thread 99c40a62). */
+export const AGENT_WASHES: Record<AgentProvider, string> = {
+  claude: "bg-agent-claude/10",
+  codex: "bg-agent-codex/10",
+  gemini: "bg-agent-gemini/10",
+  cursor: "bg-agent-cursor/10",
+  copilot: "bg-agent-copilot/10",
+  opencode: "bg-agent-opencode/10",
+};
 /** What picks a message's mark and color: the kind of the agent that posted it (agent_kind, stamped by the server),
  *  else the model it reported (older messages). */
 export const agentVia = (m: {

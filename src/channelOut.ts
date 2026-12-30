@@ -419,13 +419,16 @@ export type OutLine = {
   reply_to: number | null;
   agent_id: string | null;
   agent_name: string | null;
-  /** The agent ids the stored text links to (mentionLinks), and the author of the line it replies to. */
+  /** The agent ids the line names: its mention links, and its plain @tags read by the room's one rule
+   *  (shared/refs/resolve.ts resolveTag, linkText). And the author of the line it replies to. */
   linked: string[];
+  /** More ids for `linked`: the plain @tags the stored text still has, read by linkText. Called only when the room has
+   *  a channel bot that `linked` and `reply_author` do not call yet (it reads D1). */
+  named?: () => Promise<string[]>;
   reply_author: string | null;
 };
 
 const SKIP_KINDS = new Set([CHANNEL_KIND, "webhook"]);
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Ids of the agents a stored text links to. */
 export const linkedAgents = (text: string, origin?: string) =>
   mentionLinks(text, origin)
@@ -454,19 +457,17 @@ export async function channelEvents(
     )
       .bind(room)
       .all<{ agent_id: string; name: string; email: string }>();
-    const called = seats.filter((seat) => {
-      if (!channelBotId(seat.email) || seat.email === line.author) return false;
-      // raw-text: already flat (the Book flattens it before the call)
-      const plain = new RegExp(
-        `(?<![\\w@.-])@${esc(seat.name)}(?![\\w-])`,
-        "i",
-      ).test(line.text);
-      return (
-        line.linked.includes(seat.agent_id) ||
-        plain ||
-        line.reply_author === seat.email
-      );
-    });
+    const bots = seats.filter(
+      (seat) => channelBotId(seat.email) && seat.email !== line.author,
+    );
+    // Only what the room's resolver says names the bot (Viktor, 2026-12-17): never a regex over the flat text, which
+    // also matched `@dex` when the person @dex was picked and sent their line out to the bot's URL.
+    let linked = line.linked;
+    const callsNow = (seat: (typeof seats)[number]) =>
+      linked.includes(seat.agent_id) || line.reply_author === seat.email;
+    if (line.named && bots.some((seat) => !callsNow(seat)))
+      linked = [...linked, ...(await line.named().catch(() => []))];
+    const called = bots.filter(callsNow);
     if (!called.length) return [];
     let from: { kind: "person" | "agent"; name: string };
     if (line.kind === null) {

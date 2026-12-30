@@ -1,4 +1,4 @@
-import { authClient, client } from "../../lib/client/api";
+import { authClient, client, coded } from "../../lib/client/api";
 import {
   AccessContext,
   AccessRequestResult,
@@ -8,6 +8,8 @@ import {
   LoginContext,
   OkResult,
 } from "../../../shared/schemas";
+import { createContentRpcClient } from "../../../shared/contentRpc";
+import type { ScheduledItem } from "../../../shared/schedule";
 import type { FetchLike } from "../../app/transport";
 export class AuthFailure extends Error {
   constructor(
@@ -23,8 +25,12 @@ async function json(response: ResponseBody): Promise<unknown> {
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new AuthFailure(
-      error.success ? error.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new AuthFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      value,
       response.status,
     );
   }
@@ -47,7 +53,8 @@ export function oauthQuery(search: string) {
 }
 export function createAuthApi(fetcher?: FetchLike) {
   const auth = authClient("/", fetcher).auth,
-    api = client("/", fetcher).api;
+    api = client("/", fetcher).api,
+    rpc = createContentRpcClient(fetcher ?? fetch);
   return {
     async login(search: string, signal?: AbortSignal) {
       const query = new URLSearchParams(search);
@@ -75,6 +82,13 @@ export function createAuthApi(fetcher?: FetchLike) {
           ),
         ),
       );
+    },
+    /** Your scheduled messages of this room that were not sent. Empty when it cannot be read: the page says the rest. */
+    async unsent(id: string): Promise<readonly ScheduledItem[]> {
+      const out = await rpc
+        .call("scheduled.unsent", { room: id })
+        .catch(() => undefined);
+      return out?.ok ? out.result.items : [];
     },
     async answerInvite(id: string, yes: boolean, signal?: AbortSignal) {
       return OkResult.parse(
@@ -105,10 +119,14 @@ export function createAuthApi(fetcher?: FetchLike) {
       const value: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const error = ConsentError.safeParse(value);
-        throw new AuthFailure(
-          error.success ? error.data.error : `HTTP ${response.status}`,
+        throw coded(
+          new AuthFailure(
+            error.success ? error.data.error : `HTTP ${response.status}`,
+            response.status,
+            error.success ? error.data.redirect_to : undefined,
+          ),
+          value,
           response.status,
-          error.success ? error.data.redirect_to : undefined,
         );
       }
       return ConsentContext.parse(value);

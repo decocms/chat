@@ -1,3 +1,4 @@
+import { keepInApp } from "../navigation/back";
 import * as z from "zod/mini";
 import {
   FileTarget,
@@ -120,7 +121,11 @@ export function createViewerHistory(options: {
       }
       if (/^#f[0-9a-f]+$/.test(url.hash)) {
         url.hash = "";
-        options.history.replaceState(null, "", url.pathname + url.search);
+        options.history.replaceState(
+          keepInApp(options.state()),
+          "",
+          url.pathname + url.search,
+        );
       }
       const returnURL = local(
         url.pathname + url.search + url.hash,

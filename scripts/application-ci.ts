@@ -287,6 +287,20 @@ try {
             args: [],
             output: resolve(reportDirectory, "refs-chips"),
           },
+          // Presence moves nothing: faces, statuses and reactions on the last message and in a run.
+          {
+            name: "presence line",
+            script: "scripts/presence-line-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "presence-line"),
+          },
+          // One thing at a time over the field: each state, two at once, a request while the connection drops.
+          {
+            name: "composer slot",
+            script: "scripts/composer-slot-browser.ts",
+            args: [],
+            output: resolve(reportDirectory, "composer-slot"),
+          },
         ]
       : suite === "application"
         ? [
@@ -295,6 +309,20 @@ try {
               script: "scripts/application-browser.ts",
               args: [],
               output: reportDirectory,
+            },
+            // How long a phone waits before a page moves (CI numbers, to compare two runs).
+            {
+              name: "phone page slide timing",
+              script: "scripts/phone-slide-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "phone-slide"),
+            },
+            // An address that opens an app with the person's deco Studio account asks first.
+            {
+              name: "question before the deco Studio account",
+              script: "scripts/studio-session-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "studio-session"),
             },
           ]
         : [
@@ -309,6 +337,42 @@ try {
               script: "scripts/design-system-browser.ts",
               args: ["--inbox-only"],
               output: resolve(reportDirectory, "inbox"),
+            },
+            // A thread with new messages: its first frame already has them, and nothing moves after it.
+            // It is here because this suite's job has the most time left of its 20 minutes.
+            {
+              name: "thread first frame",
+              script: "scripts/thread-first-frame-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "thread-first-frame"),
+            },
+            // The rooms saved before version 3 of the device's database go once, and nothing else goes.
+            {
+              name: "saved rooms start clean",
+              script: "scripts/room-cache-upgrade-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "room-cache-upgrade"),
+            },
+            // A link to a message ends at the message, also when the server's answer comes on the way.
+            {
+              name: "link to a message",
+              script: "scripts/message-link-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "message-link"),
+            },
+            // Voice messages with a fake microphone: record, hold, listen, send, failures, leave, and the dictation.
+            {
+              name: "voice messages",
+              script: "scripts/voice-message-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "voice-message"),
+            },
+            // "Programar envio": the times, the list, the alarm with the page closed, and someone who lost the room.
+            {
+              name: "scheduled messages",
+              script: "scripts/schedule-browser.ts",
+              args: [],
+              output: resolve(reportDirectory, "schedule"),
             },
           ];
   let failed = false;

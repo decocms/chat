@@ -90,6 +90,20 @@
           "Este bot está em mais de uma sala: só quem o criou pode trocar a imagem.",
         )
       : null;
+  /** A 409 handle_taken: the bot's @ is someone's (a person, another bot, an agent here) or deco.chat's. */
+  const takenText = (e: unknown) => {
+    const taken = e instanceof HooksFailure ? e.taken : undefined;
+    if (!taken) return null;
+    const handle = taken.handle ?? "";
+    if (taken.taken_by === "reserved")
+      return t("@{handle} é reservado pelo deco.chat.", { handle });
+    return taken.suggestion
+      ? t("@{handle} já está em uso. Que tal @{suggestion}?", {
+          handle,
+          suggestion: taken.suggestion,
+        })
+      : t("@{handle} já está em uso.", { handle });
+  };
   function pickImage(id: string) {
     pickerFor = id;
     picker?.click();
@@ -118,14 +132,14 @@
     try {
       replace(await api.setAvatar(pickerFor, file));
     } catch (e) {
-      error = locked(e) ?? t("Não deu pra enviar a imagem. Tente de novo.");
+      error = locked(e) ?? t("Não deu para enviar a imagem.");
     }
   }
   async function removeImage(bot: Bot) {
     try {
       replace(await api.clearAvatar(bot.id));
     } catch (e) {
-      error = locked(e) ?? t("Não deu pra remover a imagem. Tente de novo.");
+      error = locked(e) ?? t("Não deu para remover a imagem.");
     }
   }
 
@@ -160,7 +174,7 @@
       mine = await myBots();
     } catch {
       mine = [];
-      formError = t("Não deu pra carregar seus bots.");
+      formError = t("Não deu para carregar seus bots.");
     }
   }
   function choose(bot: MyBot) {
@@ -189,10 +203,10 @@
       );
       bots = [added, ...(bots ?? [])];
       open = false;
-    } catch {
-      formError = byToken
-        ? t("Não deu pra adicionar: confira o id e o token.")
-        : t("Não deu pra adicionar o bot. Tente de novo.");
+    } catch (e) {
+      formError =
+        takenText(e) ??
+        (byToken ? t("Id ou token incorreto.") : t("Bot não adicionado."));
     } finally {
       busy = false;
     }
@@ -219,8 +233,8 @@
         }
       made = result;
       bots = [result, ...(bots ?? [])];
-    } catch {
-      formError = t("Não deu pra adicionar o bot. Tente de novo.");
+    } catch (e) {
+      formError = takenText(e) ?? t("Bot não adicionado.");
     } finally {
       busy = false;
     }
@@ -233,7 +247,7 @@
         if (copied === key) copied = "";
       }, 2000);
     } catch {
-      formError = t("Não consegui copiar.");
+      formError = t("Não deu para copiar.");
     }
   }
   async function remove() {
@@ -245,7 +259,7 @@
       bots = (bots ?? []).filter((item) => item.id !== bot.id);
       error = "";
     } catch {
-      error = t("Não deu pra remover o bot. Tente de novo.");
+      error = t("Não deu para remover o bot.");
     } finally {
       busy = false;
       confirmOpen = false;
@@ -294,12 +308,12 @@
         onclick={openAdd}><Icon icon="plus" /></IconButton
       >{/snippet}
   </SectionHeader>
-  {#if error}<p role="alert" class="m-0 px-2 text-xs text-destructive">
+  {#if error}<p role="alert" class="m-0 px-2 text-xs text-destructive-text">
       {error}
     </p>{/if}
   {#if loadFailed}
-    <p role="status" class="m-0 px-2 text-xs text-destructive">
-      {t("Não deu pra carregar os bots.")}
+    <p role="status" class="m-0 px-2 text-xs text-destructive-text">
+      {t("Não deu para carregar os bots.")}
       <Button variant="ghost" size="sm" onclick={() => void load()}
         >{t("Tentar de novo")}</Button
       >
@@ -369,10 +383,20 @@
             )}</AlertDescription
           >
         </Alert>
-        {#if imageFailed}<p role="alert" class="m-0 text-xs text-destructive">
-            {t(
-              "O bot foi adicionado, mas a imagem não subiu. Troque a imagem na lista.",
-            )}
+        {#if made.asked}<p
+            data-bot-asked
+            class="m-0 text-xs text-muted-foreground"
+          >
+            {t("@{asked} é de uma pessoa, então o bot ficou @{name}.", {
+              asked: made.asked,
+              name: made.name,
+            })}
+          </p>{/if}
+        {#if imageFailed}<p
+            role="alert"
+            class="m-0 text-xs text-destructive-text"
+          >
+            {t("Bot adicionado sem a imagem.")}
           </p>{/if}
         {#if made.token}{@render secret("token", t("Token"), made.token)}{/if}
         {#if made.signing_secret}{@render secret(

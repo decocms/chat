@@ -20,6 +20,7 @@ import {
   errorSource,
   normalizeErrorMessage,
   boundsOf,
+  fillMetric,
   navMetric,
   NAV_BOUNDS,
   FRAME_BOUNDS,
@@ -91,6 +92,7 @@ export function rollupOf(body: RumReportBody): Add[] {
     if (x.render !== undefined) into(`render:${x.kind}`, x.render);
     if (x.rows !== undefined) into(`nav_rows:${x.kind}`, x.rows);
   }
+  for (const x of body.fills ?? []) into(fillMetric(x.src), x.ms);
   // Typing: the page's histograms as they are (n = the count of values).
   for (const [metric, h] of [
     ["type_lat", body.typing?.lat],
@@ -181,13 +183,15 @@ export function sumRollup(rows: readonly Row[]) {
       add(x, r);
       all.set(r.metric, x);
     }
-    const d = byDev.get(r.dev) ?? new Map<string, Agg>();
+    // Fold older installed-web rows into the same counts and histogram buckets.
+    const dev = r.dev.replace("/pwa/", "/web/");
+    const d = byDev.get(dev) ?? new Map<string, Agg>();
     for (const k of metric === r.metric ? [metric] : [metric, r.metric]) {
       const da = d.get(k) ?? emptyAgg();
       add(da, r);
       d.set(k, da);
     }
-    byDev.set(r.dev, d);
+    byDev.set(dev, d);
   }
   return { all, byDev };
 }
@@ -235,6 +239,10 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
       return n(all, k) ? [`${kind}/${src} ${q(all, k, 0.5, " ms")} / ${q(all, k, 0.95, " ms")} (${n(all, k)})`] : [];
     }),
   ).join(" · ");
+  const fillLine = RUM_NAV_SOURCES.flatMap((src) => {
+    const k = fillMetric(src);
+    return n(all, k) ? [`${src} ${q(all, k, 0.5, " ms")} / ${q(all, k, 0.95, " ms")} (${n(all, k)})`] : [];
+  }).join(" · ");
   const renderLine = RUM_NAV_KINDS.flatMap((kind) => {
     const k = `render:${kind}`;
     return n(all, k) ? [`${kind} ${q(all, k, 0.5, " ms")} / ${q(all, k, 0.95, " ms")} (${n(all, k)})`] : [];
@@ -269,6 +277,7 @@ export async function rumLine(env: { DB: Db }, now = Date.now()) {
     `\n  - Boot: app p50 / p95 ${q(all, "boot_app", 0.5, " ms")} / ${q(all, "boot_app", 0.95, " ms")} · primeira sala p50 / p95 ${q(all, "boot_room", 0.5, " ms")} / ${q(all, "boot_room", 0.95, " ms")}` +
     `\n  - Trocas de sala/thread/DM (intenção → mensagens pintadas): **${n(all, "navs")}** (${perSession(n(all, "navs"), sessions)} por sessão, ${n(all, "nav")} medidas) · entradas (toques, cliques, teclas) ${n(all, "inputs")} (${perSession(n(all, "inputs"), sessions)} por sessão)` +
     (navLine ? `\n  - Troca p50 / p95 por tipo e origem: ${navLine}` : "") +
+    (fillLine ? `\n  - Thread com a tela cheia (15 mensagens) p50 / p95 por origem: ${fillLine}` : "") +
     `\n  - Salas e DMs servidas do IndexedDB (ou da memória) sem esperar o servidor: **${pct(fromIdb, navN)}** de ${navN} · IndexedDB em dia na abertura (o servidor não trouxe mensagem nova): **${pct(sync?.sum ?? 0, sync?.n ?? 0)}**${syncLine ? ` (${syncLine})` : ""} · leitura do IndexedDB p50 / p95 ${q(all, "idb_read", 0.5, " ms")} / ${q(all, "idb_read", 0.95, " ms")}` +
     `\n  - Render (mensagens prontas → pintadas; o resto da troca é espera pelos dados) p50 / p95: **${q(all, "render", 0.5, " ms")} / ${q(all, "render", 0.95, " ms")}**${renderLine ? ` (${renderLine})` : ""} · mensagens desenhadas por troca p50 / p95 ${q(all, "nav_rows", 0.5)} / ${q(all, "nav_rows", 0.95)}` +
     `\n  - Digitação no composer: tecla → tela p50 / p95 **${q(all, "type_lat", 0.5, " ms")} / ${q(all, "type_lat", 0.95, " ms")}** (${n(all, "type_lat")} teclas) · tempo em quadros > ${JANK_MS} ms ao digitar: **${typing.share}** (${typing.frames} de ${n(all, "type_jank")} quadros) · ${typing.fps} fps efetivos` +

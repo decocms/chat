@@ -9,38 +9,68 @@
   import { cn } from "../../lib/studio/utils";
   import { RAIL_COUNT, RAIL_COUNT_AT } from "../rooms/railBadges";
   import { roomMenuTrigger, type MenuPoint } from "./roomMenuTrigger";
+  import { badgeLabel } from "../waits/badge";
+  import { createApplicationCopy } from "../application/copy";
+  import type { RoomRow } from "../../../shared/state/select";
   /**
-   * A DM with something new, under Home in the rail (like Discord): the
-   * person's picture with the new messages as the one number inside its
-   * bottom right corner (where every rail number goes, railBadges.ts), the same Count as a room's waits (a DM message is addressed to
-   * you). A click opens the DM. Your own DM is named "Você" ("You"), as in the DM list, not with your own name.
+   * A DM with something new, under Home in the rail (like Discord): the person's picture with its row's red number
+   * (the DM list's, shared/state/select.ts `roomRows`) inside its bottom right corner (where every rail number goes,
+   * railBadges.ts), the same Count as a room's. A click opens the DM. Your own DM is named "Você" ("You"), as in the DM
+   * list, not with your own name.
    */
   let {
     entry,
-    count,
+    row,
     lang,
+    named = false,
     onnavigate,
     onmenu,
   }: {
     entry: DmEntry;
-    count: number;
+    /** Its row in the DM list. */
+    row: Pick<RoomRow, "red" | "newCount">;
     lang: HomeLanguage;
+    /** The rail with names (railNames.ts): the whole row is the link, the person's name beside the picture. */
+    named?: boolean;
     onnavigate: (target: RoomTarget) => void;
     /** Opens the DM's menu (a right-click, a long press, Shift+F10). */
     onmenu?: (id: string, trigger: HTMLElement, point?: MenuPoint) => void;
   } = $props();
   const label = $derived(
-    homeText(lang, "dmUnread", {
-      name: entry.self ? homeText(lang, "you") : entry.name,
-      n: count,
-    }),
+    [
+      entry.self ? homeText(lang, "you") : entry.name,
+      badgeLabel(
+        { count: row.red, unread: row.newCount },
+        createApplicationCopy(lang),
+      ),
+    ]
+      .filter(Boolean)
+      .join(" · "),
   );
 </script>
+
+{#snippet face()}
+  <Avatar
+    subject={{
+      kind: "person",
+      email: entry.email,
+      version: entry.version,
+    }}
+    size="md"
+  />
+  {#if row.red}<span data-rail-dm-count class={cn(RAIL_COUNT_AT, "flex")}
+      ><Count
+        value={row.red}
+        {label}
+        class={cn("ring-2 ring-sidebar", RAIL_COUNT)}
+      /></span
+    >{/if}
+{/snippet}
 
 <div
   role="listitem"
   data-rail-dm={entry.room.id}
-  class="relative"
+  class={cn("relative", named && "w-full")}
   use:roomMenuTrigger={onmenu
     ? (trigger, point) => onmenu(entry.room.id, trigger, point)
     : undefined}
@@ -52,7 +82,12 @@
           {...props}
           href={targetHref({ roomId: entry.room.id })}
           aria-label={label}
-          class="relative flex size-9 shrink-0 rounded-full outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          class={cn(
+            "relative flex shrink-0 outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+            named
+              ? "h-9 w-full min-w-0 items-center gap-2.5 rounded-xl pr-2 pl-2 text-sm font-semibold text-sidebar-foreground no-underline transition-colors duration-150 hover:bg-sidebar-accent motion-reduce:transition-none"
+              : "size-9 rounded-full",
+          )}
           onclick={(event) => {
             if (
               !event.currentTarget.isConnected ||
@@ -67,21 +102,11 @@
             onnavigate({ roomId: entry.room.id });
           }}
         >
-          <Avatar
-            subject={{
-              kind: "person",
-              email: entry.email,
-              version: entry.version,
-            }}
-            size="md"
-          />
-          <span data-rail-dm-count class={cn(RAIL_COUNT_AT, "flex")}
-            ><Count
-              value={count}
-              {label}
-              class={cn("ring-2 ring-sidebar", RAIL_COUNT)}
-            /></span
-          >
+          {#if named}<span class="relative flex size-9 shrink-0"
+              >{@render face()}</span
+            ><span class="min-w-0 truncate"
+              >{entry.self ? homeText(lang, "you") : entry.name}</span
+            >{:else}{@render face()}{/if}
         </a>
       {/snippet}
     </TooltipTrigger>

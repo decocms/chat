@@ -7,6 +7,7 @@ import { verifyStudioPalette } from "./studio-browser";
 import { browserFixtures } from "./browser-fixtures";
 import { auditDesignSystemInbox } from "./design-system-inbox-browser";
 import { galleryPath, serveBuiltGallery } from "./browser-static-gallery";
+import { auditComposerProps } from "./composer-props-browser";
 import { resolve } from "node:path";
 
 const expect = baseExpect.configure({ timeout: 60_000 });
@@ -273,6 +274,7 @@ try {
       await metrics.send("Emulation.clearDeviceMetricsOverride");
       await metrics.detach();
     }
+    await auditComposerProps(context, `${gallery.base}${galleryPath}`);
     console.log(
       "PASS gallery: fonts, controls, keyboard tabs, focus trap/restoration, scroll lock, sheet, light/dark/mobile axe",
     );

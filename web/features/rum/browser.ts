@@ -110,16 +110,6 @@ export function fitRumReport(body: RumReportBody): RumReportBody {
 function install(win: Window & typeof globalThis): Rum {
   const doc = win.document;
   const api = client(win.location.origin);
-  const standalone = () => {
-    try {
-      return (
-        win.matchMedia("(display-mode: standalone)").matches ||
-        Reflect.get(win.navigator, "standalone") === true
-      );
-    } catch {
-      return false;
-    }
-  };
   let storage: Storage | null = null;
   try {
     storage = win.localStorage;
@@ -133,7 +123,6 @@ function install(win: Window & typeof globalThis): Rum {
     pageUrl: () => win.location.origin + win.location.pathname,
     device: () =>
       deviceClass(win.navigator.userAgent, {
-        standalone: standalone(),
         width: win.innerWidth,
         touchMac: win.navigator.maxTouchPoints > 1,
       }),
@@ -209,6 +198,7 @@ function install(win: Window & typeof globalThis): Rum {
     afterPaint: (fn) => win.requestAnimationFrame(() => win.setTimeout(fn, 0)),
     started: () => r.navStarted(),
     measured: (kind, src, ms, more) => r.navMeasured(kind, src, ms, more),
+    filled: (src, ms) => r.navFilled(src, ms),
     synced: (kind, fresh) => r.synced(kind, fresh),
   });
   const nav = tracker;

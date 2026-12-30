@@ -6,6 +6,7 @@
 // leaves the country list whole to click through.
 import { isDmId } from "../shared/dm";
 import type { Env } from "./index";
+import { readD1 } from "./d1Read";
 import { isOwnHost } from "./host";
 import { eventDimensions } from "./storedContainers";
 
@@ -152,25 +153,49 @@ const num = (v: unknown) => Number(v) || 0;
 
 const WEEK_MS = 7 * DAY_MS;
 
-/** Active = any event of a signed-in person except asking for a login code. One row per person per day (ts index). */
-async function activeDays(env: Pick<Env, "DB">, since: number) {
-  const { results } = await env.DB.prepare(
-    `SELECT user, min(ts) AS ts FROM events WHERE ts >= ? AND user IS NOT NULL AND user != '' AND name != 'login_code_sent'
-     GROUP BY user, date(ts / 1000, 'unixepoch')`,
-  )
-    .bind(since)
-    .all<{ user: string; ts: number }>();
-  return results;
+const BRT = 3 * 3600_000; // São Paulo, no DST since 2019
+export const RETENTION_WEEKS = 10;
+
+export type ActiveDay = { user: string; d: number; ts: number };
+
+/** Active = any event of a signed-in person except asking for a login code. One row per person, São Paulo day (d) and
+ *  UTC day, with the first ts. This reads every event of the window (1.4M rows in the table on 2026-12-18), so it reads
+ *  one week at a time, one after the other: no single query is long. The `+` keeps SQLite on events_ts; without it, it
+ *  walks events_user_ts, which is the whole table and one lookup per row.
+ *  person: SQL over a column that keeps only some people (src/reports.ts personFilter). */
+export async function activeDays(env: Pick<Env, "DB">, since: number, end: number, person: (column: string) => string = () => "1"): Promise<ActiveDay[]> {
+  const rows: ActiveDay[] = [];
+  for (let from = since; from < end; from += WEEK_MS) {
+    const { results } = await readD1(() =>
+      env.DB.prepare(
+        `SELECT user, CAST((ts - ${BRT}) / ${DAY_MS} AS INTEGER) AS d, min(ts) AS ts FROM events
+         WHERE ts >= ? AND ts < ? AND +user != '' AND name != 'login_code_sent' AND ${person("+user")}
+         GROUP BY user, d, date(ts / 1000, 'unixepoch')`,
+      )
+        .bind(from, Math.min(from + WEEK_MS, end))
+        .all<ActiveDay>(),
+    );
+    for (const row of results) rows.push(row);
+  }
+  return rows;
 }
 
-/** Week-over-week return plus signup cohorts (last 6 weeks): % of each cohort active 1–4 weeks after signing up. */
-export async function retention(env: Pick<Env, "DB">) {
-  const now = Date.now();
-  const since = now - 10 * WEEK_MS;
-  const [days, signups] = await Promise.all([
-    activeDays(env, since),
-    env.DB.prepare(`SELECT email, created_at FROM users WHERE created_at >= ?`).bind(now - 6 * WEEK_MS).all<{ email: string; created_at: number }>(),
-  ]);
+/** Week-over-week return plus signup cohorts (last 6 weeks): % of each cohort active 1–4 weeks after signing up.
+ *  person: SQL over a column that keeps only some people (src/reports.ts personFilter); everyone by default.
+ *  active: activeDays from RETENTION_WEEKS ago or earlier, when the caller already read it. */
+export async function retention(env: Pick<Env, "DB">, person: (column: string) => string = () => "1", now = Date.now(), active?: ActiveDay[]) {
+  const since = now - RETENTION_WEEKS * WEEK_MS;
+  const signups = await readD1(() =>
+    env.DB.prepare(`SELECT email, created_at FROM users WHERE created_at >= ? AND ${person("email")}`).bind(now - 6 * WEEK_MS).all<{ email: string; created_at: number }>(),
+  );
+  // A person's UTC day counts once, at its first event.
+  const firsts = new Map<string, { user: string; ts: number }>();
+  for (const { user, ts } of active ?? (await activeDays(env, since, now + 1, person))) {
+    const key = `${Math.floor(ts / DAY_MS)}|${user}`;
+    const first = firsts.get(key);
+    if (!first || ts < first.ts) firsts.set(key, { user, ts });
+  }
+  const days = [...firsts.values()];
   const activeIn = (from: number, to: number) => new Set(days.filter((d) => d.ts >= from && d.ts < to).map((d) => d.user));
   const lastWeek = activeIn(now - 2 * WEEK_MS, now - WEEK_MS);
   const thisWeek = activeIn(now - WEEK_MS, now);

@@ -18,6 +18,7 @@
   import Badge from "../../lib/studio/Badge.svelte";
   import { contacts, matchContacts, type Contact } from "./contacts";
   import type { Snippet } from "svelte";
+  import { KBD_CLASS } from "./shortcut";
   /**
    * The `+` on "Mensagens diretas". Someone from your rooms opens the DM at
    * once (a click, or Enter on the first match). The `+` on a person's row
@@ -35,6 +36,9 @@
     ongroup,
     trigger,
     onroom,
+    onbroadcast,
+    onthread,
+    shortcut,
     side = "bottom",
     sheet = false,
   }: {
@@ -44,6 +48,12 @@
     trigger?: Snippet<[{ props: Record<string, unknown> }]>;
     /** A "Nova sala" row on top: the phone's `+` makes a DM or a room (Gui #4572). */
     onroom?: (trigger?: HTMLElement) => void;
+    /** A "Novo comunicado" row on top (shared/broadcast.ts): one message to many people, each in their DM with you. */
+    onbroadcast?: () => void;
+    /** A "Nova thread" row first (NewThreadLauncher, approved mock v2): a thread in a room you pick. */
+    onthread?: () => void;
+    /** The keys that open Nova thread too, shown on its row (not in the phone's sheet). */
+    shortcut?: string;
     side?: "bottom" | "top";
     /** Phone: a sheet from the bottom, the screen's width, in place of the popover (Gimenes #6146, #6161). */
     sheet?: boolean;
@@ -152,6 +162,22 @@
       data-new-message><Icon icon="plus" /></IconButton
     >{/if}{/snippet}
 {#snippet panel()}
+  {#if onthread}<button
+      type="button"
+      data-new-thread-row
+      class={row}
+      onclick={() => {
+        open = false;
+        onthread();
+      }}
+      >{#if sheet}<span
+          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+          ><Icon icon="layers-two-01" class="size-5" /></span
+        >{:else}<Icon icon="layers-two-01" class="size-5 shrink-0" />{/if}<span
+        class="min-w-0 flex-1 truncate">{text("newThread")}</span
+      >{#if shortcut && !sheet}<kbd class={KBD_CLASS}>{shortcut}</kbd
+        >{/if}</button
+    >{/if}
   {#if onroom}<button
       type="button"
       data-new-room
@@ -165,6 +191,21 @@
           ><Icon icon="plus" class="size-5" /></span
         >{:else}<Icon icon="plus" class="size-5 shrink-0" />{/if}<span
         class="min-w-0 flex-1 truncate">{text("new")}</span
+      ></button
+    >{/if}
+  {#if onbroadcast}<button
+      type="button"
+      data-new-broadcast
+      class={row}
+      onclick={() => {
+        open = false;
+        onbroadcast();
+      }}
+      >{#if sheet}<span
+          class="grid size-10 shrink-0 place-items-center rounded-full bg-muted"
+          ><Icon icon="bell-01" class="size-5" /></span
+        >{:else}<Icon icon="bell-01" class="size-5 shrink-0" />{/if}<span
+        class="min-w-0 flex-1 truncate">{text("newBroadcast")}</span
       ></button
     >{/if}
   <p class="m-0 px-1 text-sm font-medium">
@@ -372,8 +413,8 @@
         </ul>
       </div>{/if}
   {/if}
-  {#if failed}<p role="alert" class="m-0 px-1 text-xs text-destructive">
-      {text(picked.length > 1 ? "groupFailed" : "requestFailed")}
+  {#if failed}<p role="alert" class="m-0 px-1 text-xs text-destructive-text">
+      {text(picked.length > 1 ? "groupFailed" : "connectFailed")}
     </p>{/if}
 {/snippet}
 {#if sheet}

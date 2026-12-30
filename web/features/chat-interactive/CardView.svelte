@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AnswerStatus from "./AnswerStatus.svelte";
   import { onDestroy, untrack } from "svelte";
   import {
     CARD_FILE_MAX,
@@ -143,11 +144,11 @@
     if (!fileName || !fileStatus) return "";
     if (fileStatus.phase === "loading")
       return vb.t("Carregando {file}…", { file: fileName });
-    if (fileStatus.phase === "error")
-      return vb.t("Não consegui ler {file}: {error}", {
-        file: fileName,
-        error: fileStatus.error,
-      });
+    // Never the reader's own text (snackbar/errors.ts): it goes to the console.
+    if (fileStatus.phase === "error") {
+      console.info("card file failed", fileName, fileStatus.error);
+      return vb.t("Não deu para carregar {file}.", { file: fileName });
+    }
     const t = fileStatus.at ? Date.parse(fileStatus.at) : NaN;
     if (Number.isNaN(t)) return fileName;
     const s = Math.max(0, (Date.now() - t) / 1000);
@@ -503,16 +504,5 @@
     >
       {fileLine}
     </p>{/if}
-  {#if status.phase !== "idle"}<p
-      role={status.phase === "error" ? "alert" : "status"}
-      class="m-0 text-xs text-muted-foreground"
-    >
-      {status.phase === "pending"
-        ? vb.t("Enviando…")
-        : status.phase === "unconfirmed"
-          ? vb.t(
-              "Ainda sem confirmação. Confira a sala antes de enviar novamente.",
-            )
-          : status.error}
-    </p>{/if}
+  <AnswerStatus {status} t={vb.t} onretry={() => session?.retry()} />
 </div>

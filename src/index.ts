@@ -1,5 +1,12 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { botAckRoute, botAvatar, botPostRoute, botThreadRoute } from "./channelBot";
+import {
+  botAckRoute,
+  botAvatar,
+  botImageRoute,
+  botMembersRoute,
+  botPostRoute,
+  botThreadRoute,
+} from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { pictureResponse } from "./avatarStore";
 import { agentAvatarKey } from "./agentAdmin";
@@ -15,27 +22,40 @@ import {
   type AuthServices,
 } from "./api";
 import { CROSS_SITE, UNAUTHENTICATED } from "../shared/schemas";
+import { statusErrorCode } from "../shared/errorCodes";
 import { services } from "./services";
 import { agentRpcEmail } from "./agentGrant";
 import "server-only";
 import { type Context, Hono } from "hono";
 import { cookieLang, reqLang } from "./lang";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import { ensureAgent, markDelivered, openMade, unreadRooms } from "./agent";
+import {
+  ensureAgent,
+  loopGate,
+  markDelivered,
+  openMade,
+  pollGate,
+  unreadRooms,
+} from "./agent";
 import { roomAccess, roomMeta } from "./access";
 import { CHANNEL_REFUSED } from "../shared/dm";
 import {
   channelFileRoute,
+  channelMoveRoute,
   channelSendRoute,
   channelWrite,
 } from "./chatChannel";
-import { openDm } from "./dm";
+import { BOOKS_DM_INDEX, openDm } from "./dm";
+import { seesRoomIcon } from "./orgRooms";
 import { authPage, connectionSignedOutPage } from "./auth-page";
 import {
   auth,
   authServices,
   EMAIL_RE,
   identify,
+  orgsForRequest,
+  studioSession,
+  sessionUntil,
   startSession,
   safeEqual,
 } from "./auth";
@@ -47,7 +67,16 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { seeUser } from "./users";
+import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
+import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
+import { BROADCAST_SCHEMA } from "./broadcasts";
+import {
+  HANDLES_BACKFILL,
+  HANDLES_OWNER_INDEX,
+  HANDLES_TABLE,
+} from "./handles";
 import { mountConnections } from "./mcpconn";
 import { validUnsub } from "./mentionmail";
 import { sendDigests } from "./digest";
@@ -59,11 +88,13 @@ import {
   avatarEmail,
   profileFor,
   uidHandle,
-  USER_UID,
+  USAGE_TOKENS_FILL,
+  USAGE_TOKENS_SCHEMA,
 } from "./profile";
 import { UID_RE } from "../shared/inline/urls";
 import {
   bookStub,
+  rolloutRpc,
   createBook,
   setRoomIcon,
   docRoomName,
@@ -78,6 +109,7 @@ import {
   TYPES_ERROR,
   storeFile,
   waitsFor,
+  openRoom,
 } from "./rooms";
 import { requestContext, track } from "./track";
 import { recordOldRoute } from "./legacy";
@@ -88,18 +120,32 @@ import { LiveBody, RecordedBody } from "../shared/schemas";
 import { pushTo } from "./webpush";
 export { Book } from "./book";
 export { Person } from "./person";
-import { markListening, poke, pokeRoom } from "./person";
+import { markListening, poke, pokeRoom, SESSION_UNTIL } from "./person";
 import {
   ROOM_AGENTS_ALTERS,
   ROOM_AGENTS_NAME_INDEX,
   ROOM_AGENTS_SCHEMA,
+  ROOM_SESSIONS_INDEXES,
   AGENT_NAMES_INDEX,
   AGENT_NAMES_SCHEMA,
 } from "./roomAgents";
-import { AGENTS_CONN_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
+import {
+  AGENTS_CONN_INDEX,
+  AGENTS_NONCE_INDEX,
+  AGENT_ENTITY_ALTERS,
+} from "./agentEntity";
+import { USERS_DOMAIN_INDEX } from "./orgDomains";
+import { AGENTS_KILLING_INDEX } from "./desiredState";
 import { RELEASE } from "../shared/release";
-import { cachedTrayLatest, type TrayLatest } from "./trayLatest";
+import {
+  cachedTrayLatest,
+  peekTrayLatest,
+  type TrayLatest,
+} from "./trayLatest";
+import { downloadMeta } from "./downloadMeta";
+import { publicOrigin } from "./host";
 import guideMd from "../docs/guide.md";
+import { ACCOUNT_HINT_COOKIE, accountHint } from "../shared/accountHint";
 import { guideRoom, parseGuide } from "./guide";
 // Parsed once per isolate: the guide is part of this deploy.
 const GUIDE = parseGuide(guideMd);
@@ -133,7 +179,7 @@ export type Env = {
   RPC_LIMIT?: RateLimit;
   EMAIL: SendEmail;
   AI_LIMIT: RateLimit;
-  /** Workers AI: push-to-talk speech-to-text (Whisper). */
+  /** Workers AI: push-to-talk speech-to-text (Whisper) and the pager's text to speech (Aura). */
   AI: Ai;
   UPLOAD_LIMIT: RateLimit;
   FILES: R2Bucket;
@@ -154,7 +200,8 @@ export type Env = {
   MIN_CLI_VERSION?: string;
   /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
-  AGENT_STREAK_OFF?: string;
+  /** The team's Feedback room (src/feedback.ts); without it, sends go to ISSUES_ROOM. */
+  FEEDBACK_ROOM?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
   DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
   NATIVE_CALLS?: string; // src/flags.ts: who gets /api/me flags.calls (desktop calls): unset/off nobody, on, or emails
@@ -180,6 +227,11 @@ export type Env = {
   CALL_RECORD_ROOMS?: string;
   /** GB of call traffic in a month after which a screen share goes to Google Meet (default CALL_SCREEN_LIMIT_GB). */
   CALL_SCREEN_LIMIT_GB?: string;
+  /** OTel HTTP endpoint for stats-lake (fans-counter). Set as a secret; missing: no OTel emit. */
+  OTEL_ENDPOINT?: string;
+  OTEL_AUTH_TOKEN?: string;
+  /** "production" (default) or "preview" — the deployment.environment OTel resource attribute. */
+  DECO_ENV_NAME?: string;
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
@@ -202,6 +254,8 @@ const SCHEMA = [
   // Tokens spent before the live counter (CLI 1.7.7 scans the machine's old Claude Code transcripts once): per machine and
   // day, kept at the largest value sent, so a rerun never counts twice.
   `CREATE TABLE IF NOT EXISTS usage_backfill (email TEXT, machine TEXT, day TEXT, tokens INTEGER, PRIMARY KEY (email, machine, day))`,
+  // What replaces it (src/profile.ts): per machine, day and provider. Nothing writes usage_backfill now.
+  USAGE_TOKENS_SCHEMA,
   `CREATE TABLE IF NOT EXISTS limit_hits (email TEXT, kind TEXT, reset INTEGER, at INTEGER, PRIMARY KEY (email, kind, reset))`,
   `CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, title TEXT, folder TEXT, summary TEXT, owner TEXT, created_at INTEGER, updated_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS members (book_id TEXT, email TEXT, PRIMARY KEY (book_id, email))`,
@@ -221,6 +275,8 @@ const SCHEMA = [
   // The hub's router (src/router.ts): one decision per message and person, for the A/B and its room app.
   `CREATE TABLE IF NOT EXISTS router_log (book_id TEXT, msg_id INTEGER, email TEXT, arm TEXT, decision TEXT, why TEXT, source TEXT, reply_id INTEGER, ms INTEGER, cost REAL, text TEXT, ts INTEGER, PRIMARY KEY (book_id, msg_id, email))`,
   `CREATE INDEX IF NOT EXISTS router_log_email ON router_log (email, ts)`,
+  // The AI spend's rollup and stored result (src/aiSpendStore.ts).
+  ...AI_SPEND_SCHEMA,
   // The first table of wake cases. Its rows are copied into router_feedback (below) and nothing writes to it now.
   `CREATE TABLE IF NOT EXISTS router_cases (book_id TEXT, msg_id INTEGER, email TEXT, own INTEGER, name TEXT, sender TEXT, text TEXT, topic TEXT, recent TEXT, memory TEXT, decided TEXT, expected TEXT, note TEXT, ts INTEGER, PRIMARY KEY (book_id, msg_id, email))`,
   // The router's bench (scripts/router-bench.ts, Gimenes #4481, #4483, #4485): messages the router got wrong, for every
@@ -306,13 +362,34 @@ const SCHEMA = [
   ...RUM_SCHEMA,
   // The Inbox's threads (src/forYou.ts): every thread that is for a person, across their rooms, written by the rooms.
   ...FOR_YOU_SCHEMA,
+  `CREATE TABLE IF NOT EXISTS notification_settings (email TEXT PRIMARY KEY, level TEXT NOT NULL)`,
   // Public links to a room app (src/share.ts).
   ...FILE_SHARES_SCHEMA,
+  // Broadcasts ("Comunicados") and their recipients (src/broadcasts.ts).
+  ...BROADCAST_SCHEMA,
+  // One namespace for the @handles of people and channel bots (src/handles.ts).
+  HANDLES_TABLE,
 ];
 let schemaReady: Promise<unknown> | undefined;
 let schemaRetry:
-  | { at: number; run: (db: D1Database) => Promise<void> }
-  | undefined;
+  { at: number; run: (db: D1Database) => Promise<void> } | undefined;
+// "Arquivar sala" (books.archived_at): read by /api/me, the Inbox, search and the runners' desired state, so finishSchema
+// checks both columns before it marks the schema, like STALE_ALERTS_ALTER (#1318: a swallowed ALTER must never be
+// marked as done). Each is read first, and added only when the read fails.
+const ARCHIVED_AT_ALTER = `ALTER TABLE books ADD COLUMN archived_at INTEGER`;
+const ARCHIVED_BY_ALTER = `ALTER TABLE books ADD COLUMN archived_by TEXT`;
+// The Inbox's read point (src/forYou.ts, for_you.read_id): every for_you write of a room names it, so a swallowed ALTER
+// would stop the Inbox's projection. Checked the same way.
+const FOR_YOU_READ_ALTER = `ALTER TABLE for_you ADD COLUMN read_id INTEGER`;
+// "Sala privada" (shared/privateRoom.ts): search, the ways in and the agents' delivery read it, so a swallowed ALTER
+// must not be marked as done. Checked the same way.
+const PRIVATE_ALTER = `ALTER TABLE books ADD COLUMN private INTEGER`;
+const CHECKED_COLUMNS = [
+  { probe: `SELECT private FROM books LIMIT 0`, alter: PRIVATE_ALTER },
+  { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
+  { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
+  { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
+];
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
   `ALTER TABLE sandboxes ADD COLUMN provider TEXT`,
@@ -343,6 +420,8 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN busy_until INTEGER`,
   `ALTER TABLE members ADD COLUMN opened_at INTEGER`,
   `ALTER TABLE users ADD COLUMN lang TEXT`,
+  // 1: users.lang came from the PT · EN switch (the vb_lang cookie), not from the browser's language (src/lang.ts).
+  `ALTER TABLE users ADD COLUMN lang_set INTEGER`,
   `ALTER TABLE agents ADD COLUMN ctx_tokens INTEGER`,
   `ALTER TABLE agents ADD COLUMN ctx_window INTEGER`,
   `ALTER TABLE agents ADD COLUMN ctx_at INTEGER`,
@@ -379,11 +458,13 @@ const ALTERS = [
   `ALTER TABLE books ADD COLUMN in_call TEXT`,
   `ALTER TABLE books ADD COLUMN guide TEXT`,
   `CREATE INDEX IF NOT EXISTS books_guide ON books (guide)`,
-  `ALTER TABLE users ADD COLUMN read_receipts INTEGER`,
   `ALTER TABLE users ADD COLUMN auto_approve INTEGER`,
-  // Settings → Account "Mostrar de onde envio minhas mensagens" (shared/sentVia.ts): on unless 0 (the owner, Dec 2026).
-  // Production's column was added with DEFAULT 0 and SQLite cannot change a default, so each INSERT INTO users sets 1.
-  `ALTER TABLE users ADD COLUMN show_message_via INTEGER DEFAULT 1`,
+  `ALTER TABLE thread_dismissals ADD COLUMN revision INTEGER`,
+  // Why a dismissed thread came back (src/book.ts restoreForNeed), for the brief's "voltou: …" (shared/inboxBrief.ts).
+  `ALTER TABLE thread_dismissals ADD COLUMN back TEXT`,
+  `ALTER TABLE thread_dismissals ADD COLUMN back_at INTEGER`,
+  // When a private "Dispensar" happened (src/book.ts dismissQuietly), for the summary's "N dispensadas · ver".
+  `ALTER TABLE thread_dismissals ADD COLUMN dismissed_at INTEGER`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,
@@ -426,13 +507,51 @@ const ALTERS = [
   // TEMPORARY (the Inbox threads' fill, src/rooms.ts inboxThreads; removed with it): the fill version done for this
   // person (src/forYou.ts FOR_YOU_VERSION). Null = not filled yet.
   `ALTER TABLE users ADD COLUMN for_you_v INTEGER`,
+  // "Arquivar sala" for everyone (src/rooms.ts archiveRoom): when and by whom (an email). Null = not archived. Every
+  // list of rooms reads archived_at, so finishSchema checks both columns before it marks the schema (CHECKED_COLUMNS).
+  ARCHIVED_AT_ALTER,
+  ARCHIVED_BY_ALTER,
+  // The person's read point in the thread (src/forYou.ts): the Inbox's bold, new since you read it (CHECKED_COLUMNS).
+  FOR_YOU_READ_ALTER,
+  // The deco organization (Studio) a room belongs to (src/orgRooms.ts, src/orgMain.ts): Studio's org id, never its
+  // slug. Null = no organization (every room made before 2026-12-18). org_open = 1: a member of that organization
+  // joins with one click ("Aberta para membros da organização"); who turned it on and when, for the list's "new".
+  // Not the same as books.org, which is an email domain.
+  `ALTER TABLE books ADD COLUMN org_id TEXT`,
+  `ALTER TABLE books ADD COLUMN org_open INTEGER`,
+  `ALTER TABLE books ADD COLUMN org_open_by TEXT`,
+  `ALTER TABLE books ADD COLUMN org_open_at INTEGER`,
+  // 1 = a "Sala privada" (shared/privateRoom.ts): set when the room is made, never changed. Null = an ordinary room.
+  PRIVATE_ALTER,
 ];
 // Indexes on columns that the ALTERs add: made after them, one at a time, so a failure is not swallowed.
 const POST_ALTERS = [
+  // /api/archived reads only the archived rooms (src/archived.ts ARCHIVED_FOR_ALL_SQL).
+  `CREATE INDEX IF NOT EXISTS books_archived ON books (archived_at) WHERE archived_at IS NOT NULL`,
   AGENTS_CONN_INDEX,
   // The @name is unique among live seats only (soft delete, refs plan PR 4a).
   ROOM_AGENTS_NAME_INDEX,
+  // GET /api/books/:id/agents reads its candidate sessions by these (src/roomAgents.ts ROOM_SESSIONS_SQL).
+  ...ROOM_SESSIONS_INDEXES,
+  HANDLES_OWNER_INDEX,
+  // TEMPORARY (unique handles PR; a follow-up PR removes it once it has run in production): fills `handles` from
+  // users.handle and the channel bots' seats. Idempotent, so it may run again with a later schema change.
+  ...HANDLES_BACKFILL,
   `CREATE UNIQUE INDEX IF NOT EXISTS users_uid ON users (uid)`,
+  // The rooms of your organizations that you can join (src/orgRooms.ts orgRooms).
+  `CREATE INDEX IF NOT EXISTS books_org_id ON books (org_id)`,
+  // Each uncached /api/me finds your DMs by their pair (src/dm.ts dmIds).
+  BOOKS_DM_INDEX,
+  // An agent session's room check finds a removed agent by its token (src/agentEntity.ts REMOVED_IN_SQL).
+  AGENTS_NONCE_INDEX,
+  // /api/me's colleagues and the domain rules read a company's people by their email domain (src/orgDomains.ts).
+  USERS_DOMAIN_INDEX,
+  // Each runner check-in reads its machine's kill list (src/desiredState.ts KILL_SQL).
+  AGENTS_KILLING_INDEX,
+  // A "Sala privada" keeps no text in the shared tables, whichever code writes them (after books.private exists).
+  ...PRIVATE_REDACT_TRIGGERS,
+  // usage_backfill's rows into usage_tokens.base, once per row (idempotent).
+  USAGE_TOKENS_FILL,
 ];
 // This column is read by every uncached /api/me response. Check it before recording the schema version.
 const STALE_ALERTS_ALTER = `ALTER TABLE users ADD COLUMN vibe_stale_alerts INTEGER`;
@@ -477,6 +596,26 @@ async function finishSchema(db: D1Database, indexesReady: boolean) {
       return;
     }
   }
+  for (const { probe, alter } of CHECKED_COLUMNS)
+    try {
+      await db.prepare(probe).first();
+    } catch {
+      try {
+        await db.prepare(alter).run();
+      } catch (error) {
+        // Another isolate may have added it in the meantime: read it again before giving up.
+        try {
+          await db.prepare(probe).first();
+        } catch {
+          console.error("CHECKED_COLUMNS", String(error));
+          schemaRetry = {
+            at: Date.now() + SCHEMA_RETRY_MS,
+            run: (db) => finishSchema(db, indexesReady),
+          };
+          return;
+        }
+      }
+    }
   if (indexesReady) await markSchema(db);
 }
 async function markSchema(db: D1Database) {
@@ -523,7 +662,28 @@ const migrate = (db: D1Database) =>
     });
 
 const app = new Hono<Ctx>();
-const knownUsers = new Set<string>();
+
+// A room id that can't be one (`undefined`, `null`, empty, or not the room id format: letters, digits, `_` and `-`)
+// gets 400 before the schema, the session and the membership check: a client that built `/api/books/${id}/…` with no
+// id (a Bun client looped on /api/books/undefined/messages and /room, Dec 2026) is cheap and shows as itself, not
+// as a 403 for a room. Every real id (12 hex, si…, ch…, om…, a DM's) passes unchanged.
+const ROOM_ID = /^[A-Za-z0-9_-]{1,64}$/;
+app.use("/api/books/*", async (c, next) => {
+  // POST /api/books (a new room) has no id.
+  if (!c.req.path.startsWith("/api/books/")) return next();
+  const raw = c.req.path.slice("/api/books/".length).split("/")[0] ?? "";
+  let id = raw;
+  try {
+    id = decodeURIComponent(raw);
+  } catch {
+    id = "";
+  }
+  if (!ROOM_ID.test(id) || id === "undefined" || id === "null")
+    return c.json({ error: "invalid room id" }, 400, {
+      "cache-control": "no-store",
+    });
+  await next();
+});
 
 app.use("*", async (c, next) => {
   await ensureSchema(c.env.DB);
@@ -555,6 +715,31 @@ app.use("*", async (c, next) => {
     c.res.headers.set("x-frame-options", "DENY");
     c.res.headers.set("content-security-policy", "frame-ancestors 'none'");
   }
+});
+
+// The stable code of an error answer (shared/errorCodes.ts): a JSON error of /api that has no code gets its status's
+// code, so a client can show its own text for any 401, 403, 404 or 429 without reading `error`.
+app.use("/api/*", async (c, next) => {
+  await next();
+  const code = statusErrorCode(c.res.status);
+  if (
+    !code ||
+    !c.res.headers.get("content-type")?.startsWith("application/json")
+  )
+    return;
+  const body: unknown = await c.res
+    .clone()
+    .json()
+    .catch(() => null);
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    typeof (body as { error?: unknown }).error !== "string" ||
+    "code" in body
+  )
+    return;
+  c.res = new Response(JSON.stringify({ ...body, code }), c.res);
 });
 
 app.use("/auth/*", async (c, next) => {
@@ -640,11 +825,21 @@ const pageview = async (
 // Passes the browser's If-None-Match along, so the app shell can come back as a 304.
 // The page carries its own version (the asset's etag) in <meta name="vb-v">, and /api/me says the current one: the
 // app shows "Nova versão" when they differ (an installed PWA keeps an old page around for days).
-const shell = async (c: { env: Env; req: { url: string; raw: Request } }) => {
+const shell = async (
+  c: { env: Env; req: { url: string; raw: Request } },
+  email?: string | null,
+) => {
   const asset = await c.env.ASSETS.fetch(
     new Request(new URL("/", c.req.url), c.req.raw),
   );
   const res = new Response(asset.body, asset);
+  // Whose page this is, for the app's saved account copy (web/features/state/accountCache.ts): a hash, never the
+  // email. The app draws its saved copy before /api/me only when the copy is this account's.
+  if (email)
+    res.headers.append(
+      "set-cookie",
+      `${ACCOUNT_HINT_COOKIE}=${await accountHint(email)}; Path=/; Max-Age=31536000; SameSite=Lax${new URL(c.req.url).protocol === "https:" ? "; Secure" : ""}`,
+    );
   const v = res.headers.get("etag");
   return res.status === 200 && v
     ? new HTMLRewriter()
@@ -676,13 +871,18 @@ app.get("/login", async (c) => {
 });
 // The app is the home page (Nov 2026: the landing left this repo). Signed out: the login.
 app.get("/", async (c) => {
+  // The onboarding board (PR #1312) is a static page with no data (public/onboarding-flow/): no session needed.
+  if (c.req.query("preview") === "onboarding-flow")
+    return c.redirect("/onboarding-flow/");
   const email = await identify(c);
-  return email ? pageview(c, await shell(c), email) : c.redirect("/login");
+  return email
+    ? pageview(c, await shell(c, email), email)
+    : c.redirect("/login");
 });
 app.get("/archived", async (c) => {
   const email = await identify(c);
   return email
-    ? pageview(c, await shell(c), email)
+    ? pageview(c, await shell(c, email), email)
     : c.redirect(`/login?next=${encodeURIComponent("/archived")}`);
 });
 // The guide (src/guide.ts, the ? on the rail): your own "deco.chat docs" room, brought up to this deploy's guide.
@@ -695,8 +895,25 @@ app.get("/guide", async (c) => {
 app.get("/settings", async (c) => {
   const email = await identify(c);
   return email
-    ? pageview(c, await shell(c), email)
+    ? pageview(c, await shell(c, email), email)
     : c.redirect(`/login?next=${encodeURIComponent("/settings")}`);
+});
+// A room app alone, full page (the app panel's "Compartilhar" → "Link direto do app"): a member gets the newest version
+// of apps/<name>.html through the file route (the same check and headers as "Abrir em outra aba"). Anyone else, and a
+// name the room does not have, goes to the room with the app beside it, so the room's own access page decides.
+app.get("/b/:id/apps/:name", async (c) => {
+  const id = c.req.param("id"),
+    name = c.req.param("name");
+  if (!/^[a-z0-9]{6,40}$/.test(id) || !/^[\w.-]{1,60}$/.test(name))
+    return c.notFound();
+  const email = await identify(c);
+  const fid =
+    email && (await isMember(c.env.DB, id, email))
+      ? await bookStub(c.env, id).liveAppFile(id, name)
+      : null;
+  return c.redirect(
+    fid ? `/api/books/${id}/files/${fid}` : `/b/${id}#app:room/${name}`,
+  );
 });
 // A room link: members get the app; anyone else (and link-preview bots) a page with the room's name and "Pedir
 // acesso". The title is readable by whoever holds the link, on purpose: that's what makes the shared card useful.
@@ -704,8 +921,18 @@ app.get("/b/*", async (c) => {
   const email = await identify(c);
   const url = new URL(c.req.url);
   const id = url.pathname.match(/^\/b\/([a-z0-9]{6,40})/)?.[1] ?? "";
-  // Your DM with a friend (or your own) is made the first time either of you opens it (src/dm.ts).
-  if (email) await openDm(c.env, id, email);
+  // Your DM with a friend (or your own) is made the first time either of you opens it (src/dm.ts); a room open to your
+  // company lets you in (src/rooms.ts openRoom).
+  if (email)
+    await ((await isMember(c.env.DB, id, email))
+      ? openDm(c.env, id, email)
+      : // The page may not carry a new cookie: no Studio token refresh here (src/studioOrgs.ts canRefresh).
+        openRoom(
+          c.env,
+          id,
+          email,
+          async () => (await orgsForRequest(c, email, false)).orgs,
+        ));
   const { state, title, inviter } = await roomAccess(
     c.env.DB,
     id,
@@ -720,7 +947,7 @@ app.get("/b/*", async (c) => {
             el.replace(roomMeta(url.origin, id, title ?? ""), { html: true });
           },
         })
-        .transform(await shell(c)),
+        .transform(await shell(c, email)),
       email ?? undefined,
     );
   const autoAccess =
@@ -769,13 +996,27 @@ app.get("/u/:handle/avatar", async (c) => {
     : c.notFound();
 });
 // The download page of the deco.chat app (web/features/download): public, the newest release from /auth/app.
-app.get("/download", async (c) =>
-  pageview(
-    c,
-    await authPage(c.env, c.req.raw, "download"),
-    (await identify(c)) ?? undefined,
-  ),
-);
+// Its head (title, description, og:*, JSON-LD) is written here for search engines and link previews (src/downloadMeta.ts):
+// canonical and image URLs on the public origin (a preview host is never canonical); the version only from the edge cache.
+app.get("/download", async (c) => {
+  const page = await authPage(c.env, c.req.raw, "download");
+  const head = downloadMeta(
+    publicOrigin(c.env),
+    reqLang(c.req.raw),
+    (await peekTrayLatest(new URL(c.req.url).origin))?.version,
+  );
+  const res =
+    page.status === 503
+      ? page
+      : new HTMLRewriter()
+          .on("title", {
+            element: (el) => {
+              el.replace(head, { html: true });
+            },
+          })
+          .transform(page);
+  return pageview(c, res, (await identify(c)) ?? undefined);
+});
 // /u/<uid> (a mention link, shared/inline/urls.ts) goes to the one profile page, /u/<handle>, when the viewer may see
 // it; 404 otherwise, the same as a missing one. A handle is never 26 hex (HANDLE_RE allows 24 characters).
 app.get("/u/:handle", async (c) => {
@@ -812,13 +1053,16 @@ app.get("/a/:id", async (c) => {
 
 // Agent file upload by link (MCP upload_link): PUT the raw bytes once, within 10 minutes. The token is the gate.
 // Incoming webhooks: public, the token is the key (src/hooks.ts).
-// The one writer of the chat channels (src/chatChannel.ts): the admin token only, never a person's session.
+// chat's notices, written in the person's smart Inbox (src/chatChannel.ts): the admin token only, never a session.
 app.post("/api/admin/chat-channel/files", channelFileRoute);
 app.post("/api/admin/chat-channel/send", channelSendRoute);
+app.post("/api/admin/chat-channel/move", channelMoveRoute);
 app.post("/hooks/:id/:token", hookRoute);
 app.post("/hooks/:id", hookRoute);
 // A channel bot's answer: public, its token (Bearer) is the key (src/channelBot.ts).
+app.get("/bot/:id/rooms/:room/members", botMembersRoute);
 app.post("/bot/:id/rooms/:room/post", botPostRoute);
+app.post("/bot/:id/rooms/:room/image", botImageRoute);
 app.post("/bot/:id/rooms/:room/ack", botAckRoute);
 app.post("/bot/:id/rooms/:room/thread", botThreadRoute);
 // A room app's public link (src/share.ts): no session, before the sign-in check below.
@@ -862,6 +1106,9 @@ app.put("/api/upload/:token", async (c) => {
       link.type,
       body,
       link.filename,
+      undefined,
+      false,
+      false,
     );
     c.executionCtx.waitUntil(
       track(c.env, "file_uploaded", {
@@ -874,13 +1121,34 @@ app.put("/api/upload/:token", async (c) => {
         },
       }),
     );
-    const posted = await bookStub(c.env, link.book_id).agentPost(
-      link.book_id,
-      link.email,
-      link.message,
-      link.thread || "main",
-      [meta.id],
-      link.model,
+    // The file reaches the tabs after its message, posted or not (storeFile announce=false), with its id.
+    const thread = link.thread || "main",
+      // A Book on the old code (deploy skew) has no announceFiles, but it ignored x-file-announce and
+      // already sent fileAdd when storeFile indexed the file: the tabs have it, and the upload succeeded.
+      announce = (msg?: { id: number; thread: string }) =>
+        rolloutRpc("announceFiles", link.book_id, () =>
+          bookStub(c.env, link.book_id).announceFiles(
+            link.book_id,
+            [meta.id],
+            msg,
+          ),
+        );
+    let posted: Awaited<ReturnType<ReturnType<typeof bookStub>["agentPost"]>>;
+    try {
+      posted = await bookStub(c.env, link.book_id).agentPost(
+        link.book_id,
+        link.email,
+        link.message,
+        thread,
+        [meta.id],
+        link.model,
+      );
+    } catch (error) {
+      await announce();
+      throw error;
+    }
+    await announce(
+      posted.ok && posted.id ? { id: posted.id, thread } : undefined,
     );
     if (posted.ok) await openMade(c.env, link.book_id, link.email, meta);
     if (posted.ok && posted.id)
@@ -952,13 +1220,24 @@ app.get("/api/notify", async (c) => {
   const deadline = Date.now() + 50_000;
   for (;;) {
     // ponytail: D1 every 3s per listener, same as wait_for_messages; a per-person DO with push is the upgrade.
-    const r = await unreadRooms(
-      c.env.DB,
-      row.email,
-      row.agent,
-      onlyRoom,
-      since,
-    );
+    // One light check first (src/agent.ts pollGate): the full query only when some room is past this agent's cursor.
+    const r = (await pollGate(c.env.DB, row.email, row.agent, onlyRoom, since))
+      .unread
+      ? await unreadRooms(c.env.DB, row.email, row.agent, onlyRoom, since)
+      : { results: [] as Awaited<ReturnType<typeof unreadRooms>>["results"] };
+    // A loop of agents wakes no one here either (src/agentRun.ts): the cursor moves past it, as in wait_for_messages.
+    const keep = [];
+    for (const b of r.results) {
+      const g = await loopGate(c.env, b);
+      if (g.wake) keep.push(b);
+      else
+        await c.env.DB.prepare(
+          `UPDATE agent_reads SET last_id = max(last_id, ?) WHERE agent = ? AND book_id = ?`,
+        )
+          .bind(g.upTo, row.agent, b.id)
+          .run();
+    }
+    r.results = keep;
     if (r.results.length) {
       c.executionCtx.waitUntil(
         markDelivered(
@@ -1112,29 +1391,17 @@ app.use("*", async (c, next) => {
     return c.json(UNAUTHENTICATED, 401);
   }
   // The users row once per isolate, off the request path: a D1 write here cost every request a round trip.
-  if (!knownUsers.has(email)) {
-    knownUsers.add(email);
-    c.executionCtx.waitUntil(
-      c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at, uid, show_message_via) VALUES (?, ?, ${USER_UID}, 1)`,
-      )
-        .bind(email, Date.now())
-        .run()
-        .then((r) =>
-          r.meta.changes ? track(c.env, "signup", { user: email }) : undefined,
-        )
-        .catch(() => knownUsers.delete(email)),
-    );
-  }
+  c.executionCtx.waitUntil(seeUser(c.env, email));
   c.set("email", email);
   if (channelWrite(c.req.method, new URL(c.req.url).pathname))
     return c.json({ error: CHANNEL_REFUSED }, 403);
   await next();
-  // The content API sends its own account pokes.
+  // The content API sends its own account pokes. Settings usage only writes analytics.
   if (
     c.req.method !== "GET" &&
     c.req.path.startsWith("/api/") &&
     c.req.path !== "/api/rpc" &&
+    c.req.path !== "/api/me/settings-usage" &&
     !isAppDocumentNavigation(c.req.raw) &&
     c.res.status < 400
   ) {
@@ -1142,8 +1409,11 @@ app.use("*", async (c, next) => {
     const keepMeCache =
       c.req.method === "POST" &&
       c.res.status === 200 &&
-      (c.req.path === "/api/metrics/sends" || c.req.path === "/api/metrics/rum");
-    c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }, { keepMeCache }));
+      (c.req.path === "/api/metrics/sends" ||
+        c.req.path === "/api/metrics/rum");
+    c.executionCtx.waitUntil(
+      poke(c.env, [email], { t: "me" }, { keepMeCache }),
+    );
   }
 });
 
@@ -1208,8 +1478,17 @@ async function edgeCached(
   return out;
 }
 app.get("/api/books/:id/icon", async (c) => {
-  const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email"))))
+  const id = c.req.param("id"),
+    email = c.get("email");
+  if (
+    !(await seesRoomIcon(
+      c.env.DB,
+      id,
+      email,
+      isMember,
+      async () => (await orgsForRequest(c, email, false)).orgs,
+    ))
+  )
     return c.json({ error: "forbidden" }, 403);
   return edgeCached(c, async () => {
     const obj = await c.env.FILES.get(`icons/${id}`);
@@ -1229,25 +1508,40 @@ app.get("/api/books/:id/icon", async (c) => {
 // no version, so it is revalidated: an ETag answers 304 and the bytes cross only when the picture changed.
 app.get("/api/books/:id/hook-avatar/:agent", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  const obj = await c.env.FILES.get(`hook-avatars/${id}/${c.req.param("agent")}`);
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
+  const obj = await c.env.FILES.get(
+    `hook-avatars/${id}/${c.req.param("agent")}`,
+  );
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 // An agent's picture (src/agentAdmin.ts): members of its room only, and only for a live seat of that room.
 app.get("/api/books/:id/agent-avatar/:agent", async (c) => {
   const id = c.req.param("id"),
     agent = c.req.param("agent");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  const seat = await c.env.DB.prepare(`SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`).bind(id, agent).first();
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
+  const seat = await c.env.DB.prepare(
+    `SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`,
+  )
+    .bind(id, agent)
+    .first();
   const obj = seat ? await c.env.FILES.get(agentAvatarKey(agent)) : null;
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 // A channel bot's one picture: members of a room where the bot is seated only.
 app.get("/api/books/:id/bot-avatar/:bot", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
   const obj = await botAvatar(c.env, id, c.req.param("bot"));
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 
 // Signed-in people only; the URL carries ?v=<version>, so it caches for good.
@@ -1275,6 +1569,13 @@ app.use("/api/*", async (c, next) => {
     "svc",
     services(c.env, c.executionCtx, c.get("email"), c.req.raw, {
       agentRpc: c.get("agentRpc"),
+      // A CLI agent's grant has no Studio session: no organizations, and no token for a linked MCP server.
+      ...(c.get("agentRpc")
+        ? {}
+        : {
+            orgs: () => orgsForRequest(c, c.get("email")),
+            studio: studioSession(c),
+          }),
     }),
   );
   await next();
@@ -1377,6 +1678,9 @@ const appSocket = async (c: Context<Ctx>) => {
   // x-person: the DO learns whose it is, so it can tell that person's DM contacts when the app opens or closes.
   const req = new Request(c.req.raw);
   req.headers.set("x-person", c.get("email"));
+  // The session's end: the Person DO closes this socket then (4401), as every HTTP request is refused after it.
+  const until = await sessionUntil(c);
+  if (until !== null) req.headers.set(SESSION_UNTIL, String(until));
   return c.env.PEOPLE.get(c.env.PEOPLE.idFromName(c.get("email"))).fetch(req);
 };
 app.get("/realtime", appSocket);
@@ -1391,10 +1695,16 @@ app.get("/ws/:id", async (c) => {
   const id = c.req.param("id");
   if (c.req.header("upgrade") !== "websocket")
     return c.text("expected websocket", 426);
-  // Not a member: maybe your DM, opened for the first time (src/dm.ts).
+  // Not a member: maybe your DM, opened for the first time, or a room open to your company (src/rooms.ts openRoom).
   if (
     !(await isMember(c.env.DB, id, c.get("email"))) &&
-    !(await openDm(c.env, id, c.get("email")))
+    // The upgrade's answer carries no cookie: no Studio token refresh here (src/studioOrgs.ts canRefresh).
+    !(await openRoom(
+      c.env,
+      id,
+      c.get("email"),
+      async () => (await orgsForRequest(c, c.get("email"), false)).orgs,
+    ))
   )
     return c.json({ error: "forbidden" }, 403);
   c.executionCtx.waitUntil(
@@ -1420,7 +1730,10 @@ app.get("/ws/:id", async (c) => {
       )
         .bind(Date.now(), id, c.get("email"))
         .run()
-        .then(() => poke(c.env, [c.get("email")], { t: "me" })),
+        .then(() =>
+          // Only your room rows changed (opened_at): /api/me keeps the people you share rooms with.
+          poke(c.env, [c.get("email")], { t: "me" }, { activity: true }),
+        ),
     );
   // t = the thread the app opens on: only it comes with its 60 newest messages and its doc (Book.roomWindow).
   const req = new Request(
@@ -1484,7 +1797,11 @@ export default {
     }
     if (url.pathname === "/mcp" && isAdminMcp(request, env))
       return handleMcp(request, env);
-    return providerFor(url.origin, appHandler).fetch(request, env, ctx);
+    return providerFor(url.origin, appHandler, ensureSchema).fetch(
+      request,
+      env,
+      ctx,
+    );
   },
   // 11:00 and 21:00 UTC = 8h and 18h in São Paulo: the catch-up e-mail.
   scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {

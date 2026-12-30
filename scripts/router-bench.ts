@@ -51,7 +51,8 @@ globalThis.fetch = Object.assign(
   realFetch,
 );
 
-// agent, run: the author is the person's own agent (its @name), and the agent posts right before it in the thread.
+// agent, looped: the author is the person's own agent (its @name), and its message is in a loop of agents
+// (src/agentRun.ts agentLoop).
 // agents: the @names of the author's own agents in the room (src/agentNames.ts, roles, sandboxes), as src/router.ts
 // reads them for to_own_agent. A D1 case has none: its row does not keep them.
 // seats, reply_agent, thread_owner, to: an address case (the "to" part): the author's agents in the room, the agent
@@ -89,7 +90,9 @@ type Case = {
   /** The author is an agent with this @name: the person's own (`own`), or another person's. */
   agent?: string;
   /** The agent posts right before it in the thread, back to the last message of a person (the loop limit). */
-  run?: number;
+  looped?: boolean;
+  /** Another person's message that calls their own agent by its @name (its refs address it). */
+  their_agent?: boolean;
 };
 const args = process.argv.slice(2),
   min = Number(args[args.indexOf("--min") + 1]) || 0;
@@ -231,15 +234,21 @@ for (const c of cases) {
   );
   const to_own_agent =
     c.own && addressHandles(c.text).some((h) => ownNames.has(h));
+  const mentions_you =
+    /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text);
+  // As src/router.ts ruleInput: it answers one of your agents or sits in its thread.
+  const yours = !!(c.reply_agent || c.thread_owner);
   const fixed = rule(
     {
       author,
       agent: !!c.agent,
-      agents_before: c.run ?? 0,
+      looped: !!c.looped,
       tag: null,
       for_who: null,
-      mentions_you:
-        /@\S/.test(c.text) && new RegExp(`@${c.name}`, "i").test(c.text),
+      mentions_you,
+      their_agent: !c.own && !!c.their_agent,
+      yours,
+      text: c.text,
       reply_author: null,
       epic_owner: null,
       to_own_agent,
@@ -256,6 +265,8 @@ for (const c of cases) {
     recent: c.recent ?? "",
     from: c.sender,
     text: c.text,
+    // As src/router.ts route: another person's message that is not said to you or your agent.
+    unaddressed: !c.own && !addressHandles(c.text).length && !yours,
   };
   const memory =
     c.memory ??

@@ -323,7 +323,8 @@ try {
   async function readDoc(epicId?: string) {
     const value = z
       .object({
-        doc: z.string(),
+        // A read of one thread has no room doc.
+        doc: z.optional(z.string()),
         epics: z.array(
           z.object({ id: z.string(), doc: z.optional(z.string()) }),
         ),
@@ -337,7 +338,7 @@ try {
       );
     return epicId
       ? (value.epics.find((item) => item.id === epicId)?.doc ?? "")
-      : value.doc;
+      : (value.doc ?? "");
   }
   const rootSeed = "# Real document\n\nRoot αβ 日本語 👩🏽‍💻\n";
   await setDoc(rootSeed);
@@ -542,6 +543,35 @@ try {
     "Mermaid SVG must be inert with private diagram IDs",
   );
   await preview.screenshot({ path: `${output}/document-preview.png` });
+  phases.push(phase);
+  // A click on the doc's text only selects (Gui, deco.chat msg 8757); a selection goes to the reply as a quote.
+  phase = "click selects, Citar na resposta quotes the selection";
+  await setDoc(
+    "# Seleção\n\nUm parágrafo para selecionar e citar na resposta.\n",
+  );
+  const passage = preview.locator("p", {
+    hasText: "Um parágrafo para selecionar",
+  });
+  await expect(passage).toBeVisible();
+  const line = await passage.boundingBox();
+  assert(line);
+  const middle = line.y + line.height / 2;
+  await a.mouse.click(line.x + 20, middle);
+  await a.waitForTimeout(500);
+  await expect(a.locator("[data-document-editor]")).toBeHidden();
+  await a.mouse.move(line.x + 1, middle);
+  await a.mouse.down();
+  await a.mouse.move(line.x + line.width - 1, middle, { steps: 8 });
+  await a.mouse.up();
+  await a.locator("[data-doc-quote] button").click();
+  await expect(a.locator("[data-composer-quote]")).toContainText(
+    "Um parágrafo para selecionar",
+  );
+  await expect(a.locator("[data-composer] #input")).toBeFocused();
+  await a
+    .locator("[data-composer-quote]")
+    .getByRole("button", { name: /^(Remover trecho|Remove passage)$/ })
+    .click();
   phases.push(phase);
   phase = "removed member privacy and authorized peer resume";
   await b.goto(`${app}/b/${room}`);

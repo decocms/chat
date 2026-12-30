@@ -6,6 +6,7 @@ import { emailHtml, escapeHtml, hmac, safeEqual } from "./auth";
 import { mentionWho } from "../shared/mention";
 import { mentionTags } from "../shared/refs";
 import { mentionLinks } from "../shared/inline/mention";
+import { privateNotice } from "../shared/privateRoom";
 
 export const MAIL_DELAY_MS = 5 * 60_000; // time to read it in the app before we email
 export const MAIL_GAP_MS = 20 * 60_000; // ≤1 email per person per room in this window (later mentions wait and group)
@@ -28,7 +29,8 @@ export function mentioned(text: string, members: string[], names: Record<string,
   const people = links.filter((l) => l.kind === "person");
   if (!tags.length && !people.length) return [];
   if (room && tags.some((t) => ROOM_TAGS.has(t))) return members.filter((e) => e !== author);
-  const hit = new Set(tags.map((t) => mentionWho(t, { members, names, handles })));
+  // @room, @sala, @todos call the room (above, for people's messages): never a person whose @handle is one of them.
+  const hit = new Set(tags.filter((t) => !ROOM_TAGS.has(t)).map((t) => mentionWho(t, { members, names, handles })));
   for (const l of people) for (const e of members) if (uids[e] === l.id) hit.add(e);
   return members.filter((e) => e !== author && hit.has(e));
 }
@@ -92,4 +94,20 @@ ${f.myTasks.length ? `<p style="margin:18px 0 6px;font-weight:700">${t.tasks}</p
   );
   const text = `${c.ask}\n\n${who} ${t.mentioned} ${f.room.title}${f.epic ? ` › ${f.epic.title}` : ""}\n\n${c.context.map((x) => `- ${x}`).join("\n")}\n\n${f.mentions.map((m) => `${m.from}: ${m.text}`).join("\n\n")}\n\n${t.replyText} ${url}\n\n${t.off}: ${unsub}`; // raw-text: MailFacts are built flat
   return { html, text };
+}
+
+/** The mention email of a "Sala privada": one line (shared/privateRoom.ts privateNotice) and the button back. No
+ *  author, room title, text or model call. */
+export function privateMail(en: boolean, url: string, unsub: string) {
+  const line = privateNotice(en);
+  const open = en ? "Open deco.chat" : "Abrir o deco.chat";
+  const off = en ? "Stop deco.chat e-mails" : "Parar de receber e-mails do deco.chat";
+  return {
+    subject: line,
+    text: `${line}\n\n${open}: ${url}\n\n${off}: ${unsub}`,
+    html: emailHtml(
+      line,
+      `<p style="margin:24px 0"><a href="${escapeHtml(url)}" style="background:#0a0a09;color:#fff;text-decoration:none;padding:12px 20px;border-radius:999px;font-weight:700">${open}</a></p><p style="font-size:12px;color:#676664"><a href="${escapeHtml(unsub)}" style="color:#676664">${off}</a></p>`,
+    ),
+  };
 }

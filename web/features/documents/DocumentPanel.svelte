@@ -23,6 +23,7 @@
   import { docDecisionsOpen } from "./decisionsInDoc";
   import { paneIcons } from "./paneIcons";
   import { paneFocus } from "../room-layout/focus";
+  import { copyChatText } from "../chat/clipboard";
   let {
     owner,
     props,
@@ -55,9 +56,7 @@
         owner.ownsOrphan(snapshot) &&
         JSON.stringify(owner.target()) === key
       )
-        copyNotice = en
-          ? "Clipboard unavailable. Select the retained text to copy it."
-          : "Área de transferência indisponível. Selecione o texto guardado para copiar.";
+        copyNotice = t("Não deu para copiar. Selecione o texto.");
     }
   }
   const recoveryToken = $derived.by(() => {
@@ -84,10 +83,28 @@
         copyNotice = en ? "Copied" : "Copiado";
     } catch {
       if (active && owner.recoveryText(token) === text)
-        copyNotice = en
-          ? "Clipboard unavailable. Select the retained text to copy it."
-          : "Área de transferência indisponível. Selecione o texto guardado para copiar.";
+        copyNotice = t("Não deu para copiar. Selecione o texto.");
     }
+  }
+  // Copy doc, next to the pencil (Pamela, deco.chat thread 831557c7): the whole doc as Markdown. The button says it
+  // was copied, its icon a check and its tooltip "Copiado", for a moment.
+  let copied = $state<"done" | "failed" | null>(null),
+    copySequence = 0,
+    copyReset: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(copyReset));
+  async function copyDoc() {
+    const token = ++copySequence;
+    clearTimeout(copyReset);
+    copied = null;
+    try {
+      await copyChatText($view.text);
+      if (active && token === copySequence) copied = "done";
+    } catch {
+      if (active && token === copySequence) copied = "failed";
+    }
+    copyReset = setTimeout(() => {
+      if (active && token === copySequence) copied = null;
+    }, 1500);
   }
   const en = $derived(props.lang === "en");
   const epic = $derived(
@@ -134,7 +151,7 @@
 <section
   data-document
   hidden={props.pane !== "doc"}
-  class="min-h-0 min-w-0 flex-1 flex-col bg-background font-sans text-foreground [&:not([hidden])]:flex"
+  class="group/document min-h-0 min-w-0 flex-1 flex-col bg-background font-sans text-foreground [&:not([hidden])]:flex"
 >
   <header
     data-document-bar
@@ -154,7 +171,7 @@
         }}><Icon icon="arrow-left" size={18} /></IconButton
       >{/if}
     <h2
-      class="m-0 min-w-16 flex-1 truncate font-sans text-sm font-semibold tracking-normal"
+      class="m-0 min-w-0 flex-1 truncate font-sans text-sm font-semibold tracking-normal"
       title={name}
     >
       {name}
@@ -165,6 +182,31 @@
         epic={$view.target?.epicId ?? null}
         part="picker"
       />{/if}
+    <!-- Copy shows while the pointer is on the doc (always on a touch screen); not in ⋯. -->
+    {#if !decisionsShown && !$view.denied && $view.text.trim()}<IconButton
+        label={copied === "done"
+          ? t("Copiado")
+          : copied === "failed"
+            ? t("Não deu para copiar")
+            : t("Copiar doc")}
+        tooltipSide="bottom"
+        size="icon"
+        class={copied
+          ? "text-foreground"
+          : "text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/document:opacity-100 pointer-coarse:opacity-100"}
+        data-document-copy
+        onclick={(event) => {
+          if (connected(event)) void copyDoc();
+        }}
+        ><Icon
+          icon={copied === "done"
+            ? "check"
+            : copied === "failed"
+              ? "alert-circle"
+              : "copy-01"}
+          size={18}
+        /></IconButton
+      >{/if}
     {#if !decisionsShown && !$view.denied}<IconButton
         label={$view.mode === "edit" ? t("Pronto") : t("Editar")}
         tooltipSide="bottom"
@@ -180,21 +222,7 @@
             owner.mode($view.mode === "edit" ? "preview" : "edit");
         }}><Icon icon="pencil-01" size={18} /></IconButton
       >{/if}
-    <IconButton
-      label={$paneFocus ? t("Sair da tela cheia") : t("Expandir")}
-      tooltipSide="bottom"
-      size="icon"
-      class="text-muted-foreground hover:text-foreground max-md:hidden"
-      aria-pressed={$paneFocus}
-      data-document-expand
-      onclick={(event) => {
-        if (connected(event)) paneFocus.update((on) => !on);
-      }}
-      ><Icon
-        icon={$paneFocus ? "minimize-01" : "expand-01"}
-        size={18}
-      /></IconButton
-    >
+    <!-- Expand is in the panel column's header (SidePanelHeader), one for the Doc (Valls, mock 6-coluna-ref). -->
     <!-- ⋯ in every thread, the main one too: Doc da sala / Doc da thread (a thread's), and Decisões. -->
     {#if epic || decisions}<DropdownMenu>
         <DropdownMenuTrigger>
@@ -256,9 +284,7 @@
         class="space-y-2 border-b border-border bg-muted p-3"
       >
         <p class="m-0 text-sm">
-          {en
-            ? "Retained edits belong to threads that no longer exist. They will never be sent to another document."
-            : "Edições guardadas pertencem a threads que não existem mais. Elas nunca serão enviadas para outro documento."}
+          {t("Estas edições são de threads que não existem mais.")}
         </p>
         {#each $view.orphaned as draft (draft.epicId)}<details>
             <summary class="cursor-pointer text-sm">{draft.epicId}</summary>
@@ -294,20 +320,16 @@
       </p>{/if}
     {#if $view.fallbackUnconfirmed}<p
         role="alert"
-        class="m-0 p-3 text-sm text-destructive"
+        class="m-0 p-3 text-sm text-destructive-text"
       >
-        {en
-          ? "The last edit was not confirmed. Your text is retained; review it before retrying live editing."
-          : "A última edição não foi confirmada. Seu texto está guardado; revise antes de tentar a edição ao vivo."}
+        {t("Edição não salva. Seu texto está guardado.")}
       </p>{/if}
     {#if $view.recovery !== null}<aside
         role="status"
         class="space-y-2 border-b border-border bg-muted p-3"
       >
         <p class="m-0 text-sm">
-          {en
-            ? "An earlier local edit was not confirmed. Review it before replacing the current document."
-            : "Uma edição local anterior não foi confirmada. Revise antes de substituir o documento atual."}
+          {t("Há uma edição não salva.")}
         </p>
         <details>
           <summary class="cursor-pointer text-sm"
@@ -354,19 +376,20 @@
             {copyNotice}
           </p>{/if}
       </aside>{/if}
-    {#if $view.denied}<p role="alert" class="m-0 p-3 text-sm text-destructive">
+    {#if $view.denied}<p
+        role="alert"
+        class="m-0 p-3 text-sm text-destructive-text"
+      >
         {$view.checkingAccess
           ? en
             ? "Checking document access…"
             : "Verificando acesso ao documento…"
-          : en
-            ? "Document access must be checked again. Only your retained local text is available."
-            : "O acesso ao documento precisa ser verificado novamente. Apenas seu texto local guardado está disponível."}<Button
+          : t("Sem acesso ao documento.")}<Button
           variant="outline"
           size="sm"
           onclick={(event) => {
             if (connected(event) && active) props.onAuthorize();
-          }}>{en ? "Check access again" : "Verificar acesso novamente"}</Button
+          }}>{t("Tentar de novo")}</Button
         >
       </p>{/if}
     {#if !$view.denied && $view.mode === "preview"}<DocumentVersions
@@ -398,9 +421,7 @@
           class="flex min-h-0 flex-1 flex-col p-3"
         >
           <p role="status" class="my-2 text-sm text-muted-foreground">
-            {en
-              ? "Live editing could not start. Plain-text changes use the room connection and may conflict with other edits."
-              : "A edição ao vivo não iniciou. Alterações em texto simples usam a conexão da sala e podem conflitar com outras edições."}
+            {t("Edição ao vivo indisponível.")}
           </p>
           <Textarea
             aria-label={en ? "Document editor" : "Editor do documento"}
@@ -415,7 +436,7 @@
             size="sm"
             onclick={(event) => {
               if (connected(event)) owner.retry();
-            }}>{en ? "Retry live editing" : "Tentar edição ao vivo"}</Button
+            }}>{t("Tentar de novo")}</Button
           >
         </div>{/if}
       {#if $view.mode === "edit"}<p
@@ -441,16 +462,14 @@
         </p>{/if}
       {#if $view.error && $view.status !== "fallback"}<p
           role="alert"
-          class="m-0 p-3 text-sm text-destructive"
+          class="m-0 p-3 text-sm text-destructive-text"
         >
-          {en
-            ? "Document request could not be confirmed."
-            : "Não foi possível confirmar o pedido do documento."}<Button
+          {t("Não deu para carregar o documento.")}<Button
             variant="outline"
             size="sm"
             onclick={(event) => {
               if (connected(event)) owner.retry();
-            }}>{en ? "Try again" : "Tentar novamente"}</Button
+            }}>{t("Tentar de novo")}</Button
           >
         </p>{/if}
     {/if}

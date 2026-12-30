@@ -1,21 +1,33 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { get } from "svelte/store";
+  import { snackbar } from "../snackbar/store";
   import DropdownMenu from "../../lib/studio/DropdownMenu.svelte";
   import DropdownMenuContent from "../../lib/studio/DropdownMenuContent.svelte";
   import DropdownMenuItem from "../../lib/studio/DropdownMenuItem.svelte";
   import DropdownMenuSeparator from "../../lib/studio/DropdownMenuSeparator.svelte";
+  import DropdownMenuShortcut from "../../lib/studio/DropdownMenuShortcut.svelte";
   import DropdownMenuSub from "../../lib/studio/DropdownMenuSub.svelte";
   import DropdownMenuSubContent from "../../lib/studio/DropdownMenuSubContent.svelte";
   import DropdownMenuSubTrigger from "../../lib/studio/DropdownMenuSubTrigger.svelte";
+  import Button from "../../lib/studio/Button.svelte";
   import Icon from "../../lib/studio/Icon.svelte";
+  import { cn } from "../../lib/studio/utils";
+  import { TINTS } from "../../../shared/schemas";
   import { createApplicationCopy } from "../application/copy";
   import type { HomeLanguage } from "../home/copy";
-  import { unread } from "../home/model";
+  import { orderedRooms } from "../home/model";
+  import { roomUnread } from "../../../shared/state/select";
   import type { AppNavigationSession } from "./controller";
+  import { folderLabel } from "./railFolders";
+  import { knownTint, tintDot, tintName } from "./tints";
   /**
    * A folder's menu on the rail (like Discord's): a right-click, a long press
-   * or Shift+F10 on the folder opens it at the pointer. Mark all its rooms as
-   * read, its settings (name and color), move it, and close every folder.
+   * or Shift+F10 on the folder opens it at the pointer. "Renomear pasta" (F2)
+   * opens its name field on the rail; "Cor da pasta ›" sets its color at once;
+   * then mark its rooms as read, "Reordenar ›", close every folder, and
+   * "Excluir pasta": its rooms go back to the rail in its place, with
+   * "Desfazer" in the notice for 5 s (Pamela, approved mock "pastas").
    */
   let {
     controller,
@@ -25,6 +37,7 @@
     lang: HomeLanguage;
   } = $props();
   const personal = $derived(controller.personal.state),
+    facts = $derived(controller.personal.facts),
     nav = $derived(controller.state),
     mutations = $derived(controller.rooms.state),
     openFolders = $derived(controller.openFolders);
@@ -37,18 +50,35 @@
   );
   const rooms = $derived(
     folder
-      ? ($personal.me?.books ?? []).filter(
-          (room) => room.rail_folder === folder.id,
+      ? orderedRooms(
+          ($personal.me?.books ?? []).filter(
+            (room) => room.rail_folder === folder.id,
+          ),
         )
       : [],
   );
-  const news = $derived(
-    rooms.some(
-      (room) =>
-        unread(room, $personal.seen[room.id] ?? 0) ||
-        $personal.me?.waits.some((wait) => wait.book_id === room.id),
-    ),
+  const name = $derived(
+    folder ? (folderLabel(folder, rooms) ?? t("Pasta")) : "",
   );
+  const gone = $derived($nav.folderGone);
+  // "Pasta excluída · Desfazer" is the app's one snackbar (ds-aviso v4: one at a time), for as long as the undo lasts.
+  $effect(() => {
+    const deleted = gone;
+    if (!deleted) return;
+    return untrack(() => {
+      const id = snackbar.notice(
+        `${deleted.name ?? t("Pasta")} ${
+          deleted.rooms === 1
+            ? t("excluída · 1 sala voltou pro rail")
+            : t("excluída · {n} salas voltaram pro rail", { n: deleted.rooms })
+        }`,
+        null,
+        { label: t("Desfazer"), run: () => controller.undoDelete() },
+      );
+      return () => snackbar.dismiss({ id });
+    });
+  });
+  const news = $derived(rooms.some((room) => roomUnread($facts, room.id)));
   const point = $derived(
     anchor
       ? {
@@ -71,6 +101,9 @@
     if ($nav.folderMenu && !folder) controller.closeFolderMenu();
   });
   const itemClass = "gap-2";
+  // Excluir: a solid red row under the pointer or the keyboard, as the room menu's.
+  const destructiveFocus =
+    "data-[variant=destructive]:focus:bg-destructive data-[variant=destructive]:focus:text-destructive-foreground dark:data-[variant=destructive]:focus:bg-destructive data-[variant=destructive]:focus:*:[svg]:!text-destructive-foreground";
 </script>
 
 {#key anchor}{#if folder && point}{@const id = folder.id}
@@ -86,14 +119,41 @@
         align="start"
         sideOffset={2}
         data-folder-menu={id}
-        aria-label={t("Ações de {name}", { name: folder.name || t("Pasta") })}
+        aria-label={t("Ações de {name}", { name })}
         class="w-56"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (get(controller.state).folderSettings) return;
+          // The name field takes the focus itself.
+          if (get(controller.state).folderName) return;
           controller.returnFocus(null)?.focus({ preventScroll: true });
         }}
       >
+        <DropdownMenuItem
+          class={itemClass}
+          data-folder-menu-rename
+          onSelect={() => controller.renameFolder(id)}
+          ><Icon icon="pencil-01" />{t("Renomear pasta")}<DropdownMenuShortcut
+            >F2</DropdownMenuShortcut
+          ></DropdownMenuItem
+        >
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger class={itemClass} data-folder-menu-color
+            ><Icon icon="palette" />{t("Cor da pasta")}</DropdownMenuSubTrigger
+          >
+          <DropdownMenuSubContent class="w-44" data-folder-menu-colors>
+            {#each [null, ...TINTS] as tint (tint ?? "none")}{@const on =
+                knownTint(folder.tint) === tint}<DropdownMenuItem
+                class={itemClass}
+                data-folder-tint={tint ?? "none"}
+                data-current={on || undefined}
+                onSelect={() => controller.colorFolder(id, tint)}
+                ><span
+                  class={cn("size-3.5 shrink-0 rounded-full", tintDot(tint))}
+                ></span><span class="flex-1">{t(tintName(tint))}</span
+                >{#if on}<Icon icon="check" />{/if}</DropdownMenuItem
+              >{/each}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuItem
           class={itemClass}
           disabled={!news}
@@ -103,18 +163,10 @@
           )}</DropdownMenuItem
         >
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          class={itemClass}
-          data-folder-menu-settings
-          onSelect={() => controller.askFolderSettings(id)}
-          ><Icon icon="settings-01" />{t(
-            "Configurações da pasta…",
-          )}</DropdownMenuItem
-        >
         <DropdownMenuSub>
           <DropdownMenuSubTrigger class={itemClass}
             ><Icon icon="switch-vertical-01" />{t(
-              "Mover",
+              "Reordenar",
             )}</DropdownMenuSubTrigger
           >
           <DropdownMenuSubContent class="w-44">
@@ -133,7 +185,6 @@
             >
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        <DropdownMenuSeparator />
         <DropdownMenuItem
           class={itemClass}
           disabled={$openFolders.size === 0}
@@ -142,6 +193,14 @@
           ><Icon icon="minimize-01" />{t(
             "Fechar todas as pastas",
           )}</DropdownMenuItem
+        >
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          class={cn(itemClass, destructiveFocus)}
+          data-folder-menu-delete
+          onSelect={() => controller.deleteFolder(id)}
+          ><Icon icon="trash-01" />{t("Excluir pasta")}</DropdownMenuItem
         >
       </DropdownMenuContent>
     </DropdownMenu>

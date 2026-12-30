@@ -12,10 +12,12 @@ export type ResolveItem = { book_id: string; ref: string; thread?: string };
  *  - With `thread` (the Inbox's row is the whole thread), a message ref also takes every older ask, answer and held
  *    @mention of that thread: the waits list is capped (rooms.ts waitsFor, 60 rows), so the app never had the older
  *    ones, and they surfaced as the thread's row again after it was resolved.
- *  - What is unread for you (u<thread>) is the room's to clear (resolvedReads): no D1 statement here. */
+ *  - What is unread for you (u<thread>) is the room's to clear (resolvedReads): no D1 statement here.
+ *  - A broadcast's wait (c<task>) goes only when its task is done: the ✓ does that in the room, no D1 statement here. */
 export function resolveStatements(email: string, item: ResolveItem): ResolveStatement[] {
   const kind = item.ref[0];
-  if (kind === "u") return [];
+  // A broadcast's wait (c<task>) is its room's: the ✓ marks it done there (POST /api/waits/resolve, Book.broadcastCheck).
+  if (kind === "u" || kind === "c") return [];
   const id = /^[mabrd]\d+$/.test(item.ref) ? Number(item.ref.slice(1)) : NaN;
   if (item.thread && Number.isSafeInteger(id) && (kind === "m" || kind === "d"))
     return [

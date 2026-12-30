@@ -19,11 +19,12 @@
   import PopoverTrigger from "../../lib/studio/PopoverTrigger.svelte";
   import RailRoom from "../app-navigation/RailRoom.svelte";
   import { favoriteRooms, personVersion, roomIcon } from "../home/model";
-  import { needsYouHere } from "../waits/model";
+  import { roomRow } from "../../../shared/state/select";
   import type { BrowserApplicationServices } from "./browser";
   import ThreadInbox from "./ThreadInbox.svelte";
-  import { threadInboxRows } from "./threadInbox";
+  import { inboxThreadRows } from "./threadInbox";
   import { createPinnedThreads } from "./pinnedThreads";
+  import { railNames } from "../app-navigation/railNames";
   let {
     services,
     ago,
@@ -34,11 +35,14 @@
   const pinned = untrack(() => createPinnedThreads(services)),
     list = pinned.state,
     personal = untrack(() => services.personal.state),
-    starred = untrack(() => services.navigation.rooms.starred),
+    facts = untrack(() => services.personal.facts),
     application = untrack(() => services.state),
     t = untrack(() => services.t);
+  // The rail with names (railNames.ts): the block is the rail's width, the star's row says "Salas fixadas" and each
+  // room's row its name.
+  const named = $derived($railNames);
   const lang = $derived(services.language === "en" ? "en" : "pt");
-  const rooms = $derived(favoriteRooms($personal.me?.books ?? [], $starred));
+  const rooms = $derived(favoriteRooms($personal.me?.books ?? []));
   const pinsKey = $derived(`vb:pins-open:${$personal.me?.email ?? ""}`);
   let folderOpen = $state(true);
   $effect(() => {
@@ -72,10 +76,13 @@
   const selected = $derived(
     here ? `${here.roomId}/${here.thread || "main"}` : null,
   );
+  // The room's threads that the last read listed, as every list of threads draws them (one thread map).
   const rowsOf = (id: string) =>
-    threadInboxRows(
-      $list.threads.filter((thread) => thread.book_id === id && !thread.done),
-      $personal.me,
+    inboxThreadRows(
+      $facts,
+      { room: id },
+      $list.keys,
+      $personal.me?.notification_level,
     );
   function show(id: string, next: boolean) {
     // A click on the tile opened the room: no list over it. The page draws the room under a still pointer, which the
@@ -102,7 +109,8 @@
     data-pinned-folder
     data-open={folderOpen || undefined}
     class={cn(
-      "flex w-12 shrink-0 flex-col items-center rounded-2xl transition-colors duration-200 ease-out max-md:hidden motion-reduce:transition-none",
+      "flex shrink-0 flex-col rounded-[1.0625rem] transition-colors duration-200 ease-out max-md:hidden motion-reduce:transition-none",
+      named ? "w-full items-stretch" : "w-12 items-center",
       folderOpen ? "bg-sidebar-accent py-1.5" : "bg-transparent",
     )}
   >
@@ -111,6 +119,8 @@
       current={!folderOpen && rooms.some((room) => room.id === here?.roomId)}
       aria-expanded={folderOpen}
       data-pinned-star
+      name={named ? t("Salas fixadas") : undefined}
+      muted
       onclick={toggleFolder}
       ><Icon
         icon="star-01"
@@ -122,7 +132,10 @@
         data-pinned-rooms
         role="list"
         aria-label={t("Salas fixadas")}
-        class="mt-2.5 flex flex-col items-center gap-2.5"
+        class={cn(
+          "mt-1.5 flex flex-col gap-1.5",
+          named ? "items-stretch" : "items-center",
+        )}
       >
         {#each rooms as room (room.id)}<div
             role="listitem"
@@ -150,10 +163,12 @@
                       {room}
                       {lang}
                       tip={false}
+                      {named}
+                      onBlock
                       now={$personal.now}
                       selected={here?.roomId === room.id}
-                      seen={$personal.seen[room.id] ?? 0}
-                      waiting={needsYouHere($personal.me, room.id)}
+                      news={roomRow($facts, room.id)?.news ?? null}
+                      waiting={roomRow($facts, room.id)?.red ?? 0}
                       onnavigate={services.navigation.callbacks.navigate}
                       onmenu={services.navigation.openMenu}
                     />
@@ -187,7 +202,7 @@
                 >
                   {#if $list.phase === "error" && !rows.length}<div class="p-2">
                       <ErrorState
-                        title={t("Não foi possível carregar suas threads.")}
+                        title={t("Não deu para carregar suas threads.")}
                         compact
                         onretry={() => void pinned.read(true)}
                         retryLabel={t("Tentar de novo")}

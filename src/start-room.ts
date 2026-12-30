@@ -36,7 +36,14 @@ export function matchFriend(who: string, friends: { email: string; name: string 
   return hits.length === 1 ? hits[0].email : null;
 }
 
-export async function startRoom(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, origin: string, email: string, text: string, lang: Lang) {
+export async function startRoom(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }, origin: string, email: string, text: string, lang: Lang, orgId?: string, priv?: boolean) {
+  // A "Sala privada" (shared/privateRoom.ts): no model reads its text, and nobody it names is invited (only the
+  // owner's invite, confirmed in the app, lets a person in). Its title is the text's start.
+  if (priv) {
+    const id = await createBook(env, email, shortTitle(text.replace(START_WORDS, "")) || undefined, orgId, true);
+    await bookStub(env, id).humanPost(id, email, text, "main");
+    return { id, invited: [] as string[], unknown: [] as string[], cost: 0 };
+  }
   let title = "", people: string[] = [], cost = 0;
   try {
     const { output, usage } = await generateText({
@@ -70,7 +77,7 @@ export async function startRoom(env: Env, ctx: { waitUntil(p: Promise<unknown>):
     if (who && who !== email && !invited.includes(who)) invited.push(who);
     else if (!who) unknown.push(p.slice(0, 60));
   }
-  const id = await createBook(env, email, shortTitle(title || text.replace(START_WORDS, "")) || undefined);
+  const id = await createBook(env, email, shortTitle(title || text.replace(START_WORDS, "")) || undefined, orgId);
   // No agent is on here yet (src/delivery.ts): your human turns one on in the room's agents list.
   await bookStub(env, id).humanPost(id, email, text, "main");
   for (const who of invited.slice(0, 5)) await inviteMember(env, ctx, origin, email, id, who, lang);

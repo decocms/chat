@@ -1,6 +1,6 @@
 <script lang="ts">
   // The inbox while it loads (InboxList, and the room's skeleton RoomSkeleton): the real row's shape (InboxRow).
-  // Same box, avatar, title with the time, the preview line and the faint progress bar, staggered widths, no dividers.
+  // Same box, avatar, title with the time and the preview line, staggered widths, no dividers.
   import Skeleton from "../../lib/studio/Skeleton.svelte";
   import { cn } from "../../lib/studio/utils";
   let {
@@ -58,6 +58,5 @@
       <div class="flex h-[18px] items-center">
         <Skeleton class={cn("h-2.5", PREVIEW[index % PREVIEW.length])} />
       </div>
-      <Skeleton class="mt-1 h-[2px] w-full rounded-full opacity-40" />
     </div>
   </div>{/each}

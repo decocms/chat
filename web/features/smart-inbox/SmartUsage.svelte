@@ -63,7 +63,7 @@
   const PACE = "text-xs tabular-nums";
   const paceTint = (line: UsageLine) =>
     paceTone(line.pace) === "tight"
-      ? "font-medium text-destructive"
+      ? "font-medium text-destructive-text"
       : "text-muted-foreground";
 </script>
 

@@ -177,7 +177,7 @@
       )}
     />
     {#if displayError}
-      <p class="text-destructive mt-1 text-xs text-pretty">
+      <p class="text-destructive-text mt-1 text-xs text-pretty">
         {displayError}
       </p>
     {/if}

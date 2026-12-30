@@ -104,7 +104,7 @@
                 : t("Expandir", "Expand")}
               tooltipSide="bottom"
               size="icon"
-              class="text-muted-foreground hover:text-foreground"
+              class="text-muted-foreground hover:text-foreground md:hidden"
               aria-pressed={$paneFocus}
               data-file-expand
               onclick={(event) => {
@@ -115,12 +115,14 @@
                 size={18}
               /></IconButton
             >
-            <span aria-hidden="true" class="mx-1 h-5 w-px bg-border"></span>
+            <!-- On a computer the panel column's header has expand and the file's chip with its ×, so not here. -->
+            <span aria-hidden="true" class="mx-1 h-5 w-px bg-border md:hidden"
+            ></span>
             <IconButton
               label={t("Fechar", "Close")}
               tooltipSide="bottom"
               size="icon"
-              class="text-muted-foreground hover:text-foreground"
+              class="text-muted-foreground hover:text-foreground md:hidden"
               onclick={(event) => {
                 if (live(event) && owner.target() === target) {
                   paneFocus.set(false);

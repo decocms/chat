@@ -3,6 +3,15 @@ import { requestBytes, RequestBytesError } from "./requestBytes";
 import * as z from "zod/mini";
 import { STT_AUDIO_MAX, SttResult, type SttQuery } from "../shared/schemas";
 export const WHISPER_MODEL = "@cf/openai/whisper-large-v3-turbo";
+/** Text to speech for the deco pager. Workers AI has no Portuguese voice yet; Jonas chose English (2026-12-18). */
+export const TTS_MODEL = "@cf/deepgram/aura-2-en";
+/** WAV, 16 kHz mono 16-bit: a small device plays it as it arrives, with no decoder. */
+export const ttsInput = (text: string) => ({
+  text,
+  encoding: "linear16" as const,
+  container: "wav" as const,
+  sample_rate: 16000,
+});
 const WhisperOutput = z.object({
   text: z.optional(z.string().check(z.maxLength(65536))),
 });

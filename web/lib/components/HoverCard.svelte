@@ -11,12 +11,15 @@
     delay = 100,
     trigger,
     children,
+    class: className,
   }: {
     side?: "top" | "right" | "bottom" | "left";
     /** How long the pointer rests on the trigger before it opens, in ms. */
     delay?: number;
     trigger: Snippet<[Record<string, unknown>]>;
     children: Snippet;
+    /** The card's width or padding, over the default `w-64`. */
+    class?: string;
   } = $props();
   let open = $state(false),
     touch = false;
@@ -43,6 +46,7 @@
         class={cn(
           studioType,
           "z-50 w-64 max-w-[calc(100vw-16px)] space-y-2.5 rounded-surface bg-popover px-3 py-2.5 text-xs leading-4 text-popover-foreground shadow-edge-raised outline-hidden",
+          className,
         )}>{@render children()}</TooltipPrimitive.Content
       >
     </TooltipPrimitive.Portal>

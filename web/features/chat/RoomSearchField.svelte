@@ -15,7 +15,8 @@
   /**
    * The room's search field: the words, and a person picked from the room's members ("Filtrar por pessoa"). The
    * person shows as a chip before the words. Esc and the × clear both; Backspace in an empty field takes the person
-   * out. Desktop draws it in the top bar; a phone draws it at the top of the Search pane (docs/design.md).
+   * out. The sidebar's search (`onclose`: rooms, DMs, the Inbox) has no clear ×, only its close × (Gimenes, 2026-12-18).
+   * A phone draws it at the top of the Search pane, with the clear × (docs/design.md).
    */
   let {
     value,
@@ -25,6 +26,10 @@
     placeholder,
     vb,
     focus = false,
+    onclose,
+    hint,
+    field = $bindable(null),
+    label,
     class: className = "",
   }: {
     value: SearchFilter;
@@ -39,10 +44,17 @@
     };
     /** Takes the focus when it is drawn (the phone's Search pane). */
     focus?: boolean;
+    /** The inline sidebar closes on Esc and returns focus to its opener. */
+    onclose?: () => void;
+    /** A key that focuses the field (the sidebar's always-open search, "/"), shown at its end while it is empty. */
+    hint?: string;
+    /** The input, for the bar that focuses it on its key. */
+    field?: HTMLInputElement | null;
+    /** Its name for a screen reader when the placeholder is shorter ("Buscar" in the sidebar's bar). */
+    label?: string;
     class?: string;
   } = $props();
-  let open = $state(false),
-    field = $state<HTMLInputElement | null>(null);
+  let open = $state(false);
   const people = $derived(
     [...members]
       .map((email) => ({ email, name: vb.name(email) || email }))
@@ -81,7 +93,7 @@
         }}
         size="2xs"
         class="size-4"
-      /><span class="truncate">{personName}</span><IconButton
+      /><span class="min-w-0 truncate">{personName}</span><IconButton
         label={vb.t("Tirar {name} da busca", { name: personName })}
         tooltipSide="bottom"
         size="icon-xs"
@@ -93,18 +105,25 @@
       ></span
     >{/if}<input
     bind:this={field}
+    data-inbox-search-input={onclose || hint ? "" : undefined}
+    autocomplete="off"
     type="text"
     inputmode="search"
     value={value.text}
     placeholder={value.person ? vb.t("Buscar palavras") : placeholder}
-    aria-label={placeholder}
+    aria-label={label ?? placeholder}
     class="h-full min-w-0 flex-1 border-0 bg-transparent font-sans text-sm text-foreground outline-none placeholder:text-muted-foreground"
     oninput={(event) => onchange({ ...value, text: event.currentTarget.value })}
     onkeydown={(event) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onchange(NO_SEARCH);
-        event.currentTarget.blur();
+        if (onclose) {
+          event.stopPropagation();
+          onclose();
+        } else {
+          onchange(NO_SEARCH);
+          event.currentTarget.blur();
+        }
       } else if (
         event.key === "Backspace" &&
         value.person &&
@@ -114,7 +133,12 @@
         onchange({ ...value, person: "" });
       }
     }}
-  />{#if value.text || value.person}<IconButton
+  />{#if hint && !value.text && !value.person}<kbd
+      data-search-hint
+      aria-hidden="true"
+      class="shrink-0 rounded border border-border px-1.5 font-sans text-[11px] leading-4 text-muted-foreground"
+      >{hint}</kbd
+    >{/if}{#if !onclose && (value.text || value.person)}<IconButton
       label={vb.t("Limpar busca")}
       tooltipSide="bottom"
       size="icon-xs"

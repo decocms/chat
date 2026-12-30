@@ -1,4 +1,4 @@
-import { client } from "../../lib/client/api";
+import { client, coded } from "../../lib/client/api";
 import {
   AccessRequestResult,
   AvatarResult,
@@ -8,10 +8,22 @@ import {
   ErrorBody,
   GroupResult,
   LoginsResult,
+  NotificationLevelResult,
+  type NotificationLevel,
   OkResult,
   SetNameResult,
+  type SettingsUsage,
 } from "../../../shared/schemas";
 import type { FetchLike } from "../../app/transport";
+
+const settingsUsage = client().api.me["settings-usage"];
+
+export function recordSettingsUsage(event: SettingsUsage) {
+  void settingsUsage
+    .$post({ json: event }, { init: { keepalive: true } })
+    .catch(() => {});
+}
+
 export class AccountFailure extends Error {
   constructor(
     message: string,
@@ -27,8 +39,12 @@ async function read<T>(
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = ErrorBody.safeParse(value);
-    throw new AccountFailure(
-      error.success ? error.data.error : `HTTP ${response.status}`,
+    throw coded(
+      new AccountFailure(
+        error.success ? error.data.error : `HTTP ${response.status}`,
+        response.status,
+      ),
+      value,
       response.status,
     );
   }
@@ -45,6 +61,10 @@ export function createAccountApi(fetcher?: FetchLike) {
       api.me.logins
         .$get({}, { init: { signal, cache: "no-store" } })
         .then((response) => read(response, LoginsResult)),
+    notificationLevel: (level: NotificationLevel, signal: AbortSignal) =>
+      api.me["notification-level"]
+        .$post({ json: { level } }, { init: { signal } })
+        .then((response) => read(response, NotificationLevelResult)),
     name: (name: string, signal: AbortSignal) =>
       api.me
         .$post({ json: { name } }, { init: { signal } })

@@ -121,4 +121,6 @@ export type RichNode =
       sourceStart?: number;
       sourceEnd?: number;
       language?: string;
+      /** A GFM table from Markdown (see `markdownTree`): a doc can show it as cards. */
+      markdownTable?: true;
     };

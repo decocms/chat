@@ -22,8 +22,8 @@ import {
   installEvent,
   installOutcome,
   platform,
-  store,
-  stored,
+  storeForVisit,
+  storedForVisit,
   type InstallEvent,
 } from "./platform";
 import {
@@ -31,6 +31,8 @@ import {
   pushRegistration,
   keyBytes,
 } from "./registration";
+/** The phone's app offer was closed in this visit (sessionStorage, see installOffer): it shows again next visit. */
+const OFFER_OFF = "vb.playOff";
 const currentPermission = (): Permission =>
   "Notification" in window ? Notification.permission : "unsupported";
 const pushSupported = () =>
@@ -43,7 +45,7 @@ export function createPwaService() {
     permission: currentPermission(),
     // This device's two switches (see notifications/device.ts).
     ...readDeviceAlerts(storage, currentPermission()),
-    dismissed: stored("vb.pwaOff"),
+    dismissed: storedForVisit(OFFER_OFF),
     /** This device had its one notifications offer (see notificationOffer). */
     asked: readAsked(storage),
     canInstall: false,
@@ -90,6 +92,7 @@ export function createPwaService() {
     installed = false,
     install: InstallEvent | null = null;
   const observed = new Set<string>();
+  const observedActivity = new Set<string>();
   const supported = () => pushSupported() && !get(state).iosWeb;
   const refresh = () => {
     if (active)
@@ -116,14 +119,12 @@ export function createPwaService() {
     if (
       event.key !== NOTIFY_KEY &&
       event.key !== SOUND_KEY &&
-      event.key !== ASKED_KEY &&
-      event.key !== "vb.pwaOff"
+      event.key !== ASKED_KEY
     )
       return;
     state.update((value) => ({
       ...value,
       ...readDeviceAlerts(storage, value.permission),
-      dismissed: stored("vb.pwaOff"),
       asked: readAsked(storage),
     }));
     void sync();
@@ -168,6 +169,7 @@ export function createPwaService() {
       account = email;
       accountRevision++;
       observed.clear();
+      observedActivity.clear();
       state.update((value) => ({ ...value, enabling: false, error: "" }));
       void sync();
     },
@@ -285,7 +287,7 @@ export function createPwaService() {
     },
     dismissInstall() {
       if (!active || leaving) return;
-      store("vb.pwaOff", true);
+      storeForVisit(OFFER_OFF, true);
       state.update((value) => ({ ...value, dismissed: true }));
     },
     async install() {
@@ -322,34 +324,49 @@ export function createPwaService() {
       target: (handle: string) => string | null | undefined,
       /** The notification's whole title (shared/notificationTitle.ts): "Ana · Produto", "Agente · Produto", "Ana" in a DM. */
       title: (message: Message) => string,
+      /** A click on the notification: the room opens at its thread, at what you last read (decocms/chat#1403, Hugo). */
+      open: (message: Message) => void,
+      activity?: { chime: boolean },
     ) {
-      if (
-        !active ||
-        leaving ||
-        account !== room.me ||
-        observed.has(`${room.id}:${message.id}`)
-      )
-        return;
-      observed.add(`${room.id}:${message.id}`);
-      if (observed.size > 500) observed.delete(observed.values().next().value!);
-      const policy = notificationPolicy(
-        message,
-        room,
-        thread,
-        document.hidden,
-        get(state),
-        target,
-      );
-      if (policy.chime) sound.play();
+      if (!active || leaving || account !== room.me) return;
+      const key = `${room.id}:${message.id}`;
+      const notices = activity ? observedActivity : observed;
+      if (notices.has(key)) return;
+      notices.add(key);
+      if (notices.size > 500) notices.delete(notices.values().next().value!);
+      const alerts = get(state);
+      const policy = activity
+        ? {
+            chime: activity.chime && alerts.sound,
+            browser: document.hidden && alerts.notifications,
+          }
+        : notificationPolicy(
+            message,
+            room,
+            thread,
+            document.hidden,
+            alerts,
+            target,
+          );
+      if (policy.chime) {
+        if (activity) this.alert();
+        else sound.play();
+      }
       if (policy.browser && get(state).permission === "granted") {
+        const tag = activity
+          ? `vb-activity-${room.id}-${message.thread}`
+          : `vb-${room.id}`;
         try {
           const notification = new Notification(title(message), {
             body: (flatText(message.text) || "📎").slice(0, 180),
-            tag: `vb-${room.id}`,
+            tag,
             icon: "/apple-touch-icon.png?v=deco",
           });
           notification.onclick = () => {
-            if (active) window.focus();
+            if (active) {
+              window.focus();
+              open(message);
+            }
             notification.close();
           };
         } catch {
@@ -360,7 +377,7 @@ export function createPwaService() {
               if (!active || leaving || epoch !== accountRevision) return;
               await reg.showNotification(title(message), {
                 body: (flatText(message.text) || "📎").slice(0, 180),
-                tag: `vb-${room.id}`,
+                tag,
                 icon: "/apple-touch-icon.png?v=deco",
                 data: {
                   url: `/b/${room.id}${message.thread && message.thread !== "main" ? `?t=${encodeURIComponent(message.thread)}` : ""}#m${message.id}`,

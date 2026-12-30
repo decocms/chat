@@ -30,8 +30,6 @@ export const RUM_BROWSERS = [
   "samsung",
   "other",
 ] as const;
-/** web = a browser tab; pwa = the installed web app (display-mode standalone). The desktop app is native, not this page. */
-export const RUM_APPS = ["web", "pwa"] as const;
 /** Viewport width: s < 640 px, m < 901 px (the app's mobile breakpoint), l otherwise. */
 export const RUM_VIEWPORTS = ["s", "m", "l"] as const;
 export const RUM_ROUTES = ["home", "room", "profile", "other"] as const;
@@ -40,11 +38,15 @@ export type RumRoute = (typeof RUM_ROUTES)[number];
 export const RumDevice = z.object({
   os: z.enum(RUM_OS),
   br: z.enum(RUM_BROWSERS),
-  app: z.enum(RUM_APPS),
+  // Accept reports and saved exit markers from older web clients.
+  app: z.pipe(
+    z.enum(["web", "pwa"]),
+    z.transform(() => "web" as const),
+  ),
   vw: z.enum(RUM_VIEWPORTS),
 });
 export type RumDevice = z.infer<typeof RumDevice>;
-/** The rollup's device key: "ios/safari/pwa/s". */
+/** The rollup's device key: "ios/safari/web/s". */
 export const deviceKey = (d: RumDevice) => `${d.os}/${d.br}/${d.app}/${d.vw}`;
 
 // Histogram upper bounds (15 bounds + one overflow bucket = 16 columns b0…b15 in `rum_rollup`).
@@ -91,11 +93,15 @@ export const RUM_NAV_KINDS = ["room", "thread", "dm"] as const;
  *  - idb_full: from the local replica, before the server's answer (a thread: it had messages when it opened).
  *  - idb_partial_plus_network: the room was local, but the view waited for the server (a thread: empty when it
  *    opened, its messages came from the server).
- *  - network_only: no local replica of the room. */
+ *  - network_only: no local replica of the room.
+ *  - prefetch_hit, prefetch_miss: this app does not send them. An open tab with an older app can (the thread prefetch,
+ *    a trial that is gone), and a source that is not here would refuse its whole report. Remove from 2027-01-15. */
 export const RUM_NAV_SOURCES = [
   "idb_full",
   "idb_partial_plus_network",
   "network_only",
+  "prefetch_hit",
+  "prefetch_miss",
 ] as const;
 export type RumNavKind = (typeof RUM_NAV_KINDS)[number];
 export type RumNavSource = (typeof RUM_NAV_SOURCES)[number];
@@ -109,6 +115,11 @@ export const RUM_REPORT_NAVS = 30;
 /** The rollup metric of a navigation: "nav:room:cache". */
 export const navMetric = (kind: RumNavKind, src: RumNavSource) =>
   `nav:${kind}:${src}`;
+/** A thread's screen is full with this many messages: a room keeps the newest five of each thread, so the first paint
+ *  of a thread is often only those, and the rest comes from the server. */
+export const NAV_FILL_ROWS = 15;
+/** The rollup metric of a thread's fill: the input → a full screen of messages, ms. A shorter thread has none. */
+export const fillMetric = (src: RumNavSource) => `nav_fill:${src}`;
 /** Typing: a keystroke's latency (input event → the next frame on screen), ms. */
 export const TYPE_LAT_BOUNDS = [
   8, 16, 24, 33, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 2000, 5000,
@@ -126,7 +137,12 @@ export const ROWS_BOUNDS = [
 export function boundsOf(metric: string): readonly number[] | null {
   if (metric in RUM_VALUES) return RUM_VALUES[metric as RumValue];
   const family = metric.split(":")[0];
-  if (family === "nav" || family === "render" || metric === "idb_read")
+  if (
+    family === "nav" ||
+    family === "nav_fill" ||
+    family === "render" ||
+    metric === "idb_read"
+  )
     return NAV_BOUNDS;
   if (metric === "type_lat") return TYPE_LAT_BOUNDS;
   if (metric === "type_jank") return FRAME_BOUNDS;
@@ -218,6 +234,12 @@ export const RumReportBody = z.object({
           rows: z.optional(z.int().check(z.minimum(0), z.maximum(100_000))),
         }),
       )
+      .check(z.maxLength(RUM_REPORT_NAVS)),
+  ),
+  /** Threads that filled the screen since the last report (NAV_FILL_ROWS messages): source and ms. */
+  fills: z.optional(
+    z
+      .array(z.object({ src: z.enum(RUM_NAV_SOURCES), ms: value(NAV_MAX_MS) }))
       .check(z.maxLength(RUM_REPORT_NAVS)),
   ),
   /** Rooms opened from the local replica, when the server's first answer came: `fresh` = it brought no new
@@ -346,7 +368,7 @@ export function routeKind(path: string): RumRoute {
 /** The coarse device class from the user agent (the agent string itself is not sent). */
 export function deviceClass(
   ua: string,
-  opts: { standalone: boolean; width: number; touchMac?: boolean },
+  opts: { width: number; touchMac?: boolean },
 ): RumDevice {
   const ios = /iP(hone|ad|od)/.test(ua) || (!!opts.touchMac && /Mac/.test(ua));
   const os = ios ? "ios" : /Android/.test(ua) ? "android" : "desktop";
@@ -366,7 +388,7 @@ export function deviceClass(
   return {
     os,
     br,
-    app: opts.standalone ? "pwa" : "web",
+    app: "web",
     vw: opts.width < 640 ? "s" : opts.width < 901 ? "m" : "l",
   };
 }

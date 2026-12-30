@@ -67,9 +67,15 @@ function peopleOf(value: string | undefined): (email: string) => boolean {
   return has;
 }
 /** The flags the app reads from /api/me. `smart_inbox` is on for everyone since 2026-12-15 (Pamela, "Inbox novo para
- *  todos"): it stays in the answer for the native clients and the app versions still open that read it. */
+ *  todos"): it stays in the answer for the native clients and the app versions still open that read it. `native_back`
+ *  (the phone's pages) is on for everyone since 2026-12-23, and this app does not read it: it stays only for open tabs
+ *  with an older app, which go back to the old phone pages without it. Remove it from 2027-01-15. */
 export function meFlags(env: FlagEnv, email: string) {
-  return { ...flagsFor(env, email), smart_inbox: true as const };
+  return {
+    ...flagsFor(env, email),
+    native_back: true as const,
+    smart_inbox: true as const,
+  };
 }
 export function flagsFor(env: FlagEnv, email: string) {
   return {

@@ -1,25 +1,34 @@
 import { get, writable } from "svelte/store";
-import type { InboxThread } from "../../../shared/schemas";
 import { HomeFailure } from "../home/api";
 import type { BrowserApplicationServices } from "./browser";
+import { threadKey } from "./threadInbox";
 
 /** Opening a pinned room's list again within this time shows what it has: at most one read per this time for all
  *  the pinned rooms together, failures included. */
 export const PINNED_FRESH_MS = 30_000;
 
 export type PinnedThreadsSnapshot = {
-  threads: InboxThread[];
+  /** The threads that the last read listed (`${room}/${thread}`). Their heads are in the state module's one thread
+   *  map, as every list's (threadInbox.ts `inboxThreadRows`). */
+  keys: ReadonlySet<string>;
   phase: "idle" | "loading" | "ready" | "error";
 };
 
 /** The threads behind the hover lists of the rooms pinned on the rail (PinnedRooms): your threads of every room,
- *  read once (GET /api/inbox/threads?via=pins, the whole list: one indexed D1 read, no room wakes up) and cut per
- *  room by the list. What it has stays on screen while a new read is on its way, or fails. */
+ *  read once (GET /api/inbox/threads?via=pins, the whole list: one indexed D1 read, no room wakes up) into the state
+ *  module's thread map, and cut per room by the list. What it has stays on screen while a new read is on its way, or
+ *  fails. */
 export function createPinnedThreads(
-  services: Pick<BrowserApplicationServices, "active" | "personal" | "actions">,
+  services: Pick<
+    BrowserApplicationServices,
+    "active" | "personal" | "actions" | "stateModule"
+  >,
   now: () => number = Date.now,
 ) {
-  const state = writable<PinnedThreadsSnapshot>({ threads: [], phase: "idle" });
+  const state = writable<PinnedThreadsSnapshot>({
+    keys: new Set(),
+    phase: "idle",
+  });
   let at = -Infinity,
     account = -1,
     ticket = 0;
@@ -32,7 +41,7 @@ export function createPinnedThreads(
       if (revision !== account) {
         account = revision;
         at = -Infinity;
-        state.set({ threads: [], phase: "idle" });
+        state.set({ keys: new Set(), phase: "idle" });
       }
       if (!again && now() - at < PINNED_FRESH_MS) return;
       at = now();
@@ -48,7 +57,9 @@ export function createPinnedThreads(
           undefined,
           via,
         );
-        if (owns()) state.set({ threads, phase: "ready" });
+        if (!owns()) return;
+        services.stateModule.setThreads(threads);
+        state.set({ keys: new Set(threads.map(threadKey)), phase: "ready" });
       } catch (error) {
         if (!owns()) return;
         if (error instanceof HomeFailure && error.status === 401)

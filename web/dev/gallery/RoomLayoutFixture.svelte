@@ -42,10 +42,12 @@
     documentWidth: "Document width",
     closeDocument: "Close document",
     closeSidebar: "Close sidebar",
+    threads: "Threads",
     closeSheet: "Close panel",
     historyUnconfirmed: "Panel Back is unconfirmed.",
     historyRetry: "Retry panel Back",
     animationUnavailable: "Declared stylesheet animation unavailable.",
+    reload: "Reload",
   };
   onMount(() => {
     const pop = () => owner.consumePop();
@@ -105,7 +107,7 @@
         >Inbox view</Button
       >
       <Button size="sm" onclick={() => owner.toggleSidebar()}
-        >Sidebar rail</Button
+        >Threads bar</Button
       ><Button
         size="sm"
         onclick={() => {
@@ -164,7 +166,7 @@
             class={[
               "min-h-0 overflow-auto bg-card p-4",
               $view.sidebarCollapsed
-                ? "md:animate-room-document-width-rail"
+                ? "md:animate-room-document-width-closed"
                 : "md:animate-room-document-width",
             ]}
           >

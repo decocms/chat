@@ -10,10 +10,19 @@ export const isDmId = (id: string) => /^dm[0-9a-f]{20}$/.test(id);
 /** A person's smart Inbox (src/smartInbox.ts): "si" + 20 hex. One room per person, and only its owner is ever in it. */
 export const isSmartInboxId = (id: string) => /^si[0-9a-f]{20}$/.test(id);
 
-/** A person's chat channel (src/chatChannel.ts): "ch" + 20 hex. Only its owner is in it, and nobody writes in it. */
+/** A person's legacy chat channel (src/chatChannel.ts, 2026-12-16 to 2026-12-18): "ch" + 20 hex. Only its owner is in
+ *  it, and nobody writes in it: its messages moved into the smart Inbox. */
 export const isChatChannelId = (id: string) => /^ch[0-9a-f]{20}$/.test(id);
 /** The channel's name, and who writes in it (the stored author stays "ai"). */
 export const CHANNEL_NAME = "chat";
+/** chat's notice in a smart Inbox, the one conversation "chat" (Pamela, 2026-12-17; Gimenes, msg 3122): its client_id is
+ *  this prefix and "k-" + the admin route's key, or a legacy channel message's id (src/smartInbox.ts moveChannels). */
+export const CHAT_NOTICE_PREFIX = "chat-notice-";
+/** An official notice in the smart Inbox ("Aviso oficial"): chat's notice (src/chatChannel.ts). */
+export const isChatNotice = (m: {
+  author: string;
+  client_id?: string | null;
+}) => m.author === "ai" && !!m.client_id?.startsWith(CHAT_NOTICE_PREFIX);
 /** Why a write in a chat channel is refused. */
 export const CHANNEL_REFUSED = "this conversation is receive-only";
 /** The room commands that a chat channel takes from its owner: reads, and reactions. Every other one is refused, so a
@@ -29,6 +38,10 @@ export const CHANNEL_COMMANDS: ReadonlySet<string> = new Set([
   "needs.summary",
   "brief.dismiss",
 ]);
+
+/** The main room of a deco organization (src/orgMain.ts): "om" + 20 hex, from the organization's id. Every member of the
+ *  organization is in it; it is not closed. */
+export const isOrgMainId = (id: string) => /^om[0-9a-f]{20}$/.test(id);
 
 /** A room of one person: its owner is its only member, whatever the rows say. */
 export const isOwnerOnlyId = (id: string) =>

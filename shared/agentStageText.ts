@@ -1,120 +1,153 @@
-// What an agent's row says when its switch went off with a reason (shared/agentStage.ts AgentStageReason), and what its
-// person does to fix it (Cecilia, room f94aedb83899, Dec 2026: every error tells the user what to do). The app shows the
-// message on the row ("desligou: {message}") and the fix under it, in full.
+// What an agent's row says next to its switch (Pamela, deco.chat thread 7320b629, Dec 2026): one short line for its
+// status (shared/agentStatus.ts) and at most one button. No "desligou: …" and no help block under the row: the server
+// opens a dropped agent again by itself (src/switchSettle.ts), and only a status that needs its person has a button.
+// The line names the machine only when the row does (a phone, or a person with more than one computer).
 import type { AgentKind } from "./agentKinds";
-import type { AgentStageReason } from "./agentStage";
+import type {
+  AgentStatusAction,
+  AgentStatusCounts,
+  AgentStatusKind,
+} from "./agentStatus";
 
 export type AgentStageLang = "pt" | "en";
-export type AgentStageVars = {
-  /** The machine's name as the row shows it. */
-  machine: string;
+export type AgentStatusVars = {
   /** The client's name (KIND_NAME: "Claude Code"). */
   agent: string;
-  kind: AgentKind;
-  /** Its machine's runner opens it; false for a session opened by hand. */
-  managed: boolean;
-  /** What its terminal showed when its runner gave up opening it (off_detail), when it did. */
-  detail?: string;
+  /** The machine's name, only when the row names it. */
+  machine?: string;
 };
-export type AgentStageText = { message: string; fix: string };
 
-const MESSAGE: Record<AgentStageLang, Record<AgentStageReason, string>> = {
+const LINE: Record<AgentStageLang, Record<AgentStatusKind, string>> = {
   pt: {
-    offline: "máquina offline",
-    cli: "o deco.chat da {machine} está desatualizado",
-    runner: "o runner não respondeu",
-    bind: "o {agent} abriu, mas não assumiu este agent",
-    listen: "o {agent} não começou a ouvir",
-    ended: "caiu: o {agent} parou de ouvir",
-    session: "sem sessão do {agent}",
+    listening: "ouvindo",
+    working: "trabalhando",
+    starting: "abrindo o {agent}…",
+    waiting: "esperando a sessão do {agent}…",
+    retrying: "reconectando sozinho…",
+    asleep: "computador dormindo · volta sozinho",
+    stuck: "não conseguiu reconectar",
+    update: "deco.chat desatualizado",
+    install: "{agent} não instalado",
+    needs: "precisa de você na tela dele",
+    asked: "fez uma pergunta pra você na sala",
+    closed: "sessão fechada · reabra no terminal",
+    off: "desligado",
   },
   en: {
-    offline: "machine offline",
-    cli: "deco.chat on {machine} is out of date",
-    runner: "the runner did not answer",
-    bind: "{agent} opened but did not take this agent",
-    listen: "{agent} did not start listening",
-    ended: "dropped: {agent} stopped listening",
-    session: "no {agent} session",
+    listening: "listening",
+    working: "working",
+    starting: "opening {agent}…",
+    waiting: "waiting for the {agent} session…",
+    retrying: "reconnecting on its own…",
+    asleep: "computer asleep · comes back on its own",
+    stuck: "couldn't reconnect",
+    update: "deco.chat out of date",
+    install: "{agent} not installed",
+    needs: "needs you on its screen",
+    asked: "asked you a question in the room",
+    closed: "session closed · reopen it in its terminal",
+    off: "off",
   },
 };
-
-/** The fix of an agent that its machine's runner opens. "session" never happens to one (agentStage). */
-const FIX: Record<AgentStageLang, Record<AgentStageReason, string>> = {
+/** The lines that name the machine when the row names machines. */
+const ON_MACHINE: Partial<
+  Record<AgentStageLang, Partial<Record<AgentStatusKind, string>>>
+> = {
   pt: {
-    offline:
-      "Abra o app deco.chat em {machine} (ou rode deco-chat watch) e ligue de novo.",
-    cli: "Atualize o app deco.chat em {machine} (ou rode npm i -g @decocms/chat@latest) e ligue de novo.",
-    runner:
-      "Reinicie o app deco.chat (ou o deco-chat watch) em {machine} e ligue de novo.",
-    bind: "Ligue de novo. Se falhar, abra o {agent} em {machine} e veja se ele pede login ou confirmação.",
-    listen:
-      "Ligue de novo. Se falhar, abra o {agent} na pasta da sala e {listen}.",
-    ended: "Ligue de novo: o app abre o {agent} outra vez.",
-    session: "Abra o {agent} na pasta da sala e {listen}.",
+    asleep: "{machine} dormindo · volta sozinho",
+    update: "deco.chat desatualizado em {machine}",
+    install: "{agent} não instalado em {machine}",
+    needs: "precisa de você na tela dele, em {machine}",
   },
   en: {
-    offline:
-      "Open the deco.chat app on {machine} (or run deco-chat watch) and turn it on again.",
-    cli: "Update the deco.chat app on {machine} (or run npm i -g @decocms/chat@latest) and turn it on again.",
-    runner:
-      "Restart the deco.chat app (or deco-chat watch) on {machine} and turn it on again.",
-    bind: "Turn it on again. If it fails, open {agent} on {machine} and check whether it asks for a login or a confirmation.",
-    listen:
-      "Turn it on again. If it fails, open {agent} in the room's folder and {listen}.",
-    ended: "Turn it on again: the app opens {agent} again.",
-    session: "Open {agent} in the room's folder and {listen}.",
+    asleep: "{machine} asleep · comes back on its own",
+    update: "deco.chat out of date on {machine}",
+    install: "{agent} not installed on {machine}",
+    needs: "needs you on its screen, on {machine}",
   },
 };
 
-/** After the fix, when the runner gave up opening it: what its client waited at (its screen's last lines). */
-const SHOWED: Record<AgentStageLang, string> = {
-  pt: 'O terminal mostrava: "{detail}".',
-  en: 'The terminal showed: "{detail}".',
+const BUTTON: Record<AgentStageLang, Record<AgentStatusAction, string>> = {
+  pt: { retry: "Tentar de novo", update: "Atualizar", install: "Instalar" },
+  en: { retry: "Try again", update: "Update", install: "Install" },
+};
+/** The tooltip of a button that copies a command. */
+const COPIES: Record<AgentStageLang, string> = {
+  pt: "Copia o comando: {command}",
+  en: "Copies the command: {command}",
 };
 
-/** How a person makes a client listen: the plugin's command in Claude Code, plain words for the others. */
-const LISTEN: Record<AgentStageLang, { claude: string; other: string }> = {
-  pt: {
-    claude: "rode /deco-chat:listen",
-    other: "peça para ele ouvir esta sala",
-  },
-  en: {
-    claude: "run /deco-chat:listen",
-    other: "ask it to listen to this room",
-  },
-};
+const fill = (text: string, vars: Record<string, string | undefined>) =>
+  text.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? "");
 
-/** The text with its placeholders: {machine}, {agent} and {listen}. */
-const fill = (lang: AgentStageLang, text: string, vars: AgentStageVars) => {
-  const words: Record<string, string> = {
-    machine: vars.machine,
-    agent: vars.agent,
-    detail: vars.detail ?? "",
-    listen: LISTEN[lang][vars.kind === "claude" ? "claude" : "other"],
-  };
-  return text.replace(/\{(\w+)\}/g, (_, k: string) => words[k] ?? "");
-};
-
-/** The fix of a session opened by hand that is not running: only its person's terminal brings it back. */
-export function agentHandFix(
+/** The line of a status. With `machine`, a status about the machine names it. */
+export function agentStatusText(
   lang: AgentStageLang,
-  vars: AgentStageVars,
+  kind: AgentStatusKind,
+  vars: AgentStatusVars,
 ): string {
-  return fill(lang, FIX[lang].session, vars);
+  const named = vars.machine ? ON_MACHINE[lang]?.[kind] : undefined;
+  return fill(named ?? LINE[lang][kind], { ...vars });
 }
 
-/** The message and the fix of one reason. A session opened by hand always gets the hand fix: no runner opens it. */
-export function agentStageText(
+/** The button of a status's action. */
+export const agentStatusButton = (
   lang: AgentStageLang,
-  reason: AgentStageReason,
-  vars: AgentStageVars,
-): AgentStageText {
-  return {
-    message: fill(lang, MESSAGE[lang][reason], vars),
-    fix: vars.managed
-      ? fill(lang, FIX[lang][reason], vars) +
-        (vars.detail ? ` ${fill(lang, SHOWED[lang], vars)}` : "")
-      : agentHandFix(lang, vars),
-  };
+  action: AgentStatusAction,
+) => BUTTON[lang][action];
+
+/** "Copia o comando: …" for a button that copies `command`. */
+export const agentStatusCopies = (lang: AgentStageLang, command: string) =>
+  fill(COPIES[lang], { command });
+
+/** How to install Claude Code on each platform. Windows: its installer needs Git for Windows. */
+const CLAUDE_INSTALL = {
+  unix: "curl -fsSL https://claude.ai/install.sh | bash",
+  win32: "irm https://claude.ai/install.ps1 | iex",
+};
+/** The npm package of each client that installs with npm. */
+const NPM: Partial<Record<AgentKind, string>> = {
+  codex: "npm i -g @openai/codex",
+};
+
+/** The command that "Atualizar" and "Instalar" copy: the deco.chat CLI, or the client for its machine's platform
+ *  (fail_detail of a `missing` report: `win32`, `darwin`, `linux`). */
+export function agentStatusCommand(
+  action: "update" | "install",
+  kind: AgentKind,
+  platform?: string | null,
+): string {
+  if (action === "update") return "npm i -g @decocms/chat@latest";
+  if (kind !== "claude") return NPM[kind] ?? "";
+  return platform === "win32" ? CLAUDE_INSTALL.win32 : CLAUDE_INSTALL.unix;
+}
+
+/** The header under "Seus agents": "1 precisa de você · 1 ouvindo · 1 reconectando". "desligados nesta sala" only when
+ *  its person turned them all off. Null when there is no agent to count. */
+export function agentStatusSummary(
+  lang: AgentStageLang,
+  c: AgentStatusCounts,
+): string | null {
+  const total = c.listening + c.starting + c.retrying + c.asleep + c.needsYou;
+  if (!total)
+    return c.off
+      ? lang === "pt"
+        ? "desligados nesta sala"
+        : "off in this room"
+      : null;
+  const pt = lang === "pt";
+  // What needs the person first: the sidebar cuts a long line at its end (thread 7320b629's order did not fit).
+  return [
+    c.needsYou
+      ? pt
+        ? `${c.needsYou} ${c.needsYou === 1 ? "precisa" : "precisam"} de você`
+        : `${c.needsYou} ${c.needsYou === 1 ? "needs" : "need"} you`
+      : "",
+    c.listening ? `${c.listening} ${pt ? "ouvindo" : "listening"}` : "",
+    c.starting ? `${c.starting} ${pt ? "abrindo" : "opening"}` : "",
+    c.retrying ? `${c.retrying} ${pt ? "reconectando" : "reconnecting"}` : "",
+    c.asleep ? `${c.asleep} ${pt ? "dormindo" : "asleep"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

@@ -9,7 +9,7 @@ type Wait = MeResult["waits"][number];
  */
 const keyOf = (wait: Pick<Wait, "book_id" | "ref">) =>
   `${wait.book_id}/${wait.ref}`;
-/** A conversation read a moment ago (room, thread): its u wait, listed or not (the list has a cap, the counts not). */
+/** A conversation (room, thread) that an alert said is unread for you: its u wait. */
 const unreadKey = (room: string, thread: string) => `${room}/u${thread}`;
 export function createOptimisticWaits(clock?: ClientClock) {
   const overlay = createOverlay<Set<string>>({ clock });
@@ -71,16 +71,14 @@ export function createOptimisticWaits(clock?: ClientClock) {
       const keys = new Set(source().filter(match).map(keyOf));
       return keys.size ? overlay.add(keys) : { settle() {} };
     },
-    /** The conversation (room, thread) is read now: its number goes at once, whether its u wait is in the capped
-     *  list or not, until /api/me comes back without it. */
-    hideUnread(room: string, thread: string): Child {
-      // Read now: an alert's guess for it goes too.
+    /** The conversation (room, thread) was read (the state module's `read` or `readRoom`): an alert's guess for it
+     *  goes. The read itself is drawn by the state module. */
+    forget(room: string, thread: string) {
+      if (!arrived.delete(unreadKey(room, thread))) return;
       readRevision++;
-      arrived.delete(unreadKey(room, thread));
-      return overlay.add(new Set([unreadKey(room, thread)]));
+      overlay.touch();
     },
-    /** The counts as drawn: the server's numbers, with the conversations that arrived a moment ago (1 each) and
-     *  without the ones read a moment ago. */
+    /** The counts as drawn: the server's numbers, with the conversations that arrived a moment ago (1 each). */
     applyCounts<C extends Record<string, Record<string, number>>>(
       counts: C,
     ): C {
