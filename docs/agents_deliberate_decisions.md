@@ -10617,3 +10617,25 @@ an image somewhere else.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · feat/bot-reads-its-room · A channel bot reads its room when a member lets it
+
+- Agent: claude-opus-5-6
+- Context: Viktor asked that a system that has its bot in a room reads the room with the bot. Today it must keep the login of a person who is in the room, which has that person's full access and stops when they leave. The maintainer confirms the points below in the review.
+- Decision:
+  - The permission is for one bot in one room (`room_agents.reads`). A member gives it, with `reads` at the install or with `POST .../bots/:botId/reads` for a bot that is already there. Any member can, as any member can install a bot or remove it, and the bot's row in Pessoas says to everybody that it reads the room.
+  - The bots that are installed today read nothing new. No migration turns it on. A system that already reads a room with a member's login can turn it on with that login, and then stop using the login.
+  - The dialog "Adicionar bot" does not offer it: a bot that is added there gets the lines sent to it, as before.
+  - A private room is never read by a bot.
+  - A bot reads less than a member sees: what people and agents say in the open room, with no email and with only the name, type and size of a file.
+  - It reads the history too, also the lines from before the permission. The login that it replaces reads them today.
+  - The permission belongs to the room. It does not end when the member who gave it leaves the room. To end it, a member removes the bot. A pause does not end it, because only the server pauses a bot, when its URL fails.
+  - The room gets no line about it, as for the install of a bot or a person who joins (`src/vibePosts.ts`). The bot's row says it, and the event `channel_bot_read_allowed` keeps who, when, the room and the bot. The desktop, iOS and Android apps list the bots too, and must show it on the row (`Bot.reads`).
+  - The token of a bot that reads gives the history of the room. Thus only its creator, or someone who has the token, can get a new one, also when the bot is in one room. Before, any member could.
+  - A bot that reads the room can also ask if the person who wrote a line is at some email domains (`author_of`). It answers yes or no. Many questions can find the company of an author, and the README says that a bot can ask.
+  - The route takes 30 domains, not 10. The lists of the system that asks have up to 30, and `all_match` needs the full list in one call.
+  - An app that only puts a bot in a room still needs a login with the person's full access. A narrower login is left for later.
+- Other options: let all bots read (a bot that was accepted for the lines sent to it would get more); send each line of the room to the bot's URL (each system would have to keep a copy of the room); ask the room to approve (one more step, for something that each member can already read).
+- Risk: medium. After a member lets it, an outside system gets what is said in that room.
+- Undo: revert the pull request. The column stays, with no use.
+- Status: open

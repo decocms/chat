@@ -31,9 +31,11 @@ import {
   BotAckBody,
   BotImageMeta,
   BotPostBody,
+  BotReadQuery,
   BotThreadBody,
   type Bot,
   type BotFail,
+  type BotReadResult,
   type BotTestResult,
   type InstalledBot,
   type MyBotsResult,
@@ -62,7 +64,9 @@ import { deliver } from "./channelOut";
 import { publicOrigin } from "./host";
 import { track } from "./track";
 import { imageMagic } from "./botImage";
+import { personOf } from "./botRead";
 import { CodedError } from "../shared/errorCodes";
+import { isPrivateRoom } from "../shared/privateRoom";
 import type { Ctx, Env } from "./index";
 
 export const BOT_ID = /^[0-9a-f]{16}$/;
@@ -183,8 +187,15 @@ export async function pickBotHandle(
   };
 }
 
+const NO_READ = "no one let this bot read the room";
 const LIVE = `FROM room_agents ra WHERE ra.kind = '${CHANNEL_KIND}' AND ${LIVE_SEAT("ra")}`;
-type Seat = { agent_id: string; name: string; email: string; on_: number };
+type Seat = {
+  agent_id: string;
+  name: string;
+  email: string;
+  on_: number;
+  reads: number | null;
+};
 
 /** The management side (session auth: the route checked that the person is a member of the room). Any member may
  *  install and uninstall, like a webhook (Jonas, thread 27ee4743, msg 10261). */
@@ -199,13 +210,31 @@ export function botOps(env: Env, email: string) {
     created_at: r.created_at,
     status: s.on_ === 1 ? "active" : "paused",
     avatar_url: r.avatar ? botAvatarUrl(room, id, r.avatar) : null,
+    ...(s.reads ? { reads: true } : {}),
   });
   const seatOf = (room: string, id: string) =>
     env.DB.prepare(
-      `SELECT ra.agent_id, ra.name, ra.email, ra.on_ ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+      `SELECT ra.agent_id, ra.name, ra.email, ra.on_, ra.reads ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
     )
       .bind(room, channelBotEmail(id))
       .first<Seat>();
+  /** A Sala privada is read only by who its owner lets in: no bot reads it (the room never changes kind). */
+  const unreadable = async (room: string): Promise<BotFail | null> =>
+    (await isPrivateRoom(env.DB, room))
+      ? { error: "a bot cannot read a private room", status: 403 }
+      : null;
+  /** The person lets the bot read this room (`botMessagesRoute`), until it is removed from it. */
+  const letRead = async (room: string, id: string, agentId: string) => {
+    await env.DB.prepare(
+      `UPDATE room_agents SET reads = 1 WHERE agent_id = ? AND ${LIVE_SEAT()}`,
+    )
+      .bind(agentId)
+      .run();
+    await track(env, "channel_bot_read_allowed", {
+      user: email,
+      dims: { book: room, bot: id },
+    });
+  };
   /** Switch the seat on and zero the room's failure count. */
   const resume = async (room: string, s: Seat) => {
     await env.DB.prepare(
@@ -221,30 +250,31 @@ export function botOps(env: Env, email: string) {
   };
   /** One bot, many rooms: a rotation or a picture change reaches every room, so with 2 or more live seats only the
    *  bot's creator, or someone who proves the token (`x-bot-token`), may do it. With one seat any member may, as
-   *  before. Returns the 403 to answer, or null. */
+   *  before, but for a new token of a bot that `reads` the room: who has it reads the room, also after they leave it.
+   *  Returns the 403 to answer, or null. */
   const mayChange = async (
     id: string,
     rec: BotRec,
     token: string | undefined,
+    reads = false,
   ): Promise<BotFail | null> => {
     const n = await env.DB.prepare(
       `SELECT count(*) AS n ${LIVE} AND ra.email = ?`,
     )
       .bind(channelBotEmail(id))
       .first<{ n: number }>();
-    if ((n?.n ?? 0) < 2) return null;
+    if ((n?.n ?? 0) < 2 && !reads) return null;
     if (email.toLowerCase() === rec.created_by.toLowerCase()) return null;
     if (token && safeEqual(await sha(token), rec.hash)) return null;
     return {
-      error:
-        "this bot is in more than one room: only the person who created it, or someone with its token, can do this",
+      error: `this bot ${reads ? "reads the room" : "is in more than one room"}: only the person who created it, or someone with its token, can do this`,
       status: 403,
     };
   };
   return {
     async list(room: string): Promise<{ bots: Bot[] }> {
       const { results } = await env.DB.prepare(
-        `SELECT ra.agent_id, ra.name, ra.email, ra.on_ ${LIVE} AND ra.book_id = ? ORDER BY ra.name`,
+        `SELECT ra.agent_id, ra.name, ra.email, ra.on_, ra.reads ${LIVE} AND ra.book_id = ? ORDER BY ra.name`,
       )
         .bind(room)
         .all<Seat>();
@@ -322,6 +352,7 @@ export function botOps(env: Env, email: string) {
         bot_id?: string;
         token?: string;
         from_room?: string;
+        reads?: boolean;
       },
     ): Promise<InstalledBot | BotFail> {
       // A DM is for two people: nothing outside reads it (the bot gets only public lines of a room).
@@ -333,6 +364,8 @@ export function botOps(env: Env, email: string) {
       const name = body.name.replace(/\s+/g, " ").trim();
       if (!name || name.length > NAME_MAX)
         return { error: `name: 1 to ${NAME_MAX} characters`, status: 400 };
+      const no = body.reads ? await unreadable(room) : null;
+      if (no) return no;
       const n = await env.DB.prepare(
         `SELECT count(*) AS n ${LIVE} AND ra.book_id = ?`,
       )
@@ -435,6 +468,7 @@ export function botOps(env: Env, email: string) {
         );
         return { error: "bot not found", status: 404 };
       }
+      if (body.reads) await letRead(room, id, seat.id);
       await track(env, "channel_bot_installed", {
         user: email,
         dims: { book: room, new: !body.bot_id },
@@ -442,7 +476,13 @@ export function botOps(env: Env, email: string) {
       return {
         ...out(
           room,
-          { agent_id: seat.id, name: seat.name, email: seat.email, on_: 1 },
+          {
+            agent_id: seat.id,
+            name: seat.name,
+            email: seat.email,
+            on_: 1,
+            reads: body.reads ? 1 : null,
+          },
           rec,
           id,
         ),
@@ -461,7 +501,7 @@ export function botOps(env: Env, email: string) {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
       const rec = seat ? await getBot(env, id) : null;
       if (!seat || !rec) return { error: "bot not found", status: 404 };
-      const no = await mayChange(id, rec, proof);
+      const no = await mayChange(id, rec, proof, !!seat.reads);
       if (no) return no;
       const token = newToken();
       const next = { ...rec, hash: await sha(token), gen: rec.gen + 1 };
@@ -497,6 +537,16 @@ export function botOps(env: Env, email: string) {
         dims: { book: room, what: "secret" },
       });
       return { ...out(room, seat, next, id), signing_secret: secret };
+    },
+    /** Let a bot that is already in the room read it. */
+    async allowRead(room: string, id: string): Promise<Bot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      const no = await unreadable(room);
+      if (no) return no;
+      if (!seat.reads) await letRead(room, id, seat.agent_id);
+      return out(room, { ...seat, reads: 1 }, rec, id);
     },
     /** Switch a paused bot on again in this room. */
     async resume(room: string, id: string): Promise<Bot | BotFail> {
@@ -653,17 +703,75 @@ async function botSeat(c: Context<Ctx>, id: string, room: string) {
     /^[\w-]{1,64}$/.test(room) &&
     !isDmId(room)
       ? await c.env.DB.prepare(
-          `SELECT ra.agent_id, ra.name ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
+          `SELECT ra.agent_id, ra.name, ra.reads ${LIVE} AND ra.book_id = ? AND ra.email = ?`,
         )
           .bind(room, channelBotEmail(id))
-          .first<{ agent_id: string; name: string }>()
+          .first<{ agent_id: string; name: string; reads: number | null }>()
       : null;
   return { rec, seat };
+}
+
+/** GET /bot/<id>/rooms/<room>/messages?thread=&before=&limit= -> what people and agents say in the room, the newest line
+ *  first (which lines, and what of them: src/botRead.ts), and the room's name. Same Bearer token and live-seat check as
+ *  the post (one 404 for all), then what a member allowed (`letRead`): without it, 403. Its rate is the one of the app's
+ *  own calls: a system that shows the room to its people reads as often as they do. */
+export async function botMessagesRoute(c: Context<Ctx>) {
+  const headers = {
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+  };
+  const fail = (
+    error: string,
+    status: 400 | 403 | 404 | 429 | 503,
+    extra: Record<string, string> = {},
+  ) => c.json({ error }, status, { ...headers, ...extra });
+  const id = c.req.param("id") ?? "",
+    room = c.req.param("room") ?? "";
+  const { seat } = await botSeat(c, id, room);
+  if (!seat) return fail("not found", 404);
+  if (!seat.reads) return fail(NO_READ, 403);
+  const q = BotReadQuery.safeParse(c.req.query());
+  if (!q.success)
+    return fail(
+      "query: thread (main or an id), before (a message's id), limit (1 to 100)",
+      400,
+    );
+  const rate = c.env.RPC_LIMIT ?? c.env.AGENT_LIMIT;
+  if (!(await rate.limit({ key: `botread:${id}` })).success)
+    return fail("rate limited", 429, { "retry-after": "60" });
+  const [book, page] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT title FROM books WHERE id = ? AND deleted_at IS NULL`,
+    )
+      .bind(room)
+      .first<{ title: string }>(),
+    rolloutRpc("botMessages", room, () =>
+      bookStub(c.env, room).botMessages(room, q.data),
+    ),
+  ]);
+  if (!book) return fail("not found", 404);
+  if (!page) return fail("try again", 503, { "retry-after": "10" });
+  c.executionCtx.waitUntil(
+    track(c.env, "channel_bot_read", {
+      dims: { book: room, bot: id, n: page.messages.length },
+    }),
+  );
+  return c.json(
+    {
+      room: { id: room, title: book.title },
+      ...page,
+    } satisfies BotReadResult,
+    200,
+    headers,
+  );
 }
 
 /** GET /bot/<id>/rooms/<room>/members?domains=a.com,b.com -> `{all_match}`: whether the room has at least one person and
  *  every person has an email at one of those domains (no person at all, only bots and webhooks: false). Same Bearer
  *  token and live-seat check as the post (one 404 for all), its own rate key.
+ *  With `author_of=<message id>` -> `{author_match}`: the same about the one person who wrote that line, themself or with
+ *  their agent (a bot's, a webhook's or @vibe's line: false). Only for a line the bot may read: 403 when it does not
+ *  read the room, 404 for any other line.
  *  It answers a yes or a no and never an email, a name or a count: a bot that must answer only inside one company
  *  learns that, not who is in the room. Bots and webhooks (`*.invalid` addresses) are not readers and are skipped. */
 export async function botMembersRoute(c: Context<Ctx>) {
@@ -681,11 +789,11 @@ export async function botMembersRoute(c: Context<Ctx>) {
     .filter(Boolean);
   if (
     !domains.length ||
-    domains.length > 10 ||
+    domains.length > 30 ||
     !domains.every((d) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(d))
   )
     return c.json(
-      { error: "domains: 1 to 10 domains, comma separated" },
+      { error: "domains: 1 to 30 domains, comma separated" },
       400,
       headers,
     );
@@ -694,6 +802,24 @@ export async function botMembersRoute(c: Context<Ctx>) {
       ...headers,
       "retry-after": "60",
     });
+  const matches = (email: string) =>
+    domains.some((d) => email.toLowerCase().endsWith(`@${d}`));
+  const line = c.req.query("author_of");
+  if (line !== undefined) {
+    if (!seat.reads) return c.json({ error: NO_READ }, 403, headers);
+    const author = await rolloutRpc("botLineAuthor", room, () =>
+      bookStub(c.env, room).botLineAuthor(room, Number(line) || 0),
+    );
+    if (author === undefined)
+      return c.json({ error: "try again" }, 503, {
+        ...headers,
+        "retry-after": "10",
+      });
+    if (author === null)
+      return c.json({ error: "author_of: not found" }, 404, headers);
+    const person = personOf(author);
+    return c.json({ author_match: !!person && matches(person) }, 200, headers);
+  }
   const { results } = await c.env.DB.prepare(
     `SELECT email FROM members WHERE book_id = ?`,
   )
@@ -703,11 +829,7 @@ export async function botMembersRoute(c: Context<Ctx>) {
     .map((r) => r.email.toLowerCase())
     .filter((e) => !e.endsWith(".invalid"));
   return c.json(
-    {
-      all_match:
-        people.length > 0 &&
-        people.every((e) => domains.some((d) => e.endsWith(`@${d}`))),
-    },
+    { all_match: people.length > 0 && people.every(matches) },
     200,
     headers,
   );

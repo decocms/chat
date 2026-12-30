@@ -2278,6 +2278,8 @@ export const Bot = z.object({
   status: z.enum(["active", "paused"]),
   /** The bot's one picture, on our own origin (GET /api/books/:id/bot-avatar/:bot_id?v=), or null. */
   avatar_url: z.nullable(z.string()),
+  /** A member let it read this room (GET /bot/:id/rooms/:room/messages). Absent: it gets only the lines sent to it. */
+  reads: z.optional(z.boolean()),
 });
 export type Bot = z.infer<typeof Bot>;
 export const BotsResult = z.object({ bots: z.array(Bot) });
@@ -2307,6 +2309,8 @@ export const InstallBotBody = z.object({
   bot_id: z.optional(z.string()),
   token: z.optional(z.string()),
   from_room: z.optional(z.string()),
+  /** The person lets the bot read this room. */
+  reads: z.optional(z.boolean()),
 });
 export type InstallBotBody = z.infer<typeof InstallBotBody>;
 /** What install and a rotation return. `token` and `signing_secret` come once: with a new bot, a token rotation (`token`)
@@ -2342,6 +2346,37 @@ export const BotAckBody = z.object({
   status: z.enum(["doing", "done", "idle"]),
 });
 export type BotAckBody = z.infer<typeof BotAckBody>;
+/** The query of GET /bot/:id/rooms/:room/messages: one thread (`main` or an id) or, with none, the whole room; the
+ *  lines before the id `before`. */
+export const BotReadQuery = z.object({
+  thread: z.optional(z.string().check(z.regex(/^[\w-]{1,64}$/))),
+  before: z.optional(z.coerce.number().check(z.int(), z.positive())),
+  limit: z._default(
+    z.coerce.number().check(z.int(), z.positive(), z.lte(100)),
+    50,
+  ),
+});
+export type BotReadQuery = z.infer<typeof BotReadQuery>;
+/** A line of the room as a bot reads it (src/botRead.ts). */
+export type BotLine = {
+  id: number;
+  /** `main` or a thread's id. */
+  thread: string;
+  ts: number;
+  text: string;
+  reply_to: number | null;
+  edited: number | null;
+  /** `id`: the person's public id, the bot's or the agent's; null when there is none. Never an email. */
+  from: { kind: "person" | "agent" | "bot"; id: string | null; name: string };
+  /** What is attached, not its content. */
+  files: { name: string; type: string; size: number }[];
+};
+/** What it answers: the room as it is called now, its lines from the newest back, and whether there are older ones. */
+export type BotReadResult = {
+  room: { id: string; title: string };
+  messages: BotLine[];
+  more: boolean;
+};
 export const BotPostBody = z.object({
   text: z.string(),
   thread: z.optional(z.string()),

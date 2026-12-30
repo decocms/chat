@@ -263,6 +263,7 @@ import { type Card, cardOf, cardText } from "./card";
 import { issueCard } from "./reportCard";
 import { poke, pokeBatch } from "./person";
 import { channelBotId } from "../shared/channelBot";
+import { BOT_READS_SQL, botLine, readPeople } from "./botRead";
 import {
   channelEvents,
   linkedAgents,
@@ -440,7 +441,11 @@ import {
   type ForYouHead,
   type ScanLine,
 } from "./forYou";
-import type { InboxThreadReason } from "../shared/schemas";
+import type {
+  BotLine,
+  BotReadQuery,
+  InboxThreadReason,
+} from "../shared/schemas";
 import { pushTo } from "./webpush";
 import { fcmTo } from "./fcm";
 import { bumpStat, ensureHandle } from "./profile";
@@ -12857,6 +12862,44 @@ export class Book extends DurableObject<Env> {
         id,
       )
       .toArray()[0];
+  }
+  /** A page of the room for a channel bot that may read it (src/botRead.ts), the newest line first: one thread, or all
+   *  of them. The route checked the permission. */
+  async botMessages(
+    bookId: string,
+    { thread, before, limit }: BotReadQuery,
+  ): Promise<{ messages: BotLine[]; more: boolean }> {
+    this.bind(bookId);
+    const rows = this.sql
+      .exec(
+        `SELECT * FROM messages WHERE ${thread ? "thread = ? AND " : ""}id < ? AND ${BOT_READS_SQL} ORDER BY id DESC LIMIT ?`,
+        ...(thread ? [thread] : []),
+        before ?? Number.MAX_SAFE_INTEGER,
+        limit + 1,
+      )
+      .toArray();
+    const page = this.messageRows(rows.slice(0, limit));
+    // raw-text: only whether a line may hold a mention, whose names are read then
+    const mentions = page.some((m) => m.text.includes("@"));
+    const [names, people] = await Promise.all([
+      mentions ? this.roomNames() : undefined,
+      readPeople(this.env.DB, page),
+    ]);
+    return {
+      messages: page.map((m) => botLine(m, flatText(m.text, names), people)),
+      more: rows.length > limit,
+    };
+  }
+  /** The author of a line that a channel bot reads (src/channelBot.ts botMembersRoute); null: there is no such line. */
+  async botLineAuthor(bookId: string, id: number): Promise<string | null> {
+    this.bind(bookId);
+    const [row] = this.sql
+      .exec<{ author: string }>(
+        `SELECT author FROM messages WHERE id = ? AND ${BOT_READS_SQL}`,
+        id,
+      )
+      .toArray();
+    return row?.author ?? null;
   }
   // via: the agent's own model name ("Claude Opus 5.5"), shown as "Claude Opus 5.5 de Gui" in the app.
   async agentPost(
