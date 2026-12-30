@@ -75,6 +75,7 @@ import {
   CreateHookBody,
   InstallBotBody,
   InstalledBot,
+  PatchBotBody,
   PatchHookBody,
   type Hook,
   HooksResult,
@@ -690,6 +691,12 @@ export interface ApiServices {
       botId: string,
     ): Promise<{ ok: boolean; why?: string }>;
     uninstall(roomId: string, botId: string): Promise<OkResult | BotFail>;
+    /** Whether the bot may wake, in this room, the agents of the roles that its posts mention. */
+    setWake(
+      roomId: string,
+      botId: string,
+      on: boolean,
+    ): Promise<Bot | BotFail>;
     rotateToken(
       roomId: string,
       botId: string,
@@ -3520,6 +3527,22 @@ export const botsApi = hooksApi
     if (!(await svc.isMember(id))) return c.json(forbidden, 403);
     const r = await svc.bots.uninstall(id, c.req.param("botId"));
     return "error" in r ? c.json(botFail(r), r.status) : c.json(ok, 200);
+  })
+  // Whether the bot may wake, in this room, the agents of the roles that its posts mention.
+  .patch("/api/books/:id/bots/:botId", body(PatchBotBody), async (c) => {
+    const svc = c.get("svc"),
+      id = c.req.param("id");
+    if (!svc.sameOrigin)
+      return c.json({ error: "bad origin" } satisfies ErrorBody, 403);
+    if (!(await svc.isMember(id))) return c.json(forbidden, 403);
+    const r = await svc.bots.setWake(
+      id,
+      c.req.param("botId"),
+      c.req.valid("json").wake,
+    );
+    return "error" in r
+      ? c.json(botFail(r), r.status)
+      : c.json(r satisfies Bot, 200, noStore);
   })
   // The bot's picture in this room: the same raw body, limits and rate limit as a webhook's; the GET route is the webhook's.
   .put("/api/books/:id/bots/:botId/avatar", async (c) => {

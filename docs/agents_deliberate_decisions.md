@@ -10617,3 +10617,13 @@ an image somewhere else.
 - Risk: low
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · feat/channel-bot-role-wake · A bot wakes roles, on purpose
+
+- Agent: claude-opus-5-6
+- Context: A report that a channel bot posts could not start the work of the room's agents. A room webhook can (`mention`). Jonas asked for the same for a bot, with a lock: an agent wakes only on purpose. This changes the decision of 2026-12-09 that a bot's line wakes no agent.
+- Decision: The post route takes `mention` (role names). It wakes the agents of those roles only when a member turned on "Pode acordar agents" for that bot in that room. The switch is in the room's `meta`, any member can change it, it is off for a new bot, and it goes off again when the bot is added again. The bot has its own limit of 10 wakes an hour. An `@` in the text still wakes no agent. Only the post route takes `mention`, not the image and thread routes.
+- Other options: Wake from an `@role` in the text (a report that quotes a name could wake an agent by accident). No switch, as a webhook's `mention` (a bot answers events, so it can loop with an agent more easily than a webhook). Only the person who added the bot can change the switch.
+- Risk: medium. An agent that answers the bot, and a bot that mentions the role again, can loop. The limit of 10 an hour and the rule of 20 agent messages in 10 minutes stop it.
+- Undo: Revert the commit. The `bot_wake:` and `bot_wakes:` keys in `meta` are then not read.
+- Status: open
