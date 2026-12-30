@@ -25,7 +25,8 @@
     "flex h-7 items-center justify-between gap-2",
     "pr-0.5 pl-2",
     // Under the room's name bar when the sidebar has one (`--sidebar-sticky-top`, Sidebar).
-    level === 3 && "sticky top-(--sidebar-sticky-top,0px) z-10 bg-sidebar",
+    level === 3 &&
+      "sticky top-(--sidebar-sticky-top,0px) z-10 bg-sidebar in-data-dm-nav:bg-background",
   ]}
   data-section-header
 >
