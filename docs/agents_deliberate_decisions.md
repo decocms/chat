@@ -10628,7 +10628,12 @@ an image somewhere else.
   - The dialog "Adicionar bot" does not offer it: a bot that is added there gets the lines sent to it, as before.
   - A private room is never read by a bot.
   - A bot reads less than a member sees: what people and agents say in the open room, with no email and with only the name, type and size of a file.
-  - A bot that reads the room can also ask if the person who wrote a line is at some email domains (`author_of`). It answers yes or no.
+  - It reads the history too, also the lines from before the permission. The login that it replaces reads them today.
+  - The permission belongs to the room. It does not end when the member who gave it leaves the room. To end it, a member removes the bot. A pause does not end it, because only the server pauses a bot, when its URL fails.
+  - The room gets no line about it, as for the install of a bot today. The bot's row says it, and the event `channel_bot_read_allowed` keeps who, when, the room and the bot.
+  - The token of a bot that reads gives the history of the room. Thus only its creator, or someone who has the token, can get a new one, also when the bot is in one room. Before, any member could.
+  - A bot that reads the room can also ask if the person who wrote a line is at some email domains (`author_of`). It answers yes or no. Many questions can find the company of an author, and the README says that a bot can ask.
+  - The route takes 30 domains, not 10. The lists of the system that asks have up to 30, and `all_match` needs the full list in one call.
   - An app that only puts a bot in a room still needs a login with the person's full access. A narrower login is left for later.
 - Other options: let all bots read (a bot that was accepted for the lines sent to it would get more); send each line of the room to the bot's URL (each system would have to keep a copy of the room); ask the room to approve (one more step, for something that each member can already read).
 - Risk: medium. After a member lets it, an outside system gets what is said in that room.

@@ -441,7 +441,11 @@ import {
   type ForYouHead,
   type ScanLine,
 } from "./forYou";
-import type { BotLine, InboxThreadReason } from "../shared/schemas";
+import type {
+  BotLine,
+  BotReadQuery,
+  InboxThreadReason,
+} from "../shared/schemas";
 import { pushTo } from "./webpush";
 import { fcmTo } from "./fcm";
 import { bumpStat, ensureHandle } from "./profile";
@@ -12863,15 +12867,14 @@ export class Book extends DurableObject<Env> {
    *  of them. The route checked the permission. */
   async botMessages(
     bookId: string,
-    q: { thread?: string; before?: number; limit: number },
+    { thread, before, limit }: BotReadQuery,
   ): Promise<{ messages: BotLine[]; more: boolean }> {
     this.bind(bookId);
-    const limit = Math.min(Math.max(1, Math.trunc(q.limit)), 100);
     const rows = this.sql
       .exec(
-        `SELECT * FROM messages WHERE ${q.thread ? "thread = ? AND " : ""}id < ? AND ${BOT_READS_SQL} ORDER BY id DESC LIMIT ?`,
-        ...(q.thread ? [q.thread] : []),
-        Math.trunc(q.before ?? 0) || Number.MAX_SAFE_INTEGER,
+        `SELECT * FROM messages WHERE ${thread ? "thread = ? AND " : ""}id < ? AND ${BOT_READS_SQL} ORDER BY id DESC LIMIT ?`,
+        ...(thread ? [thread] : []),
+        before ?? Number.MAX_SAFE_INTEGER,
         limit + 1,
       )
       .toArray();

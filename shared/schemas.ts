@@ -2350,8 +2350,11 @@ export type BotAckBody = z.infer<typeof BotAckBody>;
  *  lines before the id `before`. */
 export const BotReadQuery = z.object({
   thread: z.optional(z.string().check(z.regex(/^[\w-]{1,64}$/))),
-  before: z.optional(z.coerce.number().check(z.positive())),
-  limit: z._default(z.coerce.number().check(z.positive(), z.lte(100)), 50),
+  before: z.optional(z.coerce.number().check(z.int(), z.positive())),
+  limit: z._default(
+    z.coerce.number().check(z.int(), z.positive(), z.lte(100)),
+    50,
+  ),
 });
 export type BotReadQuery = z.infer<typeof BotReadQuery>;
 /** A line of the room as a bot reads it (src/botRead.ts). */

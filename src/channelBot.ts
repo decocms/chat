@@ -224,15 +224,15 @@ export function botOps(env: Env, email: string) {
       ? { error: "a bot cannot read a private room", status: 403 }
       : null;
   /** The person lets the bot read this room (`botMessagesRoute`), until it is removed from it. */
-  const letRead = async (room: string, agentId: string) => {
+  const letRead = async (room: string, id: string, agentId: string) => {
     await env.DB.prepare(
       `UPDATE room_agents SET reads = 1 WHERE agent_id = ? AND ${LIVE_SEAT()}`,
     )
       .bind(agentId)
       .run();
-    await track(env, "channel_bot_reads", {
+    await track(env, "channel_bot_read_allowed", {
       user: email,
-      dims: { book: room },
+      dims: { book: room, bot: id },
     });
   };
   /** Switch the seat on and zero the room's failure count. */
@@ -250,23 +250,24 @@ export function botOps(env: Env, email: string) {
   };
   /** One bot, many rooms: a rotation or a picture change reaches every room, so with 2 or more live seats only the
    *  bot's creator, or someone who proves the token (`x-bot-token`), may do it. With one seat any member may, as
-   *  before. Returns the 403 to answer, or null. */
+   *  before, but for a new token of a bot that `reads` the room: who has it reads the room, also after they leave it.
+   *  Returns the 403 to answer, or null. */
   const mayChange = async (
     id: string,
     rec: BotRec,
     token: string | undefined,
+    reads = false,
   ): Promise<BotFail | null> => {
     const n = await env.DB.prepare(
       `SELECT count(*) AS n ${LIVE} AND ra.email = ?`,
     )
       .bind(channelBotEmail(id))
       .first<{ n: number }>();
-    if ((n?.n ?? 0) < 2) return null;
+    if ((n?.n ?? 0) < 2 && !reads) return null;
     if (email.toLowerCase() === rec.created_by.toLowerCase()) return null;
     if (token && safeEqual(await sha(token), rec.hash)) return null;
     return {
-      error:
-        "this bot is in more than one room: only the person who created it, or someone with its token, can do this",
+      error: `this bot ${reads ? "reads the room" : "is in more than one room"}: only the person who created it, or someone with its token, can do this`,
       status: 403,
     };
   };
@@ -467,7 +468,7 @@ export function botOps(env: Env, email: string) {
         );
         return { error: "bot not found", status: 404 };
       }
-      if (body.reads) await letRead(room, seat.id);
+      if (body.reads) await letRead(room, id, seat.id);
       await track(env, "channel_bot_installed", {
         user: email,
         dims: { book: room, new: !body.bot_id },
@@ -500,7 +501,7 @@ export function botOps(env: Env, email: string) {
       const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
       const rec = seat ? await getBot(env, id) : null;
       if (!seat || !rec) return { error: "bot not found", status: 404 };
-      const no = await mayChange(id, rec, proof);
+      const no = await mayChange(id, rec, proof, !!seat.reads);
       if (no) return no;
       const token = newToken();
       const next = { ...rec, hash: await sha(token), gen: rec.gen + 1 };
@@ -544,7 +545,7 @@ export function botOps(env: Env, email: string) {
       if (!seat || !rec) return { error: "bot not found", status: 404 };
       const no = await unreadable(room);
       if (no) return no;
-      if (!seat.reads) await letRead(room, seat.agent_id);
+      if (!seat.reads) await letRead(room, id, seat.agent_id);
       return out(room, { ...seat, reads: 1 }, rec, id);
     },
     /** Switch a paused bot on again in this room. */
@@ -750,6 +751,11 @@ export async function botMessagesRoute(c: Context<Ctx>) {
   ]);
   if (!book) return fail("not found", 404);
   if (!page) return fail("try again", 503, { "retry-after": "10" });
+  c.executionCtx.waitUntil(
+    track(c.env, "channel_bot_read", {
+      dims: { book: room, bot: id, n: page.messages.length },
+    }),
+  );
   return c.json(
     {
       room: { id: room, title: book.title },

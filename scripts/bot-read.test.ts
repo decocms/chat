@@ -129,6 +129,7 @@ describe("a channel bot reads its room", () => {
       `/bot/${bot.id}/rooms/${path}`,
       { headers: { authorization: `Bearer ${token}` } },
       w.env,
+      { waitUntil: () => {}, passThroughOnException: () => {}, props: {} },
     );
     return { status: r.status, body: await r.json() };
   };
@@ -184,10 +185,35 @@ describe("a channel bot reads its room", () => {
       more: false,
     });
 
+    const what = { book: ROOM, bot: bot.id };
+    expect(
+      w.d1db
+        .query(`SELECT name, user, dims FROM events WHERE name LIKE '%read%'`)
+        .values(),
+    ).toEqual([
+      ["channel_bot_read_allowed", ANA, JSON.stringify(what)],
+      ["channel_bot_read", null, JSON.stringify({ ...what, n: 1 })],
+    ]);
+
     expect((await get(`${ROOM}/messages`, "another-token")).status).toBe(404);
     expect((await get(`${PRIVATE}/messages`)).status).toBe(404);
+    // It is the room's, not of the person who let it.
+    w.d1db.run(`DELETE FROM members WHERE email = ?`, [ANA]);
+    expect((await read()).messages).toHaveLength(1);
     await w.bots.uninstall(ROOM, bot.id);
     expect((await get(`${ROOM}/messages`)).status).toBe(404);
+  });
+
+  test("a new token of a bot that reads goes only to who created it or has its token", async () => {
+    const bia = botOps(w.env as never, BIA);
+    const theirs = (await bia.rotateToken(ROOM, bot.id)) as InstalledBot;
+    expect(theirs.token).toBeString();
+    await w.bots.allowRead(ROOM, bot.id);
+    expect(await bia.rotateToken(ROOM, bot.id)).toMatchObject({ status: 403 });
+    expect(await bia.rotateToken(ROOM, bot.id, theirs.token)).toHaveProperty(
+      "token",
+    );
+    expect(await w.bots.rotateToken(ROOM, bot.id)).toHaveProperty("token");
   });
 
   test("an install can ask for it, but never in a private room", async () => {
@@ -269,8 +295,17 @@ describe("a channel bot reads its room", () => {
     expect(await page("?limit=3&before=4")).toEqual([[3, 2, 1], false]);
     expect(await page("?thread=e1")).toEqual([[4, 2], false]);
     expect(await page("?thread=main&limit=1&before=5")).toEqual([[3], true]);
-    for (const query of ["?limit=101", "?limit=0", "?before=x", "?thread=a/b"])
+    for (const query of [
+      "?limit=101",
+      "?limit=0",
+      "?limit=1.5",
+      "?before=x",
+      "?before=0.5",
+      "?thread=a/b",
+    ])
       expect((await get(`${ROOM}/messages${query}`)).status).toBe(400);
+    w.env.AGENT_LIMIT.limit = async () => ({ success: false });
+    expect((await get(`${ROOM}/messages`)).status).toBe(429);
   });
 
   test("whether a line's author is at a domain, only for a line it reads", async () => {
