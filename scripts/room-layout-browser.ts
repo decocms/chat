@@ -467,7 +467,9 @@ try {
     );
   await page.getByRole("button", { name: "Arrive", exact: true }).click();
   await expect(foot.locator("[data-agent]")).toHaveCount(4);
-  await foot.locator("[data-agent-remove]").first().click({ force: true });
+  // The trash shows with the mouse over its row.
+  await foot.locator("[data-agent]").first().hover();
+  await foot.locator("[data-agent-remove]").first().click();
   await expect(foot.locator("[data-agent]")).toHaveCount(3);
   // A second visit loads with as many rows as the room had.
   await page.getByRole("button", { name: "Unload", exact: true }).click();
