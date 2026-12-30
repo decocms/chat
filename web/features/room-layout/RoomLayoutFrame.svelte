@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { isThreadsBoxShortcut, threadsBox } from "./threadsBox";
+  import {
+    focusThreadsControl,
+    toggleThreadsKeepingFocus,
+  } from "./threadsFocus";
   import { tick, untrack } from "svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
@@ -49,25 +54,32 @@
   const threadsBar = $derived(!$view.mobile && !props.noSidebar);
   const closedBar = $derived(threadsBar && $view.sidebarCollapsed);
   const peeking = $derived(closedBar && $view.sidebarPeek);
+  // Beside the app shell's list, its box is this room's: its ◫ gives the room its width back (the pane's maximum).
+  // This room's effects run before the shell's: the kept choice is read first, or an old one would be written over it.
+  threadsBox.sync();
+  $effect(() => {
+    if (
+      props.noSidebar &&
+      !$view.mobile &&
+      $view.active &&
+      $threadsBox !== $view.sidebarCollapsed
+    )
+      untrack(() => owner.toggleSidebar());
+  });
   let sidebarCell = $state<HTMLElement>();
   const toggleButton = () =>
     root?.querySelector<HTMLElement>("[data-threads-toggle]") ?? null;
   function closePeek(focusToggle: boolean) {
     owner.unpeekSidebar("now");
-    if (focusToggle) toggleButton()?.focus({ preventScroll: true });
+    if (focusToggle) focusThreadsControl(toggleButton());
   }
   // ⌘\ (Ctrl+\) closes the bar or pins it open again; with the bar closed, "/" opens it on its search (the search's
   // own "/", ListTopBar, skips a field that is not drawn).
   function keys(event: KeyboardEvent) {
     if (event.defaultPrevented || !threadsBar || !$view.active) return;
-    if (
-      event.key === "\\" &&
-      (event.metaKey || event.ctrlKey) &&
-      !event.altKey &&
-      !event.shiftKey
-    ) {
+    if (isThreadsBoxShortcut(event)) {
       event.preventDefault();
-      owner.toggleSidebar();
+      toggleThreadsKeepingFocus(() => owner.toggleSidebar());
       return;
     }
     if (
@@ -282,14 +294,12 @@
         data-threads-peek={peeking ? "" : undefined}
         aria-label={peeking ? props.labels.threads : undefined}
         class={[
-          "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip bg-sidebar text-sidebar-foreground",
+          // A box under the top bar, as the side panel's card (SidePanelCard; Pamela, deco.chat thread a2bc8406, mock
+          // "sidebar-box"): the top bar runs over its column, and ◫ in its top row closes it.
+          "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip rounded-xl border border-border bg-background text-sidebar-foreground",
           peeking
-            ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mb-2 ml-px justify-self-start rounded-tr-xl rounded-bl-surface shadow-lg outline-1 outline-hairline animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
-            : [
-                "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px rounded-l-surface",
-                // In its room's color, the whole outline (Gui, sidebar "C · topo"); no color: the divider.
-                props.sidebarEdge || "border-r border-border",
-              ],
+            ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mt-2 mb-4 ml-2 justify-self-start shadow-lg animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
+            : "relative z-10 col-start-1 row-start-2 row-end-6 mt-2 mr-2 mb-4 ml-2",
           closedBar && !peeking ? "hidden" : "flex",
           (focus || (staged && props.stageFull)) && "hidden!",
         ]}
@@ -324,6 +334,14 @@
         </div>
       </aside>
     {/if}
+    {#if !$view.mobile && props.noSidebar}<!-- Beside the app shell's list (the Inbox, a DM): the shell lays this room over
+         the list's column too (AppShell `data-list-beside`), so the top bar runs over the list's box; this keeps the box's
+         place (the shell's 273 px column and an 8 px gap) free under the bar, while the box is open (`data-list-open`). -->
+      <div
+        aria-hidden="true"
+        data-list-space
+        class="col-start-1 row-start-2 row-end-6 hidden w-[281px] in-data-list-open:block"
+      ></div>{/if}
     {#if closedBar && !peeking}<!-- B: the chat's left edge, 8 px, peeks too (the same wait, so the pointer on its way to the
          rail does not open it). -->
       <div
@@ -345,7 +363,7 @@
           // right and bottom (the left one falls outside the room and is cut; the list's border-r is that side), as a
           // room's surface and the desktop app have it (Pamela, deco.chat thread fec75e0e).
           props.noSidebar
-            ? "rounded-r-surface shadow-edge"
+            ? "rounded-r-surface shadow-edge in-data-list-beside:ml-px in-data-list-beside:rounded-surface"
             : "ml-px rounded-surface shadow-edge",
           split || props.overlayOpen || carded ? "col-end-4" : "col-end-3",
         ]}
@@ -355,14 +373,22 @@
       data-room-header
       class={[
         // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
-        "relative z-30 col-start-2 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
+        "relative z-30 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
+        // Desktop: over the threads box's column too (thread a2bc8406), and over the shell's list beside this room.
+        threadsBar
+          ? "col-start-1"
+          : $view.mobile
+            ? "col-start-2"
+            : "col-start-2 in-data-list-beside:col-start-1",
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
               "mt-2 flex h-room-header items-center border-b border-border pr-3 pl-5",
               // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
               // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
-              (props.overlayOpen || (carded && !split)) && "col-end-4",
+              props.overlayOpen || (carded && !split)
+                ? "col-end-4"
+                : "col-end-3",
               columned ? "mr-0" : "mr-2 rounded-tr-surface",
               (focus || (staged && props.stageFull)) && "hidden!",
             ],

@@ -1,4 +1,5 @@
-import { knownTint } from "../app-navigation/tints";
+import { toggleThreadsKeepingFocus } from "../room-layout/threadsFocus";
+import { storedRoomTint } from "../rooms/iconTint";
 import { rowAgo } from "../room-sidebar/inbox";
 import { CODE_COPY, errorText } from "../snackbar/errors";
 import { badge, readPoint, threadBold } from "../../../shared/state/select";
@@ -1808,7 +1809,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             room: value,
             thread,
             roomIcon: icon,
-            roomTint: knownTint(book?.tint),
             locale,
             mutations,
             presence: data ?? undefined,
@@ -1823,7 +1823,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             onpin:
               display.sidebarCollapsed && !display.mobile
                 ? () => {
-                    if (current()) layout.toggleSidebar();
+                    if (current())
+                      toggleThreadsKeepingFocus(() => layout.toggleSidebar());
+                  }
+                : undefined,
+            // The bar open on a computer: ◫ in its top row closes it, as ⌘\ does (Pamela, thread a2bc8406).
+            onclosebar:
+              !display.sidebarCollapsed && !display.mobile
+                ? () => {
+                    if (current())
+                      toggleThreadsKeepingFocus(() => layout.toggleSidebar());
                   }
                 : undefined,
             onrenameroom: () => {
@@ -1855,6 +1864,8 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             owner: mutations,
             vb: sidebarBridge,
             roomIcon: icon,
+            // The top bar's pill: the member's color, else the icon's (rooms/iconTint.ts); null: the pill guesses it.
+            roomTint: storedRoomTint(book?.tint, book?.icon_tint),
             // In the main chat the threads list is a page of the room (`?threads=1`), so Back from a thread comes back
             // to it; the phone's Threads and Chat swap it in place (Gui #1512). In a thread it opens over the thread,
             // as before, with the thread marked.

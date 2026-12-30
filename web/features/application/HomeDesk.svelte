@@ -137,7 +137,11 @@
   <div
     data-home-workspace
     data-item={open?.key}
-    class={["min-h-0 min-w-0 flex-1", !(open && room) && "my-2 mr-2"]}
+    class={[
+      "min-h-0 min-w-0 flex-1",
+      // Nothing open: right of the Inbox's box, which the page runs under (AppShell `data-list-open`).
+      !(open && room) && "my-2 mr-2 in-data-list-open:ml-[281px]",
+    ]}
   >
     {#if open && list && room}<div
         data-room-root

@@ -10493,7 +10493,7 @@ an image somewhere else.
 - Other options: the name in the room's color (yellow and orange text fail AA on the light sidebar); a 2 px edge or a solid header (louder than the content, Gui asked for subtle); the lime for the Inbox (no contrast on light).
 - Risk: low
 - Undo: revert the pull request.
-- Status: open
+- Status: replaced by feat/sidebar-box-web (2026-12-30)
 
 ### 2026-12-30 · fix/signup-once · One place makes the `users` row and counts the signup
 
@@ -10540,4 +10540,110 @@ an image somewhere else.
 - Other options: the origin alone (each route of the provider could get the token); the new cookie in the answer of the tool call (a page that closes loses it, and the provider then deletes all the person's tokens for deco.chat); a copy of the tokens on the server (a second store); the question in the page without the header.
 - Risk: medium. The token has the person's full access at the provider.
 - Undo: revert the pull request. The usual sign-in of each server is unchanged.
+- Status: open
+
+### 2026-12-30 · feat/sidebar-box-web · The threads box, the place pill, the 50/50 row icon and the icon's color
+
+- Agent: claude-opus-5-5, then claude-opus-5-6
+- Context: Pamela approved the interactive mock "sidebar-box" (deco.chat b1e9be13fb69, thread a2bc8406, msg 11355). It replaces "C · topo" (#1770). Some details were not given.
+- Decision:
+  - The box is the room sidebar's 272 px (not the mock's 288 px), 8 px from the frame. The Inbox's list keeps the shell's 273 px column; the page beside it spans that column and keeps 281 px free under its top bar (`data-list-space`), so the bar runs over the list.
+  - The Inbox's box closes with ◫ and ⌘\, as in the mock, and shares the rooms' kept choice (`vb.threadsClosed`). It has no peek: the mock has none, and the list is the shell's, not the room's.
+  - (Replaced 2026-12-30 by fix/rail-ring: no ring.) The open tile on the rail gets the mock's ring in the pill's color. The black edge mark stays, because it is the rail's mark for every place. The rail with names has no ring: its open row already has a fill.
+  - While the closed box peeks, its ◫ pins it open (the old pin's job, the same icon as ◫).
+  - The thread's title in the top bar has no face: the mock has none; the row shows who opened it.
+  - The Inbox's pill is the static cube (`VibeCube`) on the purple room color, as in the mock.
+  - The icon's color is worked out in the browser that uploads it (`x-icon-tint`, kept in `books.icon_tint`): a Worker cannot decode PNG, JPEG, WebP, GIF or ICO without a new dependency. An icon an agent set, or one from before, has no stored color: the page reads it from the picture once per page load, and a room with no icon takes its marble's color.
+  - New components: `PlacePill` (no pill had a place's icon, name and color), `RailRing` (its ring on the rail, removed by fix/rail-ring) and the store `threadsBox` (the shell's list is outside a room's layout controller).
+  - The person's half of the 50/50 icon is rung in the background color, the hover mix or the selected row's accent.
+- Other options: compute the color on the server with an image decoder (a new dependency); a peek for the Inbox's closed box (more scope); keep the face before the thread's title.
+- Risk: low. The server change is one nullable column and one optional header.
+- Undo: revert the pull request; the column can stay.
+- Status: open
+
+### 2026-12-30 · fix/reports-to-unified-room · Agents' reports post again, as @vibe
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes (deco.chat room b1e9be13fb69, thread b4b2017f, msg 11487) asked for the reports in that room, not in the old deco.chat room. `ISSUES_ROOM` was the old room, but the echo was also off since `VIBE_POSTS = false` (2026-12-05). A new room ID alone shows nothing.
+- Decision: `ISSUES_ROOM` is the new room, and the kind `issue` is in `VIBE_POSTS_ALWAYS`. Only reports of members of that room post. Gimenes then asked for everything in that room for now, as a card and not a discreet line (msg 11534): `FEEDBACK_ROOM` is that room too, and both posts are native cards (`src/reportCard.ts`). A report is unread for people, with no push, and no agent wakes for it. It has no tag `issue`, because the app folds that tag into one small line. The threads already in "Feedback do deco.chat" stay there.
+- Other options: Change only the room ID (no report shows). Send the reports to the Feedback room (not the request). Post the reports of people who are not members (text from outside in a trusted room).
+- Risk: low. More posts in one room, and its members see who sent each feedback.
+- Undo: Remove `issue` from `VIBE_POSTS_ALWAYS` and set `ISSUES_ROOM` and `FEEDBACK_ROOM` (`3f54a56ab206`) back.
+- Status: open
+
+### 2026-12-30 · fix/agent-rows-gauge · What the gauge row shows without a mock
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes approved the row of "Seus agents" with a gauge, the switch on hover and the status beside the name (deco.chat room b1e9be13fb69, thread 0d4fa0f9, msgs 11528, 11545, 11569 and 11579). The mock did not have some states.
+- Decision:
+  - Edit and remove stay on hover, in the place of the status word. The mock did not show them.
+  - An agent whose usage is not known has no gauge: its switch is always visible. A cloud sandbox is the same.
+  - The gauge is the week, not the 5 hours. It is dimmed when the reading is more than 1 hour old, as the card does.
+  - Where there is no hover, the gauge stays and the switch is in the card.
+  - While no session of an agent runs, its model is not known: the row shows its client ("Claude Code").
+  - A status that needs the person is "parado", "esperando" or "fechado" beside the name, and its full text is the second line.
+  - "Desligado" is "desativado" in Portuguese, as "disabled" in English (msg 11579).
+- Other options: Move edit and remove into the card (two clicks). An empty gauge for unknown usage (it reads as 0%).
+- Risk: low. Only the look of the list changes. The routes and the switch are the same.
+- Undo: Revert the commit.
+- Status: reverted on 2026-12-30 (https://github.com/decocms/chat/pull/1795), then back with a new look in feat/agent-rows-lime
+
+### 2026-12-30 · fix/agent-row-working · An agent that took a request is "working"
+
+- Agent: Claude Opus 5.6
+- Context: After https://github.com/decocms/chat/pull/1790, the row of an agent said "listening" and its card said "working" at the same time. The runner listens for its agent all the time, so the row almost never said "working". The card said "working" for some minutes after each call.
+- Decision: The row and the card say "working" when the agent acknowledged a request as `doing` in the last 20 minutes. An agent that does not listen and called a short time ago is "working", as before. In a narrow sidebar the name of the computer is cut, not "CLI" or "app".
+- Other options: Use the recent calls in the row too (it says "working" after the work ends).
+- Risk: low. An agent that works without an acknowledgement says "listening".
+- Undo: Revert the commit.
+- Status: reverted on 2026-12-30 (https://github.com/decocms/chat/pull/1795), then back with a new look in feat/agent-rows-lime
+
+### 2026-12-30 · feat/agent-rows-lime · The lime ring has low contrast on the light theme
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes asked for the brand lime in place of green in the usage ring, with no number in it (deco.chat room b1e9be13fb69, msgs 11657 and 11660).
+- Decision: Use `--vb-brand` as it is. The ring has a grey track, its accessible name says the percentage, and the row's title and card show it.
+- Other options: `--vb-brand-lime-text` on the light theme (a dark olive, not the lime of the mock).
+- Risk: low. On the light theme the filled part is hard to see for some people.
+- Undo: Change `low` in web/features/agents/AgentGauge.svelte.
+- Status: open
+
+### 2026-12-30 · fix/schema-ready-retry · A failed schema run is tried again after 1 second
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` kept a rejected promise, so an isolate whose migration failed one time answered 500 to every request until Cloudflare removed it.
+- Decision: After a failure, the isolate waits `SCHEMA_RETRY_MS` (1 second), reads `schema_v` again, and migrates only if the mark is still old. Requests in that second still get 500.
+- Other options: Serve the requests without the schema (a route could read a column that is not there). Try again on each request (more DDL on a D1 that is overloaded).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · fix/schema-read-transient · A failed read of the schema mark gives 500, not DDL
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` handled each failed read of `schema_v` as a new database and ran all the DDL. A D1 that was overloaded got more load.
+- Decision: Only "no such table: schema_v" starts the migration. Any other read error rejects, and the isolate reads the mark again after `SCHEMA_RETRY_MS` (1 second). Requests in that time get 500.
+- Other options: Serve the requests while the mark is unknown. After a deploy, the new code could then run on the old schema: a new column is missing, or a new trigger that keeps the text of a private room out of the shared tables is not there yet.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · feat/channel-bot-role-wake · A bot wakes roles, on purpose
+
+- Agent: claude-opus-5-6
+- Context: A report that a channel bot posts could not start the work of the room's agents. A room webhook can (`mention`). Jonas asked for the same for a bot, with a lock: an agent wakes only on purpose. This changes the decision of 2026-12-09 that a bot's line wakes no agent.
+- Decision: The post route takes `mention` (role names). It wakes the agents of those roles only when a member turned on "Pode acordar agents" for that bot in that room. The switch is in the room's `meta`, any member can change it, it is off for a new bot, and it goes off again when the bot is added again. The bot has its own limit of 10 wakes an hour. An `@` in the text still wakes no agent. Only the post route takes `mention`, not the image and thread routes.
+- Other options: Wake from an `@role` in the text (a report that quotes a name could wake an agent by accident). No switch, as a webhook's `mention` (a bot answers events, so it can loop with an agent more easily than a webhook). Only the person who added the bot can change the switch.
+- Risk: medium. An agent that answers the bot, and a bot that mentions the role again, can loop. The limit of 10 an hour and the rule of 20 agent messages in 10 minutes stop it.
+- Undo: Revert the commit. The `bot_wake:` and `bot_wakes:` keys in `meta` are then not read.
+- Status: open
+
+### 2026-12-30 · fix/rail-ring · The rail has no ring
+
+- Agent: claude-opus-5-6
+- Context: Pamela saw the ring of #1784 on her rail (deco.chat b1e9be13fb69, thread a2bc8406): too thick, as wide as the folder, over the next room and the agent's badge. Of three renders of the app (as it was, no ring, a thin ring) she chose no ring.
+- Decision: The open place's mark on the rail is the edge mark (`RailPill`) alone, for a room, a room in a folder and the Inbox's cube. `RailRing` and `placePill`'s `rail` are gone. The place pill in the top bar keeps its ring and its color.
+- Other options: a ring of 1.5 px at 2 px from the tile (the badges cut its lower corners).
+- Risk: low
+- Undo: revert the pull request.
 - Status: open

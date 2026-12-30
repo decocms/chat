@@ -24,6 +24,8 @@ import {
   isDmId,
   isSmartInboxId,
 } from "../shared/dm";
+import { ROLE_NAME } from "../shared/roles";
+import { HOOK_MENTION_ROLES_MAX } from "../shared/webhookBot";
 import * as z from "zod/mini";
 import type { Context } from "hono";
 import { ClientIdSchema } from "../shared/commands";
@@ -257,6 +259,14 @@ export function botOps(env: Env, email: string) {
       // Who made each one, by display name (the bot's card, Gimenes msg 12290): users.name, else their @handle.
       const by = [...new Set(bots.map((b) => b.created_by))];
       const names = new Map<string, string | null>();
+      const wakes = bots.length
+        ? await rolloutRpc("botsThatWake", room, () =>
+            bookStub(env, room).botsThatWake(
+              room,
+              bots.map((b) => channelBotEmail(b.id)),
+            ),
+          )
+        : undefined;
       if (by.length) {
         const { results: users } = await env.DB.prepare(
           `SELECT email, name, handle FROM users WHERE email IN (${by.map(() => "?").join(",")})`,
@@ -270,6 +280,7 @@ export function botOps(env: Env, email: string) {
         bots: bots.map((b) => ({
           ...b,
           created_by_name: names.get(b.created_by) ?? null,
+          wake: !!wakes?.includes(channelBotEmail(b.id)),
         })),
       };
     },
@@ -435,6 +446,11 @@ export function botOps(env: Env, email: string) {
         );
         return { error: "bot not found", status: 404 };
       }
+      // It wakes no agent here until a member says so, also when it was in this room before.
+      if (body.bot_id)
+        await rolloutRpc("setBotWake", room, () =>
+          bookStub(env, room).setBotWake(room, seat.email, false),
+        );
       await track(env, "channel_bot_installed", {
         user: email,
         dims: { book: room, new: !body.bot_id },
@@ -497,6 +513,23 @@ export function botOps(env: Env, email: string) {
         dims: { book: room, what: "secret" },
       });
       return { ...out(room, seat, next, id), signing_secret: secret };
+    },
+    /** Lets the bot wake, in this room, the agents of the roles that its posts mention (Book.botMentionPost), or stops
+     *  it. Any member, like a webhook's `wake`; the bot itself never sets it. */
+    async setWake(
+      room: string,
+      id: string,
+      on: boolean,
+    ): Promise<Bot | BotFail> {
+      const seat = BOT_ID.test(id) ? await seatOf(room, id) : null;
+      const rec = seat ? await getBot(env, id) : null;
+      if (!seat || !rec) return { error: "bot not found", status: 404 };
+      await bookStub(env, room).setBotWake(room, channelBotEmail(id), on);
+      await track(env, "channel_bot_wake", {
+        user: email,
+        dims: { book: room, on },
+      });
+      return { ...out(room, seat, rec, id), wake: on };
     },
     /** Switch a paused bot on again in this room. */
     async resume(room: string, id: string): Promise<Bot | BotFail> {
@@ -637,8 +670,10 @@ export function botOps(env: Env, email: string) {
  *  Public: the token is the key. The bot answers as itself, in a room where it has a live seat, through the same
  *  Book.agentPost as any agent's. Not quiet: its line is unread and push like any line, and counts as an
  *  agent's in a loop of agents (src/agentRun.ts). It may @mention people like any line. It wakes no agent (Book.wakePlan: a final empty wake for every
- *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot is only
- *  text: a loop between a bot and an agent has no first step. */
+ *  seat, whoever it names) and sends no event to a bot (src/channelOut.ts), so a mention of an agent or a bot in the
+ *  text is only text. One exception, on purpose: `mention` (role names) wakes the agents of those roles when a member
+ *  allows it for this bot in this room (`setWake`), at most HOOK_WAKE_PER_HOUR times an hour and never in a loop of
+ *  agents (Book.botMentionPost). */
 /** The bot behind the Bearer token and its live seat in `room`, or nulls. Unknown bot, wrong token, no live seat in this
  *  room (never installed, uninstalled, a DM) and a rotated key: one answer, so nobody learns which. The seat is read from
  *  D1, so an uninstall cuts at once, KV or not. */
@@ -971,10 +1006,18 @@ export async function botPostRoute(c: Context<Ctx>) {
   }
   const body = BotPostBody.safeParse(json);
   const shape =
-    'body: {"text": string, "thread"?: string, "reply_to"?: number, "client_id"?: string}';
+    'body: {"text": string, "thread"?: string, "reply_to"?: number, "client_id"?: string, "mention"?: string[]}';
   // raw-text: the bot's own input, before it is stored (linkText runs in agentPost)
   if (!body.success || !body.data.text.trim()) return fail(shape, 400);
-  const { text, thread, reply_to, client_id } = body.data;
+  const { text, thread, reply_to, client_id, mention = [] } = body.data;
+  if (
+    mention.length > HOOK_MENTION_ROLES_MAX ||
+    mention.some((r) => !ROLE_NAME.test(r))
+  )
+    return fail(
+      `mention: at most ${HOOK_MENTION_ROLES_MAX} role names (lowercase letters, digits, _ and -)`,
+      400,
+    );
   const clientId = client_id ?? c.req.header("idempotency-key");
   if (clientId !== undefined && !z.safeParse(ClientIdSchema, clientId).success)
     return fail("client_id: 8 to 64 characters of A-Z a-z 0-9 _ -", 400);
@@ -988,16 +1031,28 @@ export async function botPostRoute(c: Context<Ctx>) {
   // It answers public lines only: a reply to a private line, a line for one person or a line that is not in the room is a 404.
   if (reply_to !== undefined && !(await stub.publicLine(room, reply_to)))
     return fail("reply_to: not found", 404);
-  const posted = await postAsBot(
-    stub,
-    room,
-    id,
-    seat,
-    text,
-    thread ?? "",
-    reply_to,
-    clientId,
-  );
+  // A line with roles always has a key: when botMentionPost fails (a room that still runs the code from before it), the
+  // plain post below never writes the line twice.
+  const key = clientId ?? (mention.length ? crypto.randomUUID() : undefined);
+  const mentioned = mention.length
+    ? await rolloutRpc(
+        "botMentionPost",
+        room,
+        async () =>
+          await stub.botMentionPost(room, channelBotEmail(id), {
+            text,
+            thread: thread ?? "",
+            mention,
+            agentName: seat.name,
+            agentId: seat.agent_id,
+            replyTo: reply_to,
+            clientKey: `bot:${id}:${key}`,
+          }),
+      )
+    : undefined;
+  const posted =
+    mentioned ??
+    (await postAsBot(stub, room, id, seat, text, thread ?? "", reply_to, key));
 
   if (!posted.ok) {
     if (posted.error?.startsWith("unknown thread"))
@@ -1010,13 +1065,27 @@ export async function botPostRoute(c: Context<Ctx>) {
     );
   }
   c.executionCtx.waitUntil(
-    track(c.env, "channel_bot_posted", { dims: { book: room } }),
+    track(c.env, "channel_bot_posted", {
+      dims: {
+        book: room,
+        ...(mentioned?.ok ? { woke: !!mentioned.woke } : {}),
+      },
+    }),
   );
   return c.json(
     {
       ok: true,
       id: posted.id,
       ...("repeat" in posted ? { repeat: true } : {}),
+      ...(mentioned?.ok
+        ? {
+            ...(mentioned.woke === undefined ? {} : { woke: mentioned.woke }),
+            mentioned: mentioned.mentioned,
+            ...(mentioned.unknown_mentions.length
+              ? { unknown_mentions: mentioned.unknown_mentions }
+              : {}),
+          }
+        : {}),
     },
     200,
     headers,

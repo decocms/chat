@@ -6,6 +6,7 @@ import type { Env } from "./index";
 import { isFeedbackFileType, type FeedbackBody } from "../shared/schemas";
 import { isTestEmail } from "../shared/testPeople";
 import { bookStub, storeFile } from "./rooms";
+import { feedbackCard } from "./reportCard";
 import { inboxRoomOf } from "./smartInbox";
 import { track } from "./track";
 
@@ -44,16 +45,20 @@ export function feedbackTitle(b: Pick<FeedbackBody, "kind" | "text">) {
   return `${KINDS[b.kind].pt}: ${start || "sem texto"}`;
 }
 
-/** The thread's first message: kind and who, the text quoted, then where it came from. */
-export function feedbackText(b: FeedbackBody, email: string) {
-  const where = [
-    b.system && plain(b.system),
-    b.version && `versão ${plain(b.version)}`,
-    !b.system && b.via && plain(b.via), // the system line already says web or app
-    b.page && plain(b.page),
-  ].filter(Boolean);
-  const input = b.text; // raw-text: the person's input from the dialog, not a stored message
-  return `${KINDS[b.kind].icon} **${KINDS[b.kind].pt}** · ${email}\n\n${quote(input)}${where.length ? `\n\n${where.join(" · ")}` : ""}`;
+/** The thread's first message, a card: kind and who, the text, then where it came from. */
+export function feedbackMessage(room: string, b: FeedbackBody, email: string) {
+  return feedbackCard(room, {
+    title: `${KINDS[b.kind].icon} ${KINDS[b.kind].pt}`,
+    who: email,
+    // raw-text: the person's input from the dialog, not a stored message
+    text: b.text
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
+      .trim(),
+    system: plain(b.system || b.via || ""), // the system line already says web or app
+    version: plain(b.version ?? ""),
+    page: plain(b.page ?? ""),
+  });
 }
 
 /** The person's own copy in their Inbox's chat. */
@@ -96,7 +101,7 @@ export async function sendFeedback(
           email,
           key,
           title: feedbackTitle(b),
-          text: feedbackText(b, email),
+          ...feedbackMessage(room, b, email),
           files: b.files,
         });
   if (!posted.ok)

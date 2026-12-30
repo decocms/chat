@@ -384,11 +384,15 @@ const FOR_YOU_READ_ALTER = `ALTER TABLE for_you ADD COLUMN read_id INTEGER`;
 // "Sala privada" (shared/privateRoom.ts): search, the ways in and the agents' delivery read it, so a swallowed ALTER
 // must not be marked as done. Checked the same way.
 const PRIVATE_ALTER = `ALTER TABLE books ADD COLUMN private INTEGER`;
+// The icon's room color (shared/roomTint.ts): /api/me reads it for every person, so a swallowed ALTER must not be marked
+// as done. Checked the same way.
+const ICON_TINT_ALTER = `ALTER TABLE books ADD COLUMN icon_tint TEXT`;
 const CHECKED_COLUMNS = [
   { probe: `SELECT private FROM books LIMIT 0`, alter: PRIVATE_ALTER },
   { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
   { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
   { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
+  { probe: `SELECT icon_tint FROM books LIMIT 0`, alter: ICON_TINT_ALTER },
 ];
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
@@ -417,6 +421,9 @@ const ALTERS = [
   `ALTER TABLE members ADD COLUMN position INTEGER`,
   `ALTER TABLE members ADD COLUMN tint TEXT`,
   `ALTER TABLE books ADD COLUMN icon INTEGER`,
+  // The room color nearest to the icon's main color (shared/roomTint.ts), sent by the browser that uploaded it; a
+  // member's own tint wins over it. Null: unknown (the clients work it out from the picture). See CHECKED_COLUMNS.
+  ICON_TINT_ALTER,
   `ALTER TABLE books ADD COLUMN busy_until INTEGER`,
   `ALTER TABLE members ADD COLUMN opened_at INTEGER`,
   `ALTER TABLE users ADD COLUMN lang TEXT`,
@@ -574,12 +581,26 @@ export const ensureSchema = (db: D1Database) => {
     schemaRetry = undefined;
     schemaReady = run(db);
   }
-  return (schemaReady ??= db
+  return (schemaReady ??= checkSchema(db));
+};
+// A failed run rejects its own requests only: the next request after SCHEMA_RETRY_MS starts here again, so the isolate
+// recovers. It reads the mark first, because another isolate may have finished the migration in the meantime.
+const checkSchema = (db: D1Database): Promise<void> =>
+  db
     .prepare(`SELECT v FROM schema_v WHERE k = 'main'`)
     .first<{ v: string }>()
-    .catch(() => null)
-    .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db))));
-};
+    .catch((error) => {
+      // Only a new database has no mark table. Any other error (D1 is overloaded) says nothing about the schema: a
+      // migration then would add its DDL to the load.
+      if (/no such table: schema_v\b/.test(String(error))) return null;
+      throw error;
+    })
+    .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db)))
+    .catch((error) => {
+      console.error("SCHEMA", String(error));
+      schemaRetry = { at: Date.now() + SCHEMA_RETRY_MS, run: checkSchema };
+      throw error;
+    });
 async function finishSchema(db: D1Database, indexesReady: boolean) {
   try {
     await db.prepare(STALE_ALERTS_ALTER).run();

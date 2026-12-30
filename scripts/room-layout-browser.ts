@@ -467,6 +467,35 @@ try {
     );
   await page.getByRole("button", { name: "Arrive", exact: true }).click();
   await expect(foot.locator("[data-agent]")).toHaveCount(4);
+  // Each agent's status beside its name, the week in its gauge, and the switch over the gauge with the mouse on its row
+  // (Gimenes, thread 0d4fa0f9 msgs 11528, 11545, 11569, 11579).
+  const claude = foot.locator('[data-agent="claude"]');
+  await expect(claude.locator("[data-agent-status]")).toHaveText("working");
+  await expect(
+    foot.locator('[data-agent="opencode"] [data-agent-status]'),
+  ).toHaveText("disabled");
+  await expect(claude.locator('[data-agent-gauge="low"]')).toHaveAccessibleName(
+    /32%/,
+  );
+  await expect(
+    foot.locator('[data-agent="codex"] [data-agent-gauge="full"]'),
+  ).toHaveAccessibleName(/94%/);
+  const over = claude.locator("span:has(> [role=switch])");
+  await expect(over).toHaveCSS("opacity", "0");
+  await claude.hover();
+  await expect(over).toHaveCSS("opacity", "1");
+  await expect(claude.locator("[data-agent-gauge]")).toHaveCSS("opacity", "0");
+  // Edit and remove stay on the switch's line (msg 11657).
+  const middles = await claude
+    .locator("[data-agent-edit], [data-agent-remove], [role=switch]")
+    .evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return Math.round(r.top + r.height / 2);
+      }),
+    );
+  assert.equal(middles.length, 3);
+  assert.equal(new Set(middles).size, 1, `not aligned: ${middles.join()}`);
   // The trash shows with the mouse over its row.
   await foot.locator("[data-agent]").first().hover();
   await foot.locator("[data-agent-remove]").first().click();
@@ -508,6 +537,9 @@ try {
     ...(window as unknown as { addSpots: Set<string> }).addSpots,
   ]);
   assert.equal(spots.length, 1, `Adicionar agent moved: ${spots.join(" | ")}`);
+  // A click on the row opens the agent's card.
+  await foot.locator('[data-agent="codex"] [data-card-trigger]').click();
+  await expect(page.locator('[data-agent-card="codex"]')).toBeVisible();
   report.agentFaces = { loading: loadingFaces, loaded: loadedFaces };
 
   // A thread row's one end slot (RowEnd): a red @, else the red number, else the tasks, else a done thread's ✓. The

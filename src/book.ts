@@ -260,8 +260,9 @@ const ACK_REQUEST_MS = 10 * 60_000;
 /** The error of the triggers that keep one thread per message (Book.requireOneThreadPerMessage). */
 export const ONE_THREAD_PER_MESSAGE = "this message already has a thread";
 import { type Card, cardOf, cardText } from "./card";
+import { issueCard } from "./reportCard";
 import { poke, pokeBatch } from "./person";
-import { channelBotId } from "../shared/channelBot";
+import { CHANNEL_KIND, channelBotId } from "../shared/channelBot";
 import {
   channelEvents,
   linkedAgents,
@@ -3708,14 +3709,12 @@ export class Book extends DurableObject<Env> {
     const m = this.vibeSay("notice", thread || "main", text);
     return m ? (m.id as number) : null;
   }
-  /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM): one @vibe line, tag issue, the app folds
-   *  consecutive ones into one line. Quiet: no unread dot, no inbox bump, so listening Claudes don't wake for it. */
-  issuePost(bookId: string, head: string, what: string) {
+  /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM) as a card (src/reportCard.ts). It has no
+   *  tag "issue": the app folds that tag into one small line. Unread for people, but no push and no agent wakes. */
+  issuePost(bookId: string, a: Parameters<typeof issueCard>[1]) {
     this.bind(bookId);
-    this.vibeSay("issue", "main", `⚠ ${head}\n\n${what}`, {
-      tag: "issue",
-      quiet: true,
-    });
+    const { text, card } = issueCard(bookId, a);
+    this.vibeSay("issue", "main", text, { card, noWake: true, noPush: true });
   }
   /** A person's feedback from the guide menu (src/feedback.ts) in the team's Feedback room: one thread per send, opened
    *  by chat with the kind, the text and where it came from, no owner (the team's triage picks it up). Who sent it is
@@ -3728,6 +3727,7 @@ export class Book extends DurableObject<Env> {
       key: string;
       title: string;
       text: string;
+      card: Card;
       files?: string[];
     },
   ):
@@ -3744,7 +3744,8 @@ export class Book extends DurableObject<Env> {
     const files = a.files?.length
       ? this.files().filter((f) => a.files?.includes(f.id))
       : [];
-    const origin = this.addMessage("main", "ai", a.text, { files }); // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
+    const { text, card } = a; // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
+    const origin = this.addMessage("main", "ai", text, { files, card });
     const thread = this.createEpic(a.title, [], [], "", undefined, {
       from: origin.id,
       by: { author: "ai", kind: "agent" },
@@ -4567,15 +4568,16 @@ export class Book extends DurableObject<Env> {
       msg: 1 as const,
     });
   }
-  /** A room webhook's line that mentions roles (`mention`, Book.hookThread): every agent of the room that runs one of
-   *  them wakes, whoever its person is, and no other agent. As hookWakeAll, in this order: 1. one router_log "wake" row
-   *  for each person with such agents, addressed to those seats only (to_ids), so the gate (src/router.ts) and roleWake
+  /** A line that mentions roles (`mention`): a room webhook's (Book.hookThread), or a channel bot's where a member allows
+   *  it (Book.botMentionPost). `from` is which one, for the router log. Every agent of the room that runs one of them
+   *  wakes, whoever its person is, and no other agent. As hookWakeAll, in this order: 1. one router_log "wake" row for each person with such agents, addressed to those seats only (to_ids), so the gate (src/router.ts) and roleWake
    *  wake them and not the person's other agents; 2. books.last_msg_id moves to the line; 3. a poke to those people.
-   *  The line stays data: no row says it is from anyone's human. Its cap is the hook's wake budget (HOOK_WAKE_PER_HOUR). */
+   *  The line stays data: no row says it is from anyone's human. Its cap is the caller's wake budget (HOOK_WAKE_PER_HOUR). */
   async hookWakeRoles(
     bookId: string,
     m: { id: number; text: string },
     roles: string[],
+    from: "webhook" | "bot" = "webhook",
   ) {
     // The role an agent runs: its live connection's (deco-chat listen --role, agents.role, the same one roleWake reads),
     // else its seat's. A seat is made in the app and bound by machine and folder, so its own role can be empty.
@@ -4592,17 +4594,18 @@ export class Book extends DurableObject<Env> {
     for (const x of seats) by.set(x.email, [...(by.get(x.email) ?? []), x]);
     if (!by.size) return;
     const now = Date.now();
-    const why = `webhook menciona ${roles.map((r) => `@${r}`).join(", ")}`;
+    const why = `${from} menciona ${roles.map((r) => `@${r}`).join(", ")}`;
     await this.env.DB.batch(
       [...by].map(([email, list]) =>
         this.env.DB.prepare(
-          `INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts, to_ids, to_names, to_by) VALUES (?, ?, ?, 'rule', 'wake', ?, 'webhook', 0, 0, ?, ?, ?, ?, 'at') ON CONFLICT DO NOTHING`,
+          `INSERT INTO router_log (book_id, msg_id, email, arm, decision, why, source, ms, cost, text, ts, to_ids, to_names, to_by) VALUES (?, ?, ?, 'rule', 'wake', ?, ?, 0, 0, ?, ?, ?, ?, 'at') ON CONFLICT DO NOTHING`,
         ).bind(
           bookId,
           m.id,
           email,
           why,
-          `webhook: ${m.text}`.slice(0, 200), // raw-text: the router log's preview, as the router writes it
+          from,
+          `${from}: ${m.text}`.slice(0, 200), // raw-text: the router log's preview, as the router writes it
           now,
           JSON.stringify(list.map((x) => x.id)),
           JSON.stringify(list.map((x) => x.name)),
@@ -4632,6 +4635,7 @@ export class Book extends DurableObject<Env> {
     const out = new Map<string, WakePlan>();
     // A channel bot's line (src/channelBot.ts) wakes no agent of anyone: not by a reply to one of them, as the thread
     // owner's news, as "for nobody in particular", nor in a room with roles. It is still unread and push like any line.
+    // The one exception does not pass here: a line that mentions roles, where a member allows it (botMentionPost).
     if (channelBotId(m.author)) {
       const seated = new Set(
         (await roomSeats(this.env.DB, bookId)).map((s) => s.email),
@@ -12761,12 +12765,8 @@ export class Book extends DurableObject<Env> {
     const unclaim = () => {
       if (k) this.sql.exec(`DELETE FROM meta WHERE k = ?`, k);
     };
-    // A mentioned role must be a role of this room (a role file). An unknown one is left out and listed in the answer,
-    // so a feed whose room has no such role still opens its threads.
-    const known = new Set(this.roles().map((r) => r.name));
-    const asked = [...new Set(a.mention ?? [])];
-    const roles = asked.filter((r) => known.has(r));
-    const unknown = asked.filter((r) => !known.has(r));
+    // An unknown role is left out, so a feed whose room has no such role still opens its threads.
+    const { roles, unknown } = this.mentionedRoles(a.mention);
     try {
       const wake =
         (a.wake || roles.length > 0) &&
@@ -12846,6 +12846,122 @@ export class Book extends DurableObject<Env> {
     }
   }
 
+  /** The mentioned names (`mention` of a webhook's or a channel bot's post) that are roles of this room (a role file,
+   *  `agents/<role>.md`), and the ones that are not. */
+  mentionedRoles(mention: string[] = []) {
+    const known = new Set(this.roles().map((r) => r.name));
+    const asked = [...new Set(mention)];
+    return {
+      roles: asked.filter((r) => known.has(r)),
+      unknown: asked.filter((r) => !known.has(r)),
+    };
+  }
+  /** Which of these channel bots a member lets wake agents in this room (`meta` `bot_wake:<email>`). Off when absent. */
+  async botsThatWake(bookId: string, emails: string[]): Promise<string[]> {
+    this.bind(bookId);
+    return emails.filter((e) => this.get(`bot_wake:${e}`) === "1");
+  }
+  /** A member's switch for one bot in this room (src/channelBot.ts `setWake`; an install turns it off). */
+  async setBotWake(bookId: string, email: string, on: boolean) {
+    this.bind(bookId);
+    this.set(`bot_wake:${email}`, on ? "1" : "0");
+  }
+  /** A channel bot's line that mentions roles (`mention`, src/channelBot.ts botPostRoute), posted like any line of the
+   *  bot. The agents that run one of those roles wake for it, and no other agent, when all of this is true: a member
+   *  allows this bot to wake agents here, the bot has wakes left this hour (HOOK_WAKE_PER_HOUR, as a webhook) and the
+   *  thread is not in a loop of agents (src/agentRun.ts). If not, the line is there and wakes no one (`woke: false`).
+   *  A retry of the same line (client_id) wakes no one again. */
+  async botMentionPost(
+    bookId: string,
+    email: string,
+    a: {
+      text: string;
+      thread: string;
+      mention: string[];
+      agentName: string;
+      agentId: string;
+      replyTo?: number;
+      clientKey: string;
+    },
+  ): Promise<
+    | {
+        ok: true;
+        id: number;
+        repeat?: true;
+        woke?: boolean;
+        mentioned: string[];
+        unknown_mentions: string[];
+      }
+    | { ok: false; error?: string }
+  > {
+    this.bind(bookId);
+    const { roles, unknown } = this.mentionedRoles(a.mention);
+    const budget = `bot_wakes:${email}`;
+    const may =
+      roles.length > 0 &&
+      this.get(`bot_wake:${email}`) === "1" &&
+      this.hourBudget(budget, HOOK_WAKE_PER_HOUR, false);
+    const posted = await this.agentPost(
+      bookId,
+      email,
+      a.text, // raw-text: the bot's input to store, not a stored message
+      a.thread,
+      [],
+      "",
+      false,
+      false,
+      a.replyTo,
+      undefined,
+      undefined,
+      undefined,
+      a.clientKey,
+      a.agentName,
+      CHANNEL_KIND,
+      false,
+      false,
+      a.agentId,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      may,
+    );
+    if (!posted.ok || typeof posted.id !== "number")
+      return { ok: false, error: "error" in posted ? posted.error : undefined };
+    const { id } = posted;
+    const answer = {
+      ok: true as const,
+      id,
+      mentioned: roles,
+      unknown_mentions: unknown,
+    };
+    if ("repeat" in posted && posted.repeat) return { ...answer, repeat: true };
+    const line = this.sql
+      .exec<{
+        id: number;
+        thread: string;
+        author: string;
+        kind: string | null;
+        agent_kind: string | null;
+        ts: number;
+      }>(
+        `SELECT id, thread, author, kind, agent_kind, ts FROM messages WHERE id = ?`,
+        id,
+      )
+      .toArray()[0];
+    const woke = may && !!line && !this.looped(line);
+    if (woke) {
+      this.hourBudget(budget, HOOK_WAKE_PER_HOUR);
+      this.ctx.waitUntil(
+        // raw-text: the line's own input, for the router log's preview
+        this.hookWakeRoles(bookId, { id, text: a.text }, roles, "bot").catch(
+          (e) => console.error("bot wake", String(e)),
+        ),
+      );
+    }
+    return { ...answer, woke };
+  }
+
   /** Whether line `id` is one a channel bot may answer (src/channelBot.ts): in this room, not deleted, and public (no
    *  `private_to`, no `for_who`). */
   async publicLine(bookId: string, id: number): Promise<boolean> {
@@ -12889,6 +13005,9 @@ export class Book extends DurableObject<Env> {
     permission?: PermissionTarget,
     /** The task in review this post asks the ok about (post task_id, src/reviewAskRules.ts askTarget). */
     reviewTask?: string,
+    /** The caller wakes the agents itself after the line is stored (Book.botMentionPost): the line's own poke wakes
+     *  none and books.last_msg_id stays, so no listener decides "no wake" before the wake is written. */
+    noWake = false,
   ) {
     this.bind(bookId);
     // An archived room takes no post (an agent's, a webhook's, a bot's): the routes answer 409.
@@ -13037,7 +13156,7 @@ export class Book extends DurableObject<Env> {
           ? { ...choices, target: permission }
           : choices,
       quiet: notify === "silent" || undefined,
-      noWake: hook ? true : undefined,
+      noWake: hook || noWake ? true : undefined,
       noPush: (notify && notify !== "push") || undefined,
       card,
       clientId: clientKey,

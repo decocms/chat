@@ -138,7 +138,32 @@ try {
       await expect(list.locator("[data-brief-dismissed-row]")).toHaveCount(1);
       await page.close();
 
-      // 6. The end: the real "Tudo em dia" with Dex, "Feito hoje" and "Ver as dispensadas".
+      // 6. "Concluir todas" (3) and "Dispensar 2 paradas": the summary built again brings back only the two that got
+      // something new; settled again, each thread still counts once.
+      page = await open("&arrive=batch");
+      await page.getByRole("button", { name: "Concluir todas" }).click();
+      await page.locator("[data-brief-sweep-open]").click();
+      await page.locator("[data-brief-sweep-confirm]").click();
+      await expect(page.locator("[data-brief-undo]")).toHaveCount(0);
+      const batchCta = page.locator("[data-brief-cta]");
+      await expect(batchCta).toContainText(/Feito hoje: 5\s*·\s*6 esperando/);
+      await page.locator("[data-brief-triage]").first().click();
+      const batchTop = page.locator("[data-triage-position]");
+      await expect(batchTop).toHaveText(/Feito hoje: 5\s*·\s*8 esperando/);
+      const batchItem = page.locator("[data-triage-item]").first();
+      for (const [i, key] of ["r2/t7", "r2/t3"].entries()) {
+        await page.keyboard.press("j");
+        await expect(batchItem).toHaveAttribute("data-triage-item", key);
+        await expect(
+          batchItem.locator('[data-triage-back="answer"]'),
+        ).toBeVisible();
+        if (i === 0) await shot(page, `triage-continuous-batch-${tag}.png`);
+      }
+      await page.keyboard.press("e");
+      await expect(batchTop).toHaveText(/Feito hoje: 5\s*·\s*7 esperando/);
+      await page.close();
+
+      // 7. The end: the real "Tudo em dia" with Dex, "Feito hoje" and "Ver as dispensadas".
       page = await open("&state=end&dismissed=1");
       const end = page.locator('[data-brief-end="card"]');
       await expect(end).toBeVisible();
