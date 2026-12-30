@@ -10560,3 +10560,13 @@ an image somewhere else.
 - Risk: low. The server change is one nullable column and one optional header.
 - Undo: revert the pull request; the column can stay.
 - Status: open
+
+### 2026-12-30 · fix/reports-to-unified-room · Agents' reports post again, as @vibe
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes (deco.chat room b1e9be13fb69, thread b4b2017f, msg 11487) asked for the reports in that room, not in the old deco.chat room. `ISSUES_ROOM` was the old room, but the echo was also off since `VIBE_POSTS = false` (2026-12-05). A new room ID alone shows nothing.
+- Decision: `ISSUES_ROOM` is the new room, and the kind `issue` is in `VIBE_POSTS_ALWAYS`. Only reports of members of that room post. Gimenes then asked for everything in that room for now, as a card and not a discreet line (msg 11534): `FEEDBACK_ROOM` is that room too, and both posts are native cards (`src/reportCard.ts`). A report is unread for people, with no push, and no agent wakes for it. It has no tag `issue`, because the app folds that tag into one small line. The threads already in "Feedback do deco.chat" stay there.
+- Other options: Change only the room ID (no report shows). Send the reports to the Feedback room (not the request). Post the reports of people who are not members (text from outside in a trusted room).
+- Risk: low. More posts in one room, and its members see who sent each feedback.
+- Undo: Remove `issue` from `VIBE_POSTS_ALWAYS` and set `ISSUES_ROOM` and `FEEDBACK_ROOM` (`3f54a56ab206`) back.
+- Status: open

@@ -260,6 +260,7 @@ const ACK_REQUEST_MS = 10 * 60_000;
 /** The error of the triggers that keep one thread per message (Book.requireOneThreadPerMessage). */
 export const ONE_THREAD_PER_MESSAGE = "this message already has a thread";
 import { type Card, cardOf, cardText } from "./card";
+import { issueCard } from "./reportCard";
 import { poke, pokeBatch } from "./person";
 import { channelBotId } from "../shared/channelBot";
 import {
@@ -3708,14 +3709,12 @@ export class Book extends DurableObject<Env> {
     const m = this.vibeSay("notice", thread || "main", text);
     return m ? (m.id as number) : null;
   }
-  /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM): one @vibe line, tag issue, the app folds
-   *  consecutive ones into one line. Quiet: no unread dot, no inbox bump, so listening Claudes don't wake for it. */
-  issuePost(bookId: string, head: string, what: string) {
+  /** A Claude's report_issue, shown in deco.chat's product room (ISSUES_ROOM) as a card (src/reportCard.ts). It has no
+   *  tag "issue": the app folds that tag into one small line. Unread for people, but no push and no agent wakes. */
+  issuePost(bookId: string, a: Parameters<typeof issueCard>[1]) {
     this.bind(bookId);
-    this.vibeSay("issue", "main", `⚠ ${head}\n\n${what}`, {
-      tag: "issue",
-      quiet: true,
-    });
+    const { text, card } = issueCard(bookId, a);
+    this.vibeSay("issue", "main", text, { card, noWake: true, noPush: true });
   }
   /** A person's feedback from the guide menu (src/feedback.ts) in the team's Feedback room: one thread per send, opened
    *  by chat with the kind, the text and where it came from, no owner (the team's triage picks it up). Who sent it is
@@ -3728,6 +3727,7 @@ export class Book extends DurableObject<Env> {
       key: string;
       title: string;
       text: string;
+      card: Card;
       files?: string[];
     },
   ):
@@ -3744,7 +3744,8 @@ export class Book extends DurableObject<Env> {
     const files = a.files?.length
       ? this.files().filter((f) => a.files?.includes(f.id))
       : [];
-    const origin = this.addMessage("main", "ai", a.text, { files }); // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
+    const { text, card } = a; // raw-text: the feedback's first message, as sent (src/feedback.ts made it)
+    const origin = this.addMessage("main", "ai", text, { files, card });
     const thread = this.createEpic(a.title, [], [], "", undefined, {
       from: origin.id,
       by: { author: "ai", kind: "agent" },
