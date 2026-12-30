@@ -117,7 +117,7 @@ import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
 import { aiSpend, infraMonitor, recordSends, sharedGrowth } from "./reports";
-import { externalPeople } from "./externalPeople";
+import { sharedExternalPeople } from "./externalPeople";
 import { recordRum } from "./rum";
 import { costsReport } from "./costs";
 import { resolveLink } from "./linkTarget";
@@ -1448,7 +1448,8 @@ export function services(
     },
     growthMetrics: (window, segment, since) =>
       sharedGrowth(env, window, { segment, since }, (p) => ctx.waitUntil(p)),
-    externalPeople: (since) => externalPeople(env, since),
+    externalPeople: (since) =>
+      sharedExternalPeople(env, since, (p) => ctx.waitUntil(p)),
     costs: (window) =>
       costsReport(env, window, Date.now(), (p) => ctx.waitUntil(p)),
   };
