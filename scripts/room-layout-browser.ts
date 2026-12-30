@@ -489,11 +489,17 @@ try {
   await page.waitForTimeout(500);
   const wayBefore = await wayAt();
   await dialog.locator("[data-agent-way]").click();
+  // The page has reduced motion: the film is its last picture, still. With motion it types the prompt and connects.
+  await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(dialog.locator('[data-agent-tutorial="typing"]')).toBeVisible();
   await expect(dialog.locator('[data-agent-tutorial="done"]')).toBeVisible({
     timeout: 15_000,
   });
   assert.deepEqual(await wayAt(), wayBefore, "the way button moved");
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await dialog.locator("[data-agent-way]").click();
   await dialog.locator('[data-agent-bring="codex"]').first().click();
   await expect(dialog).toHaveCount(0);
