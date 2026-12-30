@@ -31,7 +31,7 @@ const LINE: Record<AgentStageLang, Record<AgentStatusKind, string>> = {
     needs: "precisa de você na tela dele",
     asked: "fez uma pergunta pra você na sala",
     closed: "sessão fechada · reabra no terminal",
-    off: "desligado",
+    off: "desativado",
   },
   en: {
     listening: "listening",
@@ -46,9 +46,45 @@ const LINE: Record<AgentStageLang, Record<AgentStatusKind, string>> = {
     needs: "needs you on its screen",
     asked: "asked you a question in the room",
     closed: "session closed · reopen it in its terminal",
-    off: "off",
+    off: "disabled",
   },
 };
+/** The status in one word, beside the agent's name in "Seus agents" (Gimenes, thread 0d4fa0f9 msgs 11569, 11579). What
+ *  a status needs from its person is the line under it (LINE). */
+const WORD: Record<AgentStageLang, Record<AgentStatusKind, string>> = {
+  pt: {
+    listening: "ouvindo",
+    working: "trabalhando",
+    starting: "abrindo",
+    waiting: "esperando",
+    retrying: "reconectando",
+    asleep: "offline",
+    stuck: "parado",
+    update: "parado",
+    install: "parado",
+    needs: "esperando",
+    asked: "esperando",
+    closed: "fechado",
+    off: "desativado",
+  },
+  en: {
+    listening: "listening",
+    working: "working",
+    starting: "opening",
+    waiting: "waiting",
+    retrying: "reconnecting",
+    asleep: "offline",
+    stuck: "stopped",
+    update: "stopped",
+    install: "stopped",
+    needs: "waiting",
+    asked: "waiting",
+    closed: "closed",
+    off: "disabled",
+  },
+};
+export const agentStatusWord = (lang: AgentStageLang, kind: AgentStatusKind) =>
+  WORD[lang][kind];
 /** The lines that name the machine when the row names machines. */
 const ON_MACHINE: Partial<
   Record<AgentStageLang, Partial<Record<AgentStatusKind, string>>>
