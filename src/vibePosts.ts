@@ -26,8 +26,8 @@ export const VIBE_POST_KINDS = [
   "answer_nudge",
   /** A reminder file's text at its time (Book.fireReminders). */
   "reminder",
-  /** An agent's report_issue, echoed in the product room (Book.issuePost): stays on (VIBE_POSTS_ALWAYS). The line is
-   *  quiet: no unread dot, no push, no agent wakes for it. */
+  /** An agent's report_issue, echoed in the product room (Book.issuePost): stays on (VIBE_POSTS_ALWAYS). It is a
+   *  card (src/reportCard.ts): unread for people, but no push and no agent wakes for it. */
   "issue",
   /** "I marked this thread as done" after the router guessed it (Jev markDone). */
   "done_guess",
