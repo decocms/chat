@@ -55,6 +55,7 @@ export function createAppsSession(
   let active = true,
     denied = false,
     filesRequested = false,
+    counted = false,
     generation = 0;
   const current = () => {
     const room = get(state).room;
@@ -264,7 +265,7 @@ export function createAppsSession(
       if (!current()) return;
       const value = get(state);
       if (!value.room) return;
-      trackUse("app_opened");
+      counted = false;
       const known =
         value.connections && appIdentity(value.room, value.connections, target);
       state.update((s) => ({
@@ -276,6 +277,12 @@ export function createAppsSession(
         frameRevision: s.frameRevision + 1,
       }));
       if (!known) load("open");
+    },
+    /** The app that `open` asked for is on screen. A reload or the big view of the same one is not a new open. */
+    loaded() {
+      if (!current() || counted) return;
+      counted = true;
+      trackUse("app_opened");
     },
     back() {
       if (current())

@@ -322,6 +322,7 @@
         );
       else if (ui) bridge.loadHtml(ui.html, ui.csp);
       loading = false;
+      if (!inline) props.owner.loaded();
     } catch (failure) {
       if (failure instanceof AppsFailure && failure.accessDenied)
         props.owner.revoke();

@@ -2,6 +2,7 @@
 // browser, byte by byte, from a private room. It never reaches the network.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
+  errorPlace,
   routeTemplate,
   startAnalytics,
   threadGone,
@@ -63,7 +64,7 @@ const fakes: Record<string, unknown> = {
     return network();
   },
 };
-fakes.window = globalThis;
+fakes.window = fakes.self = fakes.top = globalThis;
 const before = new Map(
   [...Object.keys(fakes), "__dq", "__dqBooted", "__dqRegister"].map((k) => [
     k,
@@ -86,10 +87,11 @@ afterAll(() => {
 });
 
 /** A page like this one with another address or browser; only what startAnalytics reads. */
-const pageWith = (origin: string, navigator: object = {}) =>
+const pageWith = (origin: string, navigator: object = {}, top?: object) =>
   ({
     location: { origin },
     navigator,
+    top,
     addEventListener() {
       throw new Error("no listener");
     },
@@ -98,13 +100,14 @@ const settle = () => Bun.sleep(20);
 const events = () =>
   sent.flatMap(({ init }) => JSON.parse(String(init.body)).events);
 
-test("nothing starts without a key, off chat.decocms.com, or with an opt-out", async () => {
+test("nothing starts without a key, off chat.decocms.com, or in a frame or with an opt-out", async () => {
   startAnalytics(pageWith(SITE)); // the key in the code
   startAnalytics(pageWith(SITE), "");
   startAnalytics(pageWith("https://feat-x-chat.deco-cx.workers.dev"), KEY);
   startAnalytics(pageWith("http://127.0.0.1:8797"), KEY);
   startAnalytics(pageWith(SITE, { globalPrivacyControl: true }), KEY);
   startAnalytics(pageWith(SITE, { doNotTrack: "1" }), KEY);
+  startAnalytics(pageWith(SITE, {}, {}), KEY); // framed by another site
   trackUse("message_sent");
   threadShown(ROOM, THREAD);
   threadGone(ROOM, THREAD);
@@ -122,9 +125,14 @@ test("a private room sends only templates, names and numbers", async () => {
   trackUse("message_sent");
   trackUse("app_opened");
   const error = new TypeError("salary of ana.private");
-  error.stack = `TypeError: salary\n at x (${SITE}/assets/main-AbCd1234.js:12:9)`;
+  error.stack = `TypeError: salary of ana.private\n at x (${SITE}/assets/main-AbCd1234.js:12:9)`;
   page.dispatchEvent(Object.assign(new Event("error"), { error }));
   page.dispatchEvent(Object.assign(new Event("error"), { error }));
+  // Chrome's stack starts with the message, and the message has an address that looks like a frame.
+  const tricky = `x ${SITE}/assets/ana.private-AbCd1234.js:4242:1`;
+  const withFrame = new RangeError(tricky);
+  withFrame.stack = `RangeError: ${tricky}\n    at y (${SITE}/assets/room-AbCd1234.js:7:1)`;
+  page.dispatchEvent(Object.assign(new Event("error"), { error: withFrame }));
   const other = new Error("salary");
   other.name = "ana.private";
   other.stack = `ana.private: salary\n at ${SITE}/b/${ROOM}:3:1`;
@@ -168,6 +176,11 @@ test("a private room sends only templates, names and numbers", async () => {
       "/b/:room",
       { type: "TypeError", file: "main.js", line: 12 },
     ],
+    [
+      "client_error",
+      "/b/:room",
+      { type: "RangeError", file: "room.js", line: 7 },
+    ],
     ["client_error", "/b/:room", { type: "Error", file: "other", line: 0 }],
     ["$pageview", "/u/:person", {}],
     ["$pageview", "/b/:room", {}],
@@ -196,8 +209,29 @@ test("a collector that is down changes nothing in the app", async () => {
 });
 
 test("a page that is not listed is /other", () => {
-  for (const path of ["/", "/settings", "/archived", "/guide"])
+  for (const path of ["/", "/settings", "/archived"])
     expect(routeTemplate(path)).toBe(path);
   for (const path of ["/a/x", "/s/x", "/settings/x", "/ana.private", ""])
     expect(routeTemplate(path)).toBe("/other");
+});
+
+test("an error's place comes from a frame of our build, never from its message", () => {
+  const place = (message: string, stack: string) =>
+    errorPlace(Object.assign(new Error(message), { stack }));
+  const url = `${SITE}/assets/ana.private-AbCd1234.js:4242:1`;
+  const main = `${SITE}/assets/main-AbCd1234.js:12:9`;
+  const found = { file: "main.js", line: 12 };
+  // Chrome; no message; Safari and Firefox.
+  expect(place(url, `Error: ${url}\n    at x (${main})`)).toEqual(found);
+  expect(place("", `Error\n    at x (${main})`)).toEqual(found);
+  expect(place(url, `x@${main}\n@${main}`)).toEqual(found);
+  // Only the message has an address; a message that changed after the stack was made.
+  expect(place(url, `Error: ${url}\n    at <anonymous>`)).toBeNull();
+  expect(place("new", `Error: ${url}\n    at x (${main})`)).toBeNull();
+  // Not a file of the build.
+  for (const file of ["ana.private.js", "x/main-AbCd1234.js", "ana.html"])
+    expect(
+      place("m", `Error: m\n    at x (${SITE}/assets/${file}:1:1)`),
+    ).toBeNull();
+  expect(place("m", `Error: m\n    at x (${SITE}/b/${ROOM}:1:1)`)).toBeNull();
 });
