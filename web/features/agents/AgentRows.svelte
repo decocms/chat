@@ -127,7 +127,8 @@
   const name = (raw: string | null) =>
     machineLabel(raw ?? text("computer"), lang);
   // Its card reads the room's own roster (RoomScene). In the smart Inbox there is no room around it: this list's.
-  if (!agentRoom())
+  const room =
+    agentRoom() ??
     provideAgentRoom({
       live: (email, agent) =>
         agentLive({ presence: data, me: owner.account, now }, email, agent),
@@ -172,10 +173,15 @@
     /** Opened by hand, its session gone: no switch can bring it back (owner, msg 7481), only edit and remove. */
     down: boolean;
   } => {
-    const st = statusOf(
+    const at = statusOf(
       { ...p, stopped: agentStopped(stopped, owner.account, p) },
       now,
     );
+    // It listens (its runner does that all the time) and took a request: it works, as its card says.
+    const st =
+      at.kind === "listening" && room.live(owner.account, p.name)?.task
+        ? { ...at, kind: "working" as const }
+        : at;
     return {
       word: agentStatusWord(lang, st.kind),
       asleep: st.kind === "asleep",
@@ -193,7 +199,7 @@
   /** Under its name: its model (its client while no session of it runs), its computer, and what runs it there: the
    *  desktop app, the CLI, or a session opened by hand. An offline computer says when it was last seen instead. */
   const line = (p: RoomAgentRow & { taken: boolean }, asleep: boolean) => {
-    if (p.taken) return text("agentSandboxName");
+    if (p.taken) return [text("agentSandboxName")];
     const at = rows.find((row) => row.id === p.id)?.process;
     const who = data.agents.find((a) => at && a.id === at)?.who;
     const machine = machines.find((m) => m.id === p.machine);
@@ -210,7 +216,7 @@
           : machine?.kind === "herdr-app"
             ? "app"
             : "CLI",
-    ].join(" · ");
+    ];
   };
   /** How much of its plan's week it used, as its card says; null = its runner did not say. */
   const week = (p: RoomAgentRow) => {
@@ -372,7 +378,7 @@
   {#each agents as p (p.id)}
     {@const s = agentStatus(p)}
     {@const isFresh = p.name === fresh}
-    {@const meta = !p.taken && s.tone === "bad" ? s.label : line(p, s.asleep)}
+    {@const meta = !p.taken && s.tone === "bad" ? [s.label] : line(p, s.asleep)}
     {@const usage = week(p)}
     {@const used = usage
       ? text("rowWeek", { pct: String(Math.round(usage.pct)) })
@@ -404,7 +410,7 @@
           {lang}
           side="right"
           label={[`@${p.name}`, s.label, used].filter(Boolean).join(", ")}
-          title={[s.label, meta].join(" · ")}
+          title={[s.label, ...meta].join(" · ")}
           class="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >{#snippet children()}{/snippet}</CardPopover
         >
@@ -450,15 +456,21 @@
                 ><Icon icon="trash-01" /></IconButton
               >
             </span></span
-          ><!-- Its model and where it runs; strong words in their place when it needs you. -->
+          ><!-- Its model and where it runs; strong words in their place when it needs you. In a narrow sidebar the computer's name is cut, not what follows it. -->
           <span
             data-agent-line
             class={cn(
-              "truncate text-xs leading-4",
+              "flex min-w-0 text-xs leading-4 whitespace-pre",
               p.taken
                 ? "text-foreground"
                 : STATUS_TONE[s.tone === "bad" ? "bad" : "off"],
-            )}>{meta}</span
+            )}
+            >{#each meta as part, i (i)}<span
+                class={meta.length === 1 || i === 1 ? "truncate" : "shrink-0"}
+                >{i > 1 ? " · " : ""}{part}{!i && meta.length > 1
+                  ? " · "
+                  : ""}</span
+              >{/each}</span
           ></span
         >{#if !s.down}<!-- One place: the gauge, and the switch over it with the mouse or the keyboard on the row. With no
              usage known, the switch alone. No hover (a phone): the gauge, and the switch is in the card. -->
