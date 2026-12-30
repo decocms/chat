@@ -30,10 +30,15 @@
     BOX_ROWS,
     UNDO_FAILED_MS,
     UNDO_MS,
+    batchReceipt,
     briefGroups,
     dismissedList,
     doneToday,
     growQueue,
+    leaveLocal,
+    needOf,
+    putBackLocal,
+    receiptsOf,
     returnedKeys,
     sendUndo,
     undoKey,
@@ -217,25 +222,21 @@
     row?: BriefRow,
   ) {
     error = null;
-    local.gone = [...local.gone, ...keys];
-    local.receipts = [...local.receipts, ...receipts];
+    const before = receiptsOf(local.receipts, keys);
+    Object.assign(local, leaveLocal(local, keys, receipts));
     if (row) remember([row]);
     const ok = await run().catch(() => false);
     if (ok) {
       if (row && receipts[0]) offerUndo(row, receipts[0].did);
       return;
     }
-    const left = new Set(receipts.map((r) => r.key));
-    local.gone = local.gone.filter((k) => !keys.includes(k));
-    local.receipts = local.receipts.filter((r) => !left.has(r.key));
+    Object.assign(local, putBackLocal(local, keys, receipts, before));
     error = failed;
   }
   /** When you acted, and what needed you then: a later ask or line brings the row back (brief.ts cameBack). */
   const stampOf = (row: BriefRow) => ({
     at: Date.now(),
-    ...(row.group === "needs"
-      ? { refs: [...row.refs], ...(row.back ? { back: row.back } : {}) }
-      : {}),
+    ...needOf(row),
   });
   const one = (
     row: BriefRow,
@@ -308,12 +309,12 @@
     void act(
       rows.map((r) => r.key),
       [
-        {
-          key: `batch:${rows.length}:${Date.now()}`,
-          title: t("{n} concluídas", { n: rows.length }),
-          did: "done",
-          n: rows.length,
-        },
+        batchReceipt(
+          "batch",
+          t("{n} concluídas", { n: rows.length }),
+          rows,
+          "done",
+        ),
       ],
       () => port.done(rows.map((r) => ({ book: r.book, thread: r.thread }))),
       t("Não deu para concluir."),
@@ -334,12 +335,12 @@
     void act(
       rows.map((r) => r.key),
       [
-        {
-          key: `sweep:${rows.length}:${Date.now()}`,
-          title: t("{n} dispensadas", { n: rows.length }),
-          did: "dismissed",
-          n: rows.length,
-        },
+        batchReceipt(
+          "sweep",
+          t("{n} dispensadas", { n: rows.length }),
+          rows,
+          "dismissed",
+        ),
       ],
       () =>
         port.dismiss(
@@ -560,17 +561,16 @@
       error = t("Não deu para enviar.");
       return;
     }
-    local.gone = [...local.gone, row.key];
-    local.receipts = [
-      ...local.receipts,
-      {
+    Object.assign(
+      local,
+      settleLocal(local, {
         key: row.key,
         title: row.title,
         did: "reminded",
         who: row.who.name,
         ...stampOf(row),
-      },
-    ];
+      }),
+    );
   }
 
   // ---- the triage: a focus mode over the frame (TriageFocus); each action goes to the server at once, as a reply does.
