@@ -8,7 +8,7 @@
 //   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts) and the browser RUM rollup
 //   (src/rum.ts: errors, unclean exits, heap, Web Vitals, boot), which need no token.
 // Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
-import { lastWrite } from "./productData";
+import { checked, lastWrite, sameIssues, type Issue } from "./productData";
 import { AiSpend, SendRecord, type GrowthMetrics, type GrowthSegment, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
 import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
 import { fitDims } from "./track";
@@ -297,14 +297,23 @@ const WORKER_Q = `query($acc: string!, $script: string!, $from: Time!, $to: Time
 
 /** Failures agents reported themselves (MCP report_issue): yesterday vs the week before by kind, then the latest texts.
  *  dims parsed here, not with json_extract: a `what` cut mid-emoji is JSON SQLite refuses (D1 "malformed JSON"). */
-async function issuesLine(env: Env, start: number, end: number) {
-  const r = await env.DB.prepare(`SELECT ts, dims FROM events WHERE name = 'agent_issue' AND ts >= ? AND ts < ? AND ${NOT_TEST} ORDER BY ts DESC LIMIT 500`)
-    .bind(start - 7 * DAY, Date.now())
-    .all<{ ts: number; dims: string }>();
-  const rows = r.results.map((x) => {
+export async function issuesLine(env: Env, start: number, end: number) {
+  const from = start - 7 * DAY, to = Date.now();
+  const [kept, r] = await Promise.all([
+    env.DB.prepare(
+      `SELECT ts, kind, coalesce(model, '') AS model, what FROM agent_issues WHERE ts >= ? AND ts < ? AND ${NOT_TEST} ORDER BY ts DESC, id DESC LIMIT 500`,
+    )
+      .bind(from, to)
+      .all<Issue>(),
+    env.DB.prepare(`SELECT ts, dims FROM events WHERE name = 'agent_issue' AND ts >= ? AND ts < ? AND ${NOT_TEST} ORDER BY ts DESC, id DESC LIMIT 500`)
+      .bind(from, to)
+      .all<{ ts: number; dims: string }>(),
+  ]);
+  const old = r.results.map((x): Issue => {
     const d = parseIssueDimensions(x.dims);
-    return { ts: x.ts, kind: d.kind || "other", model: d.model, what: d.what ?? "" };
+    return { ts: x.ts, kind: d.kind || "other", model: d.model ?? "", what: d.what ?? "" };
   });
+  const rows = checked("agent_issue", kept.results, old, sameIssues(kept.results, old));
   const y = rows.filter((x) => x.ts >= start && x.ts < end);
   const w = rows.filter((x) => x.ts < start);
   const kinds = Object.entries(y.reduce<Record<string, number>>((m, x) => ((m[x.kind] = (m[x.kind] ?? 0) + 1), m), {})).map(([k, n]) => `${k} ${n}`).join(", ");

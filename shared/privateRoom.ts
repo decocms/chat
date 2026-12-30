@@ -60,6 +60,7 @@ const REDACTED: readonly (readonly [
   ["router_cases", ["text", "recent", "memory"]],
   ["router_feedback", ["text", "recent", "memory"]],
   ["upload_links", ["message"]],
+  ["agent_issues", ["what"]],
 ];
 
 /** D1 triggers that empty those columns right after a write in a Sala privada, whichever code wrote them (also code

@@ -10522,3 +10522,16 @@ an image somewhere else.
 - Risk: low. The new rows are only added; nothing is deleted from `events` or `event_totals`.
 - Undo: Revert the commit. The three tables stay and nobody reads them.
 - Status: open
+
+### 2026-12-30 · fix/events-agent-issues · What the agents report, out of `events`
+
+- Agent: claude-opus-5-6
+- Context: The product report lists the texts of MCP `report_issue`, which were only in `events` (the entry before this one, #6194).
+- Decision:
+  - A table `agent_issues` with one row per report, written by `track()` with the event, compared at the read as in the entry before.
+  - It keeps the whole text (`events` cut it at 512 characters of JSON) for 91 days, as long as `events` did.
+  - It is in the list of tables that keep no text of a Sala privada (`shared/privateRoom.ts`). `events` did not do that. The report then shows the kind and the model of such a report, with no text.
+  - The admin overview (`src/analytics.ts`) still reads its issues from `events`: it moves with the rest of that screen.
+- Risk: low
+- Undo: Revert the commit. The table stays and nobody reads it.
+- Status: open

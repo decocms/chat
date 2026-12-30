@@ -160,6 +160,7 @@ describe("Sala privada", () => {
       `CREATE TABLE router_cases (book_id TEXT, msg_id INTEGER, email TEXT, text TEXT, recent TEXT, memory TEXT, PRIMARY KEY (book_id, msg_id, email))`,
       `CREATE TABLE router_feedback (book_id TEXT, msg_id INTEGER, text TEXT, recent TEXT, memory TEXT, note TEXT)`,
       `CREATE TABLE upload_links (token TEXT PRIMARY KEY, book_id TEXT, message TEXT)`,
+      `CREATE TABLE agent_issues (id INTEGER PRIMARY KEY, book_id TEXT, what TEXT NOT NULL)`,
       ...PRIVATE_REDACT_TRIGGERS,
     ])
       db.run(q);
@@ -175,13 +176,14 @@ describe("Sala privada", () => {
       db.run(`INSERT INTO router_cases VALUES (?, 1, 'a', ?, ?, ?)`, [b, W, W, W]);
       db.run(`INSERT INTO router_feedback VALUES (?, 1, ?, ?, ?, 'nota')`, [b, W, W, W]);
       db.run(`INSERT INTO upload_links VALUES (?, ?, ?)`, [`t${b}`, b, W]);
+      db.run(`INSERT INTO agent_issues (book_id, what) VALUES (?, ?)`, [b, W]);
       db.run(`UPDATE books SET last_by = 'bia', last_text = ?, summary = ? WHERE id = ?`, [W, W, b]);
       // An upsert's update path, as Book.forYouHead and the waits do.
       db.run(`INSERT INTO for_you VALUES (?, 'e1', 'a', 'Folha', ?) ON CONFLICT DO UPDATE SET last_text = excluded.last_text`, [b, `${W} 2`]);
     }
     const rows = (table: string, book: string) =>
       JSON.stringify(db.query(`SELECT * FROM ${table} WHERE ${table === "books" ? "id" : "book_id"} = ?`).all(book));
-    for (const t of ["books", "waits", "digest_items", "for_you", "router_log", "router_cases", "router_feedback", "upload_links"]) {
+    for (const t of ["books", "waits", "digest_items", "for_you", "router_log", "router_cases", "router_feedback", "upload_links", "agent_issues"]) {
       expect(rows(t, "p")).not.toContain(W);
       expect(rows(t, "o")).toContain(W);
     }

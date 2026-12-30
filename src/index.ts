@@ -68,7 +68,7 @@ import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
 import { seeUser } from "./users";
 import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
-import { PRODUCT_SCHEMA, pruneMentionMails } from "./productData";
+import { PRODUCT_SCHEMA, pruneProductData } from "./productData";
 import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
 import { BROADCAST_SCHEMA } from "./broadcasts";
@@ -1816,11 +1816,11 @@ export default {
         .then((n) => console.log("events pruned", { n }))
         .catch((e) => console.error("events prune", String(e))),
     );
-    // mention_mails keeps two days (src/productData.ts).
+    // mention_mails and agent_issues keep only what is read (src/productData.ts).
     ctx.waitUntil(
       ensureSchema(env.DB)
-        .then(() => pruneMentionMails(env.DB))
-        .catch((e) => console.error("mention mails prune", String(e))),
+        .then(() => pruneProductData(env.DB))
+        .catch((e) => console.error("product data prune", String(e))),
     );
     // Browser RUM keeps RUM_KEEP_DAYS (src/rum.ts).
     ctx.waitUntil(
