@@ -11,22 +11,29 @@
     kind: "claude" | "codex" | "opencode",
     on: boolean,
     working = false,
+    week = 0,
   ) => ({
     id,
     name: id,
     kind,
     machine: "m1",
     machine_name: "Mac",
-    managed: false,
+    managed: true,
     online: true,
     on,
-    listening: on,
+    listening: on && !working,
     working,
+    ...(week && {
+      usage: {
+        seven_day: { pct: week, resets_at: Date.now() / 1000 + 200_000 },
+        at: Date.now(),
+      },
+    }),
   });
   const mine = [
-    row("claude", "claude", true, true),
-    row("codex", "codex", true),
-    row("opencode", "opencode", false),
+    row("claude", "claude", true, true, 32),
+    row("codex", "codex", true, false, 94),
+    row("opencode", "opencode", false, false, 18),
   ];
   const loaded: AgentsResult = {
     claude_on: true,

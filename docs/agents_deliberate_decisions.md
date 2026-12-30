@@ -10551,3 +10551,20 @@ an image somewhere else.
 - Risk: low. More posts in one room, and its members see who sent each feedback.
 - Undo: Remove `issue` from `VIBE_POSTS_ALWAYS` and set `ISSUES_ROOM` and `FEEDBACK_ROOM` (`3f54a56ab206`) back.
 - Status: open
+
+### 2026-12-30 · fix/agent-rows-gauge · What the gauge row shows without a mock
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes approved the row of "Seus agents" with a gauge, the switch on hover and the status beside the name (deco.chat room b1e9be13fb69, thread 0d4fa0f9, msgs 11528, 11545, 11569 and 11579). The mock did not have some states.
+- Decision:
+  - Edit and remove stay on hover, in the place of the status word. The mock did not show them.
+  - An agent whose usage is not known has no gauge: its switch is always visible. A cloud sandbox is the same.
+  - The gauge is the week, not the 5 hours. It is dimmed when the reading is more than 1 hour old, as the card does.
+  - Where there is no hover, the gauge stays and the switch is in the card.
+  - While no session of an agent runs, its model is not known: the row shows its client ("Claude Code").
+  - A status that needs the person is "parado", "esperando" or "fechado" beside the name, and its full text is the second line.
+  - "Desligado" is "desativado" in Portuguese, as "disabled" in English (msg 11579).
+- Other options: Move edit and remove into the card (two clicks). An empty gauge for unknown usage (it reads as 0%).
+- Risk: low. Only the look of the list changes. The routes and the switch are the same.
+- Undo: Revert the commit.
+- Status: open
