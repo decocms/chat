@@ -148,6 +148,7 @@
         ]
       : [];
   const room = {
+    book: { title: "Projeto" },
     id: "fixture",
     title: "Site",
     me: ME,
