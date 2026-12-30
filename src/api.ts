@@ -636,7 +636,7 @@ export interface ApiServices {
   /** Set (or with null remove) a room's icon; returns its version or null. Throws a user-facing Error. */
   setRoomIcon(
     roomId: string,
-    img: { type: string; body: ArrayBuffer } | null,
+    img: { type: string; body: ArrayBuffer; tint?: string | null } | null,
   ): Promise<number | null>;
   /** A thread's incoming webhooks (src/hooks.ts hookOps); membership is checked by the route. */
   hooks: {
@@ -3773,12 +3773,18 @@ export const uploadsApi = meApi
     const type = mediaType(c.req.valid("header"));
     try {
       // A JSON body removes the icon; anything else is the image (setRoomIcon checks type and size).
-      let image: { type: string; body: ArrayBuffer } | null = null;
+      let image: { type: string; body: ArrayBuffer; tint: string | null } | null =
+        null;
       if (type === "application/json")
         await c.req.raw.body?.cancel().catch(() => {});
       else {
         try {
-          image = { type, body: await requestBytes(c.req.raw, 256_000) };
+          image = {
+            type,
+            body: await requestBytes(c.req.raw, 256_000),
+            // The icon's room color, worked out by the uploading browser (shared/roomTint.ts); setRoomIcon keeps a known one.
+            tint: c.req.valid("header")["x-icon-tint"] ?? null,
+          };
         } catch (error) {
           if (error instanceof RequestBytesError)
             return c.json(

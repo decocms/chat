@@ -282,14 +282,12 @@
         data-threads-peek={peeking ? "" : undefined}
         aria-label={peeking ? props.labels.threads : undefined}
         class={[
-          "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip bg-sidebar text-sidebar-foreground",
+          // A box under the top bar, as the side panel's card (SidePanelCard; Pamela, deco.chat thread a2bc8406, mock
+          // "sidebar-box"): the top bar runs over its column, and ◫ in its top row closes it.
+          "min-h-0 min-w-0 w-room-sidebar flex-col overflow-hidden overflow-x-clip rounded-xl border border-border bg-background text-sidebar-foreground",
           peeking
-            ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mb-2 ml-px justify-self-start rounded-tr-xl rounded-bl-surface shadow-lg outline-1 outline-hairline animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
-            : [
-                "relative z-10 col-start-1 row-start-1 row-end-6 my-2 ml-px rounded-l-surface",
-                // In its room's color, the whole outline (Gui, sidebar "C · topo"); no color: the divider.
-                props.sidebarEdge || "border-r border-border",
-              ],
+            ? "z-40 col-start-1 col-end-3 row-start-2 row-end-6 mt-2 mb-2 ml-2 justify-self-start shadow-lg animate-in duration-150 fade-in slide-in-from-left-2 motion-reduce:animate-none"
+            : "relative z-10 col-start-1 row-start-2 row-end-6 mt-2 mr-2 mb-2 ml-2",
           closedBar && !peeking ? "hidden" : "flex",
           (focus || (staged && props.stageFull)) && "hidden!",
         ]}
@@ -324,6 +322,14 @@
         </div>
       </aside>
     {/if}
+    {#if !$view.mobile && props.noSidebar}<!-- Beside the app shell's list (the Inbox, a DM): the shell lays this room over
+         the list's column too (AppShell `data-list-beside`), so the top bar runs over the list's box; this keeps the box's
+         place (the shell's 273 px column and an 8 px gap) free under the bar. -->
+      <div
+        aria-hidden="true"
+        data-list-space
+        class="col-start-1 row-start-2 row-end-6 hidden w-[281px] in-data-list-beside:block"
+      ></div>{/if}
     {#if closedBar && !peeking}<!-- B: the chat's left edge, 8 px, peeks too (the same wait, so the pointer on its way to the
          rail does not open it). -->
       <div
@@ -345,7 +351,7 @@
           // right and bottom (the left one falls outside the room and is cut; the list's border-r is that side), as a
           // room's surface and the desktop app have it (Pamela, deco.chat thread fec75e0e).
           props.noSidebar
-            ? "rounded-r-surface shadow-edge"
+            ? "rounded-r-surface shadow-edge in-data-list-beside:ml-px in-data-list-beside:rounded-surface"
             : "ml-px rounded-surface shadow-edge",
           split || props.overlayOpen || carded ? "col-end-4" : "col-end-3",
         ]}
@@ -355,7 +361,13 @@
       data-room-header
       class={[
         // data-quiet-bar: the panel's ✕ was just clicked; no hover until the pointer moves (RoomScene's closePanel).
-        "relative z-30 col-start-2 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
+        "relative z-30 row-start-1 min-w-0 [[data-quiet-bar]_&]:pointer-events-none",
+        // Desktop: over the threads box's column too (thread a2bc8406), and over the shell's list beside this room.
+        threadsBar
+          ? "col-start-1"
+          : $view.mobile
+            ? "col-start-2"
+            : "col-start-2 in-data-list-beside:col-start-1",
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [

@@ -14,6 +14,8 @@
   import { localTimes } from "../chat/time";
   import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import RoomCrumbLink from "./RoomCrumbLink.svelte";
+  import PlacePill from "./PlacePill.svelte";
+  import type { RoomTint } from "../home/api";
   import StateBadge from "../waits/StateBadge.svelte";
   import type { ApplicationRoomList } from "../application/shellTypes";
   import { targetHref } from "../home/model";
@@ -45,6 +47,7 @@
     mainDraft = false,
     list,
     roomIcon = null,
+    roomTint = null,
     lang = "pt",
     threads,
     onmenu,
@@ -59,6 +62,8 @@
      *  and the title is a link to the thread in its room, without the list (Gimenes #12194). */
     list?: ApplicationRoomList;
     roomIcon?: string | null;
+    /** The room's known color (the member's pick, else its icon's); null: the pill works it out (PlacePill). */
+    roomTint?: RoomTint;
     lang?: "pt" | "en";
     /** The threads bar closed (B, RoomHeader): the room's name shows it over the chat when the pointer rests on it. A
      *  click still opens the room. */
@@ -140,6 +145,19 @@
   );
 </script>
 
+{#snippet pill()}<PlacePill
+    title={room.book.title}
+    tint={roomTint}
+    guess={{ icon: roomIcon }}
+    data-main-unread={mainUnread ? "" : undefined}
+    >{#snippet icon()}<RoomAvatar
+        title={room.book.title}
+        icon={roomIcon}
+        {lang}
+        size="xs"
+        surface="background"
+      />{/snippet}</PlacePill
+  >{/snippet}
 <div
   data-room-bar-title
   class="@container flex min-w-0 flex-1 items-center gap-1 font-sans text-sm text-foreground"
@@ -154,10 +172,12 @@
         data-room-home
         data-inbox-crumb-link={list ? "" : undefined}
         title={room.book.title}
-        class="flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
+        class={list
+          ? "flex min-w-0 max-w-56 shrink items-center rounded-md text-muted-foreground"
+          : "flex min-w-0 max-w-56 shrink items-center rounded-[10px]"}
         onpointerenter={threads?.enter}
         onpointerleave={threads?.leave}
-        ><RoomAvatar
+        >{#if !list}{@render pill()}{:else}<RoomAvatar
           title={room.book.title}
           icon={roomIcon}
           {lang}
@@ -168,7 +188,7 @@
           data-main-unread={mainUnread ? "" : undefined}
           class={["min-w-0 truncate px-1", mainUnread && "font-bold"]}
           >{room.book.title}</span
-        >{#if mainDraft}<span
+        >{/if}{#if mainDraft}<span
             data-main-draft
             role="img"
             aria-label={t("Rascunho não enviado")}
@@ -191,7 +211,7 @@
     onpointerleave={roomHeading && !crumb ? threads?.leave : undefined}
     class="m-0 flex min-w-0 items-center gap-2 text-sm font-medium"
   >
-    {#if roomHeading && !crumb}<RoomAvatar
+    {#if roomHeading && !crumb && !list}<!-- The room's main: its name once, the pill (thread a2bc8406). -->{@render pill()}{:else if roomHeading && !crumb}<RoomAvatar
         title={room.book.title}
         icon={roomIcon}
         {lang}
@@ -207,7 +227,8 @@
         }}
         size="xs"
         surface="background"
-      />{:else if epic || person}<Avatar
+      />{:else if person}<!-- A thread's title has no face: the bar names the place, the row shows who opened it
+        (thread a2bc8406). --><Avatar
         subject={{
           kind: "person",
           email: face,
@@ -243,7 +264,7 @@
           aria-hidden="true"
           class="invisible size-5 shrink-0 [@media(hover:none)]:hidden"
         ></span></span
-      >{:else}<span
+      >{:else if !(roomHeading && !crumb && !list)}<span
         data-thread-title-group
         class="group/title flex h-6 min-w-0 items-center gap-1"
         >{#if list && crumb}<!-- The thread in its room, without the list: a real link, so ⌘-click opens a tab (Gimenes #12194). --><a

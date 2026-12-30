@@ -85,61 +85,42 @@ export function tintText(tint: RoomTint): string {
 export const knownTint = (raw: string | null | undefined): RoomTint =>
   (TINTS as readonly string[]).includes(raw ?? "") ? (raw as RoomTint) : null;
 
-/** Where a sidebar is: a room's color, or "inbox" (the rail's cube). */
-export type PlaceTint = RoomTint | "inbox";
-
-/** A sidebar in its place's color (Gui, sidebar "C · topo" with the edge, deco-chat-unified/mocks/sidebar-aba.html):
- *  `wash` and `line` are the header's background and hairline, `edge` the sidebar's outline (desktop). The Inbox takes the brand
- *  purple, the cube's top face and the nearest token to it. No color: nothing, the neutral hairlines stay. */
-export function placeLook(tint: PlaceTint): {
-  wash: string;
-  line: string;
-  edge: string;
-} {
+/** The top bar's place pill (room-shell/PlacePill.svelte; Pamela, deco.chat thread a2bc8406, mock "sidebar-box"):
+ *  a 14% wash of the place's color behind it and a ring of that color at half around its icon. No color: the muted
+ *  fill and no ring. */
+export function placePill(tint: RoomTint): { wash: string; ring: string } {
   switch (tint) {
     case null:
-      return { wash: "", line: "", edge: "" };
-    case "inbox":
-      return {
-        wash: "bg-brand-purple/12",
-        line: "md:border-brand-purple",
-        edge: "md:outline-1 md:outline-brand-purple",
-      };
+      return { wash: "bg-muted", ring: "" };
     case "blue":
       return {
-        wash: "bg-room-tint-blue/12",
-        line: "md:border-room-tint-blue",
-        edge: "md:outline-1 md:outline-room-tint-blue",
+        wash: "bg-room-tint-blue/14",
+        ring: "outline-2 outline-room-tint-blue/50",
       };
     case "green":
       return {
-        wash: "bg-room-tint-green/12",
-        line: "md:border-room-tint-green",
-        edge: "md:outline-1 md:outline-room-tint-green",
+        wash: "bg-room-tint-green/14",
+        ring: "outline-2 outline-room-tint-green/50",
       };
     case "yellow":
       return {
-        wash: "bg-room-tint-yellow/12",
-        line: "md:border-room-tint-yellow",
-        edge: "md:outline-1 md:outline-room-tint-yellow",
+        wash: "bg-room-tint-yellow/14",
+        ring: "outline-2 outline-room-tint-yellow/50",
       };
     case "orange":
       return {
-        wash: "bg-room-tint-orange/12",
-        line: "md:border-room-tint-orange",
-        edge: "md:outline-1 md:outline-room-tint-orange",
+        wash: "bg-room-tint-orange/14",
+        ring: "outline-2 outline-room-tint-orange/50",
       };
     case "pink":
       return {
-        wash: "bg-room-tint-pink/12",
-        line: "md:border-room-tint-pink",
-        edge: "md:outline-1 md:outline-room-tint-pink",
+        wash: "bg-room-tint-pink/14",
+        ring: "outline-2 outline-room-tint-pink/50",
       };
     case "purple":
       return {
-        wash: "bg-room-tint-purple/12",
-        line: "md:border-room-tint-purple",
-        edge: "md:outline-1 md:outline-room-tint-purple",
+        wash: "bg-room-tint-purple/14",
+        ring: "outline-2 outline-room-tint-purple/50",
       };
     default: {
       const unknown: never = tint;

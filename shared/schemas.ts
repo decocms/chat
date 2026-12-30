@@ -1138,6 +1138,8 @@ export const MeBook = z.object({
   updated_at: num,
   created_at: num,
   icon: num,
+  /** The room color nearest to the icon's main color (shared/roomTint.ts), stored at upload; null: unknown. */
+  icon_tint: z.optional(str),
   busy_until: num,
   position: num,
   tint: str,
@@ -1549,6 +1551,8 @@ export type InboxThreadsResult = z.infer<typeof InboxThreadsResult>;
 // The two image uploads (raw bytes; the app resizes first). Their type is the request's content-type.
 export const ImageHeaders = z.object({
   "content-type": z.optional(z.string()),
+  /** A room icon's color (shared/roomTint.ts nearestTint), from the browser that uploads it; unknown values are ignored. */
+  "x-icon-tint": z.optional(z.string()),
 });
 export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
 export const AvatarResult = z.object({

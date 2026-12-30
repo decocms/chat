@@ -10493,7 +10493,7 @@ an image somewhere else.
 - Other options: the name in the room's color (yellow and orange text fail AA on the light sidebar); a 2 px edge or a solid header (louder than the content, Gui asked for subtle); the lime for the Inbox (no contrast on light).
 - Risk: low
 - Undo: revert the pull request.
-- Status: open
+- Status: replaced by feat/sidebar-box (2026-12-30)
 
 ### 2026-12-30 · fix/signup-once · One place makes the `users` row and counts the signup
 
@@ -10540,4 +10540,21 @@ an image somewhere else.
 - Other options: the origin alone (each route of the provider could get the token); the new cookie in the answer of the tool call (a page that closes loses it, and the provider then deletes all the person's tokens for deco.chat); a copy of the tokens on the server (a second store); the question in the page without the header.
 - Risk: medium. The token has the person's full access at the provider.
 - Undo: revert the pull request. The usual sign-in of each server is unchanged.
+- Status: open
+
+### 2026-12-30 · feat/sidebar-box · The threads box, the place pill, the 50/50 row icon and the icon's color
+
+- Agent: claude-opus-5-5
+- Context: Pamela approved the interactive mock "sidebar-box" (deco.chat b1e9be13fb69, thread a2bc8406, msg 11355). It replaces "C · topo" (#1770). Some details were not given.
+- Decision:
+  - The box is the room sidebar's 272 px (not the mock's 288 px), 8 px from the frame. The Inbox's list keeps the shell's 273 px column; the page beside it spans that column and keeps 281 px free under its top bar (`data-list-space`), so the bar runs over the list.
+  - The Inbox's list does not close: it had no ◧ before, and the mock's ◫ on it is not done here.
+  - While the closed box peeks, its ◫ pins it open (the old pin's job, the same icon as ◫).
+  - The thread's title in the top bar has no face: the mock has none; the row shows who opened it.
+  - The Inbox's pill is the static cube (`VibeCube`) on the purple room color, as in the mock.
+  - The icon's color is worked out in the browser that uploads it (`x-icon-tint`, kept in `books.icon_tint`): a Worker cannot decode PNG, JPEG, WebP, GIF or ICO without a new dependency. An icon an agent set, or one from before, has no stored color: the page reads it from the picture once per page load, and a room with no icon takes its marble's color.
+  - The person's half of the 50/50 icon is rung in the background color, the hover mix or the selected row's accent.
+- Other options: compute the color on the server with an image decoder (a new dependency); add a close to the Inbox's list (more scope); keep the face before the thread's title.
+- Risk: low. The server change is one nullable column and one optional header.
+- Undo: revert the pull request; the column can stay.
 - Status: open

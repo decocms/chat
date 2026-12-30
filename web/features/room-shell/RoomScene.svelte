@@ -23,7 +23,6 @@
   import { createRoomLayoutBrowser } from "../room-layout/browser";
   import RoomLayout from "../room-layout/RoomLayout.svelte";
   import Sidebar from "../room-sidebar/Sidebar.svelte";
-  import { placeLook } from "../app-navigation/tints";
   import Chat from "../chat/Chat.svelte";
   import { visibleChatMessages } from "../chat/privacy";
   import { paneFocus } from "../room-layout/focus";
@@ -1088,7 +1087,6 @@
   stageOnly={chatHidden}
   {labels}
   noSidebar={conversation || beside || smartRoom}
-  sidebarEdge={$view ? placeLook($view.sidebar.roomTint ?? null).edge : ""}
   idle={$view && panelItems.length ? idle : undefined}
   panelHeader={$view && panelItems.length ? panelHeader : undefined}
   launcher={$view && showLauncher ? launcher : undefined}

@@ -1,5 +1,7 @@
 <script lang="ts">
   import Avatar from "../../lib/components/Avatar.svelte";
+  import PlacePill from "./PlacePill.svelte";
+  import VibeCube from "../home/VibeCube.svelte";
   import { isGroupBook } from "../room-scope/groupBook";
   import {
     roomMenuTrigger,
@@ -195,6 +197,11 @@
     !$geometry.mobile && !conversation && !list && !solo,
   );
   const barClosed = $derived(threadsBar && $geometry.sidebarCollapsed);
+  // A computer, the page beside the Inbox's list (a thread from it, the Inbox's own chat, a DM or a group): the bar
+  // names the Inbox first.
+  const inboxPlace = $derived(
+    !$geometry.mobile && (!!list || solo || conversation),
+  );
   // A tap on ◧ shows the bar over the chat; a click pins it (A). The pointer's kind comes with pointerdown.
   let toggleTouch = false;
   const peekTrigger = {
@@ -720,8 +727,9 @@
   </div>
   <!-- Desktop, one bar over chat and pane: what fills the middle (with the epic's actions), then the pane's tabs at the end. -->
   <div class="contents md:flex md:min-w-0 md:flex-1 md:items-center md:gap-1">
-    {#if threadsBar}<IconButton
-        label={`${t(barClosed ? "Mostrar threads" : "Recolher threads")} (${threadsBarShortcut})`}
+    <!-- ◧ only with the threads box closed: open, it is in the box's top row (Sidebar; Pamela, thread a2bc8406). -->
+    {#if barClosed}<IconButton
+        label={`${t("Mostrar threads")} (${threadsBarShortcut})`}
         tooltipSide="bottom"
         size={HEADER_ICON_BUTTON}
         data-threads-toggle
@@ -769,8 +777,19 @@
     <!-- ← → of the history, after ◧ (a phone has its own ← and the system's back). -->
     <HistoryButtons
       {t}
-      class={["hidden md:flex", threadsBar ? "" : "-ml-2"].join(" ")}
+      class={["hidden md:flex", barClosed ? "" : "-ml-2"].join(" ")}
     />
+    {#if inboxPlace}<!-- Beside the Inbox's list: the bar starts with the Inbox, then the room and the thread (Pamela, thread
+         a2bc8406: "Inbox › sala › thread"). --><span
+        class="ml-1 hidden min-w-0 shrink-0 items-center gap-1.5 md:flex"
+        ><PlacePill title="Inbox" tint="purple" round
+          >{#snippet icon()}<VibeCube size="xs" />{/snippet}</PlacePill
+        ><Icon
+          icon="chevron-right"
+          size={14}
+          class="shrink-0 text-subtle-foreground"
+        /></span
+      >{/if}
     <div
       data-header-title
       class={["hidden flex-1 basis-0 md:flex", HEADER_TITLE_MIN]}
@@ -796,6 +815,7 @@
           {mainDraft}
           {list}
           roomIcon={header.roomIcon}
+          roomTint={header.roomTint ?? null}
           lang={en ? "en" : "pt"}
           threads={barClosed ? peekTrigger : undefined}
           onmenu={roomMenu}

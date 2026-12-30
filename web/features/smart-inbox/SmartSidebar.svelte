@@ -14,7 +14,6 @@
   import ListTopBar from "../list-pills/ListTopBar.svelte";
   import ListPills from "../list-pills/ListPills.svelte";
   import { INBOX_PILLS } from "../list-pills/model";
-  import RailCube from "../home/RailCube.svelte";
   /**
    * The home's sidebar on a computer with the smart Inbox, version B (Gimenes, deco.chat df22340d msgs 4726, 4745):
    * the top bar (ListTopBar: the search, always open, and the +), then one row of pills (ListPills): Pra você, DMs,
@@ -109,9 +108,6 @@
   ]);
 </script>
 
-<!-- The header names the Inbox with the rail's cube (Gui, sidebar "C · topo"); "Inbox" as the rail says it, in both
-     languages. -->
-{#snippet cube()}<RailCube />{/snippet}
 <div data-home-sidebar={mode} class="flex min-h-0 flex-1 flex-col">
   <ListTopBar
     bind:value={searchValue}
@@ -124,7 +120,6 @@
       avatarVersion: () => null,
     }}
     {action}
-    place={{ title: "Inbox", tint: "inbox", icon: cube }}
   />
   {#if !searching}<ListPills
       {pills}

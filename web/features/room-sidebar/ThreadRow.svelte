@@ -3,10 +3,9 @@
   // the sidebar, a phone's Threads, a pinned room's). It draws InboxRow (the row's box, which a DM uses too) with what
   // a thread has: who opened it, its last line, its one end slot (RowEnd), its tooltip and its keys (⌘1, on hover).
   // What waits on you there (`ask`) takes the last line's place. A list changes only what locates the room, `room` (the
-  // Inbox: the room's name before the last line, and its tile in the avatar's corner in place of the person's face).
+  // Inbox: the room's name before the last line). Every room's thread has the 50/50 icon (thread a2bc8406).
   import type { ComponentProps } from "svelte";
   import Avatar from "../../lib/components/Avatar.svelte";
-  import RoomAvatar from "../rooms/RoomAvatar.svelte";
   import InboxRow from "./InboxRow.svelte";
   import RowEnd from "./RowEnd.svelte";
   import { inboxCreatorAvatar } from "./inbox";
@@ -31,6 +30,7 @@
     about,
     draft,
     room,
+    tile,
     ask,
     lang,
     me,
@@ -66,8 +66,10 @@
     about: ThreadRowAbout;
     /** Your unsent draft there, on this device. */
     draft?: string;
-    /** The thread's room, in a list of more than one room. */
+    /** The thread's room, in a list of more than one room: its name before the last line, and its icon. */
     room?: { title: string; icon: string | null };
+    /** The room's icon in a list of one room's threads (InboxList): the 50/50 icon without the name. */
+    tile?: { title: string; icon: string | null };
     /** What waits on you there (threadAsk.ts inboxAsk), or null. */
     ask: InboxAsk | null;
     lang: "pt" | "en";
@@ -84,6 +86,7 @@
     inboxCreatorAvatar(creator.author, creator.agent, avatarVersion),
   );
   const asked = $derived(ask && askView(ask, name, lang, t));
+  const roomTile = $derived(room ?? tile);
 </script>
 
 <InboxRow
@@ -121,23 +124,32 @@
   {t}
 >
   {#snippet end()}<RowEnd {badge} {progress} {done} {t} />{/snippet}
-  {#snippet avatar()}<span class="relative block size-8 max-md:size-10"
-      ><Avatar
-        subject={face.agent ?? face.person}
-        size={face.agent ? "base" : "xs"}
-        class={face.agent
-          ? "size-8 text-base max-md:size-10 max-md:text-lg"
-          : "size-8 max-md:size-10"}
-      />{#if room}<RoomAvatar
-          title={room.title}
-          icon={room.icon}
-          {lang}
-          size="2xs"
-          class="absolute -right-1 -bottom-1 rounded-sm ring-2 ring-sidebar max-md:ring-background"
-        />{:else if face.agent}<Avatar
+  <!-- The row's icon (Pamela, deco.chat thread a2bc8406, "Regra do ícone da linha"): a room's thread is 50/50 on the
+       diagonal, in a room's list and in the Inbox alike: the room top left (a rounded square) and the person who opened
+       it bottom right (round, over it, ringed in the row's color). An agent's thread shows its person. -->
+  {#snippet avatar()}{#if roomTile}<span
+        data-row-icon="thread"
+        class="relative block size-8 max-md:size-10"
+        ><Avatar
+          subject={{ kind: "room", title: roomTile.title, picture: roomTile.icon }}
+          size="xs"
+          class="absolute top-0 left-0 size-[21px] rounded-md max-md:size-[26px]"
+        /><Avatar
           subject={face.person}
           size="xs"
-          class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
-        />{/if}</span
-    >{/snippet}
+          class="absolute right-0 bottom-0 size-[21px] text-[9px] ring-2 ring-background group-hover/row:ring-[color-mix(in_oklab,var(--color-sidebar-accent)_70%,var(--color-background))] group-aria-[current=page]/row:ring-sidebar-accent max-md:size-[26px]"
+        /></span
+      >{:else}<span class="relative block size-8 max-md:size-10"
+        ><Avatar
+          subject={face.agent ?? face.person}
+          size={face.agent ? "base" : "xs"}
+          class={face.agent
+            ? "size-8 text-base max-md:size-10 max-md:text-lg"
+            : "size-8 max-md:size-10"}
+        />{#if face.agent}<Avatar
+            subject={face.person}
+            size="xs"
+            class="absolute -right-1.5 -bottom-1.5 size-5 ring-2 ring-background"
+          />{/if}</span
+      >{/if}{/snippet}
 </InboxRow>

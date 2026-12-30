@@ -417,6 +417,9 @@ const ALTERS = [
   `ALTER TABLE members ADD COLUMN position INTEGER`,
   `ALTER TABLE members ADD COLUMN tint TEXT`,
   `ALTER TABLE books ADD COLUMN icon INTEGER`,
+  // The room color nearest to the icon's main color (shared/roomTint.ts), sent by the browser that uploaded it; a
+  // member's own tint wins over it. Null: unknown (the clients work it out from the picture).
+  `ALTER TABLE books ADD COLUMN icon_tint TEXT`,
   `ALTER TABLE books ADD COLUMN busy_until INTEGER`,
   `ALTER TABLE members ADD COLUMN opened_at INTEGER`,
   `ALTER TABLE users ADD COLUMN lang TEXT`,
