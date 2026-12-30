@@ -14,6 +14,6 @@ export function openBrowser(url: string) {
   const [cmd, args] = browserCommand(process.platform, url);
   // a missing opener (no xdg-open) is an 'error' event, not a throw: the URL printed above is the way in then
   try {
-    spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+    spawn(cmd, args, { windowsHide: true, stdio: "ignore", detached: true }).on("error", () => {}).unref();
   } catch {}
 }

@@ -36,6 +36,7 @@ export function executables(cmd: string, dirs: string[]): string[] {
 /** Where the person's login shell finds `cmd`, or "". An app opened from Finder has a short PATH, not the person's. */
 export function loginShellFinds(cmd: string, shell: string): string {
   const r = spawnSync(shell, ["-ilc", `command -v ${cmd}`], {
+    windowsHide: true,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 8_000,
