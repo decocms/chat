@@ -10541,3 +10541,13 @@ an image somewhere else.
 - Risk: medium. The token has the person's full access at the provider.
 - Undo: revert the pull request. The usual sign-in of each server is unchanged.
 - Status: open
+
+### 2026-12-30 · fix/reports-to-unified-room · Agents' reports post again, as @vibe
+
+- Agent: Claude Opus 5.6
+- Context: Gimenes (deco.chat room b1e9be13fb69, thread b4b2017f, msg 11487) asked for the reports in that room, not in the old deco.chat room. `ISSUES_ROOM` was the old room, but the echo was also off since `VIBE_POSTS = false` (2026-12-05). A new room ID alone shows nothing.
+- Decision: `ISSUES_ROOM` is the new room, and the kind `issue` is in `VIBE_POSTS_ALWAYS`. The line stays quiet, and only reports of members of that room post. `FEEDBACK_ROOM` ("Mandar feedback") does not change: Pamela selected that room.
+- Other options: Change only the room ID (no report shows). Send the reports to the Feedback room (not the request). Post the reports of people who are not members (text from outside in a trusted room).
+- Risk: low. One @vibe line comes back in one room.
+- Undo: Remove `issue` from `VIBE_POSTS_ALWAYS` and set `ISSUES_ROOM` back.
+- Status: open

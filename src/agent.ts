@@ -3744,7 +3744,7 @@ async function call(
       );
       // Every report also lands in deco.chat's product room, so the team sees it (test people left out).
       // Posted as @vibe in a room people trust: only for members of that room (anyone else's report is just counted).
-      // Not while @vibe's posts are off (src/vibePosts.ts): the report is still counted above.
+      // It also posts while @vibe's other posts are off (VIBE_POSTS_ALWAYS in src/vibePosts.ts).
       const member =
         vibeMayPost("issue") &&
         env.ISSUES_ROOM &&
