@@ -2,7 +2,8 @@
 // detached children: each Claude's waker, `maintain`, the hub) gives each console program it starts (git, claude, codex,
 // cmd) a console window of its own unless that start hides it: dozens of terminals flashed open and shut whenever the
 // app reopened and its agents came back (Hugo, 2026-12-30). The option does nothing elsewhere. Fails on a
-// `node:child_process` call in cli/ whose arguments do not name it.
+// `node:child_process` call in cli/ whose arguments do not name it. An explicit `windowsHide: false` (with its reason,
+// as cli/browser.ts: rundll32 would hand SW_HIDE on to the browser) passes.
 //   bun scripts/windows-hide-check.ts
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

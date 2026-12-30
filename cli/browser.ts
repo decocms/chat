@@ -13,7 +13,9 @@ export function openBrowser(url: string) {
   if (process.env.DECO_CHAT_NO_BROWSER) return;
   const [cmd, args] = browserCommand(process.platform, url);
   // a missing opener (no xdg-open) is an 'error' event, not a throw: the URL printed above is the way in then
+  // windowsHide: false, unlike every other spawn here: rundll32 hands its SW_HIDE on to the browser it starts, which then
+  // opens hidden (login looked dead). rundll32 has no console, so there is no window to hide.
   try {
-    spawn(cmd, args, { windowsHide: true, stdio: "ignore", detached: true }).on("error", () => {}).unref();
+    spawn(cmd, args, { windowsHide: false, stdio: "ignore", detached: true }).on("error", () => {}).unref();
   } catch {}
 }
