@@ -807,6 +807,11 @@ export async function auditApplicationProfiles(
             await draft.fill("");
             await draft.blur();
             await settleAnimations(page);
+            await expect(
+              page.locator(
+                '[data-room-icon-hint] [data-icon-idea="initials"].bg-room-tint-purple',
+              ),
+            ).toBeVisible();
             await axe(page, "Room initial", evidence);
             await page.screenshot({
               path: `${fixture.output}/${key}-room.png`,
