@@ -226,6 +226,11 @@ export type Env = {
   CALL_RECORD_ROOMS?: string;
   /** GB of call traffic in a month after which a screen share goes to Google Meet (default CALL_SCREEN_LIMIT_GB). */
   CALL_SCREEN_LIMIT_GB?: string;
+  /** OTel HTTP endpoint for stats-lake (fans-counter). Set as a secret; missing: no OTel emit. */
+  OTEL_ENDPOINT?: string;
+  OTEL_AUTH_TOKEN?: string;
+  /** "production" (default) or "preview" — the deployment.environment OTel resource attribute. */
+  DECO_ENV_NAME?: string;
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */

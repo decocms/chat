@@ -35,7 +35,59 @@ export function fitDims(dims: Record<string, unknown>, max = 512) {
  *  src/switchSettle.ts) passes that one. */
 export type TrackDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } };
 
-export async function track(env: { DB: TrackDb }, name: string, opts: TrackOpts = {}): Promise<void> {
+// --- OTel stats-lake emit (fans-counter) ---
+// Reads OTEL_ENDPOINT and OTEL_AUTH_TOKEN from the env that track() already receives,
+// so it works in Worker fetch, Durable Objects and scheduled — no module-scoped state.
+// Only the events fans-counter needs are emitted; free-text dims are dropped.
+
+const OTEL_EVENTS = new Set([
+  "message", "login", "signup", "ai_run", "agent_call",
+  "book_created", "file_uploaded", "invite_sent",
+]);
+
+type OtelEnv = { OTEL_ENDPOINT?: string; OTEL_AUTH_TOKEN?: string; DECO_ENV_NAME?: string };
+
+function emitOtelLog(env: OtelEnv, name: string, user: string | null | undefined): Promise<void> {
+  if (!env.OTEL_ENDPOINT || !env.OTEL_AUTH_TOKEN) return Promise.resolve();
+  if (!OTEL_EVENTS.has(name) || !user) return Promise.resolve();
+  const now = Date.now();
+  const body = {
+    resourceLogs: [{
+      resource: {
+        attributes: [
+          { key: "service.name", value: { stringValue: "decochat" } },
+          { key: "deployment.environment", value: { stringValue: env.DECO_ENV_NAME ?? "production" } },
+        ],
+      },
+      scopeLogs: [{
+        logRecords: [{
+          timeUnixNano: String(now * 1_000_000),
+          body: { stringValue: name },
+          attributes: [
+            { key: "decochat.event_name", value: { stringValue: name } },
+            { key: "decochat.user_email", value: { stringValue: user } },
+          ],
+          severityText: "INFO",
+          severityNumber: 9,
+        }],
+      }],
+    }],
+  };
+  return fetch(`${env.OTEL_ENDPOINT}/v1/logs`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${env.OTEL_AUTH_TOKEN}`,
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(3000),
+  }).then(
+    (r) => { if (!r.ok) console.error("otel emit", r.status); r.body?.cancel(); },
+    () => {},
+  );
+}
+
+export async function track(env: { DB: TrackDb } & Partial<OtelEnv>, name: string, opts: TrackOpts = {}): Promise<void> {
   try {
     const dims = opts.dims ? Object.fromEntries(Object.entries(opts.dims).filter(([, v]) => v !== undefined)) : null;
     await env.DB.prepare(`INSERT INTO events (name, path, visitor, country, user, dims, ts) VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -49,6 +101,7 @@ export async function track(env: { DB: TrackDb }, name: string, opts: TrackOpts 
         Date.now(),
       )
       .run();
+    await emitOtelLog(env, name, opts.user);
   } catch (error) {
     console.error("track failed", { name, error: String(error) });
   }
