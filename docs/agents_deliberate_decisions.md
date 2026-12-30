@@ -10606,4 +10606,15 @@ an image somewhere else.
 - Other options: `--vb-brand-lime-text` on the light theme (a dark olive, not the lime of the mock).
 - Risk: low. On the light theme the filled part is hard to see for some people.
 - Undo: Change `low` in web/features/agents/AgentGauge.svelte.
+
+- Status: reverted on 2026-12-30: Gimenes did not like how it looked in production
+
+### 2026-12-30 · fix/schema-ready-retry · A failed schema run is tried again after 1 second
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` kept a rejected promise, so an isolate whose migration failed one time answered 500 to every request until Cloudflare removed it.
+- Decision: After a failure, the isolate waits `SCHEMA_RETRY_MS` (1 second), reads `schema_v` again, and migrates only if the mark is still old. Requests in that second still get 500.
+- Other options: Serve the requests without the schema (a route could read a column that is not there). Try again on each request (more DDL on a D1 that is overloaded).
+- Risk: low
+- Undo: Revert the commit.
 - Status: open
