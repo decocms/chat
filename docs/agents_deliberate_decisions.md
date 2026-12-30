@@ -10568,3 +10568,13 @@ an image somewhere else.
 - Risk: low. Only the look of the list changes. The routes and the switch are the same.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · fix/agent-row-working · An agent that took a request is "working"
+
+- Agent: Claude Opus 5.6
+- Context: After https://github.com/decocms/chat/pull/1790, the row of an agent said "listening" and its card said "working" at the same time. The runner listens for its agent all the time, so the row almost never said "working". The card said "working" for some minutes after each call.
+- Decision: The row and the card say "working" when the agent acknowledged a request as `doing` in the last 20 minutes. An agent that does not listen and called a short time ago is "working", as before. In a narrow sidebar the name of the computer is cut, not "CLI" or "app".
+- Other options: Use the recent calls in the row too (it says "working" after the work ends).
+- Risk: low. An agent that works without an acknowledgement says "listening".
+- Undo: Revert the commit.
+- Status: open
