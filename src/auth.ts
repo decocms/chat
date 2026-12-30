@@ -2,15 +2,19 @@ import { Hono } from "hono";
 import * as z from "zod/mini";
 import { reqLang } from "./lang";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { HTTPException } from "hono/http-exception";
 import type { Context } from "hono";
 import type { Env } from "./index";
+import type { StudioSession } from "./mcpconn";
+import { takesTokensOf } from "./mcpauth";
 import { track } from "./track";
 import { syncStudioAvatar } from "./studioAvatar";
 import { ensureUser } from "./users";
 import { DEFAULT_ORIGIN, mailFrom, publicOrigin } from "./host";
 import type { AuthFail, AuthServices } from "./api";
-import type { LoginStep } from "../shared/schemas";
+import { STUDIO_SESSION_HEADER, type LoginStep } from "../shared/schemas";
 import {
+  accessToken,
   grantSlot,
   grantTokensKey,
   orgsFor,
@@ -25,7 +29,8 @@ import { seal, unseal } from "./sandbox";
 
 const COOKIE = "vb_session";
 const MAX_AGE = 60 * 60 * 24 * 30;
-// st: the session's Studio tokens, sealed (src/studioOrgs.ts). Only `GET /api/_me/organizations` uses them.
+// st: the session's Studio tokens, sealed (src/studioOrgs.ts). Two uses: `GET /api/_me/organizations`, and the person's
+// calls to a linked MCP server that takes Studio's login (studioSession).
 const SessionPayload = z.object({ email: z.string(), iat: z.number(), st: z.optional(z.string()) });
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // deco Studio is the identity provider (OAuth 2.1 + PKCE, public client: no secret here).
@@ -202,6 +207,7 @@ export async function studioSlot<E extends { Bindings: Env }>(c: Context<E>): Pr
   const session = await readSession(c);
   if (session)
     return {
+      cookie: true,
       read: async () => (session.st ? unsealTokens(c.env, session.st) : null),
       // The cookie of this response; its start (iat) stays, so a refresh never makes the session longer.
       write: async (tokens) => {
@@ -216,14 +222,43 @@ export async function studioSlot<E extends { Bindings: Env }>(c: Context<E>): Pr
 /** The deco organizations of the signed-in person (src/studioOrgs.ts), from this request's session. `canRefresh`:
  *  false when this request's answer can't set a cookie (a WebSocket upgrade). */
 export async function orgsForRequest<E extends { Bindings: Env }>(c: Context<E>, email: string, canRefresh = true): Promise<OrgsAnswer> {
-  const origin = new URL(c.req.url).origin;
-  return orgsFor(
-    { studio: studioOrigin(c.env), clientId: () => c.env.OAUTH_KV.get(studioClientKey(origin)), slot: await studioSlot(c), canRefresh },
-    email,
-  ).catch((e) => {
+  return orgsFor({ ...studioDeps(c), slot: await studioSlot(c), canRefresh }, email).catch((e) => {
     console.warn("studio orgs", String(e));
     return { state: "none", orgs: [] };
   });
+}
+const studioDeps = <E extends { Bindings: Env }>(c: Context<E>) => ({
+  studio: studioOrigin(c.env),
+  clientId: () => c.env.OAUTH_KV.get(studioClientKey(new URL(c.req.url).origin)),
+});
+
+/** This request's Studio session, for the linked MCP servers that take Studio's login (src/mcpconn.ts): a server on
+ *  Studio's exact origin whose own metadata names Studio as its login. src/index.ts gives it to a person's session only,
+ *  never to an agent.
+ *  Only a request with STUDIO_SESSION_HEADER gets the token. Our page asks the person before an opening that they did not
+ *  choose; an older page and the native apps do not ask, and a link to the route itself cannot. They get "Entrar".
+ *  Studio takes a refresh token once, and a browser saves the new tokens only when this answer arrives. A slow tool call
+ *  must not hold them. So the new cookie goes out before the call, in a 307 to the same address: the browser sends the
+ *  request again, with it. A native app's tokens are already saved in KV, so its call goes on. */
+export function studioSession<E extends { Bindings: Env }>(c: Context<E>): StudioSession {
+  const deps = studioDeps(c);
+  const held = async (url: string) => {
+    if (new URL(url).origin !== new URL(deps.studio).origin) return null;
+    const slot = await studioSlot(c);
+    const tokens = await slot?.read();
+    return slot && tokens && (await takesTokensOf(c.env, deps.studio, url)) ? { slot, tokens } : null;
+  };
+  return {
+    takenBy: async (url) => !!(await held(url)),
+    async token(url) {
+      const session = c.req.header(STUDIO_SESSION_HEADER) ? await held(url) : null;
+      if (!session) return null;
+      const { token, renewed } = await accessToken(deps, session.slot, session.tokens);
+      if (!renewed || !session.slot.cookie) return token;
+      const { pathname, search } = new URL(c.req.url);
+      throw new HTTPException(307, { res: new Response(null, { headers: { location: pathname + search, "cache-control": "no-store" } }) });
+    },
+  };
 }
 
 /** The public auth routes' side (src/api.ts authApi): every check and write, answering a value

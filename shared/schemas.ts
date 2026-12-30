@@ -1041,11 +1041,16 @@ export const Connection = z.object({
   created_at: z.nullable(z.number()),
   auth: z.literal("identity"),
   signed_in: z.boolean(),
+  /** true: this person has no sign-in of their own there, and their calls can carry their deco Studio session. */
+  studio_session: z.optional(z.boolean()),
   apps: z.array(ConnectionApp),
   tools: z.array(ConnectionTool),
   context: z.record(z.string(), ConnectionContext),
 });
 export type Connection = z.infer<typeof Connection>;
+/** The page sends it on a call that the person chose or allowed. Without it a call never carries their deco Studio session
+ *  (src/auth.ts studioSession). */
+export const STUDIO_SESSION_HEADER = "x-deco-chat-studio-session";
 export const ConnectionsResult = z.object({ connections: z.array(Connection) });
 export type ConnectionsResult = z.infer<typeof ConnectionsResult>;
 /** `token` is refused with a message (connections no longer take one); kept so that error still reaches the person. */
