@@ -1,5 +1,12 @@
 import { r2FileResponse } from "./r2FileResponse";
-import { botAckRoute, botAvatar, botImageRoute, botMembersRoute, botPostRoute, botThreadRoute } from "./channelBot";
+import {
+  botAckRoute,
+  botAvatar,
+  botImageRoute,
+  botMembersRoute,
+  botPostRoute,
+  botThreadRoute,
+} from "./channelBot";
 import { LIVE_SEAT } from "./liveSeat";
 import { pictureResponse } from "./avatarStore";
 import { agentAvatarKey } from "./agentAdmin";
@@ -22,7 +29,14 @@ import "server-only";
 import { type Context, Hono } from "hono";
 import { cookieLang, reqLang } from "./lang";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import { ensureAgent, loopGate, markDelivered, openMade, pollGate, unreadRooms } from "./agent";
+import {
+  ensureAgent,
+  loopGate,
+  markDelivered,
+  openMade,
+  pollGate,
+  unreadRooms,
+} from "./agent";
 import { roomAccess, roomMeta } from "./access";
 import { CHANNEL_REFUSED } from "../shared/dm";
 import {
@@ -40,6 +54,7 @@ import {
   EMAIL_RE,
   identify,
   orgsForRequest,
+  studioSession,
   sessionUntil,
   startSession,
   safeEqual,
@@ -52,6 +67,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { seeUser } from "./users";
 import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
 import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
@@ -74,7 +90,6 @@ import {
   uidHandle,
   USAGE_TOKENS_FILL,
   USAGE_TOKENS_SCHEMA,
-  USER_UID,
 } from "./profile";
 import { UID_RE } from "../shared/inline/urls";
 import {
@@ -114,11 +129,19 @@ import {
   AGENT_NAMES_INDEX,
   AGENT_NAMES_SCHEMA,
 } from "./roomAgents";
-import { AGENTS_CONN_INDEX, AGENTS_NONCE_INDEX, AGENT_ENTITY_ALTERS } from "./agentEntity";
+import {
+  AGENTS_CONN_INDEX,
+  AGENTS_NONCE_INDEX,
+  AGENT_ENTITY_ALTERS,
+} from "./agentEntity";
 import { USERS_DOMAIN_INDEX } from "./orgDomains";
 import { AGENTS_KILLING_INDEX } from "./desiredState";
 import { RELEASE } from "../shared/release";
-import { cachedTrayLatest, peekTrayLatest, type TrayLatest } from "./trayLatest";
+import {
+  cachedTrayLatest,
+  peekTrayLatest,
+  type TrayLatest,
+} from "./trayLatest";
 import { downloadMeta } from "./downloadMeta";
 import { publicOrigin } from "./host";
 import guideMd from "../docs/guide.md";
@@ -177,6 +200,8 @@ export type Env = {
   MIN_CLI_VERSION?: string;
   /** The room every report_issue is posted in (the product room). */
   ISSUES_ROOM?: string;
+  /** The team's Feedback room (src/feedback.ts); without it, sends go to ISSUES_ROOM. */
+  FEEDBACK_ROOM?: string;
   FREESTYLE_API?: string; // local dev only: a mock of api.freestyle.sh
   DATAFLOW_WSME?: string; // src/flags.ts: replaces the ws-me data flow's email list (comma-separated), when set
   NATIVE_CALLS?: string; // src/flags.ts: who gets /api/me flags.calls (desktop calls): unset/off nobody, on, or emails
@@ -202,6 +227,11 @@ export type Env = {
   CALL_RECORD_ROOMS?: string;
   /** GB of call traffic in a month after which a screen share goes to Google Meet (default CALL_SCREEN_LIMIT_GB). */
   CALL_SCREEN_LIMIT_GB?: string;
+  /** OTel HTTP endpoint for stats-lake (fans-counter). Set as a secret; missing: no OTel emit. */
+  OTEL_ENDPOINT?: string;
+  OTEL_AUTH_TOKEN?: string;
+  /** "production" (default) or "preview" — the deployment.environment OTel resource attribute. */
+  DECO_ENV_NAME?: string;
 };
 
 /** agentRpc: the caller is a CLI's agent grant on POST /api/rpc (only the reads, src/contentRpc.ts CONTENT_READS). */
@@ -342,8 +372,7 @@ const SCHEMA = [
 ];
 let schemaReady: Promise<unknown> | undefined;
 let schemaRetry:
-  | { at: number; run: (db: D1Database) => Promise<void> }
-  | undefined;
+  { at: number; run: (db: D1Database) => Promise<void> } | undefined;
 // "Arquivar sala" (books.archived_at): read by /api/me, the Inbox, search and the runners' desired state, so finishSchema
 // checks both columns before it marks the schema, like STALE_ALERTS_ALTER (#1318: a swallowed ALTER must never be
 // marked as done). Each is read first, and added only when the read fails.
@@ -434,6 +463,8 @@ const ALTERS = [
   // Why a dismissed thread came back (src/book.ts restoreForNeed), for the brief's "voltou: …" (shared/inboxBrief.ts).
   `ALTER TABLE thread_dismissals ADD COLUMN back TEXT`,
   `ALTER TABLE thread_dismissals ADD COLUMN back_at INTEGER`,
+  // When a private "Dispensar" happened (src/book.ts dismissQuietly), for the summary's "N dispensadas · ver".
+  `ALTER TABLE thread_dismissals ADD COLUMN dismissed_at INTEGER`,
   ...AGENT_ENTITY_ALTERS,
   `ALTER TABLE router_log ADD COLUMN to_ids TEXT`,
   `ALTER TABLE router_log ADD COLUMN to_names TEXT`,
@@ -631,7 +662,6 @@ const migrate = (db: D1Database) =>
     });
 
 const app = new Hono<Ctx>();
-const knownUsers = new Set<string>();
 
 // A room id that can't be one (`undefined`, `null`, empty, or not the room id format: letters, digits, `_` and `-`)
 // gets 400 before the schema, the session and the membership check: a client that built `/api/books/${id}/…` with no
@@ -897,7 +927,12 @@ app.get("/b/*", async (c) => {
     await ((await isMember(c.env.DB, id, email))
       ? openDm(c.env, id, email)
       : // The page may not carry a new cookie: no Studio token refresh here (src/studioOrgs.ts canRefresh).
-        openRoom(c.env, id, email, async () => (await orgsForRequest(c, email, false)).orgs));
+        openRoom(
+          c.env,
+          id,
+          email,
+          async () => (await orgsForRequest(c, email, false)).orgs,
+        ));
   const { state, title, inviter } = await roomAccess(
     c.env.DB,
     id,
@@ -1098,9 +1133,7 @@ app.put("/api/upload/:token", async (c) => {
             msg,
           ),
         );
-    let posted: Awaited<
-      ReturnType<ReturnType<typeof bookStub>["agentPost"]>
-    >;
+    let posted: Awaited<ReturnType<ReturnType<typeof bookStub>["agentPost"]>>;
     try {
       posted = await bookStub(c.env, link.book_id).agentPost(
         link.book_id,
@@ -1358,20 +1391,7 @@ app.use("*", async (c, next) => {
     return c.json(UNAUTHENTICATED, 401);
   }
   // The users row once per isolate, off the request path: a D1 write here cost every request a round trip.
-  if (!knownUsers.has(email)) {
-    knownUsers.add(email);
-    c.executionCtx.waitUntil(
-      c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at, uid) VALUES (?, ?, ${USER_UID})`,
-      )
-        .bind(email, Date.now())
-        .run()
-        .then((r) =>
-          r.meta.changes ? track(c.env, "signup", { user: email }) : undefined,
-        )
-        .catch(() => knownUsers.delete(email)),
-    );
-  }
+  c.executionCtx.waitUntil(seeUser(c.env, email));
   c.set("email", email);
   if (channelWrite(c.req.method, new URL(c.req.url).pathname))
     return c.json({ error: CHANNEL_REFUSED }, 403);
@@ -1389,8 +1409,11 @@ app.use("*", async (c, next) => {
     const keepMeCache =
       c.req.method === "POST" &&
       c.res.status === 200 &&
-      (c.req.path === "/api/metrics/sends" || c.req.path === "/api/metrics/rum");
-    c.executionCtx.waitUntil(poke(c.env, [email], { t: "me" }, { keepMeCache }));
+      (c.req.path === "/api/metrics/sends" ||
+        c.req.path === "/api/metrics/rum");
+    c.executionCtx.waitUntil(
+      poke(c.env, [email], { t: "me" }, { keepMeCache }),
+    );
   }
 });
 
@@ -1457,7 +1480,15 @@ async function edgeCached(
 app.get("/api/books/:id/icon", async (c) => {
   const id = c.req.param("id"),
     email = c.get("email");
-  if (!(await seesRoomIcon(c.env.DB, id, email, isMember, async () => (await orgsForRequest(c, email, false)).orgs)))
+  if (
+    !(await seesRoomIcon(
+      c.env.DB,
+      id,
+      email,
+      isMember,
+      async () => (await orgsForRequest(c, email, false)).orgs,
+    ))
+  )
     return c.json({ error: "forbidden" }, 403);
   return edgeCached(c, async () => {
     const obj = await c.env.FILES.get(`icons/${id}`);
@@ -1477,25 +1508,40 @@ app.get("/api/books/:id/icon", async (c) => {
 // no version, so it is revalidated: an ETag answers 304 and the bytes cross only when the picture changed.
 app.get("/api/books/:id/hook-avatar/:agent", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  const obj = await c.env.FILES.get(`hook-avatars/${id}/${c.req.param("agent")}`);
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
+  const obj = await c.env.FILES.get(
+    `hook-avatars/${id}/${c.req.param("agent")}`,
+  );
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 // An agent's picture (src/agentAdmin.ts): members of its room only, and only for a live seat of that room.
 app.get("/api/books/:id/agent-avatar/:agent", async (c) => {
   const id = c.req.param("id"),
     agent = c.req.param("agent");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
-  const seat = await c.env.DB.prepare(`SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`).bind(id, agent).first();
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
+  const seat = await c.env.DB.prepare(
+    `SELECT 1 AS x FROM room_agents ra WHERE ra.book_id = ? AND ra.agent_id = ? AND ra.avatar IS NOT NULL AND ${LIVE_SEAT("ra")}`,
+  )
+    .bind(id, agent)
+    .first();
   const obj = seat ? await c.env.FILES.get(agentAvatarKey(agent)) : null;
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 // A channel bot's one picture: members of a room where the bot is seated only.
 app.get("/api/books/:id/bot-avatar/:bot", async (c) => {
   const id = c.req.param("id");
-  if (!(await isMember(c.env.DB, id, c.get("email")))) return c.json({ error: "forbidden" }, 403);
+  if (!(await isMember(c.env.DB, id, c.get("email"))))
+    return c.json({ error: "forbidden" }, 403);
   const obj = await botAvatar(c.env, id, c.req.param("bot"));
-  return obj ? pictureResponse(c.req.raw, obj) : c.json({ error: "not found" }, 404);
+  return obj
+    ? pictureResponse(c.req.raw, obj)
+    : c.json({ error: "not found" }, 404);
 });
 
 // Signed-in people only; the URL carries ?v=<version>, so it caches for good.
@@ -1523,10 +1569,13 @@ app.use("/api/*", async (c, next) => {
     "svc",
     services(c.env, c.executionCtx, c.get("email"), c.req.raw, {
       agentRpc: c.get("agentRpc"),
-      // A CLI agent's grant has no Studio session: no organizations.
+      // A CLI agent's grant has no Studio session: no organizations, and no token for a linked MCP server.
       ...(c.get("agentRpc")
         ? {}
-        : { orgs: () => orgsForRequest(c, c.get("email")) }),
+        : {
+            orgs: () => orgsForRequest(c, c.get("email")),
+            studio: studioSession(c),
+          }),
     }),
   );
   await next();
@@ -1650,7 +1699,12 @@ app.get("/ws/:id", async (c) => {
   if (
     !(await isMember(c.env.DB, id, c.get("email"))) &&
     // The upgrade's answer carries no cookie: no Studio token refresh here (src/studioOrgs.ts canRefresh).
-    !(await openRoom(c.env, id, c.get("email"), async () => (await orgsForRequest(c, c.get("email"), false)).orgs))
+    !(await openRoom(
+      c.env,
+      id,
+      c.get("email"),
+      async () => (await orgsForRequest(c, c.get("email"), false)).orgs,
+    ))
   )
     return c.json({ error: "forbidden" }, 403);
   c.executionCtx.waitUntil(

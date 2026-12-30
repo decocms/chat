@@ -1,4 +1,5 @@
 import { dataflowOn, meFlags } from "./flags";
+import { sendFeedback, storeFeedbackFile } from "./feedback";
 import { botOps } from "./channelBot";
 import { hookOps } from "./hooks";
 import { CONTENT_READS, type ContentPorts } from "./contentRpc";
@@ -111,7 +112,7 @@ import {
 import { pushTo } from "./webpush";
 import { fcmOn, fcmTo } from "./fcm";
 import { checkFreestyleKey, sandboxOps, saveKey } from "./sandbox";
-import { connOps } from "./mcpconn";
+import { connOps, type StudioSession } from "./mcpconn";
 import { consentContext, grantOps } from "./connect";
 import { routerStats } from "./router";
 import { setHandle, setProfilePublic } from "./profile";
@@ -600,6 +601,8 @@ export function services(
     agentRpc?: boolean;
     /** The person's deco organizations from this request's session (src/auth.ts orgsForRequest). */
     orgs?: () => Promise<OrgsAnswer>;
+    /** The person's Studio session, for the linked MCP servers that take it (src/auth.ts studioSession). */
+    studio?: StudioSession;
   } = {},
 ): ApiServices {
   const en = reqLang(req0) === "en";
@@ -713,6 +716,13 @@ export function services(
         return { online: out.online };
       },
       call: (roomId) => bookStub(env, roomId).callState(roomId),
+      // Only a room that exists wakes its Book: an id that someone made up does not make one.
+      unsent: async (roomId) =>
+        (await env.DB.prepare(`SELECT 1 FROM books WHERE id = ?`)
+          .bind(roomId)
+          .first())
+          ? bookStub(env, roomId).scheduledUnsent(roomId, email)
+          : [],
       // As /ws/:id: the first open of your DM makes it, a room open to your company lets you in. Not for a CLI hub's
       // grant (it only reads).
       ...(opts.agentRpc
@@ -906,6 +916,9 @@ export function services(
     // Writing to someone (the + "Nova mensagem"): their request to you → accept it (their first message lands in the DM);
     // someone you can DM (a room in common, a connection, yourself) → the DM opens now; anyone else → a message request
     // that waits for their yes. The answer never says whether that email has an account.
+    feedback: (body) => sendFeedback(env, ctx, email, body),
+    feedbackFile: (type, body, name) =>
+      storeFeedbackFile(env, email, type, body, name, en),
     connect: async (who, text) => {
       const msg = (text ?? "").trim().slice(0, 2000);
       if (msg && findSecret(msg))
@@ -1215,9 +1228,19 @@ export function services(
         until,
       );
     },
-    keepBrief: async (book, thread) => {
+    keepBrief: async (book, thread, undo) => {
       const id = await openSmartInbox(env, email, en);
-      return bookStub(env, id).briefKeep(id, email, `${book}/${thread}`);
+      return bookStub(env, id).briefKeep(
+        id,
+        email,
+        `${book}/${thread}`,
+        Date.now(),
+        undo === true,
+      );
+    },
+    refreshBrief: async () => {
+      const id = await openSmartInbox(env, email, en);
+      return bookStub(env, id).briefRefresh(id, email);
     },
     triagePeek: (items) => triagePeek(env, email, items),
     triageThread: (book_id, thread) =>
@@ -1351,7 +1374,14 @@ export function services(
     setRoomIcon: (roomId, img) => setRoomIcon(env, roomId, img, en),
     hooks: hookOps(env, email, new URL(req0.url).origin),
     bots: botOps(env, email),
-    connections: connOps(env, ctx, email, new URL(req0.url).origin, track),
+    connections: connOps(
+      env,
+      ctx,
+      email,
+      new URL(req0.url).origin,
+      track,
+      opts.studio,
+    ),
     grants: grantOps(env, ctx, email),
     consentContext: () => consentContext(env, req0, email),
     routerStats: (room) => routerStats(env.DB, email, room),

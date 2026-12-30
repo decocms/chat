@@ -71,6 +71,7 @@ function systemParent(): (pid: number) => Proc | null {
   }
   return (pid) => {
     const [ppid, ...exe] = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], {
+      windowsHide: true,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     })

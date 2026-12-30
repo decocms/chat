@@ -44,6 +44,8 @@ export type SidebarProps = {
   room: Room;
   thread: string;
   roomIcon?: string;
+  /** The room's color (its rail tile's): the sidebar's header and edge (Gui, sidebar "C · topo"). */
+  roomTint?: import("../features/home/api").RoomTint;
   locale?: string;
   mutations?: import("../features/room-sidebar/session").RoomMutations;
   presence?: import("../features/room-sidebar/model").Presence;

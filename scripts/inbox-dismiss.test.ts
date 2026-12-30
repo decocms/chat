@@ -41,7 +41,7 @@ function room(tasks: { id: string; owner: string | null }[] = []) {
   );
   db.run(
     `CREATE TABLE thread_dismissals (email TEXT, thread TEXT, marker INTEGER, dismissed INTEGER, synced INTEGER,
-      revision INTEGER, back TEXT, back_at INTEGER, PRIMARY KEY (email, thread))`,
+      revision INTEGER, back TEXT, back_at INTEGER, dismissed_at INTEGER, PRIMARY KEY (email, thread))`,
   );
   db.run(
     `CREATE TABLE thread_reads (email TEXT, thread TEXT, last_id INTEGER, PRIMARY KEY (email, thread))`,
@@ -105,12 +105,14 @@ function room(tasks: { id: string; owner: string | null }[] = []) {
   const row = (email = ANA) =>
     db
       .query(
-        `SELECT dismissed, back, coalesce(revision, marker) AS revision FROM thread_dismissals WHERE email = ? AND thread = 't1'`,
+        `SELECT dismissed, back, coalesce(revision, marker) AS revision, dismissed_at FROM thread_dismissals
+         WHERE email = ? AND thread = 't1'`,
       )
       .get(email) as {
       dismissed: number;
       back: string | null;
       revision: number;
+      dismissed_at: number | null;
     } | null;
   // The private method, as the room command runs it (thread.dismiss with private: true).
   const dismiss = (quiet: boolean, client = "c1") =>
@@ -242,6 +244,59 @@ const thread = (t: Partial<InboxThread> = {}): InboxThread => ({
 const brief = (waits: Wait[], threads: InboxThread[] = [thread()]) =>
   classifyBrief({ me: ANA, name: "Ana", waits, threads, now: NOW });
 
+// The way back (deco.chat thread 1bc9d93e): the triage's 5 s "Desfazer" and "Trazer de volta" in "N dispensadas".
+describe("thread.undismiss", () => {
+  const undismiss = (r: ReturnType<typeof room>, via: "undo" | "list") =>
+    r.book.undismissThread(ANA, "t1", via);
+  test("a private dismissal knows when it happened; the sidebar's does not", async () => {
+    const r = room();
+    await r.dismiss(true);
+    expect(r.row()?.dismissed_at).toBeGreaterThan(0);
+    const s = room();
+    await s.dismiss(false);
+    expect(s.row()?.dismissed_at).toBeNull();
+  });
+  test("undo: back in your Inbox as if never dismissed, no reason", async () => {
+    const r = room();
+    await r.dismiss(true);
+    expect(undismiss(r, "undo")).toEqual({ ok: true });
+    expect(r.row()).toMatchObject({
+      dismissed: 0,
+      back: null,
+      revision: 3,
+      dismissed_at: null,
+    });
+  });
+  test("Trazer de volta: back, and the brief says you brought it back", async () => {
+    const r = room();
+    await r.dismiss(true);
+    undismiss(r, "list");
+    expect(r.row()).toMatchObject({ dismissed: 0, back: "restored" });
+  });
+  test("only a private dismissal that is still on; never a room's main", async () => {
+    const r = room();
+    expect(undismiss(r, "undo")).toMatchObject({ status: 404 });
+    await r.dismiss(false);
+    expect(undismiss(r, "undo")).toMatchObject({ status: 404 });
+    expect(r.row()?.dismissed).toBe(1);
+    const s = room();
+    await s.dismiss(true);
+    undismiss(s, "undo");
+    expect(undismiss(s, "undo")).toMatchObject({ status: 404 });
+    expect(s.book.undismissThread(ANA, "main", "list")).toMatchObject({
+      status: 404,
+    });
+  });
+  test("dismissed again after an undo: a private dismissal again", async () => {
+    const r = room();
+    await r.dismiss(true);
+    undismiss(r, "undo");
+    await r.dismiss(true, "c2");
+    expect(r.row()).toMatchObject({ dismissed: 1, back: null });
+    expect(r.row()?.dismissed_at).toBeGreaterThan(0);
+  });
+});
+
 describe("the brief and a dismissed thread", () => {
   test("a dismissed thread is not in Precisa de você, whatever waits there", () => {
     const b = brief([
@@ -262,6 +317,10 @@ describe("the brief and a dismissed thread", () => {
       }),
     ]);
     expect(b.needs[0]).toMatchObject({ verb: "approve", back: "agent" });
+  });
+  test("a thread you brought back says so", () => {
+    const b = brief([wait({ ref: "m5", thread_back: "restored" })]);
+    expect(b.needs[0]?.back).toBe("restored");
   });
   test("an unknown reason is left out", () => {
     const b = brief([wait({ ref: "m5", thread_back: "other" })]);

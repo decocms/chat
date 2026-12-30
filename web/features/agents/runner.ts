@@ -334,11 +334,3 @@ export const emptyFolder = (where: RunnerWhere | null) =>
 /** The runner's suggestions, at most 5. */
 export const folderSuggestions = (where: RunnerWhere | null) =>
   (where?.suggestions ?? []).slice(0, 5);
-/** The folder to offer when an agent is added: the current one when it holds work, else the first suggestion, else the
- *  current (empty) one. */
-export function folderPrefill(where: RunnerWhere | null) {
-  const first = folderSuggestions(where)[0];
-  return emptyFolder(where) && first
-    ? runnerPath(where, first)
-    : runnerPath(where);
-}

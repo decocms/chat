@@ -6,11 +6,12 @@ import type { HomeApi } from "../web/features/home/api";
 import type { RoomEvent } from "../shared/room";
 import { createApplicationServices } from "../web/features/application/services";
 import type { ApplicationBrowser } from "../web/features/application/types";
+import type { PageMotion } from "../web/features/navigation/motion";
 
 const ME = "ana@example.com",
   ROOM = "aaaaaaaaaaaa";
 const tick = () => new Promise((done) => setTimeout(done, 5));
-type Slide = { update(): void; first(): boolean };
+type Slide = { motion: PageMotion; update(): void; first(): boolean };
 
 async function app(
   more: { reads?: string[]; phone?: boolean; answered?: boolean } = {},
@@ -56,8 +57,8 @@ async function app(
       listenSeen: () => () => {},
       listenPop: () => () => {},
       enqueue: queueMicrotask,
-      slide: (_motion, _ready, update, options) =>
-        void slides.push({ update, first: () => !!options.first?.() }),
+      slide: (motion, _ready, update, options) =>
+        void slides.push({ motion, update, first: () => !!options.first?.() }),
       navigateDocument() {},
       reload() {},
       logoutPost: async () => ({ ok: true }),
@@ -203,5 +204,17 @@ test("the picture is what the room has, and nothing is read for it", async () =>
   slides[0]!.update();
   expect(picture()).toBeNull();
   expect(thread()).toBe("t1");
+  services.dispose();
+});
+
+test("the foot bar's Inbox slides the thread out, over it in the history, wherever the thread came from", async () => {
+  const { services, slides } = await app();
+  services.actions.navigate({ roomId: ROOM, thread: "t1" });
+  slides.shift()!.update();
+  services.actions.upHome();
+  expect(slides).toHaveLength(1);
+  expect(slides[0]!.motion).toBe("out");
+  slides[0]!.update();
+  expect(get(services.state).route).toEqual({ kind: "home" });
   services.dispose();
 });
