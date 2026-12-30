@@ -10647,3 +10647,17 @@ an image somewhere else.
 - Risk: low
 - Undo: revert the pull request.
 - Status: open
+
+### 2026-12-30 · fix/external-people-cache · The list of external people is stored for 10 minutes
+
+- Agent: claude-opus-5-6
+- Context: `GET /api/metrics/external-people` ran 5 D1 reads at the same time on every call, one of them over all the events of 91 days. D1 answers "overloaded" at times.
+- Decision:
+  - The list is stored in `report_state` for 10 minutes and computed by one isolate at a time (`sharedReport`), as the growth report. The reads run one after the other with `readD1`. The room check runs before the stored list is read.
+  - The list has names and e-mails, so there is one row for every `since`, not one for each date. The list is the newest 500 accounts, so a cohort is its first part and is filtered in memory.
+  - The cron (two times a day) clears the stored list when it is out of date, so the copy does not stay when nobody opens the page.
+  - The other reads look up only the listed people, by the existing indexes on the person.
+- Other options: One row for each `since`, as the growth report (more copies of e-mails, with no end). Store only the counts and read the names each time (more reads on each call, and the counts need the e-mail as the key).
+- Risk: low. A person who is removed from `users` can stay in the answer until the list is computed again or cleared.
+- Undo: Revert the commit, and clear the `report_state` row `external_people`.
+- Status: open
