@@ -38,6 +38,7 @@ let email = "";
 let pending: Promise<unknown>[] = [];
 let files: string[] = [];
 let studio: { name?: string; picture?: string } = {};
+let collector: ((name: string) => Promise<void>) | undefined;
 let fetched: { mockRestore(): void };
 const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {}, props: {} };
 
@@ -50,6 +51,7 @@ beforeEach(() => {
   pending = [];
   files = [];
   studio = {};
+  collector = undefined;
   env = {
     DB: d1(db),
     SESSION_SECRET: "test",
@@ -60,8 +62,12 @@ beforeEach(() => {
     },
     FILES: { put: async (key: string) => void files.push(key) },
   } as unknown as Env;
-  fetched = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL) => {
+  fetched = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url === "https://otel.test/v1/logs") {
+      await collector?.(JSON.parse(String(init?.body)).resourceLogs[0].scopeLogs[0].logRecords[0].body.stringValue);
+      return new Response(null);
+    }
     if (url.startsWith("https://lh3.")) return new Response("img", { headers: { "content-type": "image/png" } });
     if (url.endsWith("/token")) {
       const claims = { aud: "client", email, email_verified: true, ...studio };
@@ -107,7 +113,7 @@ test("a known person signs in again: a login, no signup, and the name they chose
   await settle();
   expect(events()).toEqual(["signup", "login"]);
   expect(user()!.name).toBe("Chosen");
-  expect(await ensureUser(env, email.toUpperCase())).toEqual({ uid: first.uid, created: false });
+  expect(await ensureUser(env, email.toUpperCase())).toMatchObject({ uid: first.uid, created: false });
 });
 
 test("a sign-in fills an empty name", async () => {
@@ -158,7 +164,9 @@ test("the row fails: the sign-in goes on, and the next request makes it and coun
   const error = spyOn(console, "error").mockImplementation(() => {});
   try {
     const batch = env.DB.batch;
-    env.DB.batch = async () => Promise.reject(new Error("D1 away"));
+    // Only the row's own batch: other writes (the login) go on.
+    env.DB.batch = (async (all: { sql: string }[]) =>
+      all.some((s) => /INTO users/.test(s.sql)) ? Promise.reject(new Error("D1 away")) : batch(all as never)) as never;
     const r = await callback();
     expect(r.headers.get("set-cookie")).toContain("vb_session=");
     await seeUser(env, email);
@@ -171,3 +179,22 @@ test("the row fails: the sign-in goes on, and the next request makes it and coun
     error.mockRestore();
   }
 });
+
+for (const path of ["Studio", "invite"])
+  test(`${path}: a slow collector does not hold the answer, and gets the signup before the login`, async () => {
+    Object.assign(env, { OTEL_ENDPOINT: "https://otel.test", OTEL_AUTH_TOKEN: "t" });
+    const got: string[] = [];
+    let release = () => {};
+    const slow = new Promise<void>((r) => (release = r));
+    collector = (name) => (got.push(name), slow);
+    studio = { name: "Ana", picture: PICTURE };
+    // It never answers until `release`: a wait for it here would time the test out.
+    const r = path === "Studio" ? await callback() : await auth.request((await inviteLink(env, ORIGIN, email, "b1")).replace("/auth/", "/"), {}, env, ctx as never);
+    expect(r.status).toBe(302);
+    expect(events()).toEqual(["signup"]);
+    expect(got).toEqual(["signup"]);
+    release();
+    await settle();
+    expect(events()).toEqual(["signup", "login"]);
+    expect(got).toEqual(["signup", "login"]);
+  });

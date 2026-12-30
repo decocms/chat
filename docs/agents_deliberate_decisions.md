@@ -10500,7 +10500,7 @@ an image somewhere else.
 - Agent: claude-opus-5-6
 - Context: Three places made a person's `users` row and only the last one to run counted the `signup` (when it made the row). A Studio sign-in made it first, so most new accounts had no `signup` event.
 - Decision:
-  - `ensureUser` (`src/users.ts`) makes the row and tracks `signup` only when its own INSERT made it. The Studio callback, the picture's copy and each signed-in request use it. The invite link does too, so its `login` also comes after the row.
+  - `ensureUser` (`src/users.ts`) makes the row and, in the same transaction, writes `signup` only when its own INSERT made it. A sign-in waits for that and not for the collector (up to 3 s). The Studio callback, the picture's copy and each signed-in request use it. The invite link does too, so its `login` also comes after the row.
   - A sign-in goes on when the row cannot be made: the next page makes it (and counts it).
   - The past is not corrected here: `users.created_at` has every account, and a report can count it.
 - Other options: count `signup` in the Studio callback only (an invite link and the next new way in would miss it again).

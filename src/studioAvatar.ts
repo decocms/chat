@@ -45,7 +45,7 @@ export async function syncStudioAvatar(env: Pick<Env, "DB" | "FILES">, email: st
   if (!bytes.byteLength || bytes.byteLength > MAX_BYTES) return false;
   if (await own()) return false; // they uploaded one while this fetched
   await env.FILES.put(`avatars/${email}`, bytes, { httpMetadata: { contentType: type } });
-  await ensureUser(env, email);
+  const { sent } = await ensureUser(env, email);
   // The WHERE checks once more, in the same statement as the write.
   await env.DB.prepare(
     `UPDATE users SET avatar = ?, avatar_src = 'studio'
@@ -53,5 +53,6 @@ export async function syncStudioAvatar(env: Pick<Env, "DB" | "FILES">, email: st
   )
     .bind(Date.now(), email)
     .run();
+  await sent;
   return true;
 }

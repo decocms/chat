@@ -410,9 +410,9 @@ auth.get("/studio/callback", async (c) => {
     return c.redirect(hop.to);
   }
   await startSession(c, email, studioTokens);
-  // The row first (it counts the signup), then the login. A failed row does not stop the sign-in: the first page makes it.
-  const ready = ensureUser(c.env, email, { name: (who.name || "").trim().slice(0, 60) }).catch((e) => console.error("ensureUser", String(e)));
-  c.executionCtx.waitUntil(ready.then(() => track(c.env, "login", { user: email, dims: { method: "studio" } })));
+  // Wait only for the row (with its signup event); the login and the collector's copies come after the answer. A failed row does not stop the sign-in: the first page makes it.
+  const ready = ensureUser(c.env, email, { name: (who.name || "").trim().slice(0, 60) }).catch((e) => void console.error("ensureUser", String(e)));
+  c.executionCtx.waitUntil(ready.then((r) => r?.sent).then(() => track(c.env, "login", { user: email, dims: { method: "studio" } })));
   await ready;
   const picture = who.picture || who.profile;
   if (picture)
@@ -457,8 +457,8 @@ auth.get("/invite", async (c) => {
   const used = !known && (await c.env.DB.prepare(`INSERT INTO invite_used (sig, ts) VALUES (?, ?) ON CONFLICT DO NOTHING`).bind(sig, Date.now()).run()).meta.changes === 0;
   if (known || used) return c.redirect(`/login?next=${encodeURIComponent(next)}`);
   await startSession(c, t.e);
-  const ready = ensureUser(c.env, t.e).catch((e) => console.error("ensureUser", String(e)));
-  c.executionCtx.waitUntil(ready.then(() => track(c.env, "login", { user: t.e, dims: { method: "invite" } })));
+  const ready = ensureUser(c.env, t.e).catch((e) => void console.error("ensureUser", String(e)));
+  c.executionCtx.waitUntil(ready.then((r) => r?.sent).then(() => track(c.env, "login", { user: t.e, dims: { method: "invite" } })));
   await ready;
   return c.redirect(safeNext(next));
 });
