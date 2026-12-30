@@ -10493,7 +10493,7 @@ an image somewhere else.
 - Other options: the name in the room's color (yellow and orange text fail AA on the light sidebar); a 2 px edge or a solid header (louder than the content, Gui asked for subtle); the lime for the Inbox (no contrast on light).
 - Risk: low
 - Undo: revert the pull request.
-- Status: replaced by feat/sidebar-box (2026-12-30)
+- Status: replaced by feat/sidebar-box-web (2026-12-30)
 
 ### 2026-12-30 · fix/signup-once · One place makes the `users` row and counts the signup
 
@@ -10542,7 +10542,7 @@ an image somewhere else.
 - Undo: revert the pull request. The usual sign-in of each server is unchanged.
 - Status: open
 
-### 2026-12-30 · feat/sidebar-box · The threads box, the place pill, the 50/50 row icon and the icon's color
+### 2026-12-30 · feat/sidebar-box-web · The threads box, the place pill, the 50/50 row icon and the icon's color
 
 - Agent: claude-opus-5-5, then claude-opus-5-6
 - Context: Pamela approved the interactive mock "sidebar-box" (deco.chat b1e9be13fb69, thread a2bc8406, msg 11355). It replaces "C · topo" (#1770). Some details were not given.
