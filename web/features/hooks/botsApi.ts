@@ -90,6 +90,18 @@ export function createBotsApi(roomId: string, fetcher?: FetchLike) {
         ),
         Bot,
       ),
+    /** Whether the bot may wake, in this room, the agents of the roles that its posts mention. */
+    setWake: async (botId: string, wake: boolean) =>
+      read(
+        await bots[":botId"].$patch(
+          {
+            param: { ...room, botId: encodeURIComponent(botId) },
+            json: { wake },
+          },
+          init,
+        ),
+        Bot,
+      ),
     remove: async (botId: string) => {
       await read(
         await bots[":botId"].$delete(

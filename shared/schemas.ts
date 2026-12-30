@@ -2278,8 +2278,13 @@ export const Bot = z.object({
   status: z.enum(["active", "paused"]),
   /** The bot's one picture, on our own origin (GET /api/books/:id/bot-avatar/:bot_id?v=), or null. */
   avatar_url: z.nullable(z.string()),
+  /** A member lets it wake, in this room, the agents of the roles that its posts mention. Only the room's list and the
+   *  PATCH answer have it; absent in older servers and other answers. */
+  wake: z.optional(z.boolean()),
 });
 export type Bot = z.infer<typeof Bot>;
+/** A member's change to a bot in this room (PATCH /api/books/:id/bots/:botId). */
+export const PatchBotBody = z.object({ wake: z.boolean() });
 export const BotsResult = z.object({ bots: z.array(Bot) });
 export type BotsResult = z.infer<typeof BotsResult>;
 /** GET /api/me/bots: the bots with a live seat in rooms where you are a member, one entry per bot. No url, secret or token. */
@@ -2347,6 +2352,10 @@ export const BotPostBody = z.object({
   thread: z.optional(z.string()),
   reply_to: z.optional(z.int()),
   client_id: z.optional(z.string()),
+  /** Role names (the room's `agents/<role>.md`) whose agents the line wakes, if a member allows it for this bot. An
+   *  unknown role is left out and listed in the answer (`unknown_mentions`). Only this field wakes an agent: an "@" in
+   *  the text wakes none. */
+  mention: z.optional(z.array(z.string())),
 });
 /** The `meta` field of a channel bot's image (POST /bot/:id/rooms/:room/image): a post's fields, the text is the caption. */
 export const BotImageMeta = z.object({

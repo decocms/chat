@@ -3,7 +3,7 @@
 // takes the room and the home at 1440 and 390 px, and a hovered message. With --publish it pushes the files to the
 // orphan branch `pr-screens` (no workflow runs there) and prints the Markdown to paste in the pull request.
 //
-//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-box] [--name <folder>]
+//   bun scripts/screens.ts [--publish] [--hover] [--message-app] [--landing] [--welcome-connect] [--react] [--popin] [--new-messages] [--link] [--dm] [--people] [--threads] [--resume] [--marks] [--settings] [--center] [--forward] [--audio] [--search] [--search-empty] [--threadmenu] [--thread-parity] [--kill-thread] [--webhooks] [--main-actions] [--thread-actions] [--favorite-menus] [--webhook-message] [--webhook-identity] [--bot-avatar] [--agent-picture] [--bot-existing] [--bot-wake] [--topbar] [--topbar-cls] [--phone-cls] [--back] [--history-buttons] [--pwa-nav] [--choices] [--pills] [--receipts] [--system-lines] [--footer] [--spacing] [--agentchip] [--enter] [--optimistic] [--rename] [--agents-wizard] [--agent-connect-sheet] [--agents-folder] [--agent-seats] [--agent-stages] [--agent-opening] [--agent-remove] [--agent-usage] [--composer-ask] [--ask-dismiss] [--permission-card] [--approval-run] [--auto-approve] [--dmunread] [--searchlink] [--searchrecent] [--msgref] [--threadlink] [--moved] [--callnotes] [--digits] [--top-bar-pills] [--new-thread-launcher] [--keyboard-drawer] [--dm-search] [--sidebar-search] [--inbox-crumb-video] [--dock-video] [--for-you-empty] [--drafts] [--sent-via] [--favorites] [--pinned] [--folders] [--quiet-rooms] [--opened-rooms] [--livepin] [--emoji] [--typing] [--longmd] [--inbox-invites] [--inbox-tabs] [--inbox-room] [--mention-badge] [--release-notes] [--phone-tabs] [--phone-thread-bar] [--phone-threads-panel] [--avatar-parity] [--inbox-waits] [--mention-search] [--mention-me] [--smart-inbox] [--inbox-brief] [--triage-reply] [--broadcast] [--broadcast-tracking] [--org-rooms] [--inbox-chat] [--archive] [--hidden-read] [--one-count] [--mention-read] [--list-settle] [--one-rows] [--stays] [--for-you-heads] [--home-search-inline] [--one-threads] [--thread-bold] [--thread-card-news] [--one-intents] [--one-read-point] [--cold-cache] [--sticky-day] [--desktop-ask] [--sidebar-box] [--name <folder>]
 import { chromium, type Locator, type Page } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -4520,6 +4520,7 @@ try {
   if (flag("bot-avatar")) await botAvatarScreens(browser, shots);
   if (flag("agent-picture")) await agentPictureScreens(browser, shots);
   if (flag("bot-existing")) await botExistingScreens(browser, shots);
+  if (flag("bot-wake")) await botWakeScreens(browser, shots);
   if (flag("digits")) await digitScreens(browser, shots);
   if (flag("stays")) await staysScreens(browser, shots);
   if (flag("top-bar-pills")) await topBarPillsScreens(browser, shots);
@@ -9612,6 +9613,91 @@ async function botExistingScreens(
         .waitFor();
       await save("bot-last-room-confirm");
       await context.close();
+    }
+}
+
+/**
+ * The switch "Pode acordar agents" of a channel bot (--bot-wake): a room with a bot, its people panel with the switch off
+ * (as the bot is added) and on, at 1440 px and 390 px, light and dark. The run fails if the switch is on for a new bot,
+ * or if it is not saved after a reload.
+ */
+async function botWakeScreens(
+  browser: import("playwright").Browser,
+  shots: string[],
+) {
+  const call = async (path: string, body: unknown) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`bot-wake ${path}: ${response.status}`);
+    return (await response.json()) as { id: string };
+  };
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const)
+    for (const scheme of ["light", "dark"] as const) {
+      const phone = width < 768;
+      const { id: room } = await call("/api/books", { title: "Sala de testes" });
+      const bot = await call(`/api/books/${room}/bots`, {
+        name: "Relatório A/B",
+        url: "https://bot.example.com/deco",
+      });
+      const context = await browser.newContext({
+        viewport: { width, height },
+        locale: "pt-BR",
+        colorScheme: scheme,
+        ...(phone ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage();
+      const open = async () => {
+        await page.goto(`${base}/b/${room}`, { waitUntil: "networkidle" });
+        const people = page.locator('[data-room-pane-button="people"]:visible');
+        // Equipe opens by itself if it was open on the last visit: a click then closes it.
+        const shown = await page
+          .locator("[data-bots]:visible")
+          .waitFor({ timeout: 4000 })
+          .then(() => true)
+          .catch(() => false);
+        if (!shown && phone) {
+          await page.locator('[data-phone-thread-item="mais"]:visible').click();
+          await page.locator('[data-phone-mais-item="people"]').click();
+        } else if (!shown && (await people.count())) await people.click();
+        else if (!shown) {
+          await page.locator("[data-side-panel-add]").click();
+          await page.locator('[data-side-panel-add-item="people"]').click();
+        }
+        const wake = page.locator("[data-bot-wake]:visible");
+        await wake.scrollIntoViewIfNeeded();
+        return wake;
+      };
+      const save = async (name: string) => {
+        await page.waitForTimeout(400);
+        const file = `${name}-${scheme}-${width}.png`;
+        await page.screenshot({ path: join(out, file) });
+        shots.push(file);
+      };
+      let wake = await open();
+      if ((await wake.getAttribute("aria-checked")) !== "false")
+        throw new Error("bot-wake: the switch is on for a new bot");
+      await save("bot-wake-off");
+      const saved = page.waitForResponse(
+        (r) => r.request().method() === "PATCH" && r.url().includes("/bots/"),
+      );
+      await wake.click();
+      await saved;
+      wake = await open();
+      if ((await wake.getAttribute("aria-checked")) !== "true")
+        throw new Error("bot-wake: the switch is not saved");
+      await save("bot-wake-on");
+      await context.close();
+      // A bot's name is one in all rooms: the next size adds it again.
+      await fetch(`${base}/api/books/${room}/bots/${bot.id}`, {
+        method: "DELETE",
+        headers: { origin: base },
+      });
     }
 }
 
