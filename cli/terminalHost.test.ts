@@ -147,6 +147,17 @@ describe("the sessions that herdr has when a native runner starts", () => {
     expect(herdrState(table.filter((r) => r.pid !== 12), () => null, 99)).toEqual({ runs: true, agents: false });
   });
 
+  test("macOS: a core that the app started runs as `hc --hc-launchd`, and its agents count", () => {
+    const table = [
+      { pid: 10, ppid: 1, command: "/Applications/deco.chat.app/Contents/MacOS/hc --hc-launchd /tmp/hc-launchd-1-2-3/ready" },
+      { pid: 12, ppid: 10, command: "claude" },
+      { pid: 99, ppid: 1, command: "deco-chat" },
+    ];
+    const state = herdrState(table, () => new Map([[12, "a"]]), 99);
+    expect(state).toEqual({ runs: true, agents: true });
+    expect(earlierSessions({ ...state, answers: () => false })).toBe("wait");
+  });
+
   test.skipIf(process.platform !== "linux")("Linux with no ps: the process list comes from /proc", () => {
     const table = procTable();
     const self = table.find((r) => r.pid === process.pid);
