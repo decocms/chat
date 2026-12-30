@@ -10535,3 +10535,16 @@ an image somewhere else.
 - Risk: low
 - Undo: Revert the commit. The table stays and nobody reads it.
 - Status: open
+
+### 2026-12-30 · fix/events-cost-days · The models' cost per day, out of `events`
+
+- Agent: claude-opus-5-6
+- Context: The AI spend and the costs report read the cost of each model call from `events` (rolled up into `spend_days`), and the recorder's minutes from `call_recorded` (the two entries before this one, #6194). It is money, not metrics.
+- Decision:
+  - A table `cost_days` (UTC day, event, model: count, cost, minutes, first), added to by `track()` with each cost event and `call_recorded`, for all time. Compared at the read as in the entries before. A cost may differ in the last digits (sums of floats in another order).
+  - Not `spend_days` itself: the rollup adds the same events to it later, so they would count two times. `spend_days` stays for the router's rows (`router_log`).
+  - `COST_EVENTS` moves to `src/costEvents.ts`, because `track()` reads it without the Worker's types.
+- Other options: write only the rollup from `events` for longer (the money still depends on the metrics).
+- Risk: low
+- Undo: Revert the commit. The table stays and nobody reads it.
+- Status: open

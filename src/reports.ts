@@ -8,6 +8,7 @@
 //   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts) and the browser RUM rollup
 //   (src/rum.ts: errors, unclean exits, heap, Web Vitals, boot), which need no token.
 // Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
+import { COST_EVENTS } from "./costEvents";
 import { checked, lastWrite, sameIssues, type Issue } from "./productData";
 import { AiSpend, SendRecord, type GrowthMetrics, type GrowthSegment, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
 import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
@@ -486,21 +487,6 @@ async function zoneId(env: Env) {
   return readZoneResponse(r);
 }
 
-// What deco.chat spent on models (Gui, room #1965): every model call that records its cost in D1 events (by event and
-// model), the hub router's own log, and OpenRouter's word for the whole key (it also covers calls that don't record a
-// cost, like creating a room in one step). Jev is billed through OpenRouter too, on input only.
-export const COST_EVENTS: Record<string, "jev" | "llm"> = {
-  grade: "jev",
-  waits: "jev",
-  embed_check: "jev",
-  suggest_check: "jev",
-  classify: "llm",
-  home_route: "llm",
-  reminder_parse: "llm",
-  mention_mail: "llm",
-  mention_mail_preview: "llm",
-  // ai_run (the old @vibe chat, removed Nov 2026) is left out; its rows go after EVENTS_KEEP_DAYS like the others.
-};
 // The AI spend (room app apps/gastos-ia.html, MCP ai_spend). It read every cost event of all time with json_extract and
 // all of router_log (~300k rows and ~1.6 s of D1 time per run on 2026-12-20), enough to push D1 into "overloaded" when
 // a few isolates read it at once. Now (src/aiSpendStore.ts) it reads a rollup per UTC day and the rows since its end,

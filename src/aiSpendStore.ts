@@ -2,15 +2,18 @@
 // rows and not every cost event and router decision (~300k rows and ~1.6 s of D1 time per run on 2026-12-20), and one
 // stored result that one isolate at a time recomputes (a lease), so N isolates with a cold cache cost one run, not N.
 //
-// spend_days: one row per UTC day, event and model (k), for the cost events (src/reports.ts COST_EVENTS); name 'router'
+// spend_days: one row per UTC day, event and model (k), for the cost events (src/costEvents.ts); name 'router'
 // with k = arm for router_log. Day -1 holds event_totals as it was when the rollup started (the events that the
 // retention cron had already folded, src/eventRetention.ts). The rollup has every row with ts < report_state.until of
 // 'spend_rollup'; the newer rows are read live. A past day does not change: events and router_log rows get ts = now
 // when written, and a day is rolled up only ROLLUP_GRACE after it ends.
+// cost_days (src/productData.ts) has the cost events' rows without `events`: spendRows takes them when they agree with
+// the rollup's. The router's rows stay here.
 // report_state: 'spend_rollup' (until: the end of the rollup) and one row per stored result (v: its JSON, until: when
 // it is stale, lease: until when an isolate recomputes it).
 
 import { readD1 } from "./d1Read";
+import { COST_DAYS_SCHEMA, checked, sameCosts } from "./productData";
 
 const DAY = 86_400_000;
 export const ROLLUP_GRACE = 3600_000;
@@ -18,6 +21,7 @@ export const ROLLUP_GRACE = 3600_000;
 export const AI_SPEND_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS spend_days (day INTEGER NOT NULL, name TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL,
     cost REAL NOT NULL, first INTEGER, PRIMARY KEY (day, name, k))`,
+  COST_DAYS_SCHEMA,
   `CREATE TABLE IF NOT EXISTS report_state (k TEXT PRIMARY KEY, until INTEGER, lease INTEGER, v TEXT)`,
   // The live part of router_log (ts >= the rollup's end), and each day's roll.
   `CREATE INDEX IF NOT EXISTS router_log_ts ON router_log (ts)`,
@@ -122,18 +126,27 @@ export async function spendRows(
   const until = await rollSpend(db, names, now);
   const marks = names.map((_, i) => `?${i + 2}`).join(",");
   const day = `CAST(ts / ${DAY} AS INTEGER)`;
-  return (
-    await db
-      .prepare(
-        `SELECT day, name, k, n, cost, first FROM spend_days
-         UNION ALL SELECT ${day}, name, ${MODEL}, count(*), ${COST}, min(ts) FROM events
-           WHERE name IN (${marks}) AND ts >= ?1 GROUP BY 1, 2, 3
-         UNION ALL SELECT ${day}, '${ROUTER}', coalesce(arm, ''), count(*), sum(coalesce(cost, 0)), min(ts) FROM router_log
-           WHERE ts >= ?1 GROUP BY 1, 3`,
-      )
-      .bind(until, ...names)
-      .all<SpendRow>()
-  ).results;
+  // One statement, so an event written meanwhile is in both or in none.
+  const { results } = await db
+    .prepare(
+      `SELECT 0 AS kept, day, name, k, n, cost, first FROM spend_days
+         UNION ALL SELECT 0, ${day}, name, ${MODEL}, count(*), ${COST}, min(ts) FROM events
+           WHERE name IN (${marks}) AND ts >= ?1 GROUP BY 2, 3, 4
+         UNION ALL SELECT 0, ${day}, '${ROUTER}', coalesce(arm, ''), count(*), sum(coalesce(cost, 0)), min(ts) FROM router_log
+           WHERE ts >= ?1 GROUP BY 2, 4
+         UNION ALL SELECT 1, day, name, k, n, cost, first FROM cost_days WHERE name IN (${marks})`,
+    )
+    .bind(until, ...names)
+    .all<SpendRow & { kept: number }>();
+  const pick = (want: (r: SpendRow & { kept: number }) => boolean) =>
+    results.filter(want).map(({ kept: _, ...r }): SpendRow => r);
+  const old = pick((r) => !r.kept && r.name !== ROUTER);
+  const fresh = pick((r) => !!r.kept);
+  const key = (r: SpendRow) => `${r.day}\u0000${r.name}\u0000${r.k}`;
+  return [
+    ...checked("cost_days", fresh, old, sameCosts(fresh, old, key)),
+    ...pick((r) => !r.kept && r.name === ROUTER),
+  ];
 }
 
 /** How long an isolate holds a recompute before another may take it over. */

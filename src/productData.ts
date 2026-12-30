@@ -1,11 +1,19 @@
 // Product data that used to be read from the metrics (`events` and `event_totals`): the sign-in list, the last times of
 // a person (catch-up e-mail, agent use, agent connected, last seen), the daily cap of mention e-mails and what the agents
-// report (MCP report_issue). track() (src/track.ts) writes these rows with the event, in one transaction. No imports
+// report (MCP report_issue) and the
+// models' cost per day. track() (src/track.ts) writes these rows with the event, in one transaction. No imports
 // from the Worker: track() reads this.
+import { COST_EVENTS } from "./costEvents";
 //
 // TEMPORARY: each reader also reads the old rows and compares (`checked`). The follow-up of the pull request that added
 // this file removes the old reads and `checked`, after the backfill ran two times, the direct SQL comparison in that pull
 // request gives 0, and the log shows no difference for a week.
+
+/** What the models cost per UTC day, event and model (k): COST_EVENTS and CALL_RECORDED (with its minutes). For all time;
+ *  day -1 holds what was before the days were kept (src/aiSpendStore.ts). */
+export const COST_DAYS_SCHEMA = `CREATE TABLE IF NOT EXISTS cost_days (day INTEGER NOT NULL, name TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL,
+  cost REAL NOT NULL, minutes REAL NOT NULL DEFAULT 0, first INTEGER, PRIMARY KEY (day, name, k))`;
+export const CALL_RECORDED = "call_recorded";
 
 export const PRODUCT_SCHEMA = [
   // GET /api/me/logins: how many times, and when last, by method.
@@ -19,6 +27,7 @@ export const PRODUCT_SCHEMA = [
   // Sala privada (shared/privateRoom.ts).
   `CREATE TABLE IF NOT EXISTS agent_issues (id INTEGER PRIMARY KEY, user TEXT, kind TEXT NOT NULL, book_id TEXT, message_id INTEGER, model TEXT, client TEXT, what TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS agent_issues_ts ON agent_issues (ts)`,
+  COST_DAYS_SCHEMA,
 ];
 
 /** As long as `events` kept the same text (src/eventRetention.ts). */
@@ -36,10 +45,20 @@ export const lastWrite = (email: string, what: LastKind, ts: number): Write => (
   binds: [email, what, ts, LAST[what]],
 });
 
-/** What the event `name` of the person `email` writes besides its `events` row. */
+/** What the event `name` (of the person `email`, when it has one) writes besides its `events` row. */
 export function productWrites(name: string, email: string | null | undefined, dims: Record<string, unknown>, ts: number): Write[] {
-  if (!email) return [];
-  const writes = [lastWrite(email, "seen", ts)];
+  const writes: Write[] = [];
+  if (Object.hasOwn(COST_EVENTS, name) || name === CALL_RECORDED) {
+    const number = (key: string) => (typeof dims[key] === "number" && Number.isFinite(dims[key]) ? dims[key] : 0);
+    writes.push({
+      sql: `INSERT INTO cost_days (day, name, k, n, cost, minutes, first) VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6)
+            ON CONFLICT (day, name, k) DO UPDATE SET n = n + 1, cost = cost + excluded.cost, minutes = minutes + excluded.minutes,
+            first = min(coalesce(first, excluded.first), excluded.first)`,
+      binds: [Math.floor(ts / 86_400_000), name, typeof dims.model === "string" ? dims.model : "", number("cost"), number("minutes"), ts],
+    });
+  }
+  if (!email) return writes;
+  writes.push(lastWrite(email, "seen", ts));
   if (name === "digest_mail" || name === "agent_connected" || name === "agent_call") writes.push(lastWrite(email, name, ts));
   if (name === "login")
     writes.push({
@@ -89,3 +108,19 @@ export const sameIssues = (now: Issue[], old: Issue[]) =>
     const o = old[i]!;
     return x.ts === o.ts && x.kind === o.kind && x.model === o.model && (!x.what || x.what.startsWith(o.what.replace(/…$/, "")));
   });
+
+type CostRow = { n: number; cost: number; first?: number | null; minutes?: number };
+/** The same rows by key. A cost is a sum of floats, added in another order: it may differ in the last digits. */
+export function sameCosts<T extends CostRow>(now: T[], old: T[], key: (row: T) => string) {
+  const was = new Map(old.map((r) => [key(r), r]));
+  return (
+    now.length === old.length &&
+    now.every((r) => {
+      const o = was.get(key(r));
+      return (
+        !!o && o.n === r.n && (o.first ?? null) === (r.first ?? null) && (o.minutes ?? 0) === (r.minutes ?? 0) &&
+        Math.abs(o.cost - r.cost) <= 1e-9 * Math.max(1, Math.abs(o.cost))
+      );
+    })
+  );
+}
