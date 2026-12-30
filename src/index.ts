@@ -54,6 +54,7 @@ import {
   EMAIL_RE,
   identify,
   orgsForRequest,
+  studioSession,
   sessionUntil,
   startSession,
   safeEqual,
@@ -1568,10 +1569,13 @@ app.use("/api/*", async (c, next) => {
     "svc",
     services(c.env, c.executionCtx, c.get("email"), c.req.raw, {
       agentRpc: c.get("agentRpc"),
-      // A CLI agent's grant has no Studio session: no organizations.
+      // A CLI agent's grant has no Studio session: no organizations, and no token for a linked MCP server.
       ...(c.get("agentRpc")
         ? {}
-        : { orgs: () => orgsForRequest(c, c.get("email")) }),
+        : {
+            orgs: () => orgsForRequest(c, c.get("email")),
+            studio: studioSession(c),
+          }),
     }),
   );
   await next();

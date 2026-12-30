@@ -137,8 +137,8 @@ connect.post("/authorize", async (c) => {
         dims: { client: clientName },
       }),
     );
-    // A native app of the person gets its own Studio tokens, for its organizations only (src/studioOrgs.ts): the
-    // browser goes once through Studio (no screen when Studio knows it), then to the app's redirect.
+    // A native app of the person gets its own Studio tokens (their two uses: src/studioOrgs.ts): the browser goes once
+    // through Studio (no screen when Studio knows it), then to the app's redirect.
     if (scope.includes(PERSON_SCOPE)) {
       const hop = await studioAppHop(
         c.env,

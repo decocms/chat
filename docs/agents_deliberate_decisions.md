@@ -10507,3 +10507,18 @@ an image somewhere else.
 - Risk: low. From the release on, the signup numbers go up to the real ones, so they do not compare with the days before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · feat/studio-session-for-linked-servers · Studio session for linked MCP servers
+
+- Agent: claude-opus-5-6
+- Context: Viktor decided on 2026-12-29 that a linked MCP server on the login provider's origin gets the token of the person's deco.chat sign-in, for now. The maintainer can change this later. Some points were left to the agent.
+- Decision:
+  - The exact origin is not enough, because the provider's origin also serves routes that are not MCP servers. The token goes only to an address whose own metadata on that origin (RFC 9728) names the provider as its login.
+  - A renewal answers 307 to the same address with the new cookie, before the call to the server.
+  - A refused refresh is tried once more after 500 ms. The provider refuses the second of two refreshes that arrive at the same time.
+  - A 401 with this token does not renew it. The person sees "Entrar".
+  - A server that an agent links still says `needs_sign_in` and has no tools, because an agent's call has no token. "Atualizar" in the Apps tab reads the tools with the person's token.
+- Other options: the origin alone (each route of the provider could get the token); the new cookie in the answer of the tool call (a page that closes loses it, and the provider then deletes all the person's tokens for deco.chat); a copy of the tokens on the server (a second store).
+- Risk: medium. The token has the person's full access at the provider.
+- Undo: revert the pull request. The usual sign-in of each server is unchanged.
+- Status: open
