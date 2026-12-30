@@ -1,4 +1,5 @@
 import { record } from "../shared/validation";
+import { productWrites, type Write } from "./productData";
 // First-party analytics: the Worker is the collector, events are D1 rows
 // (same pattern as holocard). track() never breaks a request: errors are logged.
 // Every new surface ships with at least one track() call.
@@ -31,9 +32,26 @@ export function fitDims(dims: Record<string, unknown>, max = 512) {
   return s;
 }
 
+type Bound = { run(): Promise<unknown> };
 /** The part of D1 that track() uses. Code that holds a narrower D1 type (its tests run without the Workers types, e.g.
  *  src/switchSettle.ts) passes that one. */
-export type TrackDb = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } };
+export type TrackDb = { prepare(sql: string): { bind(...values: unknown[]): Bound }; batch?(statements: Bound[]): Promise<unknown> };
+
+/** The event and its product rows (src/productData.ts) in one transaction, so they never disagree. Before the
+ *  migration made the tables (the first seconds of a deploy), only the event. */
+async function insert(db: TrackDb, event: Write, also: Write[]) {
+  const bound = ({ sql, binds }: Write) => db.prepare(sql).bind(...binds);
+  if (!also.length || !db.batch) {
+    for (const w of [event, ...also]) await bound(w).run();
+    return;
+  }
+  try {
+    await db.batch([event, ...also].map(bound));
+  } catch (error) {
+    if (!/no such table/i.test(String(error))) throw error;
+    await bound(event).run();
+  }
+}
 
 // --- OTel stats-lake emit (fans-counter) ---
 // Reads OTEL_ENDPOINT and OTEL_AUTH_TOKEN from the env that track() already receives,
@@ -91,17 +109,15 @@ export function emitOtelLog(env: OtelEnv, name: string, user: string | null | un
 export async function track(env: { DB: TrackDb } & Partial<OtelEnv>, name: string, opts: TrackOpts = {}): Promise<void> {
   try {
     const dims = opts.dims ? Object.fromEntries(Object.entries(opts.dims).filter(([, v]) => v !== undefined)) : null;
-    await env.DB.prepare(`INSERT INTO events (name, path, visitor, country, user, dims, ts) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .bind(
-        name,
-        opts.path ?? null,
-        opts.visitor ?? null,
-        opts.country ?? null,
-        opts.user ?? null,
-        dims ? fitDims(dims) : null,
-        Date.now(),
-      )
-      .run();
+    const ts = Date.now();
+    await insert(
+      env.DB,
+      {
+        sql: `INSERT INTO events (name, path, visitor, country, user, dims, ts) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        binds: [name, opts.path ?? null, opts.visitor ?? null, opts.country ?? null, opts.user ?? null, dims ? fitDims(dims) : null, ts],
+      },
+      productWrites(name, opts.user, dims ?? {}, ts),
+    );
     await emitOtelLog(env, name, opts.user);
   } catch (error) {
     console.error("track failed", { name, error: String(error) });

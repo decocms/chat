@@ -10507,3 +10507,18 @@ an image somewhere else.
 - Risk: low. From the release on, the signup numbers go up to the real ones, so they do not compare with the days before.
 - Undo: Revert the commit.
 - Status: open
+
+### 2026-12-30 · fix/events-product-data · Product data about people out of `events`
+
+- Agent: claude-opus-5-6
+- Context: `events` is metrics, but the sign-in list, the daily cap of mention e-mails and some last times of a person read it (and `event_totals`). Gimenes approved that the product data moves to small tables first (#6194). The details were not given.
+- Decision:
+  - Three tables (`src/productData.ts`): `sign_ins` (person and method: count, last), `mention_mails` (one row per e-mail, the cron keeps 2 days) and `person_last` (person and kind: catch-up e-mail, agent connected, agent use, last seen).
+  - `track()` writes them from the event's name, in the same D1 batch as the event. So a caller cannot write one and not the other, and the new rows can be compared exactly. If the new tables do not exist yet, only the event is written.
+  - "Last seen" may be 1 hour behind and "agent use" 1 minute behind, so a busy person does not write one more row for each event.
+  - Each reader reads both, takes the new value when they agree, and else takes the old one and logs `product data differs` (never who). Thus the answer is right before the backfill too.
+  - The backfill is not in the repository (docs/housekeeping.md). Its SQL is in the pull request.
+- Other options: a D1 trigger on `events` (no code, but it goes away with the table); a write at each caller (easy to forget one).
+- Risk: low. The new rows are only added; nothing is deleted from `events` or `event_totals`.
+- Undo: Revert the commit. The three tables stay and nobody reads them.
+- Status: open

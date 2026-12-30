@@ -8,6 +8,7 @@
 //   message sends as the browsers saw them (D1 `send` events, shared/sendMetrics.ts) and the browser RUM rollup
 //   (src/rum.ts: errors, unclean exits, heap, Web Vitals, boot), which need no token.
 // Test people (shared/testPeople.ts) are left out. Check: bun scripts/reports-check.ts (formatting only).
+import { lastWrite } from "./productData";
 import { AiSpend, SendRecord, type GrowthMetrics, type GrowthSegment, type InfraMonitor, type InfraWindow, type SendHealth } from "../shared/schemas";
 import { SEND_ALERT, SEND_EVENT, newestSends, sendAlert, sendHealth, sendHours } from "../shared/sendMetrics";
 import { fitDims } from "./track";
@@ -643,7 +644,11 @@ export async function sendRows(env: Env, from: number, to: number) {
 export async function recordSends(env: Pick<Env, "DB">, email: string, sends: readonly SendRecord[]) {
   const now = Date.now();
   try {
-    await env.DB.batch(sends.map((r) => env.DB.prepare(`INSERT INTO events (name, user, dims, ts) VALUES (?, ?, ?, ?)`).bind(SEND_EVENT, email, fitDims(r), now)));
+    const seen = lastWrite(email, "seen", now);
+    await env.DB.batch([
+      ...sends.map((r) => env.DB.prepare(`INSERT INTO events (name, user, dims, ts) VALUES (?, ?, ?, ?)`).bind(SEND_EVENT, email, fitDims(r), now)),
+      env.DB.prepare(seen.sql).bind(...seen.binds),
+    ]);
   } catch (error) {
     console.error("send records failed", { error: String(error) });
   }

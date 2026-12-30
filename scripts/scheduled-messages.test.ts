@@ -136,7 +136,11 @@ function world() {
     const b = new Book(
       ctx as never,
       {
-        DB: { prepare, batch: async () => [] },
+        DB: {
+          prepare,
+          batch: async (all: { run(): Promise<unknown> }[]) =>
+            Promise.all(all.map((x) => x.run())),
+        },
         DOC_ROOMS: {
           idFromName: (name: string) => name,
           get: () => new Proxy({}, { get: () => async () => undefined }),
