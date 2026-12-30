@@ -166,6 +166,9 @@ async function run(width: number, colorScheme: "light" | "dark") {
   // A link in a message opens a tab, which asks too.
   const chat = await context.newPage();
   await chat.goto(`${base}/b/${room}`);
+  // A phone folds this long message, and a link that the fold cuts takes no tap.
+  if (phone)
+    await chat.getByRole("button", { name: "Expandir mensagem" }).click();
   const [tab] = await Promise.all([
     context.waitForEvent("page"),
     chat.locator('[data-chat-message] a[href*="#app:"]').first().click(),
@@ -193,6 +196,13 @@ const browser = await chromium.launch({
 try {
   for (const width of [1440, 390])
     for (const scheme of ["light", "dark"] as const) await run(width, scheme);
+} catch (error) {
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  for (const [index, page] of pages.entries())
+    await page
+      .screenshot({ path: `${output}/failure-${index}.png` })
+      .catch(() => {});
+  throw error;
 } finally {
   await browser.close();
 }
