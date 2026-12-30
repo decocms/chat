@@ -18,8 +18,7 @@
   import type { AgentsResult } from "../../../shared/schemas";
   import { get } from "svelte/store";
   import type { RoomAgentSession } from "./room";
-  import { callableOf } from "./model";
-  import { inAppPrompt } from "../welcome/prompt";
+  import { connectPrompt, callableOf } from "./model";
   import PromptLine from "../welcome/PromptLine.svelte";
   import {
     PROFILE_ERROR_TEXT,
@@ -46,7 +45,7 @@
    * - "bring", when one of your computers can open an agent: every computer with each agent it can run. One click adds
    *   it with the next free name and closes the dialog; the new agent shows in "Seus agents" as it opens. A computer
    *   that is off is one muted line (folded when there are more).
-   * - "prompt", when none can: the onboarding's prompt and a short film of what to do with it (AgentTutorial). When an
+   * - "prompt", when none can: the prompt that points at llms.txt and this room, and a short film of what to do with it (AgentTutorial). When an
    *   agent of yours arrives, the dialog closes on it.
    * "Fila e status" (`queuePanel`) is under both.
    * With `edit` (an agent id: the pencil of any agent of yours, AgentRows), one step to edit that agent: its picture
@@ -336,14 +335,7 @@
     busy = false;
     if (status !== null) error = errorText(status);
   }
-  // The onboarding's full prompt, for someone who already uses the chat (Pamela, thread 84a670d1).
-  const prompt = $derived(
-    inAppPrompt(lang, {
-      origin,
-      email: owner.account,
-      roomId: owner.roomId,
-    }),
-  );
+  const prompt = $derived(connectPrompt(origin, owner.roomId));
   onDestroy(() => {
     active = false;
   });
@@ -692,7 +684,7 @@
       class={cn(
         "max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto font-sans text-foreground",
         // One size for both ways: the button that changes the way stays under the pointer.
-        step !== "edit" && "flex h-118 flex-col md:max-w-md",
+        step !== "edit" && "flex h-122 flex-col md:max-w-md",
       )}
     >
       {#if step === "edit"}{@render editForm()}{:else}{@render add()}{/if}

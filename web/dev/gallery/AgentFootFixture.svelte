@@ -149,7 +149,7 @@
   }>({ data: null, now: 0, askedAt: 0, hasAgent: true });
   const owner = {
     account: "me@example.com",
-    roomId: "room1",
+    roomId: "aaaaaaaaaaaa",
     current: () => true,
     state,
     /** The first try is refused as a name in use (409), as when another person has it. */
@@ -190,7 +190,7 @@
     <AgentFoot
       {owner}
       {lang}
-      origin="https://example.com"
+      origin="https://chat.decocms.com"
       onopen={() => {}}
       phone={q.has("phone")}
       faces={q.has("phone")}

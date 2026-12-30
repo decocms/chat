@@ -10513,8 +10513,9 @@ an image somewhere else.
 - Agent: claude-opus-5-6
 - Context: Gimenes asked for "Adicionar agent" always at the bottom, a dialog in place of the popover, no cloud option, and a "gif" of opening Claude Code and typing the prompt. He approved the mock (thread 0d4fa0f9, msgs 11150, 11287 and 11288). Some details of the build were left to the agent.
 - Decision:
-  - The "gif" is drawn in code (`AgentTutorial.svelte`, with its times in `tutorial.ts`), not an image file. It is sharp at every size, is in Portuguese and English, and shows the person's own prompt. With reduced motion it is the last picture, still.
+  - The "gif" is drawn in code (`AgentTutorial.svelte`, with its times in `tutorial.ts`), not an image file. It is sharp at every size, is in Portuguese and English, and shows the prompt itself, whole. With reduced motion it is the last picture, still.
   - One click on an agent of a computer adds it with the next free name. The name and the folder are not asked: the pencil of its row changes them. When the server says that the name is in use (409), the next name is tried, up to 5 times.
+  - The prompt is the short one that points at `llms.txt` and the room (Gimenes, msg 11305). The card "Conecte seu agent" in Ajustes keeps the onboarding's full prompt.
   - A browser remembers how many agents a room had (`footShape.ts`), so the loading list has as many rows and nothing jumps.
   - On a phone, the room's top bar has your agents' marks. They open the list, or the dialog when you have no agent.
   - A cloud agent that a room already has stays in the list with its switch. Only the way to add one left the dialog.

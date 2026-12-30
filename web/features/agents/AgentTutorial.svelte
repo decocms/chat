@@ -12,17 +12,10 @@
   let { lang, prompt }: { lang: "pt" | "en"; prompt: string } = $props();
   const text = (key: Parameters<typeof roomAgentText>[1]) =>
     roomAgentText(lang, key);
-  /** The prompt's first words: the film shows typing, not the whole text. */
-  const short = $derived(
-    `${prompt
-      .replace(/\s+/g, " ")
-      .slice(0, 64)
-      .replace(/\s+\S*$/, "")}…`,
-  );
   let ms = $state(0),
     still = $state(false);
   const frame = $derived(
-    tutorialFrame(still ? tutorialLength(short) - 1 : ms, short),
+    tutorialFrame(still ? tutorialLength(prompt) - 1 : ms, prompt),
   );
   onMount(() => {
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -30,7 +23,7 @@
     const start = performance.now();
     const timer = setInterval(() => {
       still = reduced.matches;
-      if (!still) ms = (performance.now() - start) % tutorialLength(short);
+      if (!still) ms = (performance.now() - start) % tutorialLength(prompt);
     }, 50);
     return () => clearInterval(timer);
   });
@@ -50,7 +43,7 @@
         : frame.opened
           ? "opened"
           : "terminal"}
-  class="dark h-48 shrink-0 overflow-hidden rounded-xl bg-background font-mono text-xs leading-4.5 text-foreground shadow-edge"
+  class="dark h-52 md:h-48 shrink-0 overflow-hidden rounded-xl bg-background font-mono text-xs leading-4.5 text-foreground shadow-edge"
 >
   <div aria-hidden="true" class="flex h-full flex-col">
     <div
@@ -69,7 +62,7 @@
         </p>{:else}<p class="m-0 text-agent-claude-text">✻ Claude Code</p>
         <p
           class={cn(
-            "mx-0 my-1.5 line-clamp-2 min-h-7 rounded-md px-2 py-1",
+            "mx-0 my-1.5 line-clamp-4 min-h-7 break-words rounded-md px-2 py-1",
             frame.sent ? "bg-muted" : "shadow-edge",
           )}
         >
