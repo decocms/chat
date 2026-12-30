@@ -21048,6 +21048,23 @@ async function sidebarBoxScreens(
     await page.locator("[data-room-header] [data-threads-toggle]").click();
     await page.mouse.move(720, 890);
     await page.waitForTimeout(400);
+    // The keyboard: each ◫ goes away when it is used, and the focus goes to the other one; the box does not peek.
+    const keyed = async (where: string, closer: import("playwright").Locator) => {
+      const opener = page.locator("[data-room-header]:visible [data-threads-toggle]");
+      const focused = (control: import("playwright").Locator, what: string) =>
+        control
+          .and(page.locator(":focus"))
+          .waitFor({ timeout: 3000 })
+          .catch(() => check(false, `${where}: ${what}`));
+      await closer.focus();
+      await page.keyboard.press("Enter");
+      await focused(opener, "closing the box with the keyboard does not focus the top bar's ◫");
+      check((await page.locator("[data-threads-peek]").count()) === 0, `${where}: the closed box peeks at once`);
+      check(!(await closer.isVisible()), `${where}: Enter on the box's ◫ does not close it`);
+      await page.keyboard.press("Enter");
+      await focused(closer, "opening the box with the keyboard does not focus its ◫");
+    };
+    if (!before) await keyed("room", box.locator("[data-threads-close]"));
     // The other room, its color from its icon in the page.
     await page.goto(`${base}/b/${alug.id}?t=${alug.ids[0]}`, { waitUntil: "load" });
     await all();
@@ -21100,6 +21117,7 @@ async function sidebarBoxScreens(
       await page.keyboard.press("ControlOrMeta+Backslash");
       await list.waitFor();
       check((await toggle.count()) === 0, "◫ stays in the Inbox's top bar with its box open");
+      await keyed("Inbox", list.locator("[data-threads-close]"));
       // The narrowest computer window: the box, the bar and the chat do not run past it.
       await page.setViewportSize({ width: 901, height: 700 });
       await shot(`sidebar-box-inbox-${tag}-${scheme}-901.png`);

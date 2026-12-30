@@ -2,6 +2,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { railNames } from "../app-navigation/railNames";
   import { isThreadsBoxShortcut, threadsBox } from "../room-layout/threadsBox";
+  import { toggleThreadsKeepingFocus } from "../room-layout/threadsFocus";
   import AgentFootSkeleton from "../agents/AgentFootSkeleton.svelte";
   import { dmFoot } from "./dmFoot";
   import { onMount, onDestroy, untrack } from "svelte";
@@ -759,7 +760,7 @@
     if (!listBeside || event.defaultPrevented || !isThreadsBoxShortcut(event))
       return;
     event.preventDefault();
-    threadsBox.toggle();
+    toggleThreadsKeepingFocus(threadsBox.toggle);
   }
   // The Inbox's list as a box under the top bar (the room's threads box, RoomLayoutFrame).
   const LIST_BOX =
@@ -1110,7 +1111,9 @@
             mode={smartMode}
             t={services.t}
             onpick={pickSmart}
-            onclose={listBeside ? threadsBox.toggle : undefined}
+            onclose={listBeside
+              ? () => toggleThreadsKeepingFocus(threadsBox.toggle)
+              : undefined}
             counts={smartCounts}
             top={welcome && $welcomeView ? welcomeTop : undefined}
             search={inboxSearch}

@@ -3,6 +3,10 @@
   import PlacePill from "./PlacePill.svelte";
   import VibeCube from "../home/VibeCube.svelte";
   import { threadsBox } from "../room-layout/threadsBox";
+  import {
+    threadsFocusMoving,
+    toggleThreadsKeepingFocus,
+  } from "../room-layout/threadsFocus";
   import { isGroupBook } from "../room-scope/groupBook";
   import {
     roomMenuTrigger,
@@ -220,7 +224,7 @@
       else layout.peekSidebar("now");
       return;
     }
-    layout.toggleSidebar();
+    toggleThreadsKeepingFocus(() => layout.toggleSidebar());
   }
   const peekField = () =>
     document.querySelector<HTMLElement>(
@@ -746,6 +750,7 @@
           // The keyboard's focus shows the bar (not a click's).
           if (
             barClosed &&
+            !threadsFocusMoving() &&
             (event.currentTarget as HTMLElement).matches(":focus-visible")
           )
             layout.peekSidebar("now");
@@ -784,7 +789,7 @@
         aria-expanded={false}
         class="relative -ml-2 hidden shrink-0 text-muted-foreground md:inline-flex"
         onclick={(event: MouseEvent) => {
-          if (live(event)) threadsBox.toggle();
+          if (live(event)) toggleThreadsKeepingFocus(threadsBox.toggle);
         }}><Icon icon="layout-left" size={18} /></IconButton
       >{/if}
     <!-- ← → of the history, after ◧ (a phone has its own ← and the system's back). -->

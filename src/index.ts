@@ -384,11 +384,15 @@ const FOR_YOU_READ_ALTER = `ALTER TABLE for_you ADD COLUMN read_id INTEGER`;
 // "Sala privada" (shared/privateRoom.ts): search, the ways in and the agents' delivery read it, so a swallowed ALTER
 // must not be marked as done. Checked the same way.
 const PRIVATE_ALTER = `ALTER TABLE books ADD COLUMN private INTEGER`;
+// The icon's room color (shared/roomTint.ts): /api/me reads it for every person, so a swallowed ALTER must not be marked
+// as done. Checked the same way.
+const ICON_TINT_ALTER = `ALTER TABLE books ADD COLUMN icon_tint TEXT`;
 const CHECKED_COLUMNS = [
   { probe: `SELECT private FROM books LIMIT 0`, alter: PRIVATE_ALTER },
   { probe: `SELECT archived_at FROM books LIMIT 0`, alter: ARCHIVED_AT_ALTER },
   { probe: `SELECT archived_by FROM books LIMIT 0`, alter: ARCHIVED_BY_ALTER },
   { probe: `SELECT read_id FROM for_you LIMIT 0`, alter: FOR_YOU_READ_ALTER },
+  { probe: `SELECT icon_tint FROM books LIMIT 0`, alter: ICON_TINT_ALTER },
 ];
 // Columns added after launch; ALTER fails harmlessly once they exist.
 const ALTERS = [
@@ -418,8 +422,8 @@ const ALTERS = [
   `ALTER TABLE members ADD COLUMN tint TEXT`,
   `ALTER TABLE books ADD COLUMN icon INTEGER`,
   // The room color nearest to the icon's main color (shared/roomTint.ts), sent by the browser that uploaded it; a
-  // member's own tint wins over it. Null: unknown (the clients work it out from the picture).
-  `ALTER TABLE books ADD COLUMN icon_tint TEXT`,
+  // member's own tint wins over it. Null: unknown (the clients work it out from the picture). See CHECKED_COLUMNS.
+  ICON_TINT_ALTER,
   `ALTER TABLE books ADD COLUMN busy_until INTEGER`,
   `ALTER TABLE members ADD COLUMN opened_at INTEGER`,
   `ALTER TABLE users ADD COLUMN lang TEXT`,

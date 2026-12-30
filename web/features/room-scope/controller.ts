@@ -1,3 +1,4 @@
+import { toggleThreadsKeepingFocus } from "../room-layout/threadsFocus";
 import { storedRoomTint } from "../rooms/iconTint";
 import { rowAgo } from "../room-sidebar/inbox";
 import { CODE_COPY, errorText } from "../snackbar/errors";
@@ -1815,14 +1816,16 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
             onpin:
               display.sidebarCollapsed && !display.mobile
                 ? () => {
-                    if (current()) layout.toggleSidebar();
+                    if (current())
+                      toggleThreadsKeepingFocus(() => layout.toggleSidebar());
                   }
                 : undefined,
             // The bar open on a computer: ◫ in its top row closes it, as ⌘\ does (Pamela, thread a2bc8406).
             onclosebar:
               !display.sidebarCollapsed && !display.mobile
                 ? () => {
-                    if (current()) layout.toggleSidebar();
+                    if (current())
+                      toggleThreadsKeepingFocus(() => layout.toggleSidebar());
                   }
                 : undefined,
             onrenameroom: () => {

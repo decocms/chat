@@ -1,5 +1,9 @@
 <script lang="ts">
   import { isThreadsBoxShortcut, threadsBox } from "./threadsBox";
+  import {
+    focusThreadsControl,
+    toggleThreadsKeepingFocus,
+  } from "./threadsFocus";
   import { tick, untrack } from "svelte";
   import { COMPOSER_SLOT } from "../composer/shape";
   import Button from "../../lib/studio/Button.svelte";
@@ -67,7 +71,7 @@
     root?.querySelector<HTMLElement>("[data-threads-toggle]") ?? null;
   function closePeek(focusToggle: boolean) {
     owner.unpeekSidebar("now");
-    if (focusToggle) toggleButton()?.focus({ preventScroll: true });
+    if (focusToggle) focusThreadsControl(toggleButton());
   }
   // ⌘\ (Ctrl+\) closes the bar or pins it open again; with the bar closed, "/" opens it on its search (the search's
   // own "/", ListTopBar, skips a field that is not drawn).
@@ -75,7 +79,7 @@
     if (event.defaultPrevented || !threadsBar || !$view.active) return;
     if (isThreadsBoxShortcut(event)) {
       event.preventDefault();
-      owner.toggleSidebar();
+      toggleThreadsKeepingFocus(() => owner.toggleSidebar());
       return;
     }
     if (
