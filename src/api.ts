@@ -3953,7 +3953,7 @@ export const uploadsApi = meApi
   .get("/api/metrics/external-people", async (c) => {
     const svc = c.get("svc"),
       room = c.req.query("room") ?? "";
-    if (!svc.reportRoom(room) || !(await svc.isMember(room)))
+    if (!svc.reportRoom(room) || !(await readD1(() => svc.isMember(room))))
       return c.json(forbidden, 403);
     const since = parseSince(c.req.query("since"));
     if (since === undefined)
