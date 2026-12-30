@@ -216,7 +216,7 @@ const call = (id: string, headers: Record<string, string>) =>
   ask(`/${id}/call`, { ...chosen, ...headers }, { name: "move_card", arguments: {} });
 const list = async (headers: Record<string, string>) =>
   ((await (await ask("", headers)).json()) as { connections: Connection[] }).connections;
-/** Ana signs in on the server herself. */
+/** Ana's own sign-in on the server. */
 async function signIn(url: string, token = "ana-own") {
   const own = await seal(env, token);
   raw.run(
