@@ -120,6 +120,7 @@ import { holdForward, takeForward } from "../forward/pending";
 import { reportForward } from "../forward/api";
 import type { ForwardOutcome, ForwardPort } from "../forward/types";
 import { roomLabel } from "../home/model";
+import { isGroupBook } from "./groupBook";
 import { homeText } from "../home/copy";
 import {
   agentMark,
@@ -1249,30 +1250,6 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       lastSnapshot = snapshot;
       if (
         changed &&
-        snapshot.thread !== "main" &&
-        // The call's chat opens no doc: it sits beside the call's stage, and a doc that opens closes the stage.
-        snapshot.thread !== CALL_THREAD &&
-        snapshot.thread !== value.callThread &&
-        !snapshot.thread.startsWith("pre:") &&
-        !layout.read().documentVisible
-      ) {
-        const tasks =
-          value.epics.find((epic) => epic.id === snapshot.thread)?.tasks ?? [];
-        const waiting = me()?.waits.some(
-          (wait) =>
-            wait.book_id === value.id &&
-            wait.thread === snapshot.thread &&
-            wait.ref.startsWith("t"),
-        );
-        if (
-          waiting ||
-          tasks.some((task) => !task.done && task.owner === value.me) ||
-          !value.messages.some((message) => message.thread === snapshot.thread)
-        )
-          layout.revealDocument();
-      }
-      if (
-        changed &&
         (snapshot.thread !== "main" ||
           me()?.waits.some(
             (wait) =>
@@ -2102,6 +2079,7 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       projecting = false;
     }
   }
+  let targetedThread: string | undefined;
   function target(intent: ApplicationRoomIntent) {
     if (
       !current() ||
@@ -2116,6 +2094,25 @@ export function createRoomScope(options: RoomScopeOptions): RoomScope {
       showNotice(t("Esta thread não existe mais."));
       if (intent.target.document) return;
     }
+    const thread = intent.target.thread || "main";
+    const changedThread = targetedThread !== thread;
+    targetedThread = thread;
+    const currentRoom = room();
+    if (
+      changedThread &&
+      currentRoom &&
+      !currentRoom.book.dm &&
+      !isGroupBook(currentRoom.book) &&
+      !browser.phone?.() &&
+      thread !== CALL_THREAD &&
+      thread !== currentRoom.callThread &&
+      !thread.startsWith("pre:") &&
+      !intent.pane &&
+      !intent.target.fileId &&
+      !intent.target.document &&
+      !intent.target.app
+    )
+      layout.openDefaultDocument();
     if (intent.pane) setPane(intent.pane);
     if (intent.target.messageId)
       pendingMessage = {

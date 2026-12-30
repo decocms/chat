@@ -1,5 +1,4 @@
 import { smartInboxId } from "../smart-inbox/inboxId";
-import { restingPane } from "../room-layout/restingPane";
 import { get, readonly, writable } from "svelte/store";
 import { createHomeApi, type HomeApi } from "../home/api";
 import { createPersonalSession } from "../state/account";
@@ -145,8 +144,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     route: applicationRoute(browser.href()),
     href: browser.href(),
     navigationGeneration: 0,
-    // The pane you left open (Doc or People & agents), remembered per browser.
-    pane: restingPane(browser.storage),
+    pane: "doc",
     availableVersion: null,
     sessionDenied: false,
     lifecycle: "idle",
@@ -1131,7 +1129,7 @@ export function createApplicationServices<Pwa extends ApplicationPwa>(options: {
     if (!active || epoch !== intent) return;
     root.leave();
     if (!active || epoch !== intent) return;
-    state.update((value) => ({ ...value, pane: restingPane(browser.storage) }));
+    state.update((value) => ({ ...value, pane: "doc" }));
     publishRoute();
     if (!active || epoch !== intent) return;
     if (route.kind === "document") {

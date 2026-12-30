@@ -35,13 +35,7 @@
   import type { KeptThread as KeptThreadData } from "./keptThread";
   import { isConversationRoom, roomIcon, switcherDms } from "../home/model";
   import { homeText } from "../home/copy";
-  import { createRoomLayoutBrowser } from "../room-layout/browser";
-  import {
-    roomDocumentOpen,
-    roomDocumentWidth,
-    roomThreadsOpen,
-  } from "../room-layout/preview";
-  import { restingPane } from "../room-layout/restingPane";
+  import { roomDocumentWidth, roomThreadsOpen } from "../room-layout/preview";
   import { isChatChannelId, isSmartInboxId } from "../../../shared/dm";
   import {
     HEADER_BUTTON,
@@ -79,7 +73,7 @@
     /** The room's threads list (ThreadsPreview), in the place of the chat and the composer: the phone's panel. */
     panel?: Snippet;
     roomId: string | null;
-    /** Drawn beside the Home's list (`?inbox=1`): no room sidebar and no doc, as a DM's. */
+    /** The Home's list (`?inbox=1`) replaces the room's sidebar. */
     beside?: boolean;
     /** The thread the URL opens (?t=): on a phone, main reads the room's name at once. */
     thread?: string;
@@ -140,14 +134,11 @@
         : null;
   });
   const browser = typeof window === "undefined" ? undefined : window;
-  // The pane as the room will open it (Gimenes #3938). The smart Inbox only has its doc.
-  const documentOpen = $derived(!dm && !beside && roomDocumentOpen(browser));
+  // A regular room or thread starts with its Doc. Conversations have no Doc.
+  const documentOpen = $derived(!dm);
   // The threads bar as the room will open it: closed (B) draws no bar, the chat takes its place.
   const threadsOpen = roomThreadsOpen(browser);
-  const savedPane = restingPane(
-    browser ? createRoomLayoutBrowser(browser).storage : null,
-  );
-  const documentPane = $derived(solo ? "doc" : savedPane);
+  const documentSidebarClosed = $derived(beside || !threadsOpen);
   // A room's bar (not a DM, a group conversation or the smart Inbox): the room's actions and the invite.
   const roomBar = $derived(!dm && !solo);
   // A room's thread has its status first on the right, beside the Inbox's list too.
@@ -586,12 +577,12 @@
     {#if documentOpen && !picture}<section
         data-room-skeleton-document
         aria-hidden="true"
-        use:roomDocumentWidth={documentPane}
+        use:roomDocumentWidth={documentSidebarClosed}
         class={[
           "pointer-events-none hidden min-h-0 flex-col",
-          threadsOpen
-            ? "animate-room-document-width"
-            : "animate-room-document-width-closed",
+          documentSidebarClosed
+            ? "animate-room-document-width-closed"
+            : "animate-room-document-width",
           "border-l border-border md:col-start-3 md:row-span-2 md:row-start-1 md:flex",
         ]}
       >
@@ -604,10 +595,7 @@
               HEADER_PANEL_TAB_CONTENT,
               "relative flex shrink-0 items-center border-border bg-card text-sm font-medium text-card-foreground",
             ]}
-            ><Icon icon={paneIcons[documentPane]} size={14} />{paneLabel(
-              documentPane,
-              en,
-            )}<span
+            ><Icon icon={paneIcons.doc} size={14} />{paneLabel("doc", en)}<span
               class={[
                 HEADER_PANEL_TAB_CLOSE,
                 "grid place-items-center text-muted-foreground",
@@ -616,7 +604,7 @@
           >
           {@render desktopIcon("plus")}
           <span class="flex-1"></span>
-          {#if documentPane === "doc"}{@render desktopIcon("expand-01")}{/if}
+          {@render desktopIcon("expand-01")}
           {@render desktopIcon("layout-right")}
         </div>
         <div class="flex flex-col gap-3 px-4 pt-4">

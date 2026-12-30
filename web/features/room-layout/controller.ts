@@ -1,13 +1,10 @@
-import { rememberPane, restingPane } from "./restingPane";
 import { writable } from "svelte/store";
 import { docDecisionsOpen } from "../documents/decisionsInDoc";
 import { createRoomLayoutBrowser } from "./browser";
 import {
-  DOCUMENT_CLOSED_KEY,
   PEEK_GRACE_MS,
   PEEK_OPEN_MS,
   THREADS_CLOSED_KEY,
-  documentClosedBefore,
   threadsClosedBefore,
 } from "./model";
 import { createRoomSheetHistory } from "./history";
@@ -77,15 +74,6 @@ export function createRoomLayoutIntents(options: {
   };
 }
 
-/** Remembers the pane open or closed (model.ts: documentClosedBefore reads it back, for the room and its loading state). */
-function rememberDocument(browser: RoomLayoutBrowser, visible: boolean) {
-  try {
-    browser.storage?.setItem(DOCUMENT_CLOSED_KEY, visible ? "0" : "1");
-  } catch {
-    /* Private window or blocked storage: the pane just opens as before. */
-  }
-}
-
 /** Remembers the threads bar closed or open (model.ts: threadsClosedBefore reads it back). */
 function rememberThreads(browser: RoomLayoutBrowser, closed: boolean) {
   try {
@@ -106,12 +94,9 @@ export function createRoomLayout(
   // A new room opens on its doc, not on the last room's decision log.
   docDecisionsOpen.set(false);
   let value: RoomLayoutState = {
-    // A DM has no People pane: it always starts on the doc.
-    pane: options.documentHidden ? "doc" : restingPane(browser.storage),
+    pane: "doc",
     sheet: null,
-    // Desktop: the pane opens as you last left it (closed stays closed when you come back). A DM starts closed.
-    documentVisible:
-      !options.documentHidden && !documentClosedBefore(browser.storage),
+    documentVisible: !options.documentHidden,
     sidebarCollapsed:
       options.sidebarCollapsed ?? threadsClosedBefore(browser.storage),
     sidebarPeek: false,
@@ -155,10 +140,8 @@ export function createRoomLayout(
   const intent = intents.run;
   const pane = (next: RoomLayoutState["pane"]) => {
     const changed = value.pane !== next;
-    if (!value.documentVisible && !value.mobile)
-      rememberDocument(browser, true);
-    publish({ pane: next, documentVisible: true });
-    if (!options.documentHidden) rememberPane(browser.storage, next);
+    if (changed || !value.documentVisible)
+      publish({ pane: next, documentVisible: true });
     geometry?.sync(value);
     if (changed && current()) options.onPane?.(next);
   };
@@ -226,14 +209,12 @@ export function createRoomLayout(
             history.open("doc");
           }
         } else {
-          rememberDocument(browser, !value.documentVisible);
           publish({ documentVisible: !value.documentVisible });
           geometry?.sync(value);
         }
       });
     },
     concealDocument() {
-      // Not remembered: your choice for rooms stays as it was.
       intent(() => {
         if (value.mobile) {
           if (value.sheet === "doc") history.close();
@@ -244,17 +225,12 @@ export function createRoomLayout(
         geometry?.sync(value);
       });
     },
-    revealDocument() {
+    openDefaultDocument() {
+      if (options.documentHidden || value.mobile) return;
       intent(() => {
-        if (
-          options.documentHidden ||
-          value.mobile ||
-          value.documentVisible ||
-          documentClosedBefore(browser.storage)
-        )
-          return;
-        publish({ documentVisible: true });
-        geometry?.sync(value);
+        options.onOpenDefaultDocument?.();
+        docDecisionsOpen.set(false);
+        pane("doc");
       });
     },
     toggleSidebar() {
