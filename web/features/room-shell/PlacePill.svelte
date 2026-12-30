@@ -6,8 +6,8 @@
   import { readable } from "svelte/store";
   /**
    * Where you are, once, at the start of the top bar (Pamela, deco.chat thread a2bc8406, mock "sidebar-box"): the
-   * place's icon with a ring in its color and its name, on a wash of that color. The Inbox (its cube, purple) or a
-   * room. A room's color is the member's pick, else the color stored with its icon (`tint`); with neither, the page
+   * place's icon with a ring in its color and its name, and that color as a glow in the bar around it (thread de6d4ae9,
+   * mock "B"). The Inbox (its cube, purple) or a room. A room's color is the member's pick, else the color stored with its icon (`tint`); with neither, the page
    * works it out once from the icon, or from the marble a room with no icon draws (rooms/iconTint.ts).
    */
   let {
@@ -42,11 +42,17 @@
   data-place-pill
   data-place-tint={shown ?? undefined}
   class={[
-    "flex h-8 max-w-56 min-w-0 shrink-0 items-center gap-2 rounded-[10px] pr-2.5 pl-1.5 text-sm font-semibold text-foreground",
-    look.wash,
+    "relative flex h-8 max-w-56 min-w-0 items-center gap-2 rounded-[10px] pr-2.5 pl-1.5 text-sm font-semibold text-foreground",
     className,
   ]}
-  ><span
+  >{#if look.glow}<!-- Centred on the icon, behind the bar's content. The bar clips it. --><span
+      aria-hidden="true"
+      data-place-glow
+      class={[
+        "pointer-events-none absolute top-1/2 left-4 -z-10 h-55 w-190 -translate-x-1/2 -translate-y-1/2 bg-radial-[closest-side] to-transparent",
+        look.glow,
+      ]}
+    ></span>{/if}<span
     class={[
       "flex size-5 shrink-0 items-center justify-center outline-offset-2 [&>*]:size-5!",
       round

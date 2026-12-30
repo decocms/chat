@@ -164,6 +164,17 @@
         ? "hidden"
         : "w-96 justify-self-end border-l border-border"),
   );
+  // Desktop: the chat scrolls under the top bar, which is glass (Gimenes and Pamela, deco.chat thread de6d4ae9, mock
+  // "B"). Only when nothing is between them: a banner or the thread's files keep the chat under themselves. The scroll
+  // length is the same both ways (the bar's height moves from the cell to its padding), so nothing moves on a change.
+  let attentionHeight = $state(0);
+  const under = $derived(
+    !$view.mobile &&
+      !props.stage &&
+      !focus &&
+      !props.overlayOpen &&
+      !attentionHeight,
+  );
   // Another pane (or none) ends Expand: it belongs to the pane that asked for it.
   let focusedPane = $view.pane;
   $effect(() => {
@@ -383,7 +394,17 @@
         $view.mobile
           ? "max-h-[20cqh] overflow-y-auto overscroll-contain border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3"
           : [
-              "mt-2 flex h-room-header items-center border-b border-border pr-3 pl-5",
+              "mt-2 flex h-room-header items-center border-b border-border pr-3",
+              // Glass, and solid where the browser has no blur. It clips the place's glow (PlacePill). The blur is on this
+              // cell: on a layer inside it, Chrome did not blur the chat.
+              "overflow-clip bg-background backdrop-blur-[18px] backdrop-saturate-180 supports-backdrop-filter:bg-background/62",
+              // A room switch: a layer of its own, or the chat's layer would be drawn over it. Solid and with no blur: the
+              // browser puts the blur on the layer, and it would blur the next room's bar.
+              "vt-room:bg-background vt-room:backdrop-filter-none vt-room:[view-transition-name:room-bar]",
+              // Inside the surface's edge (`ml-px`, data-room-surface); the content starts 20px from the frame.
+              threadsBar
+                ? "ml-px rounded-tl-surface pl-4.75"
+                : "pl-5 in-data-list-beside:ml-px in-data-list-beside:rounded-tl-surface in-data-list-beside:pl-4.75",
               // With the panel open the bar ends at the panel's column, its bottom border meeting the column's
               // divider (Valls, msg 444). Only one margin class at a time: two would leave it to the CSS order.
               props.overlayOpen || (carded && !split)
@@ -418,6 +439,7 @@
       </div>{/if}
     <div
       bind:this={attention}
+      bind:offsetHeight={attentionHeight}
       inert={props.overlayOpen || ($view.mobile && !!$view.sheet)}
       data-room-attention
       class={[
@@ -442,7 +464,12 @@
         ? "hidden"
         : [
             // A column, so the timeline can sit at its foot (Chat.svelte, `mt-auto`): a short chat is next to the composer.
-            "col-start-2 row-start-4 flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain px-4",
+            "col-start-2 flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain px-4",
+            // Under the bar: scroll-padding is how far the bar covers it (chat-viewport/surface.ts `coveredTop`).
+            under
+              ? "row-start-1 row-end-5 mt-2 scroll-pt-room-header pt-room-header"
+              : "row-start-4",
+            under && !columned && !carded && "rounded-tr-surface",
             // Its own layer in a room switch, so the conversation lifts in (browser.viewTransition).
             "vt-room:[view-transition-name:room-chat]",
             // Full width as in Discord and Slack, with 24px gutters (16px on mobile) lined up with the composer and the cards above.

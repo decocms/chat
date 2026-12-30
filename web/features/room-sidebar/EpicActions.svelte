@@ -71,8 +71,9 @@
             class={cn(
               buttonVariants({ variant: "ghost", size: "default" }),
               "rounded-full text-xs font-semibold",
+              "text-(--epic-status-ink) hover:bg-foreground/8 hover:text-(--epic-status-ink) data-[state=open]:bg-foreground/8",
               "w-[var(--epic-status-width,auto)] px-[var(--epic-status-padding,calc(var(--spacing)*2.5))]!",
-              look.pill,
+              look.ink,
             )}
             ><Icon icon={look.icon} class="size-3.5" /><span
               class={statusDetail}>{t(look.label)}</span

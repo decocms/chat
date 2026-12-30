@@ -31,6 +31,16 @@ function readingTop(row: HTMLElement) {
     content?.getClientRects().length ? content : row
   ).getBoundingClientRect().top;
 }
+/** How much of the chat's top the top bar covers (px): on a computer the chat scrolls under the glass bar, and
+ *  RoomLayoutFrame says how far with `scroll-padding-top`. 0 where the chat starts under the bar. */
+export function coveredTop(scroller: Element) {
+  return (
+    parseFloat(
+      scroller.ownerDocument?.defaultView?.getComputedStyle?.(scroller)
+        .scrollPaddingTop ?? "",
+    ) || 0
+  );
+}
 /** Scroll/measurement interop only: no first-party style or DOM presentation builder. */
 export function createChatSurface(element: HTMLElement): ChatSurface {
   const reducedMotion = () =>
@@ -52,6 +62,9 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
       ? new DOMMatrixReadOnly(transform).m42
       : 0;
   };
+  /** The top of the part of the chat that you see. */
+  const seenTop = () =>
+    element.getBoundingClientRect().top + coveredTop(element);
   return {
     connected: visible,
     metrics: () => ({
@@ -64,15 +77,16 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
     },
     anchor(edge = "first") {
       if (!visible()) return undefined;
-      const frame = element.getBoundingClientRect();
+      const top = seenTop(),
+        bottom = element.getBoundingClientRect().bottom;
       const rows = element.querySelectorAll<HTMLElement>("[data-chat-message]");
       for (let i = 0; i < rows.length; i++) {
         const row = rows[edge === "last" ? rows.length - 1 - i : i];
         const box = row.getBoundingClientRect();
-        if (box.bottom <= frame.top || box.top >= frame.bottom) continue;
+        if (box.bottom <= top || box.top >= bottom) continue;
         const id = Number(row.dataset.chatMessage);
         if (Number.isSafeInteger(id) && id > 0)
-          return { id, offset: readingTop(row) - frame.top - slide() };
+          return { id, offset: readingTop(row) - top - slide() };
       }
       return undefined;
     },
@@ -81,15 +95,13 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
         `[data-chat-message="${id}"]`,
       );
       return visible() && row
-        ? readingTop(row) - element.getBoundingClientRect().top - slide()
+        ? readingTop(row) - seenTop() - slide()
         : undefined;
     },
     divider() {
       const line = element.querySelector<HTMLElement>("[data-unread-divider]");
       return visible() && line
-        ? line.getBoundingClientRect().top -
-            element.getBoundingClientRect().top -
-            slide()
+        ? line.getBoundingClientRect().top - seenTop() - slide()
         : undefined;
     },
     end(near = false) {
@@ -130,9 +142,9 @@ export function createChatSurface(element: HTMLElement): ChatSurface {
             centered() {
               if (!visible() || !target.isConnected) return true;
               const box = target.getBoundingClientRect(),
-                frame = element.getBoundingClientRect(),
-                offset =
-                  box.top + box.height / 2 - (frame.top + frame.height / 2),
+                top = seenTop(),
+                bottom = element.getBoundingClientRect().bottom,
+                offset = box.top + box.height / 2 - (top + bottom) / 2,
                 room = element.scrollHeight - element.clientHeight;
               // As close as the scroll goes: a message near either end of the history cannot reach the middle.
               return (
