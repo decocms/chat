@@ -21067,6 +21067,34 @@ async function sidebarBoxScreens(
   ]);
   await painter.close();
   const site = loja.ids[2]!;
+  // The rail: loja starred and in a folder with the other room; the folder is open (openFolders.ts).
+  const folder = "fcaixa00001";
+  const books = (
+    (await (await fetch(`${base}/api/me`)).json()) as {
+      books: { id: string; dm?: string | null }[];
+    }
+  ).books;
+  for (const [path, body] of [
+    [`/api/books/${loja.id}/favorite`, { favorite: true }],
+    [
+      "/api/rail",
+      {
+        items: [
+          { folder, rooms: [alug.id, loja.id] },
+          ...books
+            .filter((b) => !b.dm && b.id !== loja.id && b.id !== alug.id)
+            .map((b) => ({ room: b.id })),
+        ],
+      },
+    ],
+  ] as const) {
+    const saved = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify(body),
+    });
+    if (!saved.ok) throw new Error(`${path}: ${saved.status}`);
+  }
   for (const scheme of ["light", "dark"] as const) {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -21074,6 +21102,10 @@ async function sidebarBoxScreens(
       locale: "pt-BR",
     });
     await context.addCookies([{ name: "vb_lang", value: "pt", url: base }]);
+    await context.addInitScript(
+      ([key, open]) => localStorage.setItem(key!, open!),
+      [`vb_rail_open:${me}`, JSON.stringify([folder])],
+    );
     const page = await context.newPage();
     const shot = async (file: string) => {
       await page.mouse.move(720, 890);
@@ -21119,6 +21151,38 @@ async function sidebarBoxScreens(
       check(
         (await box.locator("[data-inbox-row] [data-row-icon=thread]").count()) === rows,
         "a room's thread row has not the 50/50 icon",
+      );
+    }
+    // The rail's mark of the open place is the edge mark alone, with no ring, whole at the window's edge. The open room
+    // has it in the starred rooms' folder and in an open folder.
+    const railMarks = async () => {
+      check(
+        (await page.locator("[data-app-navigation] [data-rail-ring]").count()) === 0,
+        "the rail has a ring",
+      );
+      return page
+        .locator("[data-app-navigation] [data-rail-pill=selected]:visible")
+        .evaluateAll((all) =>
+          all.map((mark) => {
+            const box = mark.getBoundingClientRect();
+            const seen =
+              box.x >= 0 &&
+              Math.round(box.width) === 3 &&
+              Math.round(box.height) === 24;
+            const place = mark.closest("[data-pinned-folder]")
+              ? "starred"
+              : mark.closest("[data-rail-folder]")
+                ? "folder"
+                : `tour:${mark.closest("[data-tour]")?.getAttribute("data-tour")}`;
+            return seen ? place : `${place} (cut)`;
+          }),
+        );
+    };
+    if (!before) {
+      const marks = await railMarks();
+      check(
+        marks.join() === "starred,folder",
+        `the open room has no edge mark in a folder: ${marks.join(", ")}`,
       );
     }
     await shot(`sidebar-box-room-${tag}-${scheme}-1440.png`);
@@ -21185,12 +21249,10 @@ async function sidebarBoxScreens(
         (await list.locator("[data-thread-inbox-row] [data-row-icon=thread]").count()) > 0,
         "the Inbox's thread rows have not the 50/50 icon",
       );
-      const rings = page.locator("[data-app-navigation] [data-rail-ring]:visible");
+      const marks = await railMarks();
       check(
-        (await rings.count()) === 1 &&
-          (await rings.first().getAttribute("data-rail-ring")) === "purple" &&
-          (await page.locator("[data-app-navigation] [aria-current=page] [data-rail-ring]").count()) <= 1,
-        "the rail's ring is not only on the Inbox's cube",
+        marks.length === 1 && marks[0] === "tour:inbox",
+        `the rail's mark is not only on the Inbox's cube: ${marks.join(", ")}`,
       );
     }
     await shot(`sidebar-box-inbox-${tag}-${scheme}-1440.png`);

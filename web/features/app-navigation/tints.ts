@@ -87,50 +87,43 @@ export const knownTint = (raw: string | null | undefined): RoomTint =>
 
 /** The top bar's place pill (room-shell/PlacePill.svelte; Pamela, deco.chat thread a2bc8406, mock "sidebar-box"):
  *  a 14% wash of the place's color behind it and a ring of that color at half around its icon. No color: the muted
- *  fill and no ring. `rail`: the same ring around the open place's tile on the rail (RailRing). */
+ *  fill and no ring. */
 export function placePill(tint: RoomTint): {
   wash: string;
   ring: string;
-  rail: string;
 } {
   switch (tint) {
     case null:
-      return { wash: "bg-muted", ring: "", rail: "border-border" };
+      return { wash: "bg-muted", ring: "" };
     case "blue":
       return {
         wash: "bg-room-tint-blue/14",
         ring: "outline-2 outline-room-tint-blue/50",
-        rail: "border-room-tint-blue/50",
       };
     case "green":
       return {
         wash: "bg-room-tint-green/14",
         ring: "outline-2 outline-room-tint-green/50",
-        rail: "border-room-tint-green/50",
       };
     case "yellow":
       return {
         wash: "bg-room-tint-yellow/14",
         ring: "outline-2 outline-room-tint-yellow/50",
-        rail: "border-room-tint-yellow/50",
       };
     case "orange":
       return {
         wash: "bg-room-tint-orange/14",
         ring: "outline-2 outline-room-tint-orange/50",
-        rail: "border-room-tint-orange/50",
       };
     case "pink":
       return {
         wash: "bg-room-tint-pink/14",
         ring: "outline-2 outline-room-tint-pink/50",
-        rail: "border-room-tint-pink/50",
       };
     case "purple":
       return {
         wash: "bg-room-tint-purple/14",
         ring: "outline-2 outline-room-tint-purple/50",
-        rail: "border-room-tint-purple/50",
       };
     default: {
       const unknown: never = tint;
