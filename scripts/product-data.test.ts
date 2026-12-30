@@ -2,6 +2,9 @@
 // readers take it when it agrees with the old rows, and the old rows when it does not.
 import { Database } from "bun:sqlite";
 import { beforeEach, expect, spyOn, test } from "bun:test";
+import { AI_SPEND_SCHEMA, spendRows, type StoreDb } from "../src/aiSpendStore";
+import { COST_EVENTS } from "../src/costEvents";
+import { costRows } from "../src/costs";
 import { externalPeople } from "../src/externalPeople";
 import { DIGEST_LAST_SQL, EVENT_TOTALS_SCHEMA, LOGINS_SQL } from "../src/eventTotals";
 import {
@@ -173,6 +176,43 @@ test("the agents' reports: the same line from the new table, the whole text kept
     db.run(`DELETE FROM agent_issues`);
     expect(await line()).toBe(now);
     expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("cost per day: the reports read the new rows without the events, and the old ones when they differ", async () => {
+  db.run(`CREATE TABLE router_log (arm TEXT, cost REAL, ts INTEGER)`);
+  for (const q of AI_SPEND_SCHEMA) db.run(q);
+  const names = Object.keys(COST_EVENTS);
+  const store = env.DB as unknown as StoreDb;
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    // No person: a cost is written for each event, with or without one.
+    await track(env, "grade", { dims: { model: "m1", cost: 0.1 } });
+    await track(env, "grade", { dims: { model: "m1", cost: 0.2 } });
+    await track(env, "embed_check", { user: A, dims: { cost: 0.3 } });
+    await track(env, "classify", { dims: { model: "m2", cost: undefined } });
+    await track(env, "call_recorded", { dims: { minutes: 12, cost: 0.5 } });
+    db.run(`INSERT INTO router_log VALUES ('llm', 0.7, ?)`, [Date.now()]);
+    expect(rows(`SELECT name, k, n, round(cost, 6) AS cost, minutes FROM cost_days ORDER BY name`)).toEqual([
+      { name: "call_recorded", k: "", n: 1, cost: 0.5, minutes: 12 },
+      { name: "classify", k: "m2", n: 1, cost: 0, minutes: 0 },
+      { name: "embed_check", k: "", n: 1, cost: 0.3, minutes: 0 },
+      { name: "grade", k: "m1", n: 2, cost: 0.3, minutes: 0 },
+    ]);
+    const now = Date.now();
+    const from = Math.floor(now / 86_400_000) * 86_400_000;
+    const sorted = async () => (await spendRows(store, names, now)).sort((a, b) => (a.name < b.name ? -1 : 1));
+    const spend = await sorted();
+    const costs = await costRows(store, from, now);
+    expect(spend.map((r) => r.name)).toEqual(["classify", "embed_check", "grade", "router"]);
+    expect(costs.ev.find((r) => r.name === "call_recorded")).toEqual({ d: from / 86_400_000, name: "call_recorded", n: 1, cost: 0.5, minutes: 12 });
+    expect(warn).not.toHaveBeenCalled();
+    db.run(`UPDATE cost_days SET n = n + 1`);
+    expect((await sorted()).map((r) => r.n)).toEqual(spend.map((r) => r.n));
+    expect(await costRows(store, from, now)).toEqual(costs);
+    expect(new Set(warn.mock.calls.map((c) => (c[1] as { what: string }).what))).toEqual(new Set(["cost_days", "call_recorded"]));
   } finally {
     warn.mockRestore();
   }

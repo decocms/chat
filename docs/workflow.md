@@ -312,7 +312,7 @@ The cron deletes the rows of D1 `events` that are older than 91 days (`EVENTS_KE
 
 - 91 days covers the longest window that reads `events`: the admin traffic and the last use of agents read 90 days.
 - Some readers need all time. The cron folds their rows into `event_totals` in the same transaction: logins by method, the cost events by model, the last `digest_mail`, the last `agent_connected` and the last event of each person.
-- The sign-in list, the daily cap of mention e-mails and the last times of a person (catch-up e-mail, agent use, agent connected, last seen) and what the agents report have tables of their own (`src/productData.ts`). `track()` writes them with the event. During the change, each reader compares them with the old rows and logs `product data differs`.
+- The sign-in list, the daily cap of mention e-mails and the last times of a person (catch-up e-mail, agent use, agent connected, last seen) and what the agents report and the models' cost per day have tables of their own (`src/productData.ts`). `track()` writes them with the event. During the change, each reader compares them with the old rows and logs `product data differs`.
 - If you add a reader of `events` with a window longer than 90 days, or for all time, change `src/eventRetention.ts` first.
 
 ## Deprecated routes

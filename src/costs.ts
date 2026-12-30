@@ -12,12 +12,13 @@
 // The models read the AI spend's rollup per UTC day (src/aiSpendStore.ts spendRows), not every cost event and router
 // decision of the two windows: those two scans (~300k rows, ~2.3 s of D1 time with a cold cache) put D1 into
 // "overloaded" on 2026-12-22. call_recorded is not in the rollup; it is a few dozen rows per 60 days, read on
-// events_name_ts.
+// events_name_ts and compared with cost_days (src/productData.ts).
 import * as z from "zod/mini";
 import { type CostsReport, type InfraWindow } from "../shared/schemas";
 import type { Env } from "./index";
 import { readAnalyticsResponse, parseSpendKey, reportError } from "./report-analytics";
-import { COST_EVENTS } from "./reports";
+import { COST_EVENTS } from "./costEvents";
+import { CALL_RECORDED, checked, sameCosts } from "./productData";
 import { ROUTER, sharedReport, spendRows, type StoreDb } from "./aiSpendStore";
 import { WHISPER_MODEL } from "./speechToText";
 
@@ -168,17 +169,20 @@ type RouterDay = { d: number; n: number; cost: number };
  *  and the router. The same numbers as reading events and router_log since `from` (scripts/costs-rollup.test.ts). */
 export async function costRows(db: StoreDb, from: number, now: number): Promise<{ ev: EventDay[]; router: RouterDay[] }> {
   const fromDay = Math.floor(from / DAY);
-  const [rows, calls] = await Promise.all([
+  const [rows, both] = await Promise.all([
     spendRows(db, Object.keys(COST_EVENTS), now),
     db
       .prepare(
         `SELECT CAST(ts / ${DAY} AS INTEGER) AS d, name, count(*) AS n, sum(coalesce(json_extract(dims, '$.cost'), 0)) AS cost,
-         sum(coalesce(json_extract(dims, '$.minutes'), 0)) AS minutes FROM events WHERE name = 'call_recorded' AND ts >= ?1 GROUP BY d`,
+         sum(coalesce(json_extract(dims, '$.minutes'), 0)) AS minutes, 0 AS kept FROM events WHERE name = '${CALL_RECORDED}' AND ts >= ?1 GROUP BY d
+         UNION ALL SELECT day, name, n, cost, minutes, 1 FROM cost_days WHERE name = '${CALL_RECORDED}' AND day >= ?2`,
       )
-      .bind(from)
-      .all<EventDay>(),
+      .bind(from, fromDay)
+      .all<EventDay & { kept: number }>(),
   ]);
-  const ev = new Map<string, EventDay>(calls.results.map((r) => [`${r.d}\u0000${r.name}`, r]));
+  const part = (kept: number) => both.results.filter((r) => r.kept === kept).map(({ kept: _, ...r }): EventDay => r);
+  const calls = checked("call_recorded", part(1), part(0), sameCosts(part(1), part(0), (r) => String(r.d)));
+  const ev = new Map<string, EventDay>(calls.map((r) => [`${r.d}\u0000${r.name}`, r]));
   const router = new Map<number, RouterDay>();
   for (const r of rows) {
     if (r.day < fromDay) continue;

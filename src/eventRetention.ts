@@ -7,7 +7,7 @@
 //   (src/aiSpendStore.ts reads them once, when the rollup starts).
 // - digest_mail (per person: last): the catch-up e-mail sends only what is new since the last one.
 // - agent_connected and '*' (any event; per person: last): the admin's newest people, "last seen".
-import { COST_EVENTS } from "./reports";
+import { COST_EVENTS } from "./costEvents";
 import { EVENT_TOTALS_SCHEMA } from "./eventTotals";
 export { EVENT_TOTALS_SCHEMA };
 
