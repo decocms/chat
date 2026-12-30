@@ -66,6 +66,7 @@ import { growthReport, productReport } from "./reports";
 import { EVENT_TOTALS_SCHEMA, pruneEvents } from "./eventRetention";
 import { pruneRum, RUM_SCHEMA } from "./rum";
 import { FOR_YOU_SCHEMA } from "./forYou";
+import { seeUser } from "./users";
 import { PRIVATE_REDACT_TRIGGERS } from "../shared/privateRoom";
 import { AI_SPEND_SCHEMA } from "./aiSpendStore";
 import { FILE_SHARES_SCHEMA, mountPublicShares } from "./share";
@@ -88,7 +89,6 @@ import {
   uidHandle,
   USAGE_TOKENS_FILL,
   USAGE_TOKENS_SCHEMA,
-  USER_UID,
 } from "./profile";
 import { UID_RE } from "../shared/inline/urls";
 import {
@@ -661,7 +661,6 @@ const migrate = (db: D1Database) =>
     });
 
 const app = new Hono<Ctx>();
-const knownUsers = new Set<string>();
 
 // A room id that can't be one (`undefined`, `null`, empty, or not the room id format: letters, digits, `_` and `-`)
 // gets 400 before the schema, the session and the membership check: a client that built `/api/books/${id}/…` with no
@@ -1391,20 +1390,7 @@ app.use("*", async (c, next) => {
     return c.json(UNAUTHENTICATED, 401);
   }
   // The users row once per isolate, off the request path: a D1 write here cost every request a round trip.
-  if (!knownUsers.has(email)) {
-    knownUsers.add(email);
-    c.executionCtx.waitUntil(
-      c.env.DB.prepare(
-        `INSERT OR IGNORE INTO users (email, created_at, uid) VALUES (?, ?, ${USER_UID})`,
-      )
-        .bind(email, Date.now())
-        .run()
-        .then((r) =>
-          r.meta.changes ? track(c.env, "signup", { user: email }) : undefined,
-        )
-        .catch(() => knownUsers.delete(email)),
-    );
-  }
+  c.executionCtx.waitUntil(seeUser(c.env, email));
   c.set("email", email);
   if (channelWrite(c.req.method, new URL(c.req.url).pathname))
     return c.json({ error: CHANNEL_REFUSED }, 403);

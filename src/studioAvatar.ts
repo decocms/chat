@@ -1,4 +1,5 @@
 import type { Env } from "./index";
+import { ensureUser } from "./users";
 
 // Studio's picture is the Google or GitHub photo of the account. Only those picture hosts are fetched: the URL comes
 // from Studio, but it is still a server-side fetch.
@@ -44,13 +45,13 @@ export async function syncStudioAvatar(env: Pick<Env, "DB" | "FILES">, email: st
   if (!bytes.byteLength || bytes.byteLength > MAX_BYTES) return false;
   if (await own()) return false; // they uploaded one while this fetched
   await env.FILES.put(`avatars/${email}`, bytes, { httpMetadata: { contentType: type } });
+  await ensureUser(env, email);
   // The WHERE checks once more, in the same statement as the write.
   await env.DB.prepare(
-    `INSERT INTO users (email, created_at, avatar, avatar_src, uid) VALUES (?, ?, ?, 'studio', lower(hex(randomblob(13))))
-     ON CONFLICT(email) DO UPDATE SET avatar = excluded.avatar, avatar_src = excluded.avatar_src
-     WHERE users.avatar IS NULL OR users.avatar_src IN ('google', 'github', 'studio')`,
+    `UPDATE users SET avatar = ?, avatar_src = 'studio'
+     WHERE email = ? AND (avatar IS NULL OR avatar_src IN ('google', 'github', 'studio'))`,
   )
-    .bind(email, Date.now(), Date.now())
+    .bind(Date.now(), email)
     .run();
   return true;
 }
