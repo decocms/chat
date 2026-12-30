@@ -581,12 +581,26 @@ export const ensureSchema = (db: D1Database) => {
     schemaRetry = undefined;
     schemaReady = run(db);
   }
-  return (schemaReady ??= db
+  return (schemaReady ??= checkSchema(db));
+};
+// A failed run rejects its own requests only: the next request after SCHEMA_RETRY_MS starts here again, so the isolate
+// recovers. It reads the mark first, because another isolate may have finished the migration in the meantime.
+const checkSchema = (db: D1Database): Promise<void> =>
+  db
     .prepare(`SELECT v FROM schema_v WHERE k = 'main'`)
     .first<{ v: string }>()
-    .catch(() => null)
-    .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db))));
-};
+    .catch((error) => {
+      // Only a new database has no mark table. Any other error (D1 is overloaded) says nothing about the schema: a
+      // migration then would add its DDL to the load.
+      if (/no such table: schema_v\b/.test(String(error))) return null;
+      throw error;
+    })
+    .then((row) => (row?.v === schemaKey(ALTERS) ? undefined : migrate(db)))
+    .catch((error) => {
+      console.error("SCHEMA", String(error));
+      schemaRetry = { at: Date.now() + SCHEMA_RETRY_MS, run: checkSchema };
+      throw error;
+    });
 async function finishSchema(db: D1Database, indexesReady: boolean) {
   try {
     await db.prepare(STALE_ALERTS_ALTER).run();

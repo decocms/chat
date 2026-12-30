@@ -10597,3 +10597,23 @@ an image somewhere else.
 - Risk: low. An agent that works without an acknowledgement says "listening".
 - Undo: Revert the commit.
 - Status: reverted on 2026-12-30: Gimenes did not like how it looked in production
+
+### 2026-12-30 · fix/schema-ready-retry · A failed schema run is tried again after 1 second
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` kept a rejected promise, so an isolate whose migration failed one time answered 500 to every request until Cloudflare removed it.
+- Decision: After a failure, the isolate waits `SCHEMA_RETRY_MS` (1 second), reads `schema_v` again, and migrates only if the mark is still old. Requests in that second still get 500.
+- Other options: Serve the requests without the schema (a route could read a column that is not there). Try again on each request (more DDL on a D1 that is overloaded).
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
+
+### 2026-12-30 · fix/schema-read-transient · A failed read of the schema mark gives 500, not DDL
+
+- Agent: claude-opus-5-6
+- Context: `ensureSchema` handled each failed read of `schema_v` as a new database and ran all the DDL. A D1 that was overloaded got more load.
+- Decision: Only "no such table: schema_v" starts the migration. Any other read error rejects, and the isolate reads the mark again after `SCHEMA_RETRY_MS` (1 second). Requests in that time get 500.
+- Other options: Serve the requests while the mark is unknown. After a deploy, the new code could then run on the old schema: a new column is missing, or a new trigger that keeps the text of a private room out of the shared tables is not there yet.
+- Risk: low
+- Undo: Revert the commit.
+- Status: open
